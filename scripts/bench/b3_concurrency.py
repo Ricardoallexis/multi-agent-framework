@@ -12,7 +12,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Callable
+from unittest.mock import patch
 
+import multiagent.db.database as database_module
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -32,6 +35,12 @@ WORK_DIR: Path
 
 def _stats(samples_ms: list[float]) -> dict[str, float]:
     return stats(samples_ms)
+
+
+def _p50_stats(samples_ms: list[float]) -> dict[str, float]:
+    result = _stats(samples_ms)
+    result["p50_ms"] = result["median_ms"]
+    return result
 
 
 def bench_subprocess_supervision(*, quick: bool = False) -> dict[str, object]:
@@ -191,6 +200,173 @@ def bench_sqlite_wal_worker_contention(*, quick: bool = False) -> dict[str, obje
     return {"sqlite_wal_contention": out_rows}
 
 
+class MeasuredLock:
+    """Observe requests to one write lock without changing its acquisition policy."""
+
+    def __init__(self, lock: object) -> None:
+        self.lock = lock
+        self.guard = threading.Lock()
+        self.requests = 0
+        self.acquisitions: list[int] = []
+        self.wait_ms: list[float] = []
+
+    def acquire(self, *args: object, **kwargs: object) -> bool:
+        with self.guard:
+            request = self.requests
+            self.requests += 1
+        start = time.perf_counter()
+        acquired = self.lock.acquire(*args, **kwargs)
+        if acquired:
+            elapsed = (time.perf_counter() - start) * 1000.0
+            with self.guard:
+                self.acquisitions.append(request)
+                self.wait_ms.append(elapsed)
+        return acquired
+
+    def release(self) -> None:
+        self.lock.release()
+
+    def inversions(self) -> int:
+        """Count later requests granted before an earlier request."""
+        return sum(earlier > later
+                   for index, earlier in enumerate(self.acquisitions)
+                   for later in self.acquisitions[index + 1:])
+
+
+def bench_fair_turn(*, quick: bool = False, workers: int = 8,
+                    reference_ms: float | None = None) -> dict[str, object]:
+    """Measure four-transition tasks with 480 samples and observe lock ordering."""
+    total_tasks = 4 if quick else 480
+    settings = Settings(_env_file=None, local_dir=WORK_DIR / f"fair_turn_{workers}" / "local",
+                        worker_enabled=False, gemini_api_key="", openai_api_key="", openai_enabled=False)
+    app = ApplicationServices.create(settings, dry_run=True)
+    tasks = app.tasks
+    tasks.create_group("G", "Fair turn", actor="user", authorized=True)
+    for index in range(total_tasks):
+        tasks.create_task("G", f"T{index:03d}", f"Task {index}", actor="user")
+
+    measured = MeasuredLock(database_module._write_lock(app.system.db.path))
+    original_write_lock = database_module._write_lock
+    latencies: list[float] = []
+    errors: list[str] = []
+    guard = threading.Lock()
+    next_task = [0]
+
+    def instrumented(path: Path) -> object:
+        lock = original_write_lock(path)
+        return measured if lock is measured.lock else lock
+
+    def worker(wid: int) -> None:
+        actor = f"agent:w{wid}"
+        while True:
+            with guard:
+                if next_task[0] == total_tasks:
+                    return
+                tid = f"T{next_task[0]:03d}"
+                next_task[0] += 1
+            start = time.perf_counter()
+            try:
+                tasks.transition(tid, "claim", actor=actor)
+                tasks.transition(tid, "start", actor=actor)
+                tasks.transition(tid, "submit", actor=actor)
+                tasks.transition(tid, "accept", actor="user")
+            except Exception as exc:  # noqa: BLE001
+                with guard:
+                    errors.append(f"{tid}:{type(exc).__name__}:{exc}")
+            finally:
+                with guard:
+                    latencies.append((time.perf_counter() - start) * 1000.0)
+
+    try:
+        with patch.object(database_module, "_write_lock", instrumented):
+            threads = [threading.Thread(target=worker, args=(wid,)) for wid in range(workers)]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(timeout=120.0)
+            if any(thread.is_alive() for thread in threads):
+                raise RuntimeError("Fair-turn workers did not finish")
+    finally:
+        app.runs.close()
+    result: dict[str, object] = {
+        "threads": workers, "tasks_completed": total_tasks - len(errors),
+        "transitions_total": total_tasks * 4, "errors": errors, "error_count": len(errors),
+        "per_task_4_transitions_ms": _stats(latencies),
+        "lock_wait_ms": _p50_stats(measured.wait_ms),
+        "lock_order_inversions": measured.inversions(),
+    }
+    if reference_ms is not None:
+        result["fair_turn_p95_over_8x_single_median"] = round(
+                result["per_task_4_transitions_ms"]["p95_ms"] / (workers * reference_ms), 4)
+    return result
+
+
+def bench_mixed_writers(*, quick: bool = False) -> dict[str, object]:
+    """Run tx task transitions beside direct record_step and log_event commits."""
+    tasks_per_worker = 1 if quick else 12
+    writes_per_worker = 2 if quick else 24
+    settings = Settings(_env_file=None, local_dir=WORK_DIR / "mixed_writers" / "local",
+                        worker_enabled=False, gemini_api_key="", openai_api_key="", openai_enabled=False)
+    app = ApplicationServices.create(settings, dry_run=True)
+    tasks = app.tasks
+    store = app.system.store
+    run = store.create_run(RunRequest(workflow_id="two_steps", project_name="Mixed writers",
+                                      inputs={"topic": "sample"}), 10, 3600)
+    tasks.create_group("G", "Mixed writers", actor="user", authorized=True)
+    for index in range(4 * tasks_per_worker):
+        tasks.create_task("G", f"T{index:03d}", f"Task {index}", actor="user")
+    start = threading.Barrier(8)
+    tx_ms: list[float] = []
+    manual_ms: list[float] = []
+    errors: list[str] = []
+    guard = threading.Lock()
+
+    def timed_call(samples: list[float], operation: Callable[[], object]) -> None:
+        began = time.perf_counter()
+        try:
+            operation()
+        except Exception as exc:  # noqa: BLE001
+            with guard:
+                errors.append(f"{type(exc).__name__}:{exc}")
+        finally:
+            with guard:
+                samples.append((time.perf_counter() - began) * 1000.0)
+
+    def task_worker(wid: int) -> None:
+        start.wait()
+        actor = f"agent:w{wid}"
+        for index in range(wid * tasks_per_worker, (wid + 1) * tasks_per_worker):
+            tid = f"T{index:03d}"
+            for transition, owner in (("claim", actor), ("start", actor),
+                                      ("submit", actor), ("accept", "user")):
+                timed_call(tx_ms, lambda tid=tid, transition=transition, owner=owner:
+                           tasks.transition(tid, transition, actor=owner))
+
+    def manual_worker(wid: int) -> None:
+        start.wait()
+        for index in range(writes_per_worker):
+            timed_call(manual_ms, lambda wid=wid, index=index: store.record_step(
+                run_id=run["id"], step_id=f"bench_{wid}_{index}", attempt=1,
+                status="completed", input_data={"sample": index}, output_data={},
+                model_id="mock", prompt_id="", prompt_version=1))
+            timed_call(manual_ms, lambda index=index: store.db.log_event(
+                run["id"], "benchmark_ping", {"sample": index}))
+
+    try:
+        threads = ([threading.Thread(target=task_worker, args=(wid,)) for wid in range(4)] +
+                   [threading.Thread(target=manual_worker, args=(wid,)) for wid in range(4)])
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=120.0)
+        if any(thread.is_alive() for thread in threads):
+            raise RuntimeError("Mixed-writer workers did not finish")
+    finally:
+        app.runs.close()
+    return {"tx_transition_ms": _p50_stats(tx_ms), "manual_commit_ms": _p50_stats(manual_ms),
+            "errors": errors, "error_count": len(errors)}
+
+
 def bench_local_worker_pickup(*, quick: bool = False) -> dict[str, float]:
     """Measure commit to claim using the real worker loop and a no-op engine."""
     settings = Settings(_env_file=None, local_dir=WORK_DIR / "pickup" / "local",
@@ -282,6 +458,8 @@ def main() -> None:
     global WORK_DIR
     args = arguments("Benchmark concurrency and wakeup latency")
     with workspace(args.work_dir, "bench-b3-") as WORK_DIR:
+        historical = bench_sqlite_wal_worker_contention(quick=args.quick)
+        fair_single = bench_fair_turn(quick=args.quick, workers=1)
         results = {
             "benchmark": "b3_concurrency",
             "timestamp_utc": datetime.now(timezone.utc).isoformat(),
@@ -291,7 +469,12 @@ def main() -> None:
             "work_dir": "custom" if args.work_dir else "system temp",
             "subprocess_supervision": bench_subprocess_supervision(quick=args.quick),
             "polling_vs_push": bench_polling_vs_push_wakeup(),
-            **bench_sqlite_wal_worker_contention(quick=args.quick),
+            **historical,
+            "fair_turn_single_480": fair_single,
+            "fair_turn_480": bench_fair_turn(
+                quick=args.quick,
+                reference_ms=fair_single["per_task_4_transitions_ms"]["median_ms"]),
+            "mixed_writers": bench_mixed_writers(quick=args.quick),
             "local_worker_commit_to_pickup_ms": bench_local_worker_pickup(quick=args.quick),
             "events_stream_commit_to_line_ms": bench_sse_delivery(quick=args.quick),
             "derived": {"expected_mean_delay_local_worker_0_75s_ms": 375.0,
