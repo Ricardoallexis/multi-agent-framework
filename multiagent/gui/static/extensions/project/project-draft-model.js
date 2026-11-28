@@ -175,7 +175,8 @@ export function createBody(answer, mode = "") {
   return { draft: answer.draft, plan_sha256: view.planSha256 };
 }
 
-// A 409 on creating a stage (the plan changed, the revision is old, an id is taken) wrote nothing and asks to draft again.
+// A 409 on creating a stage (the plan changed, the revision is old, an id is taken) wrote nothing. The card stays and the stage is
+// checked again once, without a model, against the revision the project has after it reloads (recheckBody / recheckedAnswer).
 export const isConflict = (error) => Boolean(error && error.status === 409);
 
 // The sentence for a failed create: a changed draft or a taken name has its own words, the rest is the server's message.
@@ -189,4 +190,28 @@ export function createFailure(error, mode = "") {
   if (reason === "plan_changed") return t("ext.project.draft.error.plan_changed");
   if (reason === "project_exists") return t("ext.project.draft.problem.project_exists");
   return text(error && error.message) || t("ext.project.draft.error.create");
+}
+
+// PRY-T13: the body of POST /projects/{id}/stages/plan, which verifies a stage against a revision without a model and without
+// writing. `revision` is the one the reloaded project has; null when there is no stage or no usable revision.
+export function recheckBody(answer, revision) {
+  if (!answer || !answer.draft || typeof answer.draft !== "object" || !Number.isSafeInteger(revision) || revision < 1) return null;
+  return { stage: answer.draft, expected_revision: revision };
+}
+
+// What the card becomes once the automatic check answered. `outcome` is {reply} (the server's plan) or {error} (an ApiError).
+// kind "passed": the same stage with its new huella and revision (the person still presses add); "problem": the server refused
+// the stage (an id is taken, the revision moved again), shown as a problem with «change something» available; "failed": the check
+// itself did not run, the answer stays as it was and `message` says so. The correction the person wrote is never touched.
+export function recheckedAnswer(answer, revision, { reply = null, error = null } = {}) {
+  const sha = reply && typeof reply === "object" ? text(reply.plan_sha256) : "";
+  if (!error && /^[0-9a-f]{64}$/.test(sha)) {
+    return { kind: "passed", answer: { ...answer, expected_revision: revision, check: { ok: true, plan: reply, problems: [] } }, message: "" };
+  }
+  if (error && (error.status === 409 || error.status === 422)) {
+    const reason = text(error.details && error.details.reason) || text(error.code);
+    const problem = { reason, message: text(error.message), ...(error.details && error.details.field ? { field: error.details.field } : {}) };
+    return { kind: "problem", answer: { ...answer, expected_revision: revision, check: { ok: false, plan: null, problems: [problem] } }, message: "" };
+  }
+  return { kind: "failed", answer, message: text(error && error.message) || t("ext.project.stage.error.recheck") };
 }

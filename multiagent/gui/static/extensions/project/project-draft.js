@@ -14,9 +14,12 @@ import { t } from "../../js/i18n.js";
 import {
   CORRECTION_MAX, CREATE_PATH, DRAFT_PATH, STAGE, TEXT_MAX,
   answerKind, canDraft, canRedraft, cardView, cloudNotice, createBody, createFailure, draftBody, isConflict, reasonLink, reasonText,
-  say, stagePath,
+  recheckBody, recheckedAnswer, say, stagePath,
 } from "./project-draft-model.js";
 
+// The automatic check of a stage (PRY-T13) posts to /stages/plan: no model, nothing is written. A name of its own keeps the two
+// calls that draft and create easy to count.
+const planPost = apiPost;
 const asApiError = (error) => (error instanceof ApiError ? error : new ApiError({ message: String(error && error.message || error) }));
 
 export function TaskList({ tasks }) {
@@ -44,12 +47,37 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
   const [pending, setPending] = useState(null);         // a remote model waits for the person's «yes»: {answer, options}
   const [error, setError] = useState("");
   const [added, setAdded] = useState(null);             // stage mode: the title of the stage that was just added
+  const [stale, setStale] = useState(false);            // stage mode: a 409 left the card as it was; adding waits for the new check
+  const [rechecked, setRechecked] = useState(false);    // stage mode: the card was checked again against the changed project
+  const recheck = useRef(null);                         // stage mode: after a 409, the revision the card was on; the check waits for a new one
   const approval = useRef("");
   const confirmedModel = useRef("");      // the remote model the person said yes to in this box; forgotten when the box closes
   const alive = useRef(true);
   const heading = useRef(null);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => { if ((answer || added) && heading.current) heading.current.focus(); }, [answer, added]);
+  // PRY-T13: after a 409 the project reloads; once its new revision reaches this box the stage is checked again, once, without a
+  // model and without writing. Only the person adds it. If the reload never brings a new revision, nothing is checked.
+  useEffect(() => {
+    const waiting = recheck.current;
+    if (!stage || !waiting || !answer || stage.revision === waiting.from) return;
+    recheck.current = null;
+    recheckStage(stage.revision);
+  }, [stage && stage.revision]);
+
+  async function recheckStage(revision) {
+    const body = recheckBody(answer, revision);
+    if (!body) return;
+    setBusy(true); setError("");
+    let outcome;
+    try { outcome = { reply: await planPost(stagePath(stage.projectId, "plan"), token, body) }; }
+    catch (failure) { outcome = { error: asApiError(failure) }; }
+    if (!alive.current) return;
+    const result = recheckedAnswer(answer, revision, outcome);
+    if (result.kind === "failed") setError(result.message);
+    else { setAnswer(result.answer); setStale(false); setRechecked(true); }
+    setBusy(false);
+  }
 
   async function ask(options) {
     if (busy) return;
@@ -63,7 +91,7 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
       }));
       if (!alive.current) return;
       const kind = answerKind(reply, mode);
-      if (kind === "draft") { setAnswer(reply); setChanging(false); setCorrection(""); approval.current = ""; }
+      if (kind === "draft") { setAnswer(reply); setChanging(false); setCorrection(""); approval.current = ""; recheck.current = null; setStale(false); setRechecked(false); }
       else if (kind === "cloud_confirmation_required") { confirmedModel.current = ""; setPending({ answer: reply, options }); }
       else {
         if (kind === "secret_review_required" && reply.approval_id) approval.current = reply.approval_id;
@@ -90,11 +118,15 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
       const problem = asApiError(failure);
       if (!alive.current) return;
       setError(createFailure(problem, mode)); setBusy(false);
-      if (stage && isConflict(problem)) { setAnswer(null); if (onStale) onStale(); }     // nothing was added: draft it again
+      if (stage && isConflict(problem)) {                                        // nothing was added: the card stays and is checked again
+        setStale(true); setRechecked(false); recheck.current = { from: stage.revision };
+        if (onStale) onStale();
+      }
     }
   }
 
-  const view = answer ? cardView(answer, mode) : null;
+  const card = answer ? cardView(answer, mode) : null;
+  const view = card && stale ? { ...card, canCreate: false } : card;          // a 409 keeps the card; adding waits for the new check
   const cloud = pending ? cloudNotice(pending.answer, mode) : null;
   const link = notice ? reasonLink(notice, mode) : null;
   return html`<section class="project-new" aria-label=${say(mode, "title")}>
@@ -109,7 +141,7 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
       <p>${t("ext.project.stage.added", { title: added })}</p>
     </section>`}
     ${added === null && html`<p class="project-meta">${say(mode, "intro")}</p>`}
-    ${added === null && html`<form class="project-new-form" onSubmit=${(event) => { event.preventDefault(); if (!busy && canDraft(request)) { setAnswer(null); ask({}); } }}>
+    ${added === null && html`<form class="project-new-form" onSubmit=${(event) => { event.preventDefault(); if (!busy && canDraft(request)) { setAnswer(null); setStale(false); setRechecked(false); ask({}); } }}>
       <label for="project-new-text">${say(mode, "text_label")}</label>
       <textarea id="project-new-text" maxLength=${TEXT_MAX} value=${request} disabled=${busy} ...${helpFor("project.draft_text")}
         onInput=${(event) => setRequest(event.target.value)}></textarea>
@@ -140,6 +172,7 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
 
     ${notice && html`<p class="project-new-notice" role="status">${reasonText(notice, mode)}${link ? html` <a href=${link.href}>${link.label}</a>` : null}</p>`}
     ${error && html`<p class="project-error" role="alert">${error}</p>`}
+    ${rechecked && !error && view && view.canCreate && html`<p class="project-new-notice" role="status">${t("ext.project.stage.rechecked")}</p>`}
 
     ${view && html`<section class="project-new-card" role="group" aria-label=${say(mode, "card_title")}>
       <h4 tabIndex="-1" ref=${heading}>${view.title}</h4>

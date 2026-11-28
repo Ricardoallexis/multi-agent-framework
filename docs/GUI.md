@@ -922,9 +922,12 @@ buttons. **Add this stage** is the only thing that writes, with the preview's
 fingerprint and the project revision; **Change something** drafts again with
 your correction, as many times as you want. The new stage goes at the end of
 the project and starts unauthorized: its tasks stay pending until you authorize
-it. If the project changed meanwhile, or a stage or task with the same id
-already exists, nothing is added and you draft again. A run thread has no **Add
-a stage** of its own; its **Project** link leads to the project view.
+it. If the project changed meanwhile, nothing is added: the card stays, and the
+stage is checked again once, without a model, against the new version of the
+project; **Add this stage** is still yours to press. If a stage or task with
+the same id already exists, nothing is added and the card shows the problem;
+use **Change something** to fix it. A run thread has no **Add a stage** of its
+own; its **Project** link leads to the project view.
 
 The token-protected GUI routes these views use:
 
@@ -1142,8 +1145,9 @@ person has not accepted, steps that need a person), which inputs were missing an
 trial runs at a time. If the office's tools write files, Install asks for a trial first; a trial that fails does not
 block, and its result stays on the card. In simple mode the conversation shows counts; advanced mode adds tool
 identifiers, code files, finding paths and the folder. The open card, its assistant and a question held for a secret
-review are kept in memory while the person decides it in «Pendientes»: back in «Oficinas», **Import an office** shows
-the same card again, with the assistant open and the question waiting, and the next attempt sends the same approval.
+review are kept in memory while the person decides it in «Pendientes»: back in «Oficinas», the same card is already
+there, with the assistant and the question as you left them, and the next attempt sends the same approval. If the
+question changed meanwhile, the approval of the earlier one is not sent.
 Reloading the page starts clean.
 
 Each office card links to «Nueva sesión» with «Pídele algo a la oficina». Each area also has «Pedir a esta área»,

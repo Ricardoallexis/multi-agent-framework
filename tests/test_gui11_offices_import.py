@@ -513,6 +513,48 @@ def test_the_card_of_a_plain_import_survives_a_visit_to_approvals_in_memory_only
     assert "forgetAssistant(rememberedStage)" in plain
 
 
+def test_the_view_opens_the_import_box_by_itself_only_when_a_card_is_remembered():
+    plain, view = source("import.js"), source("index.js")
+    assert "export const hasRememberedStage = () => rememberedStage !== null;" in plain
+    assert 'import { ImportOffice, exportOffice, hasRememberedStage } from "./import.js";' in view
+    assert "useState(() => (hasRememberedStage() ? {} : null))" in view    # the remembered id is written in one place and cleared by forgetStage (install, discard, the scan refusal, a 4xx)
+    assert plain.count("rememberedStage = ") == 3 and "rememberedStage = null;" in plain
+    assert "rememberedStage = card.stage_id" in plain
+    # the box that opens by itself is the plain import: no area, no reimport
+    assert "importTarget.into || null" in view and "importTarget.reimport || null" in view
+
+
+@needs_node
+def test_nothing_is_remembered_in_a_fresh_page_and_a_changed_question_drops_the_old_approval():
+    out = run_node(f"""{preamble()}
+      const plain = await import({json.dumps((EXT / "import.js").as_uri())});
+      console.log(JSON.stringify({{
+        fresh: plain.hasRememberedStage(),
+        same: m.approvalFor("is it safe?", "ap9", "is it safe?"), padded: m.approvalFor("is it safe?", "ap9", "  is it safe? "),
+        other: m.approvalFor("is it safe?", "ap9", "what is written?"), none: m.approvalFor("is it safe?", "", "is it safe?"),
+        blank: m.approvalFor("", "ap9", "x"),
+      }}));
+    """)
+    assert out == {"fresh": False, "same": "ap9", "padded": "ap9", "other": "", "none": "", "blank": ""}
+
+
+def test_the_assistant_forgets_an_approval_that_belongs_to_another_question():
+    box = source("import-assistant.js")
+    assert "approvalFor" in box.split("from \"./import-assistant-model.js\"")[0]
+    assert 'const approvalText = useRef(kept ? kept.request : "");' in box and "approvalText.current = value;" in box
+    guard = 'if (approval.current && !approvalFor(approvalText.current, approval.current, value)) { approval.current = ""; held.clear(stageId); }'
+    assert guard in box and box.index(guard) < box.index('stagePath(stageId, "explain")')
+    assert box.count("approvalId: approval.current") == 2
+
+
+def test_safe_path_is_defined_once_and_the_import_model_imports_it():
+    sources = {path.name: path.read_text(encoding="utf-8") for path in EXT.glob("*.js")}
+    defined = [name for name, body in sources.items() if re.search(r"(const|function)\s+safePath\b", body)]
+    assert defined == ["export-assistant-model.js"]
+    assert "export const safePath" in sources["export-assistant-model.js"]
+    assert re.search(r"import \{[^}]*\bsafePath\b[^}]*\} from \"\./export-assistant-model\.js\"", sources["import-assistant-model.js"])
+
+
 def test_a_gone_package_clears_what_was_shown_about_it():
     box = source("import-assistant.js")
     assert box.count("setAnswer(null); setChecks(null);") == 2                  # the checks call and ask

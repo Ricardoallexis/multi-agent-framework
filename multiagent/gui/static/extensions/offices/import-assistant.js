@@ -14,7 +14,7 @@ import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
 import { createHeldStore } from "./export-assistant-model.js";
 import {
-  TEXT_MAX, answerKind, canAsk, explainBody, failureView, pauseView, rehearsalGate, rehearsalView, rehearseBody, reportView, stagePath,
+  TEXT_MAX, answerKind, approvalFor, canAsk, explainBody, failureView, pauseView, rehearsalGate, rehearsalView, rehearseBody, reportView, stagePath,
 } from "./import-assistant-model.js";
 
 // SEC-T04 pattern (export-assistant.js): the question that waits for a secret decision survives a visit to #approvals, which
@@ -104,6 +104,7 @@ function Conversation({ token, stageId, onClose, scope }) {
     ? { ...pauseView({ reason: "secret_review_required", approval_id: kept.approvalId }), value: kept.request } : null));
   const [error, setError] = useState("");
   const approval = useRef(kept ? kept.approvalId : "");
+  const approvalText = useRef(kept ? kept.request : "");           // the question that approval was asked for
   const confirmedModel = useRef(kept ? kept.confirmedModel : "");   // the remote model the person said yes to in this box
   const alive = useRef(true);
   const advanced = mode === "advanced";
@@ -126,6 +127,8 @@ function Conversation({ token, stageId, onClose, scope }) {
     if (busy) return;
     setBusy(true); setError(""); setNotice(null);
     try {
+      // A changed question does not carry the approval of the earlier one: it asks for its own.
+      if (approval.current && !approvalFor(approvalText.current, approval.current, value)) { approval.current = ""; held.clear(stageId); }
       let reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, { confirmCloud, approvalId: approval.current }));
       if (!alive.current) return;
       // The person already said yes to this very model in this box: the same yes is sent, any other model asks again.
@@ -143,6 +146,7 @@ function Conversation({ token, stageId, onClose, scope }) {
         if (kind === "cloud_confirmation_required") confirmedModel.current = "";
         if (kind === "secret_review_required" && paused.approvalId) {
           approval.current = paused.approvalId;
+          approvalText.current = value;
           held.set(stageId, { request: value, approvalId: paused.approvalId, confirmedModel: confirmedModel.current });
         }
         setNotice({ ...paused, value });

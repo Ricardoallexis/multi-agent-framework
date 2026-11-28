@@ -144,7 +144,7 @@ const findingView = (item) => {
 };
 
 // Where each finding is. A path is shown only if it is a relative one inside the package.
-const safePath = (path) => typeof path === "string" && path !== "" && !/^([a-zA-Z]:|[\\/])/.test(path) && !/(^|[\\/])\.\.([\\/]|$)/.test(path);
+export const safePath = (path) => typeof path === "string" && path !== "" && !/^([a-zA-Z]:|[\\/])/.test(path) && !/(^|[\\/])\.\.([\\/]|$)/.test(path);
 const findingsOf = (value) => list(value).filter((item) => item && safePath(item.path)).map(findingView);
 
 // What the card shows for a draft answer and, once the server checked the choice, its preview. The simple mode shows the

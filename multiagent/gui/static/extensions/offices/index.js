@@ -10,7 +10,7 @@ import { registerHelp, registerView } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
 import { officeHref, planThreadHref, teamThreadHref } from "../../js/route.js";
 import { HELP } from "./help.js";
-import { ImportOffice, exportOffice } from "./import.js";
+import { ImportOffice, exportOffice, hasRememberedStage } from "./import.js";
 import { ExportAssistant, assistantHeld } from "./export-assistant.js";
 import { errorText, exportDownloadedText, exportFileName, exportWarningText, includeCodeVisible } from "./import-model.js";
 import { PrivacyPanel } from "./privacy.js";
@@ -219,7 +219,8 @@ export function OfficesView({ token, route }) {
   const [offline, setOffline] = useState({});
   const [listError, setListError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
-  const [importTarget, setImportTarget] = useState(null);
+  // Back from #approvals with a plain import open, the card is there without pressing anything.
+  const [importTarget, setImportTarget] = useState(() => (hasRememberedStage() ? {} : null));
   const privacyOpenFor = route?.id || null;
 
   useEffect(() => onModeChange(setMode), []);

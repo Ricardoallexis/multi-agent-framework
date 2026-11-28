@@ -181,14 +181,17 @@ def test_the_entry_is_in_the_open_project_only_and_the_box_has_no_ready_made_cho
 def test_only_add_this_stage_writes_and_the_project_id_only_travels_in_the_path():
     box, model = source("project-draft.js"), source("project-draft-model.js")
     assert box.count("apiPost(") == 2 and box.count("apiPost(createPath") == 1 and "apiPost(draftPath" in box
+    assert box.count('planPost(stagePath(stage.projectId, "plan")') == 1       # the automatic check: no model, writes nothing
     assert box.count("async function create()") == 1 and box.count("onClick=${create}") == 2    # one button per mode, one function
     assert box.count('stagePath(stage.projectId, "create")') == 1 and box.count('stagePath(stage.projectId, "draft")') == 1
-    assert box.count("disabled=${busy || !view.canCreate}") == 2
+    assert box.count("disabled=${busy || !view.canCreate}") == 2 and "canCreate: false" in box
     assert 'helpFor("project.stage_create")' in box and 'helpFor("project.draft_create")' in box
     assert "project_id" not in box.replace("projectId", "") and "project_id" not in model       # no id in any body
     assert not re.search(r"innerHTML|dangerouslySetInnerHTML|insertAdjacentHTML|setInterval|setTimeout|style=", box + model)
     assert "expected_revision: view.revision" in model and "stage: answer.draft" in model
-    assert "isConflict(problem)) { setAnswer(null)" in box                                      # a 409 drops the card: draft again
+    conflict = box[box.index("isConflict(problem))"):]
+    conflict = conflict[:conflict.index("onStale()")]
+    assert "setAnswer(null)" not in conflict and "setStale(true)" in conflict               # a 409 keeps the card, waiting for the check
 
 
 def test_no_entry_in_the_thread_of_a_run():
@@ -284,8 +287,8 @@ def test_the_card_adds_only_what_the_plan_verified_with_its_revision():
     assert [task["title"] for task in good["tasks"]] == ["Invite participants", "Run the sessions"] and good["stages"] == []
     assert good["countsText"] == "Tasks: 2"
     assert good["unauthorizedText"] == "This stage will start unauthorized. Its tasks remain pending until you authorize it."
-    assert bad["canCreate"] is False and bad["problems"] == ["A stage or task with the same id already exists, so nothing was added. Draft it again."]
-    assert old["canCreate"] is False and old["problems"] == ["Recheck this stage: the project changed since the preview. Nothing was added. Draft it again."]
+    assert bad["canCreate"] is False and bad["problems"] == ["A stage or task with the same id already exists, so nothing was added. Change something to fix it."]
+    assert old["canCreate"] is False and old["problems"] == ["The project changed since the preview. Nothing was added, and the stage was checked again."]
     assert norev["canCreate"] is False and nohash_view["canCreate"] is False and none is None
     assert out["bodies"] == [{"stage": STAGE, "expected_revision": 3, "plan_sha256": "a" * 64}, None, None, None, None, None]
     assert out["remote"] == "Drafted with cloud_fast (remote model)"
@@ -342,5 +345,82 @@ def test_every_answer_without_a_draft_has_its_sentence_in_both_languages():
     assert en["reasons"][1:5] == en["projectReasons"][1:5] and en["reasons"][6] == en["projectReasons"][6]   # the shared ones are shared
     assert en["texts"][0] == "Add a stage" and en["texts"][5] == "Draft the stage" and en["texts"][8] == "Add this stage"
     assert es["texts"][0] == "Añadir una etapa" and es["texts"][8] == "Añadir esta etapa" and es["texts"][9].startswith("No hay ninguna app ni agente")
-    assert es["failures"][0].startswith("Vuelve a comprobar esta etapa: el proyecto cambió desde la vista previa.")
+    assert es["failures"][0].startswith("El proyecto cambió desde la vista previa. No se añadió nada y la etapa se comprobó de nuevo.")
     assert en["failures"][5].startswith("The draft changed after you saw it")                       # project mode keeps its own words
+
+
+
+# --- PRY-T13: after a 409 the stage stays and is checked again, once, without a model ----------------------------------------------
+
+@needs_node
+def test_the_recheck_builds_the_card_from_the_plan_answer():
+    kept = answer(expected_revision=3, check={"ok": True, "plan": {"plan_sha256": "a" * 64}, "problems": []})
+    passed = {"plan_sha256": "b" * 64, "expected_revision": 4, "draft": STAGE}
+    script = f"""
+      const kept = {json.dumps(kept)};
+      const passed = {json.dumps(passed)};
+      const view = (r) => ({{ kind: r.kind, message: r.message, card: m.cardView(r.answer, "stage"), same: r.answer === kept }});
+      console.log(JSON.stringify({{
+        body: [m.recheckBody(kept, 4), m.recheckBody(kept, 0), m.recheckBody(null, 4), m.recheckBody({{ draft: null }}, 4)],
+        passed: view(m.recheckedAnswer(kept, 4, {{ reply: passed }})),
+        taken: view(m.recheckedAnswer(kept, 4, {{ error: {{ status: 409, message: "A stage or task id already exists", details: {{ reason: "id_collision" }} }} }})),
+        invalid: view(m.recheckedAnswer(kept, 4, {{ error: {{ status: 422, message: "bad stage", code: "invalid_request", details: {{ field: "stage" }} }} }})),
+        failed: view(m.recheckedAnswer(kept, 4, {{ error: {{ status: 0, message: "network down" }} }})),
+        gone: view(m.recheckedAnswer(kept, 4, {{ error: {{ status: 404 }} }})),
+        nohash: view(m.recheckedAnswer(kept, 4, {{ reply: {{ plan_sha256: "nope" }} }})),
+      }}));
+    """
+    for language in ("en", "es"):
+        out = run_node(preamble(language) + script)
+        assert out["body"] == [{"stage": STAGE, "expected_revision": 4}, None, None, None]        # the revision is the reloaded one
+        ok = out["passed"]
+        assert ok["kind"] == "passed" and ok["card"]["canCreate"] and ok["card"]["planSha256"] == "b" * 64 and ok["card"]["revision"] == 4
+        assert ok["card"]["title"] == "User testing"
+        assert [task["title"] for task in ok["card"]["tasks"]] == ["Invite participants", "Run the sessions"]
+        taken = out["taken"]
+        assert taken["kind"] == "problem" and taken["card"]["canCreate"] is False and len(taken["card"]["problems"]) == 1
+        assert taken["card"]["tasks"] == ok["card"]["tasks"]                                       # the corrected stage is still there
+        assert out["invalid"]["kind"] == "problem" and out["invalid"]["card"]["problems"] == ["bad stage"]
+        for name in ("failed", "gone", "nohash"):
+            assert out[name]["kind"] == "failed" and out[name]["same"] and out[name]["message"], name
+        assert out["failed"]["message"] == "network down" and out["gone"]["message"] == out["nohash"]["message"]
+    en = run_node(preamble("en") + script)
+    assert en["gone"]["message"].startswith("Could not check the stage again")
+
+
+def test_after_a_409_the_box_checks_once_with_the_reloaded_revision_and_never_adds():
+    box = source("project-draft.js")
+    assert "recheck.current = { from: stage.revision }" in box and "stage.revision === waiting.from" in box   # waits for a new revision
+    assert "recheckBody(answer, revision)" in box and "recheck.current = null" in box                    # one check per 409
+    effect = box[box.index("PRY-T13: after a 409"):box.index("async function ask")]
+    assert "create(" not in effect and "createPath" not in effect and "draftPath" not in effect          # the check never adds or drafts
+    assert "[stage && stage.revision]" in effect and "confirmCloud" not in effect and "cloudModel" not in effect   # no model
+    assert 'role="status">${t("ext.project.stage.rechecked")}' in box and "heading.current.focus()" in box
+
+
+def test_a_stale_stage_is_checked_against_the_current_revision_and_created_with_the_new_huella(snt):
+    first = project_of(snt)["revision"]
+    fresh = draft_of(snt).json()
+    assert fresh["check"]["ok"], fresh
+    old_sha = fresh["check"]["plan"]["plan_sha256"]
+    other = {"title": "Interviews", "tasks": [{"title": "Prepare the guide", "objective": ""}]}
+    plan = post(snt, stage_url("snt", "plan"), {"stage": other, "expected_revision": first}).json()
+    assert post(snt, stage_url("snt", "create"), {"stage": other, "expected_revision": first, "plan_sha256": plan["plan_sha256"]}).status_code == 200
+    now = project_of(snt)["revision"]
+    assert now != first
+    stale = post(snt, stage_url("snt", "create"), {"stage": fresh["draft"], "expected_revision": first, "plan_sha256": old_sha})
+    assert stale.status_code == 409                                                                  # what the person pressed
+    again = post(snt, stage_url("snt", "plan"), {"stage": fresh["draft"], "expected_revision": now})  # the box's check: no model
+    assert again.status_code == 200 and again.json()["plan_sha256"] != old_sha
+    assert project_of(snt)["revision"] == now                                                        # the check wrote nothing
+    made = post(snt, stage_url("snt", "create"), {"stage": fresh["draft"], "expected_revision": now, "plan_sha256": again.json()["plan_sha256"]})
+    assert made.status_code == 200
+
+
+def test_the_recheck_texts_exist_in_both_languages():
+    texts = source("i18n.js")
+    en_block, es_block = texts[:texts.index("const es = {")], texts[texts.index("const es = {"):]
+    for key in ("ext.project.stage.rechecked", "ext.project.stage.error.recheck"):
+        assert f'"{key}":' in en_block and f'"{key}":' in es_block, key
+    assert "Draft it again" not in en_block.split("ext.project.stage.error.changed")[1][:400]
+    assert "Redáctala otra vez" not in es_block

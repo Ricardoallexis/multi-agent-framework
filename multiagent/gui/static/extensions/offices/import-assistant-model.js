@@ -7,7 +7,7 @@
 // it never changes a finding, the risk box or the one approval. The pauses of the guards (a remote model, a secret, the budget,
 // a limit) are read by the same rules as the export assistant (export-assistant-model.js).
 import { t } from "../../js/i18n.js";
-import { TEXT_MAX, pauseView as exportPauseView } from "./export-assistant-model.js";
+import { TEXT_MAX, pauseView as exportPauseView, safePath } from "./export-assistant-model.js";
 import { errorText } from "./import-model.js";
 
 export { TEXT_MAX };
@@ -18,10 +18,6 @@ const text = (value) => (typeof value === "string" ? value : "");
 const list = (value) => (Array.isArray(value) ? value : []);
 const strings = (value) => list(value).filter((item) => typeof item === "string");
 const object = (value) => (value && typeof value === "object" && !Array.isArray(value) ? value : {});
-
-// A path is shown only if it is a relative one inside the package.
-const safePath = (path) => typeof path === "string" && path !== "" && !/^([a-zA-Z]:|[\\/])/.test(path)
-  && !/(^|[\\/])\.\.([\\/]|$)/.test(path);
 
 // --- the question ------------------------------------------------------------------------------------------------------
 
@@ -37,6 +33,11 @@ export function explainBody(question, { confirmCloud = false, approvalId = "" } 
   if (approvalId) body.approval_id = approvalId;
   return body;
 }
+
+// The approval kept for the question that waited is sent only with that same question (the text explainBody sends): another
+// text would be refused by the server, so it asks for its own approval from the start.
+export const approvalFor = (pausedText, approvalId, nextText) => (
+  approvalId && text(pausedText).trim() === text(nextText).trim() ? approvalId : "");
 
 // The body of POST …/rehearse: every flow of the package (the server tries up to eight).
 export const rehearseBody = () => ({});

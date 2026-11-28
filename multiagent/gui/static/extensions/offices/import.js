@@ -26,6 +26,7 @@ const BASE = "/gui/api/offices";
 // The card of a plain import survives a visit to #approvals, which unmounts this view (SEC-T04 pattern of the export assistant):
 // the staged package id lives in module memory only, so a reload starts clean.
 let rememberedStage = null;
+export const hasRememberedStage = () => rememberedStage !== null;
 const forgetStage = () => { if (rememberedStage) forgetAssistant(rememberedStage); rememberedStage = null; };
 const stagePath = (stageId) => BASE + "/stage/" + encodeURIComponent(stageId);
 const challengePath = (approvalId) => "/gui/api/approvals/" + encodeURIComponent(approvalId) + "/challenge";
