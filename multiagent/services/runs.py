@@ -1011,6 +1011,7 @@ class AcpInteractiveSessions:
         self._sessions: dict[str, dict[str, Any]] = {}
         self._opening = 0       # sessions whose process is being opened; they count against the limit
         self._history: AcpHistory | None = None
+        self._agent_epochs: dict[str, int] = {}     # bumped by close_agent; a start that began before it is retired
 
     @property
     def history(self) -> AcpHistory:
@@ -1050,6 +1051,7 @@ class AcpInteractiveSessions:
         scope = "/".join(located)
         connections = self.services.connections
         agent_id = None if agent in (None, "codex_acp") else agent
+        epoch = self._agent_epoch(agent_id) if agent_id is not None else 0     # read before any check, so a removal after it is seen
         fixed_args: tuple[str, ...] = ()
         if agent_id is None:
             executable = connections._acp_resolver(Path.cwd())
@@ -1084,7 +1086,6 @@ class AcpInteractiveSessions:
                                    details={"reason": "acp_session_limit"})
             self._opening += 1
         identifier = uuid.uuid4().hex
-        epoch = self._agent_epoch(agent_id) if agent_id is not None else 0
         keep_history = should_keep_history(self.services.offices, bundle, setting)
         sink = _AcpSink(consent, folder, history=self.history if keep_history else None, identifier=identifier)
         request = ExecutorLaunchRequest(task_id=uuid.uuid4().hex, task_envelope={}, workdir=folder,
@@ -1115,7 +1116,7 @@ class AcpInteractiveSessions:
             connections._acp_authenticated = True  # session/new succeeded; the probe alone never sets this
         if keep_history:
             try:
-                self.history.create(identifier, bundle, scope)
+                self.history.create(identifier, bundle, scope, agent_id)
             except Exception:  # noqa: BLE001 - ACP remains usable if local history cannot be initialized
                 _ACP_LOG.warning("ACP history could not be created")
                 sink.history = None
@@ -1125,8 +1126,26 @@ class AcpInteractiveSessions:
                 "cancel_early": False, "agent": agent_id}
         with self._lock:
             self._opening -= 1
-            self._sessions[identifier] = item
-        self.prompt(identifier, text)
+            retired = agent_id is not None and self._agent_epoch(agent_id) != epoch   # close_agent ran after the first check
+            if not retired:
+                self._sessions[identifier] = item
+        if retired:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001
+                pass
+            if keep_history:        # create may have failed halfway and left the file; delete tolerates a missing one
+                self.history.delete(identifier)
+            raise ServiceError(INVALID_STATE, "ACP unavailable", status=409, details={"reason": "acp_unavailable"})
+        try:
+            self.prompt(identifier, text)
+        except ServiceError as exc:
+            if exc.code == NOT_FOUND and agent_id is not None and self._agent_epoch(agent_id) != epoch:
+                if keep_history:    # close_agent ran between the registration and the first turn
+                    self.history.delete(identifier)
+                raise ServiceError(INVALID_STATE, "ACP unavailable", status=409,
+                                   details={"reason": "acp_unavailable"}) from exc
+            raise
         started = {"id": identifier, "transport": "acp", "bundle": bundle, "scope": scope,
                    "consent_configured": setting is not None, "selected": True}
         if agent_id is not None:
@@ -1135,12 +1154,12 @@ class AcpInteractiveSessions:
 
     def _agent_epoch(self, agent_id: str) -> int:
         with self._lock:
-            return self.__dict__.setdefault("_agent_epochs", {}).get(agent_id, 0)
+            return self._agent_epochs.get(agent_id, 0)
 
     def close_agent(self, agent_id: str) -> None:
         """EXA-T06: close the conversations of one own ACP agent, the live ones and the ones still opening (they close on arrival)."""
         with self._lock:
-            epochs = self.__dict__.setdefault("_agent_epochs", {})
+            epochs = self._agent_epochs
             epochs[agent_id] = epochs.get(agent_id, 0) + 1
             sessions = [item for item in self._sessions.values() if item.get("agent") == agent_id]
             self._sessions = {key: item for key, item in self._sessions.items() if item.get("agent") != agent_id}

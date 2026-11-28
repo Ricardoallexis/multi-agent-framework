@@ -40,6 +40,7 @@ from .runs import _clean  # the same cleaning as the run view: no *_path keys, b
 BATCH = 500
 _stopping = threading.Event()  # set when the server starts to stop; every stream then ends at once
 _SLICE = 0.1  # seconds between two checks of that flag while a stream waits
+_READ_SPACING = 0.025  # minimum time between reads prompted by local commits
 
 
 def request_shutdown() -> None:
@@ -56,8 +57,8 @@ def reset_shutdown() -> None:
     _stopping.clear()
 
 
-async def _pause(seconds: float, wake: asyncio.Event | None = None) -> None:
-    """Sleep up to ``seconds``, returning at once when the flag is set.
+async def _pause(seconds: float, wake: asyncio.Event | None = None) -> bool:
+    """Sleep up to ``seconds``; return true on a wake, or false on timeout or shutdown.
 
     Not ``threading.Event.wait`` in a worker thread: each open stream would hold one of AnyIO's threads
     for its whole poll interval. The flag is checked every ``_SLICE`` seconds instead.
@@ -66,16 +67,30 @@ async def _pause(seconds: float, wake: asyncio.Event | None = None) -> None:
     while not _stopping.is_set():
         left = deadline - time.monotonic()
         if left <= 0:
-            return
+            return False
         delay = min(left, _SLICE)
         if wake is None:
             await asyncio.sleep(delay)
         else:
             try:
                 await asyncio.wait_for(wake.wait(), delay)
-                return
+                return True
             except asyncio.TimeoutError:
                 pass
+    return False
+
+
+async def _space_woken_read(last_read: float) -> None:
+    """Coalesce commits until 25 ms after the previous read, checking shutdown promptly."""
+    while not _stopping.is_set():
+        left = _spacing_remaining(last_read, time.monotonic())
+        if left <= 0:
+            return
+        await asyncio.sleep(min(left, 0.005))
+
+
+def _spacing_remaining(last_read: float, now: float) -> float:
+    return max(0.0, last_read + _READ_SPACING - now)
 
 
 def read_after(store, after: int, limit: int = BATCH, run_id: str | None = None) -> list[dict[str, Any]]:
@@ -108,10 +123,17 @@ async def stream(store, *, after: int, heartbeat: float, poll: float, max_second
     try:
         yield ": connected\n\n"
         cursor = after
+        last_read = None
+        woken = False
         while True:
             if is_shutting_down():
                 return
+            if woken and last_read is not None:
+                await _space_woken_read(last_read)
+                if is_shutting_down():
+                    return
             wake.clear()
+            last_read = time.monotonic()
             events = await anyio.to_thread.run_sync(read_after, store, cursor, BATCH, run_id)
             for event in events:
                 cursor = event["id"]
@@ -120,13 +142,14 @@ async def stream(store, *, after: int, heartbeat: float, poll: float, max_second
             if events:
                 last_beat = now
                 if len(events) == BATCH:
+                    woken = False  # drain an existing backlog without spacing its pages
                     continue
             elif now - last_beat >= heartbeat:
                 last_beat = now
                 yield ": heartbeat\n\n"
             if max_seconds and now - started >= max_seconds:
                 return
-            await _pause(poll, wake)
+            woken = await _pause(poll, wake)
     finally:
         cancel()
 
@@ -277,10 +300,17 @@ async def stream_project(read: Callable[[], int | None], *, after: int, interval
         cancel = lambda: None
     try:
         yield ": connected\n\n"
+        last_read = None
+        woken = False
         while True:
             if is_shutting_down():
                 return
+            if woken and last_read is not None:
+                await _space_woken_read(last_read)
+                if is_shutting_down():
+                    return
             wake.clear()
+            last_read = time.monotonic()
             seq = await anyio.to_thread.run_sync(read)
             if seq is None:
                 return
@@ -294,6 +324,6 @@ async def stream_project(read: Callable[[], int | None], *, after: int, interval
                 yield ": heartbeat\n\n"
             if max_seconds and now - started >= max_seconds:
                 return
-            await _pause(interval, wake)
+            woken = await _pause(interval, wake)
     finally:
         cancel()

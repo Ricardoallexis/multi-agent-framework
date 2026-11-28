@@ -837,6 +837,89 @@ def test_close_agent_also_closes_a_conversation_that_is_still_opening(world):
     assert world.services.runs.acp._sessions == {} and world.services.runs.acp._opening == 0
 
 
+def test_close_agent_between_the_history_file_and_the_registration_leaves_nothing(world):
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+
+    class Quick:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            return SimpleNamespace(prompt=lambda text: None, cancel=lambda: True, close=lambda: closed.append(True))
+
+    acp.transport_factory = Quick
+    original = acp.history.create
+
+    def create_then_close(*args, **kwargs):
+        original(*args, **kwargs)
+        acp.close_agent(agent["id"])       # lands in the gap after the first comparison, before the registration
+
+    acp.history.create = create_then_close
+    with pytest.raises(ServiceError) as caught:
+        acp.start("office-area", "hello", agent["id"])
+    assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def _quick_transport(acp, closed):
+    class Quick:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            return SimpleNamespace(prompt=lambda text: None, cancel=lambda: True, close=lambda: closed.append(True))
+
+    acp.transport_factory = Quick
+
+
+def test_a_removal_after_the_declaration_is_read_and_before_the_transport_opens_leaves_nothing(world):
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    agents = world.services.acp_agents
+    original = agents.launch_target
+
+    def launch_then_remove(agent_id):
+        target = original(agent_id)
+        acp.close_agent(agent_id)       # the whole removal lands after the declaration was read
+        return target
+
+    agents.launch_target = launch_then_remove
+    with pytest.raises(ServiceError) as caught:
+        acp.start("office-area", "hello", agent["id"])
+    assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+    assert acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def test_close_agent_between_the_registration_and_the_first_turn_leaves_nothing(world):
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    original = acp.prompt
+
+    def close_then_prompt(identifier, text):
+        acp.close_agent(agent["id"])    # lands in the gap after the registration, before the first turn
+        return original(identifier, text)
+
+    acp.prompt = close_then_prompt
+    with pytest.raises(ServiceError) as caught:
+        acp.start("office-area", "hello", agent["id"])
+    assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def test_a_conversation_of_an_own_agent_saves_its_id_in_the_header(world):
+    agent = ready(world)
+    started = api(world, "POST", "/threads/acp", {"bundle": "office-area", "text": "hello", "agent": agent["id"]}).json()
+    wait_turn(world, started["id"])
+    listed = api(world, "GET", "/threads/acp").json()["conversations"]
+    assert [row.get("agent") for row in listed if row["id"] == started["id"]] == [agent["id"]]
+
+
 def test_active_ids_keeps_its_old_meaning(world):
     agent = ready(world)
     activations = world.services.executor_activations

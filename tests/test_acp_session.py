@@ -155,6 +155,9 @@ def test_saved_history_survives_new_session_service_and_routes_delete_it(env):
     assert [item["kind"] for item in saved.json()["events"]] == ["prompt", "message", "end_turn"]
     rows = client.get("/gui/api/threads/acp", headers=headers).json()["conversations"]
     assert rows[0]["id"] == identifier and rows[0]["active"] is False
+    assert "agent" not in rows[0]       # a Codex ACP conversation carries no agent
+    assert '"agent"' not in (services.runs.acp.history.folder / f"{identifier}.jsonl").read_text(
+        encoding="utf-8").splitlines()[0]
     assert "id: 1\nevent: item" in client.get(f"/gui/api/threads/acp/{identifier}/stream?after=3",
                                                headers=headers).text
     assert client.post(f"/gui/api/threads/acp/{identifier}/delete", headers=headers, json={}).json()["deleted"] is True

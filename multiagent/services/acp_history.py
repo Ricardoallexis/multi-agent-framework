@@ -21,11 +21,18 @@ MAX_BYTES = 2 * 1024 * 1024
 MAX_FILES = 200
 AGE = timedelta(days=30)
 _ID = re.compile(r"[0-9a-f]{32}\Z")
+_AGENT_ID = re.compile(r"[a-z][a-z0-9-]{1,31}\Z")   # same shape as an own ACP agent id
 _LOG = logging.getLogger(__name__)
 
 
 def valid_id(identifier: str) -> bool:
     return isinstance(identifier, str) and _ID.fullmatch(identifier) is not None
+
+
+def _agent_of(header: dict[str, Any]) -> str | None:
+    """The own agent a saved conversation belonged to; absent or malformed means Codex ACP."""
+    agent = header.get("agent")
+    return agent if isinstance(agent, str) and _AGENT_ID.fullmatch(agent) else None
 
 
 def _cutoff() -> float:
@@ -173,7 +180,7 @@ class AcpHistory:
     def _path(self, identifier: str) -> Path | None:
         return self.folder / f"{identifier}.jsonl" if valid_id(identifier) else None
 
-    def create(self, identifier: str, bundle: str, scope: str) -> None:
+    def create(self, identifier: str, bundle: str, scope: str, agent: str | None = None) -> None:
         path = self._path(identifier)
         if path is None:
             raise ValueError("Invalid ACP history id")
@@ -183,6 +190,8 @@ class AcpHistory:
             office, area = scope.split("/", 1)
             header = {"schema": SCHEMA, "id": identifier, "bundle": bundle, "scope": scope,
                       "office": office, "area": area, "started_at": _instant()}
+            if isinstance(agent, str) and _AGENT_ID.fullmatch(agent):
+                header["agent"] = agent     # optional: a file without it is a Codex ACP conversation
             with path.open("x", encoding="utf-8") as output:
                 output.write(json.dumps(header, ensure_ascii=False) + "\n")
         self.purge()
@@ -279,6 +288,9 @@ class AcpHistory:
                              "message_count": sum(event["kind"] in ("prompt", "message") for event in events),
                              "active": path.stem in active, "unreadable": partial,
                              "redacted": any(event.get("redacted") for event in events)})
+                agent = _agent_of(header)
+                if agent is not None:
+                    rows[-1]["agent"] = agent
             except (OSError, UnicodeError, ValueError, KeyError, TypeError):
                 rows.append({"id": path.stem, "unreadable": True, "active": path.stem in active})
         return sorted(rows, key=lambda row: row.get("last_message_at", ""), reverse=True)[:MAX_FILES]

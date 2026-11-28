@@ -9,8 +9,10 @@ import { TASK_STATE_TEXT } from "./plan-card-model.js";
 export const POLL_MS = 4000;
 export const THREAD_WAKE_MS = 2000;
 export const threadWakeDelay = (lastReadAt, now) => lastReadAt === null ? 0 : Math.max(0, THREAD_WAKE_MS - (now - lastReadAt));
-export const createThread = () => ({ entries: [], cursor: 0, status: "", loaded: false });
+export const createThread = () => ({ entries: [], cursor: 0, streamCursor: 0, status: "", loaded: false });
 export const pollAfter = (state) => Math.max(0, state.cursor - 1);
+// RND-T10: the SSE stream's `after` is a store-wide event id, not the per-run position. A server that does not send it keeps the old lower bound.
+export const streamAfter = (state) => String(state.streamCursor || state.cursor);
 
 export function entryKey(entry) {
   return [entry.seq, entry.kind, entry.step_id || "", entry.attempt ?? "", entry.message_id || "",
@@ -23,6 +25,7 @@ export function mergeThread(state, page) {
   // Array.sort is stable: synthetic entries that share a seq keep the order in which they arrived.
   const entries = [...byKey.values()].sort((a, b) => a.seq - b.seq);
   const cursor = Math.max(state.cursor, page.cursor || 0);
+  const streamCursor = Math.max(state.streamCursor || 0, page.stream_cursor || 0);
   const status = page.status || state.status;
   // A terminal run always ends with its closing message, even if the page that brought the status did not repeat it.
   if (isTerminal(status) && !entries.some((entry) => entry.kind === "final")) {
@@ -32,7 +35,7 @@ export function mergeThread(state, page) {
   const active = page.status === "waiting_human"
     ? [...entries].reverse().find((entry) => entry.kind === "waiting" && entry.decision) : null;
   return { entries: entries.map((entry) => entry.kind === "waiting" && entry !== active
-    ? { ...entry, decision: null } : entry), cursor, status, loaded: true };
+    ? { ...entry, decision: null } : entry), cursor, streamCursor, status, loaded: true };
 }
 
 export const isTerminal = (status) => ["completed", "failed", "cancelled", "rejected"].includes(status);

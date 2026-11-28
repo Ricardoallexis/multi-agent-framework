@@ -614,8 +614,9 @@ activation pauses and the card says what changed. “Remove” asks first, close
 deletes its activation; its saved conversations stay. An entry that no longer passes the rules is shown as not valid,
 with its reason, and can only be edited or removed. “Start a conversation” appears on an active, valid and checked
 agent and opens the same ACP thread, titled and labelled with the agent's name. The agent serves conversations in the
-app only, never workflow steps. A saved conversation of your own agent is still listed on the Codex ACP card and opens
-as a Codex ACP conversation, because the saved history does not record the agent.
+app only, never workflow steps. A saved conversation of your own agent is listed on the Codex ACP card and opens under
+that agent's name, or as a generic agent if it was removed; conversations saved before this change still open as Codex
+ACP until they expire.
 
 *Probar conexión and the provider certificates.* A model card has **Probar conexión**
 (`POST /gui/api/connections/{id}/probe`). It makes one request that generates no text:

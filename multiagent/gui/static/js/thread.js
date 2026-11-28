@@ -13,7 +13,7 @@ import { DocumentCard } from "./document-card.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { acpStartHref, acpThreadHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
-import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, entryKey, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter,
+import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, entryKey, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
   nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, shortcutsFor,
   ACP_AGENTS_PATH, ACP_LIST_PATH, ACP_START_PATH, acpBundleOf, acpConsentReadPath, acpDeletePath, acpHistoryWarningKey, acpStartBody, acpStartFailure,
   acpStartedId, acpText, acpWho, acpComposerState, acpNeedsConsentNotice, acpPath, acpStreamPath, applyAcpStreamBlock, createAcpThread, groupAcpEvents,
@@ -134,9 +134,9 @@ export function RunThread({ token, runId }) {
     current.current = createThread(); setThread(current.current); setReviewView(null); setRunLimit(null); setRunSteps(null); setDecisions({}); setError(null);
     load(true).then(() => {
       if (stopped || isTerminal(current.current.status)) return;
-      // The thread cursor is per-run; it is only a lower bound for the store-wide SSE id.
+      // RND-T10: the page's stream_cursor is the store-wide SSE id; the per-run cursor is only a lower bound for an older server.
       stopStream = startStream({
-        token, session: "framework:" + runId, after: String(current.current.cursor), onStatus: () => {},
+        token, session: "framework:" + runId, after: streamAfter(current.current), onStatus: () => {},
         onEvent: () => {
           if (stopped || document.hidden || isTerminal(current.current.status)) return;
           wake();

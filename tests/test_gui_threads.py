@@ -195,3 +195,43 @@ def test_every_thread_page_carries_the_steps_even_with_a_cursor(env):
     assert [entry["seq"] for entry in partial["entries"]] == [e["seq"] for e in full["entries"] if e["seq"] > first["cursor"]]
     later = get(env, run_id, after=full["cursor"]).json()
     assert later["steps"] == full["steps"] and later["entries"] == []     # `after` filters only the entries
+
+
+# -------- RND-T10: the stream cursor is the store-wide event id --------
+def test_rnd_t10_stream_cursor_is_the_store_wide_id_of_the_last_event(env):
+    from multiagent.gui.events import read_after
+    create(env)
+    second = create(env)
+    assert env.services.system.worker.process_once()
+    store = env.services.system.store
+    page = get(env, second).json()
+    last = store.get_run(second)["events"][-1]
+    assert page["stream_cursor"] == last["id"] and page["cursor"] == last["seq"]
+    assert page["stream_cursor"] > page["cursor"]   # a second run: its position is below the store-wide id
+    assert read_after(store, page["stream_cursor"], run_id=second) == []
+    assert get(env, second, after=page["cursor"]).json()["stream_cursor"] == page["stream_cursor"]
+
+
+def test_rnd_t10_stream_cursor_is_zero_for_a_run_without_events(env, monkeypatch):
+    import multiagent.gui.threads_api as module
+    run = {"id": "r", "status": "queued", "workflow_id": "w", "events": [], "artifacts": [], "request": {}}
+    monkeypatch.setattr(module, "run_view", lambda services, item: {
+        "steps": [], "artifacts": [], "project_name": None, "project_id": None, "project_title": None,
+        "execution_mode": None})
+    page = module.build_thread(env.services, run)
+    assert page["stream_cursor"] == 0 and page["cursor"] == 0
+
+
+def test_rnd_t10_a_bundle_run_gets_the_id_of_its_own_store(env):
+    from multiagent.gui.events import read_after
+    response = env.client.post("/gui/api/runs", headers={"Authorization": f"Bearer {env.token}"}, json={
+        "workflow_id": "spec_review", "bundle": "team", "project_name": "Bundle stream",
+        "inputs": {"spec_text": "Synthetic requirement"}})
+    assert response.status_code == 202, response.text
+    run_id = response.json()["id"]
+    page = get(env, run_id).json()
+    bundle_store = env.services.runs._find(run_id).store
+    assert bundle_store is not env.services.system.store
+    assert page["stream_cursor"] >= page["cursor"] >= 1
+    assert read_after(bundle_store, page["stream_cursor"], run_id=run_id) == []
+    assert read_after(bundle_store, 0, run_id=run_id)[-1]["id"] == page["stream_cursor"]

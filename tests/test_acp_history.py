@@ -3,6 +3,7 @@
 """Saved ACP turns use only local synthetic data and never open an adapter."""
 from __future__ import annotations
 
+import json
 import os
 from datetime import datetime, timedelta, timezone
 
@@ -195,3 +196,40 @@ def test_write_failure_reports_warning_without_interrupting_turn(tmp_path):
     sink.on_event(AgentEvent("end_turn", data={"stop_reason": "end_turn"}))
     assert sink.history_warning == "history_not_saved"
     assert [item["kind"] for item in sink.page(0)] == ["prompt", "end_turn", "error"]
+
+
+def test_the_header_carries_agent_only_for_an_own_agent_and_the_list_returns_it(tmp_path):
+    history = AcpHistory(tmp_path)
+    own, codex = "1" * 32, "2" * 32
+    history.create(own, "sample-area", "office/area", "my-agent")
+    history.create(codex, "sample-area", "office/area")
+    assert json.loads((history.folder / f"{own}.jsonl").read_text(encoding="utf-8").splitlines()[0])["agent"] == "my-agent"
+    assert "agent" not in json.loads((history.folder / f"{codex}.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    rows = {row["id"]: row for row in history.list()}
+    assert rows[own]["agent"] == "my-agent" and "agent" not in rows[codex]
+    assert history.page(own)["saved"] is True
+
+
+def test_a_file_saved_before_the_agent_field_reads_and_lists_as_codex(tmp_path):
+    history = AcpHistory(tmp_path)
+    identifier = "3" * 32
+    history.folder.mkdir(parents=True)
+    old = {"schema": "maf.acp-history/1", "id": identifier, "bundle": "sample-area", "scope": "office/area",
+           "office": "office", "area": "area", "started_at": "2026-11-20T10:00:00+00:00"}
+    (history.folder / f"{identifier}.jsonl").write_text(json.dumps(old) + "\n", encoding="utf-8")
+    assert history.page(identifier)["saved"] is True
+    assert [row for row in history.list() if row["id"] == identifier and "agent" not in row and not row.get("unreadable")]
+
+
+@pytest.mark.parametrize("bad", ["Not An Id", "../x", "", 7, ["a"], "-x", "a" * 40])
+def test_a_malformed_agent_is_ignored_on_write_and_on_read(tmp_path, bad):
+    history = AcpHistory(tmp_path)
+    written, read = "4" * 32, "5" * 32
+    history.create(written, "sample-area", "office/area", bad)
+    assert "agent" not in json.loads((history.folder / f"{written}.jsonl").read_text(encoding="utf-8").splitlines()[0])
+    header = {"schema": "maf.acp-history/1", "id": read, "bundle": "sample-area", "scope": "office/area",
+              "office": "office", "area": "area", "started_at": "2026-11-20T10:00:00+00:00", "agent": bad}
+    (history.folder / f"{read}.jsonl").write_text(json.dumps(header) + "\n", encoding="utf-8")
+    rows = {row["id"]: row for row in history.list()}
+    assert "agent" not in rows[read] and rows[read]["bundle"] == "sample-area"
+    assert history.page(read)["saved"] is True

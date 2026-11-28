@@ -114,7 +114,7 @@ export function historyRows(payload) {
   return list.filter((item) => item && typeof item.id === "string" && item.id).map((item) => {
     const readable = typeof item.bundle === "string" && item.bundle !== "" && typeof item.started_at === "string";
     const where = [text(item.office), text(item.area)].filter(Boolean).join(" / ");
-    return { id: item.id, href: acpThreadHref(item.id), readable, bundle: readable ? item.bundle : "",
+    return { id: item.id, href: acpThreadHref(item.id, typeof item.agent === "string" ? item.agent : ""), readable, bundle: readable ? item.bundle : "",
       label: readable ? where || item.bundle : "", when: readable ? historyWhen(item.last_message_at || item.started_at) : "",
       count: Number.isInteger(item.message_count) ? item.message_count : 0, unreadable: item.unreadable === true,
       active: item.active === true, redacted: item.redacted === true };

@@ -209,6 +209,8 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
                         "output": _clean(artifact.get("data")) if run["status"] == "completed" and artifact else None,
                         "error": _clean(run.get("error") or "") if run["status"] == "failed" else ""})
     return {"run_id": run["id"], "status": run["status"], "cursor": events[-1]["seq"] if events else 0,
+            # RND-T10: the store-wide ``run_events.id`` of the last event, which is what the SSE stream's ``after`` means.
+            "stream_cursor": events[-1]["id"] if events else 0,
             "entries": [entry for entry in entries if entry["seq"] > after], "steps": view["steps"]}
 
 

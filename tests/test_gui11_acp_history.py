@@ -267,6 +267,17 @@ def test_the_list_shows_area_date_and_message_count_and_marks_what_cannot_be_rea
 
 
 @needs_node
+def test_a_row_with_an_agent_links_with_it_and_one_without_keeps_todays_link():
+    listed = {"conversations": [
+        {"id": "a" * 32, "bundle": "office__area", "started_at": "2026-11-26T12:00:00+00:00", "agent": "my-agent"},
+        {"id": "b" * 32, "bundle": "office__area", "started_at": "2026-11-26T12:00:00+00:00"},
+        {"id": "c" * 32, "bundle": "office__area", "started_at": "2026-11-26T12:00:00+00:00", "agent": 7}]}
+    rows = node(f"""console.log(JSON.stringify(acp.historyRows({json.dumps(listed)})));""")
+    assert [row["href"] for row in rows] == ["#new/acp/" + "a" * 32 + "/agent/my-agent", "#new/acp/" + "b" * 32,
+                                             "#new/acp/" + "c" * 32]
+
+
+@needs_node
 def test_rows_of_one_area_are_found_by_package_and_an_empty_package_matches_nothing():
     result = node(f"""
       const rows = acp.historyRows({json.dumps(LISTED)});

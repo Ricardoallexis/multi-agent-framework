@@ -42,7 +42,7 @@ def test_run_thread_follows_its_stream_and_closes_it():
     run = source[source.index("export function RunThread"):source.index("// AVA-T05: the message box")]
     assert 'import { parseBlock, startStream } from "./stream.js";' in source
     assert 'session: "framework:" + runId' in run
-    assert 'after: String(current.current.cursor)' in run
+    assert 'after: streamAfter(current.current)' in run   # RND-T10: was String(current.current.cursor)
     assert 'onEvent: () => {' in run and 'wake();' in run
     assert 'const page = await apiGet("/gui/api/threads/runs/"' in run
     assert 'setInterval(() => { if (!isTerminal(current.current.status)) wake(); }, POLL_MS)' in run
@@ -51,3 +51,21 @@ def test_run_thread_follows_its_stream_and_closes_it():
     assert 'stopStream();' in run
     assert 'if (stopped || document.hidden || isTerminal(current.current.status)) return;' in run
     assert 'quietTimer = setTimeout(wake, THREAD_WAKE_MS)' in run
+
+
+@needs_node
+def test_rnd_t10_the_stream_opens_at_the_store_wide_cursor_and_falls_back_to_the_run_cursor():
+    script = f"import {{ createThread, mergeThread, streamAfter }} from {json.dumps((JS / 'thread-model.js').as_uri())};\n" + """
+      const entry = { seq: 3, kind: "step", step_id: "a", attempt: 1 };
+      const fresh = mergeThread(createThread(), { cursor: 3, stream_cursor: 41, status: "running", entries: [entry] });
+      const older = mergeThread(createThread(), { cursor: 3, status: "running", entries: [entry] });
+      // a later page that lacks the key (or is behind) never lowers what the thread has seen
+      const kept = mergeThread(fresh, { cursor: 3, status: "running", entries: [] });
+      const empty = mergeThread(createThread(), { cursor: 0, stream_cursor: 0, status: "running", entries: [] });
+      console.log(JSON.stringify({ fresh: streamAfter(fresh), older: streamAfter(older), kept: streamAfter(kept),
+        empty: streamAfter(empty), initial: streamAfter(createThread()) }));
+    """
+    result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                            encoding="utf-8", timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"fresh": "41", "older": "3", "kept": "41", "empty": "0", "initial": "0"}
