@@ -72,6 +72,17 @@ def test_the_local_folder_can_be_removed_and_stays_removed(closed):
     assert not any(tmp_path.rglob("multiagent.db"))
 
 
+def test_close_releases_task_graph_watcher(tmp_path):
+    services = make_services(tmp_path)
+    services.tasks.create_group("G", "Group", actor="user", authorized=True)
+    services.tasks.list_tasks()
+    db = services.system.store.db
+    assert db._version_watcher.conn is not None
+    services.runs.close()
+    assert db._version_watcher.conn is None
+    shutil.rmtree(tmp_path / "local")
+
+
 def test_after_close_a_call_does_not_build_the_runtime_of_a_package(tmp_path):
     services = make_services(tmp_path)
     services.runs.close()

@@ -125,14 +125,28 @@ def test_close_releases_files_and_later_reopens(tmp_path):
     db = make_db(tmp_path)
     with db.tx() as conn:
         conn.execute("CREATE TABLE items (value INTEGER)")
+    first_version = db.data_version()
+    assert db._version_watcher.conn is not None
     path = db.path
     db.close()
+    assert db._version_watcher.conn is None
     for suffix in ("-shm", "-wal", ""):
         file = path.with_name(path.name + suffix)
         if file.exists():
             file.unlink()
     with db.connect() as conn:
         assert conn.execute("SELECT 1").fetchone()[0] == 1
+    assert db.data_version()[0] > first_version[0]
+
+
+def test_close_all_releases_version_watchers(tmp_path):
+    first = make_db(tmp_path / "first")
+    second = make_db(tmp_path / "second")
+    first.data_version()
+    second.data_version()
+    Database.close_all()
+    assert first._version_watcher.conn is None
+    assert second._version_watcher.conn is None
 
 
 def test_cross_thread_close_retires_active_lease(tmp_path):

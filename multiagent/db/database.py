@@ -111,6 +111,33 @@ class _Pool:
             self.entries = retained
 
 
+class _VersionWatcher:
+    """A connection that never writes, so its data version observes every commit."""
+
+    def __init__(self, path: Path):
+        self.path = path
+        self.lock = threading.Lock()
+        self.conn: sqlite3.Connection | None = None
+        self.generation = 0
+
+    def read(self) -> tuple[int, int]:
+        with self.lock:
+            if self.conn is None:
+                self.conn = sqlite3.connect(self.path, timeout=30, check_same_thread=False)
+            cursor = self.conn.execute("PRAGMA data_version")
+            try:
+                return self.generation, int(cursor.fetchone()[0])
+            finally:
+                cursor.close()
+
+    def close(self) -> None:
+        with self.lock:
+            self.generation += 1
+            if self.conn is not None:
+                self.conn.close()
+                self.conn = None
+
+
 class Database:
     """Simple SQLite access without premature repository abstractions."""
 
@@ -119,9 +146,10 @@ class Database:
         self.path = settings.db_path
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._pool = _Pool()
+        self._version_watcher = _VersionWatcher(self.path)
         self._subscribers: dict[int, Callable[[], None]] | None = None
         self._next_subscription = 0
-        self._finalizer = weakref.finalize(self, self._pool.close_all)
+        self._finalizer = weakref.finalize(self, self._close_handles, self._pool, self._version_watcher)
         _DATABASES.add(self)
         # Called with (run_id, event_type, payload, event_id) after a run event is stored (CAP-T21: the OpenTelemetry
         # spans follow the domain events). Best effort: whatever a listener raises never reaches the writer.
@@ -216,7 +244,16 @@ class Database:
 
     def close(self) -> None:
         """Close idle handles and retire active ones when their leases end."""
-        self._pool.close_all()
+        self._close_handles(self._pool, self._version_watcher)
+
+    @staticmethod
+    def _close_handles(pool: _Pool, watcher: _VersionWatcher) -> None:
+        pool.close_all()
+        watcher.close()
+
+    def data_version(self) -> tuple[int, int]:
+        """Return a monitor epoch and SQLite version, independent of writer handles."""
+        return self._version_watcher.read()
 
     @staticmethod
     def close_all() -> None:

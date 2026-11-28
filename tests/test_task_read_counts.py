@@ -20,9 +20,9 @@ from multiagent.services.tasks import TaskServices
 from multiagent.tasks import graph
 
 
-def make_tasks(tmp_path: Path):
+def make_tasks(tmp_path: Path, **options):
     settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False,
-                        gemini_api_key="", openai_api_key="", openai_enabled=False)
+                        gemini_api_key="", openai_api_key="", openai_enabled=False, **options)
     return ApplicationServices.create(settings, dry_run=True).tasks
 
 
@@ -64,7 +64,7 @@ def fill(tasks, count: int, *, group: str = "G") -> None:
 
 @pytest.mark.parametrize("count", [10, 300])
 def test_reading_operations_open_one_connection_and_read_the_task_table_once(tmp_path, count):
-    tasks = make_tasks(tmp_path)
+    tasks = make_tasks(tmp_path, task_graph_cache=False)
     fill(tasks, count)
     middle = f"T{count // 2:04d}"
     for name, call in (("list_tasks", lambda: tasks.list_tasks(group_id="G")),
@@ -76,6 +76,24 @@ def test_reading_operations_open_one_connection_and_read_the_task_table_once(tmp
             call()
         # One task is read from its own rows and its neighbours': the table is not read at all.
         assert (name, opened[0], reads[0]) == (name, 1, 0 if name == "get_task" else 1)
+
+
+def test_cached_listings_count_connection_leases_and_task_table_reads(tmp_path):
+    tasks = make_tasks(tmp_path)
+    tasks.create_group("G", "Group", actor="user", authorized=True)
+    tasks.create_task("G", "A", "First", actor="user")
+
+    with counted() as (opened, reads):
+        assert [task["id"] for task in tasks.list_tasks()] == ["A"]
+    assert (opened[0], reads[0]) == (1, 1)
+
+    with counted() as (opened, reads):
+        assert tasks.list_groups()[0]["counts"] == {"ready": 1}
+    assert (opened[0], reads[0]) == (1, 0)
+
+    with counted() as (opened, reads):
+        assert tasks.list_groups()[0]["counts"] == {"ready": 1}
+    assert (opened[0], reads[0]) == (0, 0)
 
 
 def test_list_groups_reads_the_graph_once_for_many_groups(tmp_path):
@@ -307,3 +325,20 @@ def test_the_listed_provenance_is_the_one_of_each_task(tmp_path):
     for task_id, view in listed.items():
         assert view == tasks.get_task(task_id)
     assert tasks.get_group("G")["provenance"]["source_key"] == "rnd:t04"
+
+
+@pytest.mark.parametrize("seed", [1, 7, 2026])
+def test_cached_and_uncached_public_graphs_are_equal(tmp_path, seed):
+    cached = make_tasks(tmp_path)
+    random_graph(cached, seed)
+    plain_settings = cached.store.db.settings.model_copy(update={"task_graph_cache": False})
+    plain = TaskServices(type("Services", (), {"system": type("System", (),
+                         {"db": Database(plain_settings)})()})())
+    for call in (
+        lambda tasks: tasks.list_tasks(),
+        lambda tasks: tasks.list_tasks(status="blocked"),
+        lambda tasks: tasks.ready_tasks(),
+        lambda tasks: tasks.list_groups(),
+    ):
+        assert call(cached) == call(plain)
+        assert call(cached) == call(plain)

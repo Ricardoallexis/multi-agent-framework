@@ -80,6 +80,18 @@ def bench_task_graph_scaling(*, quick: bool = False, large: bool = False,
 
         total_ms = (time.perf_counter() - t_init0) * 1000.0
         _, peak_bytes = tracemalloc.get_traced_memory()
+
+        t_repeat0 = time.perf_counter()
+        repeated = tasks.list_tasks(group_id="G")
+        repeat_ms = (time.perf_counter() - t_repeat0) * 1000.0
+        assert len(repeated) == len(listed)
+
+        with tasks.store.transaction() as conn:
+            tasks.store.append_event(conn, "bench.unrelated", actor="bench")
+        t_unrelated0 = time.perf_counter()
+        after_unrelated = tasks.list_tasks(group_id="G")
+        after_unrelated_ms = (time.perf_counter() - t_unrelated0) * 1000.0
+        assert len(after_unrelated) == len(listed)
         tracemalloc.stop()
         _close_app(app)
 
@@ -88,6 +100,8 @@ def bench_task_graph_scaling(*, quick: bool = False, large: bool = False,
             "listed_count": len(listed),
             "create_task_ms": _stats(create_ms),
             "list_tasks_ms": round(list_ms, 3),
+            "list_tasks_repeat_ms": round(repeat_ms, 3),
+            "list_tasks_after_unrelated_commit_ms": round(after_unrelated_ms, 3),
             "get_envelope_sample_ms": _stats(env_ms),
             "total_build_and_read_ms": round(total_ms, 2),
             "tracemalloc_peak_kib": round(peak_bytes / 1024.0, 2),
