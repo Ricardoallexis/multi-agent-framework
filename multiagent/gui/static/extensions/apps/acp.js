@@ -8,7 +8,7 @@ import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
 import { acpStartHref } from "../../js/route.js";
 import { t } from "../../js/i18n.js";
-import { ACP_DELETE_ALL_PATH, ACP_ID, ACP_LIST_PATH, ACP_PROBE_PATH, ACP_CONSENT_PATH, NEW_SESSION_HREF, acpDeletePath, consentBody,
+import { ACP_DELETE_ALL_PATH, ACP_HISTORY_PATH, ACP_ID, ACP_LIST_PATH, ACP_PROBE_PATH, ACP_CONSENT_PATH, NEW_SESSION_HREF, acpDeletePath, consentBody,
   consentFailureText, consentNote, consentReadPath, consentStateText, consentView, historyBody, historyRetentionText, historyRows,
   historyStateText, notReadyFailure, officeChoices, rowsOfBundle } from "./acp-model.js";
 
@@ -173,13 +173,12 @@ function ConsentBox({ token, bundle, history }) {
     }
   }
 
-  // The switch only changes `keep_history`; the write permission goes along as it is. It needs a saved consent: a PUT of an area that
-  // never had one would create it, and a consent grants reading, so the switch waits for the person to set it up first.
+  // The switch saves only the history choice, apart from the consent: it works before any consent exists and gives no permission.
   async function saveHistory(next) {
-    if (busy || !consent || !consent.configured) return;
+    if (busy || !consent) return;
     setBusy(true); setProblem(""); setSaved(false); setRemoved(false);
     try {
-      const view = consentView(await apiPut(ACP_CONSENT_PATH, token, historyBody(bundle, consent.allowWrite, next)));
+      const view = consentView(await apiPut(ACP_HISTORY_PATH, token, historyBody(bundle, next)));
       setConsent(view); setAllowWrite(view.allowWrite); setOffer(!view.keepHistory);
       history.reload();
     } catch (failure) {
@@ -231,14 +230,14 @@ function ConsentBox({ token, bundle, history }) {
     ${consent && html`<div class="apps-acp-history-setting">
       <div class="apps-acp-check">
         <button type="button" class="apps-acp-switch" role="switch" aria-checked=${consent.keepHistory ? "true" : "false"}
-          disabled=${busy || !consent.configured} ...${helpFor("apps.acp_keep_history")} onClick=${() => saveHistory(!consent.keepHistory)}>
+          disabled=${busy} ...${helpFor("apps.acp_keep_history")} onClick=${() => saveHistory(!consent.keepHistory)}>
           <span class="apps-acp-switch-track" aria-hidden="true"><span class="apps-acp-switch-thumb"></span></span>
           <span>${t("ext.apps.acp.history.switch")}</span>
         </button>
         <${Help} topic="apps.acp_keep_history" compact=${true} />
       </div>
       <p class="apps-step-text apps-acp-history-state" role="status">${historyStateText(consent)} ${historyRetentionText(consent)}</p>
-      ${!consent.configured && html`<p class="muted">${t("ext.apps.acp.history.needs_consent")}</p>`}
+      <p class="muted">${t("ext.apps.acp.history.needs_consent")}</p>
     </div>`}
     ${offer && ofArea.length > 0 && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.acp.history.title")}>
       <p class="apps-step-text">${t("ext.apps.acp.history.offer", { count: String(ofArea.length) })}</p>

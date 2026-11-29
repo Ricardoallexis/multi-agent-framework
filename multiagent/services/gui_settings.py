@@ -87,6 +87,10 @@ def _written(local_dir: Path) -> dict[str, Any]:
                                 for scope, entry in raw["acp_consents"].items()
                                 if isinstance(scope, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,39}", scope)
                                 and isinstance(entry, dict) and type(entry.get("allow_write")) is bool}
+    if isinstance(raw.get("acp_history"), dict):    # ACP-T07: the history choice of an area, apart from its consent
+        kept["acp_history"] = {scope: value for scope, value in raw["acp_history"].items()
+                               if isinstance(scope, str) and re.fullmatch(r"[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,39}", scope)
+                               and type(value) is bool}
     return kept
 
 
@@ -239,10 +243,32 @@ class GuiSettingsServices:
             elif "keep_history" in previous:
                 entry["keep_history"] = previous["keep_history"]
             content["acp_consents"][scope] = entry
+            if keep_history is not None and isinstance(content.get("acp_history"), dict):
+                content["acp_history"].pop(scope, None)     # the consent states the choice now; an older separate one must not outvote it
+                if not content["acp_history"]:
+                    content.pop("acp_history")
             content["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
             content["updated_by"] = "user:gui@gui"
             self._write(content)
         return {"scope": scope, **entry}
+
+    def acp_history_preference(self, scope: str) -> bool | None:
+        """The area's history choice saved apart from its consent, or ``None``. It is never a consent and opens no permission."""
+        value = self.read().get("acp_history", {}).get(scope)
+        return value if type(value) is bool else None
+
+    def set_acp_history_preference(self, scope: str, keep_history: bool, *, actor: str = "user:gui") -> dict[str, Any]:
+        """Save only the history choice of an area. It never creates or changes an entry of ``acp_consents``."""
+        if (actor != "user:gui" or not isinstance(scope, str) or not re.fullmatch(
+                r"[a-z0-9][a-z0-9-]{0,39}/[a-z0-9][a-z0-9-]{0,39}", scope) or type(keep_history) is not bool):
+            raise _invalid("acp_history", "Invalid ACP history choice")
+        with self._lock:
+            content = {"schema": GUI_SETTINGS_SCHEMA, **_written(self._dir)}
+            content.setdefault("acp_history", {})[scope] = keep_history
+            content["updated_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            content["updated_by"] = "user:gui@gui"
+            self._write(content)
+        return {"scope": scope, "keep_history": keep_history}
 
     def concurrency(self, *, now: datetime | None = None) -> dict[str, Any]:
         now = now or datetime.now(timezone.utc)

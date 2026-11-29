@@ -1078,6 +1078,8 @@ class AcpInteractiveSessions:
             raise ServiceError(INVALID_STATE, "ACP activation required", status=409,
                                details={"reason": "acp_activation_required"})
         setting = self.services.gui_settings.acp_consent(scope)
+        keep_history = should_keep_history(self.services.offices, bundle, setting,
+                                           self.services.gui_settings.acp_history_preference(scope))
         consent = AcpConsent(scope_id=scope if setting is not None else "",
                              allow_write=bool(setting and setting["allow_write"]), allow_always=False)
         with self._lock:     # checked before any process exists; the reservation below re-checks under the same lock
@@ -1086,7 +1088,6 @@ class AcpInteractiveSessions:
                                    details={"reason": "acp_session_limit"})
             self._opening += 1
         identifier = uuid.uuid4().hex
-        keep_history = should_keep_history(self.services.offices, bundle, setting)
         sink = _AcpSink(consent, folder, history=self.history if keep_history else None, identifier=identifier)
         request = ExecutorLaunchRequest(task_id=uuid.uuid4().hex, task_envelope={}, workdir=folder,
                                         permission=Permission.WRITE if consent.allow_write else Permission.READ)

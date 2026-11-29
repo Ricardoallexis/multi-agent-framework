@@ -311,36 +311,37 @@ def test_delete_all_asks_first_and_posts_to_the_delete_all_route_only_from_its_c
 # --- the switch -------------------------------------------------------------------------------------------------------
 
 @needs_node
-def test_the_switch_shows_what_the_server_says_and_the_put_keeps_the_write_permission():
+def test_the_switch_shows_what_the_server_says_and_the_put_sends_only_the_choice():
     result = node("""
       const on = acp.consentView({ configured: true, allow_write: true, keep_history: true, history_retention_days: 30 });
       const off = acp.consentView({ configured: true, allow_write: false, keep_history: false, history_retention_days: 14 });
       const bare = acp.consentView({ configured: false, allow_write: false });
-      console.log(JSON.stringify([on, off, bare, acp.historyBody("o__a", on.allowWrite, false), acp.historyBody("o__a", false, true),
+      console.log(JSON.stringify([on, off, bare, acp.historyBody("o__a", false), acp.historyBody("o__a", true),
         acp.consentBody("o__a", true), acp.historyStateText(on), acp.historyStateText(off), acp.historyRetentionText(off)]));
     """)
     on, off, bare, turn_off, turn_on, plain, on_text, off_text, retention = result
     assert on == {"configured": True, "allowWrite": True, "keepHistory": True, "retentionDays": 30}
     assert off["keepHistory"] is False and off["retentionDays"] == 14
     assert bare == {"configured": False, "allowWrite": False, "keepHistory": False, "retentionDays": 30}
-    assert turn_off == {"bundle": "o__a", "allow_write": True, "keep_history": False}        # the write permission goes along unchanged
-    assert turn_on == {"bundle": "o__a", "allow_write": False, "keep_history": True}
+    assert turn_off == {"bundle": "o__a", "keep_history": False}        # only the choice: no write permission, no consent
+    assert turn_on == {"bundle": "o__a", "keep_history": True}
     assert plain == {"bundle": "o__a", "allow_write": True}                                  # «Save consent» never sends keep_history
     assert on_text == "The history of this area is saved." and off_text == "The history of this area is not saved."
     assert retention == "A saved conversation is deleted 14 days after its last message."
 
 
-def test_the_switch_is_a_real_switch_that_waits_for_a_saved_consent_and_puts_the_consent():
+def test_the_switch_is_a_real_switch_that_needs_no_consent_and_puts_only_the_choice():
     source = apps("acp.js")
     block = source[source.index('class="apps-acp-switch" role="switch" aria-checked=${consent.keepHistory'):]
     block = block[:block.index("</button>")]
     assert 'type="button"' in source[source.index('class="apps-acp-switch" role="switch" aria-checked=${consent.keepHistory') - 30:]
-    assert "disabled=${busy || !consent.configured}" in block and 'helpFor("apps.acp_keep_history")' in block
+    assert "disabled=${busy} " in block and "consent.configured" not in block and 'helpFor("apps.acp_keep_history")' in block
     assert "saveHistory(!consent.keepHistory)" in block and "ext.apps.acp.history.switch" in source
     save = source[source.index("async function saveHistory(next)"):source.index("const ofArea")]
-    assert "apiPut(ACP_CONSENT_PATH, token, historyBody(bundle, consent.allowWrite, next))" in save
-    assert "if (busy || !consent || !consent.configured) return;" in save
+    assert "apiPut(ACP_HISTORY_PATH, token, historyBody(bundle, next))" in save and "ACP_CONSENT_PATH" not in save
+    assert "if (busy || !consent) return;" in save and "configured" not in save
     assert "ext.apps.acp.history.needs_consent" in source
+    assert "!consent.configured && html`<p class=\"muted\">${t(\"ext.apps.acp.history.needs_consent\")}" not in source   # shown always
 
 
 def test_turning_it_off_only_offers_the_deletion_and_deletes_by_id_when_the_person_presses_it():
@@ -452,3 +453,12 @@ def test_the_css_of_the_card_uses_variables_and_targets_and_the_narrow_screens_f
     assert "var(--target)" in block and "min-width: 0" in block and "overflow-wrap: anywhere" in block
     assert not re.search(r"#[0-9a-fA-F]{3,8}\b|rgb\(|hsl\(", block) and "style=" not in block
     assert "width:" not in block.replace("min-width", "")                              # no fixed width that could overflow at 375 or 390 px
+
+
+@needs_node
+def test_the_note_beside_the_switch_says_it_can_be_decided_now_and_gives_no_permission():
+    result = node("console.log(JSON.stringify(dictionaries));")
+    en = result["en"]["ext.apps.acp.history.needs_consent"]
+    es = result["es"]["ext.apps.acp.history.needs_consent"]
+    assert "no permission" in en and "consent first" not in en and "saved together" not in en and "with or without" in en
+    assert "no da" in es and "permiso" in es and "primero" not in es and "junto con" not in es and "con o sin" in es

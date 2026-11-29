@@ -193,6 +193,9 @@ scheduled resumes continue through CLI.
 conversation has `saved: true`, and it does not accept `/prompts`. Area consent (`GET` and `PUT
 /gui/api/connections/codex_acp/consent`) also carries `keep_history` and `history_retention_days`; a `PUT` without
 `keep_history` keeps the previous choice.
+`PUT /gui/api/connections/codex_acp/history` (`{bundle, keep_history}`) saves only that choice: it creates no consent,
+grants no permission and closes the area's live sessions. A choice saved there wins over the `keep_history` stored with
+the consent until a consent `PUT` sends `keep_history` again.
 
 Completed interactive ACP turns are also saved locally under `<data_dir>/acp-history/`, outside the area's workdir.
 Each conversation has one JSONL file (`maf.acp-history/1`), including the person's prompts and the events visible in
@@ -205,7 +208,8 @@ Building the services touches none of these files. A saved conversation is reada
 cannot resume the agent session. An incomplete final turn can be missing after an abrupt shutdown.
 
 History is on by default only when `offices.area_class(bundle)` returns `"non_sensitive"`. Sensitive, restricted,
-unclassified, missing or unreadable areas require the person's explicit `keep_history: true` switch in area consent.
+unclassified, missing or unreadable areas require the person's explicit `keep_history: true` choice, saved with area
+consent or on its own.
 Turning it off stops future saving and leaves existing files available for
 deletion. The GUI can list saved conversations, delete one, or delete all. These actions remove local files; they do
 not transmit or encrypt history. The operating system account protects the files. A failed history write does not

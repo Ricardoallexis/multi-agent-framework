@@ -522,7 +522,8 @@ class ConnectionServices:
                                details={"reason": "acp_area_required"})
         scope = "/".join(located)
         setting = self._services.gui_settings.acp_consent(scope)
-        keep_history = should_keep_history(self._services.offices, bundle, setting)
+        keep_history = should_keep_history(self._services.offices, bundle, setting,
+                                           self._services.gui_settings.acp_history_preference(scope))
         return {"bundle": bundle, "scope": scope, "configured": setting is not None,
                 "allow_write": bool(setting and setting["allow_write"]), "allow_always": False,
                 "keep_history": keep_history, "history_retention_days": 30}
@@ -532,6 +533,13 @@ class ConnectionServices:
         current = self.acp_consent(bundle)
         self._services.gui_settings.set_acp_consent(current["scope"], allow_write=allow_write,
                                                     keep_history=keep_history)
+        self._services.runs.acp.close_scope(current["scope"])
+        return self.acp_consent(bundle)
+
+    def set_acp_history(self, bundle: str, keep_history: bool) -> dict[str, Any]:
+        """ACP-T07: save only the history choice of the area. It adds no consent and opens no permission."""
+        current = self.acp_consent(bundle)
+        self._services.gui_settings.set_acp_history_preference(current["scope"], keep_history)
         self._services.runs.acp.close_scope(current["scope"])
         return self.acp_consent(bundle)
 

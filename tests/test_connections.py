@@ -264,3 +264,41 @@ def test_stale_probe_of_another_executable_is_not_exposed():
     second = service.check("codex_acp")
     assert second["compatible"] is False and second["missing_step"] == "probe"
     assert second["protocol_version"] is None and second["version"] is None and "acp_probe" not in second
+
+
+def test_the_history_choice_is_saved_without_a_consent_and_closes_the_live_conversations(tmp_path):
+    """ACP-T07: a PUT with only the choice adds no ``acp_consents`` entry; the consent stays unconfigured and ``close_scope`` runs."""
+    from multiagent.services.gui_settings import GuiSettingsServices
+
+    service = fixture()
+    closed = []
+    shell = SimpleNamespace(settings=Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False, mock_mode=True,
+                                              gemini_api_key="", openai_api_key="", gui_token_file=tmp_path / "gui-token"))
+    gui_settings = GuiSettingsServices(shell)
+    service._services.gui_settings = gui_settings
+    service._services.bundle_path = lambda bundle: tmp_path
+    service._services.offices = SimpleNamespace(office_of=lambda bundle: ("office", "area"), area_class=lambda bundle: "sensitive")
+    service._services.runs = SimpleNamespace(acp=SimpleNamespace(close_scope=closed.append))
+    token = tmp_path / "gui-token"
+    token.write_text("synthetic-token-with-enough-length", encoding="utf-8")
+    app = FastAPI()
+    app.state.gui_token_file = token
+    router = APIRouter(prefix="/gui/api", dependencies=[Depends(require_token)])
+    add_connection_routes(router, SimpleNamespace(connections=service))
+    app.include_router(router)
+    client = TestClient(app)
+    headers = {"Authorization": "Bearer synthetic-token-with-enough-length"}
+    path = "/gui/api/connections/codex_acp/history"
+    assert client.put(path, json={"bundle": "b", "keep_history": True}).status_code == 401
+    assert client.put(path, headers=headers, json={"bundle": "b", "keep_history": True, "allow_write": True}).status_code == 422
+    assert client.put(path, headers=headers, json={"bundle": "b"}).status_code == 422
+    for loose in ("yes", 1, 0, "true"):                                     # only a real boolean is a choice
+        assert client.put(path, headers=headers, json={"bundle": "b", "keep_history": loose}).status_code == 422
+    view = client.put(path, headers=headers, json={"bundle": "b", "keep_history": True})
+    assert view.status_code == 200 and view.json()["keep_history"] is True
+    assert view.json()["configured"] is False and view.json()["allow_write"] is False       # still no consent, no permission
+    assert closed == ["office/area"]
+    assert gui_settings.acp_consent("office/area") is None and "acp_consents" not in gui_settings.read()
+    assert client.get("/gui/api/connections/codex_acp/consent?bundle=b", headers=headers).json()["keep_history"] is True
+    off = client.put(path, headers=headers, json={"bundle": "b", "keep_history": False}).json()
+    assert off["keep_history"] is False and off["configured"] is False and closed == ["office/area", "office/area"]

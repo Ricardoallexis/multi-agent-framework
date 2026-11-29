@@ -10,6 +10,7 @@ import { acpThreadHref } from "../../js/route.js";
 export const ACP_ID = "codex_acp";
 export const ACP_PROBE_PATH = `/gui/api/connections/${ACP_ID}/acp-probe`;
 export const ACP_CONSENT_PATH = `/gui/api/connections/${ACP_ID}/consent`;
+export const ACP_HISTORY_PATH = `/gui/api/connections/${ACP_ID}/history`;
 export const ACP_LIST_PATH = "/gui/api/threads/acp";   // ACP-T05: the saved conversations
 export const ACP_DELETE_ALL_PATH = "/gui/api/threads/acp/delete-all";
 export const acpDeletePath = (id) => `${ACP_LIST_PATH}/${encodeURIComponent(id)}/delete`;
@@ -97,8 +98,8 @@ export const consentBody = (bundle, allowWrite) => ({ bundle, allow_write: allow
 export const consentNote = () => t("ext.apps.acp.consent.note");
 
 // --- the history of an area (ACP-T05) ----------------------------------------------------------------------------------
-// The switch sends the consent as it is (write permission included) and only changes `keep_history`.
-export const historyBody = (bundle, allowWrite, keepHistory) => ({ bundle, allow_write: allowWrite === true, keep_history: keepHistory === true });
+// The switch sends only the history choice: it is saved apart from the consent, creates none and opens no permission.
+export const historyBody = (bundle, keepHistory) => ({ bundle, keep_history: keepHistory === true });
 export const historyStateText = (view) => t(view.keepHistory ? "ext.apps.acp.history.state_on" : "ext.apps.acp.history.state_off");
 export const historyRetentionText = (view) => t("ext.apps.acp.history.retention", { days: String(view.retentionDays) });
 

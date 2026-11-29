@@ -591,11 +591,11 @@ restart ends it, and the thread says so without retrying.
 *Saved ACP conversations.* The Codex ACP card lists the conversations saved on this device, with their area, date and
 number of messages, and marks a file that cannot be read. It also holds the switch “Keep the history of this area”,
 which shows what the server reports: areas classified non-sensitive save by default, and every other area saves only
-after you turn the switch on. The switch is saved together with the area consent, so it waits until that consent is
-set up; until then, a non-sensitive area keeps saving, and its conversations can still be deleted. Changing the switch
-closes the area's open conversations. Turning it off stops saving and offers to delete what the area already saved;
-nothing is deleted unless you press the button. “Delete all conversations” on the card and “Delete this conversation”
-in the thread ask first, and cannot be undone. A saved conversation opens read only: you can read it and delete it,
+after you turn the switch on. The switch can be set before the area consent and is saved apart from it: it creates no
+consent and gives the agent no permission. Changing the switch closes the area's open conversations. Turning it off
+stops saving and offers to delete what the area already saved; nothing is deleted unless you press the button.
+“Delete all conversations” on the card and “Delete this conversation” in the thread ask first, and cannot be undone.
+A saved conversation opens read only: you can read it and delete it,
 but not continue the agent session, and a link starts a new conversation in the same area. History stays on this
 device for 30 days and the app neither shares nor encrypts it. Recognized secrets are redacted before saving, but
 detection uses patterns and cannot guarantee that every secret is found. The thread says when secrets were redacted,

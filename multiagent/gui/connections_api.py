@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Query
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..services.connections import ConnectionServices
 
@@ -22,6 +22,13 @@ class AcpConsentBody(BaseModel):
     bundle: str = Field(min_length=1, max_length=128)
     allow_write: bool = False
     keep_history: bool | None = None
+
+
+class AcpHistoryBody(BaseModel):
+    """ACP-T07: only the history choice of an area; it is not a consent."""
+    model_config = ConfigDict(extra="forbid")
+    bundle: str = Field(min_length=1, max_length=128)
+    keep_history: StrictBool
 
 
 class DiscoveryBody(BaseModel):
@@ -84,6 +91,10 @@ def add_connection_routes(api: APIRouter, services) -> None:
     @api.put("/connections/codex_acp/consent")
     def set_acp_consent(body: AcpConsentBody):
         return connections.set_acp_consent(body.bundle, body.allow_write, body.keep_history)
+
+    @api.put("/connections/codex_acp/history")
+    def set_acp_history(body: AcpHistoryBody):
+        return connections.set_acp_history(body.bundle, body.keep_history)
 
     # EXA-T06: the person's own ACP agents. Browser only, and the actor is always the person: no /api/v1, CLI or MCP route.
     @api.get("/acp-agents")

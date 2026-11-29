@@ -233,3 +233,82 @@ def test_a_malformed_agent_is_ignored_on_write_and_on_read(tmp_path, bad):
     rows = {row["id"]: row for row in history.list()}
     assert "agent" not in rows[read] and rows[read]["bundle"] == "sample-area"
     assert history.page(read)["saved"] is True
+
+
+def test_should_keep_history_in_the_four_cases_of_acp_t07():
+    from multiagent.services.acp_history import should_keep_history
+
+    class Offices:
+        def __init__(self, kind):
+            self.kind = kind
+
+        def area_class(self, bundle):
+            return self.kind
+
+    ordinary, sensitive = Offices("non_sensitive"), Offices("sensitive")
+    assert should_keep_history(sensitive, "b", None, None) is False             # no choice, no consent: not saved
+    assert should_keep_history(ordinary, "b", None, None) is True               # the default of an ordinary area stays
+    assert should_keep_history(sensitive, "b", {"allow_write": False, "keep_history": True}, None) is True   # the consent says so
+    assert should_keep_history(sensitive, "b", {"allow_write": False}, None) is False
+    assert should_keep_history(sensitive, "b", None, True) is True               # a choice without consent
+    assert should_keep_history(ordinary, "b", None, False) is False
+    assert should_keep_history(ordinary, "b", {"allow_write": True, "keep_history": False}, True) is True   # the separate choice wins
+    assert should_keep_history(sensitive, "b", {"allow_write": True, "keep_history": True}, False) is False
+
+
+@pytest.mark.parametrize("kind, choice, saved", [("sensitive", True, True), ("non_sensitive", False, False)])
+def test_start_reads_the_history_choice_saved_apart_and_it_opens_no_permission(tmp_path, kind, choice, saved):
+    """ACP-T07: no consent entry, so the session has no scope and rejects every ask, yet the separate choice decides the history."""
+    import time
+
+    from test_acp_session import build
+    from multiagent.executors.transport import AgentEvent, PermissionAsk
+
+    services, _ = build(tmp_path)
+    sinks = []
+
+    class Capturing:
+        def __init__(self, executable):
+            pass
+
+        def open_session(self, request, sink):
+            sinks.append(sink)
+
+            class Session:
+                def prompt(self, text):
+                    sink.on_event(AgentEvent("message", data={"text": text}))
+                    sink.on_event(AgentEvent("end_turn", data={"stop_reason": "end_turn"}))
+
+                def cancel(self):
+                    return True
+
+                def close(self):
+                    return None
+
+            return Session()
+
+    try:
+        services.offices.area_class = lambda bundle: kind
+        services.gui_settings.set_acp_history_preference("office/area", choice)
+        assert services.gui_settings.acp_consent("office/area") is None
+        services.runs.acp.transport_factory = Capturing
+        identifier = services.runs.acp.start("office-area", "hello")["id"]
+        for _ in range(200):
+            if not services.runs.acp.page(identifier)["active"]:
+                break
+            time.sleep(0.01)
+        else:
+            raise AssertionError("the turn did not finish")
+        page = services.runs.acp.history.page(identifier)
+        if saved:
+            assert [item["kind"] for item in page["events"]] == ["prompt", "message", "end_turn"]
+            assert page["incomplete"] is False
+        else:
+            assert page is None
+        sink = sinks[0]
+        assert sink.acp_consent.scope_id == "" and sink.acp_consent.allow_write is False
+        for tool in ("think", "read", "write"):
+            assert sink.on_permission(PermissionAsk(tool, None, ("allow_once", "reject_once"))) == "reject_once"
+        assert services.gui_settings.acp_consent("office/area") is None
+    finally:
+        services.runs.close()

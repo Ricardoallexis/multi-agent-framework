@@ -44,8 +44,10 @@ def _past_retention(info: os.stat_result, cutoff: float) -> bool:
     return info.st_mtime < cutoff or info.st_size > MAX_BYTES
 
 
-def should_keep_history(offices: Any, bundle: str, setting: dict[str, Any] | None) -> bool:
-    """Only a known ordinary area saves by default; an explicit area choice wins."""
+def should_keep_history(offices: Any, bundle: str, setting: dict[str, Any] | None, preference: bool | None = None) -> bool:
+    """Only a known ordinary area saves by default. The choice saved apart from the consent wins, then the consent's own."""
+    if preference is not None:
+        return preference is True
     if setting is not None and "keep_history" in setting:
         return setting["keep_history"] is True
     try:

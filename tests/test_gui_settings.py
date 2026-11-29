@@ -129,3 +129,40 @@ def test_provider_tls_trust_is_one_more_entry_of_the_closed_list(service):
         service.set_value("provider_tls_trust", "file:C:/x.pem")
     assert error.value.status == 422 and service.value("provider_tls_trust") == "system"
     assert service.set_value("provider_tls_trust", "certifi")["provider_tls_trust"] == "certifi"
+
+
+def test_the_history_choice_of_an_area_is_saved_apart_from_its_consent(service):
+    """ACP-T07: saving only the choice never makes an entry of ``acp_consents``, and an older file without the section reads as before."""
+    assert service.acp_history_preference("office/area") is None
+    assert service.set_acp_history_preference("office/area", True) == {"scope": "office/area", "keep_history": True}
+    assert service.acp_history_preference("office/area") is True and service.acp_history_preference("office/other") is None
+    assert service.acp_consent("office/area") is None and "acp_consents" not in service.read()
+    assert service.set_acp_history_preference("office/area", False)["keep_history"] is False
+    assert service.acp_history_preference("office/area") is False
+    for bad in ("area", "Office/Area", "../x/y"):
+        with pytest.raises(ServiceError) as error:
+            service.set_acp_history_preference(bad, True)
+        assert error.value.status == 422
+    with pytest.raises(ServiceError):
+        service.set_acp_history_preference("office/area", "yes")
+    with pytest.raises(ServiceError):
+        service.set_acp_history_preference("office/area", True, actor="agent:x")
+
+
+def test_a_settings_file_without_the_history_section_reads_the_same(service):
+    service.set_acp_consent("office/area", allow_write=True, keep_history=True)
+    assert service.acp_history_preference("office/area") is None
+    assert service.acp_consent("office/area") == {"allow_write": True, "keep_history": True}
+    service.set_acp_history_preference("office/area", False)
+    content = service.read()
+    assert content["acp_history"] == {"office/area": False} and content["acp_consents"]["office/area"]["allow_write"] is True
+
+
+def test_saving_a_consent_with_a_history_value_replaces_an_older_separate_choice(service):
+    service.set_acp_history_preference("office/area", False)
+    service.set_acp_consent("office/area", allow_write=False)                  # no history value: the separate choice stays
+    assert service.acp_history_preference("office/area") is False
+    service.set_acp_consent("office/area", allow_write=False, keep_history=True)
+    assert service.acp_history_preference("office/area") is None
+    assert service.acp_consent("office/area")["keep_history"] is True
+    assert "acp_history" not in service.read()                                    # the emptied section is dropped
