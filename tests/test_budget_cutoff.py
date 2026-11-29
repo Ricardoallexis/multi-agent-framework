@@ -21,8 +21,9 @@ import dataclasses
 import json
 import logging
 import threading
+import time
 from contextlib import contextmanager
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -1024,6 +1025,14 @@ def test_a_reservation_nobody_settled_stops_counting_after_its_time_to_live(tmp_
     assert made.check(*real_call(services, first)) is PROCEED         # the process "dies" here: nothing is ever recorded
     assert isinstance(made.check(*real_call(services, second)), Pause)
     monkeypatch.setattr(usage_module, "RESERVATION_TTL", timedelta(0))
+    # The wall clock can stay on one value for 15.6 ms (Windows) and utcnow() may stamp a few microseconds ahead of it:
+    # wait until the clock is past the reservation, so that it is older than a time to live of zero.
+    [reserved] = reservations(services)["reserved"]
+    made_at = datetime.fromisoformat(reserved["created_at"])
+    deadline = time.monotonic() + 2
+    while datetime.now(timezone.utc) <= made_at:
+        assert time.monotonic() < deadline, "the wall clock did not move past the reservation"
+        time.sleep(0.001)
     assert made.check(*real_call(services, second)) is PROCEED
     assert len(reservations(services)["reserved"]) == 2               # the expired one stays in the log, only it stopped counting
 
