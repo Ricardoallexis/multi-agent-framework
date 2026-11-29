@@ -517,7 +517,7 @@ export function SingleSession({
     ${choices.map((choice) => choice.models.map((item) => html`<option key=${item.id} value=${item.id}>${connectionLabel(choice.provider)} · ${displayKnownModel(item.id)}</option>`))}
     <option value="connect">${t("model_picker.connect_another", { count: disconnectedCount })}</option></select>
     <${Help} topic="chat.single_model" compact=${true} /></div>`;
-  return html`<>
+  return html`
     <div class="ns-intro"><h3 class="ns-title">${t("new_session.single_session")}</h3>
       <p class="ns-lead">${t("new_session.single_session_system_lead")}</p>
     </div>
@@ -554,7 +554,7 @@ export function SingleSession({
     </section>`}
     ${!ready && html`<button type="button" class="btn" disabled=${busy || !task.trim() || !selected}
       ...${helpFor("chat.single_task")} onClick=${check}>${t("new_session.review_and_launch")}</button><${Help} topic="chat.single_task" compact=${true} />`}
-  </>`;
+  `;
 }
 
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
@@ -1819,8 +1819,8 @@ export function NewSession({ token, mock }) {
       onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} />
     ${conv.phase !== "confirm" && html`<div class="ns-where" role="status" aria-label=${t("new_session.where")}>
       <span><strong>${t("new_session.where")}:</strong> ${whereName}${whereAreaText ? " · " + whereAreaText : ""}</span>
-      ${mock && html`<><span class="ns-where-separator" aria-hidden="true"></span>
-      <span>${t("new_session.test_run_no_cost")}</span></>`}
+      ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
+      <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`}
     ${conv.phase === "welcome" && html`<${RecentConversations} recent=${recentRuns} />`}
     ${mock && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}

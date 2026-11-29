@@ -108,7 +108,7 @@ def test_mock_test_run_notice_and_preview_preferences_do_not_retrigger_effect():
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     where_start = source.index('<div class="ns-where"')
     where = source[where_start:source.index("</div>`}", where_start)]
-    notice = re.search(r"\$\{(mock && html`<>.*?new_session\.test_run_no_cost.*?</>`)\}", where, re.S)
+    notice = re.search(r"\$\{(mock && html`(?:<>)?.*?new_session\.test_run_no_cost.*?(?:</>)?`)\}", where, re.S)
     assert notice is not None
     script = f"""
       import {{ html }} from {json.dumps((ROOT / "multiagent" / "gui" / "static" / "vendor" / "htm-preact-standalone.module.js").as_uri())};

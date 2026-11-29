@@ -27,6 +27,34 @@ const DEGRADED_TEXT = Object.freeze({
   bundle_not_installed: "ext.offices.degraded.bundle_missing",
 });
 
+// OFA-T08: the server sends its Spanish text with every state and fix; the page shows its own text by `state` and by `code`,
+// and keeps the server text only for a value it does not know.
+const STATE_TEXT = Object.freeze({
+  idle: "ext.offices.member.free",
+  done: "ext.offices.state.done",
+  cancelled: "ext.offices.state.cancelled",
+  failed: "ext.offices.state.failed",
+  review: "ext.offices.state.review",
+  changes: "ext.offices.state.changes",
+  doing: "ext.offices.state.doing",
+  todo: "ext.offices.state.todo",
+  blocked: "ext.offices.state.blocked",
+  ready: "ext.offices.state.ready",
+});
+
+const FIX_TEXT = Object.freeze({
+  installed_bundle_changed: "ext.offices.fix.reimport",
+  bundle_not_installed: "ext.offices.fix.reimport",
+  team_not_approved: "ext.offices.fix.approve_team",
+  requirement_missing: "ext.offices.fix.connect_agent",
+});
+
+export function stateText(state, serverLabel) {
+  const key = Object.hasOwn(STATE_TEXT, state) ? STATE_TEXT[state] : null;
+  if (key) return t(key);
+  return typeof serverLabel === "string" && serverLabel ? serverLabel : t("ext.offices.member.free");
+}
+
 export function levelText(value) {
   return LEVEL_TEXT[value || "none"] || LEVEL_TEXT.none;
 }
@@ -49,8 +77,9 @@ export function declaredPermissionText(team) {
 export function degradedAction(entry) {
   const fix = entry?.fix;
   if (!fix || typeof fix.label !== "string") return { label: "", href: null, action: null };
+  const key = Object.hasOwn(FIX_TEXT, entry?.code) ? FIX_TEXT[entry.code] : null;
   return {
-    label: fix.label,
+    label: key ? t(key) : fix.label,
     href: typeof fix.href === "string" && fix.href ? fix.href : null,
     action: typeof fix.action === "string" && fix.action ? fix.action : null,
   };
@@ -83,7 +112,7 @@ export function officeRows(scene, requirements) {
     key: "coordinator",
     kind: "orchestrator",
     name: t("ext.offices.coordination"),
-    label: orchestrator.label || t("ext.offices.member.free"),
+    label: stateText(orchestrator.state || "idle", orchestrator.label),
     state: orchestrator.state || "idle",
     plan: orchestrator.plan || null,
   }];
@@ -94,7 +123,7 @@ export function officeRows(scene, requirements) {
       kind: "area",
       id: area.id,
       name: area.name || t("ext.offices.area.default"),
-      label: area.label || t("ext.offices.member.free"),
+      label: stateText(area.state || "idle", area.label),
       state: area.state || "idle",
       level: levelText(area.data_class),
       requirementText: typeof requirement?.text === "string" ? requirement.text : "",
@@ -107,7 +136,7 @@ export function officeRows(scene, requirements) {
         kind: "member",
         name: member.name || t("ext.offices.member.default"),
         line: memberLine(member),
-        label: member.label || t("ext.offices.member.free"),
+        label: stateText(member.state || "idle", member.label),
         state: member.state || "idle",
       });
     }
