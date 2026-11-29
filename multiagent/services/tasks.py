@@ -46,8 +46,6 @@ import sqlite3
 import hashlib
 import json
 import uuid
-import threading
-from copy import deepcopy
 from datetime import datetime, timezone
 from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
@@ -251,11 +249,6 @@ class TaskServices:
         self._services = services
         self._store: TaskStore | None = None
         self.wait_clock = lambda: datetime.now(timezone.utc)
-        self._graph_lock = threading.Lock()
-        self._graph_version: tuple[int, int] | None = None
-        self._graph_read: _Read | None = None
-        self._graph_views: list[dict[str, Any]] | None = None
-        self._graph_groups: list[dict[str, Any]] | None = None
 
     @property
     def store(self) -> TaskStore:
@@ -284,61 +277,6 @@ class TaskServices:
         """The tasks, the edges and the release context, read once: what one operation asks its questions of."""
         tasks, deps = self._snapshot(conn)
         return _Read(tasks, deps, self._release_context(conn))
-
-    def _public_graph(self, kind: str, *, authorized_only: bool = False) -> list[dict[str, Any]]:
-        """Build a public listing once per database version; never expose cached objects."""
-        db = self.store.db
-        with self._graph_lock:
-            version = db.data_version()
-            if version != self._graph_version:
-                self._graph_version = None
-                self._graph_read = None
-                self._graph_views = None
-                self._graph_groups = None
-            result = self._graph_views if kind == "tasks" else self._graph_groups
-            if result is not None:
-                return self._copy_public_graph(result, self._graph_read, authorized_only)
-            with db.connect() as conn:
-                read = self._graph_read if self._graph_read is not None else self._read(conn)
-                result = self._build_public_graph(kind, conn, read)
-            if db.data_version() == version:
-                self._graph_version = version
-                self._graph_read = read
-                if kind == "tasks":
-                    self._graph_views = result
-                else:
-                    self._graph_groups = result
-            else:
-                # The cached read may precede this commit. Rebuild from a fresh handle.
-                self._graph_version = None
-                self._graph_read = None
-                self._graph_views = None
-                self._graph_groups = None
-                with db.connect() as conn:
-                    read = self._read(conn)
-                    result = self._build_public_graph(kind, conn, read)
-            return self._copy_public_graph(result, read, authorized_only)
-
-    def _graph_cache_enabled(self) -> bool:
-        settings = self.store.db.settings
-        return bool(getattr(settings, "task_graph_cache", True) and
-                    getattr(settings, "db_reuse_connections", True))
-
-    @staticmethod
-    def _copy_public_graph(result: list[dict[str, Any]], read: _Read,
-                           authorized_only: bool) -> list[dict[str, Any]]:
-        if authorized_only:
-            groups = read.context["groups"]
-            result = [view for view in result if groups[view["group_id"]]["authorized"]
-                      and view["kind"] != "activity"]
-        return deepcopy(result)
-
-    def _build_public_graph(self, kind: str, conn: sqlite3.Connection, read: _Read) -> list[dict[str, Any]]:
-        if kind == "groups":
-            return [self._group_view(group, conn, read) for group in self.store.list_groups(conn=conn)]
-        provenance = self.store.snapshot_provenance_of_type("task", conn=conn)
-        return [self._view(task, read.states, read.deps, read.context, read.tasks,
-                           conn=conn, provenance=provenance) for task in read.tasks.values()]
 
     def _local_read(self, conn: sqlite3.Connection, task_id: str) -> _Read | None:
         """What the view of one task needs and nothing more: the task, the tasks it waits for, its edges in both
@@ -1202,11 +1140,9 @@ class TaskServices:
     @service_errors
     def list_groups(self) -> list[dict[str, Any]]:
         """Every group, oldest first, with ``counts``."""
-        if not self._graph_cache_enabled():
-            with self.store.db.connect() as conn:
-                read = self._read(conn)
-                return [self._group_view(group, conn, read) for group in self.store.list_groups(conn=conn)]
-        return self._public_graph("groups")
+        with self.store.db.connect() as conn:
+            read = self._read(conn)
+            return [self._group_view(group, conn, read) for group in self.store.list_groups(conn=conn)]
 
     # -------- tasks and dependencies --------
     @service_errors
@@ -1556,13 +1492,8 @@ class TaskServices:
         """
         if status is not None and status not in STATUSES:
             raise _invalid("status", f"status must be one of {', '.join(STATUSES)}")
-        if not self._graph_cache_enabled():
-            with self.store.db.connect() as conn:
-                return self._list_views(conn, group_id=group_id, status=status, assignee=assignee)
-        return [view for view in self._public_graph("tasks")
-                if (group_id is None or view["group_id"] == group_id)
-                and (status is None or view["status"] == status)
-                and (assignee is None or view["assignee"] == assignee)]
+        with self.store.db.connect() as conn:
+            return self._list_views(conn, group_id=group_id, status=status, assignee=assignee)
 
     def _list_views(self, conn: sqlite3.Connection, *, group_id: str | None = None, status: str | None = None,
                     assignee: str | None = None, authorized_only: bool = False) -> list[dict[str, Any]]:
@@ -1586,12 +1517,8 @@ class TaskServices:
         Activities are left out: they are started by a person or an orchestrator on purpose and never taken from
         this queue (amendment 1 of PRY-T01).
         """
-        if not self._graph_cache_enabled():
-            with self.store.db.connect() as conn:
-                return self._list_views(conn, group_id=group_id, status="ready", authorized_only=True)
-        return [view for view in self._public_graph("tasks", authorized_only=True)
-                if view["status"] == "ready"
-                and (group_id is None or view["group_id"] == group_id)]
+        with self.store.db.connect() as conn:
+            return self._list_views(conn, group_id=group_id, status="ready", authorized_only=True)
 
     @service_errors
     def add_dependency(self, task_id: str, depends_on_id: str, *, actor: str,

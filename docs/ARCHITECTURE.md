@@ -32,8 +32,6 @@ main.py / CLI / Python callers / local GUI (/gui/)
 
 The public Python layer (`ApplicationServices`) used by the HTTP API and, through it, the CLI. It lists and validates definitions, creates and steers runs (including definition bundles, each with its own store and worker), coordinates tasks with dependencies through one transition function, and reports failures as `ServiceError` with stable codes. See [`API.md`](API.md) and [`TASKS.md`](TASKS.md).
 
-Task listings reuse one in-memory graph and its views while a separate read-only SQLite connection reports the same `PRAGMA data_version`. Any committed database change, including one made by another process, invalidates the graph before the next listing. Reads inside a caller's transaction use that caller's connection. `TASK_GRAPH_CACHE=false` disables this reuse, as does `DB_REUSE_CONNECTIONS=false`. Closing the database also closes the version watcher.
-
 ### `multiagent/api.py`
 
 Exposes the HTTP API over the application services: definitions, runs, reviews, cancellation, externally executed human-guided steps, artifacts, task groups, tasks, and team events, with structured errors.
