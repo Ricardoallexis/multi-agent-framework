@@ -135,6 +135,7 @@ def expected_args(workdir, *, model="gpt-6-luna", effort="low", write=False, res
     args += ["-C", str(workdir), "--no-ask-user", "--allow-tool=read"]
     if write:
         args.append("--allow-tool=write")
+    args.append("--deny-tool=shell")
     args += ["--disable-builtin-mcps", "--disable-mcp-server", "computer-use",
              "--disable-mcp-server", "github-mcp-server"]
     return args + ["--output-format=json"]
@@ -235,6 +236,15 @@ def test_no_broad_permission_flag_is_ever_used(adapter, workdir, permission):
         assert not item.startswith(("--allow-all", "--yolo", "--allow-url", "--allow-tool=shell", "--add-dir"))
     assert [item for item in argv if item.startswith("--allow-tool")] == (
         ["--allow-tool=read"] + (["--allow-tool=write"] if permission is Permission.WRITE else []))
+
+
+@pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])
+@pytest.mark.parametrize("resume", [False, True])
+def test_shell_is_denied_once_for_launch_and_resume(workdir, permission, resume):
+    adapter = CopilotAdapter(session_guard=lambda sid: sid == SID)
+    request = make_request(workdir, permission=permission)
+    argv = adapter.build_resume_command(request, SID) if resume else adapter.build_command(request)
+    assert argv.count("--deny-tool=shell") == 1
 
 
 @pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])

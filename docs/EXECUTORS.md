@@ -22,9 +22,10 @@ stay: a Claude model is `claude_model_rejected`, a model that is not a plain id 
 check still runs. Pass `model`, or let the assignment profile's routing decision supply one. The framework sets no
 spending cap on a Copilot run (`--max-ai-credits` is not used).
 
-Every Copilot CLI launch and resume passes `--disable-builtin-mcps --disable-mcp-server computer-use
---disable-mcp-server github-mcp-server` after the permission flags. The explicit names cover bundled servers that the
-built-in switch does not disable, so the executor does not load these MCP servers.
+Every Copilot CLI launch and resume passes `--deny-tool=shell --disable-builtin-mcps --disable-mcp-server computer-use
+--disable-mcp-server github-mcp-server` after the permission flags. The shell denial prevents even automatically
+approved read-only console commands. The explicit server names cover bundled servers that the built-in switch does not
+disable, so the executor does not load these MCP servers.
 
 The service uses read permission by default. A task with a file scope may receive write permission inside its task
 work folder. The folder comes from the task/executor configuration or the framework's task work-folder root; invalid

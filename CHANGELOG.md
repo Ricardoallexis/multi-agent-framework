@@ -239,6 +239,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ### Security
 
 - Copilot CLI launches and resumes disable built-in MCP servers and explicitly disable `computer-use` and `github-mcp-server` for both read and write permissions.
+- Copilot CLI launches and resumes deny shell commands with `--deny-tool=shell` for both read and write permissions, including commands the CLI would otherwise approve as read-only.
 
 ## [M1-B03-F01] - 2026-11-18
 

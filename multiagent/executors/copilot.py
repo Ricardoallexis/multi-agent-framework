@@ -10,6 +10,7 @@ conditional::
 
     copilot -p "Read <file> in the current folder and do exactly what it says." --model M [--effort E]
             [--resume=<uuid>] -C <workdir> --no-ask-user --allow-tool=read [--allow-tool=write]
+            --deny-tool=shell
             --disable-builtin-mcps --disable-mcp-server computer-use
             --disable-mcp-server github-mcp-server --output-format=json
 
@@ -19,7 +20,8 @@ conditional::
   the only text in argv is a fixed sentence that names that file (letters, digits, ``._-`` only: it passes the shim
   check of ``process``). The file is created by the framework and removed when the run ends.
 * **Tools** come only from the permission: ``read`` -> ``--allow-tool=read``; ``write`` -> ``--allow-tool=read
-  --allow-tool=write``. Built-in MCP servers are disabled for every launch and resume; ``computer-use`` and
+  --allow-tool=write``. ``--deny-tool=shell`` always blocks console commands, including ones Copilot would
+  approve as read-only without asking. Built-in MCP servers are disabled for every launch and resume; ``computer-use`` and
   ``github-mcp-server`` are also disabled by name because the built-in switch does not cover every bundled server.
   ``--allow-all``, ``--allow-all-tools``, ``--allow-all-paths``, ``--allow-all-urls`` and ``--yolo`` are never used.
 * **Models.** A Claude model is never run through Copilot (the Claude CLI is the executor for those): any model
@@ -221,6 +223,7 @@ def _tool_flags(permission: Permission) -> list[str]:
     flags = ["--allow-tool=read"]
     if permission is Permission.WRITE:
         flags.append("--allow-tool=write")
+    flags.append("--deny-tool=shell")
     return flags
 
 
