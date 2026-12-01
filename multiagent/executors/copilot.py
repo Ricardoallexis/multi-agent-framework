@@ -10,7 +10,8 @@ conditional::
 
     copilot -p "Read <file> in the current folder and do exactly what it says." --model M [--effort E]
             [--resume=<uuid>] -C <workdir> --no-ask-user --allow-tool=read [--allow-tool=write]
-            --output-format=json
+            --disable-builtin-mcps --disable-mcp-server computer-use
+            --disable-mcp-server github-mcp-server --output-format=json
 
 * **No free text in argv.** ``-p`` takes its text as an argument in Copilot 1.0.95 (``-p, --prompt <text>``; its help
   does not document reading it from stdin), and the npm shim is a ``.cmd`` that cmd.exe parses. So the rendered prompt
@@ -18,8 +19,9 @@ conditional::
   the only text in argv is a fixed sentence that names that file (letters, digits, ``._-`` only: it passes the shim
   check of ``process``). The file is created by the framework and removed when the run ends.
 * **Tools** come only from the permission: ``read`` -> ``--allow-tool=read``; ``write`` -> ``--allow-tool=read
-  --allow-tool=write``. ``--allow-all``, ``--allow-all-tools``, ``--allow-all-paths``, ``--allow-all-urls`` and ``--yolo``
-  are never used.
+  --allow-tool=write``. Built-in MCP servers are disabled for every launch and resume; ``computer-use`` and
+  ``github-mcp-server`` are also disabled by name because the built-in switch does not cover every bundled server.
+  ``--allow-all``, ``--allow-all-tools``, ``--allow-all-paths``, ``--allow-all-urls`` and ``--yolo`` are never used.
 * **Models.** A Claude model is never run through Copilot (the Claude CLI is the executor for those): any model
   id that contains ``claude`` is rejected with ``CopilotAdapterError(code="claude_model_rejected")``. A missing
   model is rejected with ``CopilotAdapterError(code="model_required")``.
@@ -613,7 +615,9 @@ class CopilotAdapter:
             argv += [EFFORT_FLAG, effort]
         if resume:
             argv.append(f"--resume={resume}")
-        return argv + ["-C", workdir, "--no-ask-user", *_tool_flags(permission), "--output-format=json"]
+        return argv + ["-C", workdir, "--no-ask-user", *_tool_flags(permission),
+                       "--disable-builtin-mcps", "--disable-mcp-server", "computer-use",
+                       "--disable-mcp-server", "github-mcp-server", "--output-format=json"]
 
     def _execute(self, request: ExecutorLaunchRequest, argv: list[str], *, resume: bool,
                  notes: list[str]) -> ExecutorRunResult:

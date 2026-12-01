@@ -135,6 +135,8 @@ def expected_args(workdir, *, model="gpt-6-luna", effort="low", write=False, res
     args += ["-C", str(workdir), "--no-ask-user", "--allow-tool=read"]
     if write:
         args.append("--allow-tool=write")
+    args += ["--disable-builtin-mcps", "--disable-mcp-server", "computer-use",
+             "--disable-mcp-server", "github-mcp-server"]
     return args + ["--output-format=json"]
 
 
@@ -233,6 +235,20 @@ def test_no_broad_permission_flag_is_ever_used(adapter, workdir, permission):
         assert not item.startswith(("--allow-all", "--yolo", "--allow-url", "--allow-tool=shell", "--add-dir"))
     assert [item for item in argv if item.startswith("--allow-tool")] == (
         ["--allow-tool=read"] + (["--allow-tool=write"] if permission is Permission.WRITE else []))
+
+
+@pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])
+@pytest.mark.parametrize("resume", [False, True])
+def test_mcp_servers_are_disabled_once_without_reopening_flags(workdir, permission, resume):
+    adapter = CopilotAdapter(session_guard=lambda sid: sid == SID)
+    request = make_request(workdir, permission=permission)
+    argv = adapter.build_resume_command(request, SID) if resume else adapter.build_command(request)
+    assert argv.count("--disable-builtin-mcps") == 1
+    assert argv.count("--disable-mcp-server") == 2
+    assert [argv[i + 1] for i, item in enumerate(argv) if item == "--disable-mcp-server"] == [
+        "computer-use", "github-mcp-server"]
+    assert not any(item.startswith(("--add-github-mcp-", "--additional-mcp-config",
+                                    "--allow-all-mcp-server-instructions")) for item in argv)
 
 
 def test_no_free_text_reaches_argv(adapter, workdir):
