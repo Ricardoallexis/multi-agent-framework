@@ -186,6 +186,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- GUI: a run thread no longer reads the whole thread again after an isolated stream event, and its fallback polling stops once the run finishes.
 - Benchmarks: B1 and B2 report connection leases (`Database.connect` calls) next to the physical SQLite opens they already reported; B3 takes its timings before it waits for the lock that records the samples, also when an operation fails; and the lock-order test checks its inversions with a controlled sequence instead of real timing.
 - Tasks: submitting an activity through `transition` or `submit_result` reads the whole task table twice instead of four times in the same transaction, with the same events, gate errors and returned view; closing it with `activities.close` reads it three times instead of five.
 - Performance: a woken run or project stream spaces its database reads by at least 25 ms and drains a full page of events without waiting, while the first notice after a quiet spell is still read at once; polling stays as the fallback.

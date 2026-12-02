@@ -116,19 +116,28 @@ export function RunThread({ token, runId }) {
     let quietTimer = null;
     let lastReadAt = null;
     let stopStream = () => {};
+    let timer = null;
     const stop = () => {
       stopped = true;
       clearTimeout(wakeTimer);
       clearTimeout(quietTimer);
+      clearInterval(timer);
       stopStream();
     };
     const wake = () => {
-      if (stopped || document.hidden || isTerminal(current.current.status)) return;
+      if (stopped || document.hidden || isTerminal(current.current.status)) return false;
       const delay = threadWakeDelay(lastReadAt, Date.now());
       if (delay || inFlight.current) {
         clearTimeout(wakeTimer);
         wakeTimer = setTimeout(wake, delay || 100);
-      } else load();
+        return false;
+      }
+      clearTimeout(wakeTimer);
+      wakeTimer = null;
+      clearTimeout(quietTimer);
+      quietTimer = null;
+      load();
+      return true;
     };
     wakeControl.current = { markRead: (now) => { lastReadAt = now; }, stop };
     current.current = createThread(); setThread(current.current); setReviewView(null); setRunLimit(null); setRunSteps(null); setDecisions({}); setError(null);
@@ -139,13 +148,13 @@ export function RunThread({ token, runId }) {
         token, session: "framework:" + runId, after: streamAfter(current.current), onStatus: () => {},
         onEvent: () => {
           if (stopped || document.hidden || isTerminal(current.current.status)) return;
-          wake();
+          const readNow = wake();
           clearTimeout(quietTimer);
-          quietTimer = setTimeout(wake, THREAD_WAKE_MS);
+          if (!readNow) quietTimer = setTimeout(wake, THREAD_WAKE_MS);
         },
       });
     });
-    const timer = setInterval(() => { if (!isTerminal(current.current.status)) wake(); }, POLL_MS);
+    timer = setInterval(() => { if (!isTerminal(current.current.status)) wake(); }, POLL_MS);
     const visible = () => { if (!document.hidden && !isTerminal(current.current.status)) load(); };
     document.addEventListener("visibilitychange", visible);
     return () => { stop(); wakeControl.current = null; ticket.current += 1; inFlight.current = false; clearInterval(timer); document.removeEventListener("visibilitychange", visible); };
