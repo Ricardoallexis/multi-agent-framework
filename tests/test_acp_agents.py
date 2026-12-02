@@ -912,6 +912,131 @@ def test_close_agent_between_the_registration_and_the_first_turn_leaves_nothing(
     assert list(acp.history.folder.glob("*.jsonl")) == []
 
 
+def _ready_codex_acp(world):
+    connections = world.services.connections
+    connections._acp_resolver = lambda cwd: "synthetic-acp"
+    connections._acp_probe_result = {"status": "compatible", "protocol_version": 1}
+    connections._acp_probe_path = "synthetic-acp"
+    asked = world.services.executor_activations.request("codex_acp")
+    world.services.user_approvals.decide(asked["approval_id"], "approve")
+    world.services.executor_activations.activate("codex_acp", asked["approval_id"])
+
+
+@pytest.mark.parametrize("kind", ["own", "codex"])
+def test_close_scope_also_closes_a_conversation_still_opening(world, kind):
+    from threading import Event, Thread
+    agent_id = ready(world)["id"] if kind == "own" else None
+    if kind == "codex":
+        _ready_codex_acp(world)
+    acp = world.services.runs.acp
+    entered, release, closed = Event(), Event(), []
+
+    class Slow:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            entered.set()
+            assert release.wait(5)
+            return SimpleNamespace(close=lambda: closed.append(True))
+
+    acp.transport_factory = Slow
+    outcome = {}
+
+    def run():
+        try:
+            acp.start("office-area", "hello", agent_id)
+        except ServiceError as exc:
+            outcome["status"] = exc.status
+            outcome["reason"] = exc.details["reason"]
+
+    thread = Thread(target=run)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        acp.close_scope("office/area")
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert outcome == {"status": 409, "reason": "acp_unavailable"}
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+@pytest.mark.parametrize("kind", ["own", "codex"])
+def test_close_scope_after_a_history_file_retires_the_opening(world, kind):
+    agent_id = ready(world)["id"] if kind == "own" else None
+    if kind == "codex":
+        _ready_codex_acp(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    create = acp.history.create
+
+    def change_after_create(*args):
+        create(*args)
+        acp.close_scope("office/area")
+
+    acp.history.create = change_after_create
+    with pytest.raises(ServiceError) as caught:
+        acp.start("office-area", "hello", agent_id)
+    assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+@pytest.mark.parametrize("kind,retirement", [("own", "agent"), ("own", "scope"), ("codex", "scope")])
+def test_retirement_during_the_first_prompt_removes_history_even_after_turn_ends(world, kind, retirement):
+    from threading import Event
+    from multiagent.executors.transport import AgentEvent
+
+    agent_id = ready(world)["id"] if kind == "own" else None
+    if kind == "codex":
+        _ready_codex_acp(world)
+    acp = world.services.runs.acp
+    release, finished, closed = Event(), Event(), []
+    sinks = []
+
+    class Turn:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            sinks.append(sink)
+
+            def prompt(text):
+                try:
+                    assert release.wait(5)
+                    sink.on_event(AgentEvent("end_turn", data={"stop_reason": "end_turn"}))
+                finally:
+                    finished.set()
+
+            return SimpleNamespace(prompt=prompt, cancel=lambda: True, close=lambda: closed.append(True))
+
+    acp.transport_factory = Turn
+    get = acp._get
+
+    def retire_after_get(identifier):
+        item = get(identifier)
+        if retirement == "agent":
+            acp.close_agent(agent_id)
+        else:
+            acp.close_scope("office/area")
+        return item
+
+    acp._get = retire_after_get
+    try:
+        with pytest.raises(ServiceError) as caught:
+            acp.start("office-area", "hello", agent_id)
+        assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+        assert closed == [True] and acp._sessions == {} and acp._opening == 0
+        assert sinks[0].history is None
+    finally:
+        release.set()
+    assert finished.wait(5)
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
 def test_a_conversation_of_an_own_agent_saves_its_id_in_the_header(world):
     agent = ready(world)
     started = api(world, "POST", "/threads/acp", {"bundle": "office-area", "text": "hello", "agent": agent["id"]}).json()

@@ -1012,6 +1012,7 @@ class AcpInteractiveSessions:
         self._opening = 0       # sessions whose process is being opened; they count against the limit
         self._history: AcpHistory | None = None
         self._agent_epochs: dict[str, int] = {}     # bumped by close_agent; a start that began before it is retired
+        self._scope_epochs: dict[str, int] = {}     # bumped by close_scope when consent or history changes
 
     @property
     def history(self) -> AcpHistory:
@@ -1077,6 +1078,7 @@ class AcpInteractiveSessions:
         if activation is None:
             raise ServiceError(INVALID_STATE, "ACP activation required", status=409,
                                details={"reason": "acp_activation_required"})
+        scope_epoch = self._scope_epoch(scope)     # before reading policy, so a concurrent change is seen
         setting = self.services.gui_settings.acp_consent(scope)
         keep_history = should_keep_history(self.services.offices, bundle, setting,
                                            self.services.gui_settings.acp_history_preference(scope))
@@ -1102,18 +1104,17 @@ class AcpInteractiveSessions:
                 connections._acp_authenticated = None
             raise ServiceError(INVALID_STATE, "ACP unavailable", status=409,
                                details={"reason": "acp_unavailable"}) from exc
-        if agent_id is not None:
-            with self._lock:
-                retired = self._agent_epoch(agent_id) != epoch      # close_agent ran while this one was opening
-                if retired:
-                    self._opening -= 1
+        with self._lock:
+            retired = self._retired(scope, scope_epoch, agent_id, epoch)
             if retired:
-                try:
-                    session.close()
-                except Exception:  # noqa: BLE001
-                    pass
-                raise ServiceError(INVALID_STATE, "ACP unavailable", status=409, details={"reason": "acp_unavailable"})
-        else:
+                self._opening -= 1
+        if retired:
+            try:
+                session.close()
+            except Exception:  # noqa: BLE001
+                pass
+            raise ServiceError(INVALID_STATE, "ACP unavailable", status=409, details={"reason": "acp_unavailable"})
+        if agent_id is None:
             connections._acp_authenticated = True  # session/new succeeded; the probe alone never sets this
         if keep_history:
             try:
@@ -1127,7 +1128,7 @@ class AcpInteractiveSessions:
                 "cancel_early": False, "agent": agent_id}
         with self._lock:
             self._opening -= 1
-            retired = agent_id is not None and self._agent_epoch(agent_id) != epoch   # close_agent ran after the first check
+            retired = self._retired(scope, scope_epoch, agent_id, epoch)
             if not retired:
                 self._sessions[identifier] = item
         if retired:
@@ -1141,12 +1142,33 @@ class AcpInteractiveSessions:
         try:
             self.prompt(identifier, text)
         except ServiceError as exc:
-            if exc.code == NOT_FOUND and agent_id is not None and self._agent_epoch(agent_id) != epoch:
-                if keep_history:    # close_agent ran between the registration and the first turn
+            if exc.code == NOT_FOUND and self._retired(scope, scope_epoch, agent_id, epoch):
+                if keep_history:    # retired between registration and the first turn
                     self.history.delete(identifier)
                 raise ServiceError(INVALID_STATE, "ACP unavailable", status=409,
                                    details={"reason": "acp_unavailable"}) from exc
             raise
+        with self._lock:
+            retired = self._retired(scope, scope_epoch, agent_id, epoch)
+            if retired:
+                popped = self._sessions.pop(identifier, None)
+                with sink.lock:
+                    sink.history = None
+        if retired:
+            if popped is not None:
+                if popped["active"]:
+                    try:
+                        session.cancel()
+                    except Exception:  # noqa: BLE001
+                        pass
+                try:
+                    session.close()
+                except Exception:  # noqa: BLE001
+                    pass
+            if keep_history:
+                self.history.delete(identifier)
+            raise ServiceError(INVALID_STATE, "ACP unavailable", status=409,
+                               details={"reason": "acp_unavailable"})
         started = {"id": identifier, "transport": "acp", "bundle": bundle, "scope": scope,
                    "consent_configured": setting is not None, "selected": True}
         if agent_id is not None:
@@ -1156,6 +1178,15 @@ class AcpInteractiveSessions:
     def _agent_epoch(self, agent_id: str) -> int:
         with self._lock:
             return self._agent_epochs.get(agent_id, 0)
+
+    def _scope_epoch(self, scope: str) -> int:
+        with self._lock:
+            return self._scope_epochs.get(scope, 0)
+
+    def _retired(self, scope: str, scope_epoch: int, agent_id: str | None, agent_epoch: int) -> bool:
+        with self._lock:
+            return (self._scope_epochs.get(scope, 0) != scope_epoch or
+                    (agent_id is not None and self._agent_epochs.get(agent_id, 0) != agent_epoch))
 
     def close_agent(self, agent_id: str) -> None:
         """EXA-T06: close the conversations of one own ACP agent, the live ones and the ones still opening (they close on arrival)."""
@@ -1257,6 +1288,7 @@ class AcpInteractiveSessions:
     def close_scope(self, scope: str) -> None:
         """A consent change retires sessions using the prior policy immediately."""
         with self._lock:
+            self._scope_epochs[scope] = self._scope_epochs.get(scope, 0) + 1
             sessions = [item for item in self._sessions.values() if item["scope"] == scope]
             self._sessions = {key: item for key, item in self._sessions.items() if item["scope"] != scope}
         self._close_sessions(sessions)

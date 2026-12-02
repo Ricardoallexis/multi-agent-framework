@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 import time
-from threading import Event
+from threading import Event, Thread
 
 import pytest
 from fastapi.testclient import TestClient
@@ -372,6 +372,88 @@ def start(client, headers, text="hello"):
 
 def reason(response):
     return response.json()["detail"]["details"]["reason"]
+
+
+@pytest.mark.parametrize("change", ["consent", "history"])
+def test_scope_change_retires_a_codex_session_while_transport_opens(tmp_path, change):
+    services, _ = build(tmp_path)
+    acp = services.runs.acp
+    entered, release, closed = Event(), Event(), []
+
+    class Slow:
+        def __init__(self, executable):
+            pass
+
+        def open_session(self, request, sink):
+            entered.set()
+            assert release.wait(5)
+            return type("Session", (), {"close": lambda self: closed.append(True)})()
+
+    acp.transport_factory = Slow
+    outcome = {}
+
+    def run():
+        try:
+            acp.start("office-area", "hello")
+        except ServiceError as exc:
+            outcome["status"] = exc.status
+            outcome["reason"] = exc.details["reason"]
+
+    thread = Thread(target=run)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        if change == "consent":
+            services.connections.set_acp_consent("office-area", True)
+        else:
+            services.connections.set_acp_history("office-area", False)
+    finally:
+        release.set()
+        thread.join(5)
+        services.runs.close()
+    assert not thread.is_alive()
+    assert outcome == {"status": 409, "reason": "acp_unavailable"}
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+@pytest.mark.parametrize("window", ["history", "prompt"])
+def test_scope_change_retires_a_codex_session_after_history_is_created(tmp_path, window):
+    services, _ = build(tmp_path)
+    acp, closed = services.runs.acp, []
+
+    class Quick:
+        def __init__(self, executable):
+            pass
+
+        def open_session(self, request, sink):
+            return type("Session", (), {"close": lambda self: closed.append(True)})()
+
+    acp.transport_factory = Quick
+    if window == "history":
+        create = acp.history.create
+
+        def change_after_create(*args):
+            create(*args)
+            acp.close_scope("office/area")
+
+        acp.history.create = change_after_create
+    else:
+        prompt = acp.prompt
+
+        def change_before_prompt(identifier, text):
+            acp.close_scope("office/area")
+            return prompt(identifier, text)
+
+        acp.prompt = change_before_prompt
+    try:
+        with pytest.raises(ServiceError) as caught:
+            acp.start("office-area", "hello")
+        assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+        assert closed == [True] and acp._sessions == {} and acp._opening == 0
+        assert list(acp.history.folder.glob("*.jsonl")) == []
+    finally:
+        services.runs.close()
 
 
 # ---- point 1: installed is not probed ----

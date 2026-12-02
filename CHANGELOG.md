@@ -225,6 +225,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: an ACP conversation that is still opening when the area's consent or history switch changes, or when its agent is removed, is now closed with a 409 instead of carrying on with the old permissions or history, and its saved history is deleted; one closed during its first turn is closed only once and leaves no history behind.
 - Worker: a queued run starts as soon as a run thread ends, instead of waiting for the next periodic poll (30 seconds by default), and stopping the worker waits for a run thread that has already signalled its end before it forgets it.
 - API: closing the app now stops the system worker before the run services close their databases, so a worker pass still running at shutdown cannot reopen a SQLite connection that nobody closes (on Windows it kept the database and the temporary folder locked).
 - GUI: «New session» no longer freezes the view: two of its templates used fragments (`<>…</>`) that the bundled `htm` does not understand, so the page asked Preact for an element with no name and no section was drawn again until a reload.
