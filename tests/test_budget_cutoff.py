@@ -21,9 +21,8 @@ import dataclasses
 import json
 import logging
 import threading
-import time
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -49,7 +48,6 @@ from multiagent.errors import InvalidStateTransition, ProviderUnavailable
 from multiagent.gui.token import ensure_token
 from multiagent.observability import TokenUsageRecord
 from multiagent.services import ApplicationServices
-from multiagent.services import usage as usage_module
 from multiagent.services.usage import BUDGET_EVENT, RESERVED_EVENT, SETTLED_EVENT
 
 # --- synthetic prices, calls and a fake budget reader --------------------------------------------------------------
@@ -1018,21 +1016,15 @@ def test_a_failing_provider_in_a_real_run_ends_the_reservation_of_every_call(tmp
     assert len(reservations(services)["reserved"]) == 1 and outstanding(services) == []
 
 
-def test_a_reservation_nobody_settled_stops_counting_after_its_time_to_live(tmp_path, monkeypatch):
+def test_a_reservation_nobody_settled_stops_counting_after_its_time_to_live(tmp_path):
     services = world(tmp_path, [MONTH])
     first, second = fresh_runs(services, 2)
     made = real_guard(services)
     assert made.check(*real_call(services, first)) is PROCEED         # the process "dies" here: nothing is ever recorded
     assert isinstance(made.check(*real_call(services, second)), Pause)
-    monkeypatch.setattr(usage_module, "RESERVATION_TTL", timedelta(0))
-    # The wall clock can stay on one value for 15.6 ms (Windows) and utcnow() may stamp a few microseconds ahead of it:
-    # wait until the clock is past the reservation, so that it is older than a time to live of zero.
     [reserved] = reservations(services)["reserved"]
     made_at = datetime.fromisoformat(reserved["created_at"])
-    deadline = time.monotonic() + 2
-    while datetime.now(timezone.utc) <= made_at:
-        assert time.monotonic() < deadline, "the wall clock did not move past the reservation"
-        time.sleep(0.001)
+    services.usage.clock = lambda: made_at + timedelta(minutes=16)
     assert made.check(*real_call(services, second)) is PROCEED
     assert len(reservations(services)["reserved"]) == 2               # the expired one stays in the log, only it stopped counting
 

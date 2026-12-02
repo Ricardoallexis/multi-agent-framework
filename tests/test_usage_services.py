@@ -10,6 +10,7 @@ import contextlib
 import io
 import json
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +19,7 @@ from multiagent import cli
 from multiagent.api import create_app
 from multiagent.gui.token import ensure_token
 from multiagent.services import ServiceError
-from multiagent.services.usage import UsageServices
+from multiagent.services.usage import RESERVED_EVENT, UsageServices
 from session_fixtures import make_services, make_stores
 from usage_fixtures import (
     CLAUDE_RESUMED,
@@ -77,6 +78,23 @@ def window_of(entry, name, detail=None):
 
 def rows_where(result, **dims):
     return [row for row in result["rows"] if all(row.get(k) == v for k, v in dims.items())]
+
+
+def test_reserving_uses_the_injected_clock_for_reservation_expiry(services):
+    store = services.tasks.store
+    with store.transaction() as conn:
+        store.append_event(conn, RESERVED_EVENT, actor="system:budgets", cause="clock-reservation",
+                           payload={"amount": "0.5", "budgets": ["cap"]})
+    reserved = next(event for event in store.events(limit=10) if event["cause"] == "clock-reservation")
+    made_at = datetime.fromisoformat(reserved["created_at"])
+
+    services.usage.clock = lambda: made_at + timedelta(minutes=14)
+    with services.usage.reserving() as hold:
+        assert hold.reserved == {"cap": Decimal("0.5")}
+
+    services.usage.clock = lambda: made_at + timedelta(minutes=16)
+    with services.usage.reserving() as hold:
+        assert hold.reserved == {}
 
 
 # --- plans: Codex ---------------------------------------------------------------------------------------------

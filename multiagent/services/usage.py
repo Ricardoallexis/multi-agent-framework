@@ -368,13 +368,12 @@ class UsageServices:
 
             yield BudgetHold(status=status, reserved=reserved, reserve=reserve)
 
-    @staticmethod
-    def _outstanding(conn: Any, *, run_id: str | None = None, expired: bool = False) -> list[tuple[str, dict[str, Any]]]:
+    def _outstanding(self, conn: Any, *, run_id: str | None = None, expired: bool = False) -> list[tuple[str, dict[str, Any]]]:
         """``(reservation id, payload)`` of the reservations nobody settled, oldest first. Those older than
         ``RESERVATION_TTL`` are left out unless ``expired``; ``run_id`` keeps one run's."""
         sql = ("SELECT cause, payload_json FROM team_events WHERE type = ? AND created_at >= ? "
                "AND cause NOT IN (SELECT cause FROM team_events WHERE type = ?)")
-        cutoff = "" if expired else (datetime.now(timezone.utc) - RESERVATION_TTL).isoformat()
+        cutoff = "" if expired else (self._now() - RESERVATION_TTL).isoformat()
         params: list[Any] = [RESERVED_EVENT, cutoff, SETTLED_EVENT]
         if run_id is not None:
             sql += " AND ref = ?"
