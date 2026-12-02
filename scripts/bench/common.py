@@ -13,6 +13,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
+from multiagent.db.database import Database
+
 
 def stats(samples: list[float], *, total: bool = False) -> dict[str, float]:
     ordered = sorted(samples)
@@ -76,7 +78,7 @@ def commit() -> str:
 
 @contextmanager
 def count_connections():
-    """Count SQLite opens during one operation, including nested store calls."""
+    """Count physical SQLite opens during one operation, including nested store calls."""
     original = sqlite3.connect
     count = [0]
 
@@ -85,4 +87,18 @@ def count_connections():
         return original(*args, **kwargs)
 
     with patch.object(sqlite3, "connect", counted):
+        yield count
+
+
+@contextmanager
+def count_leases():
+    """Count Database.connect leases during one operation, including nested calls."""
+    original = Database.connect
+    count = [0]
+
+    def counted(self, *args, **kwargs):
+        count[0] += 1
+        return original(self, *args, **kwargs)
+
+    with patch.object(Database, "connect", counted):
         yield count

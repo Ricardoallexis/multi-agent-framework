@@ -7,13 +7,21 @@ import json
 import os
 import subprocess
 import sys
+import threading
 from pathlib import Path
 
 from multiagent.config import Settings
+from multiagent.db.database import Database
 from multiagent.run_request import RunRequest
 from multiagent.services import ApplicationServices
+from scripts.bench import common
+from scripts.bench.b3_concurrency import MeasuredLock
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def assert_connection_count(summary: dict, expected: int) -> None:
+    assert (summary["min"], summary["max"]) == (expected, expected)
 
 
 def test_quick_benchmarks(tmp_path: Path):
@@ -34,10 +42,24 @@ def test_quick_benchmarks(tmp_path: Path):
         if name == "b1_engine_events":
             assert report["list_runs_500"]["runs"] > 0
             assert report["runs_get_by_bundle_count"][-1]["bundles"] == 20
-            assert report["mock_backend_25_runs"]["sqlite_connections_per_operation"]["service_get"]["mean"] >= 0
+            backend = report["mock_backend_25_runs"]
+            for operation, leases in (("create_run", 3), ("service_get", 1), ("store_list_runs", 1)):
+                assert_connection_count(backend["sqlite_connections_per_operation"][operation], 0)
+                assert_connection_count(backend["db_leases_per_operation"][operation], leases)
+            assert_connection_count(report["list_runs_500"]["sqlite_connections"], 0)
+            assert_connection_count(report["list_runs_500"]["db_leases"], 1)
+            for row, leases in zip(report["runs_get_by_bundle_count"], (3, 4, 4), strict=True):
+                assert_connection_count(row["sqlite_connections"], 0)
+                assert_connection_count(row["db_leases"], leases)
         elif name == "b2_task_graph":
-            assert report["task_graph_scaling"][-1]["sqlite_connections_per_operation"]["list_tasks"] >= 0
-            assert report["envelopes_and_blobs"]["sqlite_connections_per_operation"]["transition"]["mean"] >= 0
+            for row in report["task_graph_scaling"]:
+                assert_connection_count(row["sqlite_connections_per_operation"]["create_task"], 0)
+                assert_connection_count(row["db_leases_per_operation"]["create_task"], 1)
+                assert row["sqlite_connections_per_operation"]["list_tasks"] == 0
+                assert row["db_leases_per_operation"]["list_tasks"] == 1
+            envelopes = report["envelopes_and_blobs"]
+            assert_connection_count(envelopes["sqlite_connections_per_operation"]["transition"], 0)
+            assert_connection_count(envelopes["db_leases_per_operation"]["transition"], 1)
         else:
             assert report["local_worker_commit_to_pickup_ms"]["count"] > 0
             assert report["events_stream_commit_to_line_ms"]["count"] > 0
@@ -46,7 +68,7 @@ def test_quick_benchmarks(tmp_path: Path):
             assert report["fair_turn_single_480"]["tasks_completed"] == 4
             assert report["fair_turn_480"]["per_task_4_transitions_ms"]["count"] == 4
             assert report["fair_turn_480"]["lock_wait_ms"]["count"] == 16
-            assert report["fair_turn_480"]["lock_order_inversions"] >= 0
+            assert isinstance(report["fair_turn_480"]["lock_order_inversions"], int)
             assert report["fair_turn_480"]["error_count"] == 0
             assert report["fair_turn_480"]["fair_turn_p95_over_8x_single_median"] > 0
             assert report["mixed_writers"]["tx_transition_ms"]["count"] == 16
@@ -61,6 +83,61 @@ def test_quick_benchmarks(tmp_path: Path):
                                           str(old_file), str(new_file)], cwd=ROOT, text=True)
     assert "| timing_ms | 2 | 4 | 2.00x |" in comparison
     assert "Warning" not in comparison
+
+
+def test_measured_lock_counts_known_inversions():
+    class ControlledLock:
+        def __init__(self):
+            self.entered = [threading.Event(), threading.Event()]
+            self.grants = [threading.Event(), threading.Event()]
+            self.calls = 0
+            self.guard = threading.Lock()
+
+        def acquire(self):
+            with self.guard:
+                index = self.calls
+                self.calls += 1
+            self.entered[index].set()
+            if not self.grants[index].wait(timeout=5):
+                raise TimeoutError("Controlled lock grant timed out")
+            return True
+
+        def release(self):
+            pass
+
+    for grant_order, expected in (((1, 0), 1), ((0, 1), 0)):
+        controlled = ControlledLock()
+        measured = MeasuredLock(controlled)
+        threads = [threading.Thread(target=lambda: (measured.acquire(), measured.release()))
+                   for _ in range(2)]
+        threads[0].start()
+        assert controlled.entered[0].wait(timeout=5)
+        threads[1].start()
+        assert controlled.entered[1].wait(timeout=5)
+        for index in grant_order:
+            controlled.grants[index].set()
+            threads[index].join(timeout=5)
+            assert not threads[index].is_alive()
+        assert measured.inversions() == expected
+        assert len(measured.wait_ms) == 2
+        assert all(wait >= 0 for wait in measured.wait_ms)
+
+
+def test_count_leases_distinguishes_physical_opens(tmp_path: Path):
+    for reuse in (True, False):
+        settings = Settings(_env_file=None, local_dir=tmp_path / str(reuse),
+                            db_reuse_connections=reuse, worker_enabled=False,
+                            gemini_api_key="", openai_api_key="", openai_enabled=False)
+        db = Database(settings)
+        db.migrate()
+        with common.count_connections() as opened, common.count_leases() as leased:
+            with db.connect() as conn:
+                conn.execute("SELECT 1").fetchone()
+            with db.connect() as conn:
+                conn.execute("SELECT 1").fetchone()
+        assert leased[0] == 2
+        assert opened[0] == (0 if reuse else 2)
+        db.close()
 
 
 def test_payload_sizes_reads_mock_database_without_payload_text(tmp_path: Path):

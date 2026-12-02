@@ -28,7 +28,8 @@ from multiagent.run_request import RunRequest
 from multiagent.run_service import RunService
 from multiagent.services import ApplicationServices
 from multiagent.worker import LocalWorker
-from scripts.bench.common import arguments, commit, connection_stats, count_connections, emit, stats, workspace
+from scripts.bench.common import (arguments, commit, connection_stats, count_connections,
+                                  count_leases, emit, stats, workspace)
 
 WORK_DIR: Path
 FIXTURES = ROOT / "tests" / "fixtures" / "backend_conformance"
@@ -57,7 +58,7 @@ def bench_db_connect_vs_persistent() -> dict[str, object]:
     db = Database(settings)
     db.migrate()
 
-    # Database.connect opens a connection and sets three PRAGMAs for each query.
+    # Database.connect leases a connection; a warm pool reuses the same handle.
     open_close_read_ms: list[float] = []
     for _ in range(300):
         t0 = time.perf_counter()
@@ -122,6 +123,9 @@ def bench_backend_runs(backend_name: str, count: int = 25, *, quick: bool = Fals
     get_connections: list[int] = []
     list_connections: list[int] = []
     create_connections: list[int] = []
+    get_leases: list[int] = []
+    list_leases: list[int] = []
+    create_leases: list[int] = []
     total_events = 0
 
     tracemalloc.start()
@@ -133,9 +137,10 @@ def bench_backend_runs(backend_name: str, count: int = 25, *, quick: bool = Fals
             inputs={"topic": f"topic {idx}"},
         )
         t0 = time.perf_counter()
-        with count_connections() as opened:
+        with count_connections() as opened, count_leases() as leased:
             created = service.create_run(req)
         create_connections.append(opened[0])
+        create_leases.append(leased[0])
         create_ms.append((time.perf_counter() - t0) * 1000.0)
 
         t1 = time.perf_counter()
@@ -145,9 +150,10 @@ def bench_backend_runs(backend_name: str, count: int = 25, *, quick: bool = Fals
             raise RuntimeError(f"Run {created['id']} was not processed")
 
         t2 = time.perf_counter()
-        with count_connections() as opened:
+        with count_connections() as opened, count_leases() as leased:
             detail = service.get(created["id"])
         get_connections.append(opened[0])
+        get_leases.append(leased[0])
         get_ms.append((time.perf_counter() - t2) * 1000.0)
         total_events += len(detail["events"])
         if detail["status"] != "completed":
@@ -161,9 +167,10 @@ def bench_backend_runs(backend_name: str, count: int = 25, *, quick: bool = Fals
     list_ms: list[float] = []
     for _ in range(5 if quick else 20):
         t0 = time.perf_counter()
-        with count_connections() as opened:
+        with count_connections() as opened, count_leases() as leased:
             listed = store.list_runs(limit=count)
         list_connections.append(opened[0])
+        list_leases.append(leased[0])
         list_ms.append((time.perf_counter() - t0) * 1000.0)
         if len(listed) != count:
             raise RuntimeError(f"Expected {count} runs, got {len(listed)}")
@@ -183,6 +190,11 @@ def bench_backend_runs(backend_name: str, count: int = 25, *, quick: bool = Fals
         "create_run": connection_stats(create_connections),
         "service_get": connection_stats(get_connections),
         "store_list_runs": connection_stats(list_connections),
+    }
+    result["db_leases_per_operation"] = {
+        "create_run": connection_stats(create_leases),
+        "service_get": connection_stats(get_leases),
+        "store_list_runs": connection_stats(list_leases),
     }
     return result
 
@@ -226,16 +238,19 @@ def bench_list_runs_500(*, quick: bool = False) -> dict[str, object]:
                                     inputs={"topic": f"topic {index}"}), 10, 3600)
     samples = []
     connections = []
+    leases = []
     for _ in range(2 if quick else 10):
         start = time.perf_counter()
-        with count_connections() as opened:
+        with count_connections() as opened, count_leases() as leased:
             rows = store.list_runs(limit=count)
         samples.append((time.perf_counter() - start) * 1000)
         connections.append(opened[0])
+        leases.append(leased[0])
         if len(rows) != count:
             raise RuntimeError("Incomplete run list")
     return {"runs": count, "list_runs_ms": _stats(samples),
-            "sqlite_connections": connection_stats(connections)}
+            "sqlite_connections": connection_stats(connections),
+            "db_leases": connection_stats(leases)}
 
 
 def bench_get_across_bundles(*, quick: bool = False) -> list[dict[str, object]]:
@@ -255,16 +270,19 @@ def bench_get_across_bundles(*, quick: bool = False) -> list[dict[str, object]]:
                                                      inputs={"topic": "sample"}))
             samples = []
             connections = []
+            leases = []
             for _ in range(2 if quick else 10):
                 start = time.perf_counter()
-                with count_connections() as opened:
+                with count_connections() as opened, count_leases() as leased:
                     detail = app.runs.get(created["id"])
                 samples.append((time.perf_counter() - start) * 1000)
                 connections.append(opened[0])
+                leases.append(leased[0])
                 if detail["id"] != created["id"]:
                     raise RuntimeError("Incorrect run")
             rows.append({"bundles": bundles_count, "runs_get_ms": _stats(samples),
-                         "sqlite_connections": connection_stats(connections)})
+                         "sqlite_connections": connection_stats(connections),
+                         "db_leases": connection_stats(leases)})
         finally:
             _close_app(app)
     return rows

@@ -18,7 +18,8 @@ if str(ROOT) not in sys.path:
 from multiagent import document_trust, egress_guard, secret_gate
 from multiagent.config import Settings
 from multiagent.services import ApplicationServices
-from scripts.bench.common import arguments, commit, connection_stats, count_connections, emit, stats, workspace
+from scripts.bench.common import (arguments, commit, connection_stats, count_connections,
+                                  count_leases, emit, stats, workspace)
 
 WORK_DIR: Path
 
@@ -55,21 +56,24 @@ def bench_task_graph_scaling(*, quick: bool = False, large: bool = False,
 
         create_ms: list[float] = []
         create_connections: list[int] = []
+        create_leases: list[int] = []
         width = 5
         for i in range(n):
             deps = []
             if i >= width:
                 deps = [f"T{i - width:04d}"]
             t0 = time.perf_counter()
-            with count_connections() as opened:
+            with count_connections() as opened, count_leases() as leased:
                 tasks.create_task("G", f"T{i:04d}", f"Task {i}", actor="user", depends_on=deps)
             create_connections.append(opened[0])
+            create_leases.append(leased[0])
             create_ms.append((time.perf_counter() - t0) * 1000.0)
 
         t_list0 = time.perf_counter()
-        with count_connections() as opened:
+        with count_connections() as opened, count_leases() as leased:
             listed = tasks.list_tasks(group_id="G")
         list_connections = opened[0]
+        list_leases = leased[0]
         list_ms = (time.perf_counter() - t_list0) * 1000.0
 
         env_ms: list[float] = []
@@ -95,6 +99,10 @@ def bench_task_graph_scaling(*, quick: bool = False, large: bool = False,
                 "create_task": connection_stats(create_connections),
                 "list_tasks": list_connections,
             },
+            "db_leases_per_operation": {
+                "create_task": connection_stats(create_leases),
+                "list_tasks": list_leases,
+            },
         })
     return rows
 
@@ -117,12 +125,14 @@ def bench_envelopes_and_blobs() -> dict[str, object]:
     blob_ms: list[float] = []
     submit_ms: list[float] = []
     transition_connections: list[int] = []
+    transition_leases: list[int] = []
     for i in range(50):
         tid = f"E{i:03d}"
         app.tasks.create_task("ENV", tid, f"Env task {i}", actor="user")
-        with count_connections() as opened:
+        with count_connections() as opened, count_leases() as leased:
             app.tasks.transition(tid, "claim", actor="agent:bench")
         transition_connections.append(opened[0])
+        transition_leases.append(leased[0])
         app.tasks.transition(tid, "start", actor="agent:bench")
 
         content = payload_bytes + f"\n# {i}\n".encode("utf-8")
@@ -154,6 +164,7 @@ def bench_envelopes_and_blobs() -> dict[str, object]:
         "put_blob_ms": _stats(blob_ms),
         "submit_result_ms": _stats(submit_ms),
         "sqlite_connections_per_operation": {"transition": connection_stats(transition_connections)},
+        "db_leases_per_operation": {"transition": connection_stats(transition_leases)},
     }
 
 

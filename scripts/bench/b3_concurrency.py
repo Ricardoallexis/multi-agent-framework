@@ -265,17 +265,20 @@ def bench_fair_turn(*, quick: bool = False, workers: int = 8,
                 tid = f"T{next_task[0]:03d}"
                 next_task[0] += 1
             start = time.perf_counter()
+            error = None
             try:
                 tasks.transition(tid, "claim", actor=actor)
                 tasks.transition(tid, "start", actor=actor)
                 tasks.transition(tid, "submit", actor=actor)
                 tasks.transition(tid, "accept", actor="user")
             except Exception as exc:  # noqa: BLE001
-                with guard:
-                    errors.append(f"{tid}:{type(exc).__name__}:{exc}")
+                error = f"{tid}:{type(exc).__name__}:{exc}"
             finally:
+                elapsed_ms = (time.perf_counter() - start) * 1000.0
                 with guard:
-                    latencies.append((time.perf_counter() - start) * 1000.0)
+                    if error is not None:
+                        errors.append(error)
+                    latencies.append(elapsed_ms)
 
     try:
         with patch.object(database_module, "_write_lock", instrumented):
@@ -323,14 +326,17 @@ def bench_mixed_writers(*, quick: bool = False) -> dict[str, object]:
 
     def timed_call(samples: list[float], operation: Callable[[], object]) -> None:
         began = time.perf_counter()
+        error = None
         try:
             operation()
         except Exception as exc:  # noqa: BLE001
-            with guard:
-                errors.append(f"{type(exc).__name__}:{exc}")
+            error = f"{type(exc).__name__}:{exc}"
         finally:
+            elapsed_ms = (time.perf_counter() - began) * 1000.0
             with guard:
-                samples.append((time.perf_counter() - began) * 1000.0)
+                if error is not None:
+                    errors.append(error)
+                samples.append(elapsed_ms)
 
     def task_worker(wid: int) -> None:
         start.wait()
