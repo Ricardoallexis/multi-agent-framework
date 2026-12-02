@@ -225,6 +225,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- Database: rows written through `executescript()` now wake the database subscribers (run threads, project streams and the worker) as soon as they are committed, instead of at the next unrelated commit or poll. A script that rolls its changes back, fully or to a savepoint, wakes nobody, and a commit right after the script does not repeat the notice.
 - GUI: an ACP conversation that is still opening when the area's consent or history switch changes, or when its agent is removed, is now closed with a 409 instead of carrying on with the old permissions or history, and its saved history is deleted; one closed during its first turn is closed only once and leaves no history behind.
 - Worker: a queued run starts as soon as a run thread ends, instead of waiting for the next periodic poll (30 seconds by default), and stopping the worker waits for a run thread that has already signalled its end before it forgets it.
 - API: closing the app now stops the system worker before the run services close their databases, so a worker pass still running at shutdown cannot reopen a SQLite connection that nobody closes (on Windows it kept the database and the temporary folder locked).

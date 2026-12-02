@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 import threading
 import weakref
@@ -43,8 +44,128 @@ def _write_lock(path: Path) -> Any:
         return lock
 
 
+# What executescript() traces, read the way SQLite does: quoted text stays, comments become a space.
+_SQL_QUOTED = r'''"(?:[^"]|"")*"|'(?:[^']|'')*'|`(?:[^`]|``)*`|\[(?:[^]]|\]\])*\]'''
+_SQL_COMMENTS = re.compile(rf"({_SQL_QUOTED})|(--[^\n]*|/\*.*?\*/)", re.DOTALL)
+_SQL_COMMAND = re.compile(r"[A-Za-z]+")
+_SAVEPOINT_TARGETS = {
+    command: re.compile(prefix + rf"({_SQL_QUOTED}|[^\s;]+)", re.IGNORECASE)
+    for command, prefix in (("ROLLBACK", r"ROLLBACK(?:\s+TRANSACTION)?\s+TO(?:\s+SAVEPOINT)?\s+"),
+                            ("RELEASE", r"RELEASE(?:\s+SAVEPOINT)?\s+"),
+                            ("SAVEPOINT", r"SAVEPOINT\s+"))
+}
+_ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
 class _NotifyingConnection(sqlite3.Connection):
     """Signal committed row changes, including writes made through a direct lease."""
+
+    def set_trace_callback(self, trace_callback: Any) -> None:
+        self._trace_callback = trace_callback
+        super().set_trace_callback(trace_callback)
+
+    def _run_script(self, run: Callable[[], sqlite3.Cursor]) -> sqlite3.Cursor:
+        reported = self._reported_changes
+        committed = False
+        previous: tuple[str, bool, str | None] | None = None
+        savepoints: list[tuple[str, int, int]] = []
+        implicit_commit = self.in_transaction
+        user_trace = getattr(self, "_trace_callback", None)
+
+        def savepoint_index(name: str) -> int | None:
+            for index in range(len(savepoints) - 1, -1, -1):
+                if savepoints[index][0] == name:
+                    return index
+            return None
+
+        def settle(succeeded: bool = True) -> None:
+            nonlocal reported, committed, previous, implicit_commit
+            # total_changes includes rolled-back rows, so account for a statement
+            # only after its transaction outcome is known.
+            if implicit_commit and not self.in_transaction:
+                committed |= self.total_changes != reported
+                reported = self.total_changes
+                implicit_commit = False
+            if previous is None:
+                return
+            command, started_in_transaction, name = previous
+            previous = None
+            if not succeeded and self.in_transaction and command in {
+                "SAVEPOINT", "ROLLBACK", "RELEASE", "COMMIT", "END"
+            }:
+                return
+            rolled_back = command == "ROLLBACK" and not self.in_transaction
+            if rolled_back:
+                savepoints.clear()
+                reported = self.total_changes
+            elif command == "SAVEPOINT" and self.in_transaction:
+                if name is None:
+                    savepoints.clear()
+                else:
+                    savepoints.append((name, self.total_changes, reported))
+            elif command == "ROLLBACK" and self.in_transaction:
+                index = savepoint_index(name) if name is not None else None
+                if index is None:
+                    # An unknown target may invalidate any tracked nested savepoint.
+                    savepoints.clear()
+                else:
+                    _, opened_at, reported_at_open = savepoints[index]
+                    # Nested rollbacks may already have accounted for some rows.
+                    reported = reported_at_open + self.total_changes - opened_at
+                    del savepoints[index + 1:]
+                    savepoints[index] = (name, self.total_changes, reported)
+            elif command == "RELEASE":
+                index = savepoint_index(name) if name is not None else None
+                if index is None:
+                    savepoints.clear()
+                else:
+                    del savepoints[index:]
+            if self.in_transaction:
+                return
+            savepoints.clear()
+            if not rolled_back and (
+                not started_in_transaction or command in {"COMMIT", "END", "RELEASE"}
+            ):
+                committed |= self.total_changes != reported
+            reported = self.total_changes
+
+        def trace(statement: str) -> None:
+            nonlocal previous
+            sql = _SQL_COMMENTS.sub(lambda match: " " if match.group(2) else match.group(1), statement).lstrip()
+            match = _SQL_COMMAND.match(sql)
+            command = match.group(0).upper() if match is not None else ""
+            if command:
+                settle()
+                name = None
+                if command in _SAVEPOINT_TARGETS:
+                    named = _SAVEPOINT_TARGETS[command].match(sql)
+                    if named is not None:
+                        name = named.group(1)
+                        if name[0] in {'"', "'", "`", "["}:
+                            closing = "]" if name[0] == "[" else name[0]
+                            name = name[1:-1].replace(closing * 2, closing)
+                        name = name.translate(_ASCII_LOWER)
+                previous = (command, self.in_transaction, name)
+            if user_trace is not None:
+                user_trace(statement)
+
+        super().set_trace_callback(trace)
+        succeeded = False
+        try:
+            result = run()
+            succeeded = True
+            return result
+        finally:
+            settle(succeeded)
+            super().set_trace_callback(user_trace)
+            self._reported_changes = reported
+            if committed:
+                database = self._database_ref()
+                if database is not None:
+                    database._notify()
+
+    def executescript(self, script: str) -> sqlite3.Cursor:
+        return self._run_script(lambda: sqlite3.Connection.executescript(self, script))
 
     def commit(self) -> None:
         changed = self.total_changes != self._reported_changes
@@ -75,7 +196,7 @@ class _PooledConnection(_NotifyingConnection):
         return self.cursor().executemany(sql, parameters)
 
     def executescript(self, script: str) -> sqlite3.Cursor:
-        return self.cursor().executescript(script)
+        return self._run_script(lambda: self.cursor().executescript(script))
 
     def release_cursors(self) -> None:
         for cursor in tuple(self._cursors):
