@@ -230,8 +230,11 @@ def test_permission_given_as_text_is_accepted_and_anything_else_is_refused(adapt
 
 
 @pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])
-def test_no_broad_permission_flag_is_ever_used(adapter, workdir, permission):
-    argv = adapter.build_command(make_request(workdir, permission=permission))
+@pytest.mark.parametrize("resume", [False, True])
+def test_no_broad_permission_flag_is_ever_used(workdir, permission, resume):
+    adapter = CopilotAdapter(session_guard=lambda sid: sid == SID)
+    request = make_request(workdir, permission=permission)
+    argv = adapter.build_resume_command(request, SID) if resume else adapter.build_command(request)
     for item in argv:
         assert not item.startswith(("--allow-all", "--yolo", "--allow-url", "--allow-tool=shell", "--add-dir"))
     assert [item for item in argv if item.startswith("--allow-tool")] == (
@@ -394,10 +397,16 @@ def test_the_resume_id_is_normalised_and_validated(workdir):
         assert caught.value.code == "invalid_session_id"
 
 
-def test_resume_keeps_the_same_safety_rules(workdir):
+@pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])
+def test_resume_keeps_the_same_safety_rules(workdir, permission):
     adapter = CopilotAdapter(session_guard=lambda sid: True)
-    argv = adapter.build_resume_command(make_request(workdir, permission=Permission.WRITE), SID)
-    assert "--allow-tool=write" in argv and not any(item.startswith("--allow-all") for item in argv)
+    argv = adapter.build_resume_command(make_request(workdir, permission=permission), SID)
+    assert argv == ["copilot", *expected_args(workdir, write=permission is Permission.WRITE, resume=SID,
+                                              name="maf-prompt-ORQ-T99-1-resume.md")]
+    assert [item for item in argv if item.startswith("--allow-tool")] == (
+        ["--allow-tool=read"] + (["--allow-tool=write"] if permission is Permission.WRITE else []))
+    assert "--allow-tool=shell" not in argv and argv.count("--deny-tool=shell") == 1
+    assert not any(item.startswith("--allow-all") for item in argv)
     for item in argv[1:]:
         assert process.SHIM_ARGUMENT.fullmatch(item), item
 
@@ -410,6 +419,7 @@ def test_the_prompt_is_a_fixed_template_plus_the_canonical_envelope(adapter, wor
     assert prompt == adapter.render_prompt(make_request(workdir))
     assert canonical_json(validate_task_envelope(request.task_envelope)).decode() in prompt
     assert "READ ONLY" in prompt and TASK_RESULT_SCHEMA in prompt and "```json" in prompt
+    assert "do not run shell commands" in prompt
     write = adapter.render_prompt(make_request(workdir, permission=Permission.WRITE))
     assert "WRITE" in write and "READ ONLY" not in write
     assert "Do not commit, push" in prompt
