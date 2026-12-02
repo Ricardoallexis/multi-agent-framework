@@ -251,6 +251,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 - Copilot CLI launches and resumes disable built-in MCP servers and explicitly disable `computer-use` and `github-mcp-server` for both read and write permissions.
 - Copilot CLI launches and resumes deny shell commands with `--deny-tool=shell` for both read and write permissions, including commands the CLI would otherwise approve as read-only.
 - The read-only rule in a Copilot run's prompt now says plainly that shell commands are not allowed, matching `--deny-tool=shell`, and tests check the exact tool permissions on launch and on resume, for read and for write.
+- The write rule in a Copilot run's prompt now also says plainly that shell commands are not allowed, matching `--deny-tool=shell`, which write runs get as read-only runs do.
 
 ## [M1-B03-F01] - 2026-11-18
 

@@ -422,6 +422,7 @@ def test_the_prompt_is_a_fixed_template_plus_the_canonical_envelope(adapter, wor
     assert "do not run shell commands" in prompt
     write = adapter.render_prompt(make_request(workdir, permission=Permission.WRITE))
     assert "WRITE" in write and "READ ONLY" not in write
+    assert "Do not run shell commands." in write
     assert "Do not commit, push" in prompt
 
 

@@ -250,7 +250,8 @@ _RULES = {
     Permission.READ: ("Permission for this run: READ ONLY. Read and analyse what you need, but do not create, change "
                       "or delete any file and do not run shell commands."),
     Permission.WRITE: ("Permission for this run: WRITE. You may create and change files, but only inside the current "
-                       "folder and, when \"file_scope\" in the envelope is not empty, only at the paths it lists."),
+                       "folder and, when \"file_scope\" in the envelope is not empty, only at the paths it lists. "
+                       "Do not run shell commands."),
 }
 
 
