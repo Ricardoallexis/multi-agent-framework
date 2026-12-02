@@ -647,8 +647,8 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         bundle_scans = getattr(services, "bundle_scans", None)
         if bundle_scans is not None:
             await anyio.to_thread.run_sync(bundle_scans.close)
-        services.runs.close()
         system_obj.worker.stop()
+        services.runs.close()
 
     app = FastAPI(title="Multi-Agent Framework API", version=__version__, lifespan=lifespan)
     app.add_middleware(LocalAPISecurityMiddleware, allowed_hosts=system_obj.settings.api_allowed_hosts)

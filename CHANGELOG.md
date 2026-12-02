@@ -224,6 +224,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- API: closing the app now stops the system worker before the run services close their databases, so a worker pass still running at shutdown cannot reopen a SQLite connection that nobody closes (on Windows it kept the database and the temporary folder locked).
 - GUI: «New session» no longer freezes the view: two of its templates used fragments (`<>…</>`) that the bundled `htm` does not understand, so the page asked Preact for an element with no name and no section was drawn again until a reload.
 - GUI: the Offices view in English no longer shows Spanish words: the states of the coordinator, the areas and the members, and the fixes offered for an office that needs attention, are shown from the GUI's own English and Spanish texts, with the server's label kept only for a state or fix it does not know.
 - GUI: a saved ACP conversation of one of your own agents opens under that agent's name (older files still open as Codex ACP), and removing an agent while one of its conversations is starting no longer leaves that conversation or its history behind.

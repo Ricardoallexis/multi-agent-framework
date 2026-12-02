@@ -9,10 +9,13 @@ from __future__ import annotations
 import shutil
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
+from fastapi.testclient import TestClient
 
+from multiagent.api import create_app
 from multiagent.config import Settings
 from multiagent.run_request import RunRequest
 from multiagent.services import ApplicationServices
@@ -131,3 +134,46 @@ def test_release_bundle_closes_only_its_database(tmp_path):
     assert bundle_db._pool.entries == []
     assert system_db._pool.entries
     services.runs.close()
+
+
+def test_api_stops_system_worker_before_closing_databases(tmp_path, monkeypatch):
+    before = set(framework_threads())
+    services = make_services(tmp_path)
+    worker = services.system.worker
+    db = services.system.store.db
+    touched = threading.Event()
+    order = []
+    original_connect = db.connect
+    original_stop = worker.stop
+    original_close = services.runs.close
+
+    @contextmanager
+    def tracked_connect():
+        with original_connect() as connection:
+            if threading.current_thread() is worker._thread:
+                touched.set()
+            yield connection
+
+    def tracked_stop():
+        order.append("worker.stop")
+        original_stop()
+
+    def tracked_close():
+        order.append("runs.close")
+        original_close()
+
+    monkeypatch.setattr(db, "connect", tracked_connect)
+    monkeypatch.setattr(worker, "stop", tracked_stop)
+    monkeypatch.setattr(services.runs, "close", tracked_close)
+
+    with TestClient(create_app(services=services), base_url="http://localhost"):
+        assert worker._thread is not None and worker._thread.is_alive()
+        assert touched.wait(10), "the system worker should touch its database"
+
+    assert order == ["worker.stop", "runs.close"]
+    assert not worker._thread.is_alive()
+    assert db._pool.entries == []
+    assert [name for name in framework_threads() if name not in before] == []
+    local = tmp_path / "local"
+    shutil.rmtree(local)
+    assert not local.exists()
