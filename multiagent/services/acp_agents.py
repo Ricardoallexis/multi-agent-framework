@@ -296,7 +296,7 @@ class AcpAgentServices:
                         raise _reject("argument_in_writable_folder",
                                       f"Argument {index} is not a local absolute file path", argument=index)
                     candidate = unquote(url.path)
-                    if candidate.startswith("//"):
+                    if re.match(r"^[/\\]{2}", candidate):           # a network share, with slashes or backslashes
                         raise _reject("argument_in_writable_folder",
                                       f"Argument {index} is not a local absolute file path", argument=index)
                     if os.name == "nt" and re.match(r"^/[A-Za-z]:[/\\]", candidate):

@@ -619,7 +619,8 @@ def test_percent_encoded_file_urls_are_checked_after_decoding(world):
 
 def test_file_url_outside_writable_folders_and_https_url_stay_allowed(world):
     script = make_file(world.tools, "index.js")
-    for name, url in (("Local URL", script.as_uri()), ("Web URL", "https://example.test/x")):
+    short = "file:" + script.as_uri()[len("file://"):]     # file:/C:/... or file:/tmp/..., one slash
+    for name, url in (("Local URL", script.as_uri()), ("Short local URL", short), ("Web URL", "https://example.test/x")):
         added = api(world, "POST", "/acp-agents", declare(world, name=name, args=[url]))
         assert added.status_code == 200, added.text
 
@@ -628,6 +629,26 @@ def test_file_url_outside_writable_folders_and_https_url_stay_allowed(world):
 def test_nonlocal_or_malformed_file_urls_are_refused(world, url):
     refused = api(world, "POST", "/acp-agents", declare(world, args=[url]))
     assert refused.status_code == 422 and reason_of(refused) == "argument_in_writable_folder"
+
+
+@pytest.mark.parametrize("url", ["file:////server/share/x.js", "file:\\\\server\\share\\x.js",
+                                 "file:%5C%5Cserver%5Cshare%5Cx.js", "file:/%5Cserver/share/x.js",
+                                 "file:%5C/server/share/x.js"])
+def test_file_urls_that_start_with_two_separators_of_any_kind_are_refused(world, url):
+    with pytest.raises(ServiceError) as caught:
+        world.agents._check_argument_paths([url])
+    assert caught.value.details["reason"] == "argument_in_writable_folder"
+
+
+def test_a_file_url_to_a_network_share_written_with_backslashes_is_refused(world):
+    refused = api(world, "POST", "/acp-agents", declare(world, args=["file:\\\\server\\share\\x.js"]))
+    assert refused.status_code == 422 and reason_of(refused) == "argument_in_writable_folder"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a path that starts with two backslashes is absolute only on Windows")
+def test_a_network_share_path_without_file_stays_allowed(world):
+    added = api(world, "POST", "/acp-agents", declare(world, name="Share", args=["\\\\server\\share\\x.js"]))
+    assert added.status_code == 200, added.text
 
 
 def test_program_interpreters_stay_allowed_with_a_script_outside_the_forbidden_folders(world):
