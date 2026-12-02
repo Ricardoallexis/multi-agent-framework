@@ -643,7 +643,9 @@ class EnvelopeServices:
             if patch and blob is None:
                 raise _invalid("patch.blob", f"Unknown patch blob sha256:{patch}; store it with put_blob first")
             # The single transition function checks the status and the assignee.
-            view = self._tasks._apply(conn, task_id, "submit", actor=actor, auto_accept=False)
+            activity = task.get("kind") == "activity"
+            submitted = self._tasks._apply(conn, task_id, "submit", actor=actor, auto_accept=False,
+                                           _return_read=activity)
             try:
                 row = self.store.insert_result(conn, task_id=task_id, attempt=attempt, agent=actor,
                                                result_json=encoded, result_sha256=digest, patch_sha256=patch)
@@ -656,9 +658,11 @@ class EnvelopeServices:
                 payload.update(patch_blob=blob_ref(patch), patch_size=blob["size"])
             self._tasks.store.append_event(conn, "result.submitted", actor=actor, group_id=task["group_id"],
                                            task_id=task_id, ref=ref, payload=payload)
-            if task.get("kind") == "activity":
+            if activity:
                 # An activity needs no review: with its result stored, submitting it closes it (task.accepted).
-                view = self._tasks._accept_activity(conn, task_id, actor)
+                view = self._tasks._accept_activity(conn, task_id, actor, _initial_read=submitted)
+            else:
+                view = submitted
             response = {"result": self._result_view(row), "duplicate": False, "task": view}
         # The attempt is over and committed: measure the task context and compact it if it crossed the threshold.
         self._refresh_after_attempt(task_id)

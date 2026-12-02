@@ -1928,7 +1928,8 @@ class TaskServices:
     def _apply(self, conn: sqlite3.Connection, task_id: str, action: str, *, actor: str, cause: str = "",
                expected_revision: int | None = None, gate: bool = False, event: str | None = None,
                payload: Mapping[str, Any] | None = None, actor_domain: str | None = None,
-               continuity: Mapping[str, Any] | None = None, auto_accept: bool = True) -> dict[str, Any]:
+               continuity: Mapping[str, Any] | None = None, auto_accept: bool = True,
+               _initial_read: _Read | None = None, _return_read: bool = False) -> dict[str, Any] | _Read:
         """Apply one transition inside the caller's transaction (the body of ``transition``).
 
         ``gate=True`` allows the internal gate actions (``GATE_TRANSITIONS``);
@@ -1937,12 +1938,16 @@ class TaskServices:
         extend its payload for gate actions. ``continuity`` (already checked by ``_continuity_changes``) is merged into
         the task's ``execution`` in the same update (CNT-T04). Submitting an activity accepts it right away unless
         ``auto_accept`` is false (``envelopes.submit_result`` stores the result first and then calls ``_accept_activity``).
+        ``_return_read`` gives that caller the submitted activity's graph without an intermediate table read;
+        it requires ``auto_accept=False``.
         """
+        if _return_read and auto_accept:
+            raise ValueError("_return_read requires auto_accept=False")
         table = GATE_TRANSITIONS if gate else TRANSITIONS
         if action not in table:
             raise _invalid("action", f"action must be one of {', '.join(table)}")
         allowed, target = table[action]
-        read = self._read(conn)
+        read = _initial_read if _initial_read is not None else self._read(conn)
         tasks = read.tasks
         if task_id not in tasks:
             raise _missing("Task", task_id)
@@ -2015,12 +2020,12 @@ class TaskServices:
         cleared_wait = task.get("waiting") if (target in TERMINAL_STATES or
                          (action == "request_changes" and _human_wait_actor(actor))) else None
         try:
-            self.store.update_task(conn, task_id, expected_revision=task["revision"], state=target,
-                                   assignee=assignee, attempt=attempt, lock_policy=lock_policy_update,
-                                   workspace_domain=workspace_domain_update,
-                                   snapshot_epoch_pending=epoch_pending_update,
-                                   execution=(merge_continuity(task.get("execution"), continuity)
-                                              if continuity else None), waiting={} if cleared_wait else None)
+            changed = self.store.update_task(conn, task_id, expected_revision=task["revision"], state=target,
+                                             assignee=assignee, attempt=attempt, lock_policy=lock_policy_update,
+                                             workspace_domain=workspace_domain_update,
+                                             snapshot_epoch_pending=epoch_pending_update,
+                                             execution=(merge_continuity(task.get("execution"), continuity)
+                                                        if continuity else None), waiting={} if cleared_wait else None)
         except StaleRevision as stale:
             raise _conflict(str(stale), task_id=task_id, revision=stale.current) from None
         if cleared_wait:
@@ -2030,7 +2035,11 @@ class TaskServices:
         reset_release = action in ("claim", "unclaim", "request_changes", "gate_fail", "reopen") or (
             action == "start" and task["state"] == "needs_changes")
         release_facts_reset = self.store.reset_release_fact(conn, task_id) if reset_release else False
-        updated = self._read(conn)
+        if action == "submit" and task.get("kind") == "activity" and (auto_accept or _return_read):
+            # Activities have no dependencies. Only their row changed, so reuse the graph for the intermediate event.
+            updated = _Read({**tasks, task_id: changed}, read.deps, read.context)
+        else:
+            updated = self._read(conn)
         updated_tasks = updated.tasks
         after_statuses = updated.statuses
         self.store.append_event(conn, event or _EVENT_OF_ACTION[action], actor=actor, group_id=task["group_id"],
@@ -2041,12 +2050,16 @@ class TaskServices:
         self._emit_newly_ready(conn, before_statuses, after_statuses, updated_tasks, actor,
                                f"dependency {task_id} {target}")
         if action == "submit" and auto_accept and task.get("kind") == "activity":
-            return self._accept_activity(conn, task_id, actor)
+            return self._accept_activity(conn, task_id, actor, _initial_read=updated)
+        if _return_read:
+            return updated
         return self._task_view(task_id, conn, updated)
 
-    def _accept_activity(self, conn: sqlite3.Connection, task_id: str, actor: str) -> dict[str, Any]:
+    def _accept_activity(self, conn: sqlite3.Connection, task_id: str, actor: str,
+                         *, _initial_read: _Read | None = None) -> dict[str, Any]:
         """Accept a submitted activity in the caller's transaction: nobody reviews it (amendment 1 of PRY-T01)."""
-        return self._apply(conn, task_id, "accept", actor=actor, cause="activity_closed")
+        return self._apply(conn, task_id, "accept", actor=actor, cause="activity_closed",
+                           _initial_read=_initial_read)
 
     @staticmethod
     def _policies_conflict(one: Mapping[str, Any], one_domain: str | None,

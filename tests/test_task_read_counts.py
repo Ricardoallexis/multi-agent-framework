@@ -21,9 +21,13 @@ from multiagent.tasks import graph
 
 
 def make_tasks(tmp_path: Path):
+    return make_services(tmp_path).tasks
+
+
+def make_services(tmp_path: Path):
     settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False,
                         gemini_api_key="", openai_api_key="", openai_enabled=False)
-    return ApplicationServices.create(settings, dry_run=True).tasks
+    return ApplicationServices.create(settings, dry_run=True)
 
 
 @pytest.fixture
@@ -112,6 +116,116 @@ def test_every_transition_reads_the_task_table_at_most_twice(tmp_path, count, mo
         assert (action, reads[0] <= 2, opened[0]) == (action, True, 1)
     # The accepted task released its dependent: the read after the change is what tells it.
     assert tasks.get_task("T0005")["status"] == "ready"
+
+
+@pytest.mark.parametrize("count", [10, 300])
+@pytest.mark.parametrize("operation", ["transition", "submit_result", "close"])
+def test_activity_submission_reads_the_task_table_at_most_twice(tmp_path, count, operation):
+    services = make_services(tmp_path)
+    tasks = services.tasks
+    fill(tasks, count)
+    plan = {"schema": "maf.project-template/1", "id": "sample", "title": "Sample",
+            "stages": [{"code": "STG", "title": "Stage", "tasks": [{"id": "T01", "title": "Work"}]}]}
+    planned = services.projects.plan(plan, key="sample")
+    services.projects.create(plan, key="sample", plan_sha256=planned["plan_sha256"], actor="user:operator")
+    activity_id = services.activities.start("sample", "Review", actor="user:operator")["id"]
+    last_seq = tasks.events(limit=1000)[-1]["seq"]
+
+    with counted() as (opened, reads):
+        if operation == "transition":
+            view = tasks.transition(activity_id, "submit", actor="user:operator")
+        elif operation == "submit_result":
+            view = services.envelopes.submit_result(activity_id, {"summary": "Done."},
+                                                    actor="user:operator")["task"]
+        else:
+            view = services.activities.close(activity_id, "Done.", actor="user:operator")
+
+    assert view["status"] == "accepted" and view["state"] == "accepted"
+    persisted = tasks.get_task(activity_id)
+    if operation == "close":
+        for field in ("revision", "status", "state"):
+            assert view[field] == persisted[field]
+        assert view["label"]["key"] == persisted["label"]["key"] == "done"
+    else:
+        assert view == persisted
+    events = tasks.events(after=last_seq)
+    expected = (["task.submitted", "task.accepted"] if operation == "transition" else
+                ["task.submitted", "result.submitted", "task.accepted"])
+    assert [event["type"] for event in events] == expected
+    assert events[-1]["cause"] == "activity_closed"
+    assert not any(event["type"] == "task.ready" for event in events)
+    if operation == "close":
+        # S15 reduces close to two reads and one connection lease.
+        assert reads[0] <= 3
+        assert opened[0] <= 3
+    else:
+        assert reads[0] <= 2
+        assert opened[0] == 1
+
+
+@pytest.mark.parametrize("gate_scope", ["task", "group"])
+@pytest.mark.parametrize("operation", ["transition", "submit_result", "close"])
+def test_activity_gate_rolls_back_submission(tmp_path, gate_scope, operation):
+    services = make_services(tmp_path)
+    tasks = services.tasks
+    plan = {"schema": "maf.project-template/1", "id": "sample", "title": "Sample",
+            "stages": [{"code": "STG", "title": "Stage", "tasks": [{"id": "T01", "title": "Work"}]}]}
+    planned = services.projects.plan(plan, key="sample")
+    services.projects.create(plan, key="sample", plan_sha256=planned["plan_sha256"], actor="user:operator")
+    activity_id = services.activities.start("sample", "Review", actor="user:operator")["id"]
+    with tasks.store.transaction() as conn:
+        if gate_scope == "task":
+            conn.execute("UPDATE tasks SET gate_json=? WHERE id=?", ('["review"]', activity_id))
+        else:
+            conn.execute("UPDATE task_groups SET default_gate_json=? WHERE id=?", ('["review"]', "sample-ACT"))
+    last_seq = tasks.events()[-1]["seq"]
+
+    with pytest.raises(ServiceError) as caught:
+        if operation == "transition":
+            tasks.transition(activity_id, "submit", actor="user:operator")
+        elif operation == "submit_result":
+            services.envelopes.submit_result(activity_id, {"summary": "Done."}, actor="user:operator")
+        else:
+            services.activities.close(activity_id, "Done.", actor="user:operator")
+
+    assert caught.value.status == 409
+    assert tasks.get_task(activity_id)["state"] == "running"
+    assert tasks.events(after=last_seq) == []
+    if operation != "transition":
+        with pytest.raises(ServiceError) as missing:
+            services.envelopes.get_result(activity_id)
+        assert missing.value.status == 404
+
+
+def test_activity_submit_without_auto_accept_keeps_the_final_read(tmp_path):
+    services = make_services(tmp_path)
+    plan = {"schema": "maf.project-template/1", "id": "sample", "title": "Sample",
+            "stages": [{"code": "STG", "title": "Stage", "tasks": [{"id": "T01", "title": "Work"}]}]}
+    planned = services.projects.plan(plan, key="sample")
+    services.projects.create(plan, key="sample", plan_sha256=planned["plan_sha256"], actor="user:operator")
+    activity_id = services.activities.start("sample", "Review", actor="user:operator")["id"]
+
+    with counted() as (opened, reads):
+        with services.tasks.store.transaction() as conn:
+            view = services.tasks._apply(conn, activity_id, "submit", actor="user:operator", auto_accept=False)
+
+    assert (opened[0], reads[0]) == (1, 2)
+    assert view["status"] == "submitted" and view["state"] == "submitted"
+
+
+def test_activity_submit_rejects_return_read_with_auto_accept(tmp_path):
+    services = make_services(tmp_path)
+    plan = {"schema": "maf.project-template/1", "id": "sample", "title": "Sample",
+            "stages": [{"code": "STG", "title": "Stage", "tasks": [{"id": "T01", "title": "Work"}]}]}
+    planned = services.projects.plan(plan, key="sample")
+    services.projects.create(plan, key="sample", plan_sha256=planned["plan_sha256"], actor="user:operator")
+    activity_id = services.activities.start("sample", "Review", actor="user:operator")["id"]
+
+    with pytest.raises(ValueError, match="_return_read requires auto_accept=False"):
+        with services.tasks.store.transaction() as conn:
+            services.tasks._apply(conn, activity_id, "submit", actor="user:operator", _return_read=True)
+
+    assert services.tasks.get_task(activity_id)["state"] == "running"
 
 
 def test_dependency_edits_read_the_task_table_at_most_twice_or_thrice(tmp_path):

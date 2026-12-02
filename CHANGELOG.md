@@ -186,6 +186,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Tasks: submitting an activity through `transition` or `submit_result` reads the whole task table twice instead of four times in the same transaction, with the same events, gate errors and returned view; closing it with `activities.close` reads it three times instead of five.
 - Performance: a woken run or project stream spaces its database reads by at least 25 ms and drains a full page of events without waiting, while the first notice after a quiet spell is still read at once; polling stays as the fallback.
 - GUI: opening a run thread no longer replays every event of that run: the thread carries `stream_cursor`, the id of the last stored event, and its stream opens there; the 4-second poll stays as the fallback.
 - Performance: SQLite connections are reused per thread (at most 32 kept per database) and closed deterministically, and `tx()` serializes the writers of one database file inside the process: with eight threads the p95 of a four-transition task fell from 1106 ms to 177 ms, and opening a connection from 1.24 ms to 0.005 ms. `db_reuse_connections = false` restores a new connection per call.
