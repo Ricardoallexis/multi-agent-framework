@@ -81,6 +81,8 @@ class LocalWorker:
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
         self._active: dict[str, threading.Thread] = {}
+        self._finished_runs: set[str] = set()
+        self._finished_lock = threading.Lock()
         self._deadline: float | None = None
 
     def start(self) -> None:
@@ -122,6 +124,14 @@ class LocalWorker:
                 hook(run["id"])
             except Exception:
                 logger.exception("The finish hook failed for run %s", run["id"])
+
+    def _run_thread(self, run: dict, held: bool | None) -> None:
+        try:
+            self._process(run, held)
+        finally:
+            with self._finished_lock:
+                self._finished_runs.add(run["id"])
+            self._wake.set()
 
     def queue_state(self) -> dict[str, Any]:
         """What the queue does now and why, for a person to read: the cap in force, its reason and whether work waits."""
@@ -209,9 +219,20 @@ class LocalWorker:
                 next_notice = current + 0.04
                 # One clock reading per pass keeps recovery aligned with lease renewal.
                 now = self.clock()
+                with self._finished_lock:
+                    finished = self._finished_runs.copy()
                 for run_id, thread in tuple(self._active.items()):
+                    if run_id in finished and thread.is_alive():
+                        wait = 0.04
+                        if self._stop.is_set():
+                            wait = min(wait, max(0, (self._deadline or time.monotonic()) - time.monotonic()))
+                        thread.join(timeout=wait)
                     if not thread.is_alive():
                         del self._active[run_id]
+                        with self._finished_lock:
+                            self._finished_runs.discard(run_id)
+                    elif run_id in finished:
+                        self._wake.set()
                     elif periodic:
                         self.store.renew_lease(run_id, self.worker_id, now=now)
                 if not self._stop.is_set():
@@ -242,7 +263,7 @@ class LocalWorker:
                             if held:
                                 self.shared_slots.release()
                             break
-                        thread = threading.Thread(target=self._process, args=(run, held),
+                        thread = threading.Thread(target=self._run_thread, args=(run, held),
                                                   name=f"multiagent-run-{run['id'][:8]}", daemon=True)
                         self._active[run["id"]] = thread
                         thread.start()

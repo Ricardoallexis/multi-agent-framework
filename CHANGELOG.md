@@ -224,6 +224,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- Worker: a queued run starts as soon as a run thread ends, instead of waiting for the next periodic poll (30 seconds by default), and stopping the worker waits for a run thread that has already signalled its end before it forgets it.
 - API: closing the app now stops the system worker before the run services close their databases, so a worker pass still running at shutdown cannot reopen a SQLite connection that nobody closes (on Windows it kept the database and the temporary folder locked).
 - GUI: «New session» no longer freezes the view: two of its templates used fragments (`<>…</>`) that the bundled `htm` does not understand, so the page asked Preact for an element with no name and no section was drawn again until a reload.
 - GUI: the Offices view in English no longer shows Spanish words: the states of the coordinator, the areas and the members, and the fixes offered for an office that needs attention, are shown from the GUI's own English and Spanish texts, with the server's label kept only for a state or fix it does not know.

@@ -56,16 +56,97 @@ def test_commit_wakes_worker_with_long_poll(tmp_path):
     store, _ = stores(tmp_path)
     engine = BlockingEngine(store)
     worker = LocalWorker(store, engine, poll_seconds=30, lease_seconds=90)
+    initial_pass_done = threading.Event()
+    original_note_queue = worker._note_queue
+
+    def note_queue(policy, slots):
+        original_note_queue(policy, slots)
+        initial_pass_done.set()
+
+    worker._note_queue = note_queue
     worker.start()
     try:
-        # Let the initial empty claim finish before creating the run.
-        time.sleep(0.1)
+        assert initial_pass_done.wait(2), "the initial empty claim did not finish"
         run_id = queued(store)
         assert engine.started.wait(2)
         assert engine.calls == [run_id]
     finally:
         engine.release.set()
         worker.stop()
+
+
+def test_finished_thread_wakes_next_queued_run_with_long_poll(tmp_path, monkeypatch):
+    store, _ = stores(tmp_path)
+    engine = BlockingEngine(store, expected=2)
+    engine.release.set()
+    first, second = queued(store), queued(store)
+    in_hook, release_hook = threading.Event(), threading.Event()
+
+    def on_finished(run_id):
+        if run_id == first:
+            in_hook.set()
+            assert release_hook.wait(5), "test did not release the finish hook"
+
+    worker = LocalWorker(store, engine, poll_seconds=30, lease_seconds=90,
+                         concurrency=1, on_finished=on_finished)
+    saw_live_thread = threading.Event()
+    original_is_alive = threading.Thread.is_alive
+
+    def observe_live_thread(thread):
+        alive = original_is_alive(thread)
+        if (alive and in_hook.is_set() and threading.current_thread() is worker._thread
+                and thread is worker._active.get(first)):
+            saw_live_thread.set()
+        return alive
+
+    monkeypatch.setattr(threading.Thread, "is_alive", observe_live_thread)
+    worker.start()
+    try:
+        assert in_hook.wait(2)
+        assert saw_live_thread.wait(2), "the dispatcher did not observe the first live thread"
+        assert engine.calls == [first]
+        release_hook.set()
+        assert engine.started.wait(1), "the next queued run waited for the periodic poll"
+        assert engine.calls == [first, second]
+    finally:
+        release_hook.set()
+        worker.stop()
+
+
+def test_finished_signal_keeps_slot_until_thread_exits(tmp_path):
+    store, _ = stores(tmp_path)
+    engine = BlockingEngine(store)
+    engine.release.set()
+    run_id = queued(store)
+    signaled, leave_thread, stopped = threading.Event(), threading.Event(), threading.Event()
+    worker = LocalWorker(store, engine, poll_seconds=30, lease_seconds=90,
+                         shutdown_wait_seconds=2)
+    original = worker._run_thread
+
+    def wait_after_signal(run, held):
+        original(run, held)
+        signaled.set()
+        assert leave_thread.wait(5), "test did not release the run thread"
+
+    worker._run_thread = wait_after_signal
+    worker.start()
+    stopper = None
+    try:
+        assert signaled.wait(2)
+        stopper = threading.Thread(target=lambda: (worker.stop(), stopped.set()))
+        stopper.start()
+        assert not stopped.wait(0.15)
+        assert run_id in worker._active
+        assert worker._active[run_id].is_alive()
+        leave_thread.set()
+        assert stopped.wait(2)
+        stopper.join(2)
+        assert run_id not in worker._active
+    finally:
+        leave_thread.set()
+        worker.stop()
+        if stopper is not None:
+            stopper.join(2)
 
 
 def test_burst_is_coalesced_and_does_not_repeat_maintenance():
