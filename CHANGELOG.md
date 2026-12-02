@@ -226,6 +226,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- Projects: the card that adds a stage no longer stays stuck after an id collision that leaves the project revision unchanged.
 - Usage: a budget reservation that was never settled now expires by the usage clock the services were given, like the rest of usage, instead of by the wall clock, so it expires on the same timeline as the spending it guards.
 - Database: rows written through `executescript()` now wake the database subscribers (run threads, project streams and the worker) as soon as they are committed, instead of at the next unrelated commit or poll. A script that rolls its changes back, fully or to a savepoint, wakes nobody, and a commit right after the script does not repeat the notice.
 - GUI: an ACP conversation that is still opening when the area's consent or history switch changes, or when its agent is removed, is now closed with a 409 instead of carrying on with the old permissions or history, and its saved history is deleted; one closed during its first turn is closed only once and leaves no history behind.

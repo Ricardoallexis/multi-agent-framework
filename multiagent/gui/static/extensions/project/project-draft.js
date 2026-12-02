@@ -13,7 +13,7 @@ import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
 import {
   CORRECTION_MAX, CREATE_PATH, DRAFT_PATH, STAGE, TEXT_MAX,
-  answerKind, canDraft, canRedraft, cardView, cloudNotice, createBody, createFailure, draftBody, isConflict, reasonLink, reasonText,
+  answerKind, canDraft, canRedraft, cardView, cloudNotice, createBody, createFailure, draftBody, isConflict, isIdCollision, reasonLink, reasonText,
   recheckBody, recheckedAnswer, say, stagePath,
 } from "./project-draft-model.js";
 
@@ -56,8 +56,8 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
   const heading = useRef(null);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => { if ((answer || added) && heading.current) heading.current.focus(); }, [answer, added]);
-  // PRY-T13: after a 409 the project reloads; once its new revision reaches this box the stage is checked again, once, without a
-  // model and without writing. Only the person adds it. If the reload never brings a new revision, nothing is checked.
+  // PRY-T13: after a 409 revision conflict the project reloads; once its new revision reaches this box the stage is checked again,
+  // once, without a model and without writing. Only the person adds it. An id collision is checked immediately below.
   useEffect(() => {
     const waiting = recheck.current;
     if (!stage || !waiting || !answer || stage.revision === waiting.from) return;
@@ -75,7 +75,7 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
     if (!alive.current) return;
     const result = recheckedAnswer(answer, revision, outcome);
     if (result.kind === "failed") setError(result.message);
-    else { setAnswer(result.answer); setStale(false); setRechecked(true); }
+    else { setAnswer(result.answer); setStale(false); setRechecked(result.kind === "passed"); }
     setBusy(false);
   }
 
@@ -119,8 +119,15 @@ export function NewProject({ token, onClose, onCreated, onStale, stage }) {
       if (!alive.current) return;
       setError(createFailure(problem, mode)); setBusy(false);
       if (stage && isConflict(problem)) {                                        // nothing was added: the card stays and is checked again
-        setStale(true); setRechecked(false); recheck.current = { from: stage.revision };
-        if (onStale) onStale();
+        setStale(true); setRechecked(false);
+        if (isIdCollision(problem)) {
+          recheck.current = null;
+          if (onStale) onStale();
+          await recheckStage(stage.revision);
+        } else {
+          recheck.current = { from: stage.revision };
+          if (onStale) onStale();
+        }
       }
     }
   }

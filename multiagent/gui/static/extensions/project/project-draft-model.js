@@ -176,8 +176,9 @@ export function createBody(answer, mode = "") {
 }
 
 // A 409 on creating a stage (the plan changed, the revision is old, an id is taken) wrote nothing. The card stays and the stage is
-// checked again once, without a model, against the revision the project has after it reloads (recheckBody / recheckedAnswer).
+// checked again once, without a model. An id collision can use the current revision; other conflicts wait for the reloaded one.
 export const isConflict = (error) => Boolean(error && error.status === 409);
+export const isIdCollision = (error) => Boolean(isConflict(error) && error.details && error.details.reason === "id_collision");
 
 // The sentence for a failed create: a changed draft or a taken name has its own words, the rest is the server's message.
 export function createFailure(error, mode = "") {

@@ -398,6 +398,66 @@ def test_after_a_409_the_box_checks_once_with_the_reloaded_revision_and_never_ad
     assert 'role="status">${t("ext.project.stage.rechecked")}' in box and "heading.current.focus()" in box
 
 
+@needs_node
+def test_id_collision_is_the_only_conflict_that_checks_without_waiting_for_a_new_revision():
+    out = run_node(f"""{preamble("en")}
+      console.log(JSON.stringify([
+        m.isIdCollision({{ status: 409, details: {{ reason: "id_collision" }} }}),
+        m.isIdCollision({{ status: 409, details: {{ reason: "plan_changed" }} }}),
+        m.isIdCollision({{ status: 409, details: {{ revision: 4, expected_revision: 3 }} }}),
+        m.isIdCollision({{ status: 422, details: {{ reason: "id_collision" }} }}),
+        m.isIdCollision({{ status: 409 }}),
+        m.isIdCollision(null),
+      ]));
+    """)
+    assert out == [True, False, False, False, False, False]
+
+
+def test_id_collision_rechecks_now_without_drafting_or_creating_automatically():
+    box = source("project-draft.js")
+    collision = box[box.index("if (stage && isConflict(problem))"):box.index("const card = answer")]
+    assert "if (isIdCollision(problem))" in collision
+    immediate = collision[collision.index("if (isIdCollision(problem))"):collision.index("} else {")]
+    assert "recheck.current = null" in immediate and "recheckStage(stage.revision)" in immediate
+    assert "onStale()" in collision and "create(" not in collision and "draftPath" not in collision
+    assert "setRechecked(result.kind === \"passed\")" in box
+    assert 'onClick=${() => setChanging(true)}' in box
+    assert 'disabled=${busy || !view.canCreate}' in box
+
+
+@needs_node
+def test_id_collision_keeps_the_revision_and_the_card_can_be_corrected(snt):
+    fresh = draft_of(snt).json()
+    revision = project_of(snt)["revision"]
+    snt.services.tasks.create_group("snt-S1", "Unrelated", actor="user:operator")
+    refused = post(snt, stage_url("snt", "create"), {"stage": fresh["draft"],
+                     "expected_revision": revision, "plan_sha256": fresh["check"]["plan"]["plan_sha256"]})
+    assert refused.status_code == 409
+    error = refused.json()["detail"]
+    assert error["details"]["reason"] == "id_collision"
+    assert project_of(snt)["revision"] == revision
+    checked = post(snt, stage_url("snt", "plan"), {"stage": fresh["draft"], "expected_revision": revision})
+    assert checked.status_code == 409
+    out = run_node(f"""{preamble("en")}
+      const fresh = {json.dumps(fresh)};
+      const error = {json.dumps(checked.json()["detail"])};
+      const revision = {revision};
+      const result = m.recheckedAnswer(fresh, revision, {{ error: {{ status: 409, ...error }} }});
+      const card = m.cardView(result.answer, "stage");
+      const released = m.recheckedAnswer(fresh, revision, {{ reply: fresh.check.plan }});
+      console.log(JSON.stringify({{ kind: result.kind, body: m.recheckBody(fresh, revision),
+        problems: card.problems, canCreate: card.canCreate, createBody: m.createBody(result.answer, "stage"),
+        releasedKind: released.kind, releasedCanCreate: m.cardView(released.answer, "stage").canCreate }}));
+    """)
+    assert out["kind"] == "problem"
+    assert out["body"] == {"stage": fresh["draft"], "expected_revision": revision}
+    assert out["problems"] == ["A stage or task with the same id already exists, so nothing was added. Change something to fix it."]
+    assert out["canCreate"] is False and out["createBody"] is None
+    assert out["releasedKind"] == "passed" and out["releasedCanCreate"] is True
+    assert project_of(snt)["revision"] == revision
+    assert len(project_of(snt)["stages"]) == 2
+
+
 def test_a_stale_stage_is_checked_against_the_current_revision_and_created_with_the_new_huella(snt):
     first = project_of(snt)["revision"]
     fresh = draft_of(snt).json()
