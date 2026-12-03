@@ -1151,6 +1151,260 @@ def test_delete_all_does_not_retire_an_opening_without_history(world):
     assert list(acp.history.folder.glob("*.jsonl")) == []
 
 
+def test_history_create_failure_clears_sink_under_its_lock(world):
+    from threading import Event, Lock, Thread, get_ident
+
+    agent = ready(world)
+    acp = world.services.runs.acp
+    entered, release, attempted, finished = Event(), Event(), Event(), Event()
+    held = Lock()
+    sinks = []
+    owners = []
+
+    class CheckedLock:
+        def __enter__(self):
+            attempted.set()
+            held.acquire()
+            owners.append(get_ident())
+
+        def __exit__(self, *_args):
+            owners.pop()
+            held.release()
+
+    class CheckedSink:
+        @property
+        def history(self):
+            return self.__dict__["history"]
+
+        @history.setter
+        def history(self, value):
+            if value is None:
+                assert owners == [get_ident()]
+            self.__dict__["history"] = value
+
+        @property
+        def history_warning(self):
+            return self.__dict__["history_warning"]
+
+        @history_warning.setter
+        def history_warning(self, value):
+            if value == "history_not_saved":
+                assert owners == [get_ident()]
+            self.__dict__["history_warning"] = value
+
+    class Quick:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            sink.lock = CheckedLock()
+            sink.__class__ = type("CheckedAcpSink", (CheckedSink, type(sink)), {})
+            sinks.append(sink)
+            return SimpleNamespace(prompt=lambda text: None, close=lambda: None)
+
+    def fail_create(*args):
+        entered.set()
+        assert release.wait(5)
+        raise OSError("synthetic history failure")
+
+    acp.transport_factory = Quick
+    acp.history.create = fail_create
+    outcome = {}
+
+    def start():
+        try:
+            outcome["started"] = acp.start("office-area", "hello", agent["id"])
+        finally:
+            finished.set()
+
+    held.acquire()
+    thread = Thread(target=start)
+    thread.start()
+    try:
+        assert entered.wait(5)
+        release.set()
+        assert attempted.wait(5)
+        assert not finished.is_set()
+    finally:
+        held.release()
+        thread.join(5)
+    assert not thread.is_alive() and finished.is_set()
+    assert sinks[0].history is None and sinks[0].history_warning == "history_not_saved"
+    assert outcome["started"]["id"] in acp._sessions
+
+
+def test_delete_history_retires_an_opening_after_history_create(world):
+    from threading import Event, Thread
+
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    created, release = Event(), Event()
+    original_create = acp.history.create
+    identifiers = []
+
+    def pause_after_create(identifier, *args):
+        original_create(identifier, *args)
+        identifiers.append(identifier)
+        created.set()
+        assert release.wait(5)
+
+    acp.history.create = pause_after_create
+    outcome = {}
+
+    def start():
+        try:
+            outcome["started"] = acp.start("office-area", "hello", agent["id"])
+        except ServiceError as exc:
+            outcome["status"] = exc.status
+            outcome["reason"] = exc.details["reason"]
+
+    thread = Thread(target=start)
+    thread.start()
+    try:
+        assert created.wait(5)
+        assert acp.delete_history(identifiers[0]) == {"id": identifiers[0], "deleted": True}
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert outcome == {"status": 409, "reason": "acp_unavailable"}
+    assert closed == [True] and identifiers[0] not in acp._sessions and acp._opening == 0
+    assert not (acp.history.folder / f"{identifiers[0]}.jsonl").exists()
+
+
+def test_delete_history_does_not_retire_an_opening_without_history(world):
+    from threading import Event, Thread
+
+    agent = ready(world)
+    acp = world.services.runs.acp
+    world.services.gui_settings.acp_history_preference = lambda scope: False
+    opened, release = Event(), Event()
+    identifiers = []
+
+    class Slow:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            identifiers.append(sink.identifier)
+            opened.set()
+            assert release.wait(5)
+            return SimpleNamespace(prompt=lambda text: None, close=lambda: None)
+
+    acp.transport_factory = Slow
+    outcome = {}
+    thread = Thread(target=lambda: outcome.update(acp.start("office-area", "hello", agent["id"])))
+    thread.start()
+    try:
+        assert opened.wait(5)
+        try:
+            acp.delete_history(identifiers[0])
+        except ServiceError as exc:
+            assert exc.status == 404
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert outcome["id"] == identifiers[0] and identifiers[0] in acp._sessions
+    assert acp._get(identifiers[0])["sink"].history is None
+
+
+def test_delete_history_retires_an_opening_before_its_file_exists(world):
+    from threading import Event, Thread
+
+    agent = ready(world)
+    acp = world.services.runs.acp
+    opened, release = Event(), Event()
+    identifiers, closed = [], []
+
+    class Slow:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            identifiers.append(sink.identifier)
+            opened.set()
+            assert release.wait(5)
+            return SimpleNamespace(close=lambda: closed.append(True))
+
+    acp.transport_factory = Slow
+    outcome = {}
+
+    def start():
+        try:
+            acp.start("office-area", "hello", agent["id"])
+        except ServiceError as exc:
+            outcome["status"] = exc.status
+            outcome["reason"] = exc.details["reason"]
+
+    thread = Thread(target=start)
+    thread.start()
+    try:
+        assert opened.wait(5)
+        assert acp.delete_history(identifiers[0]) == {"id": identifiers[0], "deleted": True}
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert outcome == {"status": 409, "reason": "acp_unavailable"}
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert acp._opening_history_epochs == {}
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def test_delete_history_between_registration_and_first_prompt_returns_unavailable(world):
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    original_prompt = acp.prompt
+
+    def delete_then_prompt(identifier, text):
+        acp.delete_history(identifier)
+        return original_prompt(identifier, text)
+
+    acp.prompt = delete_then_prompt
+    with pytest.raises(ServiceError) as caught:
+        acp.start("office-area", "hello", agent["id"])
+    assert caught.value.status == 409 and caught.value.details["reason"] == "acp_unavailable"
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert acp._opening_history_epochs == {}
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+@pytest.mark.parametrize("case", ["success", "transport_error", "history_error", "retired"])
+def test_history_opening_epochs_are_removed_after_start(world, case):
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    if case == "transport_error":
+        class Failing:
+            def __init__(self, executable, args=()):
+                pass
+
+            def open_session(self, request, sink):
+                raise OSError("synthetic transport failure")
+
+        acp.transport_factory = Failing
+    elif case == "history_error":
+        acp.history.create = lambda *args: (_ for _ in ()).throw(OSError("synthetic history failure"))
+    elif case == "retired":
+        original_create = acp.history.create
+
+        def create_then_delete(identifier, *args):
+            original_create(identifier, *args)
+            acp.delete_history(identifier)
+
+        acp.history.create = create_then_delete
+    if case in {"transport_error", "retired"}:
+        with pytest.raises(ServiceError) as caught:
+            acp.start("office-area", "hello", agent["id"])
+        assert caught.value.status == 409
+    else:
+        assert acp.start("office-area", "hello", agent["id"])["id"] in acp._sessions
+    assert acp._opening == 0 and acp._opening_history_epochs == {}
+
+
 @pytest.mark.parametrize("kind,retirement", [("own", "agent"), ("own", "scope"), ("codex", "scope")])
 def test_retirement_during_the_first_prompt_removes_history_even_after_turn_ends(world, kind, retirement):
     from threading import Event
