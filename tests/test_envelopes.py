@@ -12,6 +12,7 @@ import pytest
 from multiagent.tasks.envelopes import (
     MAX_RESULT_BYTES,
     OPTIONAL_TASK_ENVELOPE_FIELDS,
+    OPTIONAL_TASK_RESULT_FIELDS,
     TASK_ENVELOPE_FIELDS,
     TASK_ENVELOPE_SCHEMA,
     TASK_RESULT_FIELDS,
@@ -245,6 +246,97 @@ def test_task_result_minimal_has_defaults_and_empty_patch_key():
     res = submit({"summary": "Analysis only."})
     assert res["patch"] is None and res["decisions"] == [] and res["requests"] == [] and res["base_commit"] == ""
     assert result_key(res) == ("G5-T01", 1, "")
+
+
+def test_task_result_without_optionals_keeps_its_canonical_json_and_hash():
+    classic = submit(result())
+    legacy = {
+        "schema": TASK_RESULT_SCHEMA, "task_id": "G5-T01", "attempt": 1, "agent": "agent:b",
+        "base_commit": "2263537", "patch": {"blob": f"sha256:{SHA}", "files": ["multiagent/model_router.py"]},
+        "summary": "Added the retry policy with a cap of three attempts.",
+        "decisions": ["Retry only on transient errors"], "contract_changes": "",
+        "tests_not_run": ["pytest"], "requests": [{"to": "user", "what": "apply the patch"}],
+    }
+    assert tuple(classic) == TASK_RESULT_FIELDS and classic == legacy
+    assert not any(field in classic for field in OPTIONAL_TASK_RESULT_FIELDS)
+    assert canonical_json(classic) == canonical_json(legacy)
+    assert envelope_sha256(classic) == envelope_sha256(legacy)
+    assert same_result(classic, submit(result()))
+
+
+def test_task_result_preserves_known_optionals_and_drops_unknown_fields():
+    res = submit(result(verdict=" ready ", risks=[" retry may delay output "],
+                        usage={"tokens": 42, "seconds": 1.5, "model": " local "},
+                        paths=["report://run_1", "reports/summary.txt"], command="ignored"))
+    assert tuple(res) == TASK_RESULT_FIELDS + OPTIONAL_TASK_RESULT_FIELDS
+    assert res["verdict"] == "ready"
+    assert res["risks"] == ["retry may delay output"]
+    assert res["usage"] == {"tokens": 42, "seconds": 1.5, "model": "local"}
+    assert res["paths"] == ["report://run_1", "reports/summary.txt"]
+    assert "command" not in res
+
+
+@pytest.mark.parametrize(("changes", "field"), [
+    ({"verdict": "unknown"}, "verdict"),
+    ({"verdict": "  "}, "verdict"),
+    ({"verdict": None}, "verdict"),
+    ({"risks": ["x"] * 17}, "risks"),
+    ({"risks": ["x" * 301]}, "risks"),
+    ({"risks": ["  "]}, "risks"),
+    ({"risks": None}, "risks"),
+    ({"paths": ["file.txt"] * 65}, "paths"),
+    ({"paths": ["x" * 301]}, "paths"),
+    ({"paths": ["/absolute/file.txt"]}, "paths"),
+    ({"paths": ["C:/absolute/file.txt"]}, "paths"),
+    ({"paths": ["folder/../file.txt"]}, "paths"),
+    ({"paths": ["folder/./file.txt"]}, "paths"),
+    ({"paths": ["folder/"]}, "paths"),
+    ({"paths": ["doc://README.md"]}, "paths"),
+    ({"paths": None}, "paths"),
+    ({"usage": {"boolean": True}}, "usage.boolean"),
+    ({"usage": {"text": "x" * 201}}, "usage.text"),
+    ({"usage": {"nested": {"a": 1}}}, "usage.nested"),
+    ({"usage": {"nested": [1]}}, "usage.nested"),
+    ({"usage": {"negative": -1}}, "usage.negative"),
+    ({"usage": {"nan": float("nan")}}, "usage.nan"),
+    ({"usage": {"infinity": float("inf")}}, "usage.infinity"),
+    ({"usage": {"": 1}}, "usage"),
+    ({"usage": {"x" * 65: 1}}, "usage"),
+    ({"usage": {f"key{i}": i for i in range(17)}}, "usage"),
+    ({"usage": None}, "usage"),
+])
+def test_task_result_rejects_invalid_optionals(changes, field):
+    with pytest.raises(EnvelopeError) as raised:
+        submit(result(**changes))
+    assert raised.value.field == field
+
+
+def test_task_result_optional_content_changes_replay_and_hash():
+    classic = submit(result())
+    with_options = submit(result(verdict="ready", risks=[], usage={}, paths=[]))
+    changed = submit(result(verdict="blocked", risks=[], usage={}, paths=[]))
+    assert not same_result(classic, with_options)
+    assert not same_result(with_options, changed)
+    assert envelope_sha256(classic) != envelope_sha256(with_options)
+    assert envelope_sha256(with_options) != envelope_sha256(changed)
+
+
+def test_task_result_usage_negative_zero_replays_as_zero():
+    negative, positive = submit(result(usage={"x": -0.0})), submit(result(usage={"x": 0.0}))
+    assert canonical_json(negative["usage"]) == b'{"x":0.0}'
+    assert same_result(negative, positive)
+
+
+def test_task_result_optional_fields_obey_exact_byte_limit():
+    paths = [f"file_{i}_".ljust(250, "x") for i in range(60)]
+    base = submit(result(paths=paths))
+    padding = MAX_RESULT_BYTES - len(canonical_json(base))
+    assert 1 <= padding <= 1500
+    exact = submit(result(paths=paths, summary=base["summary"] + "s" * padding))
+    assert len(canonical_json(exact)) == MAX_RESULT_BYTES
+    with pytest.raises(EnvelopeError) as raised:
+        submit(result(paths=paths, summary=base["summary"] + "s" * (padding + 1)))
+    assert raised.value.field == "result" and str(MAX_RESULT_BYTES) in str(raised.value)
 
 
 def test_task_result_matching_identity_is_accepted_and_mismatch_rejected():

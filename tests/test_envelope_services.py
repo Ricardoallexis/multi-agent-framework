@@ -11,7 +11,7 @@ import pytest
 
 from multiagent.config import Settings
 from multiagent.services import ApplicationServices, EnvelopeServices, ServiceError
-from multiagent.tasks.envelopes import TASK_ENVELOPE_FIELDS, task_envelope_sha256
+from multiagent.tasks.envelopes import TASK_ENVELOPE_FIELDS, TASK_RESULT_FIELDS, task_envelope_sha256
 
 PATCH = b"diff --git a/src/a.py b/src/a.py\n+print('a')\n"
 
@@ -290,6 +290,27 @@ def test_submit_result_is_idempotent_and_rejects_other_content(services):
     assert caught.code == "invalid_state" and caught.details["ref"] == "result://A/1"
     assert error(lambda: env.submit_result("A", {"summary": "No patch."}, actor="agent:a")).code == "invalid_state"
     assert len(env.list_results("A")) == 1
+
+
+def test_old_and_new_results_round_trip_without_store_migration(services):
+    env, tasks = services.envelopes, services.tasks
+    start(services)
+    old = env.submit_result("A", {"summary": "First try."}, actor="agent:a")["result"]
+    assert {key for key in old if key in TASK_RESULT_FIELDS} == set(TASK_RESULT_FIELDS)
+    assert not any(key in old for key in ("verdict", "risks", "usage", "paths"))
+    assert env.submit_result("A", {"summary": "First try."}, actor="agent:a")["duplicate"] is True
+    tasks.transition("A", "request_changes", actor="user")
+    tasks.transition("A", "start", actor="agent:a")
+    new_data = {"summary": "Second try.", "verdict": "ready", "risks": ["Needs review"],
+                "usage": {"tokens": 100, "seconds": 2.5},
+                "paths": ["report://run_1", "reports/summary.txt"]}
+    new = env.submit_result("A", new_data, actor="agent:a")["result"]
+    for field in ("verdict", "risks", "usage", "paths"):
+        assert new[field] == new_data[field]
+        assert env.get_result("A")[field] == new_data[field]
+    assert env.get_result("A", attempt=1)["result_sha256"] == old["result_sha256"]
+    assert not any(key in env.get_result("A", attempt=1) for key in ("verdict", "risks", "usage", "paths"))
+    assert new["result_sha256"] != old["result_sha256"]
 
 
 def test_submit_result_follows_the_submit_rules_and_writes_nothing_when_refused(services):

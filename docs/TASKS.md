@@ -352,7 +352,22 @@ rules as the `submit` action; the framework fills `schema`, `task_id`,
 | `requests` | Up to 10 items `{"to", "what"}` of at most 100 and 200 characters. |
 | `base_commit` | Empty or 7 to 40 lowercase hex characters. |
 | `patch` | `{"blob", "files"}`: a blob already stored with `put_blob`, and up to 200 relative paths. |
+| `verdict` (optional) | One of `ready`, `needs_changes`, `blocked`, or `failed`; at most 64 characters. |
+| `risks` (optional) | A list of up to 16 nonempty strings of at most 300 characters each. |
+| `usage` (optional) | A flat object with up to 16 text keys of 1 to 64 characters. Each value is a finite, nonnegative integer or real number, or a nonempty string of at most 200 characters. Booleans and nested values are rejected, and `-0.0` is stored as `0.0`. |
+| `paths` (optional) | A list of up to 64 `report://<id>` references or file paths relative to the task's effective directory, each at most 300 characters. Paths cannot be absolute, use `\`, end in `/`, or contain `.` or `..` components; repeated entries are kept. |
 | Whole result | At most 16 KiB of canonical JSON. |
+
+A submitted result may omit any or all four optional fields; an optional field
+sent as `null` is rejected, so leave it out instead. Omitted fields are not filled
+with empty values, so previously stored results retain their canonical JSON and
+SHA-256 hash without a database migration, and resending the same content is
+still a duplicate. A request that carried one of these keys before they were
+known, when it was dropped, now keeps it: resending it gets `invalid_state`
+(other content) or `invalid_request` (an invalid value). Known optional fields
+are validated and stored when present; unknown fields are still dropped. The 16 KiB limit applies to the complete result, including optionals.
+`paths` names files within the effective task directory or report references;
+it does not register artifacts globally.
 
 A result is optional: the plain `submit` action keeps working without one.
 Submitting a result is **idempotent**: the same task, attempt, and patch with the

@@ -10,13 +10,13 @@ grammar they use:
   reference, file scope, gate, base commit and the event sequence to read from;
 * a **task result** (``multiagent.task_result/1``) is what the agent delivers:
   a bounded summary, decisions, contract changes, tests not run, requests and
-  the patch as a blob by sha256.
+  the patch as a blob by sha256, with optional short report fields.
 
 Both are data only. No field carries a command, a credential or an absolute
 path, and free text (``objective``, ``constraints``, ``summary``) is never
 interpreted. Readers ignore unknown fields (forward compatibility) and writers
-emit only the fields of version 1, so an unknown field such as ``command`` is
-dropped, never kept.
+emit only the known fields of version 1, so an unknown field such as ``command``
+is dropped, never kept.
 
 References are text with a fixed grammar:
 
@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
@@ -70,6 +71,14 @@ MAX_REQUEST_TO_CHARS = 100
 MAX_REQUEST_WHAT_CHARS = 200
 MAX_PATCH_FILES = 200
 MAX_RESULT_BYTES = 16 * 1024
+MAX_VERDICT_CHARS = 64
+MAX_RISKS = 16
+MAX_RISK_CHARS = 300
+MAX_USAGE_KEYS = 16
+MAX_USAGE_KEY_CHARS = 64
+MAX_USAGE_TEXT_CHARS = 200
+MAX_RESULT_PATHS = 64
+RESULT_VERDICTS = ("ready", "needs_changes", "blocked", "failed")
 
 # Stored states (ORQ-1) plus the two computed ones of an open task.
 ENVELOPE_STATUSES = ("blocked", "ready", "claimed", "running", "paused", "submitted", "validating",
@@ -84,6 +93,7 @@ OPTIONAL_TASK_ENVELOPE_FIELDS = ("data_class",)
 _DATA_CLASS = re.compile(r"[a-z][a-z0-9_]{0,39}")
 TASK_RESULT_FIELDS = ("schema", "task_id", "attempt", "agent", "base_commit", "patch", "summary",
                       "decisions", "contract_changes", "tests_not_run", "requests")
+OPTIONAL_TASK_RESULT_FIELDS = ("verdict", "risks", "usage", "paths")
 
 _GATE_ALIASES = {"tests": "command:test", "commit": "command:commit"}
 # Same identifiers as ORQ-1 (services.tasks) and command names as ORQ-2 (tasks.commands), repeated
@@ -410,9 +420,10 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
 
     ``schema``, ``task_id``, ``attempt`` and ``agent`` are filled from the
     task and the actor; a submitted value that differs raises
-    :class:`EnvelopeError`. Unknown fields are dropped. The canonical JSON of
-    the result must fit in :data:`MAX_RESULT_BYTES`. Whether the patch blob
-    exists is the caller's check (it needs the store).
+    :class:`EnvelopeError`. Unknown fields are dropped; known optional fields
+    are validated only when present, preserving older results and their hashes.
+    The canonical JSON of the result must fit in :data:`MAX_RESULT_BYTES`.
+    Whether the patch blob exists is the caller's check (it needs the store).
     """
     if not isinstance(data, Mapping):
         raise EnvelopeError("result", "A task result must be an object")
@@ -436,11 +447,71 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
         "tests_not_run": _texts("tests_not_run", data.get("tests_not_run"), maximum=MAX_TESTS_NOT_RUN,
                                 chars=MAX_TEST_NOT_RUN_CHARS),
         "requests": [_request(raw) for raw in _list("requests", data.get("requests"), maximum=MAX_REQUESTS)],
+        **({"verdict": _verdict(data["verdict"])} if "verdict" in data else {}),
+        **({"risks": _result_texts("risks", data["risks"], maximum=MAX_RISKS,
+                                   chars=MAX_RISK_CHARS)} if "risks" in data else {}),
+        **({"usage": _usage(data["usage"])} if "usage" in data else {}),
+        **({"paths": _result_paths(data["paths"])} if "paths" in data else {}),
     }
     size = len(canonical_json(result))
     if size > MAX_RESULT_BYTES:
         raise EnvelopeError("result", f"The result is {size} bytes; the limit is {MAX_RESULT_BYTES}")
     return result
+
+
+def _verdict(value: Any) -> str:
+    verdict = _text("verdict", value, maximum=MAX_VERDICT_CHARS)
+    if verdict not in RESULT_VERDICTS:
+        raise EnvelopeError("verdict", f"verdict must be one of {', '.join(RESULT_VERDICTS)}")
+    return verdict
+
+
+def _result_texts(field: str, value: Any, *, maximum: int, chars: int) -> list[str]:
+    if not isinstance(value, list):
+        raise EnvelopeError(field, f"{field} must be a list")
+    return _texts(field, value, maximum=maximum, chars=chars)
+
+
+def _usage(value: Any) -> dict[str, int | float | str]:
+    if not isinstance(value, dict) or len(value) > MAX_USAGE_KEYS:
+        raise EnvelopeError("usage", f"usage must be an object with at most {MAX_USAGE_KEYS} keys")
+    usage: dict[str, int | float | str] = {}
+    for raw_key, raw_value in value.items():
+        key = _text("usage", raw_key, maximum=MAX_USAGE_KEY_CHARS)
+        if key in usage:
+            raise EnvelopeError("usage", f"Duplicate usage key: {key!r}")
+        if isinstance(raw_value, bool):
+            raise EnvelopeError(f"usage.{key}", "usage values cannot be boolean")
+        if isinstance(raw_value, (int, float)):
+            if raw_value < 0 or (isinstance(raw_value, float) and not math.isfinite(raw_value)):
+                raise EnvelopeError(f"usage.{key}", "usage numbers must be finite and non-negative")
+            # -0.0 equals 0.0 but serializes apart: store 0.0 so equal values replay with one hash.
+            usage[key] = 0.0 if isinstance(raw_value, float) and raw_value == 0 else raw_value
+        elif isinstance(raw_value, str):
+            usage[key] = _text(f"usage.{key}", raw_value, maximum=MAX_USAGE_TEXT_CHARS)
+        else:
+            raise EnvelopeError(f"usage.{key}", "usage values must be numbers or text")
+    return usage
+
+
+def _result_paths(value: Any) -> list[str]:
+    if not isinstance(value, list):
+        raise EnvelopeError("paths", "paths must be a list")
+    paths: list[str] = []
+    for raw in _list("paths", value, maximum=MAX_RESULT_PATHS):
+        if not isinstance(raw, str) or len(raw) > MAX_PATH_CHARS:
+            raise EnvelopeError("paths", f"paths entries must be text of at most {MAX_PATH_CHARS} characters")
+        if "://" in raw:
+            ref = parse_reference(raw, field="paths")
+            if ref.scheme != "report":
+                raise EnvelopeError("paths", "paths references must use report://<id>")
+            path = ref.text
+        else:
+            if raw.rstrip().endswith("/") or "." in raw.strip().split("/"):
+                raise EnvelopeError("paths", f"paths entries must name a file: {raw!r}")
+            path = _relative_path("paths", raw)
+        paths.append(path)
+    return paths
 
 
 def _patch(value: Any) -> dict[str, Any] | None:
