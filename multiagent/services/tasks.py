@@ -359,8 +359,10 @@ class TaskServices:
 
     @classmethod
     def _blockers(cls, task_id: str, states: Mapping[str, str], native: list[dict[str, Any]],
-                  tasks: Mapping[str, Mapping[str, Any]], context: Mapping[str, Any] | None = None) -> list[dict[str, Any]]:
-        found = graph.index_of(native).blockers(task_id, states)
+                  tasks: Mapping[str, Mapping[str, Any]], context: Mapping[str, Any] | None = None,
+                  own: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+        found = (graph.blockers(task_id, states, own) if own is not None
+                 else graph.index_of(native).blockers(task_id, states))
         if context is not None:
             for edge in cls._legacy_of(context, task_id):
                 item = cls._release_edge_view(edge, tasks, states, context)
@@ -404,18 +406,24 @@ class TaskServices:
               context: Mapping[str, Any] | None = None,
               tasks: Mapping[str, Mapping[str, Any]] | None = None, *,
               conn: sqlite3.Connection | None = None,
-              provenance: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
+              provenance: Mapping[str, Mapping[str, Any]] | None = None,
+              index: graph.EdgeIndex | None = None, own: list[dict[str, Any]] | None = None,
+              blockers: list[dict[str, Any]] | None = None, status: str | None = None) -> dict[str, Any]:
         """The view of one task. ``provenance`` is the provenance of every task, when the caller already has it."""
         tasks = tasks or {str(task["id"]): task}
-        index = graph.index_of(deps)
-        blockers = self._blockers(task["id"], states, index, tasks, context)
-        status = states[task["id"]]
-        if status == "open":
-            status = "blocked" if blockers else "ready"
+        index = index if index is not None else graph.index_of(deps)
+        own = own if own is not None else index.own(task["id"])
+        blockers = blockers if blockers is not None else self._blockers(task["id"], states, index, tasks, context, own)
+        if status is None:
+            status = states[task["id"]]
+            if status == "open":
+                status = "blocked" if blockers else "ready"
         group = (context["groups"].get(task["group_id"]) if context is not None else None)             or self.store.get_group(task["group_id"], conn=conn) or {}
         label_context = context if context is not None else {"facts": {}}
-        own = index.own(task["id"])
         legacy = self._legacy_of(context, task["id"]) if context is not None else []
+        dependents = index.dependents(task["id"])
+        if context is not None and context["dependencies"]:
+            dependents = list(dict.fromkeys(dependents + self._legacy_dependents(context, task["id"])))
         view = {
             "id": task["id"],
             "group_id": task["group_id"],
@@ -430,9 +438,7 @@ class TaskServices:
             "depends_on": [{"task_id": dep["depends_on_id"], "requires": dep["requires"],
                             "satisfied": graph.is_satisfied(dep["requires"], states.get(dep["depends_on_id"]))}
                            for dep in own],
-            "dependents": list(dict.fromkeys(index.dependents(task["id"]) +
-                                               (self._legacy_dependents(context, task["id"])
-                                                if context is not None else []))),
+            "dependents": dependents,
             "release_dependencies": [self._release_edge_view(edge, tasks, states, context)
                                      for edge in legacy],
             "assignee": task["assignee"],
@@ -448,10 +454,11 @@ class TaskServices:
             "updated_at": task["updated_at"],
             "waiting": task.get("waiting") or None,
         }
-        continuity = continuity_of(task)
-        if continuity:
-            # The wait of a task that hit a limit (CNT-T04): the hold and the counters of the continuity block.
-            view["continuity"] = continuity
+        if task.get("execution"):
+            continuity = continuity_of(task)
+            if continuity:
+                # The wait of a task that hit a limit (CNT-T04): the hold and the counters of the continuity block.
+                view["continuity"] = continuity
         found = (provenance.get(str(task["id"])) if provenance is not None
                  else self.store.snapshot_provenance("task", str(task["id"]), conn=conn))
         if found:
@@ -1499,16 +1506,27 @@ class TaskServices:
                     assignee: str | None = None, authorized_only: bool = False) -> list[dict[str, Any]]:
         """Views of the tasks that pass the filters, in creation order: one read, one query for the provenance."""
         read = self._read(conn)
-        statuses = read.statuses
+        index = read.deps.index
         provenance = self.store.snapshot_provenance_of_type("task", conn=conn)
         authorized = ({group["id"] for group in read.context["groups"].values() if group["authorized"]}
                       if authorized_only else None)
-        return [self._view(task, read.states, read.deps, read.context, read.tasks, conn=conn, provenance=provenance)
-                for task_id, task in read.tasks.items()
-                if (group_id is None or task["group_id"] == group_id)
-                and (status is None or statuses[task_id] == status)
-                and (assignee is None or task["assignee"] == assignee)
-                and (authorized is None or (task["group_id"] in authorized and task.get("kind", "task") != "activity"))]
+        views = []
+        for task_id, task in read.tasks.items():
+            own = index.own(task_id)
+            blockers = self._blockers(task_id, read.states, index, read.tasks, read.context, own)
+            effective = read.states[task_id]
+            if effective == "open":
+                effective = "blocked" if blockers else "ready"
+            if (group_id is not None and task["group_id"] != group_id
+                    or status is not None and effective != status
+                    or assignee is not None and task["assignee"] != assignee
+                    or authorized is not None and (task["group_id"] not in authorized
+                                                   or task.get("kind", "task") == "activity")):
+                continue
+            views.append(self._view(task, read.states, read.deps, read.context, read.tasks, conn=conn,
+                                    provenance=provenance, index=index, own=own, blockers=blockers,
+                                    status=effective))
+        return views
 
     @service_errors
     def ready_tasks(self, *, group_id: str | None = None) -> list[dict[str, Any]]:

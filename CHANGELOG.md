@@ -186,6 +186,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Performance: a cold `list_tasks` works out each task's edges, blockers and status once and turns empty JSON columns into fresh containers without the parser: in B2 the median read of 2000 tasks fell from 242 ms to 131 ms and of 500 tasks from 47 ms to 36 ms, with the same views, one connection lease and no new SQLite opens.
 - Tasks: closing an activity takes one connection and two full task reads instead of three of each, and the context refresh still runs after the commit.
 - GUI: a run thread no longer reads the whole thread again after an isolated stream event, and its fallback polling stops once the run finishes.
 - Benchmarks: B1 and B2 report connection leases (`Database.connect` calls) next to the physical SQLite opens they already reported; B3 takes its timings before it waits for the lock that records the samples, also when an operation fails; and the lock-order test checks its inversions with a controlled sequence instead of real timing.

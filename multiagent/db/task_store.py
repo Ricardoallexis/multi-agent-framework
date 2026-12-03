@@ -69,7 +69,8 @@ def _task(row: sqlite3.Row) -> dict[str, Any]:
         if column == "waiting_json" and column not in item:
             item[key] = {}  # a pre-migration row in an import fixture
             continue
-        item[key] = json.loads(item.pop(column))
+        value = item.pop(column)
+        item[key] = [] if value == "[]" else {} if value == "{}" else json.loads(value)
     return item
 
 
@@ -383,7 +384,8 @@ class TaskStore:
         sql = ("SELECT task_id,depends_on_id,requires FROM task_deps"
                + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY rowid")
         with self._reader(conn) as c:
-            return [dict(row) for row in c.execute(sql, params)]
+            return [{"task_id": row[0], "depends_on_id": row[1], "requires": row[2]}
+                    for row in c.execute(sql, params)]
 
     def insert_legacy_release_dependency(self, conn: sqlite3.Connection, task_id: str, depends_on_id: str,
                                          source_ref: str) -> None:

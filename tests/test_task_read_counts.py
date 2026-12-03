@@ -3,6 +3,7 @@
 """The task graph is read once per operation (RND-T04): counts, not times, and the same views as before."""
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
 import random
@@ -17,7 +18,7 @@ from multiagent.db.database import Database
 from multiagent.db.task_store import TaskStore
 from multiagent.services import ApplicationServices, ServiceError
 from multiagent.services.tasks import TaskServices
-from multiagent.tasks import graph
+from multiagent.tasks import graph, labels
 
 
 def make_tasks(tmp_path: Path):
@@ -364,6 +365,100 @@ def reference(tasks: TaskServices) -> dict[str, dict]:
             "group_id": task["group_id"],
         }
     return expected
+
+
+def test_cold_views_reuse_each_tasks_edges_and_label_data(tmp_path):
+    tasks = make_tasks(tmp_path)
+    fill(tasks, 100)
+    tasks.create_task("G", "CONT", "Continuous", actor="user", continuity={"checkpoint": "saved"})
+    tasks.add_release_dependency("T0099", "T0000", actor="user", source_ref="doc://fixtures/release.md")
+    waiting = tasks.get_task("T0001")
+    tasks.set_wait("T0001", who="user", question="Proceed?", actor="user",
+                   expected_revision=waiting["revision"])
+    expected = reference(tasks)
+
+    own_calls: list[str] = []
+    load_calls = [0]
+    original_own = graph.EdgeIndex.own
+    original_load = labels._load
+
+    def own(index, task_id):
+        own_calls.append(task_id)
+        return original_own(index, task_id)
+
+    def load():
+        load_calls[0] += 1
+        return original_load()
+
+    with patch.object(graph.EdgeIndex, "own", own), patch.object(labels, "_load", load):
+        listed = tasks.list_tasks()
+    assert own_calls == list(expected)
+    assert load_calls[0] == len(listed)
+    for view in listed:
+        for field, value in expected[view["id"]].items():
+            assert view[field] == value
+    assert listed[-1]["continuity"] == {"checkpoint": "saved"}
+    assert next(view for view in listed if view["id"] == "T0001")["waiting"]["question"] == "Proceed?"
+
+    own_calls.clear()
+    load_calls[0] = 0
+    with patch.object(graph.EdgeIndex, "own", own), patch.object(labels, "_load", load):
+        ready = tasks.ready_tasks()
+    assert own_calls == list(expected)
+    assert load_calls[0] == len(ready)
+    assert [view["id"] for view in ready] == [task_id for task_id, want in expected.items()
+                                               if want["status"] == "ready"]
+    for view in ready:
+        for field, value in expected[view["id"]].items():
+            assert view[field] == value
+    assert next(view for view in ready if view["id"] == "CONT")["continuity"] == {"checkpoint": "saved"}
+    assert next(view for view in ready if view["id"] == "T0001")["waiting"]["question"] == "Proceed?"
+
+
+def test_empty_task_json_values_skip_parser_and_remain_independent(tmp_path):
+    tasks = make_tasks(tmp_path)
+    fill(tasks, 2)
+    original_loads = json.loads
+    parsed: list[str] = []
+
+    def loads(value, *args, **kwargs):
+        parsed.append(value)
+        return original_loads(value, *args, **kwargs)
+
+    with patch("multiagent.db.task_store.json.loads", loads):
+        first = tasks.store.get_task("T0000")
+        second = tasks.store.get_task("T0001")
+    assert "[]" not in parsed and "{}" not in parsed
+    for key in ("requirements", "file_scope", "exclusive_resources", "gate", "execution",
+                "lock_policy", "waiting"):
+        assert first[key] == second[key]
+        assert first[key] is not second[key]
+
+
+def test_views_of_one_listing_share_no_containers(tmp_path):
+    tasks = make_tasks(tmp_path)
+    fill(tasks, 12)
+    tasks.add_release_dependency("T0011", "T0000", actor="user", source_ref="doc://fixtures/release.md")
+    listed = tasks.list_tasks()
+    before = copy.deepcopy(listed)
+    for value in listed[0].values():
+        if isinstance(value, list):
+            value.append("changed")
+        elif isinstance(value, dict):
+            value["changed"] = True
+    assert listed[1:] == before[1:]
+    assert tasks.list_tasks() == before
+
+
+def test_ready_tasks_leave_out_the_tasks_of_an_unauthorized_group(tmp_path):
+    tasks = make_tasks(tmp_path)
+    fill(tasks, 6)
+    tasks.create_group("H", "Held", actor="user", authorized=False)
+    tasks.create_task("H", "H0000", "Held task", actor="user")
+    first = ["T0000", "T0001", "T0002", "T0003", "T0004"]
+    assert [view["id"] for view in tasks.list_tasks(status="ready")] == first + ["H0000"]
+    assert [view["id"] for view in tasks.ready_tasks()] == first
+    assert tasks.ready_tasks(group_id="H") == []
 
 
 def check_views(tasks: TaskServices) -> None:

@@ -107,11 +107,13 @@ def stage_label_key(lifecycle_state: str, authorized: bool, task_keys: Iterable[
 
 def label(scope: str, key: str, state: str = "") -> dict[str, Any]:
     """The view of a label: ``{key, text, tone}`` plus ``detail`` for a paused or validating task."""
-    entry = _load()[scope][key]
+    data = _load()
+    entry = data[scope][key]
     view: dict[str, Any] = {"key": key, "text": entry["text"], "tone": entry["tone"]}
-    detail = _load()["details"].get(_DETAIL_OF_STATE.get(state, ""))
-    if scope == "task" and key == "doing" and detail:
-        view["detail"] = detail
+    if scope == "task" and key == "doing":
+        detail = data["details"].get(_DETAIL_OF_STATE.get(state, ""))
+        if detail:
+            view["detail"] = detail
     return view
 
 
