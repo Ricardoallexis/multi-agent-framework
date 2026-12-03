@@ -610,6 +610,8 @@ def test_a_folder_held_by_another_process_makes_the_launch_wait_and_then_run(fak
         assert services.executors.run_task("T3", "antigravity_cli", model=MODEL)["outcome"] == "submitted"
     finally:
         kill(holder)
+    folder = services.executors._workdir_key("T1", {})
+    wait_for(lambda: adapter.launch_blocker(folder) is None)       # Windows frees a dead holder's lock a moment later
     assert services.executors.run_task("T1", "antigravity_cli", model=MODEL)["outcome"] == "submitted"
 
 
