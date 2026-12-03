@@ -325,7 +325,10 @@ class RunServices:
 
     def reopen(self) -> None:
         """Allow runtimes of packages again, for services that outlive one API app."""
+        self._services.system.store.db.reopen()
         with self._lock:
+            for runtime in self._bundle_runtimes.values():
+                runtime.store.db.reopen()
             self._closed = False
 
     def _record_decision(self, runtime: _Runtime, before: dict[str, Any], action: str,

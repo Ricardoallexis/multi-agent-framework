@@ -162,6 +162,84 @@ def test_cross_thread_close_retires_active_lease(tmp_path):
         retained[0].execute("SELECT 1")
 
 
+def test_leases_after_close_retire_until_reopen(tmp_path):
+    db = make_db(tmp_path)
+    with db.connect() as original:
+        assert original.execute("SELECT 1").fetchone()[0] == 1
+    db.close()
+    assert db._pool.entries == []
+
+    with db.connect() as late:
+        assert late.execute("SELECT 1").fetchone()[0] == 1
+    assert db._pool.entries == []
+    with pytest.raises(sqlite3.ProgrammingError):
+        late.execute("SELECT 1")
+
+    db.reopen()
+    with db.connect() as first:
+        assert first.execute("SELECT 1").fetchone()[0] == 1
+    with db.connect() as second:
+        assert second is first
+    db.close()
+    assert db._pool.entries == []
+
+
+def test_reopen_does_not_clear_retirement_of_active_lease(tmp_path):
+    db = make_db(tmp_path)
+    with db.connect() as active:
+        db.close()
+        db.reopen()
+        assert active.execute("SELECT 1").fetchone()[0] == 1
+    assert db._pool.entries == []
+    with pytest.raises(sqlite3.ProgrammingError):
+        active.execute("SELECT 1")
+
+
+def test_reopen_does_not_keep_lease_started_while_closed(tmp_path):
+    db = make_db(tmp_path)
+    db.close()
+    with db.connect() as active:
+        db.reopen()
+        assert active.execute("SELECT 1").fetchone()[0] == 1
+    assert db._pool.entries == []
+    with pytest.raises(sqlite3.ProgrammingError):
+        active.execute("SELECT 1")
+
+
+def test_close_all_restores_reuse_for_live_databases(tmp_path):
+    db = make_db(tmp_path)
+    with db.connect() as original:
+        assert original.execute("SELECT 1").fetchone()[0] == 1
+    Database.close_all()
+    assert db._pool.entries == []
+    with pytest.raises(sqlite3.ProgrammingError):
+        original.execute("SELECT 1")
+    with db.connect() as first:
+        assert first.execute("SELECT 1").fetchone()[0] == 1
+    with db.connect() as second:
+        assert second is first
+
+
+def test_close_all_keeps_active_lease_marked_for_retirement(tmp_path):
+    db = make_db(tmp_path)
+    with db.connect() as active:
+        Database.close_all()
+        assert active.execute("SELECT 1").fetchone()[0] == 1
+    assert db._pool.entries == []
+    with pytest.raises(sqlite3.ProgrammingError):
+        active.execute("SELECT 1")
+
+
+def test_disabling_reuse_does_not_leave_pool_closed(tmp_path):
+    db = make_db(tmp_path, db_reuse_connections=False)
+    with db.connect() as fresh:
+        assert fresh.execute("SELECT 1").fetchone()[0] == 1
+    assert db._pool.entries == []
+    assert not db._pool.closed
+    with pytest.raises(sqlite3.ProgrammingError):
+        fresh.execute("SELECT 1")
+
+
 def test_dead_thread_handle_is_reaped_on_next_connect(tmp_path):
     db = make_db(tmp_path)
     retained = []

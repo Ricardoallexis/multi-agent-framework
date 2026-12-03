@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from multiagent.api import create_app
 from multiagent.config import Settings
+from multiagent.contracts import SocialPostRequest
 from multiagent.run_request import RunRequest
 from multiagent.services import ApplicationServices
 from multiagent.services.errors import ServiceError
@@ -122,6 +123,12 @@ def test_reopen_can_read_with_new_database_handles(closed):
     services.runs.reopen()
     run = services.runs.create(RunRequest(**REQUEST), bundle="general")
     assert services.runs.get(run["id"])["id"] == run["id"]
+    for db in (services.system.store.db,
+               *(runtime.store.db for runtime in services.runs._bundle_runtimes.values())):
+        with db.connect() as first:
+            assert first.execute("SELECT 1").fetchone()[0] == 1
+        with db.connect() as second:
+            assert second is first
     services.runs.close()
 
 
@@ -174,6 +181,60 @@ def test_api_stops_system_worker_before_closing_databases(tmp_path, monkeypatch)
     assert not worker._thread.is_alive()
     assert db._pool.entries == []
     assert [name for name in framework_threads() if name not in before] == []
+    local = tmp_path / "local"
+    shutil.rmtree(local)
+    assert not local.exists()
+
+
+def test_run_finishing_after_api_shutdown_retires_its_database_handles(tmp_path, monkeypatch):
+    services = make_services(tmp_path)
+    worker = services.system.worker
+    db = services.system.store.db
+    worker.shutdown_wait_seconds = 0.05
+    entered, proceed, finished = threading.Event(), threading.Event(), threading.Event()
+    released, errors = [], []
+    original_release = worker.store.release_claim
+
+    def blocked_process(_run_id):
+        entered.set()
+        assert proceed.wait(10)
+
+    def tracked_release(*args, **kwargs):
+        released.append(True)
+        return original_release(*args, **kwargs)
+
+    def on_finished(_run_id):
+        try:
+            with db.connect() as conn:
+                assert conn.execute("SELECT 1").fetchone()[0] == 1
+        except BaseException as exc:
+            errors.append(exc)
+            raise
+        finally:
+            finished.set()
+
+    monkeypatch.setattr(worker.engine, "process_run", blocked_process)
+    monkeypatch.setattr(worker.store, "release_claim", tracked_release)
+    worker.on_finished = on_finished
+    run_id = None
+    try:
+        with TestClient(create_app(services=services), base_url="http://localhost"):
+            run = services.runs.create(SocialPostRequest(
+                project_name="Late close", objective="Create an educational post", topic="KNX"))
+            run_id = run["id"]
+            assert entered.wait(10), "the system run should start before shutdown"
+        assert worker._thread is not None and not worker._thread.is_alive()
+        assert worker._active[run_id].is_alive()
+    finally:
+        proceed.set()
+        if run_id is not None:
+            assert finished.wait(10), "the run should finish after API shutdown"
+            worker._active[run_id].join(10)
+            assert not worker._active[run_id].is_alive()
+
+    assert released == [True]
+    assert errors == []
+    assert db._pool.entries == []
     local = tmp_path / "local"
     shutil.rmtree(local)
     assert not local.exists()

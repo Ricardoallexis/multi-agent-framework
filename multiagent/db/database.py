@@ -217,9 +217,12 @@ class _Pool:
         self.lock = threading.Lock()
         self.entries: list[_Entry] = []
         self.generation = 0
+        self.closed = False
 
-    def close_all(self) -> None:
+    def close_all(self, *, mark_closed: bool = True) -> None:
         with self.lock:
+            if mark_closed:
+                self.closed = True
             self.generation += 1
             retained = []
             for entry in self.entries:
@@ -279,7 +282,7 @@ class Database:
         """Lease a thread-owned handle; nested leases use separate handles."""
         pooled = getattr(self.settings, "db_reuse_connections", True)
         if not pooled:
-            self._pool.close_all()
+            self._pool.close_all(mark_closed=False)
         entry = None
         if pooled:
             owner = threading.current_thread()
@@ -293,8 +296,10 @@ class Database:
                     if candidate.owner() is owner and not candidate.busy:
                         entry = candidate
                         entry.busy = True
+                        entry.retire |= self._pool.closed
                         break
                 generation = self._pool.generation
+                was_closed = self._pool.closed
         if entry is None:
             conn = sqlite3.connect(self.path, timeout=30, check_same_thread=False,
                                    factory=_PooledConnection if pooled else _NotifyingConnection)
@@ -313,7 +318,8 @@ class Database:
             if pooled:
                 entry = _Entry(conn, owner)
                 with self._pool.lock:
-                    entry.retire = generation != self._pool.generation or len(self._pool.entries) >= _POOL_LIMIT
+                    entry.retire = (was_closed or self._pool.closed or generation != self._pool.generation
+                                    or len(self._pool.entries) >= _POOL_LIMIT)
                     self._pool.entries.append(entry)
         else:
             conn = entry.conn
@@ -327,7 +333,7 @@ class Database:
                         conn.rollback()
                 finally:
                     with self._pool.lock:
-                        if entry.retire:
+                        if entry.retire or self._pool.closed:
                             conn.close()
                             self._pool.entries.remove(entry)
                         else:
@@ -339,11 +345,17 @@ class Database:
         """Close idle handles and retire active ones when their leases end."""
         self._pool.close_all()
 
+    def reopen(self) -> None:
+        """Allow later leases to reuse handles again."""
+        with self._pool.lock:
+            self._pool.closed = False
+
     @staticmethod
     def close_all() -> None:
         """Release handles of all live databases (used at test teardown)."""
         for database in tuple(_DATABASES):
             database.close()
+            database.reopen()
 
     @contextmanager
     def tx(self) -> Iterator[sqlite3.Connection]:
