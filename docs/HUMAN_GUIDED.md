@@ -46,3 +46,21 @@ multiagent external-output confirm RUN_ID PREVIEW_ID --actor user:operator
 The API uses `POST /api/v1/runs/{run_id}/external-output/preview` with `{"output": {...}, "evidence": [{"name": "screenshot.png", "content_base64": "..."}], "actor": "user:operator", "channel": "api"}`. Confirm with `POST /api/v1/runs/{run_id}/external-output/confirm` and `{"preview_id": "...", "actor": "user:operator", "channel": "api"}`. Evidence is stored as untrusted data; it is never interpreted or included in a prompt. Allowed types are PNG, JPEG, WebP, MP4, WebM, UTF-8 text, JSON, and JSON Lines. `EXTERNAL_EVIDENCE_MAX_FILE_BYTES` and `EXTERNAL_EVIDENCE_MAX_TOTAL_BYTES` bound uploads. Confirmation adds each evidence file, a SHA-256 manifest, and a receipt to the run's artifacts.
 
 The GUI has the same flow in the run detail («Salida externa»): preview, confirm, and receipt (see [GUI](GUI.md)).
+
+## Using a web AI subscription
+
+A web AI subscription can serve a human-guided step without an API key. Examples are a chat app, a notebook tool that answers from your own sources, or an image, video, or music studio, such as the apps included in a Google AI Pro plan. The framework prepares the prompt, you run it in the web tool by hand, and you bring the result back. The framework never calls or automates that tool.
+
+1. Copy the prompt from `human-next` or from the waiting run in the GUI. When the step expects a JSON object, ask the tool to answer with that object only. Check the answer with `human-check` before you submit it.
+2. Submit a text answer with `human-submit`, or with `research-submit` for a research step. Name the web tool as the provider and, when you know it, the model.
+3. Bring generated images (PNG, JPEG, WebP) or videos (MP4, WebM) back as evidence through external output. Audio files are not an accepted evidence type.
+
+Before you paste anything into a web tool:
+
+- Keep the data of a `sensitive` or `local_only` area, or of a `local_only` office, out of it. Use a local model for that work.
+- Check the tool's activity, history, or training settings. A consumer web tool may keep or review what you paste unless you turn that off.
+- Use the web interface by hand. Its terms may forbid scripted use, and the framework does not script it.
+- Keep provenance marks on generated media, such as SynthID or C2PA metadata. Label altered content where you publish it.
+- Read the tool's commercial-use terms before you deliver its output to a client.
+
+Plans, credits, and limits change. Check them on the provider's own pages.
