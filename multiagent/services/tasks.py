@@ -1512,16 +1512,21 @@ class TaskServices:
                       if authorized_only else None)
         views = []
         for task_id, task in read.tasks.items():
-            own = index.own(task_id)
-            blockers = self._blockers(task_id, read.states, index, read.tasks, read.context, own)
-            effective = read.states[task_id]
-            if effective == "open":
-                effective = "blocked" if blockers else "ready"
             if (group_id is not None and task["group_id"] != group_id
-                    or status is not None and effective != status
                     or assignee is not None and task["assignee"] != assignee
                     or authorized is not None and (task["group_id"] not in authorized
                                                    or task.get("kind", "task") == "activity")):
+                continue
+            raw_state = read.states[task_id]
+            if status is not None and ((raw_state != "open" and raw_state != status)
+                                       or (raw_state == "open" and status not in ("blocked", "ready"))):
+                continue
+            own = index.own(task_id)
+            blockers = self._blockers(task_id, read.states, index, read.tasks, read.context, own)
+            effective = raw_state
+            if raw_state == "open":
+                effective = "blocked" if blockers else "ready"
+            if status is not None and effective != status:
                 continue
             views.append(self._view(task, read.states, read.deps, read.context, read.tasks, conn=conn,
                                     provenance=provenance, index=index, own=own, blockers=blockers,

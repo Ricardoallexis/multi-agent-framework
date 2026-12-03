@@ -187,6 +187,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Performance: a filtered `list_tasks` or `ready_tasks` skips the edge and blocker work for tasks that the group, assignee, authorization, activity or closed-status filters already drop; open tasks filtered by `ready` or `blocked` still work out their blockers, and the views and their order are unchanged.
 - Performance: a cold `list_tasks` works out each task's edges, blockers and status once and turns empty JSON columns into fresh containers without the parser: in B2 the median read of 2000 tasks fell from 242 ms to 131 ms and of 500 tasks from 47 ms to 36 ms, with the same views, one connection lease and no new SQLite opens.
 - Tasks: closing an activity takes one connection and two full task reads instead of three of each, and the context refresh still runs after the commit.
 - GUI: a run thread no longer reads the whole thread again after an isolated stream event, and its fallback polling stops once the run finishes.

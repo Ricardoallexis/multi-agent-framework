@@ -367,6 +367,90 @@ def reference(tasks: TaskServices) -> dict[str, dict]:
     return expected
 
 
+def test_list_filters_skip_blocker_work_for_discarded_tasks(tmp_path):
+    tasks = make_tasks(tmp_path)
+    for group_id, authorized in (("G1", True), ("G2", True), ("H", False)):
+        tasks.create_group(group_id, group_id, actor="user", authorized=authorized)
+    for group_id, task_id, dependencies in (("G1", "G1-READY", ()),
+                                            ("G1", "G1-BLOCKED", ("G1-READY",)),
+                                            ("G1", "G1-ACCEPTED", ()),
+                                            ("G1", "G1-CANCELLED", ()),
+                                            ("G1", "G1-ASSIGNED", ()),
+                                            ("G1", "G1-ACTIVITY", ()),
+                                            ("G2", "G2-BASE", ()),
+                                            ("G2", "G2-OPEN", ("G2-BASE",)),
+                                            ("H", "H-BASE", ()),
+                                            ("H", "H-OPEN", ("H-BASE",))):
+        tasks.create_task(group_id, task_id, task_id, actor="user", depends_on=dependencies)
+    for action in ("claim", "start", "submit", "accept"):
+        tasks.transition("G1-ACCEPTED", action, actor="user" if action == "accept" else "agent:a")
+    tasks.transition("G1-CANCELLED", "cancel", actor="user")
+    tasks.transition("G1-ASSIGNED", "claim", actor="agent:a")
+    with tasks.store.transaction() as conn:
+        conn.execute("UPDATE tasks SET kind='activity' WHERE id='G1-ACTIVITY'")
+
+    expected = reference(tasks)
+    baseline = tasks.list_tasks()
+    assert [view["id"] for view in baseline] == list(expected)
+    for view in baseline:
+        for field in ("status", "blockers", "depends_on", "dependents", "release_dependencies", "group_id"):
+            assert view[field] == expected[view["id"]][field], (view["id"], field)
+    rows = {view["id"]: view for view in baseline}
+    dependencies = tasks.store.dependencies()
+    original_own = graph.EdgeIndex.own
+    original_blockers = TaskServices._blockers
+
+    cases = (({"group_id": "G1"}, {view["id"] for view in baseline if view["group_id"] == "G1"}),
+             ({"group_id": "MISSING"}, set()),
+             ({"group_id": "G1", "status": "blocked"}, {"G1-READY", "G1-BLOCKED", "G1-ACTIVITY"}),
+             ({"group_id": "G1", "status": "ready", "assignee": ""},
+              {"G1-READY", "G1-BLOCKED", "G1-ACTIVITY"}),
+             ({"assignee": "agent:a"}, {"G1-ASSIGNED", "G1-ACCEPTED"}),
+             ({"status": "accepted"}, {"G1-ACCEPTED"}),
+             ({"status": "cancelled"}, {"G1-CANCELLED"}),
+             ({"status": "blocked"}, {task_id for task_id, view in rows.items() if view["state"] == "open"}),
+             ({"status": "ready"}, {task_id for task_id, view in rows.items() if view["state"] == "open"}),
+             ({"authorized_only": True}, {"G1-READY", "G1-BLOCKED", "G2-BASE", "G2-OPEN"}))
+    for filters, work_ids in cases:
+        own_calls: list[str] = []
+        blocker_calls: list[str] = []
+
+        def own(index, task_id):
+            own_calls.append(task_id)
+            return original_own(index, task_id)
+
+        def blockers(cls, task_id, *args):
+            blocker_calls.append(task_id)
+            return original_blockers(task_id, *args)
+
+        with patch.object(graph.EdgeIndex, "own", own), patch.object(TaskServices, "_blockers", classmethod(blockers)):
+            with watching_indexes() as seen:
+                if filters.get("authorized_only"):
+                    with tasks.store.db.connect() as conn:
+                        actual = tasks._list_views(conn, status="ready", authorized_only=True)
+                else:
+                    actual = tasks.list_tasks(**filters)
+
+        selected_status = "ready" if filters.get("authorized_only") else filters.get("status")
+        wanted = [view for view in baseline
+                  if (filters.get("group_id") is None or view["group_id"] == filters["group_id"])
+                  and (filters.get("assignee") is None or view["assignee"] == filters["assignee"])
+                  and (selected_status is None or expected[view["id"]]["status"] == selected_status)
+                  and (not filters.get("authorized_only") or view["group_id"] != "H" and view["kind"] != "activity")]
+        assert actual == wanted
+        assert [view["id"] for view in actual] == [view["id"] for view in wanted]
+        assert own_calls == blocker_calls == [view["id"] for view in baseline if view["id"] in work_ids]
+        viewed_ids = {view["id"] for view in actual}
+        expected_visits = sum(dep["task_id"] in work_ids for dep in dependencies)
+        expected_visits += sum(dep["depends_on_id"] in viewed_ids for dep in dependencies)
+        assert seen.visited == expected_visits
+        if (not work_ids or filters.get("assignee") == "agent:a"
+                or filters.get("status") in ("accepted", "cancelled")):
+            assert seen.visited == 0
+        elif filters.get("group_id") == "G1":
+            assert seen.visited > 0
+
+
 def test_cold_views_reuse_each_tasks_edges_and_label_data(tmp_path):
     tasks = make_tasks(tmp_path)
     fill(tasks, 100)
