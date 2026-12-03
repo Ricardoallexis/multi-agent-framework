@@ -1006,6 +1006,151 @@ def test_close_scope_after_a_history_file_retires_the_opening(world, kind):
     assert list(acp.history.folder.glob("*.jsonl")) == []
 
 
+@pytest.mark.parametrize("delete_all", [False, True])
+def test_history_deletion_waits_for_a_turn_to_finish_saving(world, delete_all):
+    from threading import Event, Lock, Thread, get_ident
+
+    from multiagent.executors.transport import AgentEvent
+
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    identifier = acp.start("office-area", "hello", agent["id"])["id"]
+    sink = acp._get(identifier)["sink"]
+    entered, release, progressed = Event(), Event(), Event()
+    original_append = acp.history.append_turn
+    errors, contended = [], []
+
+    class OwnedLock:
+        def __init__(self):
+            self.lock = Lock()
+            self.owner = None
+
+        def __enter__(self):
+            if not self.lock.acquire(blocking=False):  # held by the saving turn: record the wait
+                contended.append(get_ident())
+                progressed.set()
+                self.lock.acquire()
+            self.owner = get_ident()
+
+        def __exit__(self, *_args):
+            self.owner = None
+            self.lock.release()
+
+    class CheckedSink(type(sink)):
+        @property
+        def history(self):
+            return self.__dict__["history"]
+
+        @history.setter
+        def history(self, value):
+            if value is None and self.lock.owner != get_ident():
+                errors.append("history cleared without owning sink.lock")
+            self.__dict__["history"] = value
+
+    sink.lock = OwnedLock()
+    sink.__class__ = CheckedSink
+
+    def blocked_append(*args):
+        entered.set()
+        assert release.wait(5)
+        return original_append(*args)
+
+    acp.history.append_turn = blocked_append
+
+    def end_turn():
+        sink.on_event(AgentEvent("end_turn", data={"stop_reason": "end_turn"}))
+
+    def delete():
+        try:
+            if delete_all:
+                acp.delete_all_history()
+            else:
+                acp.delete_history(identifier)
+        except Exception as exc:  # noqa: BLE001 - report a worker failure in the test thread
+            errors.append(exc)
+        finally:
+            progressed.set()  # a deletion that never takes sink.lock fails at once, not after a timeout
+
+    turn = Thread(target=end_turn)
+    deletion = Thread(target=delete)
+    turn.start()
+    try:
+        assert entered.wait(5)
+        deletion.start()
+        assert progressed.wait(5)  # the deletion is blocked on sink.lock before the save may finish
+    finally:
+        release.set()
+        turn.join(5)
+        if deletion.ident is not None:
+            deletion.join(5)
+    assert not turn.is_alive() and not deletion.is_alive()
+    assert errors == []
+    assert contended == [deletion.ident]  # it found sink.lock held by the saving turn and waited
+    assert sink.history is None and sink.history_warning is None
+    assert not any(event["data"].get("status") == "history_not_saved" for event in sink.events)
+    assert closed == [True] and acp._sessions == {}
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def test_delete_all_retires_an_opening_after_history_create(world):
+    from threading import Event, Thread
+
+    agent = ready(world)
+    acp, closed = world.services.runs.acp, []
+    _quick_transport(acp, closed)
+    created, release = Event(), Event()
+    original_create = acp.history.create
+
+    def pause_after_create(*args):
+        original_create(*args)
+        created.set()
+        assert release.wait(5)
+
+    acp.history.create = pause_after_create
+    outcome = {}
+
+    def start():
+        try:
+            outcome["started"] = acp.start("office-area", "hello", agent["id"])
+        except ServiceError as exc:
+            outcome["status"] = exc.status
+            outcome["reason"] = exc.details["reason"]
+
+    thread = Thread(target=start)
+    thread.start()
+    try:
+        assert created.wait(5)
+        acp.delete_all_history()
+    finally:
+        release.set()
+        thread.join(5)
+    assert not thread.is_alive()
+    assert outcome == {"status": 409, "reason": "acp_unavailable"}
+    assert closed == [True] and acp._sessions == {} and acp._opening == 0
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def test_delete_all_does_not_retire_an_opening_without_history(world):
+    agent = ready(world)
+    acp = world.services.runs.acp
+    world.services.gui_settings.acp_history_preference = lambda scope: False
+
+    class DeletingTransport:
+        def __init__(self, executable, args=()):
+            pass
+
+        def open_session(self, request, sink):
+            acp.delete_all_history()
+            return SimpleNamespace(prompt=lambda text: None, cancel=lambda: True, close=lambda: None)
+
+    acp.transport_factory = DeletingTransport
+    started = acp.start("office-area", "hello", agent["id"])
+    assert started["id"] in acp._sessions and acp._opening == 0
+    assert acp._get(started["id"])["sink"].history is None
+    assert list(acp.history.folder.glob("*.jsonl")) == []
+
+
 @pytest.mark.parametrize("kind,retirement", [("own", "agent"), ("own", "scope"), ("codex", "scope")])
 def test_retirement_during_the_first_prompt_removes_history_even_after_turn_ends(world, kind, retirement):
     from threading import Event
