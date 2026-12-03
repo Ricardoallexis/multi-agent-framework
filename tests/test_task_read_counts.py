@@ -154,13 +154,63 @@ def test_activity_submission_reads_the_task_table_at_most_twice(tmp_path, count,
     assert [event["type"] for event in events] == expected
     assert events[-1]["cause"] == "activity_closed"
     assert not any(event["type"] == "task.ready" for event in events)
-    if operation == "close":
-        # S15 reduces close to two reads and one connection lease.
-        assert reads[0] <= 3
-        assert opened[0] <= 3
-    else:
-        assert reads[0] <= 2
-        assert opened[0] == 1
+    assert (reads[0] <= 2, opened[0]) == (True, 1)
+
+
+def test_close_returns_the_complete_activity_view_and_duplicate_skips_refresh(tmp_path, monkeypatch):
+    services = make_services(tmp_path)
+    plan = {"schema": "maf.project-template/1", "id": "sample", "title": "Sample",
+            "stages": [{"code": "STG", "title": "Stage", "tasks": [{"id": "T01", "title": "Work"}]}]}
+    planned = services.projects.plan(plan, key="sample")
+    services.projects.create(plan, key="sample", plan_sha256=planned["plan_sha256"], actor="user:operator")
+    activity_id = services.activities.start("sample", "Review", actor="user:operator")["id"]
+    session_id = "claude:00000000-0000-0000-0000-000000000001"
+    services.projects.link_session(activity_id, session_id, actor="user:operator")
+    refreshed = []
+    monkeypatch.setattr(services.envelopes, "_refresh_after_attempt", refreshed.append)
+
+    first = services.activities.close(activity_id, "Done.", actor="user:operator")
+    assert first == services.activities.list("sample")[0]
+    assert first["summary"] == "Done."
+    assert [session["session_id"] for session in first["sessions"]] == [session_id]
+    assert first["assignee_info"]["kind"] == "user"
+    assert first["label"]["key"] == "done"
+    assert first["closed_at"] is not None
+    assert first["revision"] == services.tasks.get_task(activity_id)["revision"]
+    assert refreshed == [activity_id]
+
+    def unexpected_view(*args, **kwargs):
+        raise AssertionError("A duplicate close must not build a task view")
+
+    monkeypatch.setattr(services.tasks, "_task_view", unexpected_view)
+    duplicate = services.activities.close(activity_id, "Done.", actor="user:operator")
+    assert duplicate == first
+    assert refreshed == [activity_id]
+
+
+def test_close_refreshes_enabled_context_once_after_commit(tmp_path, monkeypatch):
+    services = make_services(tmp_path)
+    plan = {"schema": "maf.project-template/1", "id": "sample", "title": "Sample",
+            "stages": [{"code": "STG", "title": "Stage", "tasks": [{"id": "T01", "title": "Work"}]}]}
+    planned = services.projects.plan(plan, key="sample")
+    services.projects.create(plan, key="sample", plan_sha256=planned["plan_sha256"], actor="user:operator")
+    activity_id = services.activities.start("sample", "Review", actor="user:operator")["id"]
+    monkeypatch.setattr(services.envelopes, "_task_context_settings", lambda: object())
+    observed = []
+
+    def refresh(task_id):
+        result = services.envelopes.get_result(task_id)
+        observed.append((task_id, result["summary"], services.tasks.get_task(task_id)["state"]))
+
+    monkeypatch.setattr(services.envelopes, "refresh_task_context", refresh)
+    view = services.activities.close(activity_id, "Done.", actor="user:operator")
+    assert observed == [(activity_id, "Done.", "accepted")]
+    assert view == services.activities.list("sample")[0]
+    assert view["summary"] == "Done."
+    assert view["sessions"] == []
+    assert view["assignee_info"]["kind"] == "user"
+    assert view["label"]["key"] == "done"
+    assert view["closed_at"] is not None
 
 
 @pytest.mark.parametrize("gate_scope", ["task", "group"])

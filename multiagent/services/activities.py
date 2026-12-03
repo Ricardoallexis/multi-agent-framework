@@ -44,7 +44,7 @@ from ..tasks import labels
 from ..tasks.envelopes import MAX_SUMMARY_CHARS
 from .errors import ServiceError, service_errors
 from .projects import _actor, activity_group_id, actor_kind, actor_view
-from .tasks import _TASK_ID, _conflict, _identifier, _invalid, _missing, _text
+from .tasks import _TASK_ID, _conflict, _identifier, _invalid, _text
 
 if TYPE_CHECKING:
     from . import ApplicationServices
@@ -117,9 +117,11 @@ class ActivityServices:
         }
 
     def _view_of(self, conn: sqlite3.Connection, task_id: str) -> dict[str, Any]:
-        task = self._tasks.store.get_task(task_id, conn=conn)
-        group = self._tasks.store.get_group(task["group_id"], conn=conn)
-        ctx = self._projects._context(conn, [group["id"]])
+        read = self._tasks._local_read(conn, task_id)
+        task = read.tasks[task_id]
+        group = read.context["groups"][task["group_id"]]
+        ctx = {"statuses": read.statuses, "release": read.context,
+               "level_of": self._services.sessions._level_of()}
         return self._item(conn, task, group, ctx)
 
     # ------------------------------------------------------------------ the activities group
@@ -200,15 +202,13 @@ class ActivityServices:
         activity_id = _identifier("activity_id", activity_id, _TASK_ID)
         summary = _text("summary", summary, maximum=MAX_SUMMARY_CHARS)
         actor = _actor(actor)
-        with self._tasks.store.db.connect() as conn:
-            task = self._tasks.store.get_task(activity_id, conn=conn)
-        if task is None:
-            raise _missing("Activity", activity_id)
-        if task["kind"] != "activity":
-            raise _invalid("activity_id", f"{activity_id} is not an activity", task_id=activity_id)
-        self._services.envelopes.submit_result(activity_id, {"summary": summary}, actor=actor)
-        with self._tasks.store.db.connect() as conn:
-            return self._view_of(conn, activity_id)
+        with self._tasks.store.transaction() as conn:
+            _, refresh = self._services.envelopes._submit_result(
+                conn, activity_id, {"summary": summary}, actor=actor, require_activity=True, return_view=False)
+            view = self._view_of(conn, activity_id)
+        if refresh:
+            self._services.envelopes._refresh_after_attempt(activity_id)
+        return view
 
     @service_errors
     def list(self, project_id: str, *, status: str | None = None, since: str | None = None) -> list[dict[str, Any]]:

@@ -619,54 +619,67 @@ class EnvelopeServices:
         """
         actor = _text("actor", actor, maximum=100)
         with self._tasks.store.transaction() as conn:
-            task = self._task_or_missing(task_id, conn)
-            attempt = task["attempt"]
-            if attempt < 1:
-                raise _conflict(f"Cannot submit a result for {task_id}: it was never started", task_id=task_id,
-                                status=task["state"])
-            try:
-                validated = validate_task_result(result, task_id=task_id, attempt=attempt, agent=actor)
-            except EnvelopeError as error:
-                raise _from_envelope_error(error) from None
-            encoded = canonical_json(validated).decode("utf-8")
-            digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
-            patch = patch_sha256(validated)
-            ref = result_ref(task_id, attempt)
-            stored = self.store.find_result(task_id, attempt, patch, conn=conn)
-            if stored is not None:
-                if stored["result_sha256"] != digest:
-                    raise _conflict(f"Attempt {attempt} of {task_id} already has a result with other content",
-                                    task_id=task_id, attempt=attempt, ref=ref)
-                return {"result": self._result_view(stored), "duplicate": True,
-                        "task": self._tasks._task_view(task_id, conn)}
-            blob = self.store.get_blob(patch, conn=conn) if patch else None
-            if patch and blob is None:
-                raise _invalid("patch.blob", f"Unknown patch blob sha256:{patch}; store it with put_blob first")
-            # The single transition function checks the status and the assignee.
-            activity = task.get("kind") == "activity"
-            submitted = self._tasks._apply(conn, task_id, "submit", actor=actor, auto_accept=False,
-                                           _return_read=activity)
-            try:
-                row = self.store.insert_result(conn, task_id=task_id, attempt=attempt, agent=actor,
-                                               result_json=encoded, result_sha256=digest, patch_sha256=patch)
-            except sqlite3.IntegrityError:
-                raise _conflict(f"Attempt {attempt} of {task_id} already has a result", task_id=task_id,
-                                attempt=attempt, ref=ref) from None
-            payload: dict[str, Any] = {"attempt": attempt, "result_ref": ref,
-                                       "files_count": len(validated["patch"]["files"]) if patch else 0}
-            if blob is not None:
-                payload.update(patch_blob=blob_ref(patch), patch_size=blob["size"])
-            self._tasks.store.append_event(conn, "result.submitted", actor=actor, group_id=task["group_id"],
-                                           task_id=task_id, ref=ref, payload=payload)
-            if activity:
-                # An activity needs no review: with its result stored, submitting it closes it (task.accepted).
-                view = self._tasks._accept_activity(conn, task_id, actor, _initial_read=submitted)
-            else:
-                view = submitted
-            response = {"result": self._result_view(row), "duplicate": False, "task": view}
-        # The attempt is over and committed: measure the task context and compact it if it crossed the threshold.
-        self._refresh_after_attempt(task_id)
+            response, refresh = self._submit_result(conn, task_id, result, actor=actor)
+        if refresh:
+            # The attempt is over and committed: measure its context and compact it if needed.
+            self._refresh_after_attempt(task_id)
         return response
+
+    def _submit_result(self, conn: sqlite3.Connection, task_id: str, result: Mapping[str, Any], *, actor: str,
+                       require_activity: bool = False, return_view: bool = True) -> tuple[dict[str, Any], bool]:
+        """Submit within the caller's transaction and report whether a committed result needs context refresh."""
+        if require_activity:
+            task = self._tasks.store.get_task(task_id, conn=conn)
+            if task is None:
+                raise _missing("Activity", task_id)
+            if task["kind"] != "activity":
+                raise _invalid("activity_id", f"{task_id} is not an activity", task_id=task_id)
+        else:
+            task = self._task_or_missing(task_id, conn)
+        attempt = task["attempt"]
+        if attempt < 1:
+            raise _conflict(f"Cannot submit a result for {task_id}: it was never started", task_id=task_id,
+                            status=task["state"])
+        try:
+            validated = validate_task_result(result, task_id=task_id, attempt=attempt, agent=actor)
+        except EnvelopeError as error:
+            raise _from_envelope_error(error) from None
+        encoded = canonical_json(validated).decode("utf-8")
+        digest = hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+        patch = patch_sha256(validated)
+        ref = result_ref(task_id, attempt)
+        stored = self.store.find_result(task_id, attempt, patch, conn=conn)
+        if stored is not None:
+            if stored["result_sha256"] != digest:
+                raise _conflict(f"Attempt {attempt} of {task_id} already has a result with other content",
+                                task_id=task_id, attempt=attempt, ref=ref)
+            view = self._tasks._task_view(task_id, conn) if return_view else None
+            return {"result": self._result_view(stored), "duplicate": True, "task": view}, False
+        blob = self.store.get_blob(patch, conn=conn) if patch else None
+        if patch and blob is None:
+            raise _invalid("patch.blob", f"Unknown patch blob sha256:{patch}; store it with put_blob first")
+        # The single transition function checks the status and the assignee.
+        activity = task.get("kind") == "activity"
+        submitted = self._tasks._apply(conn, task_id, "submit", actor=actor, auto_accept=False,
+                                       _return_read=activity)
+        try:
+            row = self.store.insert_result(conn, task_id=task_id, attempt=attempt, agent=actor,
+                                           result_json=encoded, result_sha256=digest, patch_sha256=patch)
+        except sqlite3.IntegrityError:
+            raise _conflict(f"Attempt {attempt} of {task_id} already has a result", task_id=task_id,
+                            attempt=attempt, ref=ref) from None
+        payload: dict[str, Any] = {"attempt": attempt, "result_ref": ref,
+                                   "files_count": len(validated["patch"]["files"]) if patch else 0}
+        if blob is not None:
+            payload.update(patch_blob=blob_ref(patch), patch_size=blob["size"])
+        self._tasks.store.append_event(conn, "result.submitted", actor=actor, group_id=task["group_id"],
+                                       task_id=task_id, ref=ref, payload=payload)
+        if activity:
+            # An activity needs no review: with its result stored, submitting it closes it (task.accepted).
+            view = self._tasks._accept_activity(conn, task_id, actor, _initial_read=submitted)
+        else:
+            view = submitted
+        return {"result": self._result_view(row), "duplicate": False, "task": view}, True
 
     @service_errors
     def get_result(self, ref_or_task_id: str, *, attempt: int | None = None) -> dict[str, Any]:
