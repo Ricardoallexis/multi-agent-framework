@@ -13,12 +13,46 @@ from fastapi.testclient import TestClient
 from multiagent import cli
 from multiagent.api import create_app
 from multiagent.config import Settings
-from multiagent.external_output import canonical_json, sha256
+from multiagent.external_output import EvidenceRejected, canonical_json, check_evidence, sha256
 from multiagent.run_request import RunRequest
 from multiagent.services import ApplicationServices, ServiceError
 from test_gui_runs import CONTENT, POST_INPUTS
 
 BUNDLE = Path(__file__).parent / "fixtures" / "bundles" / "spec_review"
+
+
+def wav_bytes():
+    fmt = (1).to_bytes(2, "little") + (1).to_bytes(2, "little")
+    fmt += (8000).to_bytes(4, "little") * 2
+    fmt += (1).to_bytes(2, "little") + (8).to_bytes(2, "little")
+    body = b"WAVEfmt " + (16).to_bytes(4, "little") + fmt
+    return b"RIFF" + len(body).to_bytes(4, "little") + body
+
+
+def ogg_bytes():
+    packet = b"OpusHead" + bytes([1, 1]) + bytes(9)
+    return b"OggS" + bytes(22) + bytes([1, len(packet)]) + packet
+
+
+def flac_bytes():
+    return b"fLaC\x80\x00\x00\x22" + bytes(34)
+
+
+def m4a_bytes():
+    return (16).to_bytes(4, "big") + b"ftypM4A \x00\x00\x00\x00"
+
+
+AUDIO_CASES = [
+    ("sample.wav", wav_bytes(), "audio/wav"),
+    ("sample.mp3", b"ID3\x03\x00\x00\x00\x00\x00\x00", "audio/mpeg"),
+    ("frame.mp3", b"\xff\xfb\x90\x64", "audio/mpeg"),
+    ("free-format.mp3", b"\xff\xfb\x00\x64", "audio/mpeg"),
+    ("sample.ogg", ogg_bytes(), "audio/ogg"),
+    ("vorbis.ogg", b"OggS" + bytes(22) + b"\x01\x1e\x01vorbis" + bytes(23), "audio/ogg"),
+    ("sample.flac", flac_bytes(), "audio/flac"),
+    ("sample.m4a", m4a_bytes(), "audio/mp4"),
+    ("compatible.m4a", (20).to_bytes(4, "big") + b"ftypisom\x00\x00\x00\x00M4A ", "audio/mp4"),
+]
 
 
 @pytest.fixture(params=["native", "mock"])
@@ -78,6 +112,67 @@ def test_waiting_preview_is_read_only_and_confirmation_registers_hashes(services
                       actor="user:fixture") == "invalid_state"
 
 
+@pytest.mark.parametrize("name,content,kind", AUDIO_CASES)
+def test_audio_preview_and_confirmation_register_hashes(services, name, content, kind):
+    run_id = waiting_run(services)
+    preview = services.runs.external_output_preview(run_id, CONTENT, evidence=evidence(name, content))
+    assert preview["files"][0]["kind"] == kind
+    assert preview["files"][0]["sha256"] == sha256(content)
+    confirmed = services.runs.external_output_confirm(run_id, preview["id"], actor="user:fixture")
+    artifacts = confirmed["artifacts"]
+    manifest = next(item for item in artifacts if item["kind"] == "external_manifest")
+    receipt = next(item for item in artifacts if item["kind"] == "external_receipt")
+    file = next(item for item in artifacts if item["kind"] == "external_evidence")
+    assert manifest["data"]["files"][0]["sha256"] == sha256(content)
+    assert file["data"]["sha256"] == sha256(content)
+    assert (services.settings.data_dir / file["path"]).read_bytes() == content
+    assert receipt["data"]["file_sha256"][preview["files"][0]["file"]] == sha256(content)
+
+
+@pytest.mark.parametrize("name,content", [
+    ("bad.wav", b"arbitrary"),
+    ("short.wav", b"RIFF\x04\x00\x00\x00WAVE"),
+    ("missing-fmt.wav", b"RIFF\x10\x00\x00\x00WAVEJUNK\x04\x00\x00\x00data"),
+    ("zero-channels.wav", wav_bytes()[:22] + b"\x00\x00" + wav_bytes()[24:]),
+    ("bad.ogg", b"OggS"),
+    ("wrong-version.ogg", b"OggS\x01" + ogg_bytes()[5:]),
+    ("missing-table.ogg", b"OggS" + bytes(22) + b"\x01"),
+    ("short-body.ogg", b"OggS" + bytes(22) + b"\x01\x13OpusHead"),
+    ("wrong-packet.ogg", b"OggS" + bytes(22) + b"\x01\x04junk"),
+    ("bad.flac", b"fLaC"),
+    ("short-info.flac", b"fLaC\x80\x00\x00\x22" + bytes(33)),
+    ("bad.mp3", b"\xff\xfb"),
+    ("short-id3.mp3", b"ID3\x03\x00"),
+    ("bad-id3-size.mp3", b"ID3\x03\x00\x00\x80\x00\x00\x00"),
+    ("truncated-id3.mp3", b"ID3\x03\x00\x00\x00\x00\x00\x01"),
+    ("reserved-version.mp3", b"\xff\xeb\x90\x64"),
+    ("reserved-layer.mp3", b"\xff\xf9\x90\x64"),
+    ("reserved-bitrate.mp3", b"\xff\xfb\xf0\x64"),
+    ("reserved-frequency.mp3", b"\xff\xfb\x9c\x64"),
+    ("bad.m4a", b"\x00\x00\x00\x08ftyp"),
+    ("wrong-size.m4a", b"\x00\x00\x00\x20ftypM4A \x00\x00\x00\x00"),
+    ("wrong-brand.m4a", b"\x00\x00\x00\x14ftypisom\x00\x00\x00\x00"),
+])
+def test_audio_rejects_false_or_truncated_signatures(name, content):
+    with pytest.raises(EvidenceRejected, match="Evidence signature does not match its extension"):
+        check_evidence(name, content, file_limit=1000)
+
+
+@pytest.mark.parametrize("name,content,kind", AUDIO_CASES)
+def test_audio_rejects_file_limit(name, content, kind):
+    with pytest.raises(EvidenceRejected, match="Evidence file exceeds the size limit"):
+        check_evidence(name, content, file_limit=len(content) - 1)
+
+
+def test_invalid_audio_preview_registers_no_evidence(services):
+    run_id = waiting_run(services)
+    before = services.runs.get(run_id)
+    assert error_code(services.runs.external_output_preview, run_id, CONTENT,
+                      evidence=evidence("sample.wav", b"RIFF")) == "evidence_rejected"
+    after = services.runs.get(run_id)
+    assert (after["events"], after["artifacts"]) == (before["events"], before["artifacts"])
+
+
 def test_review_creates_new_attempt_and_preserves_review(services):
     run_id = waiting_run(services)
     first = services.runs.external_output_preview(run_id, CONTENT)
@@ -135,10 +230,13 @@ def test_api_and_cli(services, monkeypatch, capsys, tmp_path):
         output.write_text(json.dumps(CONTENT), encoding="utf-8")
         log = tmp_path / "trace.txt"
         log.write_text("fixture log\n", encoding="utf-8")
+        audio = tmp_path / "sample.wav"
+        audio.write_bytes(wav_bytes())
         cli.main(["external-output", "preview", run_id, "--output", str(output),
-                  "--evidence", str(log)])
+                  "--evidence", str(log), "--evidence", str(audio)])
         preview = json.loads(capsys.readouterr().out)
-        assert preview["files"][0]["name"] == "trace.txt"
+        assert [(item["name"], item["kind"]) for item in preview["files"]] == [
+            ("trace.txt", "text/plain"), ("sample.wav", "audio/wav")]
         cli.main(["external-output", "confirm", run_id, preview["id"]])
         assert json.loads(capsys.readouterr().out)["waiting_reason"] == "review"
         bad = client.post(f"/api/v1/runs/{run_id}/external-output/confirm",

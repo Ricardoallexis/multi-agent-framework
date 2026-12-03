@@ -17,6 +17,8 @@ from .errors import HumanSubmissionError, InvalidStateTransition
 EVIDENCE_TYPES = {
     ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
     ".webp": "image/webp", ".mp4": "video/mp4", ".webm": "video/webm",
+    ".wav": "audio/wav", ".ogg": "audio/ogg", ".flac": "audio/flac",
+    ".mp3": "audio/mpeg", ".m4a": "audio/mp4",
     ".txt": "text/plain", ".log": "text/plain", ".json": "application/json",
     ".jsonl": "application/x-ndjson",
 }
@@ -24,6 +26,84 @@ EVIDENCE_TYPES = {
 
 class EvidenceRejected(ValueError):
     pass
+
+
+def _valid_wav(content: bytes) -> bool:
+    if len(content) < 12 or content[:4] != b"RIFF" or content[8:12] != b"WAVE":
+        return False
+    end = 8 + int.from_bytes(content[4:8], "little")
+    if end > len(content) or end < 12:
+        return False
+    offset = 12
+    while offset + 8 <= end:
+        size = int.from_bytes(content[offset + 4:offset + 8], "little")
+        data = offset + 8
+        if data + size > end:
+            return False
+        if content[offset:offset + 4] == b"fmt ":
+            if size < 16:
+                return False
+            fmt = content[data:data + 16]
+            return all(int.from_bytes(fmt[start:start + width], "little")
+                       for start, width in ((0, 2), (2, 2), (4, 4), (8, 4), (12, 2), (14, 2)))
+        offset = data + size + (size % 2)
+    return False
+
+
+def _valid_ogg(content: bytes) -> bool:
+    if len(content) < 28 or content[:4] != b"OggS" or content[4] != 0 or content[5] & 1:
+        return False
+    segments = content[26]
+    if not segments or len(content) < 27 + segments:
+        return False
+    sizes = content[27:27 + segments]
+    packet_size = 0
+    for size in sizes:
+        packet_size += size
+        if size < 255:
+            break
+    else:
+        return False
+    body = 27 + segments
+    if len(content) < body + sum(sizes):
+        return False
+    packet = content[body:body + packet_size]
+    return ((packet.startswith(b"OpusHead") and len(packet) >= 19)
+            or (packet.startswith(b"\x01vorbis") and len(packet) >= 30))
+
+
+def _valid_flac(content: bytes) -> bool:
+    return (len(content) >= 42 and content[:4] == b"fLaC"
+            and content[4] & 0x7f == 0
+            and int.from_bytes(content[5:8], "big") == 34)
+
+
+def _valid_mp3(content: bytes) -> bool:
+    if len(content) >= 10 and content[:3] == b"ID3":
+        size_bytes = content[6:10]
+        if (content[3] in (2, 3, 4) and content[4] != 0xff
+                and all(byte < 128 for byte in size_bytes)):
+            size = sum(byte << shift for byte, shift in zip(size_bytes, (21, 14, 7, 0)))
+            return len(content) >= 10 + size
+    if len(content) < 4:
+        return False
+    header = int.from_bytes(content[:4], "big")
+    return (header >> 21 == 0x7ff
+            and (header >> 19) & 3 != 1
+            and (header >> 17) & 3 != 0
+            and (header >> 12) & 15 != 15
+            and (header >> 10) & 3 != 3)
+
+
+def _valid_m4a(content: bytes) -> bool:
+    if len(content) < 16 or content[4:8] != b"ftyp":
+        return False
+    size = int.from_bytes(content[:4], "big")
+    if size < 16 or size > len(content) or (size - 16) % 4:
+        return False
+    brands = (content[8:12],) + tuple(content[offset:offset + 4]
+                                      for offset in range(16, size, 4))
+    return any(brand in (b"M4A ", b"M4B ") for brand in brands)
 
 
 def check_evidence(name: str, content: bytes, *, file_limit: int) -> str:
@@ -41,6 +121,11 @@ def check_evidence(name: str, content: bytes, *, file_limit: int) -> str:
         "image/webp": lambda: content.startswith(b"RIFF") and content[8:12] == b"WEBP",
         "video/mp4": lambda: content[4:8] == b"ftyp",
         "video/webm": lambda: content.startswith(b"\x1a\x45\xdf\xa3"),
+        "audio/wav": lambda: _valid_wav(content),
+        "audio/ogg": lambda: _valid_ogg(content),
+        "audio/flac": lambda: _valid_flac(content),
+        "audio/mpeg": lambda: _valid_mp3(content),
+        "audio/mp4": lambda: _valid_m4a(content),
     }
     if kind in valid:
         if not valid[kind]():

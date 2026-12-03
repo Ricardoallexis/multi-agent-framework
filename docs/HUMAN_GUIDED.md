@@ -43,7 +43,7 @@ multiagent external-output preview RUN_ID --output output.json --evidence screen
 multiagent external-output confirm RUN_ID PREVIEW_ID --actor user:operator
 ```
 
-The API uses `POST /api/v1/runs/{run_id}/external-output/preview` with `{"output": {...}, "evidence": [{"name": "screenshot.png", "content_base64": "..."}], "actor": "user:operator", "channel": "api"}`. Confirm with `POST /api/v1/runs/{run_id}/external-output/confirm` and `{"preview_id": "...", "actor": "user:operator", "channel": "api"}`. Evidence is stored as untrusted data; it is never interpreted or included in a prompt. Allowed types are PNG, JPEG, WebP, MP4, WebM, UTF-8 text, JSON, and JSON Lines. `EXTERNAL_EVIDENCE_MAX_FILE_BYTES` and `EXTERNAL_EVIDENCE_MAX_TOTAL_BYTES` bound uploads. Confirmation adds each evidence file, a SHA-256 manifest, and a receipt to the run's artifacts.
+The API uses `POST /api/v1/runs/{run_id}/external-output/preview` with `{"output": {...}, "evidence": [{"name": "screenshot.png", "content_base64": "..."}], "actor": "user:operator", "channel": "api"}`. Confirm with `POST /api/v1/runs/{run_id}/external-output/confirm` and `{"preview_id": "...", "actor": "user:operator", "channel": "api"}`. Evidence is stored as untrusted data; it is never interpreted or included in a prompt. Allowed types are PNG, JPEG, WebP, MP4, WebM, WAV, MP3, OGG, FLAC, M4A, UTF-8 text, JSON, and JSON Lines. `EXTERNAL_EVIDENCE_MAX_FILE_BYTES` and `EXTERNAL_EVIDENCE_MAX_TOTAL_BYTES` bound uploads. Confirmation adds each evidence file, a SHA-256 manifest, and a receipt to the run's artifacts.
 
 The GUI has the same flow in the run detail («Salida externa»): preview, confirm, and receipt (see [GUI](GUI.md)).
 
@@ -53,7 +53,7 @@ A web AI subscription can serve a human-guided step without an API key. Examples
 
 1. Copy the prompt from `human-next` or from the waiting run in the GUI. When the step expects a JSON object, ask the tool to answer with that object only. Check the answer with `human-check` before you submit it.
 2. Submit a text answer with `human-submit`, or with `research-submit` for a research step. Name the web tool as the provider and, when you know it, the model.
-3. Bring generated images (PNG, JPEG, WebP) or videos (MP4, WebM) back as evidence through external output. Audio files are not an accepted evidence type.
+3. Bring generated images (PNG, JPEG, WebP), videos (MP4, WebM), or audio (WAV, MP3, OGG, FLAC, M4A) back as evidence through external output.
 
 Before you paste anything into a web tool:
 
