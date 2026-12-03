@@ -4,7 +4,10 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
+import os
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -229,6 +232,243 @@ def test_get_artifact_reads_text_by_ranges(services):
     rest = env.get_artifact(ref, offset=cut["length"])
     assert rest["content"] == "€c" and rest["eof"] is True
     assert env.get_artifact(ref, offset=8)["content"] == ""
+
+
+def test_get_artifact_reads_report_in_task_workdir(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    report = folder / "review.md"
+    report.write_bytes(b"abcdef")
+    piece = services.envelopes.get_artifact("report://review.md", task_id="A", offset=2, length=3)
+    assert piece["content"] == "cde"
+    assert piece["length"] == 3 and piece["size"] == 6 and piece["eof"] is False
+    assert piece["sha256"] == hashlib.sha256(b"abcdef").hexdigest()
+    assert services.envelopes.get_artifact("report://review.md", task_id="A", offset=6)["eof"] is True
+    assert services.envelopes.get_artifact("report://review.md", task_id="A", offset=6)["content"] == ""
+    assert report.read_bytes() == b"abcdef"
+
+
+def test_get_artifact_report_paths_and_task_isolation(services, tmp_path):
+    a, b = tmp_path / "a", tmp_path / "b"
+    for folder, content in ((a, b"one"), (b, b"two")):
+        (folder / "reports").mkdir(parents=True)
+        (folder / "review.md").write_bytes(content)
+        (folder / "reports" / "summary.txt").write_bytes(content)
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(a), "B": str(b)}
+    env = services.envelopes
+    assert env.get_artifact("report://review.md", task_id="A")["content"] == "one"
+    assert env.get_artifact("report://review.md", task_id="B")["content"] == "two"
+    assert env.get_artifact("reports/summary.txt", task_id="A")["content"] == "one"
+    assert error(lambda: env.get_artifact("report://review.md", task_id="missing")).code == "not_found"
+    assert error(lambda: env.get_artifact("report://review.md")).details["field"] == "task_id"
+
+
+def test_get_artifact_report_uses_executor_declaration_after_task_override(services, tmp_path):
+    declared, assigned = tmp_path / "declared", tmp_path / "assigned"
+    for folder, value in ((declared, "declared"), (assigned, "assigned")):
+        folder.mkdir()
+        (folder / "review.md").write_text(value)
+    services.tasks.create_task("G", "C", "Task C", actor="user", preferred="codex_cli")
+    services.executors.registry.config["executors"]["codex_cli"]["workdir"] = str(declared)
+    env = services.envelopes
+    assert env.get_artifact("report://review.md", task_id="C")["content"] == "declared"
+    services.system.catalog.executor_routing["task_workdirs"] = {"C": str(assigned)}
+    assert env.get_artifact("report://review.md", task_id="C")["content"] == "assigned"
+
+
+def test_get_artifact_report_prefers_the_assigned_executor_over_the_preferred_one(services, tmp_path):
+    preferred, assigned = tmp_path / "preferred", tmp_path / "assigned"
+    for folder in (preferred, assigned):
+        folder.mkdir()
+        (folder / "review.md").write_text(folder.name)
+    services.tasks.create_task("G", "C", "Task C", actor="user", preferred="codex_cli")
+    services.executors.registry.config["executors"]["codex_cli"]["workdir"] = str(preferred)
+    services.executors.registry.config["executors"]["copilot_cli"]["workdir"] = str(assigned)
+    env = services.envelopes
+    assert env.get_artifact("report://review.md", task_id="C")["content"] == "preferred"
+    services.tasks.transition("C", "claim", actor="executor:copilot_cli")
+    assert env.get_artifact("report://review.md", task_id="C")["content"] == "assigned"
+
+
+def test_get_artifact_report_missing_folder_does_not_create_it(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    assert not folder.exists()
+    assert error(lambda: services.envelopes.get_artifact("report://review.md", task_id="A")).code == "not_found"
+    assert not folder.exists()
+
+
+def test_get_artifact_report_uses_platform_case_rules(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    (folder / "Review.md").write_text("case")
+    if os.name == "nt":
+        assert services.envelopes.get_artifact("report://review.md", task_id="A")["content"] == "case"
+    else:
+        assert error(lambda: services.envelopes.get_artifact("report://review.md", task_id="A")).code == "not_found"
+
+
+def test_get_artifact_report_opens_the_exact_name_beyond_the_basic_plane(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    (folder / "a😀b.txt").write_text("exact")
+    (folder / "a😀b.tx").write_text("prefix")
+    assert services.envelopes.get_artifact("a😀b.txt", task_id="A")["content"] == "exact"
+
+
+def test_get_artifact_report_rejects_bad_paths_and_ranges(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    (folder / "foo..bar").write_bytes(b"literal")
+    (folder / "large.txt").write_bytes(b"x" * (1024 * 1024 + 1))
+    env = services.envelopes
+    assert base64.b64decode(env.get_artifact("report://foo..bar", task_id="A")["content"]) == b"literal"
+    for ref in ("../outside", "a/../outside", "/etc/passwd", "C:/outside", "a\\b", "report://../x"):
+        assert error(lambda ref=ref: env.get_artifact(ref, task_id="A")).code == "invalid_request"
+    for kwargs in ({"offset": -1}, {"offset": 8}, {"length": 0}, {"length": 1024 * 1024 + 1}):
+        assert error(lambda kwargs=kwargs: env.get_artifact("report://foo..bar", task_id="A", **kwargs)).code == "invalid_request"
+    assert error(lambda: env.get_artifact("report://large.txt", task_id="A", length=1)).code == "invalid_request"
+    assert error(lambda: env.get_artifact("report://absent", task_id="A")).code == "not_found"
+
+
+def test_get_artifact_report_rejects_more_path_forms_and_task_ids(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    (folder / "review.md").write_text("inside")
+    (folder / "edge.bin").write_bytes(b"y" * (1024 * 1024))
+    env = services.envelopes
+    for ref in ("review.md:stream", "C:review.md", "//server/share/x", "\\\\server\\share\\x",
+                "\\\\?\\C:\\x", "./review.md", "a//review.md", "reports/.."):
+        assert error(lambda ref=ref: env.get_artifact(ref, task_id="A")).code == "invalid_request"
+    for ref in ("review.md.", "review.md "):
+        expected = "invalid_request" if os.name == "nt" else "not_found"
+        assert error(lambda ref=ref: env.get_artifact(ref, task_id="A")).code == expected
+    for ref in ("NUL", "CON"):
+        assert error(lambda ref=ref: env.get_artifact(ref, task_id="A")).code == "not_found"
+    for task_id in (None, "", "bad id", "../A"):
+        for ref in ("report://review.md", "review.md"):
+            caught = error(lambda ref=ref, task_id=task_id: env.get_artifact(ref, task_id=task_id))
+            assert caught.code == "invalid_request" and caught.details["field"] == "task_id"
+    piece = env.get_artifact("edge.bin", task_id="A", offset=1024 * 1024 - 2, length=10)
+    assert piece["length"] == 2 and piece["eof"] is True and piece["size"] == 1024 * 1024
+
+
+def test_get_artifact_report_rejects_links_and_directories(services, tmp_path):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("secret")
+    (folder / "real.txt").write_text("inside")
+    (folder / "directory").mkdir()
+    env = services.envelopes
+    assert error(lambda: env.get_artifact("report://directory", task_id="A")).code == "invalid_request"
+    for link, target, directory, ref in ((folder / "alias.txt", folder / "real.txt", False, "alias.txt"),
+                                         (folder / "linked", outside, True, "linked/secret.txt")):
+        try:
+            link.symlink_to(target, target_is_directory=directory)
+        except (OSError, NotImplementedError):
+            continue
+        assert error(lambda ref=ref: env.get_artifact(ref, task_id="A")).code == "invalid_request"
+    root_link = tmp_path / "root-link"
+    try:
+        root_link.symlink_to(folder, target_is_directory=True)
+    except (OSError, NotImplementedError):
+        return
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(root_link)}
+    assert error(lambda: env.get_artifact("report://real.txt", task_id="A")).code == "invalid_request"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows junctions only")
+def test_get_artifact_report_rejects_junctions(services, tmp_path):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret.txt").write_text("secret")
+    junction = folder / "junction"
+    created = subprocess.run(["cmd", "/c", "mklink", "/J", str(junction), str(outside)],
+                             capture_output=True, text=True, check=False)
+    if created.returncode != 0:
+        pytest.skip("Junction creation is unavailable")
+    assert os.path.isjunction(junction)
+    assert error(lambda: services.envelopes.get_artifact("junction/secret.txt", task_id="A")).code == "invalid_request"
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(junction)}
+    assert error(lambda: services.envelopes.get_artifact("report://secret.txt", task_id="A")).code == "invalid_request"
+    nested = outside / "nested"
+    nested.mkdir()
+    (nested / "review.txt").write_text("nested")
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(junction / "nested")}
+    assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == "invalid_request"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows native handle race only")
+def test_get_artifact_report_parent_swap_uses_open_handle(services, tmp_path, monkeypatch):
+    folder = services.settings.executor_workdir_root / "task-A"
+    reports = folder / "reports"
+    reports.mkdir(parents=True)
+    (reports / "review.txt").write_text("inside")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "review.txt").write_text("outside")
+    real_dll = ctypes.WinDLL
+    real_open = real_dll("ntdll").NtCreateFile
+    swapped = False
+
+    class NativeOpen:
+        def __setattr__(self, name, value):
+            setattr(real_open, name, value)
+
+        def __call__(self, *args):
+            nonlocal swapped
+            if args[8] & 0x40 and not swapped:  # FILE_NON_DIRECTORY_FILE: final component
+                swapped = True
+                reports.rename(folder / "kept")
+                created = subprocess.run(["cmd", "/c", "mklink", "/J", str(reports), str(outside)],
+                                         capture_output=True, text=True, check=False)
+                if created.returncode != 0:
+                    pytest.skip("Junction creation is unavailable")
+            return real_open(*args)
+
+    class NativeDll:
+        NtCreateFile = NativeOpen()
+
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, *args, **kwargs:
+                        NativeDll() if name == "ntdll" else real_dll(name, *args, **kwargs))
+    assert services.envelopes.get_artifact("reports/review.txt", task_id="A")["content"] == "inside"
+    assert swapped
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX special files only")
+def test_get_artifact_report_rejects_special_file(services):
+    folder = services.settings.executor_workdir_root / "task-A"
+    folder.mkdir(parents=True)
+    os.mkfifo(folder / "pipe")
+    assert error(lambda: services.envelopes.get_artifact("report://pipe", task_id="A")).code == "invalid_request"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory handles only")
+def test_get_artifact_report_parent_swap_keeps_open_directory(services, tmp_path, monkeypatch):
+    folder = services.settings.executor_workdir_root / "task-A"
+    reports = folder / "reports"
+    reports.mkdir(parents=True)
+    (reports / "review.txt").write_text("inside")
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "review.txt").write_text("outside")
+    original_open = os.open
+    swapped = False
+
+    def swap_then_open(path, flags, *args, **kwargs):
+        nonlocal swapped
+        if path == "review.txt" and not swapped:
+            swapped = True
+            reports.rename(folder / "kept")
+            reports.symlink_to(outside, target_is_directory=True)
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    assert services.envelopes.get_artifact("reports/review.txt", task_id="A")["content"] == "inside"
+    assert swapped
 
 
 def test_get_artifact_returns_binary_and_non_utf8_text_as_base64(services):

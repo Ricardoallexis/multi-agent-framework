@@ -22,9 +22,9 @@ idempotent for the same task, attempt and patch with the same content.
 
 References are text: ``result://<task_id>/<attempt>``, ``blob:sha256:<hex>``,
 ``doc://<relative path>[#anchor][@commit]``, ``report://<id>`` and
-``rules@sha256:<hex>``. The core resolves only ``result:`` and ``blob:``; the
-others are validated and returned as text for the agent to read with its own
-tools. A blob is content addressed, stored once, and read by ranges so that
+``rules@sha256:<hex>``. The core resolves ``result:``, ``blob:`` and task-scoped
+``report:``; the others are validated and returned as text. A blob is content
+addressed, stored once, and read by ranges so that
 what is not requested never enters the agent's context.
 
 Each consumer keeps a cursor over the team event log. Reading events does not
@@ -45,12 +45,18 @@ is not the assignee, or a result with the same key already has other content).
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import logging
+import mimetypes
+import ntpath
+import os
 import re
 import sqlite3
+import stat
 from collections.abc import Iterable, Mapping
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..context.estimate import (
@@ -93,6 +99,7 @@ from ..tasks.envelopes import (
     MAX_CONSTRAINT_CHARS,
     MAX_CONSTRAINTS,
     MAX_CONTEXT_REFS,
+    MAX_PATH_CHARS,
     MAX_REFERENCE_CHARS,
     MAX_RESULT_BYTES,
     REFERENCE_SCHEMES,
@@ -123,6 +130,7 @@ __all__ = [
     "EVENT_TYPES",
     "EnvelopeServices",
     "MAX_READ_BYTES",
+    "MAX_REPORT_FILE_BYTES",
     "MAX_REFERENCE_CHARS",
     "MAX_RESULT_BYTES",
     "REFERENCE_SCHEMES",
@@ -136,6 +144,7 @@ _logger = logging.getLogger(__name__)
 DEFAULT_BLOB_MAX_BYTES = 8 * 1024 * 1024
 DEFAULT_READ_BYTES = 64 * 1024
 MAX_READ_BYTES = 1024 * 1024
+MAX_REPORT_FILE_BYTES = 1024 * 1024
 MAX_CONSUMER_CHARS = 100
 MAX_EVENT_TYPE_CHARS = 64
 MAX_READ_EVENTS = 1000
@@ -215,6 +224,128 @@ def _utf8_text(data: bytes, *, at_end: bool) -> str | None:
             return data[:exc.start].decode("utf-8")
         except UnicodeDecodeError:
             return None
+
+
+def _report_parts(ref: str) -> tuple[str, ...]:
+    if (not isinstance(ref, str) or not ref or len(ref) > MAX_PATH_CHARS
+            or any(ord(char) < 32 or ord(char) == 127 for char in ref) or "\\" in ref
+            or ref.startswith("/") or ntpath.splitdrive(ref)[0] or ":" in ref):
+        raise _invalid("ref", "Report path must be relative to the task work folder")
+    parts = tuple(ref.split("/"))
+    if any(part in ("", ".", "..") or (os.name == "nt" and part.endswith((".", " "))) for part in parts):
+        raise _invalid("ref", "Report path contains an invalid component")
+    return parts
+
+
+def _open_posix_report(root: Path, parts: tuple[str, ...]):
+    if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
+        raise _invalid("ref", "Safe report reads are unavailable on this platform")
+    flags = os.O_RDONLY | os.O_NOFOLLOW
+    directory = os.open(root.anchor, flags | os.O_DIRECTORY)
+    try:
+        for part in (*root.parts[1:], *parts[:-1]):
+            child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
+            os.close(directory)
+            directory = child
+        fd = os.open(parts[-1], flags | os.O_NONBLOCK, dir_fd=directory)
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise _invalid("ref", "Report must be a regular file")
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
+    finally:
+        os.close(directory)
+
+
+def _open_windows_report(root: Path, parts: tuple[str, ...]):
+    # Relative native opens keep each parent directory handle fixed across a rename or link swap.
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+
+    class UnicodeString(ctypes.Structure):
+        _fields_ = [("Length", wintypes.USHORT), ("MaximumLength", wintypes.USHORT),
+                    ("Buffer", ctypes.c_void_p)]
+
+    class ObjectAttributes(ctypes.Structure):
+        _fields_ = [("Length", wintypes.ULONG), ("RootDirectory", wintypes.HANDLE),
+                    ("ObjectName", ctypes.POINTER(UnicodeString)), ("Attributes", wintypes.ULONG),
+                    ("SecurityDescriptor", ctypes.c_void_p), ("SecurityQualityOfService", ctypes.c_void_p)]
+
+    class IoStatusBlock(ctypes.Structure):
+        _fields_ = [("Status", ctypes.c_void_p), ("Information", ctypes.c_void_p)]
+
+    class FileInformation(ctypes.Structure):
+        _fields_ = [("dwFileAttributes", wintypes.DWORD), ("ftCreationTime", wintypes.FILETIME),
+                    ("ftLastAccessTime", wintypes.FILETIME), ("ftLastWriteTime", wintypes.FILETIME),
+                    ("dwVolumeSerialNumber", wintypes.DWORD), ("nFileSizeHigh", wintypes.DWORD),
+                    ("nFileSizeLow", wintypes.DWORD), ("nNumberOfLinks", wintypes.DWORD),
+                    ("nFileIndexHigh", wintypes.DWORD), ("nFileIndexLow", wintypes.DWORD)]
+
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    native = ctypes.WinDLL("ntdll")
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                   ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileInformation)]
+    kernel.GetFileInformationByHandle.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    native.NtCreateFile.argtypes = [ctypes.POINTER(wintypes.HANDLE), wintypes.DWORD,
+                                    ctypes.POINTER(ObjectAttributes), ctypes.POINTER(IoStatusBlock),
+                                    ctypes.c_void_p, wintypes.ULONG, wintypes.ULONG, wintypes.ULONG,
+                                    wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG]
+    native.NtCreateFile.restype = ctypes.c_long
+
+    def check(handle, directory: bool) -> None:
+        info = FileInformation()
+        if not kernel.GetFileInformationByHandle(handle, ctypes.byref(info)):
+            raise OSError(ctypes.get_last_error(), "Cannot inspect report handle")
+        attrs = info.dwFileAttributes
+        if attrs & 0x400 or bool(attrs & 0x10) != directory:  # reparse point / directory
+            raise _invalid("ref", "Report path contains a link or an invalid file type")
+
+    handles = []
+    try:
+        current = kernel.CreateFileW(root.anchor, 0x80 | 0x20, 7, None, 3,
+                                     0x02000000 | 0x00200000, None)
+        if current == ctypes.c_void_p(-1).value:
+            raise OSError(ctypes.get_last_error(), "Cannot open report root")
+        handles.append(current)
+        check(current, True)
+        components = (*root.parts[1:], *parts)
+        for index, part in enumerate(components):
+            directory = index != len(components) - 1
+            name = ctypes.create_unicode_buffer(part)
+            name_bytes = len(part.encode("utf-16-le"))  # a character beyond U+FFFF takes four bytes
+            unicode_name = UnicodeString(name_bytes, name_bytes + 2,
+                                         ctypes.cast(name, ctypes.c_void_p).value)
+            attributes = ObjectAttributes(ctypes.sizeof(ObjectAttributes), current,
+                                          ctypes.pointer(unicode_name), 0x40, None, None)
+            status = IoStatusBlock()
+            child = wintypes.HANDLE()
+            access = 0x80 | 0x100000 | (0x20 if directory else 0x1)
+            options = 0x00200000 | 0x20 | (0x1 if directory else 0x40)
+            result = native.NtCreateFile(ctypes.byref(child), access, ctypes.byref(attributes),
+                                         ctypes.byref(status), None, 0, 7, 1, options, None, 0)
+            if result < 0:
+                if result & 0xffffffff in (0xC00000BA, 0xC0000103):
+                    raise _invalid("ref", "Report path contains an invalid file type")
+                raise OSError("Cannot open report component")
+            current = child.value
+            handles.append(current)
+            check(current, directory)
+        fd = msvcrt.open_osfhandle(current, os.O_RDONLY | os.O_BINARY)
+        handles.pop()  # The file object owns this handle now.
+        try:
+            return os.fdopen(fd, "rb")
+        except BaseException:
+            os.close(fd)
+            raise
+    finally:
+        for handle in reversed(handles):
+            kernel.CloseHandle(handle)
 
 
 class EnvelopeServices:
@@ -559,21 +690,30 @@ class EnvelopeServices:
                 "created": created}
 
     @service_errors
-    def get_artifact(self, ref: str, *, offset: int = 0, length: int = DEFAULT_READ_BYTES) -> dict[str, Any]:
-        """Read a range of a blob: ``{ref, sha256, size, media_type, offset, length, encoding, content, eof}``.
+    def get_artifact(self, ref: str, *, offset: int = 0, length: int = DEFAULT_READ_BYTES,
+                     task_id: str | None = None) -> dict[str, Any]:
+        """Read a range of a blob or a task report with the usual artifact fields.
 
-        Text media types (``text/*``, ``application/json``) come back as UTF-8
-        and the rest as base64. A text range that would cut a character ends
-        before it (``length`` is what was returned); text that is not UTF-8,
-        or a range that starts inside a character, comes back as base64. ``length`` is at most 1 MiB. A ``result:``
-        reference is read with ``get_result``.
-        Errors: ``not_found`` (no such blob), ``invalid_request`` (a scheme the
-        core does not resolve, or a bad range).
+        Text media types come back as UTF-8 when the selected bytes decode,
+        otherwise as base64. Blob text ranges can end before a partial UTF-8
+        character; report ranges always return the exact selected bytes.
+        ``length`` is at most 1 MiB. A ``result:`` reference uses ``get_result``.
+        Reports require ``task_id`` and a regular file of at most 1 MiB.
+        Errors: ``not_found`` (missing task or artifact), ``invalid_request``
+        (unsupported scheme, unsafe path or invalid range).
         """
-        try:
-            parsed = parse_reference(ref, field="ref")
-        except EnvelopeError as error:
-            raise _from_envelope_error(error) from None
+        parsed = None
+        if isinstance(ref, str) and (ref.startswith("report://") or "://" in ref or ref.startswith(("blob:", "rules@"))):
+            try:
+                parsed = parse_reference(ref, field="ref")
+            except EnvelopeError as error:
+                raise _from_envelope_error(error) from None
+        elif isinstance(ref, str):
+            _report_parts(ref)
+        else:
+            raise _invalid("ref", "ref must be text")
+        if parsed is None or parsed.scheme == "report":
+            return self._get_report(ref, parsed.report_id if parsed else ref, task_id, offset, length)
         if parsed.scheme == "result":
             raise _invalid("ref", "A result reference is read with get_result", ref=parsed.text)
         if not parsed.resolvable:
@@ -601,6 +741,58 @@ class EnvelopeServices:
         return {"ref": parsed.text, "sha256": sha256, "size": row["size"], "media_type": row["media_type"],
                 "offset": offset, "length": len(data), "encoding": encoding, "content": content,
                 "eof": offset + len(data) >= row["size"]}
+
+    def _get_report(self, ref: str, path: str, task_id: str | None, offset: int, length: int) -> dict[str, Any]:
+        if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+            raise _invalid("task_id", "A valid task_id is required to read a report")
+        offset = _integer("offset", offset, minimum=0)
+        length = _integer("length", length, minimum=1, maximum=MAX_READ_BYTES)
+        parts = _report_parts(path)
+        with self._tasks.store.db.connect() as conn:
+            task = self._task_or_missing(task_id, conn)
+        executors = self._services.executors
+        session = executors._stored_session(task_id)
+        assignee = str(task.get("assignee") or "")
+        assigned = assignee[len("executor:"):] if assignee.startswith("executor:") else ""
+        # The executor that holds the task comes before the one it merely prefers.
+        executor_id = (session or {}).get("executor_id") or assigned or task.get("preferred") or ""
+        config = executors.registry.config.get("executors", {}) or {}
+        declaration = config.get(executor_id, {}) if isinstance(config, Mapping) else {}
+        if not isinstance(declaration, Mapping):
+            declaration = {}
+        root = Path(executors._workdir_key(task_id, declaration))
+        try:
+            with (_open_windows_report(root, parts) if os.name == "nt" else _open_posix_report(root, parts)) as stream:
+                size = os.fstat(stream.fileno()).st_size
+                if size > MAX_REPORT_FILE_BYTES:
+                    raise _invalid("ref", "Report exceeds the 1 MiB file limit", limit=MAX_REPORT_FILE_BYTES)
+                if offset > size:
+                    raise _invalid("offset", f"offset is past the end of the report ({size} bytes)", size=size)
+                data = stream.read(MAX_REPORT_FILE_BYTES + 1)
+                final_size = os.fstat(stream.fileno()).st_size
+                if len(data) > MAX_REPORT_FILE_BYTES or final_size > MAX_REPORT_FILE_BYTES:
+                    raise _invalid("ref", "Report exceeds the 1 MiB file limit", limit=MAX_REPORT_FILE_BYTES)
+                if final_size != size:
+                    raise _missing("Report", ref)
+        except OSError as exc:
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise _invalid("ref", "Report path contains a link or an invalid file type") from None
+            raise _missing("Report", ref) from None
+        if len(data) != size:
+            raise _missing("Report", ref)
+        media_type = mimetypes.guess_type(parts[-1])[0] or "application/octet-stream"
+        piece = data[offset:offset + length]
+        if _is_text(media_type):
+            try:
+                content = piece.decode("utf-8")
+                encoding = "utf-8"
+            except UnicodeDecodeError:
+                encoding, content = "base64", base64.b64encode(piece).decode("ascii")
+        else:
+            encoding, content = "base64", base64.b64encode(piece).decode("ascii")
+        return {"ref": ref, "sha256": hashlib.sha256(data).hexdigest(), "size": size, "media_type": media_type,
+                "offset": offset, "length": len(piece), "encoding": encoding, "content": content,
+                "eof": offset + len(piece) >= size}
 
     # -------- results --------
     @service_errors

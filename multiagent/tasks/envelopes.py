@@ -26,7 +26,7 @@ scheme     form                                   resolved by the core
 result     ``result://<task_id>/<attempt>``       yes
 blob       ``blob:sha256:<64 hex>``               yes
 doc        ``doc://<relative path>[#anchor][@c]`` no (validated text)
-report     ``report://<id>``                      no
+report     ``report://<id>``                      yes, with a task ID
 rules      ``rules@sha256:<64 hex>``              no
 =========  =====================================  ======================
 
@@ -48,7 +48,7 @@ from .graph import REQUIRES
 TASK_ENVELOPE_SCHEMA = "multiagent.task_envelope/1"
 TASK_RESULT_SCHEMA = "multiagent.task_result/1"
 REFERENCE_SCHEMES = ("result", "blob", "doc", "report", "rules")
-RESOLVABLE_SCHEMES = ("result", "blob")
+RESOLVABLE_SCHEMES = ("result", "blob", "report")
 
 MAX_REFERENCE_CHARS = 200
 MAX_OBJECTIVE_CHARS = 4000
@@ -134,7 +134,7 @@ class Reference:
 
     @property
     def resolvable(self) -> bool:
-        """Whether the core resolves it (``result:`` and ``blob:``)."""
+        """Whether the core resolves it (reports require task context)."""
         return self.scheme in RESOLVABLE_SCHEMES
 
 

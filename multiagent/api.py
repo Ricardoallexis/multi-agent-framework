@@ -1415,9 +1415,10 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
                                            expected_sha256=sha256)
 
     @app.get("/api/v1/artifacts")
-    def get_artifact(ref: str, offset: int = 0, length: int = 64 * 1024):
-        """A range of a blob by ``blob:sha256:<hex>``; text as UTF-8, the rest as base64."""
-        return services.envelopes.get_artifact(ref, offset=offset, length=length)
+    def get_artifact(ref: str, offset: int = 0, length: int = 64 * 1024, task_id: str | None = None):
+        """A range of a blob (``blob:sha256:<hex>``) or, with ``task_id``, of a task report
+        (``report://<id>``); text as UTF-8, the rest as base64."""
+        return services.envelopes.get_artifact(ref, offset=offset, length=length, task_id=task_id)
 
     @app.post("/api/v1/tasks/{task_id}/results")
     def submit_task_result(task_id: str, body: TaskResultSubmit):

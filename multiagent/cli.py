@@ -752,7 +752,10 @@ def cmd_blob_put(args) -> None:
 
 
 def cmd_artifact_get(args) -> None:
-    piece = _api_json("GET", "/api/v1/artifacts", params={"ref": args.ref, "offset": args.offset, "length": args.length})
+    params = {"ref": args.ref, "offset": args.offset, "length": args.length}
+    if args.task is not None:
+        params["task_id"] = args.task
+    piece = _api_json("GET", "/api/v1/artifacts", params=params)
     if not args.output:
         pretty(piece)
         return
@@ -1796,9 +1799,10 @@ def build_parser() -> argparse.ArgumentParser:
     blob = sub.add_parser("blob", help="Store content by its sha256").add_subparsers(dest="blob_command", required=True)
     x = blob.add_parser("put"); x.add_argument("file"); x.add_argument("--actor", required=True)
     x.add_argument("--media-type", default="application/octet-stream"); x.set_defaults(func=cmd_blob_put)
-    artifact = sub.add_parser("artifact", help="Read a blob by reference, by ranges").add_subparsers(dest="artifact_command", required=True)
+    artifact = sub.add_parser("artifact", help="Read a blob or task report by ranges").add_subparsers(dest="artifact_command", required=True)
     x = artifact.add_parser("get"); x.add_argument("ref"); x.add_argument("--offset", type=int, default=0)
-    x.add_argument("--length", type=int, default=64 * 1024); x.add_argument("--output", help="Write the bytes to this file")
+    x.add_argument("--length", type=int, default=64 * 1024); x.add_argument("--task", help="Task ID for a report")
+    x.add_argument("--output", help="Write the bytes to this file")
     x.set_defaults(func=cmd_artifact_get)
     x = sub.add_parser("cursor", help="Show, read or acknowledge a consumer's event cursor")
     x.add_argument("operation", choices=["show", "events", "ack"]); x.add_argument("consumer")

@@ -80,12 +80,13 @@ def submit(data, **key):
     ("doc://docs/TASKS.md#gates@90fb692", "doc", {"path": "docs/TASKS.md", "anchor": "gates", "commit": "90fb692"}),
     ("doc://README.md@" + "a" * 40, "doc", {"path": "README.md", "commit": "a" * 40}),
     ("report://2026-10-09_0430", "report", {"report_id": "2026-10-09_0430"}),
+    ("report://foo..bar", "report", {"report_id": "foo..bar"}),
     (f"rules@sha256:{RULES}", "rules", {"sha256": RULES}),
 ])
 def test_valid_references_parse_into_their_parts(text, scheme, attrs):
     ref = parse_reference(text)
     assert ref.text == text and ref.scheme == scheme
-    assert ref.resolvable is (scheme in ("result", "blob"))
+    assert ref.resolvable is (scheme in ("result", "blob", "report"))
     for name, value in attrs.items():
         assert getattr(ref, name) == value
 
@@ -97,7 +98,8 @@ def test_valid_references_parse_into_their_parts(text, scheme, attrs):
     "rules@sha1:" + "0" * 64,
     "doc:///etc/passwd", "doc://C:/Users/x/secret.txt", "doc://docs/../.env", "doc://docs\\TASKS.md",
     "doc://docs//TASKS.md", "doc://docs/TASKS.md@HEAD", "doc://docs/TASKS.md#a b",
-    "report://", "report://user:secret@host", "report://a/b",
+    "report://", "report://user:secret@host", "report://a/b", "report://..",
+    "report:///x", "report://C:/x",
     "file:///etc/passwd", "http://user:pass@example.com/x", "https://example.com", "ftp://x",
     "doc://docs/TASKS.md\n", "result://G5-T01/1\x00",
 ])

@@ -385,17 +385,15 @@ first).
 
 ### References
 
-References are text with a fixed grammar. The core resolves only `result:` and
-`blob:`; the others are validated and returned as text for the agent to read
-with its own tools, so the framework knows nothing about your repository or your
-documents.
+References are text with a fixed grammar. The core resolves `result:`, `blob:`
+and task-scoped `report:`. Other references are validated and returned as text.
 
 | Scheme | Form | Resolved by the framework |
 | --- | --- | --- |
 | `result:` | `result://<task_id>/<attempt>` | Yes, with `get_result`. |
 | `blob:` | `blob:sha256:<64 hex>` | Yes, with `get_artifact`. |
 | `doc:` | `doc://<relative path>[#anchor][@commit]` | No. |
-| `report:` | `report://<id>` | No. |
+| `report:` | `report://<id>` | Yes, read-only with an explicit task ID. |
 | `rules@` | `rules@sha256:<64 hex>` | No. |
 
 A reference has at most 200 characters, no control characters, and no
@@ -415,6 +413,18 @@ blob is at most 8 MiB.
 `text/*` and `application/json` come back as UTF-8, without cutting a character
 at the end of the range, and everything else as base64. The framework never
 executes or interprets a blob: a patch is applied with your own tools.
+
+`get_artifact("report://review.md", task_id="backend")` reads a file directly
+inside that task's effective work folder. A relative entry from a result's
+`paths[]`, such as `reports/summary.txt`, uses the same call and task ID. The
+HTTP endpoint takes `?task_id=backend`; the CLI takes `artifact get
+report://review.md --task backend`. Report paths cannot be absolute, contain
+`..` components, or traverse links or junctions. Only regular files can be
+read; a hard link is an ordinary file and is read like one. The entire file must be at most 1 MiB, even for a shorter range; `offset`
+must be within the file and `length` from 1 byte through 1 MiB. Report ranges
+return exact bytes, as UTF-8 when valid text or base64 otherwise, with the
+file's SHA-256, size, media type and `eof` flag. Reading does not create a work
+folder or start an executor.
 
 ### Event cursors
 
@@ -530,7 +540,8 @@ cursor make removing the imported batch unsafe.
 `task context` also takes `--context-ref` and `--constraint` (repeatable) and
 `--clear-context-refs` and `--clear-constraints` to empty those lists;
 `task result show` takes a task id (with `--attempt`) or a `result://` reference;
-`artifact get --output FILE` writes the bytes to a file; and `cursor` takes
+`artifact get --task TASK_ID` selects the task for a report or a relative
+`paths[]` entry; `--output FILE` writes the bytes to a file; and `cursor` takes
 `--scope`, `--type` (repeatable), and `--limit`.
 ## Example
 
@@ -613,7 +624,7 @@ multiagent team-events --after 0
 | Set a task's context | `envelopes.set_task_context(id, actor=…)` | `PUT /api/v1/tasks/{id}/context` | `task context` |
 | Task envelope | `envelopes.get_envelope(id, known_hash=)` | `GET /api/v1/tasks/{id}/envelope` | `task envelope` |
 | Store a blob | `envelopes.put_blob(content, actor=…)` | `POST /api/v1/blobs` | `blob put` |
-| Read a blob | `envelopes.get_artifact(ref, offset=, length=)` | `GET /api/v1/artifacts` | `artifact get` |
+| Read a blob or report | `envelopes.get_artifact(ref, offset=, length=, task_id=)` | `GET /api/v1/artifacts` (`task_id` for reports) | `artifact get` (`--task` for reports) |
 | Submit a result | `envelopes.submit_result(id, result, actor=…)` | `POST /api/v1/tasks/{id}/results` | `task result submit` |
 | Show a result | `envelopes.get_result(ref_or_id, attempt=)` | `GET /api/v1/results` | `task result show` |
 | List results | `envelopes.list_results(id)` | `GET /api/v1/tasks/{id}/results` | `task result list` |

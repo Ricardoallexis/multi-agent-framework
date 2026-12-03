@@ -191,7 +191,7 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `GET` | `/api/v1/tasks/{task_id}/envelope` | Get the task envelope; optional `known_hash` returns `{"unchanged": true, ...}` when it still matches. |
 | `GET` | `/api/v2/tasks/{task_id}/context` | Capability `release_dependencies/v1`: return the v1 task envelope plus `release_context` and a canonical fingerprint; `known_fingerprint` may return `unchanged`; `after` only validates the event-head bound and does not read or acknowledge events. |
 | `POST` | `/api/v1/blobs` | Store a blob: the request body is the raw content; `?actor=` is required and `?media_type=` and `?sha256=` (to verify the content) are optional. A blob over 8 MiB answers `413 invalid_request`. |
-| `GET` | `/api/v1/artifacts` | Read a range of a blob: `?ref=blob:sha256:…`, optional `offset` and `length` (up to 1 MiB). |
+| `GET` | `/api/v1/artifacts` | Read a range of a blob (`?ref=blob:sha256:…`) or, with `?task_id=`, of a report in that task's work folder (`?ref=report://…`, read-only, whole file up to 1 MiB); optional `offset` and `length` (up to 1 MiB). |
 | `POST` | `/api/v1/tasks/{task_id}/results` | Submit the result of the current attempt and submit the task with `{"actor", "result"}`; a repeated identical result returns `"duplicate": true`. |
 | `GET` | `/api/v1/results` | Get a result by `?ref=result://<task_id>/<attempt>`. |
 | `GET` | `/api/v1/tasks/{task_id}/results` | List the summaries of the task's results, or get the full result of one attempt with `?attempt=`. |

@@ -178,6 +178,23 @@ def test_artifact_get_writes_binary_content(world):
     assert output.read_bytes() == data
 
 
+def test_report_reads_match_facade_http_and_cli(world):
+    services, http, run, _ = world
+    folder = services.settings.executor_workdir_root / "task-A"
+    (folder / "reports").mkdir(parents=True)
+    (folder / "review.md").write_text("review")
+    (folder / "reports" / "summary.txt").write_text("summary")
+    for ref in ("report://review.md", "reports/summary.txt"):
+        expected = services.envelopes.get_artifact(ref, task_id="A", offset=1, length=3)
+        response = http.get("/api/v1/artifacts", params={"ref": ref, "task_id": "A", "offset": 1, "length": 3})
+        assert response.status_code == 200 and response.json() == expected
+        assert run("artifact", "get", ref, "--task", "A", "--offset", "1", "--length", "3") == expected
+    assert http.get("/api/v1/artifacts", params={"ref": "report://review.md"}).status_code == 422
+    assert "invalid_request" in cli_error(run, "artifact", "get", "report://review.md")
+    assert http.get("/api/v1/artifacts", params={"ref": "doc://README.md", "task_id": "A"}).status_code == 422
+    assert "invalid_request" in cli_error(run, "artifact", "get", "doc://README.md", "--task", "A")
+
+
 # -------- same errors everywhere --------
 def test_errors_are_the_same_on_the_facade_http_and_cli(world):
     services, http, run, tmp_path = world
