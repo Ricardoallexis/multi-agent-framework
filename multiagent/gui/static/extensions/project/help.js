@@ -145,7 +145,7 @@ export const HELP = {
     "title": "Deliverables",
     "hint": "The latest result submitted by the person who did the task.",
     "more": [
-      "This includes the summary, files, decisions, and anything not tested.",
+      "This includes the summary, files, decisions, anything not tested, and any sub-orchestrator report. Report paths open in a read-only text viewer.",
       "Read it before approving or requesting changes."
     ]
   },

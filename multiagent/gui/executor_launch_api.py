@@ -33,8 +33,15 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         status = services.executors.status(task_id)
         results = services.envelopes.list_results(task_id, latest_only=True)
         latest = results[0] if results else None
-        status["latest_result"] = ({key: latest[key] for key in ("summary", "attempt", "ref")}
-                                   if latest is not None else None)
+        if latest is None:
+            status["latest_result"] = None
+        else:
+            result = {key: latest[key] for key in ("summary", "attempt", "ref")}
+            full = services.envelopes.get_result(latest["task_id"], attempt=latest["attempt"])
+            optional = {key: full[key] for key in ("verdict", "risks", "usage", "paths") if full.get(key)}
+            if optional:
+                result.update(task_id=full["task_id"], **optional)
+            status["latest_result"] = result
         for session in status["task"]["sessions"]:
             source = _SESSION_SOURCES.get(session.get("executor_id"))
             session["readable"] = False

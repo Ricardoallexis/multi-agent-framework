@@ -4,6 +4,8 @@
 // what index.js loaded and call back for everything that changes something; the rules for what to show are in model.js.
 // Every value is drawn as text (Preact escapes it): results written by agents are untrusted.
 import { html, useEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
+import { apiGet } from "../../js/api.js";
+import { loadToken } from "../../js/auth.js";
 import { Help, helpFor } from "../../js/help.js";
 import { currentMode, onModeChange } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
@@ -14,7 +16,7 @@ import { StatusChip } from "../../js/ui/status-chip.js";
 import {
   attentionRows, canReview, chipOf, costSummary, dayText, deliverables, detailOf, hasFinished, hiddenIn, hideFinished, hideStage, labelSummary, list, listOwners,
   listRows, matchesFilter, matchesList, overviewFigures, phaseGroups, planText, progressOf, projectSegments, requiresText, SEGMENT_LIMIT, shortId, stageRow,
-  stageCosts, taskIndex, taskName, timelineModel, visibleStages, whoText,
+  reportArtifactUrl, stageCosts, taskIndex, taskName, timelineModel, visibleStages, whoText,
 } from "./model.js";
 
 // One row of a list of tasks: opens the detail of the task. It is data, not an action, so it has no help of its own.
@@ -375,7 +377,45 @@ function Bullets({ items }) {
   return html`<ul class="project-bullets">${items.map((item, index) => html`<li key=${index}>${item}</li>`)}</ul>`;
 }
 
-function Deliverables({ result }) {
+function ReportCard({ report, token }) {
+  const [viewer, setViewer] = useState(null);
+  if (!report) return null;
+  const prefix = "ext.project.report";
+  const read = async (path) => {
+    const url = reportArtifactUrl(path, report.taskId);
+    if (!url) { setViewer({ path, error: true }); return; }
+    setViewer({ path, loading: true });
+    try {
+      const artifact = await apiGet(url, token || loadToken());
+      setViewer({ path, content: artifact.content, nonText: artifact.encoding !== "utf-8", truncated: !artifact.eof });
+    } catch (_) {
+      setViewer({ path, error: true });
+    }
+  };
+  const verdicts = ["ready", "needs_changes", "blocked", "failed"];
+  return html`<div class="project-deliverables" aria-label=${t(prefix + ".title")}>
+    <strong>${t(prefix + ".title")}</strong>
+    ${report.verdict ? html`<p><span class="project-meta">${t(prefix + ".verdict_label")}:</span>
+      <strong class="project-verdict">${verdicts.includes(report.verdict) ? t(prefix + ".verdict." + report.verdict) : report.verdict}</strong></p>` : null}
+    ${report.risks.length ? html`<div><strong>${t(prefix + ".risks")}</strong><${Bullets} items=${report.risks} /></div>` : null}
+    ${report.usage.length ? html`<div><strong>${t(prefix + ".usage")}</strong><dl class="project-facts">
+      ${report.usage.map(([key, value]) => html`<dt key=${key}>${key}</dt><dd>${value}</dd>`)}
+    </dl></div>` : null}
+    ${report.paths.length ? html`<div><strong>${t(prefix + ".paths")}</strong><ul class="project-bullets">
+      ${report.paths.map((path) => html`<li key=${path}>${path} <button type="button" class="btn secondary"
+        ...${helpFor("project.deliverables")}
+        onClick=${() => read(path)} disabled=${!reportArtifactUrl(path, report.taskId)}>${t(prefix + ".open")}</button></li>`)}
+    </ul></div>` : null}
+    ${viewer ? html`<div role="status"><strong>${viewer.path}</strong>
+      ${viewer.loading ? html`<p>${t(prefix + ".loading")}</p>` : viewer.error ? html`<p>${t(prefix + ".unavailable")}</p>`
+        : viewer.nonText ? html`<p>${t(prefix + ".non_text")}</p>`
+        : html`<pre>${viewer.content}</pre>`}
+      ${viewer.truncated ? html`<p>${t(prefix + ".truncated")}</p>` : null}
+    </div>` : null}
+  </div>`;
+}
+
+function Deliverables({ result, token }) {
   const found = deliverables(result);
   return html`<h5 class="project-subtitle">${t("ext.project.deliverables.title")}</h5><${Help} topic="project.deliverables" />
     ${found ? html`<div class="project-deliverables">
@@ -386,6 +426,7 @@ function Deliverables({ result }) {
       ${found.testsNotRun.length ? html`<div><strong>${t("ext.project.deliverables.not_tested")}</strong><${Bullets} items=${found.testsNotRun} /></div>` : null}
       ${found.contractChanges ? html`<div><strong>${t("ext.project.deliverables.contract_changes")}</strong><p class="project-note">${found.contractChanges}</p></div>` : null}
       ${found.requests.length ? html`<div><strong>${t("ext.project.deliverables.requests")}</strong><${Bullets} items=${found.requests.map((r) => r.to + ": " + r.what)} /></div>` : null}
+      <${ReportCard} key=${found.report?.taskId + ":" + found.attempt} report=${found.report} token=${token} />
     </div>` : html`<p class="project-empty">${t("ext.project.deliverables.none")}</p>`}`;
 }
 
@@ -414,7 +455,7 @@ function ReviewForm({ review, onReview, onFeedback }) {
     </div>` : null}`;
 }
 
-export function TaskDetail({ project, task: fetched, loading, error, notice, review, headingRef, onReview, onFeedback }) {
+export function TaskDetail({ project, task: fetched, token, loading, error, notice, review, headingRef, onReview, onFeedback }) {
   const task = detailOf(project, fetched);       // the task's own answer over the project's line of it (phase, date, who)
   const index = taskIndex(project);
   const found = task ? index.get(task.id) : null;
@@ -454,7 +495,7 @@ export function TaskDetail({ project, task: fetched, loading, error, notice, rev
       ${dependents.length ? html`<h5 class="project-subtitle">${t("ext.project.dependencies.unblocks")}</h5>
         <ul class="project-bullets">${dependents.map((id) => html`<li key=${id}>${taskName(id, project)}</li>`)}</ul>` : null}
 
-      <${Deliverables} result=${task.result} />
+      <${Deliverables} result=${task.result} token=${token} />
 
       ${canReview(task) ? html`<${ReviewForm} review=${review} onReview=${onReview} onFeedback=${onFeedback} />` : null}
     ` : null}

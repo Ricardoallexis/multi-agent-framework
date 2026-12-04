@@ -167,6 +167,11 @@ export function taskName(id, project) {
 export function deliverables(result) {
   if (!result || typeof result !== "object") return null;
   const texts = (value) => list(value).filter((item) => typeof item === "string" && item.trim());
+  const usage = result.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
+    ? Object.entries(result.usage).filter(([key, value]) => key && (typeof value === "string" || typeof value === "number")) : [];
+  const risks = texts(result.risks);
+  const paths = texts(result.paths);
+  const verdict = typeof result.verdict === "string" ? result.verdict : "";
   return {
     summary: typeof result.summary === "string" ? result.summary : "",
     files: texts(result.patch?.files),
@@ -176,7 +181,21 @@ export function deliverables(result) {
     requests: list(result.requests).filter((item) => item && item.to && item.what),
     attempt: Number(result.attempt) || null,
     agent: typeof result.agent === "string" ? result.agent : "",
+    report: verdict || risks.length || usage.length || paths.length ? {
+      taskId: typeof result.task_id === "string" ? result.task_id : "", verdict, risks, usage, paths,
+    } : null,
   };
+}
+
+// A task result owns each report reference. The API validates the path again before reading it.
+export function reportArtifactUrl(path, taskId) {
+  if (typeof taskId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(taskId) || typeof path !== "string") return null;
+  const report = /^report:\/\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(path);
+  const parts = path.split("/");
+  const relative = path.length <= 300 && !path.includes(":") && !path.includes("\\") &&
+    !path.startsWith("/") && !/[\x00-\x1f\x7f]/.test(path) && parts.every((part) => part && part !== "." && part !== "..");
+  if (!report && !relative) return null;
+  return "/api/v1/artifacts?ref=" + encodeURIComponent(path) + "&task_id=" + encodeURIComponent(taskId) + "&offset=0&length=1048576";
 }
 
 // The first project of a list the page should open: the one in the address, else the first that needs the user, else the first.

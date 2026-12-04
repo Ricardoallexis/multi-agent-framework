@@ -557,6 +557,52 @@ export function SingleSession({
   `;
 }
 
+function reportArtifactUrl(path, taskId) {
+  if (typeof taskId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(taskId) || typeof path !== "string") return null;
+  const report = /^report:\/\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(path);
+  const parts = path.split("/");
+  const relative = path.length <= 300 && !path.includes(":") && !path.includes("\\") &&
+    !path.startsWith("/") && !/[\x00-\x1f\x7f]/.test(path) && parts.every((part) => part && part !== "." && part !== "..");
+  if (!report && !relative) return null;
+  return "/api/v1/artifacts?ref=" + encodeURIComponent(path) + "&task_id=" + encodeURIComponent(taskId) + "&offset=0&length=1048576";
+}
+
+function ReportCard({ result, token }) {
+  const [viewer, setViewer] = useState(null);
+  const risks = Array.isArray(result?.risks) ? result.risks.filter((value) => typeof value === "string" && value.trim()) : [];
+  const paths = Array.isArray(result?.paths) ? result.paths.filter((value) => typeof value === "string" && value.trim()) : [];
+  const usage = result?.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
+    ? Object.entries(result.usage).filter(([key, value]) => key && (typeof value === "string" || typeof value === "number")) : [];
+  const verdict = typeof result?.verdict === "string" ? result.verdict : "";
+  if (!verdict && !risks.length && !paths.length && !usage.length) return null;
+  const read = async (path) => {
+    const url = reportArtifactUrl(path, result.task_id);
+    if (!url) { setViewer({ path, error: true }); return; }
+    setViewer({ path, loading: true });
+    try {
+      const artifact = await apiGet(url, token);
+      setViewer({ path, content: artifact.content, nonText: artifact.encoding !== "utf-8", truncated: !artifact.eof });
+    } catch (_) { setViewer({ path, error: true }); }
+  };
+  const verdicts = ["ready", "needs_changes", "blocked", "failed"];
+  return html`<div class="ns-executor-report" aria-label=${t("new_session.report.title")}>
+    <strong>${t("new_session.report.title")}</strong>
+    ${verdict ? html`<p>${t("new_session.report.verdict_label")}: <strong class="ns-report-verdict">${verdicts.includes(verdict)
+      ? t("new_session.report.verdict." + verdict) : verdict}</strong></p>` : null}
+    ${risks.length ? html`<div><strong>${t("new_session.report.risks")}</strong><ul>${risks.map((risk) => html`<li>${risk}</li>`)}</ul></div>` : null}
+    ${usage.length ? html`<div><strong>${t("new_session.report.usage")}</strong><dl>${usage.map(([key, value]) => html`<dt>${key}</dt><dd>${value}</dd>`)}</dl></div>` : null}
+    ${paths.length ? html`<div><strong>${t("new_session.report.paths")}</strong><ul>${paths.map((path, index) => html`<li key=${index}>${path}
+      <button type="button" class="btn secondary" disabled=${!reportArtifactUrl(path, result.task_id)}
+        ...${helpFor("chat.executor_launch", { scope: "report-" + index })} onClick=${() => read(path)}>${t("new_session.report.open")}</button>
+      <${Help} topic="chat.executor_launch" scope=${"report-" + index} compact=${true} /></li>`)}</ul></div>` : null}
+    ${viewer ? html`<div role="status"><strong>${viewer.path}</strong>
+      ${viewer.loading ? html`<p>${t("new_session.report.loading")}</p>` : viewer.error ? html`<p>${t("new_session.report.unavailable")}</p>`
+        : viewer.nonText ? html`<p>${t("new_session.report.non_text")}</p>` : html`<pre>${viewer.content}</pre>`}
+      ${viewer.truncated ? html`<p>${t("new_session.report.truncated")}</p>` : null}
+    </div>` : null}
+  </div>`;
+}
+
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
@@ -772,6 +818,7 @@ function SingleExecutorSession({
       ${tracking.data?.latest_result && html`<div class="ns-executor-response">
         <strong>${t("new_session.executor_response")}</strong>
         <p>${tracking.data.latest_result.summary}</p>
+        <${ReportCard} key=${tracking.data.latest_result.ref} result=${tracking.data.latest_result} token=${token} />
       </div>`}
       ${(latestAttempt?.outcome || launched.launch?.outcome) && html`<p>${t("new_session.last_attempt")}: ${latestAttempt?.outcome || launched.launch?.outcome}</p>`}
       ${failureText && html`<p class="message error" role="alert">${failureText}</p>`}
