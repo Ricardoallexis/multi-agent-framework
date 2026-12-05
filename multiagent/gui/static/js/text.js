@@ -183,3 +183,14 @@ export function errorText(error) {
     }
   }
 }
+
+// A task result owns each report reference. The API validates the path again before reading it.
+export function reportArtifactUrl(path, taskId) {
+  if (typeof taskId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(taskId) || typeof path !== "string") return null;
+  const report = /^report:\/\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(path);
+  const parts = path.split("/");
+  const relative = path.length <= 300 && !path.includes(":") && !path.includes("\\") &&
+    !path.startsWith("/") && !/[\x00-\x1f\x7f]/.test(path) && parts.every((part) => part && part !== "." && part !== "..");
+  if (!report && !relative) return null;
+  return "/api/v1/artifacts?ref=" + encodeURIComponent(path) + "&task_id=" + encodeURIComponent(taskId) + "&offset=0&length=1048576";
+}

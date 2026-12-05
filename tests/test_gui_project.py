@@ -218,17 +218,22 @@ def run_node(script: str) -> dict:
 def test_report_model_keeps_task_scoped_paths_and_ignores_other_fields():
     out = run_node(f"""
       const m = await import({json.dumps((PROJECT_DIR / "model.js").as_uri())});
+      const shared = await import({json.dumps((STATIC_DIR / "js" / "text.js").as_uri())});
       const old = m.deliverables({{ summary: "Old", requests: [{{ to: "x", what: "y" }}], context_refs: ["report://wrong"] }});
       const first = m.deliverables({{ task_id: "A", summary: "<script>x()</script>", verdict: "ready",
         risks: ["<script>risk</script>"], usage: {{ tokens: 42 }}, paths: ["report://review.md", "reports/notes.txt"] }});
       const second = m.deliverables({{ task_id: "B", paths: ["report://review.md"] }});
       console.log(JSON.stringify({{
+        sameHelper: m.reportArtifactUrl === shared.reportArtifactUrl,
         old: old.report, first: first.report, second: second.report,
         urls: first.report.paths.map((path) => m.reportArtifactUrl(path, first.report.taskId)),
         other: m.reportArtifactUrl(second.report.paths[0], second.report.taskId),
         invalid: m.reportArtifactUrl("file:///secret", "A"),
+        invalidTask: shared.reportArtifactUrl("report://review.md", "../bad"),
+        invalidRelative: shared.reportArtifactUrl("../secret", "A"),
       }}));
     """)
+    assert out["sameHelper"] is True
     assert out["old"] is None
     assert out["first"] == {
         "taskId": "A", "verdict": "ready", "risks": ["<script>risk</script>"],
@@ -240,11 +245,16 @@ def test_report_model_keeps_task_scoped_paths_and_ignores_other_fields():
     ]
     assert out["other"] != out["urls"][0]
     assert out["invalid"] is None
+    assert out["invalidTask"] is None
+    assert out["invalidRelative"] is None
 
 
 def test_project_report_viewer_uses_safe_text_and_bounded_range():
     parts = ui_text(PROJECT_DIR / "parts.js")
+    model = (PROJECT_DIR / "model.js").read_text(encoding="utf-8")
     assert "ReportCard" in parts and "reportArtifactUrl" in parts
+    assert "function reportArtifactUrl" not in model
+    assert 'export { reportArtifactUrl } from "../../js/text.js";' in model
     assert "artifact.encoding !== \"utf-8\"" in parts
     assert "${viewer.content}" in parts
     assert "unsafeHTML" not in parts and "innerHTML" not in parts

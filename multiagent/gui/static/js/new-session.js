@@ -33,7 +33,7 @@ import { isPlanSuggested } from "./plan-draft-model.js";
 import { navigate, officeHref, routeHref, threadHref, useRoute } from "./route.js";
 import { readNewSessionMode, writeNewSessionMode } from "./shell-state.js";
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
-import { MODE_LABELS, errorText, exampleText, fmtDate, statusInfo } from "./text.js";
+import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
 import { t } from "./i18n.js";
 
 const MODES = Object.keys(MODE_LABELS);
@@ -555,16 +555,6 @@ export function SingleSession({
     ${!ready && html`<button type="button" class="btn" disabled=${busy || !task.trim() || !selected}
       ...${helpFor("chat.single_task")} onClick=${check}>${t("new_session.review_and_launch")}</button><${Help} topic="chat.single_task" compact=${true} />`}
   `;
-}
-
-function reportArtifactUrl(path, taskId) {
-  if (typeof taskId !== "string" || !/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/.test(taskId) || typeof path !== "string") return null;
-  const report = /^report:\/\/[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/.test(path);
-  const parts = path.split("/");
-  const relative = path.length <= 300 && !path.includes(":") && !path.includes("\\") &&
-    !path.startsWith("/") && !/[\x00-\x1f\x7f]/.test(path) && parts.every((part) => part && part !== "." && part !== "..");
-  if (!report && !relative) return null;
-  return "/api/v1/artifacts?ref=" + encodeURIComponent(path) + "&task_id=" + encodeURIComponent(taskId) + "&offset=0&length=1048576";
 }
 
 function ReportCard({ result, token }) {
