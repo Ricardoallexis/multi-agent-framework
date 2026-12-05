@@ -194,6 +194,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Executors: the Antigravity, Claude, Codex and Copilot CLI prompts say that risk entries, usage keys and usage text values must be non-empty after trimming whitespace, as the result check already requires.
 - Tests: the helper that reads GUI source as English or Spanish text replaces every key in one pass and caches what it reads, with the same output for every GUI file. Reading the help catalog drops from about 32 s to under 0.1 s, which takes several minutes off the suite.
 - GUI: the link that reads a task's report reference comes from one shared helper in `text.js`, used by the new-session tracking card and re-exported by the project extension, instead of two copies.
 - Executors: the Antigravity, Claude, Codex and Copilot CLI prompts describe the optional task result fields `verdict`, `risks`, `usage` and `paths` with their allowed values and limits, including the accepted shape of a path (a `report://<id>` reference or a file path relative to the working folder with `/` separators); the answer skeleton stays minimal, so a result that fills only `summary` is still valid.

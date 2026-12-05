@@ -522,11 +522,13 @@ class CodexExecutorAdapter:
             f"- requests: at most {MAX_REQUESTS} objects {{\"to\": ..., \"what\": ...}}.",
             "- patch: always null; the framework collects your changes from the working folder.",
             "- Optional result fields (add only when relevant; omit otherwise): verdict is one of \"ready\", "
-            f"\"needs_changes\", \"blocked\" or \"failed\"; risks holds up to {MAX_RISKS} short texts of at most "
-            f"{MAX_RISK_CHARS} characters each; usage is a flat map of up to {MAX_USAGE_KEYS} keys (at most "
-            f"{MAX_USAGE_KEY_CHARS} characters per key) with finite non-negative numbers (not booleans) or texts of "
-            f"at most {MAX_USAGE_TEXT_CHARS} characters; paths holds up to {MAX_RESULT_PATHS} entries of at most "
-            f"{MAX_PATH_CHARS} characters each, each either a report://<id> reference (an id of up to 100 letters, "
+            f"\"needs_changes\", \"blocked\" or \"failed\"; risks holds up to {MAX_RISKS} non-empty texts of "
+            f"at most {MAX_RISK_CHARS} characters each; usage is a flat map of up to {MAX_USAGE_KEYS} non-empty "
+            f"keys of at most {MAX_USAGE_KEY_CHARS} characters each with finite non-negative numbers (not booleans) "
+            f"or non-empty texts of at most {MAX_USAGE_TEXT_CHARS} characters; whitespace-only risks, usage keys, "
+            "and usage text values count as empty; paths holds up to "
+            f"{MAX_RESULT_PATHS} entries of at most {MAX_PATH_CHARS} characters each, each either a "
+            "report://<id> reference (an id of up to 100 letters, "
             "digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the working "
             "folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. segment).",
             f"- The whole object must fit in {MAX_RESULT_BYTES} bytes.",

@@ -243,9 +243,10 @@ def test_prompt_is_template_plus_canonical_envelope_plus_result_instruction(work
 def test_prompt_explains_optional_result_fields_without_requiring_them(workdir):
     prompt = ClaudeAdapter().render_prompt(make_request(workdir))
     for text in ('"verdict"', '"risks"', '"usage"', '"paths"', *(f'"{verdict}"' for verdict in RESULT_VERDICTS),
-                 f'{MAX_RISKS} short texts of at most {MAX_RISK_CHARS} characters each',
-                 f'{MAX_USAGE_KEYS} keys (at most {MAX_USAGE_KEY_CHARS} characters per key)',
-                 f'texts of at most {MAX_USAGE_TEXT_CHARS} characters',
+                 f'{MAX_RISKS} non-empty texts of at most {MAX_RISK_CHARS} characters each',
+                 f'{MAX_USAGE_KEYS} non-empty keys of at most {MAX_USAGE_KEY_CHARS} characters each',
+                 f'non-empty texts of at most {MAX_USAGE_TEXT_CHARS} characters',
+                 'whitespace-only risks, usage keys, and usage text values count as empty',
                  f'{MAX_RESULT_PATHS} entries of at most {MAX_PATH_CHARS} characters each',
                  'report://<id> reference', 'file path relative to the working folder with / separators',
                  f'{MAX_RESULT_BYTES} bytes'):
