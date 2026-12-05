@@ -24,6 +24,8 @@ from multiagent.executors import acp, acp_probe, process
 from multiagent.gui.token import ensure_token
 from multiagent.services import ApplicationServices, ServiceError
 
+SHELL_SCRIPT = "C:/tools/agent.cmd" if os.name == "nt" else "/opt/tools/agent.sh"
+
 FAKE = r'''
 import json, os, sys
 log = os.path.join(os.path.dirname(os.path.abspath(__file__)), "peer.jsonl")
@@ -727,7 +729,7 @@ def test_a_reserved_or_malformed_id_in_the_file_is_not_listed_anywhere(world):
 
 @pytest.mark.parametrize("changes,reason", [
     ({"executable": "relative/agent"}, "executable_not_absolute"),
-    ({"executable": "C:/tools/agent.cmd"}, "executable_is_shell_script"),
+    ({"executable": SHELL_SCRIPT}, "executable_is_shell_script"),
     ({"executable": "FORBIDDEN"}, "executable_in_writable_folder"),
     ({"args": ["{task}"]}, "argument_has_placeholder"),
     ({"args": ["a;b"]}, "argument_has_shell_syntax"),

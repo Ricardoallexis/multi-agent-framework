@@ -1,9 +1,15 @@
 from pathlib import Path
+import os
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
+
+# The GUI tests assert Spanish UI text. Node takes navigator.language from the OS locale (Node 21+)
+# or has no navigator (Node 20), so pin it: the suite gives the same result on every machine.
+NODE_LANGUAGE = Path(__file__).with_name("node_language.mjs").as_uri()
+os.environ["NODE_OPTIONS"] = f'{os.environ.get("NODE_OPTIONS", "")} --import={NODE_LANGUAGE}'.strip()
 
 import pytest
 

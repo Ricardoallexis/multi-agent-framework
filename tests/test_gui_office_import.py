@@ -190,6 +190,7 @@ def test_card_uses_plain_levels_and_declaration_names():
     }
 
 
+@needs_node
 def test_card_marks_every_area_local_only_when_the_office_is(gui, tmp_path):
     folder = write_office(tmp_path / "office-local", areas=("one", "two"))
     document = (folder / "office.yaml").read_text(encoding="utf-8")
@@ -251,6 +252,7 @@ def test_install_without_decision_is_refused(gui, tmp_path):
     assert response.json()["detail"]["details"]["reason"] == "office_install_not_approved"
 
 
+@needs_node
 def test_risk_ack_only_when_asked(gui, tmp_path):
     data_only = post(gui, "/stage-zip", zip_body(write_office(tmp_path / "plain")))
     assert data_only.status_code == 200

@@ -130,6 +130,7 @@ def test_the_dialog_is_native_traps_the_focus_and_gives_it_back():
     assert "document" not in model.replace("no DOM", "") and "localStorage" not in model
 
 
+@needs_node
 def test_no_shortcut_the_browser_keeps_is_listed():
     texts = dictionary("en", "quick-guide.js")
     listed = " ".join(texts.values())
