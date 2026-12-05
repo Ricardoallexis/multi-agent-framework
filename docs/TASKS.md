@@ -419,7 +419,12 @@ inside that task's effective work folder. A relative entry from a result's
 `paths[]`, such as `reports/summary.txt`, uses the same call and task ID. The
 HTTP endpoint takes `?task_id=backend`; the CLI takes `artifact get
 report://review.md --task backend`. Report paths cannot be absolute, contain
-`..` components, or traverse links or junctions. Only regular files can be
+`..` components, or traverse links or junctions. Ancestors above a configured
+work folder are resolved once as operator configuration. A relative configured
+work folder is rejected with `workdir_invalid`; the task's work folder itself
+and everything inside it still reject links and junctions. A configured work folder
+containing a `..` component is rejected during report reads (422), even though the
+executor accepts it. Only regular files can be
 read; a hard link is an ordinary file and is read like one. The entire file must be at most 1 MiB, even for a shorter range; `offset`
 must be within the file and `length` from 1 byte through 1 MiB. Report ranges
 return exact bytes, as UTF-8 when valid text or base64 otherwise, with the

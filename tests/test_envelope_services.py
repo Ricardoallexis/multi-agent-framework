@@ -14,6 +14,7 @@ import pytest
 
 from multiagent.config import Settings
 from multiagent.services import ApplicationServices, EnvelopeServices, ServiceError
+from multiagent.services import envelopes as envelope_module
 from multiagent.tasks.envelopes import TASK_ENVELOPE_FIELDS, TASK_RESULT_FIELDS, task_envelope_sha256
 
 PATCH = b"diff --git a/src/a.py b/src/a.py\n+print('a')\n"
@@ -398,7 +399,176 @@ def test_get_artifact_report_rejects_junctions(services, tmp_path):
     nested.mkdir()
     (nested / "review.txt").write_text("nested")
     services.system.catalog.executor_routing["task_workdirs"] = {"A": str(junction / "nested")}
+    assert services.envelopes.get_artifact("report://review.txt", task_id="A")["content"] == "nested"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX symbolic links only")
+def test_get_artifact_report_resolves_only_configured_ancestors(services, tmp_path):
+    outside = tmp_path / "outside"
+    nested = outside / "nested"
+    nested.mkdir(parents=True)
+    (nested / "review.txt").write_text("nested")
+    ancestor = tmp_path / "ancestor"
+    ancestor.symlink_to(outside, target_is_directory=True)
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(ancestor / "nested")}
+    assert services.envelopes.get_artifact("report://review.txt", task_id="A")["content"] == "nested"
+    assert services.envelopes.get_artifact("review.txt", task_id="A")["content"] == "nested"
+
+
+@pytest.mark.parametrize("source", ["task", "declaration"])
+@pytest.mark.parametrize("relative", ["relative/folder", "C:relative"] if os.name == "nt" else ["relative/folder"])
+def test_get_artifact_report_rejects_relative_configured_workdir(services, source, relative):
+    task_id = "A"
+    if source == "task":
+        services.system.catalog.executor_routing["task_workdirs"] = {"A": relative}
+    else:
+        task_id = "C"
+        services.tasks.create_task("G", task_id, "Task C", actor="user", preferred="codex_cli")
+        services.executors.registry.config["executors"]["codex_cli"]["workdir"] = relative
+    caught = error(lambda: services.envelopes.get_artifact("report://review.txt", task_id=task_id))
+    assert (caught.status, caught.code, caught.details["reason"]) == (409, "invalid_state", "workdir_invalid")
+
+
+@pytest.mark.parametrize("configured", ["bad\x00name/task", "task\x00"])
+def test_get_artifact_report_rejects_configured_workdir_with_nul(services, tmp_path, configured):
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(tmp_path / configured)}
+    caught = error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A"))
+    assert (caught.status, caught.code, caught.details["reason"]) == (409, "invalid_state", "workdir_invalid")
+
+
+def test_get_artifact_report_rejects_ancestor_link_loop(services, tmp_path):
+    first, second = tmp_path / "first", tmp_path / "second"
+    if os.name == "nt":
+        for link, target in ((first, second), (second, first)):
+            created = subprocess.run(["cmd", "/c", "mklink", "/J", str(link), str(target)],
+                                     capture_output=True, text=True, check=False)
+            if created.returncode != 0:
+                pytest.skip("Junction creation is unavailable")
+    else:
+        first.symlink_to(second, target_is_directory=True)
+        second.symlink_to(first, target_is_directory=True)
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(first / "task")}
     assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == "invalid_request"
+
+
+def test_get_artifact_report_rejects_invalid_configured_root(services, tmp_path):
+    for configured, expected in ((str(tmp_path.anchor), "invalid_request"),
+                                 (str(tmp_path / "missing" / "task"), "not_found"),
+                                 (str(tmp_path / "parent" / ".." / "task"), "invalid_request")):
+        services.system.catalog.executor_routing["task_workdirs"] = {"A": configured}
+        assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == expected
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX directory handles only")
+def test_get_artifact_report_rejects_posix_parent_changed_before_open(services, tmp_path, monkeypatch):
+    parent = tmp_path / "parent"
+    root = parent / "task"
+    root.mkdir(parents=True)
+    (root / "review.txt").write_text("original")
+    substitute = tmp_path / "substitute"
+    (substitute / "task").mkdir(parents=True)
+    (substitute / "task" / "review.txt").write_text("substitute")
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(root)}
+    original_open = os.open
+    swapped = False
+
+    def swap_then_open(path, flags, *args, **kwargs):
+        nonlocal swapped
+        if path == parent and not swapped:
+            swapped = True
+            parent.rename(tmp_path / "kept")
+            substitute.rename(parent)
+        return original_open(path, flags, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == "invalid_request"
+    assert swapped
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory handles only")
+def test_get_artifact_report_rejects_windows_parent_volume_mismatch(services, tmp_path, monkeypatch):
+    parent = tmp_path / "parent"
+    root = parent / "task"
+    root.mkdir(parents=True)
+    (root / "review.txt").write_text("inside")
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(root)}
+    resolved_parent = parent.resolve(strict=True)
+    real_stat = os.stat
+    patched_calls = 0
+
+    def changed_volume(path, *args, **kwargs):
+        nonlocal patched_calls
+        result = real_stat(path, *args, **kwargs)
+        if os.fspath(path) == os.fspath(resolved_parent):
+            patched_calls += 1
+            values = list(result)
+            values[2] = result.st_dev ^ 1
+            return os.stat_result(values)
+        return result
+
+    monkeypatch.setattr(os, "stat", changed_volume)
+    assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == "invalid_request"
+    assert patched_calls > 0
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory handles only")
+def test_windows_handle_identity_matches_stat(tmp_path):
+    from ctypes import wintypes
+
+    directory = tmp_path / "directory"
+    directory.mkdir()
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.CreateFileW.argtypes = [wintypes.LPCWSTR, wintypes.DWORD, wintypes.DWORD,
+                                   ctypes.c_void_p, wintypes.DWORD, wintypes.DWORD, wintypes.HANDLE]
+    kernel.CreateFileW.restype = wintypes.HANDLE
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    handle = kernel.CreateFileW(str(directory), 0x80 | 0x20, 7, None, 3, 0x02000000, None)
+    assert handle != ctypes.c_void_p(-1).value
+    try:
+        info = os.stat(directory)
+        assert envelope_module._windows_handle_identity(handle) == (info.st_dev, info.st_ino)
+    finally:
+        assert kernel.CloseHandle(handle)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory handles only")
+def test_get_artifact_report_rejects_windows_parent_changed_before_open(services, tmp_path, monkeypatch):
+    parent = tmp_path / "parent"
+    root = parent / "task"
+    root.mkdir(parents=True)
+    (root / "review.txt").write_text("original")
+    substitute = tmp_path / "substitute"
+    (substitute / "task").mkdir(parents=True)
+    (substitute / "task" / "review.txt").write_text("substitute")
+    services.system.catalog.executor_routing["task_workdirs"] = {"A": str(root)}
+    real_dll = ctypes.WinDLL
+    real_kernel = real_dll("kernel32", use_last_error=True)
+    real_open = real_kernel.CreateFileW
+    swapped = False
+
+    class ParentOpen:
+        def __setattr__(self, name, value):
+            setattr(real_open, name, value)
+
+        def __call__(self, *args):
+            nonlocal swapped
+            if args[0] == str(parent) and not swapped:
+                swapped = True
+                parent.rename(tmp_path / "kept")
+                substitute.rename(parent)
+            return real_open(*args)
+
+    class KernelDll:
+        CreateFileW = ParentOpen()
+
+        def __getattr__(self, name):
+            return getattr(real_kernel, name)
+
+    monkeypatch.setattr(ctypes, "WinDLL", lambda name, *args, **kwargs:
+                        KernelDll() if name == "kernel32" else real_dll(name, *args, **kwargs))
+    assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == "invalid_request"
+    assert swapped
 
 
 @pytest.mark.skipif(os.name != "nt", reason="Windows native handle race only")

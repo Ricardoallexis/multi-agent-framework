@@ -192,6 +192,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Tasks: reading a `report://<id>` reference or a relative result path resolves the folders above a configured task work folder once, as operator configuration, so a work folder under a Windows junction or a POSIX symbolic link can be read; the task folder itself and everything inside it still refuse links and junctions. A relative configured work folder, or one with a NUL character, is refused with `workdir_invalid` (409) as the executor does, and one with a `..` component is refused for report reads (422).
 - Performance: a filtered `list_tasks` or `ready_tasks` skips the edge and blocker work for tasks that the group, assignee, authorization, activity or closed-status filters already drop; open tasks filtered by `ready` or `blocked` still work out their blockers, and the views and their order are unchanged.
 - Performance: a cold `list_tasks` works out each task's edges, blockers and status once and turns empty JSON columns into fresh containers without the parser: in B2 the median read of 2000 tasks fell from 242 ms to 131 ms and of 500 tasks from 47 ms to 36 ms, with the same views, one connection lease and no new SQLite opens.
 - Tasks: closing an activity takes one connection and two full task reads instead of three of each, and the context refresh still runs after the commit.

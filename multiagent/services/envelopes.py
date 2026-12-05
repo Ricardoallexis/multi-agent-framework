@@ -237,13 +237,18 @@ def _report_parts(ref: str) -> tuple[str, ...]:
     return parts
 
 
-def _open_posix_report(root: Path, parts: tuple[str, ...]):
+def _open_posix_report(root: Path, parent: Path, identity: tuple[int, int], parts: tuple[str, ...]):
     if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_DIRECTORY"):
         raise _invalid("ref", "Safe report reads are unavailable on this platform")
     flags = os.O_RDONLY | os.O_NOFOLLOW
-    directory = os.open(root.anchor, flags | os.O_DIRECTORY)
+    directory = os.open(parent, flags | os.O_DIRECTORY)
     try:
-        for part in (*root.parts[1:], *parts[:-1]):
+        opened = os.fstat(directory)
+        current = os.stat(parent, follow_symlinks=False)
+        if ((opened.st_dev, opened.st_ino) != identity
+                or (current.st_dev, current.st_ino) != identity):
+            raise _invalid("ref", "Report parent changed during opening")
+        for part in (root.name, *parts[:-1]):
             child = os.open(part, flags | os.O_DIRECTORY, dir_fd=directory)
             os.close(directory)
             directory = child
@@ -259,7 +264,49 @@ def _open_posix_report(root: Path, parts: tuple[str, ...]):
         os.close(directory)
 
 
-def _open_windows_report(root: Path, parts: tuple[str, ...]):
+if os.name == "nt":
+    def _windows_handle_identity(handle) -> tuple[int, int]:
+        """Return the full volume and file identity used by Windows os.stat."""
+        import ctypes
+        from ctypes import wintypes
+
+        class FileIdInfo(ctypes.Structure):
+            _fields_ = [("VolumeSerialNumber", ctypes.c_ulonglong),
+                        ("FileId", ctypes.c_ubyte * 16)]
+
+        class FileInformation(ctypes.Structure):
+            _fields_ = [("dwFileAttributes", wintypes.DWORD), ("ftCreationTime", wintypes.FILETIME),
+                        ("ftLastAccessTime", wintypes.FILETIME), ("ftLastWriteTime", wintypes.FILETIME),
+                        ("dwVolumeSerialNumber", wintypes.DWORD), ("nFileSizeHigh", wintypes.DWORD),
+                        ("nFileSizeLow", wintypes.DWORD), ("nNumberOfLinks", wintypes.DWORD),
+                        ("nFileIndexHigh", wintypes.DWORD), ("nFileIndexLow", wintypes.DWORD)]
+
+        kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel.GetFileInformationByHandleEx.argtypes = [wintypes.HANDLE, ctypes.c_int,
+                                                        ctypes.c_void_p, wintypes.DWORD]
+        kernel.GetFileInformationByHandleEx.restype = wintypes.BOOL
+        kernel.GetFileInformationByHandle.argtypes = [wintypes.HANDLE, ctypes.POINTER(FileInformation)]
+        kernel.GetFileInformationByHandle.restype = wintypes.BOOL
+
+        def legacy_identity() -> tuple[int, int]:
+            info = FileInformation()
+            if not kernel.GetFileInformationByHandle(handle, ctypes.byref(info)):
+                raise OSError(ctypes.get_last_error(), "Cannot inspect report handle")
+            return info.dwVolumeSerialNumber, (info.nFileIndexHigh << 32) | info.nFileIndexLow
+
+        info = FileIdInfo()
+        if not kernel.GetFileInformationByHandleEx(handle, 18, ctypes.byref(info), ctypes.sizeof(info)):
+            error = ctypes.get_last_error()
+            if error in (1, 50, 87):  # The filesystem does not support FileIdInfo.
+                return legacy_identity()
+            raise OSError(error, "Cannot inspect report handle")
+        file_id = int.from_bytes(info.FileId, "little")
+        if not file_id:
+            return info.VolumeSerialNumber, legacy_identity()[1]
+        return info.VolumeSerialNumber, file_id
+
+
+def _open_windows_report(root: Path, parent: Path, identity: tuple[int, int], parts: tuple[str, ...]):
     # Relative native opens keep each parent directory handle fixed across a rename or link swap.
     import ctypes
     import msvcrt
@@ -298,23 +345,37 @@ def _open_windows_report(root: Path, parts: tuple[str, ...]):
                                     wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG]
     native.NtCreateFile.restype = ctypes.c_long
 
-    def check(handle, directory: bool) -> None:
+    def check(handle, directory: bool) -> FileInformation:
         info = FileInformation()
         if not kernel.GetFileInformationByHandle(handle, ctypes.byref(info)):
             raise OSError(ctypes.get_last_error(), "Cannot inspect report handle")
         attrs = info.dwFileAttributes
         if attrs & 0x400 or bool(attrs & 0x10) != directory:  # reparse point / directory
             raise _invalid("ref", "Report path contains a link or an invalid file type")
+        return info
+
+    def open_parent():
+        handle = kernel.CreateFileW(str(parent), 0x80 | 0x20, 7, None, 3,
+                                    0x02000000 | 0x00200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise OSError(ctypes.get_last_error(), "Cannot open report parent")
+        handles.append(handle)
+        return handle
 
     handles = []
     try:
-        current = kernel.CreateFileW(root.anchor, 0x80 | 0x20, 7, None, 3,
-                                     0x02000000 | 0x00200000, None)
-        if current == ctypes.c_void_p(-1).value:
-            raise OSError(ctypes.get_last_error(), "Cannot open report root")
-        handles.append(current)
+        reference = open_parent()
+        check(reference, True)
+        if _windows_handle_identity(reference) != identity:
+            raise _invalid("ref", "Report parent changed during opening")
+        current = open_parent()
         check(current, True)
-        components = (*root.parts[1:], *parts)
+        if _windows_handle_identity(current) != identity:
+            raise _invalid("ref", "Report parent changed during opening")
+        current_stat = os.stat(parent, follow_symlinks=False)
+        if (current_stat.st_dev, current_stat.st_ino) != identity:
+            raise _invalid("ref", "Report parent changed during opening")
+        components = (root.name, *parts)
         for index, part in enumerate(components):
             directory = index != len(components) - 1
             name = ctypes.create_unicode_buffer(part)
@@ -760,9 +821,29 @@ class EnvelopeServices:
         declaration = config.get(executor_id, {}) if isinstance(config, Mapping) else {}
         if not isinstance(declaration, Mapping):
             declaration = {}
+        catalog = getattr(self._services.system, "catalog", None)
+        routing = getattr(catalog, "executor_routing", {}) or {}
+        per_task = routing.get("task_workdirs", {}) if isinstance(routing, Mapping) else {}
+        configured = (per_task.get(task_id) if isinstance(per_task, Mapping) else None) or declaration.get("workdir")
+        if configured and ("\x00" in str(configured) or not Path(str(configured)).is_absolute()):
+            raise _conflict("The configured work folder is not an existing absolute folder",
+                            reason="workdir_invalid", executor_id=executor_id)
         root = Path(executors._workdir_key(task_id, declaration))
+        if not root.name or (configured and ".." in Path(str(configured)).parts):
+            raise _invalid("ref", "Configured work folder has an invalid component")
         try:
-            with (_open_windows_report(root, parts) if os.name == "nt" else _open_posix_report(root, parts)) as stream:
+            # Ancestors are operator configuration. Resolve them once, then keep the
+            # verified parent handle fixed while opening the task folder and report.
+            try:
+                parent = root.parent.resolve(strict=True)
+            except RuntimeError:
+                raise _invalid("ref", "Report parent contains a link loop") from None
+            parent_stat = os.stat(parent, follow_symlinks=False)
+            if not stat.S_ISDIR(parent_stat.st_mode):
+                raise _invalid("ref", "Report parent is not a directory")
+            identity = parent_stat.st_dev, parent_stat.st_ino
+            opener = _open_windows_report if os.name == "nt" else _open_posix_report
+            with opener(root, parent, identity, parts) as stream:
                 size = os.fstat(stream.fileno()).st_size
                 if size > MAX_REPORT_FILE_BYTES:
                     raise _invalid("ref", "Report exceeds the 1 MiB file limit", limit=MAX_REPORT_FILE_BYTES)

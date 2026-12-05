@@ -615,6 +615,21 @@ def test_a_folder_held_by_another_process_makes_the_launch_wait_and_then_run(fak
     assert services.executors.run_task("T1", "antigravity_cli", model=MODEL)["outcome"] == "submitted"
 
 
+def test_workdir_key_and_executor_rejection_are_unchanged(fake, tmp_path):
+    services, _ = agy_world(tmp_path, fake)
+    executors = services.executors
+    default = services.settings.executor_workdir_root / "task-T1"
+    assert executors._workdir_key("T1", {}) == os.path.normcase(os.path.abspath(default))
+    configured = tmp_path / "configured"
+    configured.mkdir()
+    declaration = {"workdir": str(configured)}
+    assert executors._workdir_key("T1", declaration) == os.path.normcase(os.path.abspath(configured))
+    relative = {"workdir": "relative/folder"}
+    assert executors._workdir_key("T1", relative) == os.path.normcase(os.path.abspath("relative/folder"))
+    refused(lambda: executors._workdir("T1", SimpleNamespace(declaration=relative, executor_id="antigravity_cli")),
+            reason="workdir_invalid")
+
+
 def agy_plans(gemini_used, other_used, minutes=120):
     reset = (datetime.now(timezone.utc) + timedelta(minutes=minutes)).isoformat()
     return {"apps": [{"app": "antigravity", "windows": [
