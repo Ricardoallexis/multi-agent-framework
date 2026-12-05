@@ -2,7 +2,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /* Guided chat of "Nueva sesión" (GUI2-T03). Uses the colours and sizes of app.css (index.html links this file after it);
    every target is at least var(--target) (44 px) and the layout works down to 375 px. */
-.ns { display: flex; flex-direction: column; gap: 16px; max-width: 720px; min-width: 0; }
+.ns { display: flex; flex-direction: column; gap: 16px; width: 100%; max-width: 720px; margin-inline: auto; min-width: 0; }
 .ns-intro { display: flex; flex-direction: column; gap: 4px; }
 .ns-title { margin: 8px 0 0; font-size: 1.5rem; font-weight: 600; line-height: 1.25; }
 .ns-lead { margin: 0; color: var(--muted); line-height: 1.6; }

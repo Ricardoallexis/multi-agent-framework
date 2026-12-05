@@ -135,6 +135,7 @@ function App({ token }) {
   const section = route.section;
   useEffect(() => { window.scrollTo(0, 0); }, [section]);   // a new screen starts at its top, not at the old one's scroll
   const creating = section === NEW_SECTION;
+  const showHeading = !(creating && !route.id && mode === "simple");
   const tree = section === TREE_SECTION;
   const sections = allSections(mode);
   const current = sections.find((s) => s.id === section);
@@ -150,7 +151,7 @@ function App({ token }) {
   const hasSubject = Boolean(subjectOf(context, context.section === "sessions" ? context.id : null));   // a session or a run is open
   return html`<${Shell} status=${status} statusText=${STATUS_TEXT[status]} mock=${mock} sidebar=${sidebar} panel=${panel}
     hasSubject=${hasSubject} contextDot=${contextDot}>
-    ${section === "usage" ? html`<h2 id="usage-title">${t("main.usage")}</h2>` : html`<h2>${creating ? t("main.new_session") : tree ? t("main.agent_tree") : inPending ? t("main.pending") : current?.label}</h2>`}
+    ${!showHeading ? null : section === "usage" ? html`<h2 id="usage-title">${t("main.usage")}</h2>` : html`<h2>${creating ? t("main.new_session") : tree ? t("main.agent_tree") : inPending ? t("main.pending") : current?.label}</h2>`}
     ${blocked && html`<${AdvancedOnly} token=${token} />`}
     ${!blocked && entry?.topic && html`<${Help} key=${entry.id} topic=${entry.topic} />`}
     <${Sessions} token=${token} route=${route} active=${section === "sessions" && !blocked} mode=${mode} />
@@ -170,7 +171,7 @@ function App({ token }) {
     ${inPending && html`<${PendingScreen} views=${pendingViews} route=${route} token=${token} status=${status} mock=${mock} />`}
     ${views.map((view) => !blocked && !inPending && section === view.id && html`<${view.component} key=${view.id} token=${token} status=${status} mock=${mock} route=${route} />`)}
     ${failed.length > 0 && html`<p class="muted small" role="status">${t("main.load_failed")} ${failed.map((item) => item.id).join(", ")}.</p>`}
-    ${lastEvent && html`<p class="muted small">${t("main.latest_event")} ${lastEvent}</p>`}
+    ${mode === "advanced" && lastEvent && html`<p class="muted small">${t("main.latest_event")} ${lastEvent}</p>`}
   <//>`;
 }
 

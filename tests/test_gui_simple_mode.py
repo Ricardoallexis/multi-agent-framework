@@ -265,6 +265,18 @@ def test_advanced_only_text_and_the_line_with_its_button():
     assert "navigate(" not in main[main.index("function AdvancedOnly"):main.index("function NoToken")]
 
 
+def test_new_session_heading_and_event_counter_follow_the_mode():
+    main = (JS / "main.js").read_text(encoding="utf-8")
+    assert 'const showHeading = !(creating && !route.id && mode === "simple")' in main
+    assert '${!showHeading ? null : section === "usage"' in main
+    assert '${mode === "advanced" && lastEvent && html`<p class="muted small">${t("main.latest_event")} ${lastEvent}</p>`}' in main
+    assert 'onEvent: (event) => { setLastEvent(event.id); publishEvent(event); }' in main
+    assert '<h1 class="ns-title">${t("new_session.home_title")}</h1>' in (JS / "new-session.js").read_text(encoding="utf-8")
+    sidebar = (JS / "sidebar.js").read_text(encoding="utf-8")
+    assert 'onClick=${() => navigate(NEW_SECTION)}' in sidebar
+    assert 'aria-keyshortcuts="Control+K"' in sidebar and 'setPaletteOpen(true)' in sidebar
+
+
 def test_gui_mode_has_no_local_storage():
     source = read("gui-mode.js")
     assert "localStorage" not in source and "sessionStorage" not in source and "indexedDB" not in source

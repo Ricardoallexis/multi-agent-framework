@@ -265,6 +265,17 @@ def test_stylesheet_has_dark_mode_neutral_tokens_one_accent_and_the_plex_font_st
         assert forbidden not in sheet, forbidden
 
 
+def test_new_session_column_is_centered_without_a_fixed_mobile_width():
+    source = re.sub(r"/\*.*?\*/", "", (STATIC_DIR / "new-session.css").read_text(encoding="utf-8"), flags=re.S)
+    column = rule(source, ".ns")
+    assert re.search(r"\bwidth:\s*100%\s*;", column)
+    assert re.search(r"\bmax-width:\s*720px\s*;", column)
+    assert re.search(r"\bmargin-inline:\s*auto\s*;", column)
+    assert re.search(r"\bmin-width:\s*0\s*;", column)
+    # The threads are "ns thread-view": their own rule must not undo the centering.
+    assert not re.search(r"\b(margin|max-width)\b", rule(source, ".thread-view"))
+
+
 def test_stylesheet_has_the_drawer_and_the_stacking_rules_below_900px():
     sheet = css()
     narrow = media(sheet, "(max-width: 899.98px)")
