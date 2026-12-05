@@ -237,6 +237,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- Tasks: an integer in a task result's `usage` with more than 4300 digits (or more than Python's lower configured limit) is refused as an invalid request for that `usage` field (422) instead of escaping as a serialization error.
 - GUI: deleting the history of an ACP conversation that is still opening without a saved history now answers 404 instead of reporting a deletion that did not happen; the conversation keeps opening.
 - GUI: deleting a saved ACP conversation while it is still opening now closes it with a 409 and leaves no session or file behind, even before its file exists or its first turn starts; a history file that cannot be created is now marked as not saved under the conversation's lock.
 - GUI: deleting one or all saved ACP conversations while a turn is being saved now waits for that save, so no "history not saved" error appears and no file is left behind; deleting all of them while a conversation that keeps history is still opening closes it with a 409 and deletes its new file.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import ast
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -302,6 +303,8 @@ def test_task_result_preserves_known_optionals_and_drops_unknown_fields():
     ({"usage": {"negative": -1}}, "usage.negative"),
     ({"usage": {"nan": float("nan")}}, "usage.nan"),
     ({"usage": {"infinity": float("inf")}}, "usage.infinity"),
+    ({"usage": {"huge": 10**4301}}, "usage.huge"),
+    ({"usage": {"extreme": 10**20000}}, "usage.extreme"),
     ({"usage": {"": 1}}, "usage"),
     ({"usage": {"x" * 65: 1}}, "usage"),
     ({"usage": {f"key{i}": i for i in range(17)}}, "usage"),
@@ -311,6 +314,22 @@ def test_task_result_rejects_invalid_optionals(changes, field):
     with pytest.raises(EnvelopeError) as raised:
         submit(result(**changes))
     assert raised.value.field == field
+
+
+@pytest.mark.parametrize("configured", [640, 4300, 10000, 0])
+def test_task_result_usage_integer_digit_limit(configured):
+    original = sys.get_int_max_str_digits()
+    try:
+        sys.set_int_max_str_digits(configured)
+        max_digits = min(4300, configured) if configured else 4300
+        allowed = 10**max_digits - 1
+        accepted = submit(result(usage={"count": allowed}))
+        assert accepted["usage"]["count"] == allowed
+        with pytest.raises(EnvelopeError) as raised:
+            submit(result(usage={"count": 10**max_digits}))
+        assert raised.value.field == "usage.count"
+    finally:
+        sys.set_int_max_str_digits(original)
 
 
 def test_task_result_optional_content_changes_replay_and_hash():

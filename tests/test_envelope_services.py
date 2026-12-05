@@ -751,6 +751,14 @@ def test_submit_result_validates_the_result(services, result, field):
     assert services.tasks.get_task("A")["state"] == "running"
 
 
+def test_submit_result_rejects_oversized_usage_integer(services):
+    start(services)
+    caught = error(lambda: services.envelopes.submit_result(
+        "A", {"summary": "Done.", "usage": {"huge": 10**4301}}, actor="agent:a"))
+    assert (caught.code, caught.status, caught.details["field"]) == ("invalid_request", 422, "usage.huge")
+    assert services.tasks.get_task("A")["state"] == "running"
+
+
 def test_a_new_attempt_takes_a_new_result_and_plain_submit_still_works(services):
     env, tasks = services.envelopes, services.tasks
     start(services)

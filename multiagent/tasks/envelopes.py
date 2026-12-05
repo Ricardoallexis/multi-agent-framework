@@ -39,6 +39,7 @@ import hashlib
 import json
 import math
 import re
+import sys
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -476,6 +477,10 @@ def _usage(value: Any) -> dict[str, int | float | str]:
     if not isinstance(value, dict) or len(value) > MAX_USAGE_KEYS:
         raise EnvelopeError("usage", f"usage must be an object with at most {MAX_USAGE_KEYS} keys")
     usage: dict[str, int | float | str] = {}
+    configured = sys.get_int_max_str_digits()
+    max_digits = min(4300, configured) if configured > 0 else 4300
+    max_value = 10 ** max_digits - 1
+    max_bits = max_value.bit_length()
     for raw_key, raw_value in value.items():
         key = _text("usage", raw_key, maximum=MAX_USAGE_KEY_CHARS)
         if key in usage:
@@ -485,6 +490,10 @@ def _usage(value: Any) -> dict[str, int | float | str]:
         if isinstance(raw_value, (int, float)):
             if raw_value < 0 or (isinstance(raw_value, float) and not math.isfinite(raw_value)):
                 raise EnvelopeError(f"usage.{key}", "usage numbers must be finite and non-negative")
+            if isinstance(raw_value, int):
+                bits = raw_value.bit_length()
+                if bits > max_bits or (bits == max_bits and raw_value > max_value):
+                    raise EnvelopeError(f"usage.{key}", "usage integers exceed the maximum allowed size")
             # -0.0 equals 0.0 but serializes apart: store 0.0 so equal values replay with one hash.
             usage[key] = 0.0 if isinstance(raw_value, float) and raw_value == 0 else raw_value
         elif isinstance(raw_value, str):
