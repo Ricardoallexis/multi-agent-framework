@@ -43,7 +43,10 @@ from multiagent.routing import validate_executor_config
 from multiagent.services.assignment import AssignmentServices
 from multiagent.services.errors import ServiceError
 from multiagent.sessions.usage_sources import parse_agy_usage
-from multiagent.tasks.envelopes import TASK_RESULT_SCHEMA, build_task_envelope
+from multiagent.tasks.envelopes import (
+    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
+    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, build_task_envelope, validate_task_result,
+)
 
 from test_executor_services import RESULT, attempt_events, make_services, refused, routing_config
 
@@ -321,6 +324,26 @@ def test_the_prompt_carries_the_envelope_the_rules_and_the_result_file_only_for_
     assert result_file_name(make_request(workdir)) not in read
     write = adapter.render_prompt(make_request(workdir, write=True))
     assert "Permission for this run: WRITE" in write and result_file_name(make_request(workdir)) in write
+
+
+def test_the_prompt_explains_optional_result_fields_without_requiring_them(adapter, workdir):
+    prompt = adapter.render_prompt(make_request(workdir))
+    for text in ('"verdict"', '"risks"', '"usage"', '"paths"', *(f'"{verdict}"' for verdict in RESULT_VERDICTS),
+                 f'{MAX_RISKS} short texts of at most {MAX_RISK_CHARS} characters each',
+                 f'{MAX_USAGE_KEYS} keys (at most {MAX_USAGE_KEY_CHARS} characters per key)',
+                 f'texts of at most {MAX_USAGE_TEXT_CHARS} characters',
+                 f'{MAX_RESULT_PATHS} entries of at most {MAX_PATH_CHARS} characters each',
+                 'report://<id> reference', 'file path relative to the working folder with / separators',
+                 f'{MAX_RESULT_BYTES} bytes'):
+        assert text in prompt
+    skeleton = json.loads(prompt.split("```json\n", 1)[1].split("\n```", 1)[0])
+    skeleton["summary"] = "Reviewed the task."
+    plain = validate_task_result(skeleton, task_id="GEM-T99", attempt=1, agent="antigravity_cli")
+    assert all(field not in plain for field in ("verdict", "risks", "usage", "paths"))
+    skeleton.update(verdict="ready", risks=["Check deployment"], usage={"tokens": 5, "source": "estimate"},
+                    paths=["report://summary", "src/app.py"])
+    enriched = validate_task_result(skeleton, task_id="GEM-T99", attempt=1, agent="antigravity_cli")
+    assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
 
 
 # --------------------------------------------------------------------------- a run

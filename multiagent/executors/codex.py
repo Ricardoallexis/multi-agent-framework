@@ -65,8 +65,9 @@ from ..routing.executor_capabilities import (
     SupportState, ExecutorDescriptor, descriptor_from_declaration, validate_executor_descriptor,
 )
 from ..tasks.envelopes import (
-    MAX_CONTRACT_CHANGES_CHARS, MAX_DECISION_CHARS, MAX_DECISIONS, MAX_REQUESTS, MAX_RESULT_BYTES,
-    MAX_SUMMARY_CHARS, MAX_TEST_NOT_RUN_CHARS, MAX_TESTS_NOT_RUN, TASK_RESULT_SCHEMA, EnvelopeError,
+    MAX_CONTRACT_CHANGES_CHARS, MAX_DECISION_CHARS, MAX_DECISIONS, MAX_PATH_CHARS, MAX_REQUESTS, MAX_RESULT_BYTES,
+    MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_SUMMARY_CHARS, MAX_TEST_NOT_RUN_CHARS, MAX_TESTS_NOT_RUN,
+    MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS, MAX_USAGE_TEXT_CHARS, TASK_RESULT_SCHEMA, EnvelopeError,
     canonical_json, validate_task_envelope, validate_task_result,
 )
 from . import limits, process
@@ -520,6 +521,14 @@ class CodexExecutorAdapter:
             f"- tests_not_run: at most {MAX_TESTS_NOT_RUN} texts of at most {MAX_TEST_NOT_RUN_CHARS} characters.",
             f"- requests: at most {MAX_REQUESTS} objects {{\"to\": ..., \"what\": ...}}.",
             "- patch: always null; the framework collects your changes from the working folder.",
+            "- Optional result fields (add only when relevant; omit otherwise): verdict is one of \"ready\", "
+            f"\"needs_changes\", \"blocked\" or \"failed\"; risks holds up to {MAX_RISKS} short texts of at most "
+            f"{MAX_RISK_CHARS} characters each; usage is a flat map of up to {MAX_USAGE_KEYS} keys (at most "
+            f"{MAX_USAGE_KEY_CHARS} characters per key) with finite non-negative numbers (not booleans) or texts of "
+            f"at most {MAX_USAGE_TEXT_CHARS} characters; paths holds up to {MAX_RESULT_PATHS} entries of at most "
+            f"{MAX_PATH_CHARS} characters each, each either a report://<id> reference (an id of up to 100 letters, "
+            "digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the working "
+            "folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. segment).",
             f"- The whole object must fit in {MAX_RESULT_BYTES} bytes.",
             "",
         ])

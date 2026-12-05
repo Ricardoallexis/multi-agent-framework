@@ -33,8 +33,9 @@ from multiagent.executors.registry import ExecutorRegistry
 from multiagent.routing import SupportState, validate_executor_config
 from multiagent.sessions.models import OpenInApp, is_uuid
 from multiagent.tasks.envelopes import (
-    TASK_RESULT_SCHEMA, EnvelopeError, build_task_envelope, canonical_json, validate_task_envelope,
-    validate_task_result,
+    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
+    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, EnvelopeError, build_task_envelope, canonical_json,
+    validate_task_envelope, validate_task_result,
 )
 
 SID = "0cb916db-26aa-40f2-86b5-1ba81b225fd2"
@@ -449,6 +450,26 @@ def test_the_answer_skeleton_in_the_prompt_becomes_a_valid_task_result(adapter, 
     assert session_id == SID
     checked = validate_task_result(envelope, task_id="ORQ-T99", attempt=1, agent="copilot")
     assert checked["summary"] == "Found two defects." and checked["base_commit"] == "e71df4f"
+
+
+def test_the_prompt_explains_optional_result_fields_without_requiring_them(adapter, workdir):
+    prompt = adapter.render_prompt(make_request(workdir))
+    for text in ('"verdict"', '"risks"', '"usage"', '"paths"', *(f'"{verdict}"' for verdict in RESULT_VERDICTS),
+                 f'{MAX_RISKS} short texts of at most {MAX_RISK_CHARS} characters each',
+                 f'{MAX_USAGE_KEYS} keys (at most {MAX_USAGE_KEY_CHARS} characters per key)',
+                 f'texts of at most {MAX_USAGE_TEXT_CHARS} characters',
+                 f'{MAX_RESULT_PATHS} entries of at most {MAX_PATH_CHARS} characters each',
+                 'report://<id> reference', 'file path relative to the working folder with / separators',
+                 f'{MAX_RESULT_BYTES} bytes'):
+        assert text in prompt
+    skeleton = json.loads(re.search(r"```json\n(.*?)\n```", prompt, re.DOTALL).group(1))
+    skeleton["summary"] = "Reviewed the task."
+    plain = validate_task_result(skeleton, task_id="ORQ-T99", attempt=1, agent="copilot")
+    assert all(field not in plain for field in ("verdict", "risks", "usage", "paths"))
+    skeleton.update(verdict="ready", risks=["Check deployment"], usage={"tokens": 5, "source": "estimate"},
+                    paths=["report://summary", "src/app.py"])
+    enriched = validate_task_result(skeleton, task_id="ORQ-T99", attempt=1, agent="copilot")
+    assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
 
 
 # --------------------------------------------------------------------------- parse_output (pure)

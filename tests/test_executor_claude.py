@@ -29,7 +29,9 @@ from multiagent.gui import open_in_app
 from multiagent.routing import SupportState, validate_executor_config
 from multiagent.sessions.models import OpenInApp
 from multiagent.tasks.envelopes import (
-    TASK_RESULT_SCHEMA, EnvelopeError, build_task_envelope, canonical_json, validate_task_result,
+    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
+    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, EnvelopeError, build_task_envelope, canonical_json,
+    validate_task_result,
 )
 
 SID = "11111111-2222-4333-8444-555555555555"
@@ -236,6 +238,26 @@ def test_prompt_is_template_plus_canonical_envelope_plus_result_instruction(work
     assert "task result v1 envelope" in prompt and TASK_RESULT_SCHEMA in prompt
     assert "never add task_id, attempt or agent" in prompt and "patch is always null" in prompt
     assert "ONE JSON object" in prompt
+
+
+def test_prompt_explains_optional_result_fields_without_requiring_them(workdir):
+    prompt = ClaudeAdapter().render_prompt(make_request(workdir))
+    for text in ('"verdict"', '"risks"', '"usage"', '"paths"', *(f'"{verdict}"' for verdict in RESULT_VERDICTS),
+                 f'{MAX_RISKS} short texts of at most {MAX_RISK_CHARS} characters each',
+                 f'{MAX_USAGE_KEYS} keys (at most {MAX_USAGE_KEY_CHARS} characters per key)',
+                 f'texts of at most {MAX_USAGE_TEXT_CHARS} characters',
+                 f'{MAX_RESULT_PATHS} entries of at most {MAX_PATH_CHARS} characters each',
+                 'report://<id> reference', 'file path relative to the working folder with / separators',
+                 f'{MAX_RESULT_BYTES} bytes'):
+        assert text in prompt
+    skeleton = json.loads(prompt.splitlines()[-1])
+    skeleton["summary"] = "Reviewed the task."
+    plain = validate_task_result(skeleton, task_id="ORQ-T49", attempt=1, agent="claude_cli")
+    assert all(field not in plain for field in ("verdict", "risks", "usage", "paths"))
+    skeleton.update(verdict="ready", risks=["Check deployment"], usage={"tokens": 5, "source": "estimate"},
+                    paths=["report://summary", "src/app.py"])
+    enriched = validate_task_result(skeleton, task_id="ORQ-T49", attempt=1, agent="claude_cli")
+    assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
 
 
 def test_prompt_carries_only_the_fields_of_the_envelope_v1(workdir):

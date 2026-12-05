@@ -286,6 +286,9 @@ The service submits only a parsed task-result envelope through the normal result
 decides acceptance. A missing, malformed, or rejected envelope leaves the attempt failed with bounded evidence. The
 service does not automatically retry failures.
 
+The Antigravity, Claude, Codex, and Copilot CLI prompts describe the optional `task_result/1` fields `verdict`, `risks`,
+`usage`, and `paths`, including their allowed values and limits. Ordinary results can omit them.
+
 Only a session recorded from a framework launch can be resumed. A session opened through the framework's app-opening
 path is blocked from resume for 12 hours. This record cannot detect a user opening a session directly in an app or
 following a URL outside the framework. Codex can also reject a write to a session it currently has open. The adapters

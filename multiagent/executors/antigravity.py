@@ -289,6 +289,14 @@ def _render(request: ExecutorLaunchRequest) -> str:
         "\"tests_not_run\" lists the checks you did not run; \"requests\" is a list of {\"to\": ..., \"what\": ...} "
         "asks for other agents. Keep \"task_id\", \"attempt\" and \"base_commit\" as given, do not add an \"agent\" "
         "field, and keep \"patch\" null: the framework collects your changes from the working folder.",
+        "Optional result fields (add only when relevant; omit otherwise): \"verdict\" is one of \"ready\", "
+        "\"needs_changes\", \"blocked\" or \"failed\"; \"risks\" holds up to 16 short texts of at most 300 "
+        "characters each; \"usage\" is a flat map of up to 16 keys (at most 64 characters per key) with finite "
+        "non-negative numbers (not booleans) or texts of at most 200 characters; \"paths\" holds up to 64 "
+        "entries of at most 300 characters each, each either a report://<id> reference (an id of up to 100 "
+        "letters, digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the "
+        "working folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. "
+        "segment). The whole task result object must fit in 16384 bytes.",
         fallback,
         "",
     ) if part is not None)

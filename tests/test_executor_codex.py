@@ -29,7 +29,11 @@ from multiagent.executors.contract import (
 )
 from multiagent.executors.registry import ExecutorRegistry
 from multiagent.routing import SupportState, validate_executor_config
-from multiagent.tasks.envelopes import TASK_RESULT_SCHEMA, build_task_envelope, canonical_json
+from multiagent.tasks.envelopes import (
+    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
+    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, build_task_envelope, canonical_json,
+    validate_task_result,
+)
 
 THREAD = "0199a213-81c0-7800-8aa1-bbab2a035a53"
 OTHER_THREAD = "0199a214-0000-7000-8000-000000000001"
@@ -310,6 +314,26 @@ def test_prompt_has_the_template_the_canonical_envelope_and_the_answer_format(pu
     assert skeleton["patch"] is None
     assert "result envelope" in prompt and "ONE JSON object" in prompt and "must fit in 16384 bytes" in prompt
     assert "Permission: read-only" in prompt and "workspace-write" not in prompt
+
+
+def test_prompt_explains_optional_result_fields_without_requiring_them(pure, workdir):
+    prompt = pure.render_prompt(make_request(workdir))
+    for text in ('verdict', 'risks', 'usage', 'paths', *(f'"{verdict}"' for verdict in RESULT_VERDICTS),
+                 f'{MAX_RISKS} short texts of at most {MAX_RISK_CHARS} characters each',
+                 f'{MAX_USAGE_KEYS} keys (at most {MAX_USAGE_KEY_CHARS} characters per key)',
+                 f'texts of at most {MAX_USAGE_TEXT_CHARS} characters',
+                 f'{MAX_RESULT_PATHS} entries of at most {MAX_PATH_CHARS} characters each',
+                 'report://<id> reference', 'file path relative to the working folder with / separators',
+                 f'{MAX_RESULT_BYTES} bytes'):
+        assert text in prompt
+    skeleton = json.loads(next(line for line in prompt.splitlines() if line.startswith('{"schema"')))
+    skeleton["summary"] = "Reviewed the task."
+    plain = validate_task_result(skeleton, task_id="ORQ-T48", attempt=1, agent="codex_cli")
+    assert all(field not in plain for field in ("verdict", "risks", "usage", "paths"))
+    skeleton.update(verdict="ready", risks=["Check deployment"], usage={"tokens": 5, "source": "estimate"},
+                    paths=["report://summary", "src/app.py"])
+    enriched = validate_task_result(skeleton, task_id="ORQ-T48", attempt=1, agent="codex_cli")
+    assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
 
 
 def test_prompt_write_permission_and_agent_label(pure, workdir):
