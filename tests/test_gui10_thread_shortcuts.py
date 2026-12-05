@@ -171,6 +171,17 @@ def test_the_menu_gives_focus_back_after_refresh_and_closes_when_focus_leaves_it
     assert "onFocusOut=${" in block and "!event.currentTarget.contains(event.relatedTarget)" in block
 
 
+def test_the_thread_menu_opens_inside_the_header_so_it_stays_on_a_phone_screen():
+    # GUI5-T04 screenshots at 390 px: the list hung from the right edge of ⋯, just after the title, and ran off the left of the screen.
+    ns_css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    assert ".thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; position: relative; }" in ns_css
+    assert ".thread-head .shortcuts { position: static; }" in ns_css
+    assert ".thread-head .shortcuts-list { left: 0; right: auto; min-width: 0; width: min(16rem, 100%); }" in ns_css
+    # the items read from the left, as text-align already meant (.btn centres its content)
+    assert ".shortcuts-list .btn { min-height: var(--target); justify-content: flex-start; text-align: left; }" in css
+
+
 def test_view_details_is_offered_only_in_advanced_like_the_cards():
     # #runs is a view of advanced only, so in simple the menu does not lead to the «advanced only» line (threadLinksFor does the same).
     source = (JS / "thread.js").read_text(encoding="utf-8")

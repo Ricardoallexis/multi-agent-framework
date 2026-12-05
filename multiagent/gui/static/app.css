@@ -975,7 +975,7 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
   align-items: stretch; gap: 4px; min-width: min(16rem, 80vw); max-width: min(20rem, 90vw); padding: 6px;
   border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); }
 .shortcuts-list.open { display: flex; }
-.shortcuts-list .btn { min-height: var(--target); text-align: left; }
+.shortcuts-list .btn { min-height: var(--target); justify-content: flex-start; text-align: left; }
 @media (forced-colors: active) { .shortcuts .btn { border-color: CanvasText; } }
 
 /* ACP-T04: the live thread of a Codex ACP conversation (#new/acp/<id>). Everything the agent sends is plain text, so long lines,

@@ -84,8 +84,11 @@
 
 /* CHT-T02: the run thread continues in the same single column. */
 .thread-view { width: 100%; }
-.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.thread-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; position: relative; }
 .thread-head h3 { margin: 0; }
+/* the ⋯ list hangs from the header's left edge, not from the button just after the title (off screen at 390 px) */
+.thread-head .shortcuts { position: static; }
+.thread-head .shortcuts-list { left: 0; right: auto; min-width: 0; width: min(16rem, 100%); }
 .thread-head .muted { flex: 1 1 12rem; overflow-wrap: anywhere; }
 .thread-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
 .thread-card { min-width: 0; padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); overflow-wrap: anywhere; }
