@@ -194,6 +194,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Tests: the helper that reads GUI source as English or Spanish text replaces every key in one pass and caches what it reads, with the same output for every GUI file. Reading the help catalog drops from about 32 s to under 0.1 s, which takes several minutes off the suite.
 - GUI: the link that reads a task's report reference comes from one shared helper in `text.js`, used by the new-session tracking card and re-exported by the project extension, instead of two copies.
 - Executors: the Antigravity, Claude, Codex and Copilot CLI prompts describe the optional task result fields `verdict`, `risks`, `usage` and `paths` with their allowed values and limits, including the accepted shape of a path (a `report://<id>` reference or a file path relative to the working folder with `/` separators); the answer skeleton stays minimal, so a result that fills only `summary` is still valid.
 - Tasks: reading a `report://<id>` reference or a relative result path resolves the folders above a configured task work folder once, as operator configuration, so a work folder under a Windows junction or a POSIX symbolic link can be read; the task folder itself and everything inside it still refuse links and junctions. A relative configured work folder, or one with a NUL character, is refused with `workdir_invalid` (409) as the executor does, and one with a `..` component is refused for report reads (422).

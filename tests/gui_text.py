@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+from functools import cache
 from pathlib import Path
 
 from multiagent.gui import STATIC_DIR
@@ -13,6 +14,11 @@ _HELP_PART = re.compile(r'^import \{ HELP as \w+ \} from "\./(help-text-[\w-]+\.
 _HELP_BLOCK = re.compile(r"^export const HELP = (\{.*?^\});$", re.S | re.M)
 _HELP_ORDER = re.compile(r"^const ORDER = (\[.*?^\]);$", re.S | re.M)
 _HELP_JOIN = re.compile(r"^export const HELP = (?!\{).*?;$", re.M)
+_TRANSLATION = re.compile(
+    r'(?P<attribute>[\w-]+)=\$\{t\("(?P<attribute_key>[^"]+)"\)\}'
+    r'|\$\{t\("(?P<template_key>[^"]+)"\)\}'
+    r'|t\("(?P<call_key>[^"]+)"\)'
+)
 
 
 def _with_help_parts(path: Path, source: str) -> str:
@@ -46,15 +52,20 @@ def _dictionary_source(path: Path, lang: str) -> str:
     return block[1] if block else ""
 
 
+@cache
+def _dictionary_modules(static_dir: Path, lang: str) -> tuple[tuple[Path, str], ...]:
+    """Read each dictionary module once for this static directory and language."""
+    modules = [*sorted((static_dir / "i18n" / lang).glob("*.js")), *sorted((static_dir / "extensions").glob("*/i18n.js"))]
+    return tuple((path, _dictionary_source(path, lang)) for path in modules)
+
+
 def _dictionaries(source: str, lang: str) -> list[tuple[Path, str]]:
     """Find dictionary modules used by this source, including future views and extensions."""
     keys = set(re.findall(r'\bt\("([^"]+)"', source))
     if not keys and "localizedHelp(" not in source:
         return []
     found = []
-    modules = [*sorted((STATIC_DIR / "i18n" / lang).glob("*.js")), *sorted((STATIC_DIR / "extensions").glob("*/i18n.js"))]
-    for path in modules:
-        contents = _dictionary_source(path, lang)
+    for path, contents in _dictionary_modules(STATIC_DIR.resolve(), lang):
         if any(f'"{key}"' in contents for key in keys) or (
             "localizedHelp(" in source and '"help.' in contents
         ):
@@ -70,21 +81,27 @@ def _words(found: list[tuple[Path, str]]) -> dict[str, str]:
     return words
 
 
-def ui_text(path: Path | str, lang: str = "es") -> str:
-    """Reconstruct literal UI strings in source without executing browser code."""
-    source = _with_help_parts(Path(path), Path(path).read_text(encoding="utf-8"))
+@cache
+def _render_text(path: Path, lang: str, source: str) -> str:
+    """Cache rendering by resolved path, language, and complete source text."""
     selected = _dictionaries(source, lang)
     if not selected:
         return source
     english = _dictionaries(source, "en")
     words = {**_words(english), **_words(selected)}
-    rendered = source
-    for key, value in words.items():
-        escaped = re.escape(key)
-        rendered = re.sub(r'([\w-]+)=\$\{t\("' + escaped + r'"\)\}',
-                          lambda match: match[1] + '=' + json.dumps(value, ensure_ascii=False), rendered)
-        rendered = re.sub(r'\$\{t\("' + escaped + r'"\)\}', lambda _: value, rendered)
-        rendered = re.sub(r't\("' + escaped + r'"\)', lambda _: json.dumps(value, ensure_ascii=False), rendered)
+
+    def replace(match: re.Match[str]) -> str:
+        key = match.group("attribute_key") or match.group("template_key") or match.group("call_key")
+        if key not in words:
+            return match[0]
+        value = words[key]
+        if match.group("attribute") is not None:
+            return match.group("attribute") + "=" + json.dumps(value, ensure_ascii=False)
+        if match.group("template_key") is not None:
+            return value
+        return json.dumps(value, ensure_ascii=False)
+
+    rendered = _TRANSLATION.sub(replace, source)
     # Preserve the old literal assertions in their source context, then append
     # every dictionary string for text moved out of that source expression.
     dictionary_text = "\n".join(
@@ -93,3 +110,10 @@ def ui_text(path: Path | str, lang: str = "es") -> str:
         for value in re.findall(r'"(?:\\.|[^"\\])*"', module)
     )
     return "\n".join((rendered, dictionary_text))
+
+
+def ui_text(path: Path | str, lang: str = "es") -> str:
+    """Reconstruct literal UI strings in source without executing browser code."""
+    source_path = Path(path)
+    source = _with_help_parts(source_path, source_path.read_text(encoding="utf-8"))
+    return _render_text(source_path.resolve(), lang, source)
