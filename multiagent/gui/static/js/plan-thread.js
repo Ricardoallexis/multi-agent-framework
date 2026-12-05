@@ -106,12 +106,17 @@ function PlanCard({ entry, token, onDone }) {
 }
 
 // ARR3-T03: what the plan did by itself. After a failure it offers the manual advance, the route «Planes» uses.
-function PlanEventCard({ entry }) {
+export function PlanEventCard({ entry }) {
   const failed = entry.event === "plan.advance_failed";
   const advisory = entry.event === "plan.delegation_proposed";
+  const unavailable = entry.event === "plan.events_unavailable";
+  const limitReached = entry.event === "plan.events_limit";
+  const warning = unavailable || limitReached;
+  const warningText = unavailable ? t("plans.thread.eventsUnavailable")
+    : limitReached ? t("plans.thread.eventsLimit") : "";
   const formatTokens = (value) => Number.isFinite(Number(value)) ? new Intl.NumberFormat(currentLanguage()).format(Number(value)) : "?";
   const formatPercent = (value) => Number.isFinite(Number(value)) ? String(Math.round(Number(value) * 1000) / 10) + "%" : "?";
-  return html`<li class=${"thread-card" + (failed || advisory ? " thread-waiting" : "")}>
+  return html`<li class=${"thread-card" + (failed || advisory || warning ? " thread-waiting" : "")}>
     ${advisory ? html`<div class="thread-card-head"><strong>${t("plans.thread.delegationTitle")}</strong></div>
       <p role="status">${t("plans.thread.delegationUsage", { ratio: formatPercent(entry.used_ratio),
         used: formatTokens(entry.used_tokens), window: formatTokens(entry.window_tokens),
@@ -120,8 +125,9 @@ function PlanEventCard({ entry }) {
       <p>${t("plans.thread.delegationSource", { source: entry.source || "?" })}</p>
       <p>${t("plans.thread.delegationDecision")}</p>
       <${Help} topic="plan.delegation_proposed" compact=${true} />`
-      : html`<p role=${failed ? "alert" : "status"}>${entry.text}</p>
-        <${Help} topic="plan.auto_advance" compact=${true} />`}
+      : warning ? html`<p class=${unavailable ? "message error" : "notice"} role="alert">${warningText}</p>`
+        : html`<p role=${failed ? "alert" : "status"}>${entry.text}</p>
+          <${Help} topic="plan.auto_advance" compact=${true} />`}
   </li>`;
 }
 

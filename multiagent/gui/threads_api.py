@@ -313,7 +313,8 @@ def build_plan_thread(services: Any, proposal_id: str) -> dict[str, Any]:
         events = _plan_events(services, proposal["group_id"], proposal["id"])
         for item in events:
             entries.append({"seq": len(entries) + 2, **item})
-        if proposal["status"] == "approved":
+        incomplete = any(item["event"] in _PLAN_EVENT_WARNINGS for item in events)
+        if proposal["status"] == "approved" and not incomplete:
             latest_advance = next((item for item in reversed(events)
                                    if item["event"] in {"plan.advanced", "plan.advance_failed"}), None)
             can_advance = latest_advance is not None and latest_advance["event"] == "plan.advance_failed"
@@ -321,15 +322,45 @@ def build_plan_thread(services: Any, proposal_id: str) -> dict[str, Any]:
             "can_advance": can_advance, "cursor": entries[-1]["seq"], "entries": entries}
 
 
+_PLAN_EVENTS_PAGE_LIMIT = 1000
+_PLAN_EVENTS_MAX_PAGES = 10
+_PLAN_EVENT_WARNINGS = {
+    "plan.events_unavailable": "Some plan events could not be loaded.",
+    "plan.events_limit": "Only the first 10,000 group events could be checked for plan updates.",
+}
+
+
+def _read_plan_events(services: Any, group_id: str) -> tuple[list[dict[str, Any]], list[str]]:
+    """Read up to ten pages of team events oldest first, plus any availability or limit warning code."""
+    raw: list[dict[str, Any]] = []
+    after = 0
+    last_full = False
+    for _ in range(_PLAN_EVENTS_MAX_PAGES):
+        try:
+            batch = services.tasks.events(group_id=group_id, after=after, limit=_PLAN_EVENTS_PAGE_LIMIT)
+        except Exception:   # noqa: BLE001 - the thread still shows the plan when its events cannot be read
+            return raw, ["plan.events_unavailable"]
+        raw.extend(batch)
+        if len(batch) < _PLAN_EVENTS_PAGE_LIMIT:
+            last_full = False
+            break
+        after = batch[-1]["seq"]
+        last_full = True
+    if not last_full:
+        return raw, []
+    try:
+        has_more = bool(services.tasks.events(group_id=group_id, after=after, limit=1))
+    except Exception:   # noqa: BLE001 - the thread still shows the plan when its events cannot be read
+        return raw, ["plan.events_unavailable"]
+    return raw, (["plan.events_limit"] if has_more else [])
+
+
 def _plan_events(services: Any, group_id: str, proposal_id: str) -> list[dict[str, Any]]:
     """Plan advances and open delegation advisories from team events, oldest first.
 
     A ``plan.delegation_rearmed`` closes the earlier advisories of its orchestrator session, so they leave the thread.
     """
-    try:
-        raw = services.tasks.events(group_id=group_id, limit=1000)
-    except Exception:   # noqa: BLE001 - the thread still shows the plan when its events cannot be read
-        return []
+    raw, warnings = _read_plan_events(services, group_id)
     out = []
     for event in raw:
         payload = event.get("payload") or {}
@@ -355,6 +386,8 @@ def _plan_events(services: Any, group_id: str, proposal_id: str) -> list[dict[st
                           "threshold", "orchestrator_session", "source")})
             entry["requires_human_decision"] = True
         out.append(entry)
+    for code in warnings:
+        out.append({"kind": "plan_event", "event": code, "text": _PLAN_EVENT_WARNINGS[code], "ts": None})
     return out
 
 

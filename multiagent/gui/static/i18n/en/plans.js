@@ -177,4 +177,6 @@ export default {
   "plans.thread.readProposalError": "Could not read the proposal",
   "plans.thread.loadingProposal": "Loading the proposal…",
   "plans.thread.progress.done": "{done} of {total} tasks done",
+  "plans.thread.eventsUnavailable": "Some plan events could not be loaded.",
+  "plans.thread.eventsLimit": "Only the first 10,000 group events could be checked for plan updates.",
 };

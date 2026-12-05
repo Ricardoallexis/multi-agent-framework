@@ -238,6 +238,172 @@ def test_a_rearm_closes_the_delegation_advisory_of_its_session(env):
     assert [(entry["orchestrator_session"], entry["requires_human_decision"]) for entry in shown] == [("one", True)]
 
 
+def test_plan_events_paginate_beyond_1000_events_and_pair_rearm(env):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+    advisory = {"used_tokens": 318_000, "window_tokens": 550_000, "used_ratio": 318_000 / 550_000,
+                "threshold": .55, "source": "app_usage", "requires_human_decision": True}
+    store = env.services.tasks.store
+    with store.transaction() as conn:
+        store.append_event(conn, "plan.delegation_proposed", actor="system:worker", group_id="launch", task_id="review",
+                           payload={"proposal_id": saved["id"], "orchestrator_session": "one", "episode": 1, **advisory})
+        store.append_event(conn, "plan.advanced", actor="system:worker", group_id="launch", task_id="review",
+                           payload={"proposal_id": saved["id"], "advanced": []})
+        for index in range(1000):
+            store.append_event(conn, "task.note", actor="system:worker", group_id="launch", task_id="review",
+                               payload={"proposal_id": "other", "index": index})
+        store.append_event(conn, "plan.delegation_rearmed", actor="system:worker", group_id="launch", task_id="review",
+                           payload={"proposal_id": saved["id"], "orchestrator_session": "one", "episode": 1})
+        store.append_event(conn, "plan.delegation_proposed", actor="system:worker", group_id="launch", task_id="review",
+                           payload={"proposal_id": saved["id"], "orchestrator_session": "two", "episode": 1, **advisory})
+        store.append_event(conn, "plan.advance_failed", actor="system:worker", group_id="launch", task_id="review",
+                           payload={"proposal_id": saved["id"], "reason": "busy_after_1000"})
+
+    response = thread(env, saved["id"])
+    assert response.status_code == 200
+    page = response.json()
+    events = [entry for entry in page["entries"] if entry["kind"] == "plan_event"]
+    assert [entry["event"] for entry in events] == ["plan.advanced", "plan.delegation_proposed", "plan.advance_failed"]
+    assert events[1]["orchestrator_session"] == "two"
+    assert events[2]["text"] == "Could not advance the plan: busy_after_1000."
+    assert page["can_advance"] is True
+
+
+def test_first_page_failure_keeps_plan_and_warns_without_500(env, monkeypatch):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+
+    def broken(*, after=0, group_id=None, task_id=None, limit=500, project_id=None):
+        raise RuntimeError("events store unavailable")
+
+    monkeypatch.setattr(env.services.tasks, "events", broken)
+    response = thread(env, saved["id"])
+    assert response.status_code == 200
+    page = response.json()
+    assert [entry["kind"] for entry in page["entries"]] == ["plan", "task_run", "plan_event"]
+    warning = page["entries"][-1]
+    assert warning["event"] == "plan.events_unavailable"
+    assert warning["text"] == "Some plan events could not be loaded."
+    assert page["can_advance"] is False
+
+
+def test_second_page_failure_keeps_partial_events_warns_and_disables_advance(env, monkeypatch):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+    page_one = [
+        {"seq": 1, "type": "plan.advanced", "created_at": "2026-12-05T00:00:00Z",
+         "payload": {"proposal_id": saved["id"], "advanced": []}},
+        *[
+            {"seq": index, "type": "task.note", "created_at": "2026-12-05T00:00:00Z",
+             "payload": {"proposal_id": "other"}}
+            for index in range(2, 1000)
+        ],
+        {"seq": 1000, "type": "plan.advance_failed", "created_at": "2026-12-05T00:01:00Z",
+         "payload": {"proposal_id": saved["id"], "reason": "stale_failure"}},
+    ]
+
+    def fail_on_page_two(*, after=0, group_id=None, task_id=None, limit=500, project_id=None):
+        assert group_id == "launch" and limit == 1000
+        if after == 0:
+            return page_one
+        raise RuntimeError("page 2 failed")
+
+    monkeypatch.setattr(env.services.tasks, "events", fail_on_page_two)
+    response = thread(env, saved["id"])
+    assert response.status_code == 200
+    page = response.json()
+    events = [entry for entry in page["entries"] if entry["kind"] == "plan_event"]
+    assert [entry["event"] for entry in events] == ["plan.advanced", "plan.advance_failed", "plan.events_unavailable"]
+    assert events[-1]["text"] == "Some plan events could not be loaded."
+    assert page["entries"][-1] == events[-1]
+    assert page["can_advance"] is False
+    assert page["cursor"] == page["entries"][-1]["seq"]
+
+
+def test_ten_thousand_event_cap_detects_eleventh_page_with_sentinel(env, monkeypatch):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+    all_events = [
+        {"seq": index, "type": "task.note", "created_at": "2026-12-05T00:00:00Z", "payload": {"proposal_id": "other"}}
+        for index in range(1, 10_002)
+    ]
+    all_events[0] = {"seq": 1, "type": "plan.advanced", "created_at": "2026-12-05T00:00:00Z",
+                     "payload": {"proposal_id": saved["id"], "advanced": []}}
+    all_events[9_999] = {"seq": 10_000, "type": "plan.advance_failed", "created_at": "2026-12-05T00:01:00Z",
+                         "payload": {"proposal_id": saved["id"], "reason": "at_10000"}}
+    all_events[10_000] = {"seq": 10_001, "type": "plan.advanced", "created_at": "2026-12-05T00:02:00Z",
+                          "payload": {"proposal_id": saved["id"], "advanced": []}}
+    calls = []
+
+    def fake_events(*, after=0, group_id=None, task_id=None, limit=500, project_id=None):
+        assert 1 <= limit <= 1000 and group_id == "launch"
+        calls.append((after, limit))
+        return [item for item in all_events if item["seq"] > after][:limit]
+
+    monkeypatch.setattr(env.services.tasks, "events", fake_events)
+    response = thread(env, saved["id"])
+    assert response.status_code == 200
+    page = response.json()
+    assert calls[-1] == (10_000, 1) and len(calls) == 11
+    events = [entry for entry in page["entries"] if entry["kind"] == "plan_event"]
+    assert [entry["event"] for entry in events] == ["plan.advanced", "plan.advance_failed", "plan.events_limit"]
+    assert events[-1]["text"] == "Only the first 10,000 group events could be checked for plan updates."
+    assert page["entries"][-1] == events[-1]
+    assert page["can_advance"] is False
+
+    # Exactly 10,000 events: the sentinel finds nothing, so no limit warning is shown and advance remains active.
+    del all_events[10_000:]
+    calls.clear()
+    exact = thread(env, saved["id"])
+    assert exact.status_code == 200
+    exact_page = exact.json()
+    assert calls[-1] == (10_000, 1) and len(calls) == 11
+    assert [e["event"] for e in exact_page["entries"] if e["kind"] == "plan_event"] == ["plan.advanced", "plan.advance_failed"]
+    assert exact_page["can_advance"] is True
+
+
+def test_sentinel_failure_warns_unavailable_and_disables_advance(env, monkeypatch):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+    all_events = [
+        {"seq": index, "type": "task.note", "created_at": "2026-12-05T00:00:00Z", "payload": {"proposal_id": "other"}}
+        for index in range(1, 10_001)
+    ]
+    all_events[9_999] = {"seq": 10_000, "type": "plan.advance_failed", "created_at": "2026-12-05T00:01:00Z",
+                         "payload": {"proposal_id": saved["id"], "reason": "at_10000"}}
+
+    def fail_on_sentinel(*, after=0, group_id=None, task_id=None, limit=500, project_id=None):
+        if after == 10_000 and limit == 1:
+            raise RuntimeError("sentinel boom")
+        return [item for item in all_events if item["seq"] > after][:limit]
+
+    monkeypatch.setattr(env.services.tasks, "events", fail_on_sentinel)
+    response = thread(env, saved["id"])
+    assert response.status_code == 200
+    page = response.json()
+    events = [entry for entry in page["entries"] if entry["kind"] == "plan_event"]
+    assert [entry["event"] for entry in events] == ["plan.advance_failed", "plan.events_unavailable"]
+    assert events[-1]["text"] == "Some plan events could not be loaded."
+    assert page["can_advance"] is False
+
+
+def test_warnings_receive_distinct_seq_numbers_and_disable_advance(env, monkeypatch):
+    import multiagent.gui.threads_api as threads_api
+
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+    monkeypatch.setattr(threads_api, "_plan_events", lambda services, group_id, proposal_id: [
+        {"kind": "plan_event", "event": "plan.advance_failed", "text": "Could not advance the plan: busy.", "ts": "2026-12-05T00:00:00Z"},
+        {"kind": "plan_event", "event": "plan.events_limit", "text": "Only the first 10,000 group events could be checked for plan updates.", "ts": None},
+        {"kind": "plan_event", "event": "plan.events_unavailable", "text": "Some plan events could not be loaded.", "ts": None},
+    ])
+    page = thread(env, saved["id"]).json()
+    seqs = [entry["seq"] for entry in page["entries"]]
+    assert len(seqs) == len(set(seqs))
+    assert seqs[-2] != seqs[-1] and page["cursor"] == seqs[-1]
+    assert page["can_advance"] is False
+
+
 def test_delegation_advisory_card_uses_translated_plain_text():
     view = ui_text(JS / "plan-thread.js")
     assert 'entry.event === "plan.delegation_proposed"' in view
@@ -346,3 +512,44 @@ def test_the_view_is_wired_into_the_page_without_touching_the_new_session():
     assert "expected_revision: revision" in view and "approveBlock(entry)" in view
     assert "dangerouslySetInnerHTML" not in view and "localStorage" not in view
     assert "export function ReadableValue" in ui_text((JS / "thread-cards.js"))
+
+
+@needs_node
+@pytest.mark.parametrize("lang,expected_unavailable,expected_limit", [
+    ("en", "Some plan events could not be loaded.", "Only the first 10,000 group events could be checked for plan updates."),
+    ("es", "No se pudieron cargar algunos eventos del plan.", "Solo se pudieron revisar los primeros 10 000 eventos del grupo para actualizar el plan."),
+])
+def test_plan_event_warnings_render_as_localized_alerts_without_html(node_root, lang, expected_unavailable, expected_limit):
+    out = run_node(node_root, f"""
+      import {{ PlanEventCard }} from "./js/plan-thread.js";
+      setLanguage({json.dumps(lang)});
+      const inspect = (vnode) => {{
+        const alerts = [];
+        const texts = [];
+        let injected = false;
+        const walk = (n) => {{
+          if (n === null || n === undefined || n === false || n === true) return;
+          if (Array.isArray(n)) {{ n.forEach(walk); return; }}
+          if (typeof n !== "object") {{ texts.push(String(n)); return; }}
+          const props = n.props || {{}};
+          if (props.dangerouslySetInnerHTML || props.innerHTML) injected = true;
+          if (props.role === "alert") alerts.push({{ type: n.type, cls: props.class || props.className || "", children: props.children }});
+          walk(props.children);
+        }};
+        walk(vnode);
+        return {{ alerts, texts, injected, liClass: vnode.props?.class || vnode.props?.className || "" }};
+      }};
+      const unavailable = inspect(PlanEventCard({{ entry: {{ seq: 3, kind: "plan_event", event: "plan.events_unavailable", text: "<script>bad</script>" }} }}));
+      const limit = inspect(PlanEventCard({{ entry: {{ seq: 4, kind: "plan_event", event: "plan.events_limit", text: "<img src=x>" }} }}));
+      const advanced = inspect(PlanEventCard({{ entry: {{ seq: 5, kind: "plan_event", event: "plan.advanced", text: "The plan advanced: updated a task." }} }}));
+      console.log(JSON.stringify({{ unavailable, limit, advanced }}));
+    """)
+    for key, expected_text in (("unavailable", expected_unavailable), ("limit", expected_limit)):
+        card = out[key]
+        assert card["injected"] is False
+        assert len(card["alerts"]) == 1
+        assert card["alerts"][0]["cls"]
+        assert expected_text in card["texts"]
+        assert "<script>" not in "".join(card["texts"]) and "<img" not in "".join(card["texts"])
+    assert out["advanced"]["alerts"] == []
+    assert "The plan advanced: updated a task." in out["advanced"]["texts"]

@@ -194,3 +194,28 @@ def test_command_palette_switches_labels_and_help_with_language():
         "english": ["Run", "Search everywhere", "Close search"],
         "noMatch": "No matches for “x”.",
     }
+
+
+@needs_node
+def test_plan_event_warning_translations_exist_and_switch_languages():
+    source = f"""
+      const ui = await import({json.dumps((JS / 'i18n.js').as_uri())});
+      const keys = ['plans.thread.eventsUnavailable', 'plans.thread.eventsLimit'];
+      ui.setLanguage('en');
+      const en = Object.fromEntries(keys.map((k) => [k, ui.t(k)]));
+      ui.setLanguage('es');
+      const es = Object.fromEntries(keys.map((k) => [k, ui.t(k)]));
+      console.log(JSON.stringify({{ en, es }}));
+    """
+    result = subprocess.run([NODE, "--input-type=module", "-e", source], capture_output=True, text=True,
+                            encoding="utf-8", cwd=STATIC_DIR, timeout=30, check=True)
+    assert json.loads(result.stdout) == {
+        "en": {
+            "plans.thread.eventsUnavailable": "Some plan events could not be loaded.",
+            "plans.thread.eventsLimit": "Only the first 10,000 group events could be checked for plan updates.",
+        },
+        "es": {
+            "plans.thread.eventsUnavailable": "No se pudieron cargar algunos eventos del plan.",
+            "plans.thread.eventsLimit": "Solo se pudieron revisar los primeros 10 000 eventos del grupo para actualizar el plan.",
+        },
+    }

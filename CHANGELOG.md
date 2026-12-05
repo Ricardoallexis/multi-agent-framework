@@ -248,6 +248,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: the thread of a plan proposal no longer stops at the group's first 1,000 team events. It reads them in pages of 1,000 up to 10,000, so later plan advances, failures and delegation advisories appear and a later rearm still closes its advisory. When a page cannot be read, or the group has more than 10,000 events, the thread keeps what it read, ends with an alert in English or Spanish and does not offer the manual advance.
 - GUI: the "⋯" menu of a run or ACP thread opens from the left edge of the thread header, so on a phone it no longer runs off the left of the screen, and its items read from the left.
 - GUI: in simple mode the ACP, team and plan threads no longer stack a "New session" heading above their own title, and the run thread's "⋯" menu leaves out "View details", which leads to the advanced-only run list, as the thread cards already did.
 - GUI: in the model menu of the new-session box, the Claude Code row shows its status under its name like the other rows, and from 600 px up the menu opens from the box's left edge, so it no longer runs off the left of the screen at tablet widths.
