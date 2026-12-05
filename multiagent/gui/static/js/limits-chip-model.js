@@ -69,11 +69,11 @@ export function ageText(iso, now = Date.now()) {
   return t("limits.checked_ago", { age });
 }
 
-// «72 % used · 28 % left · resets … · checked 4 min ago»; at the limit it says «Limit reached» instead of the counts.
+// «72 % used (28 % left) · resets … · checked 4 min ago»; at the limit it says «Limit reached» instead of the counts.
 export function rowDetail(row, now = Date.now()) {
   const parts = row.limitReached
     ? [t("limits.limit_reached")]
-    : [t("limits.detail_used", { percent: percentText(row.used) }), t("limits.detail_left", { percent: percentText(row.remaining) })];
+    : [t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) })];
   const reset = resetText(row.resetsAt);
   if (reset) parts.push(reset);
   const age = ageText(row.checkedAt, now);

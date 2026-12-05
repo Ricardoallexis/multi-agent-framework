@@ -17,6 +17,7 @@ import yaml
 from multiagent.executors.antigravity import AntigravityAdapter, NOTICE_ID
 from multiagent.executors.registry import ExecutorRegistry
 from tests.gui_text import ui_text
+from tests.test_gui9_launch import DOM_PRELUDE
 from multiagent.gui import STATIC_DIR, continuity_api
 from multiagent.routing.executor_capabilities import validate_executor_config
 from multiagent.services.executors import ExecutorServices
@@ -199,7 +200,17 @@ def test_gemini_five_states_and_agy_floor_warning_in_picker():
     ]}
     out_warn = run_node("console.log(JSON.stringify(m.buildModelPicker(DATA, 'antigravity_cli')))", agy_warn)
     assert out_warn["selectedId"] == "antigravity_cli"
-    assert out_warn["executors"][0]["warning"] == "Quedan 12 %; bajo el piso del 15 %"
+    assert out_warn["executors"][0]["warning"] == "88 % usado (queda 12 %); bajo el piso del 15 %"
+    en_floor = run_node(f"""
+      const i18n = await import({json.dumps((JS / "i18n.js").as_uri())});
+      i18n.setLanguage("en");
+      console.log(JSON.stringify({{
+        floor: m.buildModelPicker({{connections:[{{id:"antigravity_cli",enabled:true,available:false,reason:"quota_below_launch_floor"}}]}}).disconnected[0].reason,
+        warn: m.buildModelPicker({{connections:[{{id:"antigravity_cli",enabled:true,available:true,warning:{{reason:"quota_below_launch_floor",remaining_percent:12}}}}]}}).executors[0].warning,
+      }}));
+    """, {})
+    assert en_floor["floor"] == "Over 85 % used (less than 15 % left)."
+    assert en_floor["warn"] == "88 % used (12 % left); below the 15% floor"
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -211,3 +222,215 @@ def test_picker_scripts_pass_node_check_and_render_warning_and_gemini_quota():
     for filename in ("model-picker-model.js", "model-picker.js"):
         checked = subprocess.run([NODE, "--check", str(JS / filename)], capture_output=True, text=True, timeout=60)
         assert checked.returncode == 0, checked.stderr
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_closed_composer_has_no_inline_warnings_or_disconnected_list_and_popover_reaches_all():
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    new_session = json.dumps((JS / "new-session.js").as_uri())
+    gui_mode = json.dumps((JS / "gui-mode.js").as_uri())
+    i18n_mod = json.dumps((JS / "i18n.js").as_uri())
+    ext_mod = json.dumps((JS / "extensions.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      FakeNode.prototype.contains = () => false;
+      FakeNode.prototype.querySelector = () => null;
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setLanguage } = await import(__I18N__);
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { registerView } = await import(__EXT__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      registerView({ id: "apps", label: "Apps & agents", mode: "simple", owner: "apps", component: () => null });
+      let connectionFetches = 0;
+      const runWithLanguage = async (lang) => {
+        setLanguage(lang);
+        setCurrentMode("simple");
+        location._hash = "#new";
+        connectionFetches = 0;
+        const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+        globalThis.fetch = async (path) => {
+          if (path === "/gui/api/offices") return reply({ offices: [] });
+          if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+          if (path.startsWith("/gui/api/workflows")) return reply([]);
+          if (path === "/gui/api/connections") {
+            connectionFetches += 1;
+            return reply({ connections: [
+              { id: "gemini", enabled: false, available: false, missing_step: "key" },
+              { id: "ollama", enabled: false, available: false, reason: "unreachable" },
+            ] });
+          }
+          if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "ns-no-model-chip"))),
+          5000, "no model chip in " + lang);
+        const composer = allElements(root).find((node) => hasClass(node, "ns-composer"));
+        const closedNodes = allElements(composer);
+        const closedNotices = closedNodes.filter((node) => hasClass(node, "ns-picker-notice")).length;
+        const closedNotes = closedNodes.filter((node) => hasClass(node, "ns-no-model-note")).length;
+        const closedDisconnected = closedNodes.filter((node) => hasClass(node, "ns-picker-disconnected")).length;
+        const chip = closedNodes.find((node) => hasClass(node, "ns-no-model-chip"));
+        const chipText = chip.textContent.trim();
+        const chipTag = chip.localName;
+        const barControls = allElements(allElements(composer).find((node) => hasClass(node, "ns-box-controls")))
+          .filter((node) => !node.hidden && ["button", "select", "a"].includes(node.localName)
+            && !hasClass(node, "help-toggle") && !hasClass(node.parentNode, "ns-plus-menu"))
+          .length;
+        chip.emit("click", { target: chip });
+        await waitUntil(() => Boolean(allElements(composer).find((node) => node.id === "ns-auto-popover")),
+          5000, "popover opened in " + lang);
+        const popover = allElements(composer).find((node) => node.id === "ns-auto-popover");
+        const popoverText = popover.textContent;
+        const retryBtn = allElements(popover).find((node) => node.localName === "button"
+          && /Retry|Reintentar/.test(node.textContent));
+        const beforeRetry = connectionFetches;
+        retryBtn.emit("click", { target: retryBtn });
+        await waitUntil(() => connectionFetches > beforeRetry, 5000, "retry connections");
+        const appsLink = allElements(popover).find((node) => node.localName === "a" && node.getAttribute("href") === "#apps");
+        render(null, root);
+        return {
+          closedNotices, closedNotes, closedDisconnected, chipText, chipTag, barControls,
+          popoverText, hasRetry: Boolean(retryBtn), hasAppsLink: Boolean(appsLink),
+        };
+      };
+      const es = await runWithLanguage("es");
+      const en = await runWithLanguage("en");
+      console.log(JSON.stringify({ es, en }));
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", new_session) \
+        .replace("__GUI_MODE__", gui_mode).replace("__I18N__", i18n_mod).replace("__EXT__", ext_mod)
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    out = json.loads(completed.stdout)
+    for lang, expected_chip, expected_disconn, expected_local in (
+        ("es", "Sin modelo | Conectar", "Sin conectar (2)", "Tu mensaje se queda escrito. No sale de este equipo."),
+        ("en", "No model | Connect", "Not connected (2)", "Your message stays written. Nothing leaves this PC."),
+    ):
+        res = out[lang]
+        assert res["closedNotices"] == 0 and res["closedNotes"] == 0 and res["closedDisconnected"] == 0
+        assert res["chipTag"] == "button" and res["chipText"] == expected_chip
+        assert res["barControls"] <= 6
+        assert expected_disconn in res["popoverText"]
+        assert expected_local in res["popoverText"]
+        assert res["hasRetry"] is True and res["hasAppsLink"] is True
+    css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
+    chip_css = re.search(r"\.ns-no-model-chip\s*\{([^}]*)\}", css).group(1)
+    assert "--warn" not in chip_css
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_no_model_chip_also_shows_when_only_an_app_is_connected():
+    # GUI5-T03: a connected app (executor) with no model connected is still the «no model» state; the app stays
+    # reachable in the chip's popover.
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      FakeNode.prototype.contains = () => false;
+      FakeNode.prototype.querySelector = () => null;
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setCurrentMode("simple");
+      location._hash = "#new";
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/offices") return reply({ offices: [] });
+        if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path === "/gui/api/connections") return reply({ connections: [
+          { id: "codex_cli", enabled: true, available: true },
+          { id: "ollama", enabled: false, available: false, reason: "unreachable" },
+        ] });
+        if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "ns-no-model-chip"))), 5000, "no model chip");
+      const composer = allElements(root).find((node) => hasClass(node, "ns-composer"));
+      const chip = allElements(composer).find((node) => hasClass(node, "ns-no-model-chip"));
+      const chipText = chip.textContent.trim();
+      chip.emit("click", { target: chip });
+      await waitUntil(() => Boolean(allElements(composer).find((node) => node.id === "ns-auto-popover")), 5000, "popover");
+      const popover = allElements(composer).find((node) => node.id === "ns-auto-popover");
+      const app = allElements(popover).find((node) => node.localName === "button" && hasClass(node, "ns-auto-option")
+        && node.textContent.includes("Codex"));
+      console.log(JSON.stringify({ chipText, app: Boolean(app), appDisabled: Boolean(app?.disabled),
+        popoverText: popover.textContent }));
+      render(null, root);
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
+        .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    out = json.loads(completed.stdout)
+    assert out["chipText"] == "Sin modelo | Conectar"
+    assert out["app"] is True and out["appDisabled"] is False
+    assert "Sin conectar (1)" in out["popoverText"]
+
+
+@pytest.mark.skipif(NODE is None, reason="node is not installed")
+def test_failed_connection_check_says_so_on_the_chip_and_keeps_the_alert_one_click_away():
+    # GUI5-T03: when reading the connections fails, the closed chip must not claim «no model»; the alert and Retry
+    # live in the chip's popover.
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      FakeNode.prototype.contains = () => false;
+      FakeNode.prototype.querySelector = () => null;
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setLanguage } = await import(__I18N__);
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      const runWithLanguage = async (lang) => {
+        setLanguage(lang);
+        setCurrentMode("simple");
+        location._hash = "#new";
+        const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+        globalThis.fetch = async (path) => {
+          if (path === "/gui/api/offices") return reply({ offices: [] });
+          if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+          if (path.startsWith("/gui/api/workflows")) return reply([]);
+          if (path === "/gui/api/connections") return { ok: false, status: 500, json: async () => ({ detail: "down" }) };
+          if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "ns-auto-trigger")
+          && /checked|comprobar/.test(node.textContent))), 5000, "failed check chip in " + lang);
+        const composer = allElements(root).find((node) => hasClass(node, "ns-composer"));
+        const chip = allElements(composer).find((node) => hasClass(node, "ns-auto-trigger"));
+        const chipText = chip.textContent.trim();
+        const closedAlerts = allElements(composer).filter((node) => node.getAttribute && node.getAttribute("role") === "alert").length;
+        chip.emit("click", { target: chip });
+        await waitUntil(() => Boolean(allElements(composer).find((node) => node.id === "ns-auto-popover")), 5000, "popover");
+        const popover = allElements(composer).find((node) => node.id === "ns-auto-popover");
+        const alert = allElements(popover).find((node) => node.getAttribute && node.getAttribute("role") === "alert");
+        const retry = allElements(popover).find((node) => node.localName === "button" && /Retry|Reintentar/.test(node.textContent));
+        render(null, root);
+        return { chipText, closedAlerts, alert: Boolean(alert), retry: Boolean(retry) };
+      };
+      const es = await runWithLanguage("es");
+      const en = await runWithLanguage("en");
+      console.log(JSON.stringify({ es, en }));
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
+        .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri())) \
+        .replace("__I18N__", json.dumps((JS / "i18n.js").as_uri()))
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    out = json.loads(completed.stdout)
+    assert out["es"]["chipText"] == "Modelos sin comprobar"
+    assert out["en"]["chipText"] == "Models not checked"
+    for lang in ("es", "en"):
+        assert out[lang]["closedAlerts"] == 0
+        assert out[lang]["alert"] is True and out[lang]["retry"] is True

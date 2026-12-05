@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from multiagent.api import create_app
 from multiagent.config import Settings
 from tests.gui_text import ui_text
+from tests.test_gui9_launch import DOM_PRELUDE
 from multiagent.gui import STATIC_DIR
 from multiagent.gui.token import ensure_token
 from multiagent.services import ApplicationServices
@@ -353,3 +354,145 @@ def test_interpret_and_plan_forward_office_to_service(env):
         ("interpret", "Menu and notice", False, None, "cafe"),
         ("plan", "Menu and notice", True, None, "cafe"),
     ]
+
+
+@needs_node
+def test_office_selector_lives_in_composer_and_simple_mode_hides_missing_ids():
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    new_session = json.dumps((JS / "new-session.js").as_uri())
+    gui_mode = json.dumps((JS / "gui-mode.js").as_uri())
+    ns_model = json.dumps((JS / "new-session-model.js").as_uri())
+    i18n_mod = json.dumps((JS / "i18n.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setLanguage } = await import(__I18N__);
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { officeOptions } = await import(__NS_MODEL__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setLanguage("en");
+      const optionSimple = officeOptions({ offices: [{ id: "cafe_internal_id", name: "" }, { id: "bistro", name: "Bistro" }] }, "simple");
+      const optionAdvanced = officeOptions({ offices: [{ id: "cafe_internal_id", name: "" }] }, "advanced");
+
+      const runScene = async (mode, named) => {
+        setCurrentMode(mode);
+        location._hash = "#new/office/cafe_internal_id/area_internal_id";
+        const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+        globalThis.fetch = async (path) => {
+          if (path === "/gui/api/offices") {
+            return reply({ offices: [{ id: "cafe_internal_id", name: named ? "Green Wheat" : "" }] });
+          }
+          if (path === "/gui/api/offices/cafe_internal_id") {
+            return reply({
+              id: "cafe_internal_id",
+              name: named ? "Green Wheat" : "",
+              areas: [{ id: "area_internal_id", name: named ? "Kitchen" : "" }],
+            });
+          }
+          if (path === "/gui/api/offices/cafe_internal_id/scene") {
+            return reply({ office: { id: "cafe_internal_id" }, areas: [{ data_class: "non_sensitive" }] });
+          }
+          if (path === "/gui/api/offices/cafe_internal_id/privacy") {
+            return reply({ areas: [{ id: "area_internal_id", data_class: "non_sensitive", cloud_effective: true }] });
+          }
+          if (path.startsWith("/gui/api/workflows")) {
+            return reply([{ id: "stock_check", bundle: "cafe_internal_id__area_internal_id", label: "Check stock" }]);
+          }
+          if (path.includes("/inputs")) return reply({ description: "Check stock", inputs: [] });
+          if (path === "/gui/api/connections") return reply({ connections: [] });
+          if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-office-select")),
+          5000, "office selector in " + mode);
+        await waitUntil(() => root.textContent.includes(named ? "Kitchen" : (mode === "simple" ? "Normal" : "area_internal_id")),
+          5000, "office detail in " + mode);
+        const select = allElements(root).find((node) => node.id === "ns-office-select");
+        const composer = allElements(root).find((node) => hasClass(node, "ns-composer"));
+        const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
+        const where = allElements(root).find((node) => hasClass(node, "ns-where"));
+        const insideComposer = composer ? allElements(composer).includes(select) : false;
+        const insideControls = controls ? allElements(controls).includes(select) : false;
+        const selectText = select.textContent;
+        const whereText = where ? where.textContent : "";
+        const pickerNode = allElements(root).find((node) => hasClass(node, "ns-office-workflows"));
+        const pickerText = pickerNode ? pickerNode.textContent : "";
+        render(null, root);
+        return { insideComposer, insideControls, selectText, whereText, pickerText };
+      };
+
+      const simpleUnnamed = await runScene("simple", false);
+      const simpleNamed = await runScene("simple", true);
+      const advancedUnnamed = await runScene("advanced", false);
+      console.log(JSON.stringify({ optionSimple, optionAdvanced, simpleUnnamed, simpleNamed, advancedUnnamed }));
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", new_session) \
+        .replace("__GUI_MODE__", gui_mode).replace("__NS_MODEL__", ns_model).replace("__I18N__", i18n_mod)
+    out = run_node(script)
+    assert out["optionSimple"][1]["label"] != "cafe_internal_id"
+    assert out["optionSimple"][2] == {"value": "bistro", "label": "Bistro"}
+    assert out["optionAdvanced"][1] == {"value": "cafe_internal_id", "label": "cafe_internal_id"}
+    assert out["simpleUnnamed"]["insideComposer"] is True and out["simpleUnnamed"]["insideControls"] is True
+    for text in (out["simpleUnnamed"]["selectText"], out["simpleUnnamed"]["whereText"], out["simpleUnnamed"]["pickerText"]):
+        assert "cafe_internal_id" not in text
+        assert "area_internal_id" not in text
+    assert "Green Wheat" in out["simpleNamed"]["selectText"]
+    assert "Green Wheat" in out["simpleNamed"]["whereText"] and "Kitchen" in out["simpleNamed"]["whereText"]
+    assert "cafe_internal_id" in out["advancedUnnamed"]["selectText"]
+    assert "cafe_internal_id" in out["advancedUnnamed"]["whereText"]
+    assert "area_internal_id" in out["advancedUnnamed"]["whereText"]
+
+
+@needs_node
+def test_office_chip_in_the_box_changes_the_route_without_starting_anything():
+    # GUI5-T03: the office chip lives in the box's control bar; choosing an office there only changes the route.
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setCurrentMode("simple");
+      location._hash = "#new";
+      const writes = [];
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path, options = {}) => {
+        if ((options.method || "GET") !== "GET") writes.push(options.method + " " + path);
+        if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
+        if (path === "/gui/api/offices/bakery") return reply({ id: "bakery", name: "Bakery", areas: [{ id: "front", name: "Front" }] });
+        if (path === "/gui/api/offices/bakery/scene") return reply({ office: { id: "bakery" }, areas: [{ data_class: "non_sensitive" }] });
+        if (path === "/gui/api/offices/bakery/privacy") return reply({ areas: [{ id: "front", data_class: "non_sensitive", cloud_effective: true }] });
+        if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path === "/gui/api/connections") return reply({ connections: [] });
+        if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      const officeInBar = () => {
+        const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
+        return controls ? allElements(controls).find((node) => node.id === "ns-office-select") : null;
+      };
+      await waitUntil(() => Boolean(officeInBar()), 5000, "office chip in the bar");
+      const select = officeInBar();
+      const optionTexts = allElements(select).filter((node) => node.localName === "option").map((node) => node.textContent.trim());
+      select.value = "bakery";
+      select.emit("change", { target: select, currentTarget: select });
+      await waitUntil(() => location.hash === "#new/office/bakery", 5000, "office route");
+      await waitUntil(() => officeInBar()?.value === "bakery", 5000, "office chip shows the chosen office");
+      await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Bakery"),
+        5000, "where names the office");
+      console.log(JSON.stringify({ optionTexts, hash: location.hash, value: officeInBar().value, writes }));
+      render(null, root);
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
+        .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
+    out = run_node(script)
+    assert out["optionTexts"] == ["Oficina", "Bakery"]
+    assert out["hash"] == "#new/office/bakery" and out["value"] == "bakery"
+    assert out["writes"] == []

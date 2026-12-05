@@ -70,7 +70,7 @@ export function LimitsChip() {
     <button type="button" class="tool-btn limit-chip" ref=${chip} aria-expanded=${open ? "true" : "false"} aria-controls="limits-popover"
       ...${helpFor("limits.chip")} onClick=${() => setOpen(!open)}>
       <span class="limit-chip-label"><${Icon} name="chart" /><span class="limit-chip-title">${t("limits.title")}</span>
-        ${top && html`<span class="limit-chip-value">${percentText(top.used)}</span>`}</span>
+        ${top && html`<span class="limit-chip-value">${t("limits.detail_used", { percent: percentText(top.used) })}</span>`}</span>
       ${top && html`<progress class=${"limit-bar mini" + (top.limitReached ? " full" : "")} max="100" value=${top.used} aria-label=${rowAria(top)}>${percentText(top.used)}</progress>`}
     </button>
     <${Help} topic="limits.chip" entry=${helpEntry()} compact=${true} />

@@ -102,7 +102,7 @@ def test_all_three_models_use_same_spanish_name_for_monthly_and_formatted_reset(
     """)
     assert out["picker"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
     assert out["apps"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
-    assert out["session"] == ["Copilot · Mes: 75 % restante · reinicia el 1 dic, 01:00"]
+    assert out["session"] == ["Copilot · Mes: 25 % usado (queda 75 %) · reinicia el 1 dic, 01:00"]
     assert [line.split(":")[0] for line in out["plain"]] == ["Mes", "Mes", "Mes"]
     for line in out["picker"] + out["apps"] + out["session"]:
         assert "monthly" not in line
@@ -132,3 +132,34 @@ def test_ollama_reasons_are_spanish_and_never_leak_english_diagnosis():
     tls = run_node("console.log(JSON.stringify(apps.buildAppsView(DATA, null)));", data)["models"][0]
     assert "No se pudo verificar el certificado TLS" in tls["action"]["detail"]
     assert "TLS certificate" not in json.dumps(tls)
+
+
+@needs_node
+def test_duda_10_simple_and_detail_quota_lines_in_en_and_es():
+    out = run_node(f"""
+      const {{ setLanguage }} = await import({json.dumps((JS / "i18n.js").as_uri())});
+      const quota = {{ windows: [{{ group: "Copilot", window: "monthly", used_percent: 25, resets_at: "2026-12-01T01:00:00Z" }}] }};
+      const unknown = {{ windows: [{{ group: "Claude", window: "5h", used_percent: null }}] }};
+      const result = {{}};
+      for (const lang of ["en", "es"]) {{
+        setLanguage(lang);
+        result[lang] = {{
+          picker: picker.quotaLines(quota),
+          apps: apps.quotaLines(quota),
+          detail: session.quotaRemainingLines(quota),
+          unknownDetail: session.quotaRemainingLines(unknown),
+          emptyDetail: session.quotaRemainingLines({{ windows: [] }}),
+        }};
+      }}
+      console.log(JSON.stringify(result));
+    """)
+    assert out["en"]["picker"] == ["Copilot · Month: 25 % used · resets Dec 1, 01:00"]
+    assert out["en"]["apps"] == ["Copilot · Month: 25 % used · resets Dec 1, 01:00"]
+    assert out["en"]["detail"] == ["Copilot · Month: 25 % used (75 % left) · resets Dec 1, 01:00"]
+    assert out["en"]["unknownDetail"] == ["Claude · Usage: unknown"]
+    assert out["en"]["emptyDetail"] == ["Quota: no data."]
+    assert out["es"]["picker"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
+    assert out["es"]["apps"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
+    assert out["es"]["detail"] == ["Copilot · Mes: 25 % usado (queda 75 %) · reinicia el 1 dic, 01:00"]
+    assert out["es"]["unknownDetail"] == ["Claude · Uso: desconocido"]
+    assert out["es"]["emptyDetail"] == ["Cuota: sin datos."]

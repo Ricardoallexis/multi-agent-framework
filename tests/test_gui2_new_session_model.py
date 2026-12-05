@@ -607,7 +607,15 @@ def test_agy_warning_accept_quota_only_on_confirm_and_gemini_single_session():
     assert out["geminiLimited"]["models"] == []
     assert out["geminiLimited"]["reason"] == "Límite alcanzado · vuelve a las 18:05"
     assert out["geminiLimited"]["limit"]["suggestions"][0]["id"] == "ollama"
-    assert out["warning"] == "Quedan 12 %; bajo el piso del 15 %"
+    assert out["warning"] == "88 % usado (queda 12 %); bajo el piso del 15 %"
+    from multiagent.gui import STATIC_DIR
+
+    en_warn = _run_node_utc(f"""
+      const i18n = await import({__import__("json").dumps((STATIC_DIR / "js" / "i18n.js").as_uri())});
+      i18n.setLanguage("en");
+      console.log(JSON.stringify(m.quotaWarningText({{ reason: "quota_below_launch_floor", remaining_percent: 12 }})));
+    """)
+    assert en_warn == "88 % used (12 % left); below the 15% floor"
     assert "accept_quota_warning" not in out["plainExec"]
     assert out["confirmedExec"]["accept_quota_warning"] is True
 

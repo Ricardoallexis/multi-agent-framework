@@ -46,16 +46,29 @@ export function windowTitle(item) {
 export function formatQuotaLines(quota, { remaining = false, emptyWhenMissing = false } = {}) {
   if (!quota && emptyWhenMissing) return [];
   const windows = Array.isArray(quota?.windows) ? quota.windows : [];
-  if (!windows.length) return [remaining ? t("shell.remaining_quota_no_data") : t("shell.quota_no_data")];
+  if (!windows.length) return [t("shell.quota_no_data")];
   return windows.map((item) => {
     const name = windowTitle(item);
-    const raw = typeof item?.used_percent === "number" && Number.isFinite(item.used_percent)
-      ? (remaining ? 100 - item.used_percent : item.used_percent)
-      : null;
     const reset = resetText(item?.resets_at);
+    const resetPart = reset ? " · " + reset : "";
+    if (typeof item?.used_percent !== "number" || !Number.isFinite(item.used_percent)) {
+      return t("shell.quota_unknown_line", { name, unknown: percentText(null), reset: resetPart });
+    }
+    const used = Math.min(Math.max(item.used_percent, 0), 100);
+    if (remaining) {
+      const left = Math.round((100 - used) * 10) / 10;
+      return t("shell.quota_detail_line", {
+        name,
+        used: percentText(used),
+        left: percentText(left),
+        reset: resetPart,
+      });
+    }
     return t("shell.quota_line", {
-      name, percent: percentText(raw), used: remaining ? t("shell.remaining") : t("shell.used"),
-      reset: reset ? " · " + reset : "",
+      name,
+      percent: percentText(used),
+      used: t("shell.used"),
+      reset: resetPart,
     });
   });
 }

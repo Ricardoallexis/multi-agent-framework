@@ -279,5 +279,5 @@ def test_node_quota_summary_reports_remaining_and_unknown_values():
         { group: "Claude", window: "5h", used_percent: null }
       ] })));
     """)
-    assert lines == ["Gemini · Semana: 27,5 % restante · reinicia el 20 nov, 00:00",
-                     "Claude · Uso: desconocido restante"]
+    assert lines == ["Gemini · Semana: 72,5 % usado (queda 27,5 %) · reinicia el 20 nov, 00:00",
+                     "Claude · Uso: desconocido"]

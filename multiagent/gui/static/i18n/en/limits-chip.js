@@ -9,7 +9,7 @@ export default {
   "limits.app_agy": "Antigravity (agy)",
   "limits.used_aria": "{app}: {percent} used",
   "limits.detail_used": "{percent} used",
-  "limits.detail_left": "{percent} left",
+  "limits.detail_summary": "{used} used ({left} left)",
   "limits.limit_reached": "Limit reached",
   "limits.checked_ago": "checked {age} ago",
   "limits.checked_now": "checked just now",

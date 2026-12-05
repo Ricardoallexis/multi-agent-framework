@@ -234,8 +234,13 @@ def test_gui4_t04_mode_selector_and_single_model_labels_remain_accessible():
     css = CSS.read_text(encoding="utf-8")
     block = css.split("/* GUI4-T04 */", 1)[1]
     assert 'class="ns-box-select ns-mode-select"' in source
+    assert 'class="ns-box-select ns-office-select"' in source
+    assert 'class="ns-box-select ns-project-select"' in source
     assert ".ns-box-controls #ns-mode-select { max-width: 11rem; }" in block
     assert ".ns-box-select.ns-mode-select > label, .ns-picker-slot .ns-model-select > label" in block
+    assert ".ns-box-select.ns-office-select > label, .ns-box-select.ns-project-select > label" in block
+    help_es = (ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")
+    assert "Tu mensaje se queda escrito" in help_es
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")

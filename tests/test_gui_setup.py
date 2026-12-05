@@ -482,7 +482,7 @@ def test_apps_pure_model_covers_copilot_cache_gemini_states_and_agy_warning():
     assert "16:45" in execs["claude_cli"]["action"]["detail"]
 
     assert execs["antigravity_cli"]["available"] is True
-    assert execs["antigravity_cli"]["warning"] == "Quedan 12 %; bajo el piso del 15 %"
+    assert execs["antigravity_cli"]["warning"] == "88 % usado (queda 12 %); bajo el piso del 15 %"
     assert execs["antigravity_cli"]["action"] is None
 
     gem_unverified = out["first"]["models"][0]

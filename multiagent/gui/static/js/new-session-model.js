@@ -138,8 +138,11 @@ export function quotaWarningText(warning) {
   if (!warning || typeof warning.remaining_percent !== "number" || !Number.isFinite(warning.remaining_percent)) {
     return null;
   }
-  const pct = String(Math.round(warning.remaining_percent * 10) / 10).replace(".", currentLanguage() === "es" ? "," : ".");
-  return t("new_session.quota_warning", { percent: pct });
+  const leftValue = Math.min(Math.max(warning.remaining_percent, 0), 100);
+  const usedValue = Math.round((100 - leftValue) * 10) / 10;
+  const decimal = currentLanguage() === "es" ? "," : ".";
+  const format = (value) => String(Math.round(value * 10) / 10).replace(".", decimal);
+  return t("new_session.quota_warning", { used: format(usedValue), left: format(leftValue) });
 }
 
 export function buildLimitNotice(limit, connectionsPayload = null) {
@@ -215,11 +218,14 @@ export function interpretBody(text, { confirmCloud = false, approvalId = "" } = 
   return body;
 }
 
-export function officeOptions(payload) {
+export function officeOptions(payload, mode = "advanced") {
   const offices = Array.isArray(payload?.offices) ? payload.offices : [];
   return [{ value: "", label: t("new_session.no_office") }, ...offices
     .filter((office) => office && typeof office.id === "string" && office.id)
-    .map((office) => ({ value: office.id, label: String(office.name || office.id) }))];
+    .map((office) => ({
+      value: office.id,
+      label: String(office.name || (mode === "simple" ? t("new_session.unnamed_office") : office.id)),
+    }))];
 }
 
 export function officeRequestBody(text, office, confirmCloud = false) {

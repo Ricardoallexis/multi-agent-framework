@@ -78,10 +78,11 @@ const mergeRoutingPreferences = (automatic, overrides) => {
 };
 
 function OfficeWorkflowPicker({ groups, areas, disabled, onPick }) {
-  const names = new Map((areas || []).map((area) => [area.id, area.name || area.id]));
+  const simple = currentMode() === "simple";
+  const names = new Map((areas || []).map((area) => [area.id, area.name || (simple ? t("new_session.unnamed_area") : area.id)]));
   return html`<section class="ns-office-workflows" aria-label=${t("new_session.office_workflows_aria")}>
     ${groups.map((group) => html`<div key=${group.area} class="ns-office-area">
-      <h4>${names.get(group.area) || group.area}</h4>
+      <h4>${names.get(group.area) || (simple ? t("new_session.unnamed_area") : group.area)}</h4>
       <div class="ns-office-workflow-list">
         ${group.items.map((item) => html`<button key=${group.area + "|" + item.id} type="button" class="ns-card"
           disabled=${disabled} ...${helpFor("chat.office", { scope: "office-workflows" })}
@@ -94,12 +95,14 @@ function OfficeWorkflowPicker({ groups, areas, disabled, onPick }) {
 
 function OfficeSelector({ offices, officeId, onSelect }) {
   if (!Array.isArray(offices) || offices.length === 0) return null;
-  const choices = officeOptions({ offices });
-  return html`<div class="ns-office-select">
-    <label for="ns-office-select">${t("new_session.office")}</label>
-    <select id="ns-office-select" value=${officeId} ...${helpFor("chat.office", { scope: "office-select" })}
+  const choices = officeOptions({ offices }, currentMode());
+  return html`<div class="ns-box-select ns-office-select">
+    <label class="sr-only" for="ns-office-select">${t("new_session.office")}</label>
+    <select id="ns-office-select" aria-label=${t("new_session.office")} value=${officeId}
+      ...${helpFor("chat.office", { scope: "office-select" })}
       onChange=${(event) => onSelect(event.target.value)}>
-      ${choices.map((item) => html`<option key=${item.value || "none"} value=${item.value}>${item.label}</option>`)}
+      ${choices.map((item) => html`<option key=${item.value || "none"} value=${item.value}>${item.value === "" && !officeId
+        ? t("new_session.office") : item.label}</option>`)}
     </select>
     <${Help} topic="chat.office" compact=${true} scope="office-select" />
   </div>`;
@@ -360,7 +363,7 @@ function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWrit
 
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows = 2, mode, onMode,
-  modelControl, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
+  officeControl = null, modelControl, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, hidden = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -395,13 +398,14 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
           ${showStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
         </div>`}
       </div>
+      ${officeControl}
       <div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
         onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
         <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>
       ${modelControl}
-      ${showProject && html`<div class="ns-box-select"><label for="ns-project-select">${t("new_session.project")}</label><select id="ns-project-select" aria-label=${t("new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
+      ${showProject && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t("new_session.project")}</label><select id="ns-project-select" aria-label=${t("new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
         ...${helpFor("chat.project_select")} onChange=${(event) => onProject(event.target.value)}>
-        <option value="">${executorActive ? t("new_session.not_for_executor") : t("new_session.choose_on_confirm")}</option>
+        <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t("new_session.project")}</option>
         ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
         <${Help} topic="chat.project_select" compact=${true} /></div>`}
       ${showSubmit && html`<button type="submit" class="btn ns-send" aria-label=${t("new_session.send")} disabled=${disabled} ...${helpFor("chat.send")}>
@@ -418,7 +422,7 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
 // SES-T03: one task, one catalog model, then the same run thread as every workflow.
 export function SingleSession({
   token, mock, connections, task, onTaskChange, project, projects, onProject, onMode, onForm,
-  initialProvider = "", onSwitchExecutor = null,
+  initialProvider = "", onSwitchExecutor = null, officeControl = null,
 }) {
   const [model, setModel] = useState("");
   const [catalogPreview, setCatalogPreview] = useState(null);
@@ -502,7 +506,7 @@ export function SingleSession({
   };
   const edit = () => { setReady(false); setPreview(null); setError(null); };
   const disconnectedCount = buildModelPicker(connections).disconnected.length;
-  const modelControl = html`<div class="ns-box-select"><label for="ns-single-model">${t("new_session.model")}</label><select id="ns-single-model" aria-label=${t("new_session.single_session_model")} value=${model}
+  const modelControl = html`<div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-single-model">${t("new_session.model")}</label><select id="ns-single-model" aria-label=${t("new_session.single_session_model")} value=${model}
     ...${helpFor("chat.single_model")} onChange=${(event) => {
       if (event.target.value === "connect") { location.hash = routeHref("apps"); return; }
       setModel(event.target.value); setConfirmCloud(false); edit();
@@ -516,8 +520,8 @@ export function SingleSession({
     </div>
     <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }} onSubmit=${check}
       disabled=${ready || busy} label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} mode="single" onMode=${onMode}
-      modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
-      onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showSubmit=${false} />
+      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
+      onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0} showSubmit=${false} />
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     <section class="ns-single-model-details" aria-label=${t("new_session.model_status")}>
@@ -590,7 +594,7 @@ function ReportCard({ result, token }) {
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
-  initialExecutorId = "", onSwitchModel = null,
+  initialExecutorId = "", onSwitchModel = null, officeControl = null,
 }) {
   const [executorId, setExecutorId] = useState(initialExecutorId);
   const [model, setModel] = useState("");
@@ -714,7 +718,7 @@ function SingleExecutorSession({
     claude_cli: "claude", codex_cli: "codex", copilot_cli: "copilot", antigravity_cli: "antigravity",
   };
   const activeLimit = limitNotice || (selectedConnection?.limit ? buildLimitNotice(selectedConnection.limit, connections) : null);
-  const modelControl = html`<div class="ns-box-select"><label for="ns-executor-model">${t("new_session.model")}</label><select id="ns-executor-model" aria-label=${t("new_session.executor_model")} value=${model}
+  const modelControl = html`<div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-executor-model">${t("new_session.model")}</label><select id="ns-executor-model" aria-label=${t("new_session.executor_model")} value=${model}
     disabled=${!selectedAvailable || busy} ...${helpFor("chat.executor_launch")}
     onChange=${(event) => { setModel(event.target.value); edit(); }}><option value="">${t("new_session.choose_model")}</option>
     ${models.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}</select></div>`;
@@ -730,8 +734,8 @@ function SingleExecutorSession({
       onSubmit=${() => { if (canReview) setReady(true); }} disabled=${ready || busy}
       label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
       mode="single" onMode=${onMode}
-      modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
-      onExecutor=${() => {}} onForm=${onForm} />`}
+      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
+      showProject=${false} onExecutor=${() => {}} onForm=${onForm} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${connectionError && html`<div class="ns-row"><p class="message error" role="alert">${errorText(connectionError)}</p>
@@ -1333,7 +1337,7 @@ export function NewSession({ token, mock }) {
     if (!text) return false;
     const area = failure?.details?.area;
     if (currentMode() === "simple" && officeId && typeof area === "string" && retry && onResult) {
-      const areaName = currentOfficeDetail?.areas?.find((item) => item.id === area)?.name || area;
+      const areaName = currentOfficeDetail?.areas?.find((item) => item.id === area)?.name || t("new_session.unnamed_area");
       setOfficeLevelNotice(null);
       setOfficeLevelQuestion({ area, areaName, officeId, routeKey: startKey, retry, onResult });
       return true;
@@ -1745,24 +1749,23 @@ export function NewSession({ token, mock }) {
         setView("chat");
       }} onCreated=${(run) => navigate("runs", run.id)} />`;
   }
+  const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />`;
   if (sessionKind === "single" && !officeId) return html`<div class="ns">
-    <${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}
     <${SingleSession} token=${token} mock=${mock} connections=${connections.data}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projects} onProject=${chooseProject}
-    onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider}
+    onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider} officeControl=${officeControl}
     onSwitchExecutor=${(executorId, keptTask) => {
       setDraft(keptTask); setSingleExecutorId(executorId); setSessionKind("single-executor");
     }} />
   </div>`;
   if (sessionKind === "single-executor" && !officeId) return html`<div class="ns">
-    <${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     <${SingleExecutorSession} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projects} onProject=${chooseProject}
-    onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId}
+    onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
     }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")} />
@@ -1792,30 +1795,32 @@ export function NewSession({ token, mock }) {
     ? officeConnectionData(connections.data, { areas: [{ data_class: "restricted" }] })
     : connections.data;
   const activeLimitNotice = officeId ? officeLimitNotice(limitNotice, currentOfficeScene) : limitNotice;
-  const noConnectedModels = !officeId && !connections.loading && buildModelPicker(connectionData).models.length === 0;
   const modelControl = officeSingle ? null : html`<div class="ns-picker-slot">
     <${ModelPicker} key=${routeKey} connections=${connectionData} selectedId=${selectedConnection}
-      onSelect=${setSelectedConnection} loading=${connections.loading || composerOptions.loading} error=${connections.error}
+      onSelect=${setSelectedConnection} loading=${connections.loading || composerOptions.loading}
+      error=${connections.error || composerOptions.error}
       onRetry=${() => { refreshConnections(); refreshComposerOptions(); }}
       onConnect=${() => { location.hash = routeHref("apps"); }} composerOptions=${composerOptions.data}
       onAutoChange=${changeAutomaticModel} onEffortChange=${setAutomaticEffort} onSelectExecutor=${chooseExecutor}
-      help=${pickerHelp} />
-    ${composerOptions.error && html`<p class="message error small" role="alert">${errorText(composerOptions.error)}</p>`}
-    ${noConnectedModels && html`${isRegisteredView("apps") && html`<a class="ns-no-model-chip" href=${routeHref("apps")} ...${helpFor("chat.connect_other")}>
-      ${t("new_session.no_model_connect")} <span class="sr-only">${t("new_session.connect_another_short")}</span></a><${Help} topic="chat.connect_other" compact=${true} />`}`}
-    ${noConnectedModels && html`<p class="muted small ns-no-model-note">${t("new_session.connect_model_when_ready")} ${t("new_session.message_stays_local")}</p>`}
+      help=${pickerHelp}
+      noModelLabel=${t("new_session.no_model_connect")}
+      noModelNote=${`${t("new_session.connect_model_when_ready")} ${t("new_session.message_stays_local")}`}
+      appsLink=${isRegisteredView("apps") && html`<a class="ns-apps-link" href=${routeHref("apps")} ...${helpFor("chat.connect_other")}>
+        ${t("new_session.apps_agents")} <span class="sr-only">${t("new_session.connect_another_short")}</span></a>`} />
   </div>`;
+  const selectedOffice = officeList.offices.find((item) => item.id === officeId);
   const currentOfficeArea = currentOfficeDetail?.areas?.find((area) => area.id === officeArea);
-  const whereName = officeId ? currentOfficeDetail?.name || (currentMode() === "simple" ? t("new_session.office") : officeId)
+  const simpleMode = currentMode() === "simple";
+  const whereName = officeId
+    ? currentOfficeDetail?.name || selectedOffice?.name || (simpleMode ? t("new_session.unnamed_office") : officeId)
     : project || t("new_session.no_office");
   const whereAreaText = currentOfficeArea
-    ? `${currentOfficeArea.name || (currentMode() === "simple" ? t("new_session.office") : currentOfficeArea.id)} (${currentAreaPrivacy?.data_class === "sensitive"
+    ? `${currentOfficeArea.name || (simpleMode ? t("new_session.unnamed_area") : currentOfficeArea.id)} (${currentAreaPrivacy?.data_class === "sensitive"
       ? t("new_session.privacy_sensitive") + " · " + t("new_session.privacy_local_only")
       : privacyRequiresLocal ? t("new_session.privacy_local_only") : t("new_session.privacy_normal")})`
     : "";
   const welcome = conv.phase === "welcome" && !conv.messages.length;
   return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
-    <${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />
     ${officeId && currentOfficeScene && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
     ${currentOfficePrivacyState?.error && html`<p class="message error small" role="alert">${errorText(currentOfficePrivacyState.error)}</p>`}
     ${effectiveOfficeId && currentOfficePrivacyState?.loading && html`<p class="muted small" role="status">${t("new_session.loading_office_options")}</p>`}
@@ -1849,11 +1854,11 @@ export function NewSession({ token, mock }) {
     <${SessionBox} hidden=${conv.phase === "confirm"} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
-      modelControl=${modelControl} project=${project} projects=${projects} onProject=${chooseProject}
+      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
       allowExecutor=${!officeId} allowForm=${!officeId}
-      showProject=${question?.source !== "project"}
+      showProject=${question?.source !== "project" && projects.length > 0}
       error=${conv.error} describedBy=${describedBy} inputRef=${composer}
       onBack=${canBack ? () => dispatch({ type: "back" }) : null}
       onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} />

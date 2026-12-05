@@ -12,6 +12,7 @@ import subprocess
 import pytest
 
 from multiagent.gui import STATIC_DIR
+from tests.test_gui9_launch import DOM_PRELUDE
 
 JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
@@ -76,7 +77,7 @@ def test_detail_text_in_spanish_keeps_used_left_reset_and_age_and_says_limit_rea
         aria: m.rowAria(rows.copilot_cli), now: m.ageText("2026-10-11T12:00:00Z", NOW), hours: m.ageText("2026-10-11T09:00:00Z", NOW),
         days: m.ageText("2026-10-08T12:00:00Z", NOW), unknown: m.ageText("not a date", NOW) }));
     """)
-    assert out["copilot"] == "72 % usado · queda 28 % · reinicia el 11 oct, 21:00 · comprobado hace 4 min"
+    assert out["copilot"] == "72 % usado (queda 28 %) · reinicia el 11 oct, 21:00 · comprobado hace 4 min"
     assert out["agy"] == "Límite alcanzado · comprobado hace 3 h"
     assert out["aria"] == "Copilot CLI: 72 % usado"
     assert out["now"] == "comprobado hace un momento"
@@ -89,7 +90,7 @@ def test_detail_text_follows_the_active_language():
       const rows = Object.fromEntries(m.appLimitRows(PAYLOAD).map((r) => [r.id, r]));
       console.log(JSON.stringify({ copilot: m.rowDetail(rows.copilot_cli, NOW), agy: m.rowDetail(rows.antigravity_cli, NOW) }));
     """, lang="en-US")
-    assert out["copilot"] == "72 % used · 28 % left · resets Oct 11, 21:00 · checked 4 min ago"
+    assert out["copilot"] == "72 % used (28 % left) · resets Oct 11, 21:00 · checked 4 min ago"
     assert out["agy"] == "Limit reached · checked 3 h ago"
 
 
@@ -166,3 +167,51 @@ def test_dictionaries_have_the_same_keys_and_are_loaded():
                                                           for n in ("limits-chip.js", "limits-chip-model.js"))))
     used |= {f"limits.app_{name}" for name in ("claude", "codex", "copilot", "agy")}
     assert used <= set(keys["en"])
+
+
+@needs_node
+def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    limits_chip = json.dumps((JS / "limits-chip.js").as_uri())
+    limits_model = json.dumps((JS / "limits-chip-model.js").as_uri())
+    i18n_mod = json.dumps((JS / "i18n.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setLanguage } = await import(__I18N__);
+      const { rowDetail } = await import(__LIMITS_MODEL__);
+      const { LimitsChip } = await import(__LIMITS_CHIP__);
+      const { render, html } = await import(__PREACT__);
+      const payload = { connections: [
+        { id: "copilot_cli", kind: "executor", checked_at: "2026-10-11T11:56:00Z",
+          quota: { status: "ok", windows: [{ window: "monthly", used_percent: 72.0, resets_at: "2026-10-11T21:00:00Z" }] } },
+      ] };
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/connections") return { ok: true, status: 200, json: async () => payload };
+        throw new Error("Unexpected fetch: " + path);
+      };
+      const results = {};
+      for (const lang of ["en", "es"]) {
+        setLanguage(lang);
+        const root = document.createElement("div");
+        render(html`<${LimitsChip} />`, root);
+        await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "limit-chip-value"))),
+          5000, "limits chip value in " + lang);
+        const barVal = allElements(root).find((node) => hasClass(node, "limit-chip-value")).textContent.trim();
+        const detail = rowDetail({ id: "copilot_cli", used: 72, remaining: 28, resetsAt: "2026-10-11T21:00:00Z",
+          checkedAt: "2026-10-11T11:56:00Z", limitReached: false }, Date.parse("2026-10-11T12:00:00Z"));
+        results[lang] = { barVal, detail };
+        render(null, root);
+      }
+      console.log(JSON.stringify(results));
+    """.replace("__PREACT__", preact).replace("__LIMITS_CHIP__", limits_chip) \
+        .replace("__LIMITS_MODEL__", limits_model).replace("__I18N__", i18n_mod)
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", timeout=60, env={**os.environ, "TZ": "UTC"})
+    assert completed.returncode == 0, completed.stderr
+    out = json.loads(completed.stdout)
+    assert out["en"]["barVal"] == "72 % used"
+    assert out["es"]["barVal"] == "72 % usado"
+    assert "left" not in out["en"]["barVal"].lower() and "queda" not in out["es"]["barVal"].lower()
+    assert out["en"]["detail"] == "72 % used (28 % left) · resets Oct 11, 21:00 · checked 4 min ago"
+    assert out["es"]["detail"] == "72 % usado (queda 28 %) · reinicia el 11 oct, 21:00 · comprobado hace 4 min"

@@ -359,6 +359,7 @@ export const HELP = {
     "hint": "Open “Apps and agents” to see what each app or model needs.",
     "more": [
       "Each app and model shows only the step it needs: install it, sign in, set a key, or enable it.",
+      "Your message stays written. Nothing leaves this PC until you connect a model and send.",
       "This link only changes the screen. It does not install, sign in, or enable anything."
     ]
   },

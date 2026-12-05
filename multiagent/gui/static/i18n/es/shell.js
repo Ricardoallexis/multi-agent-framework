@@ -54,10 +54,10 @@ export default {
   "shell.quota_usage": "Uso",
   "shell.quota_reset": "reinicia el {date}",
   "shell.unknown": "desconocido",
-  "shell.remaining_quota_no_data": "Cuota restante: sin datos.",
   "shell.quota_no_data": "Cuota: sin datos.",
   "shell.quota_line": "{name}: {percent} {used}{reset}",
-  "shell.remaining": "restante",
+  "shell.quota_detail_line": "{name}: {used} usado (queda {left}){reset}",
+  "shell.quota_unknown_line": "{name}: {unknown}{reset}",
   "shell.used": "usado",
   "shell.hide_sidebar": "Ocultar la barra lateral",
   "shell.show_sidebar": "Mostrar la barra lateral",
@@ -426,6 +426,7 @@ export default {
     "hint": "Abre «Apps y agentes» para ver qué le falta a cada app o modelo.",
     "more": [
       "Allí cada app y cada modelo muestra solo el paso que le falta: instalarlo, iniciar sesión, configurar la clave o habilitarlo.",
+      "Tu mensaje se queda escrito y no sale de este equipo hasta que conectes un modelo y envíes.",
       "Este enlace solo cambia de pantalla: no instala, no inicia sesión y no habilita nada."
     ]
   },

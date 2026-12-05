@@ -137,14 +137,13 @@ def test_escape_closes_the_plus_menu_from_its_button_too():
 
 
 def test_box_selects_line_up_by_their_top():
-    # «Modelo» can show a line under its select («Sin conectar (N)», a notice): the row lines up by the top, so the three
-    # selects stay level, and «＋» and «Enviar» drop by the height of a label to sit level with them.
+    # GUI5-T03: compact chip controls sit on one centered bar at >= 44 px without stacked labels pushing Send down.
     css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
     row = re.search(r"\.ns-box-controls \{([^}]*)\}", css).group(1)
-    assert "align-items: start" in row and "align-items: end" not in row
-    assert "line-height: 1.25rem" in re.search(r"\.ns-box-select > label, \.ns-model-select > label \{([^}]*)\}", css).group(1)
-    assert "margin-top: calc(1.25rem + 3px)" in re.search(r"\.ns-plus-wrap \{([^}]*)\}", css).group(1)
-    assert "margin-top: calc(1.25rem + 3px)" in re.search(r"\.ns-box-controls \.ns-send \{([^}]*)\}", css).group(1)
+    assert "align-items: center" in row and "align-items: end" not in row
+    assert "margin-top: 0" in re.search(r"\.ns-plus-wrap \{([^}]*)\}", css).group(1)
+    send = re.search(r"\.ns-box-controls \.ns-send \{([^}]*)\}", css).group(1)
+    assert "min-height: var(--target)" in send and "calc(1.25rem + 3px)" not in send
 
 
 @needs_node
@@ -226,3 +225,48 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
         (mode, starter, phase) for mode in ("simple", "advanced")
         for starter, phase in (("workflow", "choose"), ("continuar", "continue"), ("ayuda", "welcome"))]
     assert [item["cards"] for item in results if item["id"] == "workflow"] == [True, True]
+
+
+@needs_node
+def test_project_selector_chip_renders_when_projects_exist_and_updates_selection():
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setCurrentMode("simple");
+      location._hash = "#new";
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
+        if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path === "/gui/api/connections") return reply({ connections: [] });
+        if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([{ id: "r1", project_name: "Alpha", status: "completed" }]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-project-select")), 5000, "project chip");
+      const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
+      const projectSelect = allElements(controls).find((node) => node.id === "ns-project-select");
+      const officeSelect = allElements(controls).find((node) => node.id === "ns-office-select");
+      const projectLabel = allElements(controls).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-project-select");
+      const officeLabel = allElements(controls).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-office-select");
+      const visibleControls = allElements(controls).filter((node) => !node.hidden
+        && ["button", "select", "a"].includes(node.localName)
+        && !hasClass(node, "help-toggle") && !hasClass(node.parentNode, "ns-plus-menu")).length;
+      projectSelect.value = "Alpha";
+      projectSelect.emit("change", { target: projectSelect, currentTarget: projectSelect });
+      await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Alpha"), 5000, "where Alpha");
+      console.log(JSON.stringify({
+        inControls: Boolean(projectSelect) && Boolean(officeSelect),
+        hiddenLabels: hasClass(projectLabel, "sr-only") && hasClass(officeLabel, "sr-only"),
+        visibleControls,
+      }));
+      render(null, root);
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
+        .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
+    out = run_node(script)
+    assert out == {"inControls": True, "hiddenLabels": True, "visibleControls": 6}

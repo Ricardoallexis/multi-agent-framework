@@ -170,18 +170,18 @@
 .ns-executor-fields select { width: 100%; min-width: 0; }
 .ns-executor-tracking p { margin: 0; overflow-wrap: anywhere; }
 
-/* GUI3-T06: one task box with mode, model and project below the text. The row lines up by the top: «Modelo» can show a
-   line under its select, and the three selects stay level; «＋» and «Enviar» drop by the height of a label. */
+/* GUI3-T06 / GUI5-T03: one task box with compact chip controls aligned vertically at 44 px. */
 .ns-composer { z-index: 1; }
-.ns-box-controls { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; min-width: 0; }
-.ns-box-select, .ns-model-select { display: flex; flex: 1 1 9rem; flex-direction: column; gap: 3px; min-width: 0; color: var(--muted); font-size: .8125rem; }
+.ns-composer-head { display: contents; }
+.ns-box-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ns-box-select, .ns-model-select { display: flex; flex: 0 1 auto; flex-direction: column; gap: 3px; min-width: 0; color: var(--muted); font-size: .8125rem; }
 .ns-box-select select, .ns-model-select select { min-width: 0; width: 100%; min-height: var(--target); padding: 8px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
 .ns-box-select > label, .ns-model-select > label { margin: 0; line-height: 1.25rem; }
 .ns-model-select p { margin: 2px 0 0; overflow-wrap: anywhere; }
-.ns-model-select .ns-picker-notice { color: var(--warn); }
-.ns-plus-wrap { position: relative; margin-top: calc(1.25rem + 3px); }
-.ns-plus { min-width: var(--target); min-height: var(--target); border: 1px solid var(--line); border-radius: 8px;
+.ns-model-select .ns-picker-notice { color: var(--muted); }
+.ns-plus-wrap { position: relative; display: flex; align-items: center; margin-top: 0; }
+.ns-plus { width: var(--target); min-width: var(--target); min-height: var(--target); padding: 0; border: 1px solid var(--line); border-radius: 999px;
   background: var(--panel); color: var(--text); font: inherit; font-size: 1.3rem; cursor: pointer; }
 .ns-plus:hover, .ns-plus-menu button:hover { background: var(--hover); }
 .ns-plus-menu { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
@@ -189,12 +189,12 @@
   border-radius: 14px; background: var(--panel); box-shadow: 0 8px 20px rgb(0 0 0 / .12); }
 .ns-plus-menu button { min-height: var(--target); padding: 8px 12px; border: 0; border-radius: 6px;
   background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.ns-box-controls .ns-send { margin-top: calc(1.25rem + 3px); min-height: var(--target); }
+.ns-box-controls .ns-send { margin-top: 0; min-height: var(--target); }
 .ns-mock-note { margin: -8px 0 0; }
 .ns-single-model-details p { margin: 2px 0; }
 @media (max-width: 599.98px) {
   .ns-box-select, .ns-model-select { flex-basis: calc(50% - 8px); }
-  .ns-box-controls .ns-send { margin-top: 0; margin-left: auto; } /* alone on its own line here */
+  .ns-box-controls .ns-send { margin-top: 0; margin-left: auto; }
 }
 
 /* CHT-T06: the plan thread and the inputs of each task (the long text uses .thread-readable-text, which already scrolls). */
@@ -228,10 +228,13 @@
 
 /* GUI4-T05 */
 .ns-model-select { position: relative; }
-.ns-auto-trigger { min-height: var(--target); width: 100%; padding: 8px 12px; border: 1px solid var(--line);
-  border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.ns-auto-popover { position: absolute; top: 100%; left: 0; z-index: 25; width: min(26rem, 88vw); max-height: min(34rem, 75vh);
+.ns-auto-trigger { min-height: var(--target); width: auto; padding: 8px 14px; border: 1px solid var(--line);
+  border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ns-auto-trigger:hover { background: var(--hover); border-color: var(--line-strong); }
+.ns-auto-popover { position: absolute; bottom: calc(100% + 4px); top: auto; right: 0; left: auto; z-index: 25; width: min(26rem, 88vw); max-height: min(34rem, 70dvh);
   overflow: auto; padding: 12px; color: var(--text); }
+.ns-picker-details { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .8125rem; }
+.ns-apps-link { display: inline-flex; align-items: center; min-height: var(--target); color: var(--text); font-weight: 600; }
 .ns-auto-switch-row { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 .ns-auto-switch-row > div { min-width: 0; }
 .ns-auto-switch-row small { display: block; margin-top: 4px; color: var(--muted); }
@@ -254,32 +257,36 @@
 .ns-auto-connect span { color: var(--accent); }
 @media (max-width: 599.98px) {
   .ns-model-select { position: static; }
-  .ns-auto-popover { top: calc(100% - 4px); left: 8px; right: auto; width: calc(100% - 16px); }
+  .ns-auto-popover { bottom: calc(100% + 4px); top: auto; left: 8px; right: 8px; width: auto; max-height: min(28rem, 65dvh); }
   .ns-auto-option { align-items: flex-start; }
 }
 
 /* GUI4-T04 */
 .ns-title { font-size: 1.75rem; }
 .ns-lead { max-width: 48rem; font-size: .9375rem; }
-.ns-composer { gap: 10px; padding: 14px; }
+.ns-composer { gap: 8px; padding: 12px; }
 .ns-composer-head label { font-size: 1.125rem; font-weight: 600; }
-.ns-composer textarea { min-height: 72px; font-size: 1rem; }
+.ns-composer textarea { min-height: 56px; font-size: 1rem; }
 .ns-box-controls { align-items: center; gap: 6px; }
 .ns-box-select { flex: 0 1 auto; }
-.ns-box-select.ns-mode-select > label, .ns-picker-slot .ns-model-select > label { position: absolute; width: 1px; height: 1px; padding: 0;
+.ns-box-select.ns-mode-select > label, .ns-picker-slot .ns-model-select > label,
+.ns-box-select.ns-office-select > label, .ns-box-select.ns-project-select > label,
+.ns-box-select.ns-single-model-select > label { position: absolute; width: 1px; height: 1px; padding: 0;
   margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
-.ns-box-controls .ns-box-select select { width: auto; min-width: 0; min-height: var(--target); padding: 8px 12px;
-  border-radius: 999px; }
+.ns-box-controls .ns-office-select { flex: 0 1 auto; flex-wrap: nowrap; gap: 0; margin-bottom: 0; max-width: 100%; min-width: 0; }
+.ns-box-controls .ns-box-select select,
+.ns-box-controls .ns-office-select select { flex: 0 1 auto; width: auto; min-width: 0; max-width: min(100%, 12rem);
+  min-height: var(--target); padding: 8px 12px; border-radius: 999px; }
 .ns-box-controls #ns-mode-select { max-width: 11rem; }
 .ns-plus-wrap { display: flex; align-items: center; margin-top: 0; }
 .ns-plus { border-radius: 999px; }
-.ns-picker-slot { flex: 1 1 10rem; min-width: 8rem; }
-.ns-picker-slot .ns-model-select { width: 100%; }
-.ns-picker-slot .ns-auto-trigger { min-height: var(--target); border-radius: 999px; }
+.ns-picker-slot { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+.ns-picker-slot .ns-model-select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; }
+.ns-picker-slot .ns-auto-trigger { min-height: var(--target); max-width: 100%; border-radius: 999px; }
 .ns-picker-slot .ns-model-facts, .ns-picker-slot .ns-picker-disconnected { font-size: .75rem; }
-.ns-no-model-chip { display: inline-flex; align-items: center; min-height: var(--target); padding: 8px 14px; border-radius: 999px;
-  background: var(--warn-soft); color: var(--warn); font-weight: 600; }
-.ns-no-model-note { margin: 4px 0 0; }
+.ns-no-model-chip { border-color: var(--line); background: var(--accent-soft); color: var(--text); font-weight: 600; }
+.ns-no-model-chip:hover { background: var(--hover); border-color: var(--line-strong); }
+.ns-no-model-note { margin: 0; }
 .ns-box-controls .ns-send { width: 44px; min-width: 44px; height: 44px; margin: 0 0 0 auto; padding: 0;
   border-radius: 50%; font-size: 1.25rem; font-weight: 600; }
 .ns-where { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
@@ -312,10 +319,12 @@
 @media (max-width: 599.98px) {
   .ns-welcome { min-height: calc(100dvh - var(--bar-h) - 24px); }
   .ns-home-mark { width: 48px; height: 48px; margin-block: 12px 16px; }
+  .ns-composer { padding: 10px 12px; gap: 6px; }
+  .ns-composer textarea { min-height: var(--target); }
   .ns-box-controls { gap: 6px; }
-  .ns-box-controls .ns-box-select { flex: 1 1 calc(50% - 6px); min-width: 0; }
-  .ns-box-controls .ns-box-select select { width: 100%; max-width: 100%; }
-  .ns-picker-slot { flex: 1 1 calc(50% - 6px); }
+  .ns-box-controls .ns-box-select, .ns-box-controls .ns-model-select, .ns-picker-slot { flex: 0 1 auto; min-width: 0; max-width: 100%; }
+  .ns-box-controls .ns-box-select select, .ns-box-controls .ns-office-select select,
+  .ns-picker-slot .ns-auto-trigger { width: auto; max-width: 100%; padding: 8px 10px; font-size: .875rem; }
   .ns-box-controls .ns-send { margin-left: auto; }
   .ns-recent-grid { grid-template-columns: minmax(0, 1fr); }
   .ns-recent-card:nth-child(n + 2) { display: none; }
