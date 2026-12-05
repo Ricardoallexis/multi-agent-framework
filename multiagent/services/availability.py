@@ -15,7 +15,7 @@ the policy and orders inbox messages; the services act on it:
 - AVA-T03 (user inbox) records ``USER_MESSAGE_EVENT`` and consumes it with ``next_message``.
 
 Without configuration the policy is off (``DISABLED``): ``foreground_wait`` is ``None`` and the caller waits for the
-whole attempt, as before. ``orchestrator_threshold`` is reserved for S8: it is validated and kept, and nothing reads it.
+whole attempt, as before. An explicitly reported orchestrator measurement can be evaluated separately from task context.
 The context hand-off of a task uses the CMP context profile only, never this policy.
 """
 from __future__ import annotations
@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from enum import Enum
 from typing import Any
 
@@ -31,7 +32,10 @@ __all__ = [
     "FOREGROUND_FINISHED", "FOREGROUND_RUNNING", "HEARTBEAT_EVENT", "MAX_HEARTBEAT_SECONDS", "MAX_MAX_WAIT_SECONDS",
     "MIN_HEARTBEAT_SECONDS", "MIN_MAX_WAIT_SECONDS", "ORCHESTRATOR_THRESHOLD_RANGE", "STALL_SECONDS", "USER_MESSAGE_EVENT",
     "AvailabilityPolicy", "AvailabilityPolicyError", "MessageKind", "UserMessage", "next_message", "order_messages",
-    "policy_from_mapping", "policy_from_settings",
+    "policy_from_mapping", "policy_from_settings", "validate_orchestrator_measurement",
+    "orchestrator_delegation_proposal", "ORCHESTRATOR_SOURCES", "DELEGATION_PROPOSED_EVENT",
+    "DELEGATION_REARMED_EVENT", "DEFAULT_PROPOSED_THRESHOLD", "DEFAULT_MEASUREMENT_MAX_AGE_SECONDS",
+    "DEFAULT_DELEGATION_COOLDOWN_SECONDS",
 ]
 
 DEFAULT_MAX_WAIT_SECONDS = 30                    # what the synchronous caller waits before ``running`` (audit decision 5)
@@ -41,7 +45,14 @@ DEFAULT_HEARTBEAT_SECONDS = 60
 MIN_HEARTBEAT_SECONDS = 5
 MAX_HEARTBEAT_SECONDS = 300
 STALL_SECONDS = 15 * 60                          # the 15 minute stall of CNT-T09: a heartbeat always comes sooner
-ORCHESTRATOR_THRESHOLD_RANGE = (0.50, 0.60)      # reserved for S8
+ORCHESTRATOR_THRESHOLD_RANGE = (0.50, 0.60)
+# Provisional values; refine with deep-research/2.md.
+DEFAULT_PROPOSED_THRESHOLD = 0.55
+DEFAULT_MEASUREMENT_MAX_AGE_SECONDS = 900
+DEFAULT_DELEGATION_COOLDOWN_SECONDS = 300
+ORCHESTRATOR_SOURCES = frozenset({"app_usage", "transcript", "statusline", "manual"})
+DELEGATION_PROPOSED_EVENT = "plan.delegation_proposed"
+DELEGATION_REARMED_EVENT = "plan.delegation_rearmed"
 
 HEARTBEAT_EVENT = "executor.heartbeat"
 ATTEMPT_FINISHED_EVENT = "executor.attempt_finished"
@@ -95,7 +106,7 @@ class AvailabilityPolicy:
     max_wait_seconds: float = DEFAULT_MAX_WAIT_SECONDS
     heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS
     priorities: tuple[str, ...] = field(default=DEFAULT_PRIORITIES)
-    orchestrator_threshold: float | None = None  # reserved for S8: validated, never read by any flow
+    orchestrator_threshold: float | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.enabled, bool):
@@ -138,6 +149,60 @@ class AvailabilityPolicy:
 
 
 DISABLED = AvailabilityPolicy()
+
+
+def validate_orchestrator_measurement(measurement: Mapping[str, Any], *, now: datetime | None = None,
+                                      max_age_seconds: float = DEFAULT_MEASUREMENT_MAX_AGE_SECONDS) -> dict[str, Any]:
+    """Validate a caller-reported measurement of the orchestrator's own context window."""
+    if not isinstance(measurement, Mapping):
+        raise AvailabilityPolicyError("measurement must be a mapping")
+    if measurement.get("scope") != "orchestrator":
+        raise AvailabilityPolicyError("scope must be orchestrator")
+    for key in ("used_tokens", "window_tokens"):
+        value = measurement.get(key)
+        if type(value) is not int or not 0 <= value <= 10_000_000:
+            raise AvailabilityPolicyError(f"{key} must be an integer from 0 to 10000000")
+    if measurement["window_tokens"] == 0 or measurement["used_tokens"] > measurement["window_tokens"]:
+        raise AvailabilityPolicyError("used_tokens must not exceed a positive window_tokens")
+    if not isinstance(measurement.get("source"), str) or measurement["source"] not in ORCHESTRATOR_SOURCES:
+        raise AvailabilityPolicyError("source must be app_usage, transcript, statusline or manual")
+    model = measurement.get("model")
+    if model is not None and (not isinstance(model, str) or not model.strip() or not model.isprintable()
+                              or len(model) > 100):
+        raise AvailabilityPolicyError("model must be printable, non-empty text of at most 100 characters")
+    stamp = measurement.get("measured_at")
+    if not isinstance(stamp, str):
+        raise AvailabilityPolicyError("measured_at must be an ISO-8601 timestamp with a timezone")
+    try:
+        measured = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
+    except ValueError:
+        raise AvailabilityPolicyError("measured_at must be an ISO-8601 timestamp with a timezone") from None
+    if measured.tzinfo is None or measured.utcoffset() is None:
+        raise AvailabilityPolicyError("measured_at must include a timezone")
+    clock = now if now is not None else datetime.now(timezone.utc)
+    if not isinstance(clock, datetime) or clock.tzinfo is None or clock.utcoffset() is None:
+        raise AvailabilityPolicyError("now must be a datetime that includes a timezone")
+    if (isinstance(max_age_seconds, bool) or not isinstance(max_age_seconds, (int, float))
+            or not math.isfinite(max_age_seconds) or max_age_seconds < 0):
+        raise AvailabilityPolicyError("max_age_seconds must be a non-negative finite number")
+    age = (clock - measured).total_seconds()      # seconds, so a very large limit never overflows a date
+    if age > max_age_seconds or age < -60:
+        raise AvailabilityPolicyError("measured_at is stale or too far in the future")
+    return {"scope": "orchestrator", "used_tokens": measurement["used_tokens"],
+            "window_tokens": measurement["window_tokens"], "source": measurement["source"],
+            "model": model, "measured_at": measured.astimezone(timezone.utc).isoformat()}
+
+
+def orchestrator_delegation_proposal(policy: AvailabilityPolicy, measurement: Mapping[str, Any], *,
+                                     now: datetime | None = None,
+                                     max_age_seconds: float = DEFAULT_MEASUREMENT_MAX_AGE_SECONDS) -> dict[str, Any] | None:
+    """Evaluate a validated report; the result only advises a human and has no side effects."""
+    valid = validate_orchestrator_measurement(measurement, now=now, max_age_seconds=max_age_seconds)
+    if policy.orchestrator_threshold is None:
+        return None
+    ratio = valid["used_tokens"] / valid["window_tokens"]
+    return {**valid, "used_ratio": ratio, "threshold": policy.orchestrator_threshold,
+            "should_propose": ratio >= policy.orchestrator_threshold, "requires_human_decision": True}
 
 
 def policy_from_mapping(data: Mapping[str, Any] | None) -> AvailabilityPolicy:

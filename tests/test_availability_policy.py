@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ast
 import json
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -29,7 +30,76 @@ from multiagent.services.availability import (
     order_messages,
     policy_from_mapping,
     policy_from_settings,
+    orchestrator_delegation_proposal,
+    validate_orchestrator_measurement,
 )
+
+
+def test_orchestrator_measurement_threshold_and_provenance():
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    measurement = {"scope": "orchestrator", "used_tokens": 318_000, "window_tokens": 550_000,
+                   "source": "app_usage", "measured_at": now.isoformat(), "model": "example"}
+    assert validate_orchestrator_measurement(measurement, now=now)["source"] == "app_usage"
+    assert orchestrator_delegation_proposal(DISABLED, measurement, now=now) is None
+    policy = AvailabilityPolicy(orchestrator_threshold=.55)
+    assert orchestrator_delegation_proposal(policy, measurement, now=now)["should_propose"] is True
+    assert orchestrator_delegation_proposal(policy, measurement, now=now)["requires_human_decision"] is True
+    assert orchestrator_delegation_proposal(policy, {**measurement, "used_tokens": 87_000}, now=now)["should_propose"] is False
+    assert orchestrator_delegation_proposal(policy, {**measurement, "used_tokens": 280_000}, now=now)["should_propose"] is False
+    assert orchestrator_delegation_proposal(AvailabilityPolicy(orchestrator_threshold=.5),
+                                            {**measurement, "used_tokens": 280_000}, now=now)["should_propose"] is True
+    assert orchestrator_delegation_proposal(AvailabilityPolicy(orchestrator_threshold=.6), measurement,
+                                            now=now)["should_propose"] is False
+    for source in ("app_usage", "transcript", "statusline", "manual"):
+        assert validate_orchestrator_measurement({**measurement, "source": source}, now=now)["source"] == source
+    assert validate_orchestrator_measurement({**measurement, "used_tokens": 10_000_000,
+                                              "window_tokens": 10_000_000}, now=now)["used_tokens"] == 10_000_000
+
+
+@pytest.mark.parametrize("change", [
+    {"scope": "task"}, {"scope": "group"}, {"scope": None}, {"source": "task_context"},
+    {"source": "group_context"}, {"source": None}, {"source": []}, {"window_tokens": 0}, {"window_tokens": None},
+    {"window_tokens": -1}, {"window_tokens": float("nan")}, {"used_tokens": float("inf")},
+    {"used_tokens": True}, {"window_tokens": False}, {"used_tokens": "10"},
+    {"used_tokens": -1}, {"used_tokens": 550_001}, {"used_tokens": 10_000_001},
+    {"measured_at": "2026-12-04T00:00:00"}, {"model": ""}, {"model": "   "}, {"model": "m\x00"},
+])
+def test_invalid_orchestrator_measurements(change):
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    measurement = {"scope": "orchestrator", "used_tokens": 100, "window_tokens": 550_000,
+                   "source": "manual", "measured_at": now.isoformat()}
+    with pytest.raises(AvailabilityPolicyError):
+        validate_orchestrator_measurement({**measurement, **change}, now=now)
+
+
+def test_stale_and_future_orchestrator_measurements():
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    base = {"scope": "orchestrator", "used_tokens": 100, "window_tokens": 500,
+            "source": "manual"}
+    for moment in (now - timedelta(seconds=901), now + timedelta(seconds=61)):
+        with pytest.raises(AvailabilityPolicyError, match="measured_at"):
+            validate_orchestrator_measurement({**base, "measured_at": moment.isoformat()}, now=now)
+
+
+@pytest.mark.parametrize("key", ["scope", "used_tokens", "window_tokens", "source", "measured_at"])
+def test_orchestrator_measurement_without_a_required_key_is_rejected(key):
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    measurement = {"scope": "orchestrator", "used_tokens": 100, "window_tokens": 500,
+                   "source": "manual", "measured_at": now.isoformat()}
+    del measurement[key]
+    with pytest.raises(AvailabilityPolicyError):
+        validate_orchestrator_measurement(measurement, now=now)
+
+
+def test_orchestrator_measurement_needs_an_aware_datetime_now():
+    stamp = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    measurement = {"scope": "orchestrator", "used_tokens": 100, "window_tokens": 500,
+                   "source": "manual", "measured_at": stamp.isoformat()}
+    for now in ("2026-12-04T00:00:00+00:00", 0, datetime(2026, 12, 4)):
+        with pytest.raises(AvailabilityPolicyError, match="now"):
+            validate_orchestrator_measurement(measurement, now=now)
+    assert validate_orchestrator_measurement(measurement, now=stamp, max_age_seconds=1e20)["used_tokens"] == 100
+
 
 ON = policy_from_mapping({"enabled": True})
 

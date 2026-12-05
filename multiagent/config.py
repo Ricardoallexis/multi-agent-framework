@@ -265,7 +265,8 @@ class Settings(BaseSettings):
     # and the caller waits at most ``availability_max_wait_seconds`` (1 to 120) before it is told ``running``;
     # ``availability_heartbeat_seconds`` (5 to 300) is how often a running attempt writes ``executor.heartbeat``.
     # ``availability_priorities`` is the inbox order (``cancel`` first; ``cancel;interrupt;adjust;note`` or a JSON array) and
-    # ``availability_orchestrator_threshold`` (0.50 to 0.60) is reserved for S8: validated, never read by a flow.
+    # ``availability_orchestrator_threshold`` (0.50 to 0.60) is off by default; when set, an orchestrator context report
+    # crossing it records one advisory team event (ORQ-T59).
     availability_enabled: bool = False
     availability_max_wait_seconds: float = Field(default=30, ge=1, le=120, allow_inf_nan=False)
     availability_heartbeat_seconds: float = Field(default=60, ge=5, le=300, allow_inf_nan=False)

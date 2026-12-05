@@ -13,6 +13,7 @@ No real Claude, Codex or Copilot is started, no model is called and the waits ar
 from __future__ import annotations
 
 import time
+from datetime import datetime, timezone
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +22,7 @@ from multiagent.api import create_app
 from multiagent.config import Settings
 from multiagent.gui.token import ensure_token
 from multiagent.services import availability
+from multiagent.services import ServiceError
 from test_background_runs import (  # noqa: F401  (the fixtures are used by name)
     background, events_of, finished_wait, patient, policy,
 )
@@ -31,6 +33,44 @@ from test_executor_services import (  # noqa: F401  (the fixtures are used by na
 from test_user_inbox import ANA, CONSUMED_EVENT, INBOX_ACTOR, inbox_events, until
 
 LONG_RUN = 2.5      # seconds the first attempt takes; the caller is answered after a fraction of that
+
+
+def test_explicit_orchestrator_report_for_proposed_plan_is_visible_in_team_events(world):
+    services = world.services
+    services.settings.availability_orchestrator_threshold = .55
+    document = services.planning.propose("manual", {"group_id": "ORQ", "goal": "Review context",
+                                                     "tasks": [{"id": "new-task", "title": "Review",
+                                                                "workflow": "social_post", "depends_on": [],
+                                                                "inputs": {"topic": "Review"}}]})
+    proposal = services.plan_proposals.save(document, actor="user:operator")
+    assert proposal["status"] == "proposed"
+    now = datetime.now(timezone.utc)
+    result = services.plan_autoadvance.report_orchestrator_context(
+        proposal["id"], scope="orchestrator", used_tokens=318_000, window_tokens=550_000,
+        source="app_usage", orchestrator_session="orchestrator-1", measured_at=now.isoformat(), now=now)
+    assert result["decision"] == "proposed" and result["emitted"]
+    events = [event for event in services.tasks.events(group_id="ORQ")
+              if event["type"] == availability.DELEGATION_PROPOSED_EVENT]
+    assert len(events) == 1 and events[0]["payload"]["proposal_id"] == proposal["id"]
+
+
+def test_rejected_proposal_cannot_receive_orchestrator_advisory(world):
+    services = world.services
+    services.settings.availability_orchestrator_threshold = .55
+    document = services.planning.propose("manual", {"group_id": "ORQ", "goal": "Review context",
+                                                     "tasks": [{"id": "new-task", "title": "Review",
+                                                                "workflow": "social_post", "depends_on": [],
+                                                                "inputs": {"topic": "Review"}}]})
+    proposal = services.plan_proposals.save(document, actor="user:operator")
+    services.plan_proposals.reject(proposal["id"], actor="user:operator", channel="python", note="No")
+    now = datetime.now(timezone.utc)
+    with pytest.raises(ServiceError) as error:
+        services.plan_autoadvance.report_orchestrator_context(
+            proposal["id"], scope="orchestrator", used_tokens=318_000, window_tokens=550_000,
+            source="manual", orchestrator_session="orchestrator-1", measured_at=now.isoformat(), now=now)
+    assert error.value.status == 409 and error.value.code == "invalid_state"
+    assert not [event for event in services.tasks.events(group_id="ORQ")
+                if event["type"] == availability.DELEGATION_PROPOSED_EVENT]
 
 
 def gui(services, tmp_path):

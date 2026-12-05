@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import shutil
 import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -17,7 +18,8 @@ import pytest
 from multiagent.config import Settings
 from multiagent.contracts import SocialPostRequest
 from multiagent.services import ApplicationServices, ServiceError
-from multiagent.services.plan_autoadvance import ACTOR, ADVANCED_EVENT, FAILED_EVENT, notify_task_accepted
+from multiagent.services.plan_autoadvance import ACTOR, ADVANCED_EVENT, FAILED_EVENT, PlanAutoAdvance, notify_task_accepted
+from multiagent.services.availability import DELEGATION_PROPOSED_EVENT, DELEGATION_REARMED_EVENT
 from multiagent.tasks.commands import CommandResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -273,3 +275,161 @@ def test_system_worker_only_in_advance(env):
     with pytest.raises(ServiceError) as not_approved:        # accepted as an actor; the proposal is what stops it
         services.plan_proposals.advance(saved["id"], actor="system:worker", channel="worker")
     assert not_approved.value.details["reason"] == "not_approved"
+
+
+def test_orchestrator_report_records_one_advisory_per_episode(env, monkeypatch):
+    services = env.services
+    proposal_id = approved(services)
+    services.plan_autoadvance._services.settings.availability_orchestrator_threshold = .55
+    now = datetime(2026, 12, 4, tzinfo=timezone.utc)
+    def report(used, at):
+        return services.plan_autoadvance.report_orchestrator_context(
+            proposal_id, scope="orchestrator", used_tokens=used, window_tokens=550_000,
+            source="app_usage", orchestrator_session="session-1", measured_at=at.isoformat(), now=at)
+    calls = []
+    for service, name in ((services.executors, "run_task"), (services.tasks, "create_task"),
+                          (services.runs, "create"), (services.plan_proposals, "approve"),
+                          (services.plan_proposals, "save")):
+        monkeypatch.setattr(service, name, lambda *a, _name=name, **k: calls.append(_name))
+    def counts():
+        return (len(services.tasks.list_tasks()), len(services.runs.list(limit=100)),
+                len(services.plan_proposals.list()))
+    before = counts()
+    assert report(87_000, now)["decision"] == "below_threshold"
+    first = report(318_000, now)
+    assert first["decision"] == "proposed" and first["emitted"] and first["requires_human_decision"] is True
+    duplicate = report(318_000, now)
+    assert duplicate["decision"] == "suppressed_duplicate" and duplicate["requires_human_decision"] is True
+    assert report(87_000, now - timedelta(seconds=1))["decision"] == "suppressed_stale"
+    rearm = report(87_000, now + timedelta(seconds=1))
+    assert rearm["decision"] == "below_threshold" and rearm["emitted"] and rearm["requires_human_decision"] is False
+    stale = report(318_000, now)
+    assert stale["decision"] == "suppressed_stale" and stale["requires_human_decision"] is False
+    cooling = report(318_000, now + timedelta(seconds=2))
+    assert cooling["decision"] == "suppressed_cooldown" and cooling["requires_human_decision"] is False
+    services.plan_autoadvance = PlanAutoAdvance(services)
+    assert report(318_000, now + timedelta(seconds=302))["decision"] == "proposed"
+    events = [e for e in services.tasks.events(group_id="launch")
+              if e["type"] in (DELEGATION_PROPOSED_EVENT, DELEGATION_REARMED_EVENT)]
+    assert [e["type"] for e in events] == [DELEGATION_PROPOSED_EVENT, DELEGATION_REARMED_EVENT,
+                                           DELEGATION_PROPOSED_EVENT]
+    assert [e["payload"]["episode"] for e in events] == [1, 1, 2]
+    assert events[0]["payload"]["requires_human_decision"] is True
+    assert all(len(__import__("json").dumps(e["payload"]).encode()) <= 1900 for e in events)
+    assert not calls
+    assert counts() == before          # no task, run or plan proposal appeared
+
+
+def test_orchestrator_report_rejects_missing_session(env):
+    services = env.services
+    proposal_id = approved(services)
+    stamp = datetime.now(timezone.utc).isoformat()
+    with pytest.raises(ServiceError) as error:
+        services.plan_autoadvance.report_orchestrator_context(
+            proposal_id, scope="orchestrator", used_tokens=318_000, window_tokens=550_000,
+            source="manual", orchestrator_session="", measured_at=stamp)
+    assert error.value.status == 422
+
+
+@pytest.mark.parametrize("change", [
+    {"orchestrator_session": "   "}, {"actor": ""}, {"actor": "   "}, {"cooldown_seconds": -1},
+    {"cooldown_seconds": True}, {"cooldown_seconds": float("nan")}, {"model": "m\x00"},
+    {"now": "2026-12-04T00:00:00+00:00"},
+])
+def test_orchestrator_report_rejects_invalid_arguments(env, change):
+    services = env.services
+    proposal_id = approved(services)
+    services.settings.availability_orchestrator_threshold = .55
+    now = datetime.now(timezone.utc)
+    kwargs = dict(scope="orchestrator", used_tokens=318_000, window_tokens=550_000, source="manual",
+                  orchestrator_session="session", measured_at=now.isoformat(), now=now)
+    with pytest.raises(ServiceError) as error:
+        services.plan_autoadvance.report_orchestrator_context(proposal_id, **{**kwargs, **change})
+    assert error.value.status == 422
+    assert not [e for e in services.tasks.events(group_id="launch") if e["type"] == DELEGATION_PROPOSED_EVENT]
+
+
+def test_orchestrator_report_uses_the_stored_proposal_id(env):
+    services = env.services
+    proposal_id = approved(services)
+    services.settings.availability_orchestrator_threshold = .55
+    now = datetime.now(timezone.utc)
+    kwargs = dict(scope="orchestrator", used_tokens=318_000, window_tokens=550_000, source="manual",
+                  orchestrator_session="session", measured_at=now.isoformat(), now=now)
+    first = services.plan_autoadvance.report_orchestrator_context(f" {proposal_id} ", **kwargs)
+    assert first["decision"] == "proposed" and first["proposal_id"] == proposal_id
+    again = services.plan_autoadvance.report_orchestrator_context(proposal_id, **kwargs)
+    assert again["decision"] == "suppressed_duplicate"
+    events = [e for e in services.tasks.events(group_id="launch") if e["type"] == DELEGATION_PROPOSED_EVENT]
+    assert len(events) == 1 and events[0]["ref"] == f"proposal:{proposal_id}"
+    assert events[0]["payload"]["proposal_id"] == proposal_id
+
+
+def test_orchestrator_report_280k_crosses_050_but_not_055(env):
+    services = env.services
+    proposal_id = approved(services)
+    now = datetime.now(timezone.utc)
+    kwargs = dict(scope="orchestrator", used_tokens=280_000, window_tokens=550_000, source="statusline",
+                  measured_at=now.isoformat(), now=now)
+    services.settings.availability_orchestrator_threshold = .55
+    report = services.plan_autoadvance.report_orchestrator_context
+    assert report(proposal_id, orchestrator_session="at-55", **kwargs)["decision"] == "below_threshold"
+    services.settings.availability_orchestrator_threshold = .50
+    result = report(proposal_id, orchestrator_session="at-50", **kwargs)
+    assert result["decision"] == "proposed" and result["requires_human_decision"] is True
+    events = [e for e in services.tasks.events(group_id="launch") if e["type"] == DELEGATION_PROPOSED_EVENT]
+    assert len(events) == 1 and events[0]["payload"]["threshold"] == .5
+    assert events[0]["payload"]["requires_human_decision"] is True
+
+
+def test_orchestrator_report_huge_cooldown_is_a_cooldown(env):
+    services = env.services
+    proposal_id = approved(services)
+    services.settings.availability_orchestrator_threshold = .55
+    now = datetime.now(timezone.utc)
+    def report(used, at):
+        return services.plan_autoadvance.report_orchestrator_context(
+            proposal_id, scope="orchestrator", used_tokens=used, window_tokens=550_000, source="manual",
+            orchestrator_session="session", measured_at=at.isoformat(), now=at, cooldown_seconds=1e20)
+    assert report(318_000, now)["decision"] == "proposed"
+    assert report(87_000, now + timedelta(seconds=1))["decision"] == "below_threshold"
+    assert report(318_000, now + timedelta(seconds=2))["decision"] == "suppressed_cooldown"
+
+
+def test_orchestrator_report_concurrent_duplicates(env):
+    services = env.services
+    proposal_id = approved(services)
+    services.settings.availability_orchestrator_threshold = .55
+    now = datetime.now(timezone.utc)
+    barrier = threading.Barrier(2)
+    results, errors = [], []
+    def work():
+        try:
+            barrier.wait(timeout=10)
+            results.append(services.plan_autoadvance.report_orchestrator_context(
+                proposal_id, scope="orchestrator", used_tokens=318_000, window_tokens=550_000,
+                source="manual", orchestrator_session="same-session", measured_at=now.isoformat(), now=now))
+        except Exception as exc:
+            errors.append(exc)
+    threads = [threading.Thread(target=work, daemon=True) for _ in range(2)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(timeout=20)
+    assert not errors and not any(thread.is_alive() for thread in threads)
+    assert sorted(result["decision"] for result in results) == ["proposed", "suppressed_duplicate"]
+    assert len([e for e in services.tasks.events(group_id="launch")
+                if e["type"] == DELEGATION_PROPOSED_EVENT]) == 1
+
+
+def test_orchestrator_report_disabled_and_unknown_plan(env):
+    services = env.services
+    proposal_id = approved(services)
+    now = datetime.now(timezone.utc)
+    kwargs = dict(scope="orchestrator", used_tokens=318_000, window_tokens=550_000,
+                  source="manual", orchestrator_session="session", measured_at=now.isoformat(), now=now)
+    assert services.plan_autoadvance.report_orchestrator_context(proposal_id, **kwargs)["decision"] == "disabled"
+    assert not [e for e in services.tasks.events(group_id="launch") if e["type"] == DELEGATION_PROPOSED_EVENT]
+    with pytest.raises(ServiceError) as error:
+        services.plan_autoadvance.report_orchestrator_context("plp-not-found", **kwargs)
+    assert error.value.status == 404
