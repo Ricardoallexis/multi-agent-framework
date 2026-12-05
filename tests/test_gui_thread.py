@@ -105,7 +105,7 @@ def test_thread_is_reachable_after_launch_and_from_continue():
 def test_cards_offer_confirmed_actions_with_existing_routes_and_safe_text():
     thread = source("thread.js")
     cards = source("thread-cards.js")
-    model = source("thread-model.js")
+    model = (JS / "thread-model.js").read_text(encoding="utf-8")
     assert '"/gui/api/threads/runs/"' in thread and '"?after=" + after' in thread
     assert "setInterval" in thread and "document.hidden" in thread and "visibilitychange" in thread
     assert "apiPost(runPath(runId, action), token, body)" in thread

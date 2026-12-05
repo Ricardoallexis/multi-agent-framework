@@ -135,7 +135,7 @@ function App({ token }) {
   const section = route.section;
   useEffect(() => { window.scrollTo(0, 0); }, [section]);   // a new screen starts at its top, not at the old one's scroll
   const creating = section === NEW_SECTION;
-  const showHeading = !(creating && !route.id && mode === "simple");
+  const showHeading = !(creating && mode === "simple" && (!route.id || !route.kind));
   const tree = section === TREE_SECTION;
   const sections = allSections(mode);
   const current = sections.find((s) => s.id === section);

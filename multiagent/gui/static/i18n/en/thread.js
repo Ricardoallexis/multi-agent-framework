@@ -2,6 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 export default {
   "thread.title": "Run chat",
+  "thread.conversation": "Conversation",
+  "thread.simple.started": "Started {title}.",
+  "thread.simple.step_completed": "Work completed.",
+  "thread.simple.step_named": "Completed: {title}.",
+  "thread.simple.waiting": "Waiting for your decision.",
+  "thread.speaker.you": "You",
+  "thread.speaker.coordinator": "Coordinator",
+  "thread.speaker.local_model": "Local model ({model})",
+  "thread.speaker.model_named": "Model ({model})",
+  "thread.speaker.model": "model",
+  "thread.speaker.copilot": "GitHub Copilot",
   "thread.refresh": "Refresh thread",
   "thread.refresh.error": "Could not refresh the thread: {message}",
   "thread.loading": "Loading thread…",

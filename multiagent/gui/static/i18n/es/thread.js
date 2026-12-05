@@ -2,6 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 export default {
   "thread.title": "Hilo de la ejecución",
+  "thread.conversation": "Conversación",
+  "thread.simple.started": "Comenzó {title}.",
+  "thread.simple.step_completed": "Trabajo terminado.",
+  "thread.simple.step_named": "Terminado: {title}.",
+  "thread.simple.waiting": "Esperando tu decisión.",
+  "thread.speaker.you": "Tú",
+  "thread.speaker.coordinator": "Coordinador",
+  "thread.speaker.local_model": "Modelo local ({model})",
+  "thread.speaker.model_named": "Modelo ({model})",
+  "thread.speaker.model": "modelo",
+  "thread.speaker.copilot": "GitHub Copilot",
   "thread.refresh": "Actualizar",
   "thread.refresh.error": "No se pudo actualizar el hilo o su revisión: {message}",
   "thread.loading": "Cargando el hilo…",

@@ -7,7 +7,7 @@ import { Help, helpFor } from "./help.js";
 import { errorText, fmtJson } from "./text.js";
 import { readable } from "./readable.js";
 import { actionsFor, changesBody, detailHref, modelLimitNotice, previousStepIds, quoteInto, reviewArtifact, showRawOutput,
-  threadLinksFor } from "./thread-model.js";
+  threadLinksFor, conversationTitle } from "./thread-model.js";
 import { t } from "./i18n.js";
 
 const LABELS = {
@@ -70,6 +70,34 @@ export function threadEntryText(entry) {
     return t(FINAL_TEXT_KEYS[entry.status]);
   }
   return entry.text || "";
+}
+
+// A declared description is already a sentence: its final period is dropped so the simple text does not end in "..".
+const sentence = (text) => String(text || "").trim().replace(/\.+$/, "");
+
+export function simpleEntryText(entry) {
+  if (entry.kind === "launched") return t("thread.simple.started", { title: sentence(conversationTitle(entry)) });
+  const stepTitle = entry.kind === "step" ? sentence(entry.step_title) : "";
+  if (entry.kind === "step") return stepTitle
+    ? t("thread.simple.step_named", { title: stepTitle }) : t("thread.simple.step_completed");
+  if (entry.kind === "waiting") return WAITING_TEXT_KEYS[entry.reason]
+    ? t(WAITING_TEXT_KEYS[entry.reason]) : t("thread.simple.waiting");
+  return threadEntryText(entry);
+}
+
+function speakerName(entry) {
+  if (entry.kind === "user_message") return t("thread.speaker.you");
+  if (entry.kind !== "step") return t("thread.speaker.coordinator");
+  const executor = entry.executor || {};
+  if (executor.kind === "human") return t("thread.speaker.you");
+  if (executor.kind === "model" || executor.model) {
+    const provider = String(executor.provider || "").toLowerCase();
+    if (provider.includes("copilot")) return t("thread.speaker.copilot");
+    const model = executor.model || entry.actor_label || t("thread.speaker.model");
+    // the engine logs a local model with the provider "ollama" (bootstrap.py)
+    return t(provider === "ollama" || provider.includes("local") ? "thread.speaker.local_model" : "thread.speaker.model_named", { model });
+  }
+  return entry.area_title || t("thread.speaker.coordinator");
 }
 
 export function ReadableValue({ node }) {   // CHT-T06: also used by plan-thread.js and plans.js
@@ -230,7 +258,9 @@ function Decision({ entry, busy, onAction, runId, token, mode }) {
     onAction(pending, body);
   };
   return html`<div class="thread-decision">
-    <p class="muted">${REASONS[entry.reason] ? t(REASONS[entry.reason]) : entry.reason || t("thread.reason.stopped")} · ${t("thread.reason.step", { step_id: entry.step_id || t("common.value.unspecified") })}${entry.attempt && showRawOutput(mode) ? " · " + t("thread.reason.attempt", { count: entry.attempt }) : ""}</p>
+    <p class="muted">${mode === "simple" ? (REASONS[entry.reason] ? t(REASONS[entry.reason]) : t("thread.reason.stopped"))
+      : (REASONS[entry.reason] ? t(REASONS[entry.reason]) : entry.reason || t("thread.reason.stopped")) + " · " +
+        t("thread.reason.step", { step_id: entry.step_id || t("common.value.unspecified") })}${entry.attempt && showRawOutput(mode) ? " · " + t("thread.reason.attempt", { count: entry.attempt }) : ""}</p>
     ${entry.reason === "function_review" && html`<p class="muted">${t("thread.function.approve_once")}</p>`}
     ${tool && html`<${ToolApprovalPreview} runId=${runId} token=${token}
       permissionRequestId=${entry.decision.permission_request_id} />`}
@@ -303,17 +333,17 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   const failed = entry.kind === "final" && entry.status === "failed";
   const voice = entry.kind === "user_message" ? " thread-msg-user" : " thread-msg-agent";
   return html`<li class=${"thread-card thread-msg thread-" + entry.kind + voice + (failed ? " thread-failure" : "")}>
-    <div class="thread-card-head"><strong>${t(LABELS[entry.kind] || "thread.card.event")}</strong>
+    <div class="thread-card-head"><strong>${raw ? t(LABELS[entry.kind] || "thread.card.event") : speakerName(entry)}</strong>
       ${links.detail && html`<a href=${details} ...${helpFor("thread.detail")}>${t("thread.detail")}</a><${Help} topic="thread.detail" compact=${true} />`}</div>
-    <p>${(failed && !threadEntryText(entry)) ? t("thread.failed") : threadEntryText(entry)}</p>
-    ${entry.kind === "launched" && html`<p class="muted">${entry.workflow_id} · ${entry.project_name || t("common.value.no_project")}
+    <p>${(failed && !threadEntryText(entry)) ? t("thread.failed") : raw ? threadEntryText(entry) : simpleEntryText(entry)}</p>
+    ${raw && entry.kind === "launched" && html`<p class="muted">${entry.workflow_id} · ${entry.project_name || t("common.value.no_project")}
       ${entry.execution_mode ? " · " + entry.execution_mode : ""}${entry.operating_mode ? " · " + entry.operating_mode : ""}</p>`}
-    ${entry.kind === "launched" && entry.task_id && html`<p>${t("thread.related.task", { task_id: entry.task_id })}
+    ${raw && entry.kind === "launched" && entry.task_id && html`<p>${t("thread.related.task", { task_id: entry.task_id })}
       ${links.related && entry.task_href && html` · <a href=${entry.task_href} ...${helpFor("thread.related")}>${t("thread.related.plan")}</a>`}</p>`}
-    ${entry.kind === "launched" && entry.team && html`<p>${t("thread.related.team", { team_id: entry.team.team_id || entry.team.bundle || t("thread.related.linked") })}
+    ${raw && entry.kind === "launched" && entry.team && html`<p>${t("thread.related.team", { team_id: entry.team.team_id || entry.team.bundle || t("thread.related.linked") })}
       ${links.related && entry.team_href && html` · <a href=${entry.team_href} ...${helpFor("thread.related")}>${t("thread.related.team_link")}</a>`}</p>`}
     ${entry.kind === "launched" && links.related && html`<${Help} topic="thread.related" compact=${true} />`}
-    ${entry.kind === "step" && html`<p class="muted">${entry.step_id}${raw && entry.executor ? " · " + (entry.executor.model || entry.executor.function || entry.executor.provider || entry.executor.kind || "") : ""}</p>`}
+    ${raw && entry.kind === "step" && html`<p class="muted">${entry.step_id}${entry.executor ? " · " + (entry.executor.model || entry.executor.function || entry.executor.provider || entry.executor.kind || "") : ""}</p>`}
     ${notice && html`<p class="thread-limit">${t(notice.context_cost ? "thread.model_limit" : notice.suggested_model ? "thread.model_limit_switch" : "thread.model_limit_only", notice)}</p>`}
     ${entry.kind === "waiting" && entry.reason === "function_review" && html`<${FunctionContext} entry=${entry} />`}
     ${entry.kind === "waiting" && entry.reason === "function_failure" && (entry.code || entry.detail) && html`<div class="thread-function-failure">

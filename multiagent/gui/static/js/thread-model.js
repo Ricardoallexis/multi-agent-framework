@@ -42,6 +42,8 @@ export const isTerminal = (status) => ["completed", "failed", "cancelled", "reje
 export const actionsFor = (entry, status) => entry.kind === "waiting" && status === "waiting_human"
   ? (entry.decision?.actions || []).filter((action) => ["approve", "changes", "reject"].includes(action)) : [];
 export const detailHref = (runId) => "#runs/" + encodeURIComponent(runId);
+export const conversationTitle = (entry) => entry?.conversation_title || entry?.project_title || entry?.project_name ||
+  t("thread.conversation");
 
 // The current decision identifies one attempt; never substitute another attempt's artifact.
 export const reviewArtifact = (view, entry) => (view?.artifacts || []).find((item) =>

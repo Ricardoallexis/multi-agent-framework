@@ -205,7 +205,8 @@
 /* EJC-T01: thread */
 .thread-list { gap: 10px; }
 .thread-list > .thread-card { width: min(100%, 46rem); border: 0; border-radius: 4px 14px 14px 14px; background: var(--hover); color: var(--text); }
-.thread-list > .thread-msg-user { align-self: flex-end; border-radius: 14px 14px 4px 14px; background: var(--accent); color: var(--on-accent); }
+.thread-list > .thread-msg-agent { align-self: flex-start; }
+.thread-list > .thread-msg-user { align-self: flex-end; width: fit-content; max-width: min(100%, 46rem); border-radius: 14px 14px 4px 14px; background: var(--accent); color: var(--on-accent); }
 .thread-list > .thread-msg-user .thread-card-head strong { color: var(--on-accent); }
 .thread-list > .thread-failure { background: var(--warn-soft); }
 .thread-card-head strong { font-size: .75rem; font-weight: 600; }
@@ -221,6 +222,7 @@
 .thread-quote { align-self: flex-start; min-height: var(--target); }
 .thread-end { height: 1px; }
 @media (max-width: 599.98px) { .thread-list > .thread-card { width: 100%; } .thread-card { padding: 10px 12px; } .thread-fields { grid-template-columns: minmax(0, 1fr); } }
+.thread-list > .thread-msg-user { width: fit-content; }
 .thread-list > .thread-msg-user a, .thread-list > .thread-msg-user .hint-text,
 .thread-list > .thread-msg-user .help-toggle { color: var(--on-accent); }
 .thread-list > .thread-msg-user .help-toggle { border-color: var(--on-accent); }

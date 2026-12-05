@@ -267,7 +267,7 @@ def test_advanced_only_text_and_the_line_with_its_button():
 
 def test_new_session_heading_and_event_counter_follow_the_mode():
     main = (JS / "main.js").read_text(encoding="utf-8")
-    assert 'const showHeading = !(creating && !route.id && mode === "simple")' in main
+    assert 'const showHeading = !(creating && mode === "simple" && (!route.id || !route.kind))' in main
     assert '${!showHeading ? null : section === "usage"' in main
     assert '${mode === "advanced" && lastEvent && html`<p class="muted small">${t("main.latest_event")} ${lastEvent}</p>`}' in main
     assert 'onEvent: (event) => { setLastEvent(event.id); publishEvent(event); }' in main

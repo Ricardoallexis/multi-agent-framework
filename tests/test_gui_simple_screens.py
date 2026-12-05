@@ -139,18 +139,58 @@ def test_thread_card_simple_hides_detail_links_and_step_model():
     result = node({CARDS: 0}, """
       const card = (entry, mode) => flat(m0.ThreadCard({entry, status: "running", runId: "run-1", token: "t",
         reviewView: null, busy: false, onAction() {}, mode}));
-      const step = {kind: "step", seq: 2, step_id: "draft", text: "Listo", executor: {model: "gpt-x"}};
+      const step = {kind: "step", seq: 2, step_id: "draft", text: "Listo", executor: {provider: "local", model: "gpt-x"}};
       const launched = {kind: "launched", seq: 1, workflow_id: "wf", task_id: "T1", task_href: "#plans/T1",
         team: {team_id: "eq"}, team_href: "#teams/eq"};
       console.log(JSON.stringify({stepSimple: card(step, "simple"), stepAdvanced: card(step, "advanced"),
         launchedSimple: card(launched, "simple"), launchedAdvanced: card(launched, "advanced")}));
     """)
     assert "Ver detalle" not in result["stepSimple"]["text"] and result["stepSimple"]["hrefs"] == []
-    assert "draft" in result["stepSimple"]["text"] and "gpt-x" not in result["stepSimple"]["text"]
+    assert "draft" not in result["stepSimple"]["text"] and "Modelo local (gpt-x)" in result["stepSimple"]["text"]
     assert "Ver detalle" in result["stepAdvanced"]["text"] and result["stepAdvanced"]["hrefs"] == ["#runs/run-1"]
     assert "gpt-x" in result["stepAdvanced"]["text"]
     assert result["launchedSimple"]["hrefs"] == [] and "Ver plan" not in result["launchedSimple"]["text"]
     assert result["launchedAdvanced"]["hrefs"] == ["#runs/run-1", "#plans/T1", "#teams/eq"]
+
+
+@needs_node
+def test_simple_thread_uses_people_and_safe_text_for_unknown_reasons():
+    result = node({CARDS: 0}, """
+      const card = (entry, mode) => flat(m0.ThreadCard({entry, status: "waiting_human", runId: "run-secret", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode}));
+      const entries = [
+        {kind: "launched", workflow_id: "weekly_menu", text: "Started weekly_menu", execution_mode: "auto", project_name: "Kitchen"},
+        {kind: "step", step_id: "draft_menu", text: "draft_menu completed", executor: {kind: "model", provider: "local", model: "qwen3 8B"}},
+        {kind: "waiting", reason: "secret_reason", step_id: "draft_menu", text: "Waiting: secret_reason",
+          decision: {type: "secret_reason", actions: ["approve"]}},
+      ];
+      console.log(JSON.stringify({simple: entries.map((e) => card(e, "simple")), advanced: entries.map((e) => card(e, "advanced"))}));
+    """)
+    simple = " ".join(card["text"] for card in result["simple"])
+    for secret in ("run-secret", "weekly_menu", "draft_menu", "auto", "secret_reason", "Run started", "Step"):
+        assert secret not in simple
+    assert "Kitchen" in simple and "Coordinador" in simple
+    advanced = " ".join(card["text"] for card in result["advanced"])
+    assert "weekly_menu" in advanced and "draft_menu" in advanced and "secret_reason" in advanced
+
+
+@needs_node
+def test_simple_thread_names_the_real_local_provider_and_reads_descriptions_as_one_sentence():
+    # The engine logs a local model with the provider "ollama" (bootstrap.py); a workflow declares only a description, which
+    # already ends in a period.
+    result = node({CARDS: 0}, """
+      const card = (entry) => flat(m0.ThreadCard({entry, status: "running", runId: "run-1", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode: "simple"}));
+      console.log(JSON.stringify({
+        local: card({kind: "step", seq: 2, step_id: "draft", text: "draft completed",
+          step_title: "Writes the post and waits for your review.", executor: {kind: "model", provider: "ollama", model: "qwen3:8b"}}),
+        launched: card({kind: "launched", seq: 1, workflow_id: "wf", text: "Started wf", conversation_title: "Summarize a document."}),
+      }));
+    """)
+    assert "Modelo local (qwen3:8b)" in result["local"]["text"]
+    assert "Terminado: Writes the post and waits for your review." in result["local"]["text"]
+    assert "Comenzó Summarize a document." in result["launched"]["text"]
+    assert all(".." not in card["text"] for card in result.values())
 
 
 def test_decision_attempt_is_an_advanced_detail():

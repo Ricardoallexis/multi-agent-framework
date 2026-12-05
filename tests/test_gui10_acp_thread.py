@@ -259,7 +259,8 @@ def test_the_header_is_the_thread_header_with_refresh_and_the_shortcuts_with_the
     thread = raw("thread.js")
     acp = thread[thread.index("export function AcpThread"):]
     assert 'thread.refresh' in acp and "setEpoch((value) => value + 1)" in acp
-    assert '<${Shortcuts} mode=${currentMode()} sessionId="" project=${null} scope="acp" />' in acp
+    assert '<${Shortcuts} mode=${currentMode()} sessionId="" project=${null} scope="acp"' in acp
+    assert 'onRefresh=${() => setEpoch((value) => value + 1)} busy=${busy}' in acp
 
 
 # --- texts, help, CSS --------------------------------------------------------------------------------------------------

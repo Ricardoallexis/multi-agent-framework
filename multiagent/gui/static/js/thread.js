@@ -14,7 +14,7 @@ import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { acpStartHref, acpThreadHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, entryKey, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
-  nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, shortcutsFor,
+  nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, shortcutsFor, detailHref, conversationTitle,
   ACP_AGENTS_PATH, ACP_LIST_PATH, ACP_START_PATH, acpBundleOf, acpConsentReadPath, acpDeletePath, acpHistoryWarningKey, acpStartBody, acpStartFailure,
   acpStartedId, acpText, acpWho, acpComposerState, acpNeedsConsentNotice, acpPath, acpStreamPath, applyAcpStreamBlock, createAcpThread, groupAcpEvents,
   isAcpLost, mergeAcpPage, stepBar, waitSeqOf } from "./thread-model.js";
@@ -31,32 +31,61 @@ function scrollerOf(node) {
 }
 const readPosition = (scroller) => ({ top: scroller.scrollTop, height: scroller.clientHeight, total: scroller.scrollHeight });
 
-// GUI4-T14: the links to the views that hang from a conversation. The session header and the run thread draw this same row.
-// Each shortcut is a real link (keyboard, middle click, Back). On a narrow screen the row folds into a «Más» button (CSS only
-// shows one or the other; the links are never drawn twice).
-export function Shortcuts({ mode, sessionId, workers = null, project = null, scope = "main" }) {
+// GUI4-T14: the session, run and ACP headers share one keyboard-accessible actions menu.
+export function Shortcuts({ mode, sessionId, workers = null, project = null, scope = "main", onRefresh = null, busy = false, runId = "" }) {
   const [open, setOpen] = useState(false);
+  const toggle = useRef(null);
+  const menu = useRef(null);
   const listId = "shortcuts-list-" + scope;   // two headers mounted together must not repeat the id
   const found = shortcutsFor({ mode, sessionId, workers, project });
-  if (!found.length) return null;
   const link = (id) => found.find((item) => item.id === id);
   const label = (item) => t(item.label, item.data);
   const [tree, projectLink, usage, map] = ["tree", "project", "usage", "map"].map(link);
-  return html`<nav class="shortcuts" aria-label=${t("thread.shortcuts.aria")}>
+  const close = () => setOpen(false);
+  useEffect(() => {
+    if (!open) return;
+    const outside = (event) => {
+      if (!toggle.current?.contains(event.target) && !menu.current?.contains(event.target)) close();
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  const onKeyDown = (event) => {
+    if (event.key === "Escape" && open) { close(); toggle.current?.focus(); event.preventDefault(); }
+    if (open && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
+      const items = [...(menu.current?.querySelectorAll('[role="menuitem"]:not(:disabled)') || [])];
+      if (!items.length) return;
+      const current = items.indexOf(document.activeElement);
+      const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
+        : event.key === "ArrowDown" ? (current + 1) % items.length : (current - 1 + items.length) % items.length;
+      items[next].focus(); event.preventDefault();
+    }
+  };
+  // Tabbing out of the open menu closes it, since Escape is only heard inside the nav.
+  const onFocusOut = (event) => {
+    if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) close();
+  };
+  return html`<nav class="shortcuts" aria-label=${t("thread.shortcuts.aria")} onKeyDown=${onKeyDown} onFocusOut=${onFocusOut}>
     <div class="shortcuts-toggle">
-      <button type="button" class="btn secondary small" aria-expanded=${open ? "true" : "false"}
-        aria-controls=${listId} ...${helpFor("session.shortcuts_more")} onClick=${() => setOpen(!open)}>${t("thread.shortcuts.more")}</button>
+      <button ref=${toggle} type="button" class="btn secondary small shortcuts-menu-button" aria-haspopup="menu"
+        aria-label=${t("thread.shortcuts.more")} aria-expanded=${open ? "true" : "false"}
+        aria-controls=${listId} ...${helpFor("session.shortcuts_more")} onClick=${() => setOpen(!open)}>⋯</button>
       <${Help} topic="session.shortcuts_more" compact=${true} />
     </div>
-    <div id=${listId} class=${"shortcuts-list" + (open ? " open" : "")}>
-      ${tree && html`<a class="btn secondary small" href=${tree.href} ...${helpFor("agent_tree.open")}>${label(tree)}</a>
+    <div ref=${menu} id=${listId} role="menu" class=${"shortcuts-list" + (open ? " open" : "")}>
+      ${onRefresh && html`<button type="button" role="menuitem" class="btn secondary small" disabled=${busy}
+        ...${helpFor("thread.refresh")} onClick=${() => { close(); toggle.current?.focus(); onRefresh(); }}>${t("thread.refresh")}</button>
+        <${Help} topic="thread.refresh" compact=${true} />`}
+      ${tree && html`<a role="menuitem" class="btn secondary small" href=${tree.href} onClick=${close} ...${helpFor("agent_tree.open")}>${label(tree)}</a>
         <${Help} topic="agent_tree.open" compact=${true} />`}
-      ${projectLink && html`<a class="btn secondary small" href=${projectLink.href} ...${helpFor("session.shortcut_project")}>${label(projectLink)}</a>
+      ${projectLink && html`<a role="menuitem" class="btn secondary small" href=${projectLink.href} onClick=${close} ...${helpFor("session.shortcut_project")}>${label(projectLink)}</a>
         <${Help} topic="session.shortcut_project" compact=${true} />`}
-      ${usage && html`<a class="btn secondary small" href=${usage.href} ...${helpFor("session.shortcut_usage")}>${label(usage)}</a>
+      ${usage && html`<a role="menuitem" class="btn secondary small" href=${usage.href} onClick=${close} ...${helpFor("session.shortcut_usage")}>${label(usage)}</a>
         <${Help} topic="session.shortcut_usage" compact=${true} />`}
-      ${map && html`<a class="btn secondary small" href=${map.href} ...${helpFor("session.shortcut_map")}>${label(map)}</a>
+      ${map && html`<a role="menuitem" class="btn secondary small" href=${map.href} onClick=${close} ...${helpFor("session.shortcut_map")}>${label(map)}</a>
         <${Help} topic="session.shortcut_map" compact=${true} />`}
+      ${runId && html`<a role="menuitem" class="btn secondary small" href=${detailHref(runId)} onClick=${close}
+        ...${helpFor("thread.detail")}>${t("thread.detail")}</a><${Help} topic="thread.detail" compact=${true} />`}
     </div>
   </nav>`;
 }
@@ -203,11 +232,12 @@ export function RunThread({ token, runId }) {
   // AVZ-T04: the card that decides says which wait it decides (its step and its seq), so the decision is tied to it
   const actFor = (entry) => (action, body) => act(action, body, { stepId: entry.step_id || entry.decision?.step_id || "", waitSeq: Number(entry.seq) });
   const bar = stepBar(runSteps, thread.entries, thread.status, decisions);
+  const launched = thread.entries.find((entry) => entry.kind === "launched");
   return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
-    <div class="thread-head"><h3>${t("thread.title")}</h3><span class="muted">${runId}</span>
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("thread.refresh")}
-        onClick=${() => load(true)}>${t("thread.refresh")}</button><${Help} topic="thread.refresh" compact=${true} />
-      <${Shortcuts} mode=${currentMode()} sessionId=${"framework:" + runId} project=${projectOf(reviewView) || projectOf(thread.entries.find((entry) => entry.kind === "launched"))} scope="run" /></div>
+    <div class="thread-head"><h3>${currentMode() === "simple" ? conversationTitle(launched) : t("thread.title")}</h3>
+      ${currentMode() === "advanced" && html`<span class="muted">${runId}</span>`}
+      <${Shortcuts} mode=${currentMode()} sessionId=${"framework:" + runId} project=${projectOf(reviewView) || projectOf(launched)}
+        scope="run" runId=${runId} onRefresh=${() => load(true)} busy=${busy} /></div>
     <${Help} topic="thread.section" />
     ${bar && html`<div class="thread-progress">
       <${SegmentBar} segments=${bar.segments} summary=${bar.summary} className="thread-segbar" />
@@ -455,10 +485,9 @@ export function AcpThread({ token, threadId, agent = "" }) {
     </section>`;
   }
   return html`<section class="ns thread-view acp-thread" aria-label=${title}>
-    <div class="thread-head"><h3>${title}</h3><span class="muted">${threadId}</span>
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("thread.refresh")}
-        onClick=${() => setEpoch((value) => value + 1)}>${t("thread.refresh")}</button><${Help} topic="thread.refresh" compact=${true} />
-      <${Shortcuts} mode=${currentMode()} sessionId="" project=${null} scope="acp" /></div>
+    <div class="thread-head"><h3>${title}</h3>${currentMode() === "advanced" && html`<span class="muted">${threadId}</span>`}
+      <${Shortcuts} mode=${currentMode()} sessionId="" project=${null} scope="acp"
+        onRefresh=${() => setEpoch((value) => value + 1)} busy=${busy} /></div>
     <${Help} topic="acp_thread.section" />
     ${state === "lost" && html`<p class="message error" role="alert">${t("thread.acp.lost")}</p>`}
     ${state === "saved" && html`<div class="acp-saved">

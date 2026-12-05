@@ -99,11 +99,27 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
     """Stable entries ordered by per-run event seq; current wait carries server-accepted actions."""
     view = run_view(services, run)
     try:
-        declarations = services.definitions.read_workflow(run["workflow_id"], bundle=run.get("bundle")).get("inputs") or []
+        definition = services.definitions.read_workflow(run["workflow_id"], bundle=run.get("bundle"))
+        declarations = definition.get("inputs") or []
     except Exception:  # a changed or missing definition cannot offer input correction
+        definition = {}
         declarations = []
     events = run["events"]
     steps = {step["id"]: step for step in view["steps"]}
+    step_titles = {step["id"]: step.get("title") or step.get("label") or step.get("description")
+                   for step in definition.get("steps") or []}
+    workflow_title = definition.get("title") or definition.get("label") or definition.get("description") or ""
+    office_title = area_title = ""
+    if "__" in (run.get("bundle") or "") and getattr(services, "offices", None) is not None:
+        try:
+            for office in services.offices.list():
+                area = next((area for area in office.get("areas") or []
+                             if area.get("bundle") == run["bundle"]), None)
+                if area:
+                    office_title, area_title = office.get("name") or "", area.get("name") or ""
+                    break
+        except Exception:  # a missing office catalog must not hide the persisted conversation
+            pass
     entries: list[dict[str, Any]] = []
     latest_wait: dict[str, Any] | None = None
     current_model: dict[str, dict[str, Any]] = {}
@@ -118,6 +134,10 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             request = run.get("request") or {}
             entry = {"kind": "launched", "text": f"Started {run['workflow_id']}",
                      "workflow_id": run["workflow_id"], "project_name": view["project_name"],
+                     "conversation_title": ((office_title + " · " + area_title) if office_title and area_title else
+                                            view["project_title"] or view["project_name"] or area_title or office_title or workflow_title),
+                     "workflow_title": workflow_title,
+                     "office_title": office_title, "area_title": area_title,
                      "project_id": view["project_id"], "project_title": view["project_title"],
                      "execution_mode": view["execution_mode"], "operating_mode": run.get("operating_mode"),
                      "task_id": run.get("task_id") or request.get("task_id"),
@@ -137,6 +157,9 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             if payload.get("function"):
                 executor = {"kind": "function", "function": payload["function"]}
             entry = {"kind": "step", "text": f"{step_id} completed", "step_id": step_id,
+                     "step_title": step_titles.get(step_id),
+                     "area_title": area_title,
+                     "actor_label": executor.get("model") or executor.get("provider") or "",
                      "attempt": payload.get("attempt"), "status": "completed", "executor": executor or None}
         elif kind in {"user.message", "user.message_consumed"}:
             entry = {"kind": "user_message" if kind == "user.message" else "message_consumed",
@@ -146,7 +169,8 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
         elif kind in _WAIT_EVENTS or kind == "call_paused" or kind == "budget_exhausted":
             reason = payload.get("waiting_reason") if kind == "call_paused" else _WAIT_EVENTS.get(kind, "budget_exhausted")
             entry = {"kind": "waiting", "text": payload.get("message") or f"Waiting: {reason}",
-                     "reason": reason, "step_id": step_id, "attempt": payload.get("attempt"), "decision": None}
+                     "reason": reason, "step_id": step_id, "step_title": step_titles.get(step_id),
+                     "attempt": payload.get("attempt"), "decision": None}
             if reason == "function_failure":
                 sensitive = bool((run.get("request") or {}).get("sensitive")) or run.get("data_class") in {"sensitive", "restricted"}
                 entry.update(code=payload.get("code"), detail="" if sensitive else payload.get("detail") or "")

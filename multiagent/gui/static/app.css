@@ -967,16 +967,15 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
   .session-search-clear, .session-filter-details { border-color: CanvasText; }
 }
 
-/* GUI4-T14: the row of shortcuts of a conversation header (the session and the run thread). Wide: the links sit in the row.
-   Narrow: only the «Más» button shows, and it opens the links below it; nothing scrolls sideways. */
-.shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.shortcuts-list { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.shortcuts-toggle { display: none; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
-@media (max-width: 599.98px) {
-  .shortcuts-toggle { display: flex; }
-  .shortcuts-list { display: none; flex-basis: 100%; }
-  .shortcuts-list.open { display: flex; }
-}
+/* GUI4-T14: one actions menu in every conversation header. */
+.shortcuts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; position: relative; }
+.shortcuts-toggle { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.shortcuts-menu-button { min-width: var(--target); min-height: var(--target); font-size: 1.25rem; }
+.shortcuts-list { display: none; position: absolute; z-index: 20; top: 100%; right: 0; flex-direction: column;
+  align-items: stretch; gap: 4px; min-width: min(16rem, 80vw); max-width: min(20rem, 90vw); padding: 6px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: var(--shadow); }
+.shortcuts-list.open { display: flex; }
+.shortcuts-list .btn { min-height: var(--target); text-align: left; }
 @media (forced-colors: active) { .shortcuts .btn { border-color: CanvasText; } }
 
 /* ACP-T04: the live thread of a Codex ACP conversation (#new/acp/<id>). Everything the agent sends is plain text, so long lines,

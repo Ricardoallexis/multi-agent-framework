@@ -305,6 +305,8 @@ def test_no_executable_html_and_the_css_block_keeps_the_thread_inside_the_width(
     assert "@media (max-width: 599.98px)" in block                  # the phone widths (360 and 390 px) use one column
     assert "100vw" not in block and not re.search(r"(?<!max-)width:\s*\d{3,}px", block)
     assert ".thread-list > .thread-card { width: 100%; }" in block
+    assert ".thread-list > .thread-msg-agent { align-self: flex-start; }" in block
+    assert ".thread-list > .thread-msg-user { align-self: flex-end; width: fit-content;" in block
 
 
 def test_user_bubble_keeps_links_and_help_readable():

@@ -50,6 +50,25 @@ def entries(env, run_id):
     return response.json()["entries"]
 
 
+def test_office_area_names_are_available_to_the_thread(monkeypatch):
+    from multiagent.gui import threads_api
+
+    services = SimpleNamespace(
+        definitions=SimpleNamespace(read_workflow=lambda *args, **kwargs: {"description": "Weekly plan", "steps": []}),
+        offices=SimpleNamespace(list=lambda: [{"name": "Bakery", "areas": [
+            {"bundle": "bakery__inventory", "name": "Inventory"}]}]),
+    )
+    monkeypatch.setattr(threads_api, "run_view", lambda *args: {
+        "steps": [], "project_name": "", "project_id": None, "project_title": None, "execution_mode": "auto"})
+    run = {"id": "r1", "workflow_id": "weekly_plan", "bundle": "bakery__inventory", "status": "running",
+           "events": [{"id": 1, "seq": 1, "ts": "now", "event_type": "workflow_started", "payload": {}}],
+           "request": {}, "artifacts": []}
+    launch = threads_api.build_thread(services, run)["entries"][0]
+    assert launch["office_title"] == "Bakery"
+    assert launch["area_title"] == "Inventory"
+    assert launch["conversation_title"] == "Bakery · Inventory"
+
+
 def test_review_thread_and_incremental_cursor(env):
     run_id = create(env)
     initial = get(env, run_id).json()
@@ -57,6 +76,8 @@ def test_review_thread_and_incremental_cursor(env):
     launch = initial["entries"][0]
     assert (launch["workflow_id"], launch["project_name"], launch["execution_mode"]) == (
         "social_post", "Thread test", "auto")
+    assert launch["conversation_title"] == "Thread test"
+    assert launch["workflow_title"]
     assert env.services.system.worker.process_once()
     reply = get(env, run_id, after=initial["cursor"]).json()
     assert reply["cursor"] > initial["cursor"]
@@ -64,6 +85,7 @@ def test_review_thread_and_incremental_cursor(env):
     assert [item["seq"] for item in reply["entries"]] == sorted(item["seq"] for item in reply["entries"])
     step = next(item for item in reply["entries"] if item["kind"] == "step")
     assert step["step_id"] == "create" and step["status"] == "completed"
+    assert step["actor_label"]
     assert step["executor"]["kind"] == "model"
     waiting = next(item for item in reply["entries"] if item["kind"] == "waiting")
     assert waiting["reason"] == "review"

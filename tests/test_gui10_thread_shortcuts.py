@@ -111,25 +111,26 @@ def test_session_and_thread_draw_the_same_component_from_the_same_model():
 def test_the_links_are_anchors_with_an_address_and_help():
     source = ui_text(JS / "thread.js")
     block = source[source.index("export function Shortcuts"):source.index("export function RunThread")]
-    assert block.count("<a ") == 4 and block.count("href=${") == 4
-    for topic in ("agent_tree.open", "session.shortcut_project", "session.shortcut_usage", "session.shortcut_map", "session.shortcuts_more"):
+    assert block.count("<a ") == 5 and block.count("href=${") == 5
+    for topic in ("agent_tree.open", "session.shortcut_project", "session.shortcut_usage", "session.shortcut_map",
+                  "session.shortcuts_more", "thread.detail", "thread.refresh"):
         assert f'helpFor("{topic}")' in block and f'topic="{topic}"' in block, topic
     assert "style=" not in block and "innerHTML" not in block and "onClick=${() => navigate" not in block
 
 
-def test_the_narrow_menu_is_css_only_without_a_second_copy_of_the_links():
+def test_the_menu_is_available_at_every_width_without_a_second_copy_of_the_links():
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     block = css[css.index("/* GUI4-T14"):]
-    assert ".shortcuts-toggle { display: none;" in block                      # wide: no «Más»
-    narrow = block[block.index("@media (max-width: 599.98px)"):]
-    assert re.search(r"\.shortcuts-toggle \{[^}]*flex-wrap: wrap;[^}]*min-width: 0;", block)   # the opened «?» drops to its own row
-    assert ".shortcuts-list { display: none;" in narrow and ".shortcuts-list.open { display: flex; }" in narrow
+    assert ".shortcuts-toggle { display: flex;" in block
+    assert re.search(r"\.shortcuts-toggle \{[^}]*flex-wrap: wrap;[^}]*min-width: 0;", block)
+    assert ".shortcuts-list { display: none;" in block and ".shortcuts-list.open { display: flex; }" in block
     assert "overflow-x" not in block and "white-space: nowrap" not in block   # nothing scrolls sideways
 
 
 def test_the_project_also_comes_from_the_launched_entry_in_every_state():
     source = ui_text(JS / "thread.js")
-    assert 'projectOf(reviewView) || projectOf(thread.entries.find((entry) => entry.kind === "launched"))' in source
+    assert 'projectOf(reviewView) || projectOf(launched)' in source
+    assert 'const launched = thread.entries.find((entry) => entry.kind === "launched")' in source
 
 
 @needs_node
@@ -146,6 +147,37 @@ def test_each_header_gives_its_list_its_own_id():
     thread, session = ui_text(JS / "thread.js"), ui_text(JS / "session-detail.js")
     assert 'const listId = "shortcuts-list-" + scope' in thread and "aria-controls=${listId}" in thread and "id=${listId}" in thread
     assert 'scope="run"' in thread and 'scope="session"' in session
+
+
+def test_run_header_uses_one_accessible_menu_with_refresh_and_details():
+    source = (JS / "thread.js").read_text(encoding="utf-8")
+    block = source[source.index("export function Shortcuts"):source.index("export function RunThread")]
+    assert 'aria-haspopup="menu"' in block and 'aria-expanded=${open ? "true" : "false"}' in block
+    assert 'onKeyDown=' in block and 'Escape' in block
+    assert 'helpFor("thread.refresh")' in block and 'onRefresh()' in block
+    assert 'aria-label=${' in block and '⋯</button>' in block
+    assert 'helpFor("thread.detail")' in block and 'detailHref(' in block
+    assert 'scope="acp"' in source
+    css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    assert '.shortcuts-toggle { display: flex;' in css
+    assert 'min-height: var(--target)' in css[css.index("/* GUI4-T14"):]
+
+
+def test_the_menu_gives_focus_back_after_refresh_and_closes_when_focus_leaves_it():
+    # Refresh hides the open list, so the focus goes back to «⋯»; tabbing out of the menu closes it (Escape only reaches the nav).
+    source = (JS / "thread.js").read_text(encoding="utf-8")
+    block = source[source.index("export function Shortcuts"):source.index("export function RunThread")]
+    assert "onClick=${() => { close(); toggle.current?.focus(); onRefresh(); }}" in block
+    assert "onFocusOut=${" in block and "!event.currentTarget.contains(event.relatedTarget)" in block
+
+
+def test_the_run_and_acp_ids_stay_in_the_advanced_header():
+    source = (JS / "thread.js").read_text(encoding="utf-8")
+    run = source[source.index("export function RunThread"):source.index("export function AcpThread")]
+    acp = source[source.index("export function AcpThread"):]
+    assert '<h3>${currentMode() === "simple" ? conversationTitle(launched) : t("thread.title")}</h3>' in run
+    assert 'currentMode() === "advanced" && html`<span class="muted">${runId}</span>`' in run and "runId=${runId}" in run
+    assert 'currentMode() === "advanced" && html`<span class="muted">${threadId}</span>`' in acp
 
 
 @needs_node
