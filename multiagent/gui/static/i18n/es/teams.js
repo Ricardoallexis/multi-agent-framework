@@ -575,5 +575,10 @@ export default {
     "title": "El plan avanza solo",
     "hint": "Cuando termina un run del plan o aceptas una de sus tareas, las que esperaban arrancan solas.",
     "more": ["Lo hace el sistema (actor system:worker) cada vez que termina un run del plan o se acepta una de sus tareas, y lo deja anotado aquí.", "Si no pudo avanzar, el mensaje dice por qué y aparece «Avanzar el plan» para hacerlo a mano.", "Un run que se recuperó al arrancar no avanza solo: usa «Avanzar el plan»."]
+  },
+  "help.plan.delegation_proposed": {
+    "title": "Delegación sugerida",
+    "hint": "El orquestador declaró un uso de contexto igual o superior al umbral; la decisión es tuya.",
+    "more": ["Este aviso registra los tókenes declarados, el umbral, la sesión y la fuente.", "No aprueba el plan ni inicia un ejecutor delegado."]
   }
 };

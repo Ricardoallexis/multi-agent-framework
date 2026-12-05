@@ -14,7 +14,7 @@ import { ReadableValue } from "./thread-cards.js";
 import { approveBlock, decisionActions, decisionFailure, decisionRevision, inputsValue, missingTeam, planStatusText, taskRunLine } from "./plan-card-model.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { planBar } from "./thread-model.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 
 const PLAN_ROUTES = "/gui/api/plan-proposals/";
 
@@ -108,9 +108,20 @@ function PlanCard({ entry, token, onDone }) {
 // ARR3-T03: what the plan did by itself. After a failure it offers the manual advance, the route «Planes» uses.
 function PlanEventCard({ entry }) {
   const failed = entry.event === "plan.advance_failed";
-  return html`<li class=${"thread-card" + (failed ? " thread-waiting" : "")}>
-    <p role=${failed ? "alert" : "status"}>${entry.text}</p>
-    <${Help} topic="plan.auto_advance" compact=${true} />
+  const advisory = entry.event === "plan.delegation_proposed";
+  const formatTokens = (value) => Number.isFinite(Number(value)) ? new Intl.NumberFormat(currentLanguage()).format(Number(value)) : "?";
+  const formatPercent = (value) => Number.isFinite(Number(value)) ? String(Math.round(Number(value) * 1000) / 10) + "%" : "?";
+  return html`<li class=${"thread-card" + (failed || advisory ? " thread-waiting" : "")}>
+    ${advisory ? html`<div class="thread-card-head"><strong>${t("plans.thread.delegationTitle")}</strong></div>
+      <p role="status">${t("plans.thread.delegationUsage", { ratio: formatPercent(entry.used_ratio),
+        used: formatTokens(entry.used_tokens), window: formatTokens(entry.window_tokens),
+        threshold: formatPercent(entry.threshold) })}</p>
+      <p>${t("plans.thread.delegationSession", { session: entry.orchestrator_session || "?" })}</p>
+      <p>${t("plans.thread.delegationSource", { source: entry.source || "?" })}</p>
+      <p>${t("plans.thread.delegationDecision")}</p>
+      <${Help} topic="plan.delegation_proposed" compact=${true} />`
+      : html`<p role=${failed ? "alert" : "status"}>${entry.text}</p>
+        <${Help} topic="plan.auto_advance" compact=${true} />`}
   </li>`;
 }
 

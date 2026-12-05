@@ -66,7 +66,7 @@ const ORDER = [
   "plan_card.open", "plan_card.refresh", "chat.limit_notice", "chat.limit_suggestion", "chat.connection_checks",
   "shell.more", "shell.more_notice", "run.limit_retry", "run.tabs", "chat.box_menu", "chat.project_select",
   "palette.search", "palette.close", "customize.pin", "customize.card", "customize.help", "customize.reset",
-  "shell.customize", "customize.accent", "customize.language", "plan.auto_advance", "customize.advanced_mode",
+  "shell.customize", "customize.accent", "customize.language", "plan.auto_advance", "plan.delegation_proposed", "customize.advanced_mode",
   "shell.advanced_only", "packages.install_zip", "packages.example", "packages.trust_functions", "packages.remove",
   "packages.degraded", "chat.plan_draft", "chat.office_plan", "chat.plan_save", "start.steps", "start.times",
   "start.real_models", "start.office_example", "start.office_import", "shell.instance_label"

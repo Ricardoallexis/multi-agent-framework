@@ -285,17 +285,23 @@ def build_plan_thread(services: Any, proposal_id: str) -> dict[str, Any]:
                             "state": view.get("state"), "run_id": run["id"] if run else None,
                             "run_status": run["status"] if run else None})
     can_advance = False
-    if proposal["status"] == "approved":
+    if proposal["status"] in {"proposed", "approved"}:
         events = _plan_events(services, proposal["group_id"], proposal["id"])
         for item in events:
             entries.append({"seq": len(entries) + 2, **item})
-        can_advance = bool(events) and events[-1]["event"] == "plan.advance_failed"   # ARR3-T03
+        if proposal["status"] == "approved":
+            latest_advance = next((item for item in reversed(events)
+                                   if item["event"] in {"plan.advanced", "plan.advance_failed"}), None)
+            can_advance = latest_advance is not None and latest_advance["event"] == "plan.advance_failed"
     return {"proposal_id": proposal["id"], "status": proposal["status"], "revision": proposal["revision"],
             "can_advance": can_advance, "cursor": entries[-1]["seq"], "entries": entries}
 
 
 def _plan_events(services: Any, group_id: str, proposal_id: str) -> list[dict[str, Any]]:
-    """ARR3-T03: what the plan did by itself (team events ``plan.advanced`` and ``plan.advance_failed``), oldest first."""
+    """Plan advances and open delegation advisories from team events, oldest first.
+
+    A ``plan.delegation_rearmed`` closes the earlier advisories of its orchestrator session, so they leave the thread.
+    """
     try:
         raw = services.tasks.events(group_id=group_id, limit=1000)
     except Exception:   # noqa: BLE001 - the thread still shows the plan when its events cannot be read
@@ -303,16 +309,28 @@ def _plan_events(services: Any, group_id: str, proposal_id: str) -> list[dict[st
     out = []
     for event in raw:
         payload = event.get("payload") or {}
-        if event.get("type") not in ("plan.advanced", "plan.advance_failed") or payload.get("proposal_id") != proposal_id:
+        if event.get("type") not in ("plan.advanced", "plan.advance_failed", "plan.delegation_proposed",
+                                     "plan.delegation_rearmed") or payload.get("proposal_id") != proposal_id:
+            continue
+        if event["type"] == "plan.delegation_rearmed":
+            out = [item for item in out if item["event"] != "plan.delegation_proposed"
+                   or item.get("orchestrator_session") != payload.get("orchestrator_session")]
             continue
         if event["type"] == "plan.advanced":
             started = [item.get("task_id") for item in payload.get("advanced") or [] if item.get("run_id")]
             moved = [str(item.get("task_id")) for item in payload.get("advanced") or []]
             text = ("The plan advanced: started " + ", ".join(map(str, started)) + "." if started
                     else "The plan advanced: updated " + (", ".join(moved) or "a task") + ".")
-        else:
+        elif event["type"] == "plan.advance_failed":
             text = "Could not advance the plan: " + str(payload.get("reason") or "unknown error") + "."
-        out.append({"kind": "plan_event", "event": event["type"], "text": text, "ts": event.get("created_at")})
+        else:
+            text = "Orchestrator context reached the delegation threshold; a human decision is required."
+        entry = {"kind": "plan_event", "event": event["type"], "text": text, "ts": event.get("created_at")}
+        if event["type"] == "plan.delegation_proposed":
+            entry.update({key: payload.get(key) for key in ("used_tokens", "window_tokens", "used_ratio",
+                          "threshold", "orchestrator_session", "source")})
+            entry["requires_human_decision"] = True
+        out.append(entry)
     return out
 
 

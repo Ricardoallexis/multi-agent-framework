@@ -464,7 +464,10 @@ with an empty team. A plan proposal opens at `#new/plan/<proposal id>`, read fro
 `GET /gui/api/threads/plans/{proposal_id}`: its tasks with their inputs, a
 message for each bundle whose roles have no approved team (it links to the
 proposed team version, or to «Equipos»; **Aprobar** stays disabled and says why),
-and, once approved, one message for each task with its run. **Aprobar** and
+and, once approved, one message for each task with its run. An open delegation
+advisory from the orchestrator shows as a plain card with the reported context use and
+threshold; it has no action, the decision stays with the person, and a later report below
+the threshold from the same orchestrator session closes it. **Aprobar** and
 **Rechazar** send the revision on screen as `expected_revision` to the routes
 described under «Planes». Pending runs, team versions and plans in «Pendientes» link to
 these threads.

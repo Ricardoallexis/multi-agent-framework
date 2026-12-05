@@ -437,5 +437,10 @@ export const HELP = {
     "title": "The plan advances automatically",
     "hint": "When a plan run finishes or you accept one of its tasks, waiting tasks start automatically.",
     "more": ["The system (actor system:worker) does this whenever a plan run finishes or one of its tasks is accepted, and records it here.", "If it cannot advance, the message explains why and shows «Advance the plan» so you can do it manually.", "A run recovered at startup does not advance the plan automatically; use «Advance the plan»."]
+  },
+  "plan.delegation_proposed": {
+    "title": "Delegation suggested",
+    "hint": "The orchestrator reported context use at or above the delegation threshold; the decision is yours.",
+    "more": ["This notice records the reported token use, threshold, session, and source.", "It does not approve the plan or start a delegated executor."]
   }
 };

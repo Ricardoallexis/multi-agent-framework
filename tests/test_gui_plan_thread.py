@@ -194,6 +194,59 @@ def test_the_thread_shows_what_the_plan_did_by_itself_and_offers_the_advance_aft
     assert thread(env, saved["id"]).json()["can_advance"] is False
 
 
+def test_delegation_advisory_is_visible_before_and_after_approval_without_changing_manual_advance(env):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    other = save(env, "review_checklist")
+    advisory = {"used_tokens": 318_000, "window_tokens": 550_000, "used_ratio": 318_000 / 550_000,
+                "threshold": .55, "orchestrator_session": "<script>alert(1)</script>",
+                "source": "app_usage", "requires_human_decision": True}
+    append_plan_event(env, other["id"], "plan.delegation_proposed", **advisory)
+    append_plan_event(env, saved["id"], "plan.delegation_proposed", **advisory)
+    page = thread(env, saved["id"]).json()
+    events = [entry for entry in page["entries"] if entry["kind"] == "plan_event"]
+    assert page["status"] == "proposed" and page["can_advance"] is False
+    assert len(events) == 1 and events[0]["event"] == "plan.delegation_proposed"
+    assert events[0]["ts"] and events[0]["text"]
+    assert {key: events[0][key] for key in advisory} == advisory
+
+    assert decide(env, saved["id"], "approve", {"expected_revision": 1}).status_code == 200
+    append_plan_event(env, saved["id"], "plan.advance_failed", reason="busy")
+    append_plan_event(env, saved["id"], "plan.delegation_proposed", **advisory)
+    page = thread(env, saved["id"]).json()
+    assert [entry["event"] for entry in page["entries"] if entry["kind"] == "plan_event"] == [
+        "plan.delegation_proposed", "plan.advance_failed", "plan.delegation_proposed"]
+    assert page["can_advance"] is True
+    append_plan_event(env, saved["id"], "plan.advanced", advanced=[])
+    assert thread(env, saved["id"]).json()["can_advance"] is False
+
+
+def test_a_rearm_closes_the_delegation_advisory_of_its_session(env):
+    saved = save(env, "review_checklist", inputs={"checklist": "Check it."})
+    before = thread(env, saved["id"]).json()
+    advisory = {"used_tokens": 318_000, "window_tokens": 550_000, "used_ratio": 318_000 / 550_000,
+                "threshold": .55, "source": "app_usage", "requires_human_decision": True}
+    append_plan_event(env, saved["id"], "plan.delegation_proposed", orchestrator_session="one", episode=1, **advisory)
+    append_plan_event(env, saved["id"], "plan.delegation_proposed", orchestrator_session="two", episode=1, **advisory)
+    append_plan_event(env, saved["id"], "plan.delegation_rearmed", orchestrator_session="one", episode=1)
+    shown = [entry for entry in thread(env, saved["id"]).json()["entries"] if entry["kind"] == "plan_event"]
+    assert [entry["orchestrator_session"] for entry in shown] == ["two"]
+
+    append_plan_event(env, saved["id"], "plan.delegation_rearmed", orchestrator_session="two", episode=1)
+    assert thread(env, saved["id"]).json() == before        # no open advisory: the thread is the one from before
+    append_plan_event(env, saved["id"], "plan.delegation_proposed", orchestrator_session="one", episode=2, **advisory)
+    shown = [entry for entry in thread(env, saved["id"]).json()["entries"] if entry["kind"] == "plan_event"]
+    assert [(entry["orchestrator_session"], entry["requires_human_decision"]) for entry in shown] == [("one", True)]
+
+
+def test_delegation_advisory_card_uses_translated_plain_text():
+    view = ui_text(JS / "plan-thread.js")
+    assert 'entry.event === "plan.delegation_proposed"' in view
+    assert 'topic="plan.delegation_proposed"' in view
+    assert 't("plans.thread.delegation' in view
+    for unsafe in ("innerHTML", "dangerouslySetInnerHTML", "style="):
+        assert unsafe not in view
+
+
 def test_the_thread_view_has_the_plan_events_the_advance_and_its_help():
     view = ui_text((JS / "plan-thread.js"))
     help_text = ui_text((JS / "help-text.js"))
