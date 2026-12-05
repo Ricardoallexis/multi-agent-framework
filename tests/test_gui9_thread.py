@@ -62,25 +62,78 @@ def raw(name: str) -> str:
 
 
 @needs_node
-def test_composer_hidden_when_policy_is_off_and_error_is_explicit():
+def test_composer_state_covers_active_disabled_and_followup_modes():
     result = node({MODEL: 0}, """
       const c = m0.composerState;
       console.log(JSON.stringify({
         off: c({policy: {enabled: false, reason: "off"}, error: null, status: "running"}),
+        offWaiting: c({policy: {enabled: false}, error: null, status: "waiting_human"}),
         failed: c({policy: null, error: new Error("net"), status: "running"}),
         loading: c({policy: null, error: null, status: "running"}),
         ready: c({policy: {enabled: true}, error: null, status: "running"}),
-        ended: c({policy: {enabled: true}, error: null, status: "completed"}),
+        completed: c({policy: {enabled: true}, error: null, status: "completed"}),
+        completedOff: c({policy: {enabled: false}, error: null, status: "completed"}),
+        failedTerminal: c({policy: null, error: new Error("net"), status: "failed"}),
+        cancelled: c({policy: null, error: null, status: "cancelled"}),
+        rejected: c({policy: {enabled: false}, error: null, status: "rejected"}),
       }));
     """)
-    assert result == {"off": "hidden", "failed": "error", "loading": "loading", "ready": "ready", "ended": "ended"}
+    assert result == {
+        "off": "disabled", "offWaiting": "disabled", "failed": "error", "loading": "loading", "ready": "ready",
+        "completed": "followup", "completedOff": "followup", "failedTerminal": "followup",
+        "cancelled": "followup", "rejected": "followup",
+    }
 
 
-def test_inbox_draws_nothing_when_off_and_reports_a_read_error():
+def test_inbox_stays_visible_when_off_and_reports_a_read_error():
     thread = raw("thread.js")
-    assert 'if (shown === "hidden") return null;' in thread
+    assert 'if (shown === "hidden") return null;' not in thread
+    assert 'if (shown === "disabled")' in thread
+    assert 't("thread.inbox.policy.disabled_server")' in thread
+    assert 'routeHref("apps")' in thread
     assert 't("thread.inbox.policy.error", { message: errorText(policyError) })' in thread
     assert "setPolicyError(error)" in thread and "enabled: false, reason: errorText" not in thread
+
+
+@needs_node
+def test_followup_draft_preserves_project_never_invents_office_and_consumes_once():
+    result = node({MODEL: 0}, """
+      const withProject = {kind: "launched", workflow_id: "weekly_menu", project_name: "  Kitchen  ", office_title: "Bakery"};
+      const noProject = {kind: "launched", workflow_id: "weekly_menu"};
+      const saved = m0.saveFollowUpDraft({
+        fromRunId: "run-42",
+        projectName: m0.followUpProjectName(withProject),
+        followUpText: "  Add dessert options  ",
+      });
+      const first = m0.consumeFollowUpDraft();
+      const second = m0.consumeFollowUpDraft();
+      const blank = m0.saveFollowUpDraft({fromRunId: "run-42", projectName: "Kitchen", followUpText: "   "});
+      console.log(JSON.stringify({
+        projectWith: m0.followUpProjectName(withProject),
+        projectWithout: m0.followUpProjectName(noProject),
+        saved,
+        first,
+        second,
+        blank,
+        afterBlank: m0.consumeFollowUpDraft(),
+      }));
+    """)
+    assert result["projectWith"] == "Kitchen"
+    assert result["projectWithout"] == ""
+    expected = {"fromRunId": "run-42", "projectName": "Kitchen", "followUpText": "Add dessert options"}
+    assert result["saved"] == expected and result["first"] == expected
+    assert "officeId" not in result["saved"]
+    assert result["second"] is None and result["blank"] is None and result["afterBlank"] is None
+
+
+def test_thread_composer_css_stays_sticky_and_responsive_in_centered_column():
+    css = CSS.read_text(encoding="utf-8")
+    assert "/* GUI5-T06:" in css
+    block = css[css.index("/* GUI5-T06:"):]
+    assert "position: sticky" in block and "bottom: 0" in block and "background: var(--bg)" in block
+    assert "background: var(--panel)" in block and "min-height: var(--target)" in block
+    assert "scroll-margin-bottom:" in css and ".thread-composer" in block
+    assert "100vw" not in block and not re.search(r"#[0-9a-fA-F]{3,6}\b", block)
 
 
 @needs_node

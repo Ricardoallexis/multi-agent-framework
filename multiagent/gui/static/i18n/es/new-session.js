@@ -299,4 +299,5 @@ export default {
   "new_session.return_when_reset": "Volver cuando se restablezca el límite",
   "new_session.keep_writing": "Seguir escribiendo",
   "new_session.apps_agents": "Apps y agentes",
+  "new_session.follow_up_ready": "Borrador de seguimiento listo. Revisa y envía para iniciar una nueva sesión.",
 };

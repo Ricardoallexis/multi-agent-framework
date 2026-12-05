@@ -353,3 +353,28 @@
   .ns-recent-grid { display: none; }
   .ns-recent-head { margin-bottom: 0; }
 }
+
+/* GUI5-T06: sticky bottom composer in the centered run thread (active, policy off, and follow-up). */
+/* The column fills what the content area has left after its toolbar and title, so a short thread does not scroll. */
+.content:has(> .thread-view > .thread-composer) { display: flex; flex-direction: column; }
+.content > .thread-view:has(> .thread-composer) { flex: 1 0 auto; }
+.thread-end { scroll-margin-bottom: 11rem; }
+.thread-composer { position: sticky; bottom: 0; z-index: 1; margin-top: auto; padding: 8px 0 0; background: var(--bg); min-width: 0; }
+.thread-composer .thread-inbox { display: flex; flex-direction: column; gap: 8px; min-width: 0; max-height: calc(100dvh - 48px);
+  overflow-y: auto; padding: 12px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / .08); }
+.thread-composer-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; min-width: 0; }
+.thread-composer-target { font-size: .8125rem; font-weight: 600; color: var(--text); }
+.thread-composer textarea { resize: vertical; min-height: var(--target); border: 0; background: transparent; padding: 4px 0; font-size: 1rem; }
+.thread-composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.thread-composer-row select { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; min-height: var(--target);
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; }
+.thread-composer-send { margin-left: auto; min-height: var(--target); }
+.ns-followup-note { margin: 0; text-align: center; }
+@media (max-width: 899.98px) {
+  .thread-composer .thread-inbox { max-height: calc(100dvh - var(--bar-h) - 48px); }
+}
+@media (max-width: 599.98px) {
+  .thread-composer .thread-inbox { max-height: calc(100dvh - var(--bar-h) - 24px); padding: 10px 12px; gap: 6px; }
+  .thread-composer-send { margin-left: auto; }
+}

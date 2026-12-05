@@ -94,12 +94,44 @@ export const nextFollowing = (current, guardUntil, now, position) => now < guard
 export const tailKey = (entries) => entries.length + "|" + (entries.length ? entryKey(entries[entries.length - 1]) : "");
 export const shouldFollow = (wasNearEnd, before, after) => Boolean(wasNearEnd) && before !== after;
 
-// The message box needs a policy that answered and said «enabled». A failed read is an error, never «disabled».
+// GUI5-T06: a terminal run always offers a client-side follow-up into #new; active/paused runs keep the bottom box visible even when policy is off.
 export function composerState({ policy, error, status }) {
+  if (isTerminal(status)) return "followup";
   if (error) return "error";
   if (!policy) return "loading";
-  if (!policy.enabled) return "hidden";
-  return isTerminal(status) ? "ended" : "ready";
+  if (!policy.enabled) return "disabled";
+  return "ready";
+}
+
+// GUI5-T06: transient in-memory follow-up draft shared between RunThread and NewSession (consumed once on #new; never invents an office).
+let pendingFollowUp = null;
+
+export const followUpProjectName = (launched) =>
+  (launched && typeof launched.project_name === "string" ? launched.project_name.trim() : "");
+
+export function saveFollowUpDraft({ fromRunId = "", projectName = "", followUpText = "" } = {}) {
+  const text = String(followUpText || "").trim();
+  if (!text) {
+    pendingFollowUp = null;
+    return null;
+  }
+  pendingFollowUp = {
+    fromRunId: typeof fromRunId === "string" ? fromRunId.trim() : "",
+    projectName: typeof projectName === "string" ? projectName.trim() : "",
+    followUpText: text,
+  };
+  return { ...pendingFollowUp };
+}
+
+export function consumeFollowUpDraft() {
+  if (!pendingFollowUp) return null;
+  const draft = { ...pendingFollowUp };
+  pendingFollowUp = null;
+  return draft;
+}
+
+export function clearFollowUpDraft() {
+  pendingFollowUp = null;
 }
 
 // «Citar»: the selection becomes quoted plain text in front of what the person already wrote.

@@ -696,9 +696,12 @@ export default {
     "more": ["Se leen solo cuando pulsas el botón en modo avanzado.", "Cada intento se puede abrir por separado."]
   },
   "help.inbox.section": {
-    "title": "Mensaje a la ejecución",
-    "hint": "Escribe una instrucción para el siguiente paso de trabajo.",
-    "more": ["La bandeja solo funciona cuando la política de disponibilidad está encendida.", "El mensaje se lee en una frontera de trabajo y nunca aprueba una decisión."]
+    "title": "Mensaje o seguimiento",
+    "hint": "Envía una indicación mientras corre, o empieza un seguimiento cuando termina.",
+    "more": [
+      "Las ejecuciones activas solo aceptan mensajes en la bandeja si la política de disponibilidad está encendida.",
+      "Cuando la ejecución terminó, escribir aquí abre una sesión nueva pre-rellenada sin tocar la anterior."
+    ]
   },
   "help.inbox.kind": {
     "title": "Acción del mensaje",
@@ -713,7 +716,7 @@ export default {
   "help.inbox.send": {
     "title": "Enviar mensaje",
     "hint": "Guarda el mensaje para que lo lea el trabajador.",
-    "more": ["Cancelar, interrumpir y ajustar requieren una confirmación adicional.", "El botón queda desactivado si la política está apagada o la ejecución terminó."]
+    "more": ["Cancelar, interrumpir y ajustar requieren una confirmación adicional.", "El botón queda desactivado mientras la política de disponibilidad está apagada."]
   },
   "help.inbox.confirm": {
     "title": "Confirmar mensaje",
@@ -724,6 +727,30 @@ export default {
     "title": "Volver al mensaje",
     "hint": "Cierra la confirmación y conserva el texto.",
     "more": ["Puedes cambiar la acción o el texto antes de enviarlo.", "La ejecución sigue en su estado actual."]
+  },
+  "help.inbox.apps": {
+    "title": "Abrir Apps y agentes",
+    "hint": "Abre Apps y agentes para revisar conexiones y disponibilidad.",
+    "more": [
+      "Las ejecuciones activas no reciben mensajes mientras la política de disponibilidad está apagada.",
+      "Abrir Apps y agentes sale de este hilo sin modificar la ejecución."
+    ]
+  },
+  "help.inbox.follow_up": {
+    "title": "Mensaje de seguimiento",
+    "hint": "Escribe lo que quieres hacer después en una sesión nueva.",
+    "more": [
+      "Las ejecuciones terminadas quedan cerradas y no reciben mensajes en la bandeja.",
+      "Tu texto y el proyecto pasan a Nueva sesión para que los revises y envíes allí."
+    ]
+  },
+  "help.inbox.follow_up_send": {
+    "title": "Seguir en nueva sesión",
+    "hint": "Lleva este texto y el proyecto a Nueva sesión sin lanzar nada todavía.",
+    "more": [
+      "Nada empieza de forma automática al salir de este hilo.",
+      "Revisas los datos y confirmas antes de lanzar la nueva ejecución."
+    ]
   },
   "help.human.tool_preview": {
     "title": "Vista previa de file.write",

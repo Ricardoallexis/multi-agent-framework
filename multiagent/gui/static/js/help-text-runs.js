@@ -457,8 +457,8 @@ export const HELP = {
   },
 
   "inbox.section": {
-    "title": "Message the run", "hint": "Write an instruction for the next work step.",
-    "more": ["The inbox works only when the availability policy is enabled.", "The message is read at a work boundary and never approves a decision."]
+    "title": "Message or follow-up", "hint": "Send an instruction while running, or start a follow-up after the run ends.",
+    "more": ["Active runs accept inbox instructions only when the availability policy is enabled.", "When a run has ended, writing here opens a pre-filled new session instead of changing the finished run."]
   },
   "inbox.kind": {
     "title": "Message action", "hint": "Choose whether to cancel, interrupt, adjust, or leave a note.",
@@ -470,7 +470,7 @@ export const HELP = {
   },
   "inbox.send": {
     "title": "Send message", "hint": "Save the message for the worker to read.",
-    "more": ["Cancel, interrupt, and adjust require extra confirmation.", "The button is disabled if the policy is off or the run has ended."]
+    "more": ["Cancel, interrupt, and adjust require extra confirmation.", "The button is disabled while the availability policy is off."]
   },
   "inbox.confirm": {
     "title": "Confirm message", "hint": "Confirm the instruction you are about to save.",
@@ -479,6 +479,18 @@ export const HELP = {
   "inbox.back": {
     "title": "Back to message", "hint": "Close the confirmation and keep the text.",
     "more": ["You can change the action or text before sending.", "The run stays in its current state."]
+  },
+  "inbox.apps": {
+    "title": "Open Apps & agents", "hint": "Open Apps & agents to review connections and availability settings.",
+    "more": ["Active runs cannot receive inbox messages while the availability policy is disabled.", "Opening Apps & agents leaves this thread without changing the run."]
+  },
+  "inbox.follow_up": {
+    "title": "Follow-up message", "hint": "Write what you want to do next in a new session.",
+    "more": ["Ended runs stay closed and cannot receive inbox messages.", "Your text and project move to New session so you can review and send them there."]
+  },
+  "inbox.follow_up_send": {
+    "title": "Continue in new session", "hint": "Carry this text and project to New session without starting a run yet.",
+    "more": ["Nothing starts automatically when you leave this thread.", "You review the details and confirm before launching the new run."]
   },
 
   "human.tool_preview": {

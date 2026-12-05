@@ -33,6 +33,7 @@ import { isPlanSuggested } from "./plan-draft-model.js";
 import { navigate, officeHref, routeHref, threadHref, useRoute } from "./route.js";
 import { readNewSessionMode, writeNewSessionMode } from "./shell-state.js";
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
+import { consumeFollowUpDraft } from "./thread-model.js";
 import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
 import { t } from "./i18n.js";
 
@@ -855,6 +856,7 @@ export function NewSession({ token, mock }) {
     : officeId ? (officeArea ? "single" : "orchestrator") : readNewSessionMode());
   const [draft, setDraft] = useState(restored ? restored.draft : "");
   const [project, setProject] = useState("");
+  const [followUpNotice, setFollowUpNotice] = useState(false);
   const [projects, setProjects] = useState([]);
   const [recentRuns, setRecentRuns] = useState({ runs: null, error: null });
   const [busy, setBusy] = useState(false);
@@ -1114,9 +1116,37 @@ export function NewSession({ token, mock }) {
     setLaunchError(null);
     setView("chat");
     setFormInitial(null);
+    setFollowUpNotice(false);
     setSessionKind(route.kind === "office" ? (officeArea ? "single" : "orchestrator") : readNewSessionMode());
     if (route.kind === "office") setUnknownOfficeNotice(false);
   }, [route.kind, officeId, officeArea]);
+
+  // GUI5-T06: consume a client-side follow-up draft once when arriving at #new without inventing an office or auto-launching.
+  useEffect(() => {
+    if (runId) return;
+    const followUp = consumeFollowUpDraft();
+    if (!followUp) return;
+    setBusy(false);
+    setPendingCloud(null);
+    setOfficeLevelQuestion(null);
+    setOfficeLevelNotice(null);
+    setLimitNotice(null);
+    setPlanDraft(null);
+    clearSecret();
+    setRoutingOverrides({});
+    automaticPreferences.current = { workflowKey: "", effort: "", values: {} };
+    automaticRouting.current = { workflowKey: "", routing: null };
+    store.current = createConversation();
+    setConv(store.current);
+    setLaunchError(null);
+    setView("chat");
+    setFormInitial(null);
+    setSessionKind(readNewSessionMode() === "single" ? "single" : "orchestrator");
+    setDraft(followUp.followUpText || "");
+    setProject(followUp.projectName || "");
+    setFollowUpNotice(true);
+    if (composer.current && !composer.current.disabled) composer.current.focus({ preventScroll: true });
+  }, [runId]);
 
   // SES-T02: connection checks only read status; choosing a row never launches it.
   function refreshConnections() {
@@ -1703,6 +1733,7 @@ export function NewSession({ token, mock }) {
     automaticRouting.current = { workflowKey: "", routing: null };
     setConv(store.current);
     setLaunchError(null);
+    setFollowUpNotice(false);
     setDraft("");
   }
 
@@ -1749,22 +1780,24 @@ export function NewSession({ token, mock }) {
         setView("chat");
       }} onCreated=${(run) => navigate("runs", run.id)} />`;
   }
+  const projectChoices = project && !projects.includes(project) ? [project, ...projects] : projects;
   const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />`;
   if (sessionKind === "single" && !officeId) return html`<div class="ns">
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}
     <${SingleSession} token=${token} mock=${mock} connections=${connections.data}
-    task=${draft} onTaskChange=${setDraft} project=${project} projects=${projects} onProject=${chooseProject}
+    task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider} officeControl=${officeControl}
     onSwitchExecutor=${(executorId, keptTask) => {
       setDraft(keptTask); setSingleExecutorId(executorId); setSessionKind("single-executor");
     }} />
+    ${followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
   </div>`;
   if (sessionKind === "single-executor" && !officeId) return html`<div class="ns">
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     <${SingleExecutorSession} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
-    task=${draft} onTaskChange=${setDraft} project=${project} projects=${projects} onProject=${chooseProject}
+    task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
@@ -1854,11 +1887,11 @@ export function NewSession({ token, mock }) {
     <${SessionBox} hidden=${conv.phase === "confirm"} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
-      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${chooseProject}
+      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projectChoices} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
       allowExecutor=${!officeId} allowForm=${!officeId}
-      showProject=${question?.source !== "project" && projects.length > 0}
+      showProject=${question?.source !== "project" && projectChoices.length > 0}
       error=${conv.error} describedBy=${describedBy} inputRef=${composer}
       onBack=${canBack ? () => dispatch({ type: "back" }) : null}
       onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} />
@@ -1867,6 +1900,7 @@ export function NewSession({ token, mock }) {
       ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
       <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`}
+    ${welcome && followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${officeId && currentOfficeDetail && conv.phase === "welcome" && !activeCatalog.loading && !activeCatalog.error && html`<${OfficeWorkflowPicker}
       groups=${officeGroups} areas=${currentOfficeDetail?.areas || []} disabled=${busy || officeLoading}

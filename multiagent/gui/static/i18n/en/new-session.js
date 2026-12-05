@@ -299,4 +299,5 @@ export default {
   "new_session.return_when_reset": "Return when the limit resets",
   "new_session.keep_writing": "Keep writing",
   "new_session.apps_agents": "Apps & agents",
+  "new_session.follow_up_ready": "Follow-up draft ready. Review and send to start a new session.",
 };

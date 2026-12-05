@@ -11,10 +11,10 @@ import { authHeaders } from "./auth.js";
 import { parseBlock, startStream } from "./stream.js";
 import { DocumentCard } from "./document-card.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
-import { acpStartHref, acpThreadHref } from "./route.js";
+import { acpStartHref, acpThreadHref, navigate, routeHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
-import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, earlierReviewLabel, entryKey, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
-  nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, shortcutsFor, detailHref, conversationTitle,
+import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, earlierReviewLabel, entryKey, followUpProjectName, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
+  nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, saveFollowUpDraft, shortcutsFor, detailHref, conversationTitle,
   ACP_AGENTS_PATH, ACP_LIST_PATH, ACP_START_PATH, acpBundleOf, acpConsentReadPath, acpDeletePath, acpHistoryWarningKey, acpStartBody, acpStartFailure,
   acpStartedId, acpText, acpWho, acpComposerState, acpNeedsConsentNotice, acpPath, acpStreamPath, applyAcpStreamBlock, createAcpThread, groupAcpEvents,
   isAcpLost, mergeAcpPage, stepBar, waitSeqOf } from "./thread-model.js";
@@ -259,7 +259,7 @@ export function RunThread({ token, runId }) {
         onStale=${() => load(true)} />`}
     <div ref=${endRef} class="thread-end" aria-hidden="true"></div>
     ${thread.status === "completed" && html`<${DocumentCard} token=${token} runId=${runId} />`}
-    <${RunInbox} runId=${runId} token=${token} status=${thread.status} onSent=${() => load(true)} />
+    <${RunInbox} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)} />
   </section>`;
 }
 
@@ -271,7 +271,7 @@ const KIND_LABELS = {
   note: "thread.inbox.kind.note",
 };
 
-function RunInbox({ runId, token, status, onSent }) {
+function RunInbox({ runId, token, status, projectName = "", onSent }) {
   const [policy, setPolicy] = useState(null);       // EJC-T01: null while it loads; «disabled» and «failed to read» differ
   const [policyError, setPolicyError] = useState(null);
   const [kind, setKind] = useState("note");
@@ -294,6 +294,7 @@ function RunInbox({ runId, token, status, onSent }) {
   const shown = composerState({ policy, error: policyError, status });
   const policyOn = Boolean(policy && policy.enabled);
   const reason = unavailable ? t("thread.inbox.policy.ended") : (policy && policy.reason) || "";
+  const disabledNotice = t("thread.inbox.policy.disabled_server");   // the GUI's own words; the server's reason is free English text
   const problem = messageError(kind, body, policyOn && !unavailable, reason);
   const changeKind = (event) => { setKind(event.target.value); setConfirming(false); draftId.current = null; };
   const changeBody = (event) => { setBody(event.target.value); setConfirming(false); draftId.current = null; };
@@ -316,40 +317,101 @@ function RunInbox({ runId, token, status, onSent }) {
     if (NEEDS_CONFIRMATION.includes(kind)) setConfirming(true);
     else send();
   };
+  const startFollowUp = () => {
+    if (busy || shown !== "followup") return;
+    const saved = saveFollowUpDraft({ fromRunId: runId, projectName, followUpText: body });
+    if (!saved) return;
+    setBody(""); setConfirming(false); setNotice("");
+    navigate("new");
+  };
 
-  if (shown === "hidden") return null;   // the message policy is off: nothing to write to
-  if (shown === "error") return html`<section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
-    <p class="message error" role="alert">${t("thread.inbox.policy.error", { message: errorText(policyError) })}</p></section>`;
-  if (shown === "loading") return html`<section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
-    <p class="muted" aria-busy="true">${t("thread.inbox.policy.loading")}</p></section>`;
-  return html`<section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
-    <h4>${t("thread.inbox.write")}</h4>
-    <${Help} topic="inbox.section" />
-    <p class="muted">${policyOn && !unavailable ? t("thread.inbox.next_boundary") : reason}</p>
-    <label for="thread-inbox-kind">${t("thread.inbox.action")}</label>
-    <select id="thread-inbox-kind" value=${kind} disabled=${busy || !policyOn || unavailable}
-      ...${helpFor("inbox.kind")} onChange=${changeKind}>
-      ${MESSAGE_KINDS.map((value) => html`<option value=${value}>${t(KIND_LABELS[value])}</option>`)}
-    </select>
-    <${Help} topic="inbox.kind" compact=${true} />
-    <label for="thread-inbox-text">${t("thread.inbox.message")}</label>
-    <textarea id="thread-inbox-text" rows="3" value=${body} disabled=${busy || !policyOn || unavailable}
-      ...${helpFor("inbox.text")} onInput=${changeBody}></textarea>
-    <${Help} topic="inbox.text" compact=${true} />
-    ${notice && html`<p role="status">${notice}</p>`}
-    ${!confirming ? html`<button type="button" class="btn" disabled=${Boolean(problem) || busy}
-      ...${helpFor("inbox.send")} onClick=${start}>${t("thread.inbox.send")}</button>`
-      : html`<div class="thread-inbox-confirm">
+  if (shown === "error") return html`<div class="thread-composer">
+    <section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
+      <p class="message error" role="alert">${t("thread.inbox.policy.error", { message: errorText(policyError) })}</p>
+    </section>
+  </div>`;
+  if (shown === "loading") return html`<div class="thread-composer">
+    <section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
+      <p class="muted" aria-busy="true">${t("thread.inbox.policy.loading")}</p>
+    </section>
+  </div>`;
+  if (shown === "followup") return html`<div class="thread-composer">
+    <section class="thread-inbox thread-followup" aria-label=${t("thread.followup.title")}>
+      <div class="thread-composer-head">
+        <span class="thread-composer-target">${t("thread.inbox.to_coordinator")}</span>
+        <span class="muted small">${t("thread.followup.hint")}</span>
+        <${Help} topic="inbox.follow_up" compact=${true} />
+      </div>
+      <label class="sr-only" for="thread-inbox-text">${t("thread.followup.label")}</label>
+      <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${busy}
+        placeholder=${t("thread.followup.placeholder")} ...${helpFor("inbox.follow_up")}
+        onInput=${changeBody} onKeyDown=${(event) => {
+          if (event.key === "Enter" && !event.shiftKey && !event.isComposing && !event.repeat) {
+            event.preventDefault();
+            startFollowUp();
+          }
+        }}></textarea>
+      <div class="thread-composer-row">
+        <button type="button" class="btn thread-composer-send" disabled=${busy || !body.trim()}
+          ...${helpFor("inbox.follow_up_send")} onClick=${startFollowUp}>${t("thread.followup.send")}</button>
+        <${Help} topic="inbox.follow_up_send" compact=${true} />
+      </div>
+    </section>
+  </div>`;
+  if (shown === "disabled") return html`<div class="thread-composer">
+    <section class="thread-inbox thread-inbox-disabled" aria-label=${t("thread.inbox.title")}>
+      <div class="thread-composer-head">
+        <span class="thread-composer-target">${t("thread.inbox.to_coordinator")}</span>
+        <${Help} topic="inbox.section" compact=${true} />
+      </div>
+      <p class="muted small" role="status">${disabledNotice}</p>
+      <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
+      <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${true}
+        placeholder=${t("thread.inbox.disabled_placeholder")} ...${helpFor("inbox.text")}></textarea>
+      <${Help} topic="inbox.text" compact=${true} />
+      <div class="thread-composer-row">
+        <a class="btn text" href=${routeHref("apps")} ...${helpFor("inbox.apps")}>${t("thread.inbox.apps")}</a>
+        <${Help} topic="inbox.apps" compact=${true} />
+        <button type="button" class="btn thread-composer-send" disabled=${true}
+          ...${helpFor("inbox.send")}>${t("thread.inbox.send")}</button>
+        <${Help} topic="inbox.send" compact=${true} />
+      </div>
+    </section>
+  </div>`;
+  return html`<div class="thread-composer">
+    <section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
+      <div class="thread-composer-head">
+        <span class="thread-composer-target">${t("thread.inbox.to_coordinator")}</span>
+        <span class="muted small">${t("thread.inbox.next_boundary")}</span>
+        <${Help} topic="inbox.section" compact=${true} />
+      </div>
+      <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
+      <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${busy}
+        placeholder=${t("thread.inbox.placeholder")} ...${helpFor("inbox.text")} onInput=${changeBody}></textarea>
+      <${Help} topic="inbox.text" compact=${true} />
+      ${notice && html`<p role="status">${notice}</p>`}
+      <div class="thread-composer-row">
+        <label class="sr-only" for="thread-inbox-kind">${t("thread.inbox.action")}</label>
+        <select id="thread-inbox-kind" value=${kind} disabled=${busy}
+          ...${helpFor("inbox.kind")} onChange=${changeKind}>
+          ${MESSAGE_KINDS.map((value) => html`<option value=${value}>${t(KIND_LABELS[value])}</option>`)}
+        </select>
+        <${Help} topic="inbox.kind" compact=${true} />
+        ${!confirming && html`<button type="button" class="btn thread-composer-send" disabled=${Boolean(problem) || busy}
+          ...${helpFor("inbox.send")} onClick=${start}>${t("thread.inbox.send")}</button>`}
+        <${Help} topic="inbox.send" compact=${true} />
+      </div>
+      ${confirming && html`<div class="thread-inbox-confirm">
         <p>${t("thread.inbox.confirm.question", { action: t(KIND_LABELS[kind]) })}</p>
         <button type="button" class="btn danger" disabled=${busy} ...${helpFor("inbox.confirm")}
           onClick=${send}>${t("thread.inbox.confirm.send")}</button>
         <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("inbox.back")}
           onClick=${() => setConfirming(false)}>${t("thread.inbox.back")}</button>
       </div>`}
-    <${Help} topic="inbox.send" compact=${true} />
-    <${Help} topic="inbox.confirm" compact=${true} />
-    <${Help} topic="inbox.back" compact=${true} />
-  </section>`;
+      <${Help} topic="inbox.confirm" compact=${true} />
+      <${Help} topic="inbox.back" compact=${true} />
+    </section>
+  </div>`;
 }
 
 // ACP-T04: the live conversation with Codex ACP (#new/acp/<id>). It reads the events from the first one, follows the stream from
