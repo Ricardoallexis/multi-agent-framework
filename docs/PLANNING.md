@@ -151,6 +151,36 @@ multiagent plan status plan.json
 multiagent plan advance plan.json --actor user:ana
 ```
 
+The orchestrator can report its own measured context for an explicitly named
+proposal and parent session:
+
+```text
+multiagent plan context-report PROPOSAL_ID --used-tokens 318000 --window-tokens 550000 --source app_usage --session SESSION_ID --measured-at CURRENT_ISO8601_TIMESTAMP
+```
+
+The matching HTTP route is `POST /api/v1/plan-proposals/{id}/orchestrator-context`.
+Its JSON body requires `scope: "orchestrator"`, `used_tokens`, `window_tokens`,
+`source`, `orchestrator_session`, and a timezone-aware ISO-8601 `measured_at`;
+`model` and `actor` are optional. The CLI fixes the scope to `orchestrator` and
+also accepts `--orchestrator-session` as an alias for `--session`. `source` must
+be `app_usage`, `transcript`, `statusline`, or `manual`. The response reports
+the decision and whether an advisory event was emitted. The threshold is off
+by default: set `availability_orchestrator_threshold` (0.50 to 0.60) to
+evaluate reports; while it is off, the response says `decision: "disabled"`
+and writes no event. At the provisional 0.55 threshold, a crossing writes
+`plan.delegation_proposed` with
+`requires_human_decision: true`; a lower report can write
+`plan.delegation_rearmed` and close that advisory. Reports expire after 900
+seconds, and a new crossing after rearm has a 300-second cooldown. Read the
+events with `GET /api/v1/team-events?group=GROUP_ID` or
+`multiagent team-events --group GROUP_ID`. These reports never create tasks or
+runs, delegate work, or approve plans.
+
+The API returns `422 invalid_request` for a task or group scope, an unknown
+source or window, zero or negative window, negative token count, more used tokens than the
+window, boolean or `NaN` token count, or a stale measurement. A missing proposal returns
+`404 not_found`; a rejected proposal returns `409 invalid_state`.
+
 ## HTTP API
 
 `POST /api/v1/plans/propose` accepts

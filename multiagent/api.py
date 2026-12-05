@@ -5,14 +5,14 @@ import binascii
 from contextlib import asynccontextmanager
 import inspect
 from pathlib import Path
-from typing import Any, Callable, Mapping, Union
+from typing import Any, Callable, Literal, Mapping, Union
 from urllib.parse import urlsplit
 
 import anyio
 from fastapi import FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from .bootstrap import build_system
 from .contracts import FeedbackRequest, HumanReviewRequest, HumanStepSubmission, SocialPostRequest
@@ -246,6 +246,17 @@ class PlanProposalReject(_Body):
 class PlanProposalAdvance(_Body):
     actor: str
     channel: str = "api"
+
+
+class OrchestratorContextReport(_Body):
+    scope: Literal["orchestrator"]
+    used_tokens: StrictInt = Field(ge=0)
+    window_tokens: StrictInt = Field(gt=0)
+    source: Literal["app_usage", "transcript", "statusline", "manual"]
+    orchestrator_session: str
+    measured_at: str
+    model: str | None = None
+    actor: str | None = None
 
 
 class TaskGroupCreate(_Body):
@@ -1206,6 +1217,14 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
     @app.post("/api/v1/plan-proposals/{proposal_id}/advance")
     def advance_plan_proposal(proposal_id: str, body: PlanProposalAdvance):
         return services.plan_proposals.advance(proposal_id, actor=body.actor, channel=body.channel)
+
+    @app.post("/api/v1/plan-proposals/{proposal_id}/orchestrator-context")
+    def report_orchestrator_context(proposal_id: str, body: OrchestratorContextReport):
+        return services.plan_autoadvance.report_orchestrator_context(
+            proposal_id, scope=body.scope, used_tokens=body.used_tokens,
+            window_tokens=body.window_tokens, source=body.source,
+            orchestrator_session=body.orchestrator_session, measured_at=body.measured_at,
+            model=body.model, actor=body.actor)
 
     # --- projects (PRY) --------------------------------------------------------------
 

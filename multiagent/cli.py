@@ -87,6 +87,12 @@ def cmd_plan_proposal(args) -> None:
         pretty(_api_json("GET", base, params=params or None))
     elif action == "show":
         pretty(_api_json("GET", f"{base}/{_segment(args.id)}"))
+    elif action == "context-report":
+        pretty(_api_json("POST", f"{base}/{_segment(args.id)}/orchestrator-context", json_body={
+            "scope": "orchestrator", "used_tokens": args.used_tokens,
+            "window_tokens": args.window_tokens, "source": args.source,
+            "orchestrator_session": args.session, "measured_at": args.measured_at,
+            "model": args.model, "actor": args.actor}))
     else:
         body = {"actor": args.actor, "channel": "cli", "note": args.note}
         if action != "reject":
@@ -1484,6 +1490,13 @@ def build_parser() -> argparse.ArgumentParser:
         if action == "approve":
             x.add_argument("--revision", type=int, required=True)
         x.set_defaults(func=cmd_plan_proposal)
+    x = plan.add_parser("context-report", help="Report measured orchestrator context for a plan proposal")
+    x.add_argument("id"); x.add_argument("--used-tokens", type=int, required=True)
+    x.add_argument("--window-tokens", type=int, required=True)
+    x.add_argument("--source", choices=("app_usage", "transcript", "statusline", "manual"), required=True)
+    x.add_argument("--session", "--orchestrator-session", dest="session", required=True)
+    x.add_argument("--measured-at", required=True); x.add_argument("--model"); x.add_argument("--actor")
+    x.set_defaults(func=cmd_plan_proposal)
 
     evaluation = sub.add_parser("eval", help="Run evaluation sets").add_subparsers(dest="eval_command", required=True)
     x = evaluation.add_parser("run"); x.add_argument("file")
