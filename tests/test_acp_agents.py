@@ -1298,16 +1298,16 @@ def test_delete_history_does_not_retire_an_opening_without_history(world):
     thread.start()
     try:
         assert opened.wait(5)
-        try:
+        with pytest.raises(ServiceError) as exc:
             acp.delete_history(identifiers[0])
-        except ServiceError as exc:
-            assert exc.status == 404
+        assert exc.value.status == 404
     finally:
         release.set()
         thread.join(5)
     assert not thread.is_alive()
     assert outcome["id"] == identifiers[0] and identifiers[0] in acp._sessions
     assert acp._get(identifiers[0])["sink"].history is None
+    assert not (acp.history.folder / f"{identifiers[0]}.jsonl").exists()
 
 
 def test_delete_history_retires_an_opening_before_its_file_exists(world):

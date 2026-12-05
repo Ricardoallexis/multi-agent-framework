@@ -1096,7 +1096,8 @@ class AcpInteractiveSessions:
                                    details={"reason": "acp_session_limit"})
             history_epoch = self._history_epoch
             opening_history_epoch = 0
-            self._opening_history_epochs[identifier] = opening_history_epoch
+            if keep_history:
+                self._opening_history_epochs[identifier] = opening_history_epoch
             self._opening += 1
         try:
             sink = _AcpSink(consent, folder, history=self.history if keep_history else None, identifier=identifier)

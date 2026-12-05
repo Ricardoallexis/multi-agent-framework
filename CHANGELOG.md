@@ -235,6 +235,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: deleting the history of an ACP conversation that is still opening without a saved history now answers 404 instead of reporting a deletion that did not happen; the conversation keeps opening.
 - GUI: deleting a saved ACP conversation while it is still opening now closes it with a 409 and leaves no session or file behind, even before its file exists or its first turn starts; a history file that cannot be created is now marked as not saved under the conversation's lock.
 - GUI: deleting one or all saved ACP conversations while a turn is being saved now waits for that save, so no "history not saved" error appears and no file is left behind; deleting all of them while a conversation that keeps history is still opening closes it with a 409 and deletes its new file.
 - Database: a run thread that outlives the shutdown wait no longer leaves a SQLite handle open after the services close. A connection opened after `Database.close()` closes when its lease ends, and reopening the services restores connection reuse.
