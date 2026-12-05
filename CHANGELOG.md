@@ -194,6 +194,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Orchestrator: the accepted sources of a measured context report (`app_usage`, `transcript`, `statusline`, `manual`) come from one list shared by the policy check, the API body and the `plan context-report --source` choices.
 - Executors: the Antigravity, Claude, Codex and Copilot CLI prompts say that risk entries, usage keys and usage text values must be non-empty after trimming whitespace, as the result check already requires.
 - Tests: the helper that reads GUI source as English or Spanish text replaces every key in one pass and caches what it reads, with the same output for every GUI file. Reading the help catalog drops from about 32 s to under 0.1 s, which takes several minutes off the suite.
 - GUI: the link that reads a task's report reference comes from one shared helper in `text.js`, used by the new-session tracking card and re-exported by the project extension, instead of two copies.

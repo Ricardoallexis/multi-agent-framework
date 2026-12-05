@@ -27,6 +27,7 @@ from .contracts import (
     SocialPostRequest,
 )
 from .doctor import run_doctor
+from .services.availability import ORCHESTRATOR_SOURCE_CHOICES
 from .version import __version__
 
 
@@ -1493,7 +1494,7 @@ def build_parser() -> argparse.ArgumentParser:
     x = plan.add_parser("context-report", help="Report measured orchestrator context for a plan proposal")
     x.add_argument("id"); x.add_argument("--used-tokens", type=int, required=True)
     x.add_argument("--window-tokens", type=int, required=True)
-    x.add_argument("--source", choices=("app_usage", "transcript", "statusline", "manual"), required=True)
+    x.add_argument("--source", choices=ORCHESTRATOR_SOURCE_CHOICES, required=True)
     x.add_argument("--session", "--orchestrator-session", dest="session", required=True)
     x.add_argument("--measured-at", required=True); x.add_argument("--model"); x.add_argument("--actor")
     x.set_defaults(func=cmd_plan_proposal)

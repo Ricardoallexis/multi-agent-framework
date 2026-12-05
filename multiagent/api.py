@@ -18,7 +18,7 @@ from .bootstrap import build_system
 from .contracts import FeedbackRequest, HumanReviewRequest, HumanStepSubmission, SocialPostRequest
 from .run_request import RunRequest
 from .services import ApplicationServices, ServiceError
-from .services.availability import FOREGROUND_RUNNING
+from .services.availability import FOREGROUND_RUNNING, ORCHESTRATOR_SOURCE_CHOICES
 from .services.errors import INVALID_REQUEST
 from .services.installed import ZIP_UPLOAD_MAX_BYTES
 from .gui import mount_gui
@@ -252,7 +252,7 @@ class OrchestratorContextReport(_Body):
     scope: Literal["orchestrator"]
     used_tokens: StrictInt = Field(ge=0)
     window_tokens: StrictInt = Field(gt=0)
-    source: Literal["app_usage", "transcript", "statusline", "manual"]
+    source: Literal[*ORCHESTRATOR_SOURCE_CHOICES]
     orchestrator_session: str
     measured_at: str
     model: str | None = None

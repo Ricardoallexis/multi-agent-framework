@@ -33,7 +33,8 @@ __all__ = [
     "MIN_HEARTBEAT_SECONDS", "MIN_MAX_WAIT_SECONDS", "ORCHESTRATOR_THRESHOLD_RANGE", "STALL_SECONDS", "USER_MESSAGE_EVENT",
     "AvailabilityPolicy", "AvailabilityPolicyError", "MessageKind", "UserMessage", "next_message", "order_messages",
     "policy_from_mapping", "policy_from_settings", "validate_orchestrator_measurement",
-    "orchestrator_delegation_proposal", "ORCHESTRATOR_SOURCES", "DELEGATION_PROPOSED_EVENT",
+    "orchestrator_delegation_proposal", "ORCHESTRATOR_SOURCE_CHOICES", "ORCHESTRATOR_SOURCES",
+    "DELEGATION_PROPOSED_EVENT",
     "DELEGATION_REARMED_EVENT", "DEFAULT_PROPOSED_THRESHOLD", "DEFAULT_MEASUREMENT_MAX_AGE_SECONDS",
     "DEFAULT_DELEGATION_COOLDOWN_SECONDS",
 ]
@@ -50,7 +51,8 @@ ORCHESTRATOR_THRESHOLD_RANGE = (0.50, 0.60)
 DEFAULT_PROPOSED_THRESHOLD = 0.55
 DEFAULT_MEASUREMENT_MAX_AGE_SECONDS = 900
 DEFAULT_DELEGATION_COOLDOWN_SECONDS = 300
-ORCHESTRATOR_SOURCES = frozenset({"app_usage", "transcript", "statusline", "manual"})
+ORCHESTRATOR_SOURCE_CHOICES = ("app_usage", "transcript", "statusline", "manual")
+ORCHESTRATOR_SOURCES = frozenset(ORCHESTRATOR_SOURCE_CHOICES)
 DELEGATION_PROPOSED_EVENT = "plan.delegation_proposed"
 DELEGATION_REARMED_EVENT = "plan.delegation_rearmed"
 

@@ -251,10 +251,13 @@ def test_entries_keep_the_service_catalog_and_hide_test_hooks():
     from typing import get_args
 
     from multiagent.api import OrchestratorContextReport
-    from multiagent.services.availability import ORCHESTRATOR_SOURCES
+    from multiagent.services.availability import ORCHESTRATOR_SOURCE_CHOICES, ORCHESTRATOR_SOURCES
 
     fields = OrchestratorContextReport.model_fields
     assert set(get_args(fields["source"].annotation)) == ORCHESTRATOR_SOURCES
+    assert get_args(fields["source"].annotation) == ORCHESTRATOR_SOURCE_CHOICES
+    schema_sources = OrchestratorContextReport.model_json_schema()["properties"]["source"]["enum"]
+    assert tuple(schema_sources) == ORCHESTRATOR_SOURCE_CHOICES
     assert not {"now", "cooldown_seconds"} & fields.keys()
     plan = next(action for action in cli.build_parser()._actions
                 if isinstance(action, argparse._SubParsersAction)).choices["plan"]
@@ -262,6 +265,33 @@ def test_entries_keep_the_service_catalog_and_hide_test_hooks():
                   if isinstance(action, argparse._SubParsersAction)).choices["context-report"]
     options = {option: action for action in report._actions for option in action.option_strings}
     assert set(options["--source"].choices) == ORCHESTRATOR_SOURCES
+    assert options["--source"].choices is ORCHESTRATOR_SOURCE_CHOICES
     assert not {"--scope", "--now", "--cooldown-seconds"} & options.keys()
     assert all(options[name].required and options[name].default is None
                for name in ("--used-tokens", "--window-tokens", "--source", "--session", "--measured-at"))
+
+
+def test_api_and_cli_do_not_copy_source_catalog_literals():
+    import ast
+    from pathlib import Path
+
+    from multiagent.services.availability import ORCHESTRATOR_SOURCES
+
+    root = Path(__file__).resolve().parents[1]
+    api_tree = ast.parse((root / "multiagent" / "api.py").read_text(encoding="utf-8"))
+    report = next(node for node in api_tree.body
+                  if isinstance(node, ast.ClassDef) and node.name == "OrchestratorContextReport")
+    source = next(node for node in report.body
+                  if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name)
+                  and node.target.id == "source")
+
+    cli_tree = ast.parse((root / "multiagent" / "cli.py").read_text(encoding="utf-8"))
+    source_option = next(node for node in ast.walk(cli_tree)
+                         if isinstance(node, ast.Call) and node.args
+                         and isinstance(node.args[0], ast.Constant) and node.args[0].value == "--source"
+                         and any(keyword.arg == "choices" for keyword in node.keywords))
+    choices = next(keyword.value for keyword in source_option.keywords if keyword.arg == "choices")
+
+    for node in (source.annotation, choices):
+        assert not {child.value for child in ast.walk(node)
+                    if isinstance(child, ast.Constant) and isinstance(child.value, str)} & ORCHESTRATOR_SOURCES
