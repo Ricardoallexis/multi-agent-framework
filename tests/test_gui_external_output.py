@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import re
 import shutil
 import subprocess
@@ -126,6 +127,19 @@ def test_the_block_is_wired_and_never_reads_evidence_content_as_text():
     assert "<${Confirm}" in source and "details.reason" in source and "details.problems" in source
     assert not re.search(r"\bactor\s*:", source)                  # the page never sends who is acting
     assert not re.search(r"\.text\(\)|readAsText|innerHTML", source)
+
+
+def _json_export(text: str, marker: str) -> dict:
+    match = re.search(rf"^{re.escape(marker)}(\{{.*?^\}});$", text, re.S | re.M)
+    assert match, f"{marker} JSON block not found"
+    return json.loads(match[1])
+
+
+def test_evidence_help_mentions_audio_in_english_and_spanish():
+    english = _json_export((JS / "help-text-runs.js").read_text(encoding="utf-8"), "export const HELP = ")
+    spanish = _json_export((STATIC_DIR / "i18n" / "es" / "runs.js").read_text(encoding="utf-8"), "export default ")
+    assert "audio" in " ".join(english["external.evidence"]["more"]).lower()
+    assert "audio" in " ".join(spanish["help.external.evidence"]["more"]).lower()
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is not installed")

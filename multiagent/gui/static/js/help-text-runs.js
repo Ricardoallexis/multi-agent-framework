@@ -343,7 +343,7 @@ export const HELP = {
   "external.evidence": {
     "title": "Evidence",
     "hint": "Optional files that support the output.",
-    "more": ["Images, short videos, text, and JSON are accepted within the size limits.", "The page shows only each file's name, type, size, and hash, never its contents."]
+    "more": ["Images, short videos, audio, text, and JSON are accepted within the size limits.", "The page shows only each file's name, type, size, and hash, never its contents."]
   },
   "external.preview": {
     "title": "Preview",

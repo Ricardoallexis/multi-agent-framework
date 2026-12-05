@@ -584,7 +584,7 @@ export default {
   "help.external.evidence": {
     "title": "Evidencias",
     "hint": "Archivos opcionales que respaldan la salida.",
-    "more": ["Se admiten imágenes, vídeos cortos, texto y JSON, dentro de los límites de tamaño.", "La página solo muestra su nombre, tipo, tamaño y hash; nunca su contenido."]
+    "more": ["Se admiten imágenes, vídeos cortos, audio, texto y JSON, dentro de los límites de tamaño.", "La página solo muestra su nombre, tipo, tamaño y hash; nunca su contenido."]
   },
   "help.external.preview": {
     "title": "Vista previa",
