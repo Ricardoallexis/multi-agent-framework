@@ -247,6 +247,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: in the model menu of the new-session box, the Claude Code row shows its status under its name like the other rows, and from 600 px up the menu opens from the box's left edge, so it no longer runs off the left of the screen at tablet widths.
 - Tests: the suite passes on Linux CI again. The GUI tests pin the language Node reports (`navigator.language`, which follows the OS locale) to Spanish, the ACP test of a shell-script executable uses an absolute path of the running OS, and three Node tests are skipped when Node is missing.
 - GUI: the help for external output evidence now says audio files are accepted too, in English and Spanish, as external output has allowed since HUM-T02.
 - Tasks: an integer in a task result's `usage` with more than 4300 digits (or more than Python's lower configured limit) is refused as an invalid request for that `usage` field (422) instead of escaping as a serialization error.

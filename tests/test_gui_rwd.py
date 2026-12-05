@@ -233,6 +233,13 @@ def test_view_new_session_rwd():
     assert "margin-bottom: 0" in rule(ns_css, ".ns-box-controls .ns-office-select")
     assert "bottom: calc(100% + 4px)" in rule(ns_css, ".ns-auto-popover")
     assert "bottom: calc(100% + 4px)" in rule(phone, ".ns-auto-popover")
+    # GUI5-T03: from 600 px up the model popover hangs from the composer's left edge, not from the chip's right edge,
+    # so at 600-900 px a chip near the left of the bar does not push it off screen.
+    popover = rule(ns_css, ".ns-auto-popover")
+    assert "left: 8px" in popover and "right: auto" in popover and "width: min(26rem, calc(100% - 16px))" in popover
+    assert ".ns-model-select { position: relative; }" not in ns_css
+    # The connect row (Claude Code) puts its status under its name, like every other row of the popover.
+    assert "display: block" in rule(ns_css, ".ns-auto-connect small")
     office_phone = all_media(app, PHONE_QUERY)
     assert "width: 100%" in rule(office_phone, ".ns-office-workflow-list .ns-card")
 

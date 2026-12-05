@@ -227,11 +227,12 @@
 .thread-list > .thread-msg-user .help-more { color: var(--text); }
 
 /* GUI4-T05 */
-.ns-model-select { position: relative; }
+/* GUI5-T03: the model popover hangs from the composer (sticky), so a chip near the left of the bar never pushes it off screen. */
+.ns-model-select { position: static; }
 .ns-auto-trigger { min-height: var(--target); width: auto; padding: 8px 14px; border: 1px solid var(--line);
   border-radius: 999px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .ns-auto-trigger:hover { background: var(--hover); border-color: var(--line-strong); }
-.ns-auto-popover { position: absolute; bottom: calc(100% + 4px); top: auto; right: 0; left: auto; z-index: 25; width: min(26rem, 88vw); max-height: min(34rem, 70dvh);
+.ns-auto-popover { position: absolute; bottom: calc(100% + 4px); top: auto; left: 8px; right: auto; z-index: 25; width: min(26rem, calc(100% - 16px)); max-height: min(34rem, 70dvh);
   overflow: auto; padding: 12px; color: var(--text); }
 .ns-picker-details { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .8125rem; }
 .ns-apps-link { display: inline-flex; align-items: center; min-height: var(--target); color: var(--text); font-weight: 600; }
@@ -252,7 +253,7 @@
   color: var(--text); font: inherit; text-align: left; cursor: pointer; }
 .ns-auto-option:hover:not(:disabled), .ns-auto-connect:hover { background: var(--hover); }
 .ns-auto-option:disabled { opacity: .65; cursor: not-allowed; }
-.ns-auto-option small { display: block; color: var(--muted); overflow-wrap: anywhere; }
+.ns-auto-option small, .ns-auto-connect small { display: block; color: var(--muted); overflow-wrap: anywhere; }
 .ns-auto-quota { flex: 0 1 45%; color: var(--muted); text-align: right; overflow-wrap: anywhere; }
 .ns-auto-connect span { color: var(--accent); }
 @media (max-width: 599.98px) {
