@@ -248,6 +248,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: in simple mode the ACP, team and plan threads no longer stack a "New session" heading above their own title, and the run thread's "⋯" menu leaves out "View details", which leads to the advanced-only run list, as the thread cards already did.
 - GUI: in the model menu of the new-session box, the Claude Code row shows its status under its name like the other rows, and from 600 px up the menu opens from the box's left edge, so it no longer runs off the left of the screen at tablet widths.
 - Tests: the suite passes on Linux CI again. The GUI tests pin the language Node reports (`navigator.language`, which follows the OS locale) to Spanish, the ACP test of a shell-script executable uses an absolute path of the running OS, and three Node tests are skipped when Node is missing.
 - GUI: the help for external output evidence now says audio files are accepted too, in English and Spanish, as external output has allowed since HUM-T02.

@@ -171,6 +171,13 @@ def test_the_menu_gives_focus_back_after_refresh_and_closes_when_focus_leaves_it
     assert "onFocusOut=${" in block and "!event.currentTarget.contains(event.relatedTarget)" in block
 
 
+def test_view_details_is_offered_only_in_advanced_like_the_cards():
+    # #runs is a view of advanced only, so in simple the menu does not lead to the «advanced only» line (threadLinksFor does the same).
+    source = (JS / "thread.js").read_text(encoding="utf-8")
+    block = source[source.index("export function Shortcuts"):source.index("export function RunThread")]
+    assert '${runId && mode !== "simple" && html`<a role="menuitem"' in block
+
+
 def test_the_run_and_acp_ids_stay_in_the_advanced_header():
     source = (JS / "thread.js").read_text(encoding="utf-8")
     run = source[source.index("export function RunThread"):source.index("export function AcpThread")]

@@ -84,7 +84,7 @@ export function Shortcuts({ mode, sessionId, workers = null, project = null, sco
         <${Help} topic="session.shortcut_usage" compact=${true} />`}
       ${map && html`<a role="menuitem" class="btn secondary small" href=${map.href} onClick=${close} ...${helpFor("session.shortcut_map")}>${label(map)}</a>
         <${Help} topic="session.shortcut_map" compact=${true} />`}
-      ${runId && html`<a role="menuitem" class="btn secondary small" href=${detailHref(runId)} onClick=${close}
+      ${runId && mode !== "simple" && html`<a role="menuitem" class="btn secondary small" href=${detailHref(runId)} onClick=${close}
         ...${helpFor("thread.detail")}>${t("thread.detail")}</a><${Help} topic="thread.detail" compact=${true} />`}
     </div>
   </nav>`;
