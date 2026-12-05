@@ -57,8 +57,9 @@ export function previousStepIds(view, entry) {
   return [...new Set((view.artifacts || []).map((item) => item.step_id).filter((id) => earlier.has(id)))];
 }
 
-// SIM-T03: what the thread shows in each mode. Advanced shows everything, as it always did; simple hides the raw JSON, the model
-// calls, the earlier steps, the «Ver detalle» link and the links to the advanced views (plan, team). Only «advanced» shows them.
+// SIM-T03: what the thread shows in each mode. Advanced shows everything, as it always did; simple keeps the raw JSON behind a
+// closed disclosure and hides the model calls, the earlier steps, the «Ver detalle» link and the links to the advanced views
+// (plan, team). Only «advanced» shows them.
 export const showRawOutput = (mode) => mode === "advanced";
 export const threadLinksFor = (entry, mode) => ({
   detail: showRawOutput(mode),
@@ -70,17 +71,19 @@ export const threadLinksFor = (entry, mode) => ({
 export const REVIEW_REASONS = ["review", "content_review", "budget_exhausted", "function_review"];
 export const isEarlierReview = (entry, status) => entry.kind === "waiting" && REVIEW_REASONS.includes(entry.reason)
   && !(status === "waiting_human" && entry.decision);
-// Consecutive earlier reviews share one fold; every other entry stays where it is.
+// Each earlier review keeps its own place; intervening messages and steps stay visible.
 export function groupThread(entries, status) {
-  const items = [];
-  for (const entry of entries) {
-    const last = items[items.length - 1];
-    if (!isEarlierReview(entry, status)) items.push({ type: "entry", entry });
-    else if (last && last.type === "earlier") last.entries.push(entry);
-    else items.push({ type: "earlier", entries: [entry], key: "earlier|" + entryKey(entry) });
-  }
-  return items;
+  const earlier = entries.filter((entry) => isEarlierReview(entry, status));
+  const attempts = new Map();
+  const attemptOf = (entry) => entry.attempt ?? null;
+  for (const entry of earlier) attempts.set(attemptOf(entry), (attempts.get(attemptOf(entry)) || 0) + 1);
+  return entries.map((entry) => isEarlierReview(entry, status)
+    ? { type: "earlier", entries: [entry], key: "earlier|" + entryKey(entry), repeated: attempts.get(attemptOf(entry)) > 1 }
+    : { type: "entry", entry });
 }
+
+export const earlierReviewLabel = (item) => t("thread.previous_review", { count: item.entries[0].attempt ?? "—" }) +
+  (item.repeated ? " · " + t("thread.previous_review.event", { count: item.entries[0].seq }) : "");
 
 // Scroll: a new message follows the end only when the person was already reading the end.
 export const NEAR_END_PX = 80;

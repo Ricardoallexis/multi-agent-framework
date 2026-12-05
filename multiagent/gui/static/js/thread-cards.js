@@ -100,17 +100,19 @@ function speakerName(entry) {
   return entry.area_title || t("thread.speaker.coordinator");
 }
 
-export function ReadableValue({ node }) {   // CHT-T06: also used by plan-thread.js and plans.js
+// openLong: the final result shows long text in the open; review outputs and plans keep it folded.
+export function ReadableValue({ node, openLong = false }) {   // CHT-T06: also used by plan-thread.js and plans.js
+  if (node.kind === "long" && openLong) return html`<p class="thread-final-text">${node.text}</p>`;
   if (node.kind === "long") return html`<details class="thread-long"><summary ...${helpFor("thread.output")}>${t("thread.value.long")}</summary>
     <pre class="thread-readable-text">${node.text}</pre></details>`;
   if (node.kind === "fields") return html`<dl class="thread-fields">${node.fields.map(({ name, value }) => html`
-    <dt key=${name + "-name"}>${name}</dt><dd key=${name}><${ReadableValue} node=${value} /></dd>`)}</dl>`;
+    <dt key=${name + "-name"}>${name}</dt><dd key=${name}><${ReadableValue} node=${value} openLong=${openLong} /></dd>`)}</dl>`;
   if (node.kind === "table") return html`<div class="usage-table-wrap" role="region" aria-label=${t("thread.value.table")} tabindex="0">
     <table><thead><tr>${node.columns.map((name) => html`<th key=${name} scope="col">${name}</th>`)}</tr></thead>
       <tbody>${node.rows.map((row, index) => html`<tr key=${index}>${row.map((cell, column) => html`
-        <td key=${column}><${ReadableValue} node=${cell} /></td>`)}</tr>`)}</tbody></table></div>`;
+        <td key=${column}><${ReadableValue} node=${cell} openLong=${openLong} /></td>`)}</tr>`)}</tbody></table></div>`;
   if (node.kind === "list") return html`<ol class="thread-value-list">${node.items.map((item, index) => html`
-    <li key=${index}><${ReadableValue} node=${item} /></li>`)}</ol>`;
+    <li key=${index}><${ReadableValue} node=${item} openLong=${openLong} /></li>`)}</ol>`;
   return html`<span>${node.text}</span>`;
 }
 
@@ -141,15 +143,15 @@ function ReviewOutput({ entry, view, runId, token, mode }) {
     loadError=${loadError} showEarlier=${showEarlier} mode=${mode} />`;
 }
 
-// SIM-T03: the review section as a pure function of its data, so Node can draw it. Simple mode keeps the readable output and drops
-// the raw JSON and the earlier steps; advanced mode draws all of it, as before.
+// The readable result leads in both modes; the complete JSON stays behind a closed disclosure, and earlier attempts load in
+// advanced mode only.
 export function ReviewBody({ artifact, steps, earlier, loading, loadError, showEarlier, mode = "advanced" }) {
   const raw = showRawOutput(mode);
   return html`<section class="thread-review" aria-label=${t("thread.review.title")}>
     <h4>${t("thread.review.title")}</h4><${Help} topic="thread.output" compact=${true} />
     ${artifact ? html`<${ReadableValue} node=${readable(artifact.data)} />
-      ${raw && html`<details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
-        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(artifact.data)}</pre></details>`}`
+      <details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
+        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(artifact.data)}</pre></details>`
       : html`<p class="muted">${t("thread.review.output_missing")}</p>`}
     ${raw && steps.length > 0 && html`<button type="button" class="btn secondary" disabled=${loading}
       ...${helpFor("thread.previous")} onClick=${showEarlier}>${t(loading ? "thread.previous.loading" : "thread.previous.button")}</button>`}
@@ -325,10 +327,16 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   const links = threadLinksFor(entry, mode);
   const details = detailHref(runId);
   const raw = showRawOutput(mode);
-  // SIM-T03: in simple mode an object output is drawn with ReadableValue; the JSON text stays in advanced mode.
-  const objectOutput = entry.kind === "final" && !entry.error && entry.output != null && typeof entry.output === "object";
+  // A serialized object is read as fields and a JSON string literal as its text in simple mode; any other text keeps its
+  // backslashes (a Windows path). The original output stays behind its own disclosure.
+  let finalValue = entry.output;
+  if (entry.kind === "final" && typeof finalValue === "string" && /^\s*[\[{"]/.test(finalValue)) {
+    try { finalValue = JSON.parse(finalValue); } catch (_) { /* Keep plain text. */ }
+  }
+  const objectOutput = entry.kind === "final" && !entry.error && finalValue != null && typeof finalValue === "object";
   const output = entry.kind === "final" ? entry.error || (entry.output == null ? "" :
     typeof entry.output === "string" ? entry.output : raw ? JSON.stringify(entry.output, null, 2) : "") : "";
+  const finalText = entry.kind === "final" && !entry.error && typeof finalValue === "string" ? finalValue : output;
   const notice = entry.kind === "final" ? modelLimitNotice(limit) : null;   // EJC-T01: only what the run detail sent
   const failed = entry.kind === "final" && entry.status === "failed";
   const voice = entry.kind === "user_message" ? " thread-msg-user" : " thread-msg-agent";
@@ -354,8 +362,12 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
         <${ReviewOutput} entry=${entry} view=${reviewView} runId=${runId} token=${token} mode=${mode} />`}
     ${entry.kind === "waiting" && status === "waiting_human" && entry.decision && html`<${Decision} entry=${entry} busy=${busy}
       onAction=${onAction} runId=${runId} token=${token} mode=${mode} />`}
-    ${objectOutput && !raw && html`<div class="thread-final-readable"><${ReadableValue} node=${readable(entry.output)} /></div>`}
-    ${output && html`<pre class="thread-output">${output}</pre>`}
+    ${!raw && objectOutput && html`<div class="thread-final-readable"><${ReadableValue} node=${readable(finalValue)} openLong=${true} /></div>`}
+    ${!raw && !objectOutput && finalText && html`<p class="thread-final-text">${finalText}</p>`}
+    ${!raw && entry.kind === "final" && entry.output != null && html`<details class="thread-json">
+      <summary ...${helpFor("thread.output_full")}>${t("thread.output.full")}</summary>
+      <${Help} topic="thread.output_full" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.output)}</pre></details>`}
+    ${raw && output && html`<pre class="thread-output">${output}</pre>`}
   </li>`;
 }
 

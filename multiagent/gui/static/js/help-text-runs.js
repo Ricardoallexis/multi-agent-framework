@@ -435,10 +435,15 @@ export const HELP = {
     "hint": "Open the original output with all its fields.",
     "more": ["It is collapsed so you can read the summary first.", "Markdown and HTML are not rendered."]
   },
+  "thread.output_full": {
+    "title": "Full output",
+    "hint": "Open the run's final output exactly as it was saved.",
+    "more": ["It is collapsed so you can read the result first.", "Markdown and HTML are not rendered."]
+  },
   "thread.document": {
-    "title": "Document",
-    "hint": "The run's result, written as a Markdown document.",
-    "more": ["It is shown as plain text, without rendering the formatting.", "It appears when the run is complete and has a result."]
+    "title": "Document source",
+    "hint": "Open the complete Markdown source of the run's result.",
+    "more": ["It is shown as plain text, without rendering the formatting.", "The Save as Markdown action is available while this source is closed."]
   },
   "thread.document_save": {
     "title": "Save as Markdown",
@@ -448,7 +453,7 @@ export const HELP = {
   "thread.previous": {
     "title": "View earlier steps",
     "hint": "Load saved outputs from earlier steps in this run.",
-    "more": ["They are loaded only when you select the button.", "Each attempt can be opened separately."]
+    "more": ["They are loaded only when you select the button in advanced mode.", "Each attempt can be opened separately."]
   },
 
   "inbox.section": {

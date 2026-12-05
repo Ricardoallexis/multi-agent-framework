@@ -13,7 +13,7 @@ import { DocumentCard } from "./document-card.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { acpStartHref, acpThreadHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
-import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, entryKey, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
+import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, earlierReviewLabel, entryKey, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
   nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, shortcutsFor, detailHref, conversationTitle,
   ACP_AGENTS_PATH, ACP_LIST_PATH, ACP_START_PATH, acpBundleOf, acpConsentReadPath, acpDeletePath, acpHistoryWarningKey, acpStartBody, acpStartFailure,
   acpStartedId, acpText, acpWho, acpComposerState, acpNeedsConsentNotice, acpPath, acpStreamPath, applyAcpStreamBlock, createAcpThread, groupAcpEvents,
@@ -249,7 +249,7 @@ export function RunThread({ token, runId }) {
         ? html`<${ThreadCard} key=${entryKey(item.entry)} entry=${item.entry} status=${thread.status}
           runId=${runId} token=${token} reviewView=${reviewView} busy=${busy} onAction=${actFor(item.entry)} limit=${runLimit} mode=${currentMode()} />`
         : html`<li key=${item.key} class="thread-fold"><details class="thread-earlier-reviews">
-          <summary>${t("thread.earlier_reviews")} (${item.entries.length})</summary>
+          <summary>${earlierReviewLabel(item)}</summary>
           <ol class="thread-list">${item.entries.map((entry) => html`<${ThreadCard} key=${entryKey(entry)} entry=${entry}
             status=${thread.status} runId=${runId} token=${token} reviewView=${null} busy=${busy} onAction=${actFor(entry)}
             mode=${currentMode()} />`)}</ol></details></li>`)}

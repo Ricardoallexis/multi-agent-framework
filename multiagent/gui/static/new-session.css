@@ -218,7 +218,14 @@
 .thread-earlier-reviews { min-width: 0; }
 .thread-earlier-reviews > summary { min-height: var(--target); display: flex; align-items: center; padding: 0 12px; border-radius: 9px; color: var(--text); cursor: pointer; }
 .thread-earlier-reviews > summary:hover { background: var(--hover); }
+.thread-earlier-reviews > summary { list-style: none; }
+.thread-earlier-reviews > summary::-webkit-details-marker { display: none; }
+.thread-earlier-reviews > summary::before { content: "\25B8"; flex: none; width: 1.2em; color: var(--muted); }
+.thread-earlier-reviews[open] > summary::before { content: "\25BE"; }
 .thread-earlier-reviews > .thread-list { margin-top: 8px; }
+.thread-final-readable, .thread-final-text, .document-source { min-width: 0; overflow-wrap: anywhere; }
+.document-card { width: min(100%, 46rem); }
+.document-source { margin-top: 8px; }
 .thread-function, .thread-function-failure { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 8px; }
 .thread-function h5 { margin: 0 0 4px; }
 .thread-limit { padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }

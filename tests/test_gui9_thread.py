@@ -129,6 +129,49 @@ def test_earlier_reviews_fold_and_the_current_stop_keeps_its_actions():
 
 
 @needs_node
+def test_repeated_attempt_reviews_keep_order_and_distinct_labels():
+    result = node({MODEL: 0, UI: 1}, """
+      m1.setLanguage("en");
+      const entries = [
+        {seq: 1, kind: "waiting", reason: "review", attempt: 1, step_id: "draft"},
+        {seq: 2, kind: "user_message", text: "Revise it"},
+        {seq: 3, kind: "step", step_id: "draft"},
+        {seq: 4, kind: "waiting", reason: "review", attempt: 1, step_id: "draft"},
+        {seq: 5, kind: "user_message", text: "One more change"},
+      ];
+      const groups = m0.groupThread(entries, "running");
+      console.log(JSON.stringify({types: groups.map((g) => g.type),
+        seq: groups.flatMap((g) => g.type === "earlier" ? g.entries.map((e) => e.seq) : [g.entry.seq]),
+        folds: groups.filter((g) => g.type === "earlier").map((g) => ({key: g.key, label: m0.earlierReviewLabel(g)})),
+        messages: groups.filter((g) => g.type === "entry" && g.entry.kind === "user_message").map((g) => g.entry.seq)}));
+    """)
+    assert result["types"] == ["earlier", "entry", "entry", "earlier", "entry"]
+    assert result["seq"] == [1, 2, 3, 4, 5] and result["messages"] == [2, 5]
+    assert result["folds"] == [
+        {"key": "earlier|1|waiting|draft|1||", "label": "Previous review · attempt 1 · event 1"},
+        {"key": "earlier|4|waiting|draft|1||", "label": "Previous review · attempt 1 · event 4"},
+    ]
+
+
+@needs_node
+def test_adjacent_reviews_without_an_attempt_keep_their_own_folds_and_labels():
+    result = node({MODEL: 0, UI: 1}, """
+      m1.setLanguage("en");
+      const entries = [
+        {seq: 1, kind: "waiting", reason: "review", step_id: "draft"},
+        {seq: 2, kind: "waiting", reason: "review", attempt: null, step_id: "draft"},
+        {seq: 3, kind: "step", step_id: "draft"},
+      ];
+      const groups = m0.groupThread(entries, "running");
+      console.log(JSON.stringify({types: groups.map((g) => g.type),
+        labels: groups.filter((g) => g.type === "earlier").map((g) => m0.earlierReviewLabel(g))}));
+    """)
+    assert result["types"] == ["earlier", "earlier", "entry"]      # adjacent reviews are not merged into one fold
+    assert result["labels"] == ["Previous review · attempt — · event 1", "Previous review · attempt — · event 2"]
+    assert "<summary>${earlierReviewLabel(item)}</summary>" in raw("thread.js")
+
+
+@needs_node
 def test_entries_sharing_a_seq_survive_and_a_terminal_run_keeps_its_closing_message():
     result = node({MODEL: 0}, """
       const first = m0.mergeThread(m0.createThread(), {status: "running", cursor: 4, entries: [
@@ -292,6 +335,15 @@ def test_new_texts_exist_in_english_and_spanish_with_the_given_wording():
         assert f'"{key}": "{english}"' in en and f'"{key}": "{spanish}"' in es
     keys = lambda text: set(re.findall(r'^  "([\w.]+)":', text, re.M))
     assert keys(en) == keys(es)
+
+
+def test_thread_disclosures_keep_a_visible_open_marker():
+    block = CSS.read_text(encoding="utf-8").split("/* EJC-T01: thread */", 1)[1]
+    # app.css already gives every summary a 44 px target and keeps the native marker; a flex summary would drop it.
+    assert ".thread-json > summary" not in block and ".document-source > summary" not in block
+    assert '.thread-earlier-reviews > summary::before { content: "\\25B8"' in block
+    assert '.thread-earlier-reviews[open] > summary::before { content: "\\25BE"' in block
+    assert ".thread-earlier-reviews > summary::-webkit-details-marker { display: none; }" in block
 
 
 def test_no_executable_html_and_the_css_block_keeps_the_thread_inside_the_width():

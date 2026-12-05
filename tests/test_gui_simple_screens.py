@@ -38,6 +38,24 @@ const flat = (v) => {
 };
 """
 
+# Only what shows without opening a disclosure: a closed <details> contributes its <summary> and nothing else.
+OPEN_WALK = """
+const openText = (v) => {
+  const out = [];
+  const walk = (n, closed) => {
+    if (n === null || n === undefined || n === false || n === true) return;
+    if (Array.isArray(n)) { n.forEach((c) => walk(c, closed)); return; }
+    if (typeof n !== "object") { if (!closed) out.push(String(n)); return; }
+    const props = n.props || {};
+    if (typeof n.type === "function") { if (["ReadableValue", "Message"].includes(n.type.name)) walk(n.type(props), closed); return; }
+    if (n.type === "details" && !props.open) { [].concat(props.children).forEach((c) => walk(c, closed || !(c && c.type === "summary"))); return; }
+    walk(props.children, closed);
+  };
+  walk(v, false);
+  return out.join(" ");
+};
+"""
+
 
 def read(path) -> str:
     return ui_text(path)
@@ -46,7 +64,7 @@ def read(path) -> str:
 def node(imports: dict[str, object], body: str):
     """Run ``body`` with the modules as ``m0``, ``m1``... and the walker ``flat``; the last console line is the JSON result."""
     lines = [f"import * as m{i} from {json.dumps(path.as_uri())};" for i, path in enumerate(imports)]
-    result = subprocess.run([NODE, "--input-type=module", "-e", "\n".join(lines) + WALK + body], capture_output=True,
+    result = subprocess.run([NODE, "--input-type=module", "-e", "\n".join(lines) + WALK + OPEN_WALK + body], capture_output=True,
                             text=True, encoding="utf-8", cwd=STATIC_DIR, timeout=60)
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)
@@ -76,20 +94,23 @@ def test_raw_output_only_in_advanced():
 
 
 @needs_node
-def test_review_output_simple_has_no_json_or_calls():
+def test_review_output_simple_folds_json_and_hides_calls():
     result = node({CARDS: 0}, """
       const props = {artifact: %s, counters: %s, steps: ["draft"], earlier: null, loading: false, loadError: false,
         showEarlier() {}};
       console.log(JSON.stringify({simple: flat(m0.ReviewBody({...props, mode: "simple"})).text,
+                                  simpleOpen: openText(m0.ReviewBody({...props, mode: "simple"})),
                                   advanced: flat(m0.ReviewBody({...props, mode: "advanced"})).text,
                                   fallback: flat(m0.ReviewBody({...props})).text}));
     """ % (json.dumps(ARTIFACT), json.dumps(COUNTERS)))
+    shown = result["simpleOpen"]
+    assert "JSON completo" in shown and "answer" in shown and "hola" in shown
+    assert '"answer"' not in shown and "{" not in shown       # the JSON text stays inside the closed disclosure
     simple = result["simple"]
     assert "Salida para revisar" in simple and "answer" in simple and "hola" in simple
-    for hidden in ("JSON completo", "Llamadas a modelo", "Ver pasos anteriores"):
-        assert hidden not in simple
-    for shown in ("JSON completo", "Ver pasos anteriores"):
-        assert shown in result["advanced"]
+    assert "Llamadas a modelo" not in simple
+    assert "JSON completo" in simple and "Ver pasos anteriores" not in simple
+    assert "JSON completo" in result["advanced"] and "Ver pasos anteriores" in result["advanced"]
     assert "Llamadas a modelo" not in result["advanced"]      # EJC-T01: no mode shows the model-call counter
     assert result["fallback"] == result["advanced"]   # no mode is advanced
 
@@ -115,11 +136,16 @@ def test_final_object_output_readable_in_simple():
       const entry = {kind: "final", seq: 4, text: "Terminó", output: {answer: "hola", items: [{n: 1}]}};
       const card = (mode) => flat(m0.ThreadCard({entry, status: "completed", runId: "run-1", token: "t", reviewView: null,
         busy: false, onAction() {}, mode}));
-      console.log(JSON.stringify({simple: card("simple"), advanced: card("advanced")}));
+      console.log(JSON.stringify({simple: card("simple"), advanced: card("advanced"),
+        simpleOpen: openText(m0.ThreadCard({entry, status: "completed", runId: "run-1", token: "t", reviewView: null,
+          busy: false, onAction() {}, mode: "simple"}))}));
     """)
+    shown = result["simpleOpen"]
+    assert "answer" in shown and "hola" in shown and "Salida completa" in shown
+    assert '"answer"' not in shown and "{" not in shown       # the JSON text stays inside the closed disclosure
     simple = result["simple"]["text"]
     assert "answer" in simple and "hola" in simple
-    assert "{" not in simple and '"answer"' not in simple
+    assert "Salida completa" in simple and '"answer"' in simple  # complete JSON remains inside the closed disclosure
     assert '"answer": "hola"' in result["advanced"]["text"]   # advanced keeps the JSON text
 
 
@@ -132,6 +158,66 @@ def test_final_text_and_error_do_not_change_in_simple():
                                   error: card({kind: "final", seq: 1, error: "falló"}, "simple")}));
     """)
     assert "listo" in result["text"] and "falló" in result["error"]
+
+
+@needs_node
+def test_simple_final_has_readable_text_and_full_output_in_a_closed_disclosure():
+    result = node({CARDS: 0}, """
+      const draw = (output) => {
+        const view = m0.ThreadCard({entry: {kind: "final", seq: 4, output}, status: "completed", runId: "r", token: "t",
+          reviewView: null, busy: false, onAction() {}, mode: "simple"});
+        const nodes = (n, out = []) => { if (n && typeof n === 'object') { if (Array.isArray(n)) n.forEach((v) => nodes(v, out));
+          else { out.push(n); nodes(n.props?.children, out); } } return out; };
+        const parts = nodes(view);
+        const disclosure = parts.find((n) => n.type === "details" && n.props.class === "thread-json");
+        const full = nodes(disclosure).find((n) => n.type === "pre");
+        return {text: parts.find((n) => n.props?.class === "thread-final-text")?.props.children,
+          open: disclosure.props.open === true, visiblePre: parts.filter((n) => n.type === "pre" && n !== full).length};
+      };
+      // A string saved as a JSON string literal is decoded; a plain text keeps every backslash, as a Windows path needs.
+      console.log(JSON.stringify({encoded: draw(JSON.stringify("Line one\\nLine two")),
+        path: draw("Saved to C:\\\\new\\\\notes.txt")}));
+    """)
+    assert result["encoded"] == {"text": "Line one\nLine two", "open": False, "visiblePre": 0}
+    assert result["path"] == {"text": "Saved to C:\\new\\notes.txt", "open": False, "visiblePre": 0}
+
+
+@needs_node
+def test_simple_final_reads_a_json_string_output_as_fields():
+    result = node({CARDS: 0}, """
+      const entry = {kind: "final", seq: 4, status: "completed", text: "Run completed", output: '{"answer": "hola"}'};
+      const view = m0.ThreadCard({entry, status: "completed", runId: "r", token: "t", reviewView: null, busy: false,
+        onAction() {}, mode: "simple"});
+      const open = [], helps = [];
+      const walk = (n, closed) => {
+        if (n === null || n === undefined || n === false || n === true) return;
+        if (Array.isArray(n)) { n.forEach((v) => walk(v, closed)); return; }
+        if (typeof n !== "object") { if (!closed) open.push(String(n)); return; }
+        const props = n.props || {};
+        if (typeof n.type === "function") { if (n.type.name === "ReadableValue") walk(n.type(props), closed);
+          else if (props.topic) helps.push(props.topic); return; }
+        if (n.type === "details" && !props.open) { [].concat(props.children).forEach((k) => walk(k, closed || !(k && k.type === "summary"))); return; }
+        walk(props.children, closed);
+      };
+      walk(view, false);
+      console.log(JSON.stringify({open: open.join(" "), helps}));
+    """)
+    assert "answer" in result["open"] and "hola" in result["open"] and "Salida completa" in result["open"]
+    assert '"answer"' not in result["open"] and "{" not in result["open"]
+    assert "thread.output_full" in result["helps"]
+
+
+@needs_node
+def test_simple_final_shows_a_multiline_field_without_opening_a_fold():
+    # The result of the 2026-12-04 capture: a JSON string whose main field has several lines is read in the open.
+    result = node({CARDS: 0}, """
+      const output = JSON.stringify({title: "Weekly menu", menu: "Monday: soup\\nTuesday: pasta"}, null, 2);
+      const entry = {kind: "final", seq: 9, status: "completed", text: "Run completed", output};
+      console.log(JSON.stringify({open: openText(m0.ThreadCard({entry, status: "completed", runId: "r", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode: "simple"}))}));
+    """)
+    assert "Monday: soup\nTuesday: pasta" in result["open"]
+    assert "Weekly menu" in result["open"] and '"menu"' not in result["open"]
 
 
 @needs_node

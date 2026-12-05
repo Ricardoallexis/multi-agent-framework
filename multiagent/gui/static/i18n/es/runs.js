@@ -675,10 +675,15 @@ export default {
     "hint": "Abre la salida original con todos sus campos.",
     "more": ["Está plegada para que puedas leer primero el resumen.", "No interpreta Markdown ni HTML."]
   },
+  "help.thread.output_full": {
+    "title": "Salida completa",
+    "hint": "Abre la salida final de la ejecución tal como se guardó.",
+    "more": ["Está plegada para que puedas leer primero el resultado.", "No interpreta Markdown ni HTML."]
+  },
   "help.thread.document": {
-    "title": "Documento",
-    "hint": "Es el resultado de esta ejecución escrito como un documento en Markdown.",
-    "more": ["Se muestra como texto plano, sin dibujar el formato.", "Aparece cuando la ejecución terminó y tiene un resultado."]
+    "title": "Texto del documento",
+    "hint": "Abre el texto Markdown completo del resultado de la ejecución.",
+    "more": ["Se muestra como texto plano, sin dibujar el formato.", "Puedes guardar el Markdown mientras el texto está plegado."]
   },
   "help.thread.document_save": {
     "title": "Guardar como Markdown",
@@ -688,7 +693,7 @@ export default {
   "help.thread.previous": {
     "title": "Ver pasos anteriores",
     "hint": "Carga las salidas guardadas de los pasos anteriores de esta ejecución.",
-    "more": ["Se leen solo cuando pulsas el botón.", "Cada intento se puede abrir por separado."]
+    "more": ["Se leen solo cuando pulsas el botón en modo avanzado.", "Cada intento se puede abrir por separado."]
   },
   "help.inbox.section": {
     "title": "Mensaje a la ejecución",

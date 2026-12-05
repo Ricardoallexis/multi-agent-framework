@@ -8,16 +8,20 @@ import { Help, helpFor } from "./help.js";
 import { errorText } from "./text.js";
 import { documentState, downloadMarkdown } from "./document-model.js";
 import { t } from "./i18n.js";
+import { currentMode } from "./gui-mode.js";
 
 // No hooks: the card body for a payload the server gave.
-export function DocumentView({ payload, onSave }) {
+export function DocumentView({ payload, onSave, mode = "advanced" }) {
   return html`<section class="document-card" aria-label=${t("thread.document.aria")}>
-    <h4>${t("thread.document.title")}</h4><${Help} topic="thread.document" compact=${true} />
-    <pre class="document-text">${payload.markdown}</pre>
     <div class="document-actions">
       <button type="button" class="btn secondary" ...${helpFor("thread.document_save")} onClick=${onSave}>${t("thread.document.save")}</button>
       <${Help} topic="thread.document_save" compact=${true} />
     </div>
+    <details class="document-source" open=${mode === "advanced"}>
+      <summary ...${helpFor("thread.document")}>${t("thread.document.source")}</summary>
+      <${Help} topic="thread.document" compact=${true} />
+      <pre class="document-text">${payload.markdown}</pre>
+    </details>
   </section>`;
 }
 
@@ -35,5 +39,5 @@ export function DocumentCard({ token, runId }) {
   const state = documentState(payload, error);
   if (state === "none") return null;
   if (state === "error") return html`<p class="message error" role="alert">${t("thread.document.error", { message: errorText(error) })}</p>`;
-  return html`<${DocumentView} payload=${payload} onSave=${() => downloadMarkdown(payload, document, URL)} />`;
+  return html`<${DocumentView} payload=${payload} mode=${currentMode()} onSave=${() => downloadMarkdown(payload, document, URL)} />`;
 }
