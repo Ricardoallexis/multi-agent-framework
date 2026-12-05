@@ -194,7 +194,7 @@ def test_composer_keyboard_focus_and_labels():
     keydown = chat[chat.index("function SessionBox"):chat.index("// SES-T03:")]
     assert 'event.key === "Enter"' in keydown and "!event.shiftKey" in keydown and "!event.isComposing" in keydown
     assert "event.preventDefault()" in keydown and "!event.repeat" in keydown        # Intro sends; held key and IME do not
-    assert re.search(r'<label for="ns-composer-input">', chat) and 'id="ns-composer-input"' in chat
+    assert re.search(r'<label class="sr-only" for="ns-composer-input">', chat) and 'id="ns-composer-input"' in chat
     assert '<form class="ns-composer"' in chat and 'type="submit"' in chat
     assert "(pointer: fine)" in chat                                   # no soft keyboard forced open on a touch screen
     assert 'role="alert"' in chat and 'aria-invalid=${error ? "true" : null}' in chat
@@ -287,6 +287,31 @@ def test_commands_starters_and_card_texts():
         None, None, None, {"name": "ayuda", "rest": ""}, None, None]                # a path is an answer, not a command
     assert out["cards"][0] == "Hace algo." and "Leyendo" in out["cards"][1]
     assert "no trae descripción" in out["cards"][2] and "No se pudo leer" in out["cards"][3]
+
+
+@needs_node
+def test_each_menu_starter_reaches_the_same_phase_as_its_written_command():
+    i18n = json.dumps((JS / "i18n.js").as_uri())
+    out = run_node("""
+      const { setLanguage } = await import(__I18N__);
+      const catalog = [{id: "plain", description: "A sample workflow"}];
+      const states = m.STARTERS.map((starter) => {
+        const picked = m.reduce(m.createConversation(), {type: "command", name: starter.id,
+          rest: "", echo: starter.label, catalog});
+        const written = m.reduce(m.createConversation(), {type: "send", text: "/" + starter.id, catalog});
+        return {id: starter.id, label: starter.label, picked: picked.phase, written: written.phase,
+          sameSuggestions: JSON.stringify(picked.suggestions) === JSON.stringify(written.suggestions)};
+      });
+      setLanguage("en");
+      const english = m.STARTERS.map((starter) => starter.label);
+      console.log(JSON.stringify({states, english}));
+    """.replace("__I18N__", i18n))
+    assert out["states"] == [
+        {"id": "workflow", "label": "Trabajar en un workflow", "picked": "choose", "written": "choose", "sameSuggestions": True},
+        {"id": "continuar", "label": "Continuar una ejecución", "picked": "continue", "written": "continue", "sameSuggestions": True},
+        {"id": "ayuda", "label": "Ayuda", "picked": "welcome", "written": "welcome", "sameSuggestions": True},
+    ]
+    assert out["english"] == ["Work on a workflow", "Continue a run", "Help"]
 
 
 SPEC = {

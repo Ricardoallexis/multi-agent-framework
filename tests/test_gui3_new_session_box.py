@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from tests.gui_text import ui_text
+from tests.test_gui9_launch import DOM_PRELUDE
 from multiagent.gui import STATIC_DIR
 
 
@@ -105,6 +106,27 @@ def test_one_box_menu_and_limit_banners_stay_visible_in_each_mode():
     assert 'onClick=${launch}>${busy ? "Lanzando…" : "Aprobar y lanzar"}' in view
 
 
+def test_welcome_starters_remain_in_the_plus_menu_without_extra_entries_elsewhere():
+    view = (JS / "new-session.js").read_text(encoding="utf-8")
+    box = view[view.index("function SessionBox"):view.index("// SES-T03:")]
+    assert 'hidden=${!allowExecutor && !allowForm && !showStarters}' in box
+    assert 'showStarters && STARTERS.map((starter)' in box
+    assert 'onClick=${() => { setMenuOpen(false); onStarter(starter); }}' in box
+    assert '...${helpFor("chat.starters")}' in box
+    assert 'showStarters=${conv.phase === "welcome" && !officeSingle}' in view
+    assert 'onStarter=${chooseStarter}' in view
+    assert '<${Starters} disabled=${busy} onPick=${chooseStarter} />' not in view
+    assert 'mock && currentMode() === "advanced"' in view
+    assert 'class=${currentMode() === "simple" ? "sr-only" : "muted small"}' in view
+    help_en = (JS / "help-text-shell.js").read_text(encoding="utf-8")
+    help_es = (STATIC_DIR / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")
+    # The help is also read outside Mock mode, so it says when the Mock sentence applies.
+    assert "In MOCK mode, results are synthetic and no models run." in help_en
+    assert "En modo MOCK, las respuestas son sintéticas y no se usan modelos." in help_es
+    assert "MOCK mode: synthetic results, no models." not in help_en
+    assert "Modo MOCK: respuestas sintéticas, sin modelos." not in help_es
+
+
 def test_escape_closes_the_plus_menu_from_its_button_too():
     # Esc closes the «＋» menu with the focus on the button as well as inside the menu, and gives the focus back to «＋».
     view = ui_text((JS / "new-session.js"))
@@ -123,3 +145,84 @@ def test_box_selects_line_up_by_their_top():
     assert "line-height: 1.25rem" in re.search(r"\.ns-box-select > label, \.ns-model-select > label \{([^}]*)\}", css).group(1)
     assert "margin-top: calc(1.25rem + 3px)" in re.search(r"\.ns-plus-wrap \{([^}]*)\}", css).group(1)
     assert "margin-top: calc(1.25rem + 3px)" in re.search(r"\.ns-box-controls \.ns-send \{([^}]*)\}", css).group(1)
+
+
+@needs_node
+def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanced():
+    # GUI5-T02: the three starting choices left the canvas for «＋». In both modes each one is in the menu (with its
+    # help), nowhere else, and choosing it leaves the conversation the model gives for that command. Simple mode hides
+    # the long Mock note and keeps the workflow status for screen readers only.
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      const m = await import(__MODEL__);
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      const catalog = [{ id: "plain", description: "A sample workflow" }];
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/offices") return reply({ offices: [] });
+        if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+        if (path.startsWith("/gui/api/workflows")) return reply(catalog);
+        if (path === "/gui/api/connections") return reply({ connections: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const isButton = (node, label) => node.localName === "button" && node.textContent.trim() === label;
+      const results = [];
+      for (const mode of ["simple", "advanced"]) {
+        for (const starter of m.STARTERS) {
+          setCurrentMode(mode);
+          location._hash = "#new";
+          const root = document.createElement("div");
+          render(html`<${NewSession} token="fake" mock=${true} />`, root);
+          await waitUntil(() => /\d+ workflows? disponibles?\./.test(root.textContent), 5000, "workflow catalog in " + mode);
+          const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+          const wrapHidden = plus.parentNode.hidden;
+          plus.emit("click", { target: plus });
+          await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-plus-menu")), 5000, "plus menu");
+          const menu = allElements(root).find((node) => hasClass(node, "ns-plus-menu"));
+          const inMenu = new Set(allElements(menu));
+          const labels = m.STARTERS.map((item) => item.label);
+          const menuStarters = allElements(menu).filter((node) => labels.some((label) => isButton(node, label)));
+          const elsewhere = allElements(root).filter((node) => !inMenu.has(node) && labels.some((label) => isButton(node, label)));
+          const status = allElements(root).find((node) => node.localName === "p" && node.getAttribute("aria-live") === "polite");
+          const before = {
+            wrapHidden,
+            menu: menuStarters.map((node) => node.textContent.trim()),
+            described: menuStarters.every((node) => Boolean(node.getAttribute("aria-describedby"))),
+            elsewhere: elsewhere.length,
+            mockNotes: allElements(root).filter((node) => hasClass(node, "ns-mock-note")).length,
+            statusClass: status ? status.getAttribute("class") : null,
+          };
+          const pick = menuStarters.find((node) => isButton(node, starter.label));
+          pick.emit("click", { target: pick });
+          const expected = m.reduce(m.createConversation(), { type: "command", name: starter.id, rest: "", echo: starter.label, catalog });
+          const texts = expected.messages.map((message) => message.text);
+          await waitUntil(() => {
+            const log = allElements(root).find((node) => node.getAttribute?.("role") === "log");
+            return log && texts.every((text) => log.textContent.includes(text));
+          }, 5000, starter.id + " conversation in " + mode);
+          results.push({ mode, id: starter.id, ...before,
+            menuClosed: !allElements(root).some((node) => hasClass(node, "ns-plus-menu")),
+            phase: expected.phase,
+            cards: allElements(root).some((node) => node.localName === "button" && node.textContent.includes("plain")) });
+          render(null, root);
+        }
+      }
+      console.log(JSON.stringify(results));
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
+        .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri())) \
+        .replace("__MODEL__", json.dumps((JS / "new-session-model.js").as_uri()))
+    results = run_node(script)
+    assert len(results) == 6
+    for item in results:
+        assert item["wrapHidden"] is False and item["menuClosed"] is True
+        assert item["menu"] == ["Trabajar en un workflow", "Continuar una ejecución", "Ayuda"]
+        assert item["described"] is True and item["elsewhere"] == 0
+        assert item["mockNotes"] == (1 if item["mode"] == "advanced" else 0)
+        assert item["statusClass"] == ("sr-only" if item["mode"] == "simple" else "muted small")
+    assert [(item["mode"], item["id"], item["phase"]) for item in results] == [
+        (mode, starter, phase) for mode in ("simple", "advanced")
+        for starter, phase in (("workflow", "choose"), ("continuar", "continue"), ("ayuda", "welcome"))]
+    assert [item["cards"] for item in results if item["id"] == "workflow"] == [True, True]

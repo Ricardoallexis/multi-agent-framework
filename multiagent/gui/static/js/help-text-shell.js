@@ -203,7 +203,7 @@ export const HELP = {
       "The chat suggests workflows, asks for inputs one at a time, and then shows a summary.",
       "A model can read your text and suggest a workflow. If it is a cloud model, the chat asks before sending your text.",
       "If you do not send it, the chat compares your words with workflow names and descriptions.",
-      "The run is created only when you select “Launch”."
+      "Only “Launch” creates a run. In MOCK mode, results are synthetic and no models run."
     ]
   },
   "chat.office": {
@@ -508,7 +508,7 @@ export const HELP = {
   "chat.box_menu": {
     "title": "More options",
     "hint": "Open other ways to get started.",
-    "more": ["You can use an executor or open the full form.", "Choosing an option does not launch anything."]
+    "more": ["At the start, choose Work on a workflow, Continue a run, or Help.", "The executor is available when allowed; the full form is available in advanced mode when allowed.", "After the conversation starts, the three starting choices leave this menu. Choosing an option does not launch anything."]
   },
   "chat.project_select": {
     "title": "Session project",

@@ -1,8 +1,8 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
-// "Nueva sesión" (GUI2-T03): a guided chat in place of the plain form. A greeting with three starters, workflow cards for
-// free text, one question at a time (the inputs the workflows declare), and a summary card whose «Lanzar» button is the
-// only thing that creates a run (the same POST /gui/api/runs the form uses). «Ver como formulario» opens the existing
+// New session (GUI2-T03): a guided chat in place of the plain form. The greeting, three starting choices in the plus menu,
+// workflow cards for free text, one question at a time (the inputs the workflows declare), and a summary card whose Launch
+// button is the only thing that creates a run (the same POST /gui/api/runs the form uses). View as form opens the existing
 // form (create-run.js) with the answers already in place. What happens next is decided by new-session-model.js (pure);
 // this file reads the workflows, draws the conversation and calls the API. Every message is rendered as text.
 // Free text goes to POST /gui/api/new-session/interpret (a model on the server proposes a workflow and inputs, GUI2-T17);
@@ -123,16 +123,6 @@ function Messages({ messages }) {
   </div>`;
 }
 
-function Starters({ disabled, onPick }) {
-  return html`<div class="ns-starters">
-    <div class="ns-chips" role="group" aria-label=${t("new_session.starter_options")}>
-      ${STARTERS.map((starter) => html`<button key=${starter.id} type="button" class="ns-chip" disabled=${disabled}
-        ...${helpFor("chat.starters")} onClick=${() => onPick(starter)}>${starter.label}</button>`)}
-    </div>
-    <${Help} topic="chat.starters" compact=${true} />
-  </div>`;
-}
-
 function Cards({ items, source, disabled, canShowAll, onPick, onShowAll }) {
   return html`<div class="ns-suggest">
     <div class="ns-cards" role="group" aria-label=${t("new_session.workflows")}>
@@ -190,12 +180,11 @@ function RecentConversations({ recent }) {
       : html`<div class="ns-recent-grid">
         ${runs.map((run) => {
           const info = statusInfo(run.status);
-          return html`<article key=${run.id} class="ns-recent-card">
-            <div class="ns-recent-card-head"><strong>${run.title || run.project_name || run.workflow_id}</strong>
+          return html`<a key=${run.id} class="ns-recent-card" href=${threadHref(run.id)} ...${helpFor("chat.runs")}>
+            <div class="ns-recent-card-head"><strong>${run.title || run.project_name || t("new_session.conversation")}</strong>
               <span class=${"ns-recent-status tone-" + info.tone}>${info.label}</span></div>
-            <small>${[run.project_name, fmtDate(run.created_at)].filter(Boolean).join(" · ")}</small>
-            <a class="btn text" href=${threadHref(run.id)} ...${helpFor("chat.runs")}>${t("new_session.continue_conversation")}</a>
-          </article>`;
+            <span class="sr-only">${t("new_session.continue_conversation")}</span>
+          </a>`;
         })}
       </div>`}
   </section>`;
@@ -372,12 +361,13 @@ function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWrit
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows = 2, mode, onMode,
   modelControl, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
-  executorActive = false, maxLength, allowExecutor = true, allowForm = true, showProject = true, showSubmit = true, hidden = false }) {
+  onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
+  showProject = true, showSubmit = true, hidden = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
   useEffect(() => { if (hidden) setMenuOpen(false); }, [hidden]);
   return html`<form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
-    <div class="ns-composer-head"><label for="ns-composer-input">${label}</label><${Help} topic="chat.composer" compact=${true} /></div>
+    <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label><${Help} topic="chat.composer" compact=${true} /></div>
     <textarea id="ns-composer-input" ref=${inputRef} rows=${rows} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
       aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
       onInput=${(event) => onTask(event.target.value)} onKeyDown=${(event) => {
@@ -387,7 +377,7 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
       }}></textarea>
     ${error && html`<p id="ns-composer-error" class="field-error" role="alert">${error}</p>`}
     <div class="ns-box-controls">
-      <div class="ns-plus-wrap" hidden=${!allowExecutor && !allowForm} onKeyDown=${(event) => {
+      <div class="ns-plus-wrap" hidden=${!allowExecutor && !allowForm && !showStarters} onKeyDown=${(event) => {
         // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋». An open help text
         // inside the wrap closes first (it prevents the default).
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
@@ -400,6 +390,9 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
           <${Help} topic="chat.executor_launch" compact=${true} />`}
           ${allowForm && plusMenuEntries(currentMode()).includes("form") && html`<button type="button" ...${helpFor("chat.form")} onClick=${() => { setMenuOpen(false); onForm(); }}>${t("new_session.view_as_form")}</button>
             <${Help} topic="chat.form" compact=${true} />`}
+          ${showStarters && STARTERS.map((starter) => html`<button key=${starter.id} type="button" disabled=${disabled}
+            ...${helpFor("chat.starters")} onClick=${() => { setMenuOpen(false); onStarter(starter); }}>${starter.label}</button>`)}
+          ${showStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
         </div>`}
       </div>
       <div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
@@ -526,7 +519,7 @@ export function SingleSession({
       modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
       onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showSubmit=${false} />
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
-    ${mock && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     <section class="ns-single-model-details" aria-label=${t("new_session.model_status")}>
       ${!catalogPreview && !error && html`<p role="status">${t("new_session.loading_system_models")}</p>`}
       ${choices.map((choice) => html`<p key=${choice.provider} class="muted small">${connectionLabel(choice.provider)}${choice.status ? " · " + choice.status : ""}
@@ -740,7 +733,7 @@ function SingleExecutorSession({
       modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
       onExecutor=${() => {}} onForm=${onForm} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
-    ${mock && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${connectionError && html`<div class="ns-row"><p class="message error" role="alert">${errorText(connectionError)}</p>
       <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
@@ -1813,13 +1806,15 @@ export function NewSession({ token, mock }) {
     ${noConnectedModels && html`<p class="muted small ns-no-model-note">${t("new_session.connect_model_when_ready")} ${t("new_session.message_stays_local")}</p>`}
   </div>`;
   const currentOfficeArea = currentOfficeDetail?.areas?.find((area) => area.id === officeArea);
-  const whereName = officeId ? currentOfficeDetail?.name || officeId : project || t("new_session.no_office");
+  const whereName = officeId ? currentOfficeDetail?.name || (currentMode() === "simple" ? t("new_session.office") : officeId)
+    : project || t("new_session.no_office");
   const whereAreaText = currentOfficeArea
-    ? `${currentOfficeArea.name || currentOfficeArea.id} (${currentAreaPrivacy?.data_class === "sensitive"
+    ? `${currentOfficeArea.name || (currentMode() === "simple" ? t("new_session.office") : currentOfficeArea.id)} (${currentAreaPrivacy?.data_class === "sensitive"
       ? t("new_session.privacy_sensitive") + " · " + t("new_session.privacy_local_only")
       : privacyRequiresLocal ? t("new_session.privacy_local_only") : t("new_session.privacy_normal")})`
     : "";
-  return html`<div class="ns">
+  const welcome = conv.phase === "welcome" && !conv.messages.length;
+  return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
     <${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />
     ${officeId && currentOfficeScene && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
     ${currentOfficePrivacyState?.error && html`<p class="message error small" role="alert">${errorText(currentOfficePrivacyState.error)}</p>`}
@@ -1832,9 +1827,14 @@ export function NewSession({ token, mock }) {
     ${officeError && html`<p class="message error small" role="alert">${t("new_session.office_failed", { error: errorText(officeError) })}</p>`}
     <div class="ns-intro">
       <h1 class="ns-title">${t("new_session.home_title")}</h1>
-      <p class="ns-lead">${officeSingle
+      ${welcome && html`<svg class="ns-home-mark" viewBox="0 0 80 80" role="img" aria-label=${t("new_session.logo")}>
+        <circle cx="40" cy="40" r="26" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <circle cx="40" cy="40" r="8" fill="none" stroke="currentColor" stroke-width="1.5" />
+        <path d="M40 14v18M40 48v18M14 40h18M48 40h18" fill="none" stroke="currentColor" stroke-width="1.5" />
+      </svg>`}
+      ${currentMode() === "advanced" && html`<p class="ns-lead">${officeSingle
         ? t("new_session.office_welcome")
-        : t("new_session.chat_welcome")}</p>
+        : t("new_session.chat_welcome")}</p>`}
       <${Help} topic="chat.welcome" />
     </div>
     <${LimitBanner} notice=${activeLimitNotice} connections=${connectionData} busy=${busy}
@@ -1844,11 +1844,14 @@ export function NewSession({ token, mock }) {
       }} />
     ${officeId && conv.phase === "welcome" && html`<${OfficeStarters} groups=${officeGroups} disabled=${busy}
       onPick=${typing} />`}
+    ${welcome && html`<${RecentConversations} recent=${recentRuns} />`}
+    ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class=${currentMode() === "simple" ? "sr-only" : "muted small"} role="status" aria-live="polite">${status}</p>`}
     <${SessionBox} hidden=${conv.phase === "confirm"} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
       modelControl=${modelControl} project=${project} projects=${projects} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
+      showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
       allowExecutor=${!officeId} allowForm=${!officeId}
       showProject=${question?.source !== "project"}
       error=${conv.error} describedBy=${describedBy} inputRef=${composer}
@@ -1859,10 +1862,7 @@ export function NewSession({ token, mock }) {
       ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
       <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`}
-    ${conv.phase === "welcome" && html`<${RecentConversations} recent=${recentRuns} />`}
-    ${mock && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
-    ${conv.phase === "welcome" && !officeSingle && html`<${Starters} disabled=${busy} onPick=${chooseStarter} />`}
-    ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class="muted small" role="status" aria-live="polite">${status}</p>`}
+    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${officeId && currentOfficeDetail && conv.phase === "welcome" && !activeCatalog.loading && !activeCatalog.error && html`<${OfficeWorkflowPicker}
       groups=${officeGroups} areas=${currentOfficeDetail?.areas || []} disabled=${busy || officeLoading}
       onPick=${pickOfficeWorkflow} />`}
@@ -1936,11 +1936,11 @@ export function NewSession({ token, mock }) {
         routingOverrides, setRoutingOverrides, cloudAllowed, fileToolsNotice, fileToolsMissing,
         privacyReason, localModelAvailable, localModelKnown, sensitiveLocked: privacyRequiresLocal }}
       onLaunch=${launch} onEdit=${() => dispatch({ type: "edit" })} onForm=${openForm} />`}
-    <div class="ns-end" ref=${endMark}></div>
-    <div class="ns-tools">
-      ${conv.phase !== "welcome" && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
+    ${(conv.messages.length > 0 || conv.phase !== "welcome") && html`<div class="ns-end" ref=${endMark}></div>`}
+    ${conv.phase !== "welcome" && html`<div class="ns-tools">
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
         onClick=${restart}>${t("new_session.start_over")}</button>
-        <${Help} topic="chat.restart" compact=${true} />`}
-    </div>
+        <${Help} topic="chat.restart" compact=${true} />
+    </div>`}
   </div>`;
 }

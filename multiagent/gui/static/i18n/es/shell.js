@@ -270,7 +270,7 @@ export default {
       "El chat propone workflows, te pregunta las entradas una a una y al final muestra un resumen.",
       "Un modelo puede interpretar tu texto y proponer un workflow; si es de nube, el chat pide confirmación antes de enviarlo.",
       "Si no lo envías, el chat compara las palabras con los nombres y descripciones de los workflows.",
-      "La ejecución solo se crea cuando pulsas «Lanzar»."
+      "Solo «Lanzar» crea la ejecución. En modo MOCK, las respuestas son sintéticas y no se usan modelos."
     ]
   },
   "help.chat.office": {
@@ -580,8 +580,9 @@ export default {
     "title": "Más opciones",
     "hint": "Abre las otras formas de empezar.",
     "more": [
-      "Puedes usar un ejecutor o abrir el formulario completo.",
-      "Elegir una opción no lanza nada."
+      "Al empezar, elige Trabajar en un workflow, Continuar una ejecución o Ayuda.",
+      "El ejecutor está disponible cuando se permite; el formulario completo aparece en modo avanzado cuando se permite.",
+      "Al comenzar la conversación, las tres opciones de inicio salen de este menú. Elegir una opción no lanza nada."
     ]
   },
   "help.chat.project_select": {

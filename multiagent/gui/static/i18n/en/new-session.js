@@ -279,6 +279,7 @@ export default {
   "new_session.single_session_system_lead": "Describe a simple task and choose a connected local or cloud model.",
   "new_session.loading_system_models": "Loading available system models…",
   "new_session.home_title": "What can I help with?",
+  "new_session.logo": "Multi-Agent logo",
   "new_session.recent_conversations": "Recent conversations",
   "new_session.view_all_conversations": "View all",
   "new_session.continue_conversation": "Continue",

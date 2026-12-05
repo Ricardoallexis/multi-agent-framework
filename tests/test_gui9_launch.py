@@ -316,6 +316,10 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
       };
       await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-composer-input")), 5000, "first workflow question");
       await waitUntil(() => root.textContent.includes("2 workflows disponibles."), 5000, "office catalog completion");
+      // GUI5-T02: the three starting choices live in the plus menu, so open it first.
+      const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+      plus.emit("click", { target: plus });
+      await waitUntil(() => Boolean(button("Trabajar en un workflow")), 5000, "workflow starter in the plus menu");
       button("Trabajar en un workflow").emit("click", { target: button("Trabajar en un workflow") });
       await waitUntil(() => Boolean(button("review_inventory")), 5000, "inventory workflow card");
       button("review_inventory").emit("click", { target: button("review_inventory") });

@@ -43,6 +43,30 @@ def test_home_composer_recent_cards_and_responsive_fit():
     assert "style=" not in view
 
 
+def test_welcome_layout_keeps_the_composer_at_the_foot_and_recent_cards_clickable():
+    view = (JS / "new-session.js").read_text(encoding="utf-8")
+    css = CSS.read_text(encoding="utf-8")
+    assert 'class=${"ns" + (welcome ? " ns-welcome" : "")}' in view
+    assert 'class="ns-home-mark"' in view and 'aria-label=${t("new_session.logo")}' in view
+    assert 'class="ns-recent-card" href=${threadHref(run.id)}' in view
+    assert 'run.title || run.project_name || t("new_session.conversation")' in view
+    assert '.ns-welcome .ns-composer { margin-top: auto;' in css
+    assert 'min-height: calc(100dvh - 48px)' in css
+    assert 'min-height: calc(100dvh - var(--bar-h) - 24px)' in css
+    assert '.ns-composer { position: relative; bottom: auto; z-index: 1; }' not in css
+
+
+def test_conversation_log_stays_mounted_before_the_first_message():
+    # A live region must be in the page before its first message, or screen readers may not announce it. Empty, it
+    # leaves the flex flow, so the welcome view gains no gap from it.
+    view = (JS / "new-session.js").read_text(encoding="utf-8")
+    css = CSS.read_text(encoding="utf-8")
+    assert '<${Messages} messages=${conv.messages} />' in view
+    assert 'conv.messages.length > 0 && html`<${Messages}' not in view
+    assert 'class="ns-thread" role="log"' in view
+    assert ".ns-thread:empty { position: absolute; }" in css
+
+
 def test_help_and_new_session_text_uses_system_catalog_wording():
     for path in (HELP_EN, HELP_ES, NEW_SESSION_EN, NEW_SESSION_ES):
         text = path.read_text(encoding="utf-8").lower()

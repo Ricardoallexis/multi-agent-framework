@@ -9,8 +9,7 @@
 .ns-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ns-row .message { flex: 1 1 14rem; margin: 0; }
 
-/* Starters and choices: pill buttons */
-.ns-starters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Choice buttons */
 .ns-chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .ns-chip { min-height: var(--target); padding: 8px 16px; border: 1px solid var(--line); border-radius: 999px;
   background: var(--panel); color: var(--text); font: inherit; cursor: pointer; overflow-wrap: anywhere; }
@@ -19,6 +18,8 @@
 
 /* The conversation */
 .ns-thread { display: flex; flex-direction: column; gap: 12px; font-size: .9375rem; }
+/* GUI5-T02: the log stays mounted so screen readers announce the first message; empty, it leaves the flex flow. */
+.ns-thread:empty { position: absolute; }
 .ns-msg { max-width: 85%; padding: 8px 16px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .ns-user { align-self: flex-end; background: var(--hover); border: 0; }
 .ns-bot { align-self: flex-start; }
@@ -171,7 +172,7 @@
 
 /* GUI3-T06: one task box with mode, model and project below the text. The row lines up by the top: «Modelo» can show a
    line under its select, and the three selects stay level; «＋» and «Enviar» drop by the height of a label. */
-.ns-composer { position: relative; bottom: auto; z-index: 1; }
+.ns-composer { z-index: 1; }
 .ns-box-controls { display: flex; flex-wrap: wrap; align-items: start; gap: 8px; min-width: 0; }
 .ns-box-select, .ns-model-select { display: flex; flex: 1 1 9rem; flex-direction: column; gap: 3px; min-width: 0; color: var(--muted); font-size: .8125rem; }
 .ns-box-select select, .ns-model-select select { min-width: 0; width: 100%; min-height: var(--target); padding: 8px; border: 1px solid var(--line);
@@ -183,7 +184,7 @@
 .ns-plus { min-width: var(--target); min-height: var(--target); border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--text); font: inherit; font-size: 1.3rem; cursor: pointer; }
 .ns-plus:hover, .ns-plus-menu button:hover { background: var(--hover); }
-.ns-plus-menu { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
+.ns-plus-menu { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
   width: max-content; max-width: min(20rem, 88vw); padding: 4px; border: 1px solid var(--line-strong);
   border-radius: 14px; background: var(--panel); box-shadow: 0 8px 20px rgb(0 0 0 / .12); }
 .ns-plus-menu button { min-height: var(--target); padding: 8px 12px; border: 0; border-radius: 6px;
@@ -290,21 +291,27 @@
 .ns-recent-head h2, .ns-office-starters h2 { margin: 0; font-size: .875rem; font-weight: 600; }
 .ns-recent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
 .ns-recent-card:nth-child(n + 3) { display: none; }
-.ns-recent-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 10px 12px;
-  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
-.ns-recent-card-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; }
+.ns-recent-card { display: flex; align-items: center; min-width: 0; min-height: var(--target); padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); }
+.ns-recent-card:hover { background: var(--hover); border-color: var(--line-strong); }
+.ns-recent-card-head { display: flex; flex: 1; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .ns-recent-card-head strong { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
-.ns-recent-card small { color: var(--muted); overflow-wrap: anywhere; }
 .ns-recent-status { display: inline-flex; flex: 0 0 auto; align-items: center; min-height: 28px; padding: 2px 9px;
   border-radius: 999px; background: var(--hover); color: var(--muted); font-size: .75rem; }
 .ns-recent-status.tone-warning { background: var(--warn-soft); color: var(--warn); }
 .ns-recent-status.tone-success { background: var(--hover); color: var(--muted); }
-.ns-recent-card > .btn { align-self: flex-start; }
+.ns-welcome { min-height: calc(100dvh - 48px); }
+.ns-welcome .ns-intro { align-items: center; text-align: center; padding-top: clamp(0px, 8vh, 72px); }
+.ns-home-mark { width: 64px; height: 64px; margin-block: clamp(12px, 4vh, 32px); color: var(--muted); }
+.ns-welcome .ns-composer { margin-top: auto; }
+.ns-welcome .ns-recent { text-align: center; }
 .ns-limit-note { margin: 0; }
 .ns-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ns-office-starters .ns-chips { gap: 6px; }
 
 @media (max-width: 599.98px) {
+  .ns-welcome { min-height: calc(100dvh - var(--bar-h) - 24px); }
+  .ns-home-mark { width: 48px; height: 48px; margin-block: 12px 16px; }
   .ns-box-controls { gap: 6px; }
   .ns-box-controls .ns-box-select { flex: 1 1 calc(50% - 6px); min-width: 0; }
   .ns-box-controls .ns-box-select select { width: 100%; max-width: 100%; }
@@ -316,12 +323,11 @@
 }
 
 @media (max-height: 820px) {
-  .ns-recent-card { flex-direction: row; align-items: center; }
-  .ns-recent-card small { display: none; }
-  .ns-recent-card > .btn { margin-left: auto; }
+  .ns-welcome .ns-intro { padding-top: clamp(0px, 5vh, 32px); }
 }
 
 @media (max-height: 620px) {
+  .ns-home-mark { display: none; }
   .ns-recent-grid { display: none; }
   .ns-recent-head { margin-bottom: 0; }
 }
