@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 export default {
   "usage.percent_unavailable": "porcentaje no disponible.",
+  "usage.percent_used": "{percent} % usado",
   "usage.copilot_credits": "Créditos de Copilot:",
   "usage.source_notes": "Notas de la fuente (",
   "usage.not_available_lower": "no disponible",

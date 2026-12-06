@@ -14,6 +14,7 @@ from multiagent.gui import STATIC_DIR
 
 JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
 @pytest.fixture(scope="module")
@@ -48,10 +49,11 @@ const all = (v) => v == null ? [] : Array.isArray(v) ? v.flatMap(all) : typeof v
 """
 
 
-@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@needs_node
 def test_plans_never_invent_a_percent_for_missing_snapshot_or_reset_and_keep_copilot_credits(node_root):
     out = run_node(node_root, WALKER + r"""
       import { PlanCard } from "./js/usage.js";
+      import { setLanguage } from "./js/i18n.js";
       const draw = (app) => {
         const view = expand(PlanCard({ app }));
         const bars = all(view).filter((n) => n.props?.role === "progressbar");
@@ -67,7 +69,10 @@ def test_plans_never_invent_a_percent_for_missing_snapshot_or_reset_and_keep_cop
           observed_used_percent: 60, state: "window_reset", resets_at: "2026-10-11T14:00:00Z" }] }),
         reached: draw({ app: "codex", status: "ok", windows: [{ window: "weekly", used_percent: 100,
           state: "limit_reached", resets_at: "2026-10-12T00:00:00Z" }] }),
+        reachedEnglish: (() => { setLanguage("en"); const result = draw({ app: "codex", status: "ok", windows: [
+          { window: "weekly", used_percent: 100, state: "limit_reached" }] }); setLanguage("es"); return result; })(),
         codexCredits: draw({ app: "codex", status: "ok", credits: { used: 5, cap: 20 }, windows: [] }),
+        copilotCredits: draw({ app: "copilot", status: "ok", credits: { used: 30, cap: 100 }, windows: [] }),
         copilot: draw({ app: "copilot", status: "partial", credits: { used: 5, cap: null }, windows: [{ window: "monthly",
           used_percent: 80, elapsed_percent: 50, state: "limit_reached", resets_at: "2026-11-01T00:00:00Z" }] }),
         copilotUnknown: draw({ app: "copilot", status: "partial", credits: { used: null, cap: 20 }, windows: [{ window: "monthly",
@@ -82,8 +87,12 @@ def test_plans_never_invent_a_percent_for_missing_snapshot_or_reset_and_keep_cop
     assert "usage.plan_notes" in out["claude"]["help"]
     assert out["claude"]["bars"] == [] and "porcentaje no disponible" in out["claude"]["text"]
     assert "60" not in out["reset"]["text"] and out["reset"]["bars"] == []
-    assert "100 %" in out["reached"]["text"] and out["reached"]["bars"][0]["now"] == 100
+    assert "100 % usado" in out["reached"]["text"] and out["reached"]["bars"][0]["now"] == 100
+    assert out["reached"]["bars"][0]["valueText"] == "100 % usado"
+    assert "100 % used" in out["reachedEnglish"]["text"]
+    assert out["reachedEnglish"]["bars"][0]["valueText"] == "100 % used"
     assert "Créditos de Copilot" not in out["codexCredits"]["text"]
+    assert "30 créditos de 100 (30 %)" in out["copilotCredits"]["text"]
     assert "5 créditos" in out["copilot"]["text"] and "sin tope configurado" in out["copilot"]["text"]
     assert "porcentaje no disponible" in out["copilot"]["text"] and out["copilot"]["bars"] == []
     assert "80" not in out["copilot"]["text"] and "Ritmo estimado" not in out["copilot"]["text"]

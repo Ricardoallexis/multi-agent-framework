@@ -44,6 +44,17 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
 @needs_node
+def test_usage_bar_percent_text_is_localized_in_both_languages(node_root):
+    out = run_node(node_root, r"""
+      import { setLanguage, t } from "./js/i18n.js";
+      setLanguage("en"); const en = t("usage.percent_used", { percent: 100 });
+      setLanguage("es"); const es = t("usage.percent_used", { percent: 100 });
+      console.log(JSON.stringify({ en, es }));
+    """)
+    assert out == {"en": "100 % used", "es": "100 % usado"}
+
+
+@needs_node
 def test_the_sentence_has_three_cases_and_no_data(node_root):
     out = run_node(node_root, r"""
       import { setLanguage } from "./js/i18n.js";

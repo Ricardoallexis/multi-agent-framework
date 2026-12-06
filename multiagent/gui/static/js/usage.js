@@ -36,6 +36,8 @@ const timestamp = (value) => {
   return Number.isNaN(date.valueOf()) ? t("usage.date_unavailable") : new Intl.DateTimeFormat(locale(), { dateStyle: "medium", timeStyle: "short" }).format(date);
 };
 const pct = (value) => typeof value === "number" && Number.isFinite(value) ? number(value) + " %" : t("usage.unavailable");
+const pctUsed = (value) => typeof value === "number" && Number.isFinite(value)
+  ? t("usage.percent_used", { percent: number(value) }) : t("usage.unavailable");
 const amount = (value) => typeof value === "number" && Number.isFinite(value) ? number(value) : t("usage.unavailable");
 
 export function PlanCard({ app }) {
@@ -65,7 +67,7 @@ export function PlanCard({ app }) {
         ? t("usage.pace_estimate") + pct(value / elapsed * 100) + "." : t("usage.pace_unavailable");
       return html`<div key=${window.window + "-" + index} class="usage-window">
         ${typeof value === "number" ? html`<${Progress} label=${label} value=${value} tone=${window.state === "limit_reached" ? "danger" : "active"}
-          valueText=${pct(value)} />` : html`<div class="usage-no-bar"><strong>${label}:</strong> ${t("usage.percent_unavailable")}</div>`}
+          valueText=${pctUsed(value)} />` : html`<div class="usage-no-bar"><strong>${label}:</strong> ${t("usage.percent_unavailable")}</div>`}
         <p class="muted small">${description}</p>
         <p class="muted small">${pace}</p>
       </div>`;
