@@ -131,9 +131,53 @@ def test_thread_composer_css_stays_sticky_and_responsive_in_centered_column():
     assert "/* GUI5-T06:" in css
     block = css[css.index("/* GUI5-T06:"):]
     assert "position: sticky" in block and "bottom: 0" in block and "background: var(--bg)" in block
-    assert "background: var(--panel)" in block and "min-height: var(--target)" in block
+    shared = css[css.index(".ns-composer { position: sticky;"):]
+    assert "background: var(--panel)" in shared and "min-height: var(--target)" in block
+    assert "border: 1px solid var(--line-strong)" in shared and "border-radius: 16px" in shared
+    assert "width: 44px; min-width: 44px; height: 44px" in css
+    assert "border-radius: 50%" in css
     assert "scroll-margin-bottom:" in css and ".thread-composer" in block
     assert "100vw" not in block and not re.search(r"#[0-9a-fA-F]{3,6}\b", block)
+
+
+def _rules_outside_media(css):
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    css = re.sub(r"@media[^{]*\{(?:[^{}]*\{[^{}]*\})*[^{}]*\}", "", css)
+    return re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+
+
+def _winning(rules, prop, box, parents):
+    """Value of `prop` that wins for an element with the classes `box` inside `parents` (class selectors only)."""
+    best = None
+    for order, (selectors, body) in enumerate(rules):
+        values = {key.strip(): value.strip() for key, value in
+                  (part.split(":", 1) for part in body.split(";") if ":" in part)}
+        if prop not in values:
+            continue
+        for selector in selectors.split(","):
+            parts = selector.split()
+            if not parts or not all(re.fullmatch(r"(\.[\w-]+)+", part) for part in parts):
+                continue
+            classes = [set(part.split(".")[1:]) for part in parts]
+            if classes[-1] <= box and all(group <= parents for group in classes[:-1]):
+                weight = (sum(len(group) for group in classes), order)
+                if best is None or weight >= best[0]:
+                    best = (weight, values[prop])
+    return best and best[1]
+
+
+def test_run_box_wins_the_same_border_and_radius_as_the_home_box():
+    # GUI5-T12: the AVA-T05 `.thread-inbox` rule comes after `.ns-composer` with the same weight, so a run box
+    # that only adds the class keeps the older border and radius. Every box at the foot of the thread wears the shape.
+    rules = _rules_outside_media(CSS.read_text(encoding="utf-8"))
+    run = ({"thread-inbox", "ns-composer"}, {"thread-composer"})
+    home = ({"ns-composer"}, {"ns-welcome"})
+    for prop in ("border", "border-radius", "background", "box-shadow"):
+        assert _winning(rules, prop, *run) == _winning(rules, prop, *home), prop
+    assert _winning(rules, "border", *run) == "1px solid var(--line-strong)"
+    assert _winning(rules, "border-radius", *run) == "16px"
+    sections = re.findall(r'<section class="(thread-inbox[^"]*)"', raw("thread.js"))
+    assert len(sections) == 5 and all("ns-composer" in names.split() for names in sections), sections
 
 
 @needs_node

@@ -5,6 +5,7 @@ import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalo
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
 import { HumanActions } from "./human-actions.js";
 import { Help, helpFor } from "./help.js";
+import { ComposerSendButton } from "./composer-send.js";
 import { errorText } from "./text.js";
 import { AcpCard, ThreadCard } from "./thread-cards.js";
 import { authHeaders } from "./auth.js";
@@ -328,22 +329,19 @@ function RunInbox({ runId, token, status, projectName = "", onSent }) {
   };
 
   if (shown === "error") return html`<div class="thread-composer">
-    <section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
+    <section class="thread-inbox ns-composer" aria-label=${t("thread.inbox.title")}>
       <p class="message error" role="alert">${t("thread.inbox.policy.error", { message: errorText(policyError) })}</p>
     </section>
   </div>`;
   if (shown === "loading") return html`<div class="thread-composer">
-    <section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
+    <section class="thread-inbox ns-composer" aria-label=${t("thread.inbox.title")}>
       <p class="muted" aria-busy="true">${t("thread.inbox.policy.loading")}</p>
     </section>
   </div>`;
   if (shown === "followup") return html`<div class="thread-composer">
-    <section class="thread-inbox thread-followup" aria-label=${t("thread.followup.title")}>
-      <div class="thread-composer-head">
-        <span class="thread-composer-target">${t("thread.inbox.to_coordinator")}</span>
-        <span class="muted small">${t("thread.followup.hint")}</span>
-        <${Help} topic="inbox.follow_up" compact=${true} />
-      </div>
+    <section class="thread-inbox ns-composer thread-followup"
+      aria-label=${t("thread.followup.title") + " · " + t("thread.followup.hint")}>
+      <${Help} topic="inbox.follow_up" compact=${true} />
       <label class="sr-only" for="thread-inbox-text">${t("thread.followup.label")}</label>
       <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${busy}
         placeholder=${t("thread.followup.placeholder")} ...${helpFor("inbox.follow_up")}
@@ -353,54 +351,48 @@ function RunInbox({ runId, token, status, projectName = "", onSent }) {
             startFollowUp();
           }
         }}></textarea>
-      <div class="thread-composer-row">
-        <button type="button" class="btn thread-composer-send" disabled=${busy || !body.trim()}
-          ...${helpFor("inbox.follow_up_send")} onClick=${startFollowUp}>${t("thread.followup.send")}</button>
+      <div class="ns-box-controls thread-composer-row">
+        <${ComposerSendButton} disabled=${busy || !body.trim()} label=${t("thread.followup.send")}
+          topic="inbox.follow_up_send" onClick=${startFollowUp} />
         <${Help} topic="inbox.follow_up_send" compact=${true} />
       </div>
     </section>
   </div>`;
   if (shown === "disabled") return html`<div class="thread-composer">
-    <section class="thread-inbox thread-inbox-disabled" aria-label=${t("thread.inbox.title")}>
-      <div class="thread-composer-head">
-        <span class="thread-composer-target">${t("thread.inbox.to_coordinator")}</span>
-        <${Help} topic="inbox.section" compact=${true} />
-      </div>
-      <p class="muted small" role="status">${disabledNotice}</p>
+    <section class="thread-inbox ns-composer thread-inbox-disabled"
+      aria-label=${t("thread.inbox.title") + " · " + t("thread.inbox.to_coordinator")}>
+      <${Help} topic="inbox.section" compact=${true} />
       <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
       <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${true}
         placeholder=${t("thread.inbox.disabled_placeholder")} ...${helpFor("inbox.text")}></textarea>
       <${Help} topic="inbox.text" compact=${true} />
-      <div class="thread-composer-row">
+      <div class="ns-box-controls thread-composer-row">
+        <p class="muted small" role="status">${disabledNotice}</p>
         <a class="btn text" href=${routeHref("apps")} ...${helpFor("inbox.apps")}>${t("thread.inbox.apps")}</a>
         <${Help} topic="inbox.apps" compact=${true} />
-        <button type="button" class="btn thread-composer-send" disabled=${true}
-          ...${helpFor("inbox.send")}>${t("thread.inbox.send")}</button>
+        <${ComposerSendButton} disabled=${true} label=${t("thread.inbox.send")} topic="inbox.send" />
         <${Help} topic="inbox.send" compact=${true} />
       </div>
     </section>
   </div>`;
   return html`<div class="thread-composer">
-    <section class="thread-inbox" aria-label=${t("thread.inbox.title")}>
-      <div class="thread-composer-head">
-        <span class="thread-composer-target">${t("thread.inbox.to_coordinator")}</span>
-        <span class="muted small">${t("thread.inbox.next_boundary")}</span>
-        <${Help} topic="inbox.section" compact=${true} />
-      </div>
+    <section class="thread-inbox ns-composer" aria-label=${t("thread.inbox.title") + " · " +
+      t("thread.inbox.to_coordinator") + " · " + t("thread.inbox.next_boundary")}>
+      <${Help} topic="inbox.section" compact=${true} />
       <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
       <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${busy}
         placeholder=${t("thread.inbox.placeholder")} ...${helpFor("inbox.text")} onInput=${changeBody}></textarea>
       <${Help} topic="inbox.text" compact=${true} />
       ${notice && html`<p role="status">${notice}</p>`}
-      <div class="thread-composer-row">
+      <div class="ns-box-controls thread-composer-row">
         <label class="sr-only" for="thread-inbox-kind">${t("thread.inbox.action")}</label>
         <select id="thread-inbox-kind" value=${kind} disabled=${busy}
           ...${helpFor("inbox.kind")} onChange=${changeKind}>
           ${MESSAGE_KINDS.map((value) => html`<option value=${value}>${t(KIND_LABELS[value])}</option>`)}
         </select>
         <${Help} topic="inbox.kind" compact=${true} />
-        ${!confirming && html`<button type="button" class="btn thread-composer-send" disabled=${Boolean(problem) || busy}
-          ...${helpFor("inbox.send")} onClick=${start}>${t("thread.inbox.send")}</button>`}
+        ${!confirming && html`<${ComposerSendButton} disabled=${Boolean(problem) || busy}
+          label=${t("thread.inbox.send")} topic="inbox.send" onClick=${start} />`}
         <${Help} topic="inbox.send" compact=${true} />
       </div>
       ${confirming && html`<div class="thread-inbox-confirm">

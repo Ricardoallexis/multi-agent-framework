@@ -342,6 +342,21 @@ def test_every_topic_exists_and_has_a_hint_on_the_page():
     assert not set(HELP) - used, f"help texts nobody uses: {sorted(set(HELP) - used)}"
 
 
+def test_shared_composer_send_button_keeps_help_in_each_view():
+    shared = read("composer-send.js")
+    controls = list(opening_tags(shared))
+    assert len(controls) == 1 and controls[0][0] == "button"
+    assert "helpFor(topic)" in controls[0][1]
+    assert 'class="btn ns-send"' in controls[0][1]
+    for view, topics in (("new-session.js", ("chat.send",)),
+                         ("thread.js", ("inbox.send", "inbox.follow_up_send"))):
+        source = read(view)
+        assert 'import { ComposerSendButton } from "./composer-send.js"' in source
+        for topic in topics:
+            assert f'topic="{topic}"' in source
+            assert f'<${{Help}} topic="{topic}"' in source
+
+
 def test_every_section_has_its_help():
     seen = set()
     for name in VIEW_FILES:

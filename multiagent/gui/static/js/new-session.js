@@ -12,6 +12,7 @@ import { ApiError, apiGet, apiPost } from "./api.js";
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
 import { Help, helpFor } from "./help.js";
+import { ComposerSendButton } from "./composer-send.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
@@ -410,8 +411,7 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
         <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t("new_session.project")}</option>
         ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
         <${Help} topic="chat.project_select" compact=${true} /></div>`}
-      ${showSubmit && html`<button type="submit" class="btn ns-send" aria-label=${t("new_session.send")} disabled=${disabled} ...${helpFor("chat.send")}>
-        <span aria-hidden="true">↑</span></button>
+      ${showSubmit && html`<${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />
       <${Help} topic="chat.send" compact=${true} />`}
     </div>
     ${(onBack || onSkip) && html`<div class="ns-composer-row">

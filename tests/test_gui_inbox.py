@@ -24,6 +24,7 @@ from multiagent.services.availability import AvailabilityPolicy
 ROOT = Path(__file__).resolve().parents[1]
 NODE = shutil.which("node")
 JS = STATIC_DIR / "js"
+needs_node = pytest.mark.skipif(NODE is None, reason="Node is required")
 
 
 @pytest.fixture
@@ -102,7 +103,7 @@ def test_background_section_reads_only_active_runs_and_preserves_pending_contrac
                for item in client.get("/gui/api/pending/background", headers=headers).json()["items"])
 
 
-@pytest.mark.skipif(NODE is None, reason="Node is required")
+@needs_node
 def test_pure_inbox_rules_and_view_wiring():
     script = f"""
       import * as m from {json.dumps((JS / 'inbox-model.js').as_uri())};
@@ -130,7 +131,7 @@ def test_pure_inbox_rules_and_view_wiring():
     assert "approve" not in ui_text((JS / "inbox-model.js"))
 
 
-@pytest.mark.skipif(NODE is None, reason="Node is required")
+@needs_node
 def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_and_prefills_new_session():
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     thread_uri = json.dumps((JS / "thread.js").as_uri())
@@ -186,6 +187,16 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       const disabledComposer = allElements(root).find((node) => hasClass(node, "thread-composer"));
       const disabledText = allElements(root).find((node) => node.id === "thread-inbox-text");
       const appsLink = allElements(disabledComposer).find((node) => node.localName === "a" && node.getAttribute("href") === "#apps");
+      const disabledSend = allElements(disabledComposer).find((node) => hasClass(node, "ns-send"));
+      const disabledShape = hasClass(allElements(disabledComposer).find((node) => hasClass(node, "thread-inbox")), "ns-composer");
+      const disabledRecipient = allElements(disabledComposer).find((node) => hasClass(node, "thread-inbox"))?.getAttribute("aria-label");
+      const disabledControls = allElements(disabledComposer).some((node) => hasClass(node, "ns-box-controls"));
+      const describedHere = (button) => {{
+        const ids = (button?.getAttribute("aria-describedby") || "").split(" ").filter(Boolean);
+        return ids.length > 0 && ids.every((id) => allElements(root).some((node) => node.id === id));
+      }};
+      const disabledHelpFound = describedHere(disabledSend);
+      const disabledRecipientShown = disabledComposer.textContent.includes("Para: Coordinador");
       render(null, root);
 
       // 2. Active run with availability policy on posts inbox message as before.
@@ -199,15 +210,51 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       activeBox.value = "Keep going";
       activeBox.emit("input", {{ target: activeBox, currentTarget: activeBox }});
       await waitUntil(() => {{
-        const button = allElements(root).find((node) => hasClass(node, "thread-composer-send"));
+        const button = allElements(root).find((node) => hasClass(node, "ns-send"));
         return Boolean(button && !button.disabled);
       }}, 5000, "enabled inbox send");
-      const activeSend = allElements(root).find((node) => hasClass(node, "thread-composer-send"));
+      const activeSend = allElements(root).find((node) => hasClass(node, "ns-send"));
+      const activeShape = hasClass(allElements(root).find((node) => hasClass(node, "thread-inbox")), "ns-composer");
+      const activeRecipient = allElements(root).find((node) => hasClass(node, "thread-inbox"))?.getAttribute("aria-label");
+      const activeKind = allElements(root).find((node) => node.id === "thread-inbox-kind");
+      const readyKind = Boolean(activeKind) && activeKind.value === "note";
+      const activeHelpFound = describedHere(activeSend);
+      const activeRecipientShown = allElements(root).find((node) => hasClass(node, "thread-composer")).textContent.includes("Para: Coordinador");
       activeSend.emit("click", {{ target: activeSend, currentTarget: activeSend }});
       await waitUntil(() => calls.some((c) => c.method === "POST" && c.path === "/gui/api/runs/run-1/messages"), 5000, "inbox post");
+      await waitUntil(() => allElements(root).find((node) => node.id === "thread-inbox-text")?.value === "", 5000, "note cleared");
+      const postsAfterNote = calls.filter((c) => c.method === "POST" && c.path === "/gui/api/runs/run-1/messages").length;
+      const adjustKind = allElements(root).find((node) => node.id === "thread-inbox-kind");
+      adjustKind.value = "adjust";
+      adjustKind.emit("change", {{ target: adjustKind, currentTarget: adjustKind }});
+      const adjustBox = allElements(root).find((node) => node.id === "thread-inbox-text");
+      adjustBox.value = "Adjust the draft";
+      adjustBox.emit("input", {{ target: adjustBox, currentTarget: adjustBox }});
+      await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-send") && !node.disabled), 5000, "adjust send");
+      allElements(root).find((node) => hasClass(node, "ns-send")).emit("click");
+      await waitUntil(() => allElements(root).some((node) => hasClass(node, "thread-inbox-confirm")), 5000, "adjust confirmation");
+      const confirmBeforePost = calls.filter((c) => c.method === "POST" && c.path === "/gui/api/runs/run-1/messages").length === postsAfterNote;
+      const confirmButton = allElements(root).find((node) => node.localName === "button" && hasClass(node, "danger"));
+      confirmButton.emit("click");
+      await waitUntil(() => calls.filter((c) => c.method === "POST" && c.path === "/gui/api/runs/run-1/messages").length === postsAfterNote + 1, 5000, "confirmed adjust post");
+      const confirmedKind = calls.filter((c) => c.method === "POST" && c.path === "/gui/api/runs/run-1/messages").at(-1)?.body?.kind;
       render(null, root);
 
-      // 3. Terminal run with policy off enables follow-up into #new via NewSession without any automatic POST /gui/api/runs.
+      // 3. A waiting run keeps the person's request, review bubble, and composer together.
+      runStatus = "waiting_human";
+      runEntries = [
+        {{ seq: 1, kind: "user_message", message_kind: "initial", text: "Write a short post" }},
+        {{ seq: 2, kind: "waiting", reason: "review", text: "Waiting: review" }},
+      ];
+      render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
+      await waitUntil(() => allElements(root).some((node) => hasClass(node, "thread-msg-user")) &&
+        allElements(root).some((node) => hasClass(node, "thread-waiting")), 5000, "waiting conversation");
+      const waitingVisible = allElements(root).some((node) => hasClass(node, "thread-msg-user")) &&
+        allElements(root).some((node) => hasClass(node, "thread-waiting")) &&
+        allElements(root).some((node) => hasClass(node, "thread-composer") && allElements(node).some((child) => hasClass(child, "ns-send")));
+      render(null, root);
+
+      // 4. Terminal run with policy off enables follow-up into #new via NewSession without any automatic POST /gui/api/runs.
       policyEnabled = false;
       runStatus = "completed";
       runEntries = [
@@ -227,10 +274,14 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       followBox.value = "Add Friday snacks";
       followBox.emit("input", {{ target: followBox, currentTarget: followBox }});
       await waitUntil(() => {{
-        const button = allElements(root).find((node) => hasClass(node, "thread-composer-send"));
+        const button = allElements(root).find((node) => hasClass(node, "ns-send"));
         return Boolean(button && !button.disabled);
       }}, 5000, "enabled follow-up send");
-      const followBtn = allElements(root).find((node) => hasClass(node, "thread-composer-send"));
+      const followBtn = allElements(root).find((node) => hasClass(node, "ns-send"));
+      const followShape = hasClass(allElements(root).find((node) => hasClass(node, "thread-inbox")), "ns-composer");
+      const followControls = allElements(root).some((node) => hasClass(node, "ns-box-controls"));
+      const followLabel = allElements(root).find((node) => hasClass(node, "thread-inbox"))?.getAttribute("aria-label");
+      const followHelpFound = describedHere(followBtn);
       followBtn.emit("click", {{ target: followBtn, currentTarget: followBtn }});
       await waitUntil(() => location.hash === "#new" && allElements(root).find((node) => node.id === "ns-composer-input")?.value === "Add Friday snacks", 5000, "navigate to #new");
       const nsTextarea = allElements(root).find((node) => node.id === "ns-composer-input");
@@ -249,7 +300,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       }};
       render(null, root);
 
-      // 4. Draft was consumed once: remounting #new starts blank; terminal run without project leaves project empty.
+      // 5. Draft was consumed once: remounting #new starts blank; terminal run without project leaves project empty.
       render(html`<${{NewSession}} token="fake" mock=${{true}} />`, root);
       await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-composer-input")), 5000, "remounted #new");
       const remountedDraft = allElements(root).find((node) => node.id === "ns-composer-input")?.value || "";
@@ -266,10 +317,10 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       noProjBox.value = "Retry without project";
       noProjBox.emit("input", {{ target: noProjBox, currentTarget: noProjBox }});
       await waitUntil(() => {{
-        const button = allElements(root).find((node) => hasClass(node, "thread-composer-send"));
+        const button = allElements(root).find((node) => hasClass(node, "ns-send"));
         return Boolean(button && !button.disabled);
       }}, 5000, "enabled no-project send");
-      const noProjBtn = allElements(root).find((node) => hasClass(node, "thread-composer-send"));
+      const noProjBtn = allElements(root).find((node) => hasClass(node, "ns-send"));
       noProjBtn.emit("click", {{ target: noProjBtn, currentTarget: noProjBtn }});
       await waitUntil(() => location.hash === "#new" && allElements(root).find((node) => node.id === "ns-composer-input")?.value === "Retry without project", 5000, "navigate no project");
       const noProjDraft = allElements(root).find((node) => node.id === "ns-composer-input")?.value || "";
@@ -278,7 +329,19 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       windowListeners.get("hashchange")?.clear();
 
       console.log(JSON.stringify({{
-        disabledVisible: Boolean(disabledComposer) && Boolean(disabledText?.disabled) && Boolean(appsLink),
+        disabledVisible: Boolean(disabledComposer) && Boolean(disabledText?.disabled) && Boolean(appsLink) && Boolean(disabledSend?.disabled),
+        sharedShape: disabledShape && activeShape && followShape && disabledControls && followControls,
+        sendArrows: [disabledSend, activeSend, followBtn].every((button) => button?.textContent === "↑"),
+        labels: [disabledSend, activeSend, followBtn].map((button) => button?.getAttribute("aria-label")),
+        hasHelp: [disabledSend, activeSend, followBtn].every((button) => Boolean(button?.getAttribute("aria-describedby"))),
+        readyKind,
+        recipients: [disabledRecipient, activeRecipient],
+        recipientShown: disabledRecipientShown || activeRecipientShown,
+        helpFound: disabledHelpFound && activeHelpFound && followHelpFound,
+        followLabel,
+        confirmBeforePost,
+        confirmedKind,
+        waitingVisible,
         rawReasonShown,
         runLaunches: calls.filter((c) => c.method === "POST" && c.path === "/gui/api/runs").length,
         terminalHasCoordinator: terminalText.includes("To: Coordinator"),
@@ -298,7 +361,21 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
     assert data["disabledVisible"] is True
     assert data["rawReasonShown"] is False   # the notice is the GUI's own localized text, never the server's free text
     assert data["runLaunches"] == 0          # no follow-up ever starts a run by itself
-    assert data["terminalHasCoordinator"] is True
+    assert data["sharedShape"] is True
+    assert data["sendArrows"] is True
+    assert data["labels"] == ["Enviar", "Enviar", "Continue in a new session"]
+    assert data["hasHelp"] is True
+    assert data["readyKind"] is True
+    assert all("Coordinador" in label for label in data["recipients"])
+    assert data["recipientShown"] is False   # the recipient left the top of the box...
+    # ...and, like the follow-up and next-boundary sentences, it stays in the box's accessible name.
+    assert "Se leerá en la siguiente frontera de trabajo." in data["recipients"][1]
+    assert "Opens a new session with this run's context." in data["followLabel"]
+    assert data["helpFound"] is True         # each shared button points at a Help drawn in the same view
+    assert data["confirmBeforePost"] is True
+    assert data["confirmedKind"] == "adjust"
+    assert data["waitingVisible"] is True
+    assert data["terminalHasCoordinator"] is False
     assert data["terminalHidesIds"] is True
     assert data["prefilled"]["hash"] == "#new"
     assert data["prefilled"]["draft"] == "Add Friday snacks"

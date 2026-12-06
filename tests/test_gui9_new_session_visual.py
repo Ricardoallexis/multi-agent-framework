@@ -37,7 +37,9 @@ def test_home_composer_recent_cards_and_responsive_fit():
     assert 't("new_session.no_model_connect")' in view and 't("new_session.message_stays_local")' in view
     assert 't("new_session.return_at", { time: resetTime })' in view
     assert 't("new_session.keep_writing")' in view and 't("new_session.apps_agents")' in view
-    assert 'aria-label=${t("new_session.send")}' in view and "hidden=${conv.phase === \"confirm\"}" in view
+    assert 'label=${t("new_session.send")} topic="chat.send"' in view
+    assert 'aria-label=${label}' in (JS / "composer-send.js").read_text(encoding="utf-8")
+    assert "hidden=${conv.phase === \"confirm\"}" in view
     assert "GUI4-T04" in css
     assert ".ns-recent-card:nth-child(n + 3) { display: none; }" in css
     assert ".ns-recent-card:nth-child(n + 2) { display: none; }" in css
