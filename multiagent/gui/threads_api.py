@@ -156,14 +156,30 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
                    for step in definition.get("steps") or []}
     workflow_title = definition.get("title") or definition.get("label") or definition.get("description") or ""
     office_title = area_title = ""
-    if "__" in (run.get("bundle") or "") and getattr(services, "offices", None) is not None:
+    if ("__" in (run.get("bundle") or "") and getattr(services, "offices", None) is not None
+            and any(event["seq"] > after and event["event_type"] in {"workflow_started", "step_completed"}
+                    for event in events)):
         try:
-            for office in services.offices.list():
-                area = next((area for area in office.get("areas") or []
-                             if area.get("bundle") == run["bundle"]), None)
-                if area:
-                    office_title, area_title = office.get("name") or "", area.get("name") or ""
-                    break
+            office_id, _ = run["bundle"].split("__", 1)
+            office = None
+            get_office = getattr(services.offices, "get", None)
+            if callable(get_office):
+                try:
+                    office = get_office(office_id)
+                except Exception:
+                    pass
+            area = (next((area for area in office.get("areas") or []
+                          if isinstance(area, dict) and area.get("bundle") == run["bundle"]), None)
+                    if isinstance(office, dict) else None)
+            if area:
+                office_title, area_title = office.get("name") or "", area.get("name") or ""
+            else:
+                for office in services.offices.list():
+                    area = next((area for area in office.get("areas") or []
+                                 if area.get("bundle") == run["bundle"]), None)
+                    if area:
+                        office_title, area_title = office.get("name") or "", area.get("name") or ""
+                        break
         except Exception:  # a missing office catalog must not hide the persisted conversation
             pass
     entries: list[dict[str, Any]] = []

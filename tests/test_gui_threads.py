@@ -69,6 +69,96 @@ def test_office_area_names_are_available_to_the_thread(monkeypatch):
     assert launch["conversation_title"] == "Bakery · Inventory"
 
 
+@pytest.fixture
+def office_thread(monkeypatch):
+    from multiagent.gui import threads_api
+
+    monkeypatch.setattr(threads_api, "run_view", lambda *args: {
+        "steps": [], "project_name": "", "project_id": None, "project_title": None, "execution_mode": "auto"})
+    run = {"id": "r1", "workflow_id": "weekly_plan", "bundle": "bakery__inventory", "status": "running",
+           "events": [
+               {"id": 1, "seq": 1, "ts": "now", "event_type": "workflow_started", "payload": {}},
+               {"id": 2, "seq": 2, "ts": "now", "event_type": "step_completed", "payload": {"step_id": "plan"}},
+               {"id": 3, "seq": 3, "ts": "now", "event_type": "user.message", "payload": {"text": "Note"}},
+           ], "request": {}, "artifacts": []}
+    definition = SimpleNamespace(read_workflow=lambda *args, **kwargs: {"steps": []})
+
+    def build(offices, *, after=0):
+        return threads_api.build_thread(SimpleNamespace(definitions=definition, offices=offices), run, after=after)
+
+    return build
+
+
+@pytest.mark.parametrize("after", [2, 3])
+def test_office_catalog_is_not_read_without_a_new_launch_or_step(office_thread, after):
+    calls = {"get": 0, "list": 0}
+
+    def get_office(office_id):
+        calls["get"] += 1
+        return {"name": "Bakery", "areas": [{"bundle": "bakery__inventory", "name": "Inventory"}]}
+
+    def list_offices():
+        calls["list"] += 1
+        return []
+
+    page = office_thread(SimpleNamespace(get=get_office, list=list_offices), after=after)
+    assert [entry["kind"] for entry in page["entries"]] == (["user_message"] if after == 2 else [])
+    assert calls == {"get": 0, "list": 0}
+
+
+@pytest.mark.parametrize("after,kind", [(0, "launched"), (1, "step")])
+def test_office_thread_prefers_one_get_for_named_entries(office_thread, after, kind):
+    calls = {"get": [], "list": 0}
+
+    def get_office(office_id):
+        calls["get"].append(office_id)
+        return {"name": "Bakery", "areas": [{"bundle": "bakery__inventory", "name": "Inventory"}]}
+
+    def list_offices():
+        calls["list"] += 1
+        return []
+
+    page = office_thread(SimpleNamespace(get=get_office, list=list_offices), after=after)
+    entry = next(entry for entry in page["entries"] if entry["kind"] == kind)
+    assert entry["area_title"] == "Inventory"
+    if kind == "launched":
+        assert entry["office_title"] == "Bakery"
+        assert entry["conversation_title"] == "Bakery · Inventory"
+    assert calls == {"get": ["bakery"], "list": 0}
+
+
+@pytest.mark.parametrize("get_result", ["missing", "unrecognized"])
+def test_office_thread_uses_list_when_get_cannot_resolve_area(office_thread, get_result):
+    calls = {"get": [], "list": 0}
+
+    def get_office(office_id):
+        calls["get"].append(office_id)
+        if get_result == "missing":
+            raise LookupError(office_id)
+        return {"name": "Other", "areas": [{"bundle": "bakery__other", "name": "Other"}]}
+
+    def list_offices():
+        calls["list"] += 1
+        return [{"name": "Bakery", "areas": [{"bundle": "bakery__inventory", "name": "Inventory"}]}]
+
+    page = office_thread(SimpleNamespace(get=get_office, list=list_offices), after=1)
+    step = next(entry for entry in page["entries"] if entry["kind"] == "step")
+    assert step["area_title"] == "Inventory"
+    assert calls == {"get": ["bakery"], "list": 1}
+
+
+def test_office_thread_uses_list_when_get_is_unavailable(office_thread):
+    calls = []
+
+    def list_offices():
+        calls.append("list")
+        return [{"name": "Bakery", "areas": [{"bundle": "bakery__inventory", "name": "Inventory"}]}]
+
+    page = office_thread(SimpleNamespace(list=list_offices), after=1)
+    assert next(entry for entry in page["entries"] if entry["kind"] == "step")["area_title"] == "Inventory"
+    assert calls == ["list"]
+
+
 def test_review_thread_and_incremental_cursor(env):
     run_id = create(env)
     initial = get(env, run_id).json()
