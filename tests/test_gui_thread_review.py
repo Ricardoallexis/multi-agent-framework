@@ -50,6 +50,22 @@ def test_readable_object_list_of_objects_long_text_null_and_depth():
 
 
 @needs_node
+def test_simple_projection_removes_ids_and_table_columns_without_changing_readable():
+    result = node_module("readable.js", """
+      const data = {id: 'internal-root', uuid: 'internal-uuid', rows: [
+        {step_id: 'internal-step-42', item_uuid: 'internal-item', answer: 'hola'},
+        {step_id: 'internal-step-43', item_id: 'internal-item-2', answer: 'adios'}], note: 'Done'};
+      console.log(JSON.stringify({simple: m.simpleReadable(data), original: m.readable(data)}));
+    """)
+    assert result["original"]["fields"][2]["value"]["kind"] == "table"
+    projected = result["simple"]
+    assert projected["kind"] == "prose"
+    assert projected["items"][0]["value"]["kind"] == "list"
+    assert [item["text"] for item in projected["items"][0]["value"]["items"]] == ["hola", "adios"]
+    assert projected["items"][1]["value"] == {"kind": "text", "text": "Done"}
+
+
+@needs_node
 def test_review_selects_only_the_waiting_attempt_and_prior_steps():
     result = node_module("thread-model.js", """
       const view = {steps: [{id: 'draft'}, {id: 'review'}, {id: 'publish'}], artifacts: [

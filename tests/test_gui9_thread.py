@@ -273,8 +273,9 @@ def test_function_review_shows_inputs_and_outputs_before_the_approval():
         busy: false, onAction() {}, mode: "simple"}))));
     """)
     text = result["text"]
-    assert "Run inputs" in text and "amount" in text and "12" in text
-    assert "Earlier outputs it will read" in text and "total" in text
+    assert "Run inputs" in text and "12" in text
+    assert "Earlier outputs it will read" in text and "7" in text
+    assert '"amount": "12"' in text and '"total": 7' in text and "Full JSON" in text
     spanish = (JS.parent / "i18n" / "es" / "thread.js").read_text(encoding="utf-8")
     assert "Aprobar permite que la función se ejecute una sola vez." in spanish
     assert 't("thread.function.approve_once")' in raw("thread-cards.js")
@@ -602,7 +603,7 @@ def test_run_thread_dom_renders_opposed_bubbles_waiting_review_and_active_box():
         userCount: userCards.length,
         agentCount: agentCards.length,
         userText: userCards[0]?.textContent || "",
-        hasReviewTable: Boolean(reviewCard && allElements(reviewCard).some((c) => c.localName === "table")),
+        hasReviewProse: Boolean(reviewCard && allElements(reviewCard).some((c) => hasClass(c, "thread-final-prose"))),
         hasDecisionControls: Boolean(reviewCard && ["Approve", "Request changes", "Reject"]
           .every((label) => reviewCard.textContent.includes(label))),
         hasComposer: Boolean(allElements(root).find((n) => hasClass(n, "thread-composer"))),
@@ -629,7 +630,7 @@ def test_run_thread_dom_renders_opposed_bubbles_waiting_review_and_active_box():
     assert "topic" not in simple["userText"] and "research_context" not in simple["userText"]
     assert not any("thread-launched" in cls for cls in simple["cardKinds"])
     assert "Started Social check." not in simple["allText"]
-    assert simple["hasReviewTable"] and simple["hasDecisionControls"] and simple["hasComposer"]
+    assert simple["hasReviewProse"] and simple["hasDecisionControls"] and simple["hasComposer"]
     assert "social_post" in data["advancedText"]
     assert "topic" in data["advancedText"] and "research_context" in data["advancedText"]
     assert "#runs/run-1" in data["advancedHrefs"]

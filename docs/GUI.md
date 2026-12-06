@@ -441,9 +441,10 @@ the route that «Ejecuciones» already uses (`POST /gui/api/runs/{id}/approve`,
 current stop offers actions; earlier stops stay in the thread as text.
 
 *Review.* The stop for a review shows the output of the attempt under review
-(`js/readable.js`): fields, lists and tables, with long text folded and
-nesting limited to three levels, and the complete JSON folded under «JSON
-completo». «Ver pasos anteriores» loads the earlier outputs of the same run on
+(`js/readable.js`): in simple mode its values in order as paragraphs, with
+no field names or IDs; in advanced mode fields, lists and tables. Long text
+is folded, nesting is limited to three levels, and the complete JSON is
+folded under «JSON completo». «Ver pasos anteriores» loads the earlier outputs of the same run on
 request, and the number of model calls against the maximum is shown.
 
 *Tool call.* The stop for a `file.write` call shows what will be written. For a

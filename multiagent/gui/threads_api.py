@@ -101,6 +101,13 @@ def _is_sensitive_run(run: dict[str, Any]) -> bool:
     return bool((run.get("request") or {}).get("sensitive")) or run.get("data_class") in {"sensitive", "restricted"}
 
 
+def _input_labels(declarations: list[dict[str, Any]], values: dict[str, Any]) -> dict[str, str]:
+    """Only explicitly declared labels for inputs present in the thread entry."""
+    return {item["name"]: item["label"].strip() for item in declarations
+            if isinstance(item, dict) and isinstance(item.get("name"), str) and item["name"] in values
+            and isinstance(item.get("label"), str) and item["label"].strip()}
+
+
 def _initial_request_entry(run: dict[str, Any], request: dict[str, Any],
                            declarations: list[dict[str, Any]], seq: int) -> dict[str, Any] | None:
     """Synthesize the opening user_message from non-sensitive, non-empty request inputs."""
@@ -130,6 +137,7 @@ def _initial_request_entry(run: dict[str, Any], request: dict[str, Any],
         "message_kind": "initial",
         "text": "\n\n".join(values.values()),
         "inputs": values,
+        "input_labels": _input_labels(declarations, values),
     }
 
 
@@ -255,6 +263,7 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
                     outputs[artifact["step_id"]] = artifact["data"]
             sensitive = _is_sensitive_run(run)
             current["inputs"] = {} if sensitive else _clean((run.get("request") or {}).get("inputs") or {})
+            current["input_labels"] = _input_labels(declarations, current["inputs"])
             current["prior_outputs"] = {} if sensitive else _clean(outputs)
         if current is not None and decision["type"] == "function_failure" and decision["correction_target"] == "inputs":
             sensitive = _is_sensitive_run(run)

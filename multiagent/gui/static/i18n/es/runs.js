@@ -668,7 +668,7 @@ export default {
   "help.thread.output": {
     "title": "Salida para revisar",
     "hint": "Es la salida guardada del intento que espera tu decisión.",
-    "more": ["Los campos aparecen como lista y las listas de objetos como tablas.", "El texto y el JSON completo se muestran como texto plano."]
+    "more": ["En modo simple los valores aparecen en orden como párrafos; en avanzado, los campos como lista y las listas de objetos como tablas.", "El texto y el JSON completo se muestran como texto plano."]
   },
   "help.thread.json": {
     "title": "JSON completo",

@@ -428,7 +428,7 @@ export const HELP = {
   "thread.output": {
     "title": "Output to review",
     "hint": "The saved output from the attempt waiting for your decision.",
-    "more": ["Fields appear as a list and lists of objects appear as tables.", "Text and full JSON are displayed as plain text."]
+    "more": ["In simple mode the values appear in order as paragraphs; advanced mode shows fields as a list and lists of objects as tables.", "Text and full JSON are displayed as plain text."]
   },
   "thread.json": {
     "title": "Full JSON",

@@ -80,6 +80,7 @@ def test_review_thread_and_incremental_cursor(env):
     assert user["text"] == "Cats\n\nInstagram\n\nTeams\n\nPlain"
     assert all(key not in user["text"] for key in ("topic", "platform", "audience", "instructions"))
     assert user["inputs"] == {"topic": "Cats", "platform": "Instagram", "audience": "Teams", "instructions": "Plain"}
+    assert user["input_labels"] == {"topic": "Topic", "platform": "Platform", "audience": "Audience", "instructions": "Instructions"}
     assert (launch["workflow_id"], launch["project_name"], launch["execution_mode"]) == (
         "social_post", "Thread test", "auto")
     assert launch["has_request"] is True
@@ -117,6 +118,39 @@ def test_tool_approval_id_and_read_only_action_list(env, monkeypatch):
     waiting = entries(env, run_id)[-1]
     assert waiting["decision"] == {"type": "tool_approval", "step_id": "create", "attempt": 1,
                                    "actions": ["approve", "reject"], "permission_request_id": "tpr_test"}
+
+
+def test_function_review_carries_declared_input_labels_without_values(env):
+    run_id = create(env)
+    store = env.services.system.store
+    store.update_run(run_id, status="waiting_human", waiting_reason="function_review",
+                     waiting_step="create", waiting_attempt=1)
+    store.db.log_event(run_id, "function_review_requested", {"step_id": "create", "attempt": 1})
+    waiting = entries(env, run_id)[-1]
+    assert waiting["reason"] == "function_review"
+    assert waiting["inputs"] == {"topic": "Cats", "platform": "Instagram", "audience": "Teams", "instructions": "Plain"}
+    assert waiting["input_labels"] == {"topic": "Topic", "platform": "Platform", "audience": "Audience",
+                                       "instructions": "Instructions"}
+    assert all(value not in json.dumps(waiting["input_labels"]) for value in waiting["inputs"].values())
+
+    from multiagent.gui import threads_api
+
+    run = env.services.runs.get(run_id)
+    for hidden_run in ({**run, "data_class": "sensitive"}, {**run, "data_class": "restricted"},
+                       {**run, "request": {**(run.get("request") or {}), "sensitive": True}}):
+        hidden = threads_api.build_thread(env.services, hidden_run)["entries"][-1]
+        assert hidden["reason"] == "function_review"
+        assert hidden["inputs"] == {} and hidden["input_labels"] == {} and hidden["prior_outputs"] == {}
+        assert "Instagram" not in json.dumps(hidden)
+
+
+def test_input_labels_keep_only_declared_labels_of_present_inputs():
+    from multiagent.gui.threads_api import _input_labels
+
+    declarations = [{"name": "topic", "label": " Topic "}, {"name": "platform"}, {"name": "audience", "label": "  "},
+                    {"name": "absent", "label": "Absent"}, "loose", {"label": "No name"}, {"name": "tone", "label": 3}]
+    values = {"topic": "Cats", "platform": "Instagram", "audience": "Teams", "tone": "Warm"}
+    assert _input_labels(declarations, values) == {"topic": "Topic"}
 
 
 @pytest.mark.parametrize("reason,actions", [
@@ -283,6 +317,7 @@ def test_initial_request_entry_for_ask_once_and_social_post_and_overlap_cursor(e
     assert ask_user["message_id"] == f"initial:{ask_id}:{ask_launch['seq']}"
     assert ask_user["text"] == "Explain photosynthesis."
     assert ask_user["inputs"] == {"task": "Explain photosynthesis."}
+    assert ask_user["input_labels"] == {"task": "Task"}
     assert ask_launch["has_request"] is True
     assert env.services.system.worker.process_once()
 

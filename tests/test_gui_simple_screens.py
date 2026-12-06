@@ -3,7 +3,7 @@
 """SIM-T03: the thread, the session, «Nueva sesión» and «Apps y agentes» in simple mode. Advanced mode stays as it was.
 
 The pure models and the components that have no hooks (``ThreadCard``, ``ReviewBody``, ``Item``) run in Node (skipped without
-it). A small walker reads the Preact tree they return: it collects the text and the links, and expands only ``ReadableValue``.
+it). A small walker reads the Preact tree they return: it collects the text and the links, and expands the pure components.
 No server, no browser."""
 from __future__ import annotations
 
@@ -30,7 +30,7 @@ const flat = (v) => {
     if (typeof n !== "object") { out.text.push(String(n)); return; }
     const props = n.props || {};
     if (props.href) out.hrefs.push(props.href);
-    if (typeof n.type === "function") { if (["ReadableValue", "Message"].includes(n.type.name)) walk(n.type(props)); return; }
+    if (typeof n.type === "function") { if (["ReadableValue", "FunctionContext", "Message"].includes(n.type.name)) walk(n.type(props)); return; }
     walk(props.children);
   };
   walk(v);
@@ -47,7 +47,7 @@ const openText = (v) => {
     if (Array.isArray(n)) { n.forEach((c) => walk(c, closed)); return; }
     if (typeof n !== "object") { if (!closed) out.push(String(n)); return; }
     const props = n.props || {};
-    if (typeof n.type === "function") { if (["ReadableValue", "Message"].includes(n.type.name)) walk(n.type(props), closed); return; }
+    if (typeof n.type === "function") { if (["ReadableValue", "FunctionContext", "Message"].includes(n.type.name)) walk(n.type(props), closed); return; }
     if (n.type === "details" && !props.open) { [].concat(props.children).forEach((c) => walk(c, closed || !(c && c.type === "summary"))); return; }
     walk(props.children, closed);
   };
@@ -104,7 +104,7 @@ def test_review_output_simple_folds_json_and_hides_calls():
                                   fallback: flat(m0.ReviewBody({...props})).text}));
     """ % (json.dumps(ARTIFACT), json.dumps(COUNTERS)))
     shown = result["simpleOpen"]
-    assert "JSON completo" in shown and "answer" in shown and "hola" in shown
+    assert "JSON completo" in shown and "answer" not in shown and "hola" in shown
     assert '"answer"' not in shown and "{" not in shown       # the JSON text stays inside the closed disclosure
     simple = result["simple"]
     assert "Salida para revisar" in simple and "answer" in simple and "hola" in simple
@@ -141,7 +141,7 @@ def test_final_object_output_readable_in_simple():
           busy: false, onAction() {}, mode: "simple"}))}));
     """)
     shown = result["simpleOpen"]
-    assert "answer" in shown and "hola" in shown and "Salida completa" in shown
+    assert "answer" not in shown and "hola" in shown and "Salida completa" in shown
     assert '"answer"' not in shown and "{" not in shown       # the JSON text stays inside the closed disclosure
     simple = result["simple"]["text"]
     assert "answer" in simple and "hola" in simple
@@ -202,9 +202,132 @@ def test_simple_final_reads_a_json_string_output_as_fields():
       walk(view, false);
       console.log(JSON.stringify({open: open.join(" "), helps}));
     """)
-    assert "answer" in result["open"] and "hola" in result["open"] and "Salida completa" in result["open"]
+    assert "answer" not in result["open"] and "hola" in result["open"] and "Salida completa" in result["open"]
     assert '"answer"' not in result["open"] and "{" not in result["open"]
     assert "thread.output_full" in result["helps"]
+
+
+@needs_node
+def test_simple_thread_projects_values_and_keeps_exact_json():
+    result = node({CARDS: 0}, """
+      const render = (entry, mode) => m0.ThreadCard({entry, status: "running", runId: "r", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode});
+      const review = (mode) => m0.ReviewBody({artifact: {data: {step_id: "internal-step-42", answer: "hola",
+        rows: [{step_id: "internal-step-42", answer: "fila"}]}}, steps: [], earlier: null,
+        loading: false, loadError: false, showEarlier() {}, mode});
+      const context = {kind: "waiting", reason: "function_review", text: "Waiting: function_review",
+        inputs: {topic: "Cats", platform: "Instagram", extra: "Plain", step_id: "internal-step-42"},
+        input_labels: {topic: "Topic", platform: "Platform"},
+        prior_outputs: {draft: {step_id: "internal-step-42", answer: "hola", hook: "Try this"}}, decision: null};
+      const initial = {kind: "user_message", message_kind: "initial", text: "Cats\\n\\nInstagram\\n\\nPlain",
+        inputs: {topic: "Cats", platform: "Instagram", extra: "Plain"},
+        input_labels: {topic: "Topic", platform: "Platform"}};
+      const output = {step_id: "internal-step-42", title: "Weekly menu", menu: "Monday: soup", hook: "Try this"};
+      const one = {kind: "final", output: '{"answer":"hola"}'};
+      const paragraphs = (tree) => {
+        const found = [];
+        const walk = (n) => {
+          if (!n || typeof n !== "object") return;
+          if (Array.isArray(n)) { n.forEach(walk); return; }
+          if (typeof n.type === "function") { if (n.type.name === "ReadableValue") walk(n.type(n.props)); return; }
+          if (n.type === "div" && n.props?.class === "thread-final-prose") {
+            found.push(...[].concat(n.props.children).filter((child) => child?.type === "p"));
+          }
+          walk(n.props?.children);
+        };
+        walk(tree);
+        return found.length;
+      };
+      console.log(JSON.stringify({
+        one: openText(render(one, "simple")), final: openText(render({kind: "final", output}, "simple")),
+        finalParagraphs: paragraphs(render({kind: "final", output}, "simple")),
+        finalAll: flat(render({kind: "final", output}, "simple")).text,
+        finalAdvanced: flat(render({kind: "final", output}, "advanced")).text,
+        review: openText(review("simple")), reviewAll: flat(review("simple")).text,
+        reviewAdvanced: flat(review("advanced")).text,
+        context: openText(render(context, "simple")), contextAll: flat(render(context, "simple")).text,
+        contextAdvanced: flat(render(context, "advanced")).text,
+        initial: openText(render(initial, "simple")), initialAdvanced: flat(render(initial, "advanced")).text,
+      }));
+    """)
+    for field in ("one", "final", "review", "context", "initial"):
+        assert "internal-step-42" not in result[field]
+        assert "step_id" not in result[field]
+    assert "answer" not in result["one"] and "hola" in result["one"]
+    assert "title" not in result["final"] and "hook" not in result["final"] and "menu Monday" not in result["final"]
+    assert result["final"].index("Weekly menu") < result["final"].index("Monday: soup") < result["final"].index("Try this")
+    assert result["finalParagraphs"] == 3
+    assert "Part 1" not in result["final"] and "Parte 1" not in result["final"]
+    assert all(key not in result["review"] for key in ("answer", "rows"))
+    assert "hola" in result["review"] and "fila" in result["review"]
+    context_words = " ".join(result["context"].split())
+    assert "Topic Cats" in context_words and "Platform Instagram" in context_words
+    assert "Plain" in result["context"] and "extra" not in result["context"]
+    assert "Try this" in result["context"] and "draft" not in result["context"] and "hook" not in result["context"]
+    initial_words = " ".join(result["initial"].split())
+    assert "Topic Cats" in initial_words and "Platform Instagram" in initial_words
+    assert "Plain" in result["initial"] and "extra" not in result["initial"]
+    for field in ("finalAll", "finalAdvanced", "reviewAll", "reviewAdvanced", "contextAll", "contextAdvanced"):
+        assert "step_id" in result[field] and "internal-step-42" in result[field]
+    assert "topic" in result["initialAdvanced"]
+
+
+@needs_node
+def test_simple_review_and_function_context_keep_long_text_folded_with_help_on_each_json_fold():
+    # GUI5-T05 keeps long review text folded; the simple projection does not change that. A single input of the person's
+    # request still reads as its value alone, even with a declared label.
+    result = node({CARDS: 0}, """
+      const long = "Long draft. ".repeat(30);
+      const review = m0.ReviewBody({artifact: {data: {answer: long, note: "Short note"}}, steps: [], earlier: null,
+        loading: false, loadError: false, showEarlier() {}, mode: "simple"});
+      const render = (entry) => m0.ThreadCard({entry, status: "running", runId: "r", token: "t", reviewView: null,
+        busy: false, onAction() {}, mode: "simple"});
+      const context = render({kind: "waiting", reason: "function_review", text: "Waiting: function_review",
+        inputs: {topic: "Cats"}, input_labels: {topic: "Topic"}, prior_outputs: {draft: {answer: long}}, decision: null});
+      const initial = render({kind: "user_message", message_kind: "initial", text: "Cats", inputs: {topic: "Cats"},
+        input_labels: {topic: "Topic"}});
+      const jsonHelps = (tree) => {
+        const found = [];
+        const walk = (n, inJson) => {
+          if (!n || typeof n !== "object") return;
+          if (Array.isArray(n)) { n.forEach((c) => walk(c, inJson)); return; }
+          if (typeof n.type === "function") {
+            if (n.type.name === "Help") { if (inJson) found.push(n.props.topic); return; }
+            if (["ReadableValue", "FunctionContext"].includes(n.type.name)) walk(n.type(n.props), inJson);
+            return;
+          }
+          walk(n.props?.children, inJson || (n.type === "details" && n.props?.class === "thread-json"));
+        };
+        walk(tree, false);
+        return found;
+      };
+      console.log(JSON.stringify({reviewOpen: openText(review), reviewAll: flat(review).text,
+        contextOpen: openText(context), contextAll: flat(context).text, contextHelps: jsonHelps(context),
+        initial: openText(initial)}));
+    """)
+    assert "Long draft." not in result["reviewOpen"] and "Short note" in result["reviewOpen"]
+    assert "Long draft." in result["reviewAll"]
+    assert "Long draft." not in result["contextOpen"] and "Long draft." in result["contextAll"]
+    assert "Cats" in result["contextOpen"] and "Topic" in result["contextOpen"]
+    assert result["contextHelps"] == ["thread.json", "thread.json"]
+    assert "Cats" in result["initial"] and "Topic" not in result["initial"] and "topic" not in result["initial"]
+
+
+@needs_node
+def test_simple_initial_request_keeps_inputs_named_like_ids():
+    # The person's own request has no metadata: an input named like an ID keeps its value, with its declared label if any.
+    result = node({CARDS: 0}, """
+      const render = (inputs, input_labels) => openText(m0.ThreadCard({entry: {kind: "user_message", message_kind: "initial",
+        text: Object.values(inputs).join("\\n\\n"), inputs, input_labels}, status: "running", runId: "r", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode: "simple"}));
+      console.log(JSON.stringify({labelled: render({ticket_id: "TCK-1", note: "Urgent"}, {ticket_id: "Ticket"}),
+        onlyIds: render({order_id: "ORD-7", customer_uuid: "C-9"}, {})}));
+    """)
+    labelled = " ".join(result["labelled"].split())
+    assert "Ticket TCK-1" in labelled and "Urgent" in labelled
+    assert "ORD-7" in result["onlyIds"] and "C-9" in result["onlyIds"]
+    for shown in (result["labelled"], result["onlyIds"]):
+        assert all(key not in shown for key in ("ticket_id", "note", "order_id", "customer_uuid"))
 
 
 @needs_node

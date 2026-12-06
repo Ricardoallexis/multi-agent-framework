@@ -23,3 +23,22 @@ export function readable(value, depth = 0) {
   const text = String(value);
   return { kind: text.length > LONG_TEXT || text.includes("\n") ? "long" : "text", text };
 }
+
+const internalId = (name) => /(?:^|_)(?:id|uuid)$/i.test(name);
+const hasContent = (value) => value != null && (typeof value !== "string" || value.trim() !== "") &&
+  (typeof value !== "object" || Object.keys(value).length > 0);
+
+// Only the open, simple thread uses this projection. The complete value stays available as JSON. keepIds: the person's own
+// request is never metadata, so an input named like an ID still shows its value there.
+export function simpleReadable(value, labels = null, depth = 0, keepIds = false) {
+  if (depth >= MAX_DEPTH && value && typeof value === "object") return readable(value, depth);
+  if (Array.isArray(value)) return { kind: "list", items: value.filter(hasContent).map((item) => simpleReadable(item, null, depth + 1)) };
+  if (value && typeof value === "object") {
+    const items = Object.entries(value).filter(([name, item]) => (keepIds || !internalId(name)) && hasContent(item))
+      .map(([name, item]) => ({ label: labels && typeof labels[name] === "string" ? labels[name].trim() : "",
+        value: simpleReadable(item, null, depth + 1) }));
+    if (items.length === 1 && !items[0].label) return items[0].value;
+    return { kind: "prose", items };
+  }
+  return readable(value, depth);
+}

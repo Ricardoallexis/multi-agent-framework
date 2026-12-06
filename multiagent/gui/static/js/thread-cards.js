@@ -5,7 +5,7 @@ import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalo
 import { apiGet, runPath } from "./api.js";
 import { Help, helpFor } from "./help.js";
 import { errorText, fmtJson } from "./text.js";
-import { readable } from "./readable.js";
+import { readable, simpleReadable } from "./readable.js";
 import { actionsFor, changesBody, detailHref, modelLimitNotice, previousStepIds, quoteInto, reviewArtifact, showRawOutput,
   threadLinksFor, conversationTitle } from "./thread-model.js";
 import { t } from "./i18n.js";
@@ -105,6 +105,12 @@ export function ReadableValue({ node, openLong = false }) {   // CHT-T06: also u
   if (node.kind === "long" && openLong) return html`<p class="thread-final-text">${node.text}</p>`;
   if (node.kind === "long") return html`<details class="thread-long"><summary ...${helpFor("thread.output")}>${t("thread.value.long")}</summary>
     <pre class="thread-readable-text">${node.text}</pre></details>`;
+  if (node.kind === "prose") return html`<div class="thread-final-prose">${node.items.map(({ label, value }, index) =>
+    value.kind === "text" || value.kind === "long" && openLong
+      ? html`<p key=${index}>${label && html`<strong>${label}</strong> `}${value.kind === "long" ? value.text :
+        html`<${ReadableValue} node=${value} openLong=${openLong} />`}</p>`
+      : html`<div key=${index} class="thread-prose-item">${label && html`<strong>${label}</strong>`}
+          <${ReadableValue} node=${value} openLong=${openLong} /></div>`)}</div>`;
   if (node.kind === "fields") return html`<dl class="thread-fields">${node.fields.map(({ name, value }) => html`
     <dt key=${name + "-name"}>${name}</dt><dd key=${name}><${ReadableValue} node=${value} openLong=${openLong} /></dd>`)}</dl>`;
   if (node.kind === "table") return html`<div class="usage-table-wrap" role="region" aria-label=${t("thread.value.table")} tabindex="0">
@@ -149,7 +155,7 @@ export function ReviewBody({ artifact, steps, earlier, loading, loadError, showE
   const raw = showRawOutput(mode);
   return html`<section class="thread-review" aria-label=${t("thread.review.title")}>
     <h4>${t("thread.review.title")}</h4><${Help} topic="thread.output" compact=${true} />
-    ${artifact ? html`<${ReadableValue} node=${readable(artifact.data)} />
+    ${artifact ? html`<${ReadableValue} node=${raw ? readable(artifact.data) : simpleReadable(artifact.data)} />
       <details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
         <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(artifact.data)}</pre></details>`
       : html`<p class="muted">${t("thread.review.output_missing")}</p>`}
@@ -316,11 +322,17 @@ function Decision({ entry, busy, onAction, runId, token, mode }) {
 
 // The inputs and the outputs a function is about to read, drawn as text before the person approves it.
 const filled = (value) => value != null && typeof value === "object" && Object.keys(value).length > 0;
-function FunctionContext({ entry }) {
+function FunctionContext({ entry, mode }) {
+  const raw = showRawOutput(mode);
   return html`<div class="thread-function">
-    ${filled(entry.inputs) && html`<section><h5>${t("thread.function.inputs")}</h5><${ReadableValue} node=${readable(entry.inputs)} /></section>`}
+    ${filled(entry.inputs) && html`<section><h5>${t("thread.function.inputs")}</h5>
+      <${ReadableValue} node=${raw ? readable(entry.inputs) : simpleReadable(entry.inputs, entry.input_labels)} />
+      ${!raw && html`<details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
+        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.inputs)}</pre></details>`}</section>`}
     ${filled(entry.prior_outputs) && html`<section><h5>${t("thread.function.outputs")}</h5>
-      <${ReadableValue} node=${readable(entry.prior_outputs)} /></section>`}</div>`;
+      <${ReadableValue} node=${raw ? readable(entry.prior_outputs) : simpleReadable(entry.prior_outputs)} />
+      ${!raw && html`<details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
+        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.prior_outputs)}</pre></details>`}</section>`}</div>`;
 }
 
 export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAction, limit = null, mode = "advanced" }) {
@@ -345,7 +357,10 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   return html`<li class=${"thread-card thread-msg thread-" + entry.kind + voice + (failed ? " thread-failure" : "")}>
     <div class="thread-card-head"><strong>${raw ? t(LABELS[entry.kind] || "thread.card.event") : speakerName(entry)}</strong>
       ${links.detail && html`<a href=${details} ...${helpFor("thread.detail")}>${t("thread.detail")}</a><${Help} topic="thread.detail" compact=${true} />`}</div>
-    ${rawUserInputs
+    ${!raw && entry.kind === "user_message" && entry.message_kind === "initial" && filled(entry.inputs) &&
+      Object.keys(entry.inputs).length > 1
+      ? html`<${ReadableValue} node=${simpleReadable(entry.inputs, entry.input_labels, 0, true)} openLong=${true} />`
+      : rawUserInputs
       ? html`<${ReadableValue} node=${readable(entry.inputs)} openLong=${true} />`
       : html`<p>${(failed && !threadEntryText(entry)) ? t("thread.failed") : raw ? threadEntryText(entry) : simpleEntryText(entry)}</p>`}
     ${raw && entry.kind === "launched" && html`<p class="muted">${entry.workflow_id} · ${entry.project_name || t("common.value.no_project")}
@@ -357,7 +372,7 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
     ${entry.kind === "launched" && links.related && html`<${Help} topic="thread.related" compact=${true} />`}
     ${raw && entry.kind === "step" && html`<p class="muted">${entry.step_id}${entry.executor ? " · " + (entry.executor.model || entry.executor.function || entry.executor.provider || entry.executor.kind || "") : ""}</p>`}
     ${notice && html`<p class="thread-limit">${t(notice.context_cost ? "thread.model_limit" : notice.suggested_model ? "thread.model_limit_switch" : "thread.model_limit_only", notice)}</p>`}
-    ${entry.kind === "waiting" && entry.reason === "function_review" && html`<${FunctionContext} entry=${entry} />`}
+    ${entry.kind === "waiting" && entry.reason === "function_review" && html`<${FunctionContext} entry=${entry} mode=${mode} />`}
     ${entry.kind === "waiting" && entry.reason === "function_failure" && (entry.code || entry.detail) && html`<div class="thread-function-failure">
       ${entry.code && html`<p class="muted">${t("thread.function.code", { code: entry.code })}</p>`}
       ${entry.detail && html`<pre class="thread-output">${entry.detail}</pre>`}</div>`}
@@ -366,7 +381,7 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
         <${ReviewOutput} entry=${entry} view=${reviewView} runId=${runId} token=${token} mode=${mode} />`}
     ${entry.kind === "waiting" && status === "waiting_human" && entry.decision && html`<${Decision} entry=${entry} busy=${busy}
       onAction=${onAction} runId=${runId} token=${token} mode=${mode} />`}
-    ${!raw && objectOutput && html`<div class="thread-final-readable"><${ReadableValue} node=${readable(finalValue)} openLong=${true} /></div>`}
+    ${!raw && objectOutput && html`<div class="thread-final-readable"><${ReadableValue} node=${simpleReadable(finalValue)} openLong=${true} /></div>`}
     ${!raw && !objectOutput && finalText && html`<p class="thread-final-text">${finalText}</p>`}
     ${!raw && entry.kind === "final" && entry.output != null && html`<details class="thread-json">
       <summary ...${helpFor("thread.output_full")}>${t("thread.output.full")}</summary>

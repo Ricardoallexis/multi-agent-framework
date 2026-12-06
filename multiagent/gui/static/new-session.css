@@ -225,6 +225,10 @@
 .thread-earlier-reviews[open] > summary::before { content: "\25BE"; }
 .thread-earlier-reviews > .thread-list { margin-top: 8px; }
 .thread-final-readable, .thread-final-text, .document-source { min-width: 0; overflow-wrap: anywhere; }
+.thread-final-prose { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 8px 0; }
+.thread-final-prose p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.thread-prose-item { min-width: 0; overflow-wrap: anywhere; }
+.thread-prose-item > strong { display: block; margin-bottom: 4px; }
 .document-card { width: min(100%, 46rem); }
 .document-source { margin-top: 8px; }
 .thread-function, .thread-function-failure { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 8px; }
