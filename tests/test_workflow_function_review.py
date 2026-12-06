@@ -164,6 +164,10 @@ def test_second_failure_after_input_correction_is_terminal(system, tmp_path):
     assert len(events(final, "workflow_failed")) == 1
 
 
+# A hidden input value no run id can contain: ids are hex, and "bad" is hex.
+HIDDEN_TOPIC = "wrong topic"
+
+
 @pytest.mark.parametrize("data_class", ["sensitive", "restricted"])
 def test_data_class_hides_function_failure_detail(system, tmp_path, monkeypatch, data_class):
     CALLS.clear()
@@ -172,13 +176,13 @@ def test_data_class_hides_function_failure_detail(system, tmp_path, monkeypatch,
     document["steps"] = document["steps"][1:]
     (tmp_path / "workflows" / "function_steps.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
     run = system.service.create_run(RunRequest(workflow_id="function_steps", project_name="Classified input",
-                                               inputs={"topic": "bad"}, operating_mode="autonomous"))
+                                               inputs={"topic": HIDDEN_TOPIC}, operating_mode="autonomous"))
     get_run = system.store.get_run
     monkeypatch.setattr(system.store, "get_run", lambda run_id: {**get_run(run_id), "data_class": data_class})
     held = advance(system, run["id"])
     assert held["waiting_reason"] == "function_failure"
-    assert "bad" not in str(events(held, "function_step_failed"))
-    assert "bad" not in held["error"]
+    assert HIDDEN_TOPIC not in str(events(held, "function_step_failed"))
+    assert HIDDEN_TOPIC not in held["error"]
     entry = _thread(system, held, document)["entries"][-1]
     assert entry["detail"] == ""
     assert entry["input_fields"][0]["value"] is None
@@ -277,7 +281,7 @@ def test_sensitive_function_input_failure_wait_and_supervised_retry(system, tmp_
     document["steps"] = document["steps"][1:]
     (tmp_path / "workflows" / "function_steps.yaml").write_text(yaml.safe_dump(document), encoding="utf-8")
     run = system.service.create_run(RunRequest(workflow_id="function_steps", project_name="Sensitive input",
-                                               inputs={"topic": "bad"}, sensitive=True,
+                                               inputs={"topic": HIDDEN_TOPIC}, sensitive=True,
                                                operating_mode="supervised"))
     review = advance(system, run["id"])
     assert review["waiting_reason"] == "function_review"
@@ -286,10 +290,10 @@ def test_sensitive_function_input_failure_wait_and_supervised_retry(system, tmp_
     entry = _thread(system, held, document)["entries"][-1]
     assert entry["input_fields"][0]["sensitive"] is True
     assert entry["input_fields"][0]["value"] is None
-    assert "bad" not in entry["text"] and "bad" not in entry["detail"]
-    assert "bad" not in str(events(held, "function_step_failed"))
-    assert "bad" not in held["error"]
-    assert "bad" not in str(_thread(system, held, document))
+    assert HIDDEN_TOPIC not in entry["text"] and HIDDEN_TOPIC not in entry["detail"]
+    assert HIDDEN_TOPIC not in str(events(held, "function_step_failed"))
+    assert HIDDEN_TOPIC not in held["error"]
+    assert HIDDEN_TOPIC not in str(_thread(system, held, document))
     system.service.correct_function_inputs(run["id"], {"topic": "ready"})
     review = advance(system, run["id"])
     assert (review["status"], review["waiting_reason"]) == ("waiting_human", "function_review")
