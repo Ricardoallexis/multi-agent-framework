@@ -95,6 +95,44 @@ def _decision(run: dict[str, Any], view: dict[str, Any],
     return decision
 
 
+def _is_sensitive_run(run: dict[str, Any]) -> bool:
+    """True when run inputs or failure details must stay hidden from plain thread output. A run of an office area
+    already carries its area's class (``RunServices._tag``), so no office registry is read on each poll."""
+    return bool((run.get("request") or {}).get("sensitive")) or run.get("data_class") in {"sensitive", "restricted"}
+
+
+def _initial_request_entry(run: dict[str, Any], request: dict[str, Any],
+                           declarations: list[dict[str, Any]], seq: int) -> dict[str, Any] | None:
+    """Synthesize the opening user_message from non-sensitive, non-empty request inputs."""
+    if _is_sensitive_run(run):
+        return None
+    raw_inputs = request.get("inputs")
+    if not isinstance(raw_inputs, dict) or not raw_inputs:
+        return None
+    declared_order = [item["name"] for item in declarations if isinstance(item, dict) and item.get("name")]
+    ordered_keys = [name for name in declared_order if name in raw_inputs]
+    seen = set(ordered_keys)
+    ordered_keys += [name for name in raw_inputs if name not in seen]
+    values: dict[str, str] = {}
+    for name in ordered_keys:
+        raw_value = raw_inputs.get(name)
+        if raw_value is None or (isinstance(name, str) and (name == "path" or name.endswith("_path"))):
+            continue                                        # _clean drops local-path keys: their values stay out too
+        text_value = raw_value.strip() if isinstance(raw_value, str) else str(raw_value).strip()
+        if text_value:
+            values[str(name)] = text_value
+    if not values:
+        return None
+    run_id = str(run.get("id") or "run")
+    return {
+        "kind": "user_message",
+        "message_id": f"initial:{run_id}:{seq}",
+        "message_kind": "initial",
+        "text": "\n\n".join(values.values()),
+        "inputs": values,
+    }
+
+
 def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[str, Any]:
     """Stable entries ordered by per-run event seq; current wait carries server-accepted actions."""
     view = run_view(services, run)
@@ -132,6 +170,9 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             team = next((item.get("payload") or {} for item in events
                          if item["event_type"] == "team_version_bound"), {})
             request = run.get("request") or {}
+            initial_entry = _initial_request_entry(run, request, declarations, seq)
+            if initial_entry is not None:
+                entries.append({"seq": seq, "ts": ts, **_clean(initial_entry)})
             entry = {"kind": "launched", "text": f"Started {run['workflow_id']}",
                      "workflow_id": run["workflow_id"], "project_name": view["project_name"],
                      "conversation_title": ((office_title + " · " + area_title) if office_title and area_title else
@@ -145,7 +186,8 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
                      "team": {key: team.get(key) for key in ("team_id", "version_id", "version", "bundle")}
                      if team else None,
                      "team_href": "#teams/" + quote(str(team["bundle"]), safe="")
-                     if team.get("bundle") else None}
+                     if team.get("bundle") else None,
+                     **({"has_request": True} if initial_entry is not None else {})}
         elif kind == "model_selected":
             current_model[step_id] = {"kind": "model", "provider": payload.get("provider"),
                                       "model": payload.get("model")}
@@ -172,7 +214,7 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
                      "reason": reason, "step_id": step_id, "step_title": step_titles.get(step_id),
                      "attempt": payload.get("attempt"), "decision": None}
             if reason == "function_failure":
-                sensitive = bool((run.get("request") or {}).get("sensitive")) or run.get("data_class") in {"sensitive", "restricted"}
+                sensitive = _is_sensitive_run(run)
                 entry.update(code=payload.get("code"), detail="" if sensitive else payload.get("detail") or "")
         elif kind in _FINALS:
             status = {"workflow_completed": "completed", "workflow_failed": "failed",
@@ -211,11 +253,11 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             for artifact in view["artifacts"]:
                 if artifact["step_id"] in previous:
                     outputs[artifact["step_id"]] = artifact["data"]
-            sensitive = bool((run.get("request") or {}).get("sensitive")) or run.get("data_class") in {"sensitive", "restricted"}
+            sensitive = _is_sensitive_run(run)
             current["inputs"] = {} if sensitive else _clean((run.get("request") or {}).get("inputs") or {})
             current["prior_outputs"] = {} if sensitive else _clean(outputs)
         if current is not None and decision["type"] == "function_failure" and decision["correction_target"] == "inputs":
-            sensitive = bool((run.get("request") or {}).get("sensitive")) or run.get("data_class") in {"sensitive", "restricted"}
+            sensitive = _is_sensitive_run(run)
             values = (run.get("request") or {}).get("inputs") or {}
             current["text"] = f"Function step {decision['step_id']!r} failed. Correct its run inputs or reject the run."
             current["input_fields"] = [{"name": item["name"], "label": item.get("label") or item["name"],

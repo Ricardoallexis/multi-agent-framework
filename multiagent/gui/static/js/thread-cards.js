@@ -327,6 +327,7 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   const links = threadLinksFor(entry, mode);
   const details = detailHref(runId);
   const raw = showRawOutput(mode);
+  if (!raw && entry.kind === "launched" && entry.has_request) return null;
   // A serialized object is read as fields and a JSON string literal as its text in simple mode; any other text keeps its
   // backslashes (a Windows path). The original output stays behind its own disclosure.
   let finalValue = entry.output;
@@ -339,11 +340,14 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   const finalText = entry.kind === "final" && !entry.error && typeof finalValue === "string" ? finalValue : output;
   const notice = entry.kind === "final" ? modelLimitNotice(limit) : null;   // EJC-T01: only what the run detail sent
   const failed = entry.kind === "final" && entry.status === "failed";
+  const rawUserInputs = raw && entry.kind === "user_message" && filled(entry.inputs);
   const voice = entry.kind === "user_message" ? " thread-msg-user" : " thread-msg-agent";
   return html`<li class=${"thread-card thread-msg thread-" + entry.kind + voice + (failed ? " thread-failure" : "")}>
     <div class="thread-card-head"><strong>${raw ? t(LABELS[entry.kind] || "thread.card.event") : speakerName(entry)}</strong>
       ${links.detail && html`<a href=${details} ...${helpFor("thread.detail")}>${t("thread.detail")}</a><${Help} topic="thread.detail" compact=${true} />`}</div>
-    <p>${(failed && !threadEntryText(entry)) ? t("thread.failed") : raw ? threadEntryText(entry) : simpleEntryText(entry)}</p>
+    ${rawUserInputs
+      ? html`<${ReadableValue} node=${readable(entry.inputs)} openLong=${true} />`
+      : html`<p>${(failed && !threadEntryText(entry)) ? t("thread.failed") : raw ? threadEntryText(entry) : simpleEntryText(entry)}</p>`}
     ${raw && entry.kind === "launched" && html`<p class="muted">${entry.workflow_id} · ${entry.project_name || t("common.value.no_project")}
       ${entry.execution_mode ? " · " + entry.execution_mode : ""}${entry.operating_mode ? " · " + entry.operating_mode : ""}</p>`}
     ${raw && entry.kind === "launched" && entry.task_id && html`<p>${t("thread.related.task", { task_id: entry.task_id })}

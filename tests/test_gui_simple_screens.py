@@ -279,6 +279,44 @@ def test_simple_thread_names_the_real_local_provider_and_reads_descriptions_as_o
     assert all(".." not in card["text"] for card in result.values())
 
 
+@needs_node
+def test_simple_initial_user_message_hides_raw_keys_and_launched_noise_while_advanced_keeps_both():
+    result = node({CARDS: 0}, """
+      const ask = {kind: "user_message", seq: 1, message_id: "initial:r1:1", text: "Explain photosynthesis.",
+        inputs: {task: "Explain photosynthesis."}};
+      const social = {kind: "user_message", seq: 1, message_id: "initial:r2:1", text: "Cats\\n\\n7 of 10 queries",
+        inputs: {topic: "Cats", research_context: "7 of 10 queries"}};
+      const launchedWithReq = {kind: "launched", seq: 1, workflow_id: "social_post", project_name: "Social",
+        has_request: true, task_id: "T1", task_href: "#plans/T1", team: {team_id: "eq"}, team_href: "#teams/eq"};
+      const launchedPlain = {kind: "launched", seq: 1, workflow_id: "social_post", project_name: "Social"};
+      const draw = (entry, mode) => {
+        const rendered = m0.ThreadCard({entry, status: "running", runId: "run-1", token: "t",
+          reviewView: null, busy: false, onAction() {}, mode});
+        return rendered === null ? null : flat(rendered);
+      };
+      console.log(JSON.stringify({
+        askSimple: draw(ask, "simple"),
+        askAdvanced: draw(ask, "advanced"),
+        socialSimple: draw(social, "simple"),
+        socialAdvanced: draw(social, "advanced"),
+        launchedWithReqSimple: draw(launchedWithReq, "simple"),
+        launchedWithReqAdvanced: draw(launchedWithReq, "advanced"),
+        launchedPlainSimple: draw(launchedPlain, "simple"),
+      }));
+    """)
+    assert "Explain photosynthesis." in result["askSimple"]["text"]
+    assert "Tú" in result["askSimple"]["text"] and "task" not in result["askSimple"]["text"]
+    assert "task" in result["askAdvanced"]["text"] and "Explain photosynthesis." in result["askAdvanced"]["text"]
+    assert "Cats" in result["socialSimple"]["text"] and "7 of 10 queries" in result["socialSimple"]["text"]
+    assert "topic" not in result["socialSimple"]["text"] and "research_context" not in result["socialSimple"]["text"]
+    assert "topic" in result["socialAdvanced"]["text"] and "research_context" in result["socialAdvanced"]["text"]
+    assert "#runs/run-1" in result["socialAdvanced"]["hrefs"]
+    assert result["launchedWithReqSimple"] is None
+    assert "social_post" in result["launchedWithReqAdvanced"]["text"]
+    assert result["launchedWithReqAdvanced"]["hrefs"] == ["#runs/run-1", "#plans/T1", "#teams/eq"]
+    assert "Comenzó Social." in result["launchedPlainSimple"]["text"]
+
+
 def test_decision_attempt_is_an_advanced_detail():
     # Decision has hooks, so this reads its source: the attempt number is gated by showRawOutput.
     assert 'entry.attempt && showRawOutput(mode) ? " · " + t("thread.reason.attempt"' in read(CARDS)

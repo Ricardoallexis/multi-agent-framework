@@ -208,9 +208,10 @@
 /* EJC-T01: thread */
 .thread-list { gap: 10px; }
 .thread-list > .thread-card { width: min(100%, 46rem); border: 0; border-radius: 4px 14px 14px 14px; background: var(--hover); color: var(--text); }
-.thread-list > .thread-msg-agent { align-self: flex-start; }
-.thread-list > .thread-msg-user { align-self: flex-end; width: fit-content; max-width: min(100%, 46rem); border-radius: 14px 14px 4px 14px; background: var(--accent); color: var(--on-accent); }
-.thread-list > .thread-msg-user .thread-card-head strong { color: var(--on-accent); }
+.thread-list > .thread-msg-agent { align-self: flex-start; width: fit-content; max-width: min(88%, 40rem); }
+.thread-list > .thread-msg-agent:has(.thread-review, .thread-decision, .tool-approval-preview, .thread-function, .usage-table-wrap, table, select, textarea) { width: min(100%, 46rem); max-width: 100%; }
+.thread-list > .thread-msg-user { align-self: flex-end; width: fit-content; max-width: min(85%, 38rem); border-radius: 14px 14px 4px 14px; background: var(--accent-soft); color: var(--text); }
+.thread-list > .thread-msg-user .thread-card-head strong { color: var(--text); }
 .thread-list > .thread-failure { background: var(--warn-soft); }
 .thread-card-head strong { font-size: .75rem; font-weight: 600; }
 .thread-card .thread-review { background: var(--panel); }
@@ -231,11 +232,19 @@
 .thread-limit { padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }
 .thread-quote { align-self: flex-start; min-height: var(--target); }
 .thread-end { height: 1px; }
-@media (max-width: 599.98px) { .thread-list > .thread-card { width: 100%; } .thread-card { padding: 10px 12px; } .thread-fields { grid-template-columns: minmax(0, 1fr); } }
-.thread-list > .thread-msg-user { width: fit-content; }
+@media (max-width: 599.98px) {
+  .thread-list > .thread-card { width: 100%; }
+  .thread-list > .thread-msg-agent { width: fit-content; max-width: 92%; }
+  .thread-list > .thread-msg-agent:has(.thread-review, .thread-decision, .tool-approval-preview, .thread-function, .usage-table-wrap, table, select, textarea) { width: 100%; max-width: 100%; }
+  .thread-list > .thread-msg-user { width: fit-content; max-width: 92%; }
+  .thread-card { padding: 10px 12px; }
+  .thread-fields { grid-template-columns: minmax(0, 1fr); }
+}
 .thread-list > .thread-msg-user a, .thread-list > .thread-msg-user .hint-text,
-.thread-list > .thread-msg-user .help-toggle { color: var(--on-accent); }
-.thread-list > .thread-msg-user .help-toggle { border-color: var(--on-accent); }
+.thread-list > .thread-msg-user .help-toggle { color: var(--text); }
+.thread-list > .thread-msg-user .help-toggle { border-color: var(--line-strong); }
+.thread-list > .thread-msg-user .help-toggle:hover,
+.thread-list > .thread-msg-user .help-toggle[aria-expanded="true"] { border-color: var(--accent); color: var(--on-accent); }
 .thread-list > .thread-msg-user .help-more { color: var(--text); }
 
 /* GUI4-T05 */

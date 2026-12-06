@@ -406,19 +406,26 @@ def test_no_executable_html_and_the_css_block_keeps_the_thread_inside_the_width(
     assert css.count("/* EJC-T01: thread */") == 1
     block = css[css.index("/* EJC-T01: thread */"):]
     assert ".thread-msg-user" in block and ".thread-earlier-reviews" in block
-    assert "width: min(100%, 46rem)" in block                        # a message never exceeds the column
+    assert "width: min(100%, 46rem)" in block                        # review/table/decision cards and fallback fit the column
     assert "@media (max-width: 599.98px)" in block                  # the phone widths (360 and 390 px) use one column
     assert "100vw" not in block and not re.search(r"(?<!max-)width:\s*\d{3,}px", block)
     assert ".thread-list > .thread-card { width: 100%; }" in block
-    assert ".thread-list > .thread-msg-agent { align-self: flex-start; }" in block
-    assert ".thread-list > .thread-msg-user { align-self: flex-end; width: fit-content;" in block
+    assert ".thread-list > .thread-msg-agent { align-self: flex-start; width: fit-content; max-width: min(88%, 40rem); }" in block
+    assert ".thread-list > .thread-msg-agent:has(.thread-review, .thread-decision, .tool-approval-preview, .thread-function, .usage-table-wrap, table, select, textarea) { width: min(100%, 46rem); max-width: 100%; }" in block
+    assert ".thread-list > .thread-msg-user { align-self: flex-end; width: fit-content; max-width: min(85%, 38rem);" in block
+    phone_block = block[block.index("@media (max-width: 599.98px)"):]
+    assert ".thread-list > .thread-msg-agent { width: fit-content; max-width: 92%; }" in phone_block
+    assert ".thread-list > .thread-msg-user { width: fit-content; max-width: 92%; }" in phone_block
+    assert "max-width: 100%" in phone_block
 
 
 def test_user_bubble_keeps_links_and_help_readable():
-    """Round 3: inside the person's accent bubble every inherited colour is set from variables; the popover keeps --text."""
+    """GUI5-T09: the person's bubble uses --accent-soft with --text on body, header, links, and help; popover keeps --text."""
     block = CSS.read_text(encoding="utf-8")
     block = block[block.index("/* EJC-T01: thread */"):]
-    assert re.search(r"\.thread-msg-user a,[^{]*\.thread-msg-user \.hint-text,[^{]*\.thread-msg-user \.help-toggle \{ color: var\(--on-accent\); \}", block)
+    assert re.search(r"\.thread-list > \.thread-msg-user \{[^}]*background: var\(--accent-soft\);\s*color: var\(--text\);", block)
+    assert ".thread-list > .thread-msg-user .thread-card-head strong { color: var(--text); }" in block
+    assert re.search(r"\.thread-msg-user a,[^{]*\.thread-msg-user \.hint-text,[^{]*\.thread-msg-user \.help-toggle \{ color: var\(--text\); \}", block)
     assert ".thread-list > .thread-msg-user .help-more { color: var(--text); }" in block
     assert not re.search(r"#[0-9a-fA-F]{3,6}\b", block)         # variables only
 
@@ -470,3 +477,159 @@ def test_model_limit_texts_in_both_languages():
         ("thread.model_limit_only", "{model} has reached its usage limit.", "Se alcanzó el límite de uso de {model}."),
     ):
         assert f'"{key}": "{english}"' in en and f'"{key}": "{spanish}"' in es
+
+
+@needs_node
+def test_initial_user_message_deduplicates_across_overlapping_polls():
+    result = node({MODEL: 0}, """
+      const first = m0.mergeThread(m0.createThread(), {
+        status: "running", cursor: 1,
+        entries: [
+          {seq: 1, kind: "user_message", message_id: "initial:r1:1", text: "Cats"},
+          {seq: 1, kind: "launched", workflow_id: "social_post", has_request: true},
+        ],
+      });
+      const firstAfter = m0.pollAfter(first);
+      const overlap = m0.mergeThread(first, {
+        status: "waiting_human", cursor: 3,
+        entries: [
+          {seq: 1, kind: "user_message", message_id: "initial:r1:1", text: "Cats"},
+          {seq: 1, kind: "launched", workflow_id: "social_post", has_request: true},
+          {seq: 2, kind: "step", step_id: "create", attempt: 1},
+          {seq: 3, kind: "waiting", reason: "review", step_id: "create", attempt: 1,
+            decision: {type: "review", actions: ["approve", "changes", "reject"]}},
+        ],
+      });
+      const secondAfter = m0.pollAfter(overlap);
+      const later = m0.mergeThread(overlap, {
+        status: "running", cursor: 4,
+        entries: [
+          {seq: 3, kind: "waiting", reason: "review", step_id: "create", attempt: 1, decision: null},
+          {seq: 4, kind: "user_message", message_id: "gui-follow", text: "Keep it brief"},
+        ],
+      });
+      console.log(JSON.stringify({
+        firstAfter,
+        secondAfter,
+        overlapKinds: overlap.entries.map((e) => e.kind),
+        overlapIds: overlap.entries.map((e) => e.message_id || null),
+        laterKinds: later.entries.map((e) => e.kind),
+        laterIds: later.entries.map((e) => e.message_id || null),
+      }));
+    """)
+    assert result["firstAfter"] == 0 and result["secondAfter"] == 2
+    assert result["overlapKinds"] == ["user_message", "launched", "step", "waiting"]
+    assert result["overlapIds"] == ["initial:r1:1", None, None, None]
+    assert result["laterKinds"] == ["user_message", "launched", "step", "waiting", "user_message"]
+    assert result["laterIds"] == ["initial:r1:1", None, None, None, "gui-follow"]
+
+
+@needs_node
+def test_run_thread_dom_renders_opposed_bubbles_waiting_review_and_active_box():
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    thread_uri = json.dumps((JS / "thread.js").as_uri())
+    gui_mode_uri = json.dumps((JS / "gui-mode.js").as_uri())
+    i18n_uri = json.dumps((JS / "i18n.js").as_uri())
+    script = DOM_PRELUDE + f"""
+      const {{ setCurrentMode }} = await import({gui_mode_uri});
+      const {{ setLanguage }} = await import({i18n_uri});
+      const {{ render, html }} = await import({preact});
+      const {{ RunThread }} = await import({thread_uri});
+      document.hidden = false;
+      document.scrollingElement = {{ scrollTop: 0, clientHeight: 100, scrollHeight: 100 }};
+      document.addEventListener = () => {{}};
+      document.removeEventListener = () => {{}};
+      document.getElementById = () => null;
+      const reply = (payload, status = 200) => ({{ ok: status >= 200 && status < 300, status, json: async () => payload }});
+      const page = {{
+        status: "waiting_human",
+        cursor: 3,
+        stream_cursor: 3,
+        steps: [{{ id: "create", state: "waiting_human" }}],
+        entries: [
+          {{
+            seq: 1, kind: "user_message", message_id: "initial:run-1:1", message_kind: "initial",
+            text: "Cats\\n\\n7 of 10 queries",
+            inputs: {{ topic: "Cats", research_context: "7 of 10 queries" }},
+          }},
+          {{
+            seq: 1, kind: "launched", workflow_id: "social_post", project_name: "Social check",
+            conversation_title: "Social check", execution_mode: "auto", has_request: true,
+          }},
+          {{
+            seq: 2, kind: "step", step_id: "create", step_title: "Writes the post.",
+            text: "create completed", status: "completed", executor: {{ kind: "model", provider: "mock", model: "fixture" }},
+          }},
+          {{
+            seq: 3, kind: "waiting", reason: "review", step_id: "create", attempt: 1,
+            text: "Waiting: review",
+            decision: {{ type: "review", step_id: "create", attempt: 1, actions: ["approve", "changes", "reject"] }},
+          }},
+        ],
+      }};
+      const runView = {{
+        id: "run-1", workflow_id: "social_post", status: "waiting_human",
+        waiting: {{ reason: "review", step_id: "create", attempt: 1 }},
+        steps: [{{ id: "create", state: "waiting_human" }}],
+        artifacts: [{{
+          step_id: "create", attempt: 1,
+          data: {{ items: [{{ channel: "Instagram", text: "Post draft" }}] }},
+        }}],
+      }};
+      globalThis.fetch = async (path) => {{
+        const value = String(path);
+        if (value.startsWith("/gui/api/stream")) return reply({{}}, 400);
+        if (value === "/gui/api/inbox/policy") return reply({{ enabled: true, reason: "" }});
+        if (value.startsWith("/gui/api/threads/runs/")) return reply(page);
+        if (value === "/gui/api/runs/run-1") return reply(runView);
+        throw new Error("Unexpected fetch: " + value);
+      }};
+      setLanguage("en");
+      setCurrentMode("simple");
+      const root = document.createElement("div");
+      location._hash = "#new/run/run-1";
+      render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
+      await waitUntil(() => allElements(root).some((n) => hasClass(n, "thread-decision")) &&
+        allElements(root).some((n) => n.id === "thread-inbox-text" && !n.disabled), 5000, "waiting review thread");
+      const cards = allElements(root).filter((n) => hasClass(n, "thread-card"));
+      const userCards = cards.filter((n) => hasClass(n, "thread-msg-user"));
+      const agentCards = cards.filter((n) => hasClass(n, "thread-msg-agent"));
+      const reviewCard = agentCards.find((n) => allElements(n).some((c) => hasClass(c, "thread-review")));
+      const simpleSummary = {{
+        cardKinds: cards.map((n) => n.getAttribute("class")),
+        userCount: userCards.length,
+        agentCount: agentCards.length,
+        userText: userCards[0]?.textContent || "",
+        hasReviewTable: Boolean(reviewCard && allElements(reviewCard).some((c) => c.localName === "table")),
+        hasDecisionControls: Boolean(reviewCard && ["Approve", "Request changes", "Reject"]
+          .every((label) => reviewCard.textContent.includes(label))),
+        hasComposer: Boolean(allElements(root).find((n) => hasClass(n, "thread-composer"))),
+        allText: root.textContent,
+      }};
+      render(null, root);
+
+      setCurrentMode("advanced");
+      render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
+      await waitUntil(() => allElements(root).some((n) => hasClass(n, "thread-launched")), 5000, "advanced thread");
+      const advancedText = root.textContent;
+      const advancedHrefs = allElements(root).filter((n) => n.localName === "a").map((n) => n.getAttribute("href"));
+      render(null, root);
+      console.log(JSON.stringify({{ simpleSummary, advancedText, advancedHrefs }}));
+    """
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", cwd=STATIC_DIR, timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    data = json.loads(completed.stdout)
+    simple = data["simpleSummary"]
+    assert simple["userCount"] == 1 and simple["agentCount"] == 2
+    assert "thread-msg-user" in simple["cardKinds"][0]
+    assert "You" in simple["userText"] and "Cats" in simple["userText"] and "7 of 10 queries" in simple["userText"]
+    assert "topic" not in simple["userText"] and "research_context" not in simple["userText"]
+    assert not any("thread-launched" in cls for cls in simple["cardKinds"])
+    assert "Started Social check." not in simple["allText"]
+    assert simple["hasReviewTable"] and simple["hasDecisionControls"] and simple["hasComposer"]
+    assert "social_post" in data["advancedText"]
+    assert "topic" in data["advancedText"] and "research_context" in data["advancedText"]
+    assert "#runs/run-1" in data["advancedHrefs"]

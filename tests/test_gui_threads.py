@@ -72,16 +72,24 @@ def test_office_area_names_are_available_to_the_thread(monkeypatch):
 def test_review_thread_and_incremental_cursor(env):
     run_id = create(env)
     initial = get(env, run_id).json()
-    assert [entry["kind"] for entry in initial["entries"]] == ["launched"]
-    launch = initial["entries"][0]
+    # GUI5-T09: a non-sensitive run with non-empty inputs emits a synthetic user_message before launched on the same seq.
+    assert [entry["kind"] for entry in initial["entries"]] == ["user_message", "launched"]
+    user, launch = initial["entries"]
+    assert user["seq"] == launch["seq"]
+    assert user["message_id"] == f"initial:{run_id}:{launch['seq']}"
+    assert user["text"] == "Cats\n\nInstagram\n\nTeams\n\nPlain"
+    assert all(key not in user["text"] for key in ("topic", "platform", "audience", "instructions"))
+    assert user["inputs"] == {"topic": "Cats", "platform": "Instagram", "audience": "Teams", "instructions": "Plain"}
     assert (launch["workflow_id"], launch["project_name"], launch["execution_mode"]) == (
         "social_post", "Thread test", "auto")
+    assert launch["has_request"] is True
     assert launch["conversation_title"] == "Thread test"
     assert launch["workflow_title"]
     assert env.services.system.worker.process_once()
     reply = get(env, run_id, after=initial["cursor"]).json()
     assert reply["cursor"] > initial["cursor"]
     assert all(item["seq"] > initial["cursor"] for item in reply["entries"])
+    assert all(item["kind"] not in {"user_message", "launched"} for item in reply["entries"])
     assert [item["seq"] for item in reply["entries"]] == sorted(item["seq"] for item in reply["entries"])
     step = next(item for item in reply["entries"] if item["kind"] == "step")
     assert step["step_id"] == "create" and step["status"] == "completed"
@@ -150,7 +158,10 @@ def test_inbox_events_and_clean_text(env):
     store.db.log_event(run_id, "user.message", {"message_id": "m1", "kind": "note",
                                                 "text": "x" * 2100, "path": "C:/secret"})
     store.db.log_event(run_id, "user.message_consumed", {"message_id": "m1"})
-    messages = entries(env, run_id)[1:]
+    all_entries = entries(env, run_id)
+    assert [entry["kind"] for entry in all_entries] == ["user_message", "launched", "user_message", "message_consumed"]
+    assert all_entries[0]["message_id"] != "m1"
+    messages = all_entries[2:]
     assert [entry["kind"] for entry in messages] == ["user_message", "message_consumed"]
     assert len(messages[0]["text"]) == 2003 and "C:/secret" not in json.dumps(messages)
 
@@ -168,7 +179,7 @@ def test_bundle_run_is_read_from_its_own_store(env):
         "inputs": {"spec_text": "Synthetic requirement"}})
     assert response.status_code == 202, response.text
     run_id = response.json()["id"]
-    launch = entries(env, run_id)[0]
+    launch = next(entry for entry in entries(env, run_id) if entry["kind"] == "launched")
     assert launch["workflow_id"] == "spec_review" and launch["project_name"] == "Bundle thread"
 
 
@@ -257,3 +268,103 @@ def test_rnd_t10_a_bundle_run_gets_the_id_of_its_own_store(env):
     assert page["stream_cursor"] >= page["cursor"] >= 1
     assert read_after(bundle_store, page["stream_cursor"], run_id=run_id) == []
     assert read_after(bundle_store, 0, run_id=run_id)[-1]["id"] == page["stream_cursor"]
+
+
+def test_initial_request_entry_for_ask_once_and_social_post_and_overlap_cursor(env):
+    ask = env.client.post("/gui/api/runs", headers={"Authorization": f"Bearer {env.token}"}, json={
+        "workflow_id": "ask_once", "project_name": "Quick question",
+        "inputs": {"task": "Explain photosynthesis."}, "execution_mode": "local"})
+    assert ask.status_code == 202, ask.text
+    ask_id = ask.json()["id"]
+    ask_page = get(env, ask_id).json()
+    assert [entry["kind"] for entry in ask_page["entries"]] == ["user_message", "launched"]
+    ask_user, ask_launch = ask_page["entries"]
+    assert ask_user["seq"] == ask_launch["seq"]
+    assert ask_user["message_id"] == f"initial:{ask_id}:{ask_launch['seq']}"
+    assert ask_user["text"] == "Explain photosynthesis."
+    assert ask_user["inputs"] == {"task": "Explain photosynthesis."}
+    assert ask_launch["has_request"] is True
+    assert env.services.system.worker.process_once()
+
+    social = env.client.post("/gui/api/runs", headers={"Authorization": f"Bearer {env.token}"}, json={
+        "workflow_id": "social_post", "project_name": "Social check",
+        "inputs": {"topic": "Cats", "platform": "Instagram", "audience": "Teams",
+                   "instructions": "Plain", "research_context": "7 of 10 queries", "strategy_context": ""},
+        "execution_mode": "auto"})
+    assert social.status_code == 202, social.text
+    social_id = social.json()["id"]
+    initial = get(env, social_id).json()
+    social_user = initial["entries"][0]
+    assert social_user["text"] == "Cats\n\nInstagram\n\nTeams\n\nPlain\n\n7 of 10 queries"
+    for internal_key in ("topic", "platform", "audience", "instructions", "research_context", "strategy_context"):
+        assert internal_key not in social_user["text"]
+    assert list(social_user["inputs"]) == ["topic", "platform", "audience", "instructions", "research_context"]
+    assert env.services.system.worker.process_once()
+
+    full = get(env, social_id, after=0).json()
+    assert full["status"] == "waiting_human"
+    assert [entry["kind"] for entry in full["entries"]] == ["user_message", "launched", "step", "waiting"]
+    assert full["entries"][-1]["reason"] == "review"
+    overlap = get(env, social_id, after=max(0, initial["cursor"] - 1)).json()
+    assert overlap["entries"][0]["message_id"] == social_user["message_id"]
+    after_initial = get(env, social_id, after=initial["cursor"]).json()
+    assert [entry["kind"] for entry in after_initial["entries"]] == ["step", "waiting"]
+
+
+def test_initial_request_omitted_for_empty_missing_and_sensitive_or_restricted_runs(env):
+    from multiagent.gui import threads_api
+
+    sensitive_resp = env.client.post("/gui/api/runs", headers={"Authorization": f"Bearer {env.token}"}, json={
+        "workflow_id": "ask_once", "project_name": "Private run",
+        "inputs": {"task": "TOP_SECRET_REQUEST"}, "execution_mode": "local", "sensitive": True})
+    assert sensitive_resp.status_code == 202, sensitive_resp.text
+    sensitive_thread = get(env, sensitive_resp.json()["id"]).json()
+    assert [entry["kind"] for entry in sensitive_thread["entries"]] == ["launched"]
+    assert "TOP_SECRET_REQUEST" not in json.dumps(sensitive_thread)
+
+    base_run = env.services.runs.get(sensitive_resp.json()["id"])
+    for blank_inputs in ({}, {"task": "   "}, {"task": ""}):
+        blank_run = {**base_run, "request": {"workflow_id": "ask_once", "inputs": blank_inputs, "sensitive": False}}
+        blank_built = threads_api.build_thread(env.services, blank_run)
+        assert [entry["kind"] for entry in blank_built["entries"]] == ["launched"]
+        assert "has_request" not in blank_built["entries"][0]
+
+    for data_class in ("sensitive", "restricted"):
+        tagged = {**base_run, "data_class": data_class,
+                  "request": {"workflow_id": "ask_once", "inputs": {"task": "CLASSIFIED_INPUT"}, "sensitive": False}}
+        built = threads_api.build_thread(env.services, tagged)
+        assert [entry["kind"] for entry in built["entries"]] == ["launched"]
+        assert "CLASSIFIED_INPUT" not in json.dumps(built)
+
+    # A run of an office area already carries its area's class (RunServices._tag): each poll reads no office registry.
+    area_reads: list[str] = []
+    area_services = SimpleNamespace(
+        definitions=env.services.definitions,
+        projects=env.services.projects,
+        offices=SimpleNamespace(list=lambda: [], area_class=lambda bundle: area_reads.append(bundle) or "sensitive"),
+    )
+    for data_class, shown in (("sensitive", False), ("restricted", False), ("non_sensitive", True)):
+        area_run = {**base_run, "bundle": "office__hr", "data_class": data_class,
+                    "request": {"workflow_id": "ask_once", "inputs": {"task": "HR_REQUEST"}, "sensitive": False}}
+        area_built = threads_api.build_thread(area_services, area_run)
+        assert [entry["kind"] for entry in area_built["entries"]] == (
+            ["user_message", "launched"] if shown else ["launched"])
+        assert ("HR_REQUEST" in json.dumps(area_built)) is shown
+    assert area_reads == []
+
+
+def test_initial_request_text_leaves_out_local_path_inputs(env):
+    from multiagent.gui import threads_api
+
+    created = env.client.post("/gui/api/runs", headers={"Authorization": f"Bearer {env.token}"}, json={
+        "workflow_id": "ask_once", "project_name": "Path check",
+        "inputs": {"task": "Summarize the notes."}, "execution_mode": "local"})
+    assert created.status_code == 202, created.text
+    base_run = env.services.runs.get(created.json()["id"])
+    run = {**base_run, "request": {"workflow_id": "ask_once", "sensitive": False, "inputs": {
+        "task": "Summarize the notes.", "source_path": "C:/private/notes.txt", "path": "D:/private/other.txt"}}}
+    built = threads_api.build_thread(env.services, run)
+    user = built["entries"][0]
+    assert user["kind"] == "user_message" and user["text"] == "Summarize the notes."
+    assert user["inputs"] == {"task": "Summarize the notes."}
+    assert "/private/" not in json.dumps(built)        # _clean drops local-path keys; their values stay out of the text too
