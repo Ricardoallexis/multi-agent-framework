@@ -21,6 +21,9 @@ HELP_ES = ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "shell.js"
 NEW_SESSION_EN = ROOT / "multiagent" / "gui" / "static" / "i18n" / "en" / "new-session.js"
 NEW_SESSION_ES = ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "new-session.js"
 NODE = shutil.which("node")
+EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
+needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for browser geometry")
 
 
 def test_home_composer_recent_cards_and_responsive_fit():
@@ -56,6 +59,170 @@ def test_welcome_layout_keeps_the_composer_at_the_foot_and_recent_cards_clickabl
     assert '.ns-composer { position: relative; bottom: auto; z-index: 1; }' not in css
 
 
+def test_recent_grid_uses_full_width_for_one_card_and_two_columns_for_more():
+    css = CSS.read_text(encoding="utf-8")
+    assert ".ns-recent-grid:has(> .ns-recent-card:only-child) { grid-template-columns: minmax(0, 1fr); }" in css
+    assert ".ns-recent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));" in css
+    assert ".ns-recent-card:nth-child(n + 3) { display: none; }" in css
+    assert ".ns-recent-card:nth-child(n + 2) { display: none; }" in css
+
+
+@needs_node
+def test_recent_cards_keep_run_links_arrow_and_view_all_link():
+    source = (JS / "new-session.js").read_text(encoding="utf-8")
+    component = re.search(r"function RecentConversations\(\{ recent \}\) \{[\s\S]*?^\}", source, re.M)
+    assert component is not None
+    script = f"""
+      import {{ html }} from {json.dumps((ROOT / "multiagent" / "gui" / "static" / "vendor" / "htm-preact-standalone.module.js").as_uri())};
+      const RecentConversations = new Function("html", "t", "threadHref", "routeHref", "statusInfo", "Help", "helpFor", "errorText",
+        {json.dumps(component.group(0))} + "; return RecentConversations;")(
+        html, (key) => key === "new_session.view_all_conversations" ? "View all conversations" : key,
+        (id) => "#new/run/" + id, (route) => "#" + route,
+        () => ({{tone:"success",label:"Done"}}), () => null, () => ({{}}), (error) => error);
+      const nodes = [];
+      const visit = (node) => {{
+        if (Array.isArray(node)) return node.forEach(visit);
+        if (!node || typeof node !== "object") return;
+        nodes.push(node);
+        visit(node.props?.children);
+      }};
+      const render = (runs) => {{ nodes.length = 0; visit(RecentConversations({{recent:{{runs}}}})); return [...nodes]; }};
+      const one = render([{{id:"run-1",title:"First",status:"completed"}}]);
+      const oneCards = one.filter((node) => node.props?.class === "ns-recent-card");
+      const two = render([{{id:"run-1",title:"First",status:"completed"}},{{id:"run-2",title:"Second",status:"completed"}}]);
+      const twoCards = two.filter((node) => node.props?.class === "ns-recent-card");
+      console.log(JSON.stringify({{
+        oneHref:oneCards[0]?.props.href,
+        twoHrefs:twoCards.map((node) => node.props.href),
+        arrow:one.some((node) => node.props?.class === "ns-recent-arrow" && node.props?.["aria-hidden"] === "true"
+          && node.props.children === "→"),
+        viewAll:one.some((node) => node.type === "a" && node.props.href === "#runs"
+          && node.props.children === "View all conversations"),
+      }}));
+    """
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script],
+        capture_output=True, text=True, encoding="utf-8", timeout=30,
+    )
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {
+        "oneHref": "#new/run/run-1",
+        "twoHrefs": ["#new/run/run-1", "#new/run/run-2"],
+        "arrow": True,
+        "viewAll": True,
+    }
+
+
+@needs_node
+@needs_edge
+def test_recent_card_browser_focus_target_and_column_widths(tmp_path):
+    script = r"""
+      import { spawn } from "node:child_process";
+      import { readFileSync } from "node:fs";
+      import { createServer } from "node:net";
+      const css = readFileSync(process.argv[1], "utf8");
+      const edge = process.argv[2], profile = process.argv[3];
+      const port = await new Promise((resolve) => {
+        const server = createServer();
+        server.listen(0, "127.0.0.1", () => {
+          const value = server.address().port;
+          server.close(() => resolve(value));
+        });
+      });
+      const browser = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run",
+        `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1",
+        `--user-data-dir=${profile}`, "about:blank"], {stdio:"ignore"});
+      let ws;
+      try {
+        let version;
+        for (let i = 0; i < 150 && !version; i++) {
+          try { version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); }
+          catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
+        }
+        if (!version) throw new Error("Edge did not open its debugging port");
+        const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {method:"PUT"})).json();
+        ws = new WebSocket(target.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+        let next = 0;
+        const pending = new Map();
+        ws.onmessage = ({data}) => {
+          const message = JSON.parse(data);
+          if (pending.has(message.id)) {
+            pending.get(message.id)(message);
+            pending.delete(message.id);
+          }
+        };
+        const send = (method, params = {}) => new Promise((resolve) => {
+          const id = ++next;
+          pending.set(id, resolve);
+          ws.send(JSON.stringify({id, method, params}));
+        }).then((message) => {
+          if (message.error) throw new Error(`${method}: ${message.error.message}`);
+          return message.result;
+        });
+        const evaluate = async (expression) => (await send("Runtime.evaluate",
+          {expression, returnByValue:true})).result.value;
+        await send("Page.enable");
+        await send("Runtime.enable");
+        const card = `<a class="ns-recent-card" href="#new/run/example"><div class="ns-recent-card-head">
+          <strong>Example</strong><span class="ns-recent-end"><span class="ns-recent-status">Done</span>
+          <span class="ns-recent-arrow" aria-hidden="true">→</span></span></div></a>`;
+        const load = async (count, width, height) => {
+          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          const page = `<meta name="viewport" content="width=device-width,initial-scale=1">
+            <style>:root{--target:44px;--line:#ccc;--line-strong:#aaa;--panel:white;--text:black;
+              --muted:#555;--hover:#eee;--accent:#333} ${css}</style>
+            <div class="ns-welcome"><section class="ns-recent"><div class="ns-recent-head">Recent conversations</div>
+              <div class="ns-recent-grid">${card.repeat(count)}</div></section></div>`;
+          await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
+          for (let i = 0; i < 20; i++) {
+            if (await evaluate(`document.querySelectorAll('.ns-recent-card').length`) === count) break;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          await send("Input.dispatchKeyEvent", {type:"keyDown",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+          await send("Input.dispatchKeyEvent", {type:"keyUp",key:"Tab",code:"Tab",windowsVirtualKeyCode:9});
+          return evaluate(`(() => {
+            const grid = document.querySelector('.ns-recent-grid');
+            const cards = [...grid.querySelectorAll('.ns-recent-card')];
+            const first = cards[0], style = getComputedStyle(first);
+            return {gridWidth:grid.getBoundingClientRect().width,
+              cardWidth:first.getBoundingClientRect().width,
+              cardHeight:first.getBoundingClientRect().height,
+              decoration:style.textDecorationLine,
+              titleAlign:getComputedStyle(first.querySelector('strong')).textAlign,
+              outlineStyle:style.outlineStyle,
+              outlineWidth:parseFloat(style.outlineWidth),
+              focused:document.activeElement === first,
+              secondVisible:cards[1] ? getComputedStyle(cards[1]).display !== 'none' : false,
+              secondLeft:cards[1] ? cards[1].getBoundingClientRect().left : null,
+              firstLeft:first.getBoundingClientRect().left,
+              fits:document.documentElement.scrollWidth <= innerWidth};
+          })()`);
+        };
+        console.log(JSON.stringify({one:await load(1,1280,800),
+          two:await load(2,1280,800),mobile:await load(2,390,844)}));
+      } finally {
+        ws?.close();
+        browser.kill();
+      }
+    """
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script, str(CSS), str(EDGE), str(tmp_path / "edge-profile")],
+        capture_output=True, text=True, encoding="utf-8", timeout=45,
+    )
+    assert result.returncode == 0, result.stderr
+    measured = json.loads(result.stdout)
+    for case in measured.values():
+        assert case["decoration"] == "none" and case["titleAlign"] == "left"
+        assert case["focused"] and case["outlineStyle"] != "none" and case["outlineWidth"] >= 2
+        assert case["cardHeight"] >= 44 and case["fits"]
+    assert abs(measured["one"]["cardWidth"] - measured["one"]["gridWidth"]) <= 1
+    assert measured["two"]["secondVisible"]
+    assert measured["two"]["secondLeft"] > measured["two"]["firstLeft"]
+    assert not measured["mobile"]["secondVisible"]
+    assert abs(measured["mobile"]["cardWidth"] - measured["mobile"]["gridWidth"]) <= 1
+
+
 def test_conversation_log_stays_mounted_before_the_first_message():
     # A live region must be in the page before its first message, or screen readers may not announce it. Empty, it
     # leaves the flex flow, so the welcome view gains no gap from it.
@@ -74,7 +241,7 @@ def test_help_and_new_session_text_uses_system_catalog_wording():
         assert "paquete general" not in text
 
 
-@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@needs_node
 def test_limit_banner_fallback_focuses_composer_and_has_one_help_topic():
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     component = re.search(r"function LimitBanner\(\{[^\n]*\}\) \{[\s\S]*?^\}", source, re.M)
@@ -127,7 +294,7 @@ def test_limit_banner_fallback_focuses_composer_and_has_one_help_topic():
     assert json.loads(result.stdout) == {"button": True, "focused": 1, "limitHelpCount": 1}
 
 
-@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@needs_node
 def test_mock_test_run_notice_and_preview_preferences_do_not_retrigger_effect():
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     where_start = source.index('<div class="ns-where"')
@@ -243,7 +410,7 @@ def test_gui4_t04_mode_selector_and_single_model_labels_remain_accessible():
     assert "Tu mensaje se queda escrito" in help_es
 
 
-@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@needs_node
 def test_auto_effort_uses_existing_step_preferences_and_option_reason_precedence():
     script = f"""
       Object.defineProperty(globalThis, "navigator", {{value:{{language:"es-MX"}}, configurable:true}});

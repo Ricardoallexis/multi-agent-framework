@@ -16,9 +16,10 @@ CORE_SHEETS = [
     STATIC_DIR / "subagents-panel.css",
 ]
 # Navigation rows and buttons, not prose. «Pendientes» in the sidebar is a link row since GUI3-T05,
-# marked by aria-current and the accent bar like the other rows.
+# marked by aria-current and the accent bar like the other rows. Recent cards use a border, hover,
+# focus ring, and arrow to identify their destination without an underline.
 ALLOWED_NO_UNDERLINE = {".skip-link", ".side-item", ".session-row", "a.btn", ".ns-card", ".sub-item",
-                        ".side .views a.side-link"}
+                        ".side .views a.side-link", ".ns-recent-card"}
 
 
 def all_sheets():
@@ -68,3 +69,17 @@ def test_prose_links_keep_their_browser_underline_and_no_network_resources():
             if re.search(r"text-decoration\s*:\s*none\b", body):
                 for part in (p.strip() for p in prelude.split(",")):
                     assert part in ALLOWED_NO_UNDERLINE, f"{path.name}: {part} removes link underline"
+
+
+def test_recent_cards_have_visible_link_cues_without_an_underline():
+    css = strip_comments((STATIC_DIR / "new-session.css").read_text(encoding="utf-8"))
+    view = (STATIC_DIR / "js" / "new-session.js").read_text(encoding="utf-8")
+    card = rule(css, ".ns-recent-card")
+    hover = rule(css, ".ns-recent-card:hover")
+    focus = rule(css, ".ns-recent-card:focus-visible")
+    assert "text-decoration: none" in card and "text-align: left" in card
+    assert "min-height: var(--target)" in card
+    assert "border: 1px solid var(--line)" in card
+    assert "background: var(--hover)" in hover and "border-color: var(--line-strong)" in hover
+    assert "outline: 2px solid var(--accent)" in focus
+    assert 'class="ns-recent-arrow" aria-hidden="true">→</span>' in view

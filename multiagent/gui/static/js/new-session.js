@@ -186,7 +186,8 @@ function RecentConversations({ recent }) {
           const info = statusInfo(run.status);
           return html`<a key=${run.id} class="ns-recent-card" href=${threadHref(run.id)} ...${helpFor("chat.runs")}>
             <div class="ns-recent-card-head"><strong>${run.title || run.project_name || t("new_session.conversation")}</strong>
-              <span class=${"ns-recent-status tone-" + info.tone}>${info.label}</span></div>
+              <span class="ns-recent-end"><span class=${"ns-recent-status tone-" + info.tone}>${info.label}</span>
+                <span class="ns-recent-arrow" aria-hidden="true">→</span></span></div>
             <span class="sr-only">${t("new_session.continue_conversation")}</span>
           </a>`;
         })}
