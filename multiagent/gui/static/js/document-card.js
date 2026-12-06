@@ -14,7 +14,7 @@ import { currentMode } from "./gui-mode.js";
 export function DocumentView({ payload, onSave, mode = "advanced" }) {
   return html`<section class="document-card" aria-label=${t("thread.document.aria")}>
     <div class="document-actions">
-      <button type="button" class="btn secondary" ...${helpFor("thread.document_save")} onClick=${onSave}>${t("thread.document.save")}</button>
+      <button type="button" class="btn secondary small" ...${helpFor("thread.document_save")} onClick=${onSave}>${t("thread.document.save")}</button>
       <${Help} topic="thread.document_save" compact=${true} />
     </div>
     <details class="document-source" open=${mode === "advanced"}>

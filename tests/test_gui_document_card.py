@@ -98,14 +98,162 @@ def test_no_card_without_document():
 
 
 def test_card_in_both_modes():
-    # The card depends on the run alone: the thread mounts it for a completed run whatever the simple or advanced mode is.
+    # The card depends on the run alone: the current final ThreadCard mounts it for a completed run in simple or advanced mode.
     thread = ui_text((JS / "thread.js"))
-    assert 'thread.status === "completed" && html`<${DocumentCard} token=${token} runId=${runId} />`' in thread
+    cards = ui_text((JS / "thread-cards.js"))
+    assert "<${DocumentCard}" not in thread
+    assert 'entry.kind === "final" && status === "completed"' in cards
+    assert 'html`<${DocumentCard} token=${token} runId=${runId} />`' in cards
     assert 'mode=${currentMode()}' in ui_text((JS / "document-card.js"))
-    # The thread passes no mode prop; the card chooses its disclosure state at render time.
-    mount = next(line for line in thread.splitlines() if "<${DocumentCard}" in line)
+    # The card chooses its disclosure state at render time; ThreadCard passes no mode prop to DocumentCard.
+    mount = next(line for line in cards.splitlines() if "<${DocumentCard}" in line)
     assert not re.search(r"\bmode\b|showRawOutput|data-mode", mount), mount
     assert '"/gui/api/runs/"' not in ui_text((JS / "document-card.js"))  # the path comes from runPath
+
+
+@needs_node
+def test_document_card_lives_inside_current_final_bubble_and_works_in_both_modes():
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    static_dir = JS.parent
+    preact = json.dumps((static_dir / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    thread_uri = json.dumps((JS / "thread.js").as_uri())
+    gui_mode_uri = json.dumps((JS / "gui-mode.js").as_uri())
+    i18n_uri = json.dumps((JS / "i18n.js").as_uri())
+    script = DOM_PRELUDE + f"""
+      const {{ setCurrentMode }} = await import({gui_mode_uri});
+      const {{ setLanguage }} = await import({i18n_uri});
+      const {{ render, html }} = await import({preact});
+      const {{ RunThread }} = await import({thread_uri});
+      document.hidden = false;
+      document.scrollingElement = {{ scrollTop: 0, clientHeight: 100, scrollHeight: 100 }};
+      document.addEventListener = () => {{}};
+      document.removeEventListener = () => {{}};
+      const byId = (root, id) => allElements(root).find((node) => node.id === id) || null;
+      const downloads = [];
+      const createdUrls = [];
+      const revokedUrls = [];
+      const origCreateElement = document.createElement.bind(document);
+      document.createElement = (name) => {{
+        const node = origCreateElement(name);
+        if (name === "a") {{
+          node.click = () => downloads.push({{ href: node.href, download: node.download, rel: node.rel }});
+        }}
+        return node;
+      }};
+      URL.createObjectURL = (blob) => {{
+        createdUrls.push(blob);
+        return "blob:doc-" + createdUrls.length;
+      }};
+      URL.revokeObjectURL = (url) => revokedUrls.push(url);
+      const reply = (payload, status = 200) => ({{ ok: status >= 200 && status < 300, status, json: async () => payload }});
+      const page = {{
+        status: "completed",
+        cursor: 4,
+        stream_cursor: 4,
+        entries: [
+          {{ seq: 1, kind: "launched", workflow_id: "demo_flow", project_name: "Kitchen", conversation_title: "Kitchen" }},
+          {{ seq: 2, kind: "final", status: "completed", text: "Run completed", output: "Older draft" }},
+          {{ seq: 3, kind: "step", step_id: "finish", step_title: "Finalize.", text: "finish completed", status: "completed" }},
+          {{ seq: 4, kind: "final", status: "completed", text: "Run completed", output: {{ answer: "Final result" }} }},
+        ],
+      }};
+      let docFetches = 0;
+      globalThis.fetch = async (path) => {{
+        const value = String(path);
+        if (value.startsWith("/gui/api/stream")) return reply({{}}, 400);
+        if (value === "/gui/api/inbox/policy") return reply({{ enabled: false, reason: "off" }});
+        if (value.startsWith("/gui/api/threads/runs/")) return reply(page);
+        if (value === "/gui/api/runs/run-1/document") {{
+          docFetches += 1;
+          return reply({{ filename: "result-run-1.md", markdown: "# Final Report\\n\\nReady." }});
+        }}
+        throw new Error("Unexpected fetch: " + value);
+      }};
+
+      setLanguage("en");
+      const root = document.createElement("div");
+      document.getElementById = (id) => byId(root, id);
+      location._hash = "#new/run/run-1";
+      const summary = {{}};
+
+      for (const mode of ["simple", "advanced"]) {{
+        docFetches = 0;
+        downloads.length = 0;
+        createdUrls.length = 0;
+        revokedUrls.length = 0;
+        setCurrentMode(mode);
+        render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
+        await waitUntil(() => allElements(root).some((n) => hasClass(n, "document-card")), 5000, mode + " document card");
+
+        const section = root.childNodes[0];
+        const list = section.childNodes.find((n) => n.localName === "ol" && hasClass(n, "thread-list"));
+        const afterList = section.childNodes.slice(section.childNodes.indexOf(list) + 1);
+        const finals = allElements(list).filter((n) => n.localName === "li" && hasClass(n, "thread-final"));
+        const oldFinal = finals[0];
+        const currentFinal = finals[1];
+        const docCard = allElements(currentFinal).find((n) => hasClass(n, "document-card")) || null;
+        const details = docCard ? allElements(docCard).find((n) => n.localName === "details" && hasClass(n, "document-source")) : null;
+        const saveBtn = docCard ? allElements(docCard).find((n) => n.localName === "button" && n.textContent.includes("Save as Markdown")) : null;
+        const docHelp = details ? allElements(details).find((n) => hasClass(n, "help-toggle")) : null;
+        const docHint = details ? allElements(details).find((n) => n.id === "help-thread-document-hint") : null;
+        const docMore = details ? allElements(details).find((n) => n.id === "help-thread-document-more") : null;
+        const initialOpen = details ? details.hasAttribute("open") : null;
+        if (details && !initialOpen) details.setAttribute("open", "");
+        if (docHelp) {{
+          docHelp.emit("click", {{ target: docHelp, currentTarget: docHelp }});
+          await waitUntil(() => docHelp.getAttribute("aria-expanded") === "true" && !docMore.hidden, 5000, mode + " help open");
+        }}
+        saveBtn?.emit("click", {{ target: saveBtn, currentTarget: saveBtn }});
+
+        summary[mode] = {{
+          docFetches,
+          finalCount: finals.length,
+          oldFinalHasDoc: allElements(oldFinal).some((n) => hasClass(n, "document-card")),
+          currentFinalHasDoc: Boolean(docCard),
+          afterListClasses: afterList.map((n) => n.getAttribute?.("class") || n.localName),
+          afterListHasDoc: afterList.some((n) => hasClass(n, "document-card") || allElements(n).some((c) => hasClass(c, "document-card"))),
+          initialOpen,
+          saveBtnClass: saveBtn ? saveBtn.getAttribute("class") || "" : "",
+          saveInsideDetails: Boolean(details && saveBtn && allElements(details).includes(saveBtn)),
+          saveDescribedBy: saveBtn ? saveBtn.getAttribute("aria-describedby") || "" : "",
+          summaryDescribedBy: details ? allElements(details).find((n) => n.localName === "summary")?.getAttribute("aria-describedby") || "" : "",
+          preText: details ? allElements(details).find((n) => n.localName === "pre" && hasClass(n, "document-text"))?.textContent || "" : "",
+          docHelpExpanded: docHelp ? docHelp.getAttribute("aria-expanded") : null,
+          docHintVisible: Boolean(docHint && !docHint.hidden && docHint.textContent.includes("Markdown source")),
+          docMoreVisible: Boolean(docMore && !docMore.hidden && docMore.textContent.includes("plain text")),
+          downloads: [...downloads],
+          blobText: createdUrls[0] ? await createdUrls[0].text() : "",
+          revoked: [...revokedUrls],
+        }};
+        render(null, root);
+      }}
+      console.log(JSON.stringify(summary));
+    """
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", cwd=static_dir, timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    data = json.loads(completed.stdout)
+    for mode, expected_open in (("simple", False), ("advanced", True)):
+        entry = data[mode]
+        assert entry["docFetches"] == 1
+        assert entry["finalCount"] == 2
+        assert entry["oldFinalHasDoc"] is False
+        assert entry["currentFinalHasDoc"] is True
+        assert entry["afterListHasDoc"] is False
+        assert entry["afterListClasses"] == ["thread-end", "thread-composer"]
+        assert entry["initialOpen"] is expected_open
+        assert "btn" in entry["saveBtnClass"].split() and (
+            "small" in entry["saveBtnClass"].split() or "text" in entry["saveBtnClass"].split()
+        )
+        assert entry["saveInsideDetails"] is False
+        assert entry["saveDescribedBy"] == "help-thread-document-save-hint"
+        assert entry["summaryDescribedBy"] == "help-thread-document-hint"
+        assert entry["preText"] == "# Final Report\n\nReady."
+        assert entry["docHelpExpanded"] == "true" and entry["docHintVisible"] is True and entry["docMoreVisible"] is True
+        assert entry["downloads"] == [{"href": "blob:doc-1", "download": "result-run-1.md", "rel": "noopener"}]
+        assert entry["blobText"] == "# Final Report\n\nReady."
+        assert entry["revoked"] == ["blob:doc-1"]
 
 
 @needs_node

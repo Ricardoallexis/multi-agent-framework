@@ -9,7 +9,6 @@ import { errorText } from "./text.js";
 import { AcpCard, ThreadCard } from "./thread-cards.js";
 import { authHeaders } from "./auth.js";
 import { parseBlock, startStream } from "./stream.js";
-import { DocumentCard } from "./document-card.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { acpStartHref, acpThreadHref, navigate, routeHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
@@ -233,6 +232,9 @@ export function RunThread({ token, runId }) {
   const actFor = (entry) => (action, body) => act(action, body, { stepId: entry.step_id || entry.decision?.step_id || "", waitSeq: Number(entry.seq) });
   const bar = stepBar(runSteps, thread.entries, thread.status, decisions);
   const launched = thread.entries.find((entry) => entry.kind === "launched");
+  const currentFinal = thread.status === "completed"
+    ? [...thread.entries].reverse().find((entry) => entry.kind === "final") || null
+    : null;
   return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
     <div class="thread-head"><h3>${currentMode() === "simple" ? conversationTitle(launched) : t("thread.title")}</h3>
       ${currentMode() === "advanced" && html`<span class="muted">${runId}</span>`}
@@ -247,18 +249,18 @@ export function RunThread({ token, runId }) {
     <ol class="thread-list" role="log" aria-label=${t("thread.messages.aria")}>
       ${groupThread(thread.entries, thread.status).map((item) => item.type === "entry"
         ? html`<${ThreadCard} key=${entryKey(item.entry)} entry=${item.entry} status=${thread.status}
-          runId=${runId} token=${token} reviewView=${reviewView} busy=${busy} onAction=${actFor(item.entry)} limit=${runLimit} mode=${currentMode()} />`
+          runId=${runId} token=${token} reviewView=${reviewView} busy=${busy} onAction=${actFor(item.entry)} limit=${runLimit}
+          mode=${currentMode()} showDocument=${item.entry === currentFinal} />`
         : html`<li key=${item.key} class="thread-fold"><details class="thread-earlier-reviews">
           <summary>${earlierReviewLabel(item)}</summary>
           <ol class="thread-list">${item.entries.map((entry) => html`<${ThreadCard} key=${entryKey(entry)} entry=${entry}
             status=${thread.status} runId=${runId} token=${token} reviewView=${null} busy=${busy} onAction=${actFor(entry)}
-            mode=${currentMode()} />`)}</ol></details></li>`)}
+            mode=${currentMode()} showDocument=${false} />`)}</ol></details></li>`)}
     </ol>
     ${currentMode() === "simple" && reviewView?.waiting?.reason === "execute_step" && html`
       <${HumanActions} token=${token} view=${reviewView} onUpdate=${(updated) => { setReviewView(updated); load(true); }}
         onStale=${() => load(true)} />`}
     <div ref=${endRef} class="thread-end" aria-hidden="true"></div>
-    ${thread.status === "completed" && html`<${DocumentCard} token=${token} runId=${runId} />`}
     <${RunInbox} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)} />
   </section>`;
 }

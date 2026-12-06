@@ -1434,7 +1434,7 @@ Done steps never come back: the server keeps them, and the screen reads `pending
 
 ## Result document
 
-A completed run shows a «Documento» card under its thread, in the simple and in the advanced
+A completed run shows a «Documento» footer inside the final message of its thread, in the simple and in the advanced
 mode. It holds the result of the run as Markdown and a «Guardar como Markdown» button.
 
 - **What the document is.** The title is the first line of the workflow's `description`

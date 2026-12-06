@@ -634,3 +634,143 @@ def test_run_thread_dom_renders_opposed_bubbles_waiting_review_and_active_box():
     assert "social_post" in data["advancedText"]
     assert "topic" in data["advancedText"] and "research_context" in data["advancedText"]
     assert "#runs/run-1" in data["advancedHrefs"]
+
+
+def test_document_footer_integrates_into_final_bubble_with_contrast():
+    """GUI5-T11: .document-card is styled as a compact bubble footer with --panel/--bg/--text contrast >= 4.5:1."""
+    from test_gui2_components import contrast, rule, themes
+
+    raw_block = CSS.read_text(encoding="utf-8").split("/* EJC-T01: thread */", 1)[1]
+    block = re.sub(r"/\*.*?\*/", "", raw_block, flags=re.S)
+    card = rule(block, ".document-card")
+    assert "width: 100%" in card and "margin-top: 8px" in card and "padding: 0" in card and "border: 0" in card
+    btn = rule(block, ".thread-final .document-actions .btn")
+    assert "min-height: var(--target)" in btn
+    assert "background: var(--panel)" in btn and "color: var(--text)" in btn
+    hover = rule(block, ".thread-final .document-actions .btn:hover:not(:disabled)")
+    assert "background: var(--line-strong)" in hover
+    pre = rule(block, ".thread-final .document-text")
+    assert "background: var(--bg)" in pre and "color: var(--text)" in pre
+    assert "border: 1px solid var(--line)" in pre
+    phone_block = block[block.index("@media (max-width: 599.98px)"):]
+    assert "width: auto" in rule(phone_block, ".document-card .document-actions .btn")
+    assert not re.search(r"#[0-9a-fA-F]{3,6}\b", block)
+    for theme, colours in themes().items():
+        for bg in ("panel", "bg", "hover", "line-strong"):
+            assert contrast(colours["text"], colours[bg]) >= 4.5, (theme, bg)
+
+
+@needs_node
+def test_completed_run_thread_mounts_document_inside_current_final_bubble_only():
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    thread_uri = json.dumps((JS / "thread.js").as_uri())
+    gui_mode_uri = json.dumps((JS / "gui-mode.js").as_uri())
+    i18n_uri = json.dumps((JS / "i18n.js").as_uri())
+    script = DOM_PRELUDE + f"""
+      const {{ setCurrentMode }} = await import({gui_mode_uri});
+      const {{ setLanguage }} = await import({i18n_uri});
+      const {{ render, html }} = await import({preact});
+      const {{ RunThread }} = await import({thread_uri});
+      document.hidden = false;
+      document.scrollingElement = {{ scrollTop: 0, clientHeight: 100, scrollHeight: 100 }};
+      document.addEventListener = () => {{}};
+      document.removeEventListener = () => {{}};
+      document.getElementById = () => null;
+      const downloads = [];
+      const origCreate = document.createElement.bind(document);
+      document.createElement = (tag) => {{
+        const el = origCreate(tag);
+        if (tag === "a") el.click = () => downloads.push(el.download);
+        return el;
+      }};
+      URL.createObjectURL = () => "blob:thread-doc";
+      URL.revokeObjectURL = () => {{}};
+      const reply = (payload, status = 200) => ({{ ok: status >= 200 && status < 300, status, json: async () => payload }});
+      const page = {{
+        status: "completed",
+        cursor: 3,
+        stream_cursor: 3,
+        entries: [
+          {{ seq: 1, kind: "launched", workflow_id: "weekly_menu", conversation_title: "Weekly menu" }},
+          {{ seq: 2, kind: "final", status: "completed", text: "Run completed", output: "First pass" }},
+          {{ seq: 3, kind: "final", status: "completed", text: "Run completed", output: "Final answer" }},
+        ],
+      }};
+      globalThis.fetch = async (path) => {{
+        const value = String(path);
+        if (value.startsWith("/gui/api/stream")) return reply({{}}, 400);
+        if (value === "/gui/api/inbox/policy") return reply({{ enabled: false, reason: "off" }});
+        if (value.startsWith("/gui/api/threads/runs/")) return reply(page);
+        if (value === "/gui/api/runs/run-2/document") return reply({{ filename: "menu.md", markdown: "# Weekly menu" }});
+        throw new Error("Unexpected fetch: " + value);
+      }};
+      setLanguage("en");
+      const root = document.createElement("div");
+      location._hash = "#new/run/run-2";
+      const out = {{}};
+      for (const mode of ["simple", "advanced"]) {{
+        downloads.length = 0;
+        setCurrentMode(mode);
+        render(html`<${{RunThread}} token="fake" runId="run-2" />`, root);
+        await waitUntil(() => allElements(root).some((n) => hasClass(n, "document-source")), 5000, mode + " thread doc");
+        const section = root.childNodes[0];
+        const list = section.childNodes.find((n) => n.localName === "ol" && hasClass(n, "thread-list"));
+        const after = section.childNodes.slice(section.childNodes.indexOf(list) + 1);
+        const finals = allElements(list).filter((n) => n.localName === "li" && hasClass(n, "thread-final"));
+        const save = allElements(finals[1]).find((n) => n.localName === "button" && n.textContent.includes("Save as Markdown"));
+        save?.emit("click", {{ target: save, currentTarget: save }});
+        out[mode] = {{
+          outsideClasses: after.map((n) => n.getAttribute?.("class") || n.localName),
+          outsideHasSaveOrSource: after.some((n) => n.textContent.includes("Save as Markdown") || n.textContent.includes("Document source")),
+          oldHasDoc: allElements(finals[0]).some((n) => hasClass(n, "document-card")),
+          currentHasSave: Boolean(save),
+          currentHasSource: allElements(finals[1]).some((n) => n.localName === "details" && hasClass(n, "document-source")),
+          sourceOpen: allElements(finals[1]).find((n) => n.localName === "details" && hasClass(n, "document-source"))?.hasAttribute("open"),
+          downloads: [...downloads],
+        }};
+        render(null, root);
+      }}
+      console.log(JSON.stringify(out));
+    """
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", cwd=STATIC_DIR, timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    data = json.loads(completed.stdout)
+    for mode, expected_open in (("simple", False), ("advanced", True)):
+        row = data[mode]
+        assert row["outsideClasses"] == ["thread-end", "thread-composer"]
+        assert row["outsideHasSaveOrSource"] is False
+        assert row["oldHasDoc"] is False
+        assert row["currentHasSave"] is True and row["currentHasSource"] is True
+        assert row["sourceOpen"] is expected_open
+        assert row["downloads"] == ["menu.md"]
+
+
+@needs_node
+def test_thread_card_mounts_the_document_only_when_asked():
+    """GUI5-T11: ThreadCard mounts DocumentCard (and its GET /document) only when RunThread asks for the current final."""
+    result = node({CARDS: 0}, """
+      const docs = (v) => {
+        let count = 0;
+        const walk = (n) => {
+          if (n === null || n === undefined || typeof n !== "object") return;
+          if (Array.isArray(n)) { n.forEach(walk); return; }
+          if (typeof n.type === "function" && n.type.name === "DocumentCard") count += 1;
+          walk((n.props || {}).children);
+        };
+        walk(v);
+        return count;
+      };
+      const entry = {seq: 4, kind: "final", status: "completed", text: "Run completed", output: "Done"};
+      const props = {entry, status: "completed", runId: "r1", token: "t", reviewView: null, busy: false, onAction() {},
+        mode: "simple"};
+      console.log(JSON.stringify({
+        byDefault: docs(m0.ThreadCard(props)),
+        off: docs(m0.ThreadCard({...props, showDocument: false})),
+        on: docs(m0.ThreadCard({...props, showDocument: true})),
+        running: docs(m0.ThreadCard({...props, status: "running", showDocument: true})),
+      }));
+    """)
+    assert result == {"byDefault": 0, "off": 0, "on": 1, "running": 0}

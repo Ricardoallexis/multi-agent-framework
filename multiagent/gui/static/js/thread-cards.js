@@ -8,6 +8,7 @@ import { errorText, fmtJson } from "./text.js";
 import { readable, simpleReadable } from "./readable.js";
 import { actionsFor, changesBody, detailHref, modelLimitNotice, previousStepIds, quoteInto, reviewArtifact, showRawOutput,
   threadLinksFor, conversationTitle } from "./thread-model.js";
+import { DocumentCard } from "./document-card.js";
 import { t } from "./i18n.js";
 
 const LABELS = {
@@ -335,7 +336,7 @@ function FunctionContext({ entry, mode }) {
         <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.prior_outputs)}</pre></details>`}</section>`}</div>`;
 }
 
-export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAction, limit = null, mode = "advanced" }) {
+export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAction, limit = null, mode = "advanced", showDocument = false }) {
   const links = threadLinksFor(entry, mode);
   const details = detailHref(runId);
   const raw = showRawOutput(mode);
@@ -387,6 +388,7 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
       <summary ...${helpFor("thread.output_full")}>${t("thread.output.full")}</summary>
       <${Help} topic="thread.output_full" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.output)}</pre></details>`}
     ${raw && output && html`<pre class="thread-output">${output}</pre>`}
+    ${entry.kind === "final" && status === "completed" && showDocument && html`<${DocumentCard} token=${token} runId=${runId} />`}
   </li>`;
 }
 
