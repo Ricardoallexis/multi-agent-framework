@@ -33,7 +33,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(
   font-weight: 600; text-decoration: none; }
 .skip-link:focus { top: 8px; }
 .topbar { grid-area: 1 / 1 / 2 / -1; position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 12px;
-  min-height: var(--bar-h); padding: 8px 16px; background: var(--chrome); border-bottom: 1px solid var(--line); }
+  min-height: var(--bar-h); padding: 5px 16px; background: var(--chrome); border-bottom: 1px solid var(--line); }
 .topbar h1 { font-size: .9375rem; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .content h2 { font-size: 1.25rem; line-height: 1.3; font-weight: 600; }
 .menu-only { display: none; align-items: center; gap: 8px; position: relative; }
@@ -125,7 +125,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(
 }
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none !important; } }
 @media (max-width: 599.98px) {
-  .topbar { flex-wrap: wrap; gap: 4px 8px; padding: 8px; }
+  .topbar { flex-wrap: wrap; gap: 4px 8px; padding: 5px 8px; }
   .topbar h1 { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .topbar .badge { margin-left: auto; padding: 4px 8px; }
   .topbar .badge ~ .badge { margin-left: 0; }

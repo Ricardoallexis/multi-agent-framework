@@ -89,7 +89,6 @@ export default {
   "new_session.conversation": "Conversation",
   "new_session.you_prefix": "You: ",
   "new_session.assistant_prefix": "Assistant: ",
-  "new_session.starter_options": "Ways to start",
   "new_session.workflows": "Workflows",
   "new_session.origin": "Source: {origin}",
   "new_session.proposed_by_model": "Suggested by a model",

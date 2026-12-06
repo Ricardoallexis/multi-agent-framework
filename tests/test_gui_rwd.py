@@ -204,6 +204,26 @@ def test_controls_and_shell_navigation_meet_target_height_and_wrap():
     assert "min-width: 0" in rule(app, ".views button")
 
 
+def test_desktop_topbar_fits_within_bar_height_and_document_disclosure_wraps():
+    """Verify .topbar stays within --bar-h (56 px) so .topbar + .sidebar equals 100vh on desktop, and .document-disclosure wraps cleanly."""
+    app = read_sheet(STATIC_DIR / "app.css")
+    ns_css = read_sheet(STATIC_DIR / "new-session.css")
+    bar_h = int(re.search(r"--bar-h:\s*(\d+)px", rule(app, ":root"))[1])
+    target = int(re.search(r"--target:\s*(\d+)px", rule(app, ":root"))[1])
+    for scope_name, scope_css in (("desktop", app), ("phone", all_media(app, PHONE_QUERY))):
+        topbar = rule(scope_css, ".topbar")
+        pad = re.search(r"padding:\s*(\d+)px", topbar)
+        assert pad, f"{scope_name} .topbar missing vertical padding"
+        # button min-height (--target = 44 px) + top/bottom padding + 1 px bottom border must not exceed --bar-h (56 px).
+        assert target + 2 * int(pad[1]) + 1 <= bar_h, f"{scope_name} .topbar exceeds {bar_h}px"
+    disclosure = rule(ns_css, ".document-disclosure")
+    assert "flex-wrap: wrap" in disclosure and "display: flex" in disclosure
+    source = rule(ns_css, ".document-disclosure > .document-source")
+    assert "min-width: 0" in source and "max-width: 100%" in source
+    # Advanced mode opens the source: open, it keeps the bubble's width (as a block did) and the "?" stays on its row.
+    assert "flex: 1 1 0" in rule(ns_css, ".document-disclosure > .document-source[open]")
+
+
 # --- 2. One static check per view in the specification -------------------------------------------------------------
 
 def test_view_new_session_rwd():

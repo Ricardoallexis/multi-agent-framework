@@ -234,6 +234,11 @@
 .document-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .thread-final .document-actions .btn { min-height: var(--target); background: var(--panel); color: var(--text); }
 .thread-final .document-actions .btn:hover:not(:disabled) { background: var(--line-strong); }
+.document-disclosure { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 4px 8px; margin-top: 8px; }
+.document-disclosure > .document-source { flex: 0 1 auto; min-width: 0; max-width: 100%; margin-top: 0; }
+.document-disclosure > .document-source[open] { flex: 1 1 0; } /* open, the source keeps the bubble's width and the "?" its row */
+.document-disclosure > .help-block.compact { margin-top: 10px; }
+.document-disclosure > .help-block.compact.open { flex: 1 1 100%; margin-top: 4px; }
 .document-source { margin-top: 8px; }
 .thread-final .document-text { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); font: .8125rem var(--mono); }
 .thread-function, .thread-function-failure { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin-top: 8px; }

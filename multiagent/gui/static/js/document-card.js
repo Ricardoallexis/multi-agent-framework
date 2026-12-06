@@ -17,11 +17,13 @@ export function DocumentView({ payload, onSave, mode = "advanced" }) {
       <button type="button" class="btn secondary small" ...${helpFor("thread.document_save")} onClick=${onSave}>${t("thread.document.save")}</button>
       <${Help} topic="thread.document_save" compact=${true} />
     </div>
-    <details class="document-source" open=${mode === "advanced"}>
-      <summary ...${helpFor("thread.document")}>${t("thread.document.source")}</summary>
+    <div class="document-disclosure">
+      <details class="document-source" open=${mode === "advanced"}>
+        <summary ...${helpFor("thread.document")}>${t("thread.document.source")}</summary>
+        <pre class="document-text">${payload.markdown}</pre>
+      </details>
       <${Help} topic="thread.document" compact=${true} />
-      <pre class="document-text">${payload.markdown}</pre>
-    </details>
+    </div>
   </section>`;
 }
 

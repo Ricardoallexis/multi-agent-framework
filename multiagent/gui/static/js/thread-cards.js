@@ -351,6 +351,7 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   const output = entry.kind === "final" ? entry.error || (entry.output == null ? "" :
     typeof entry.output === "string" ? entry.output : raw ? JSON.stringify(entry.output, null, 2) : "") : "";
   const finalText = entry.kind === "final" && !entry.error && typeof finalValue === "string" ? finalValue : output;
+  const duplicatePlainFinal = !objectOutput && !entry.error && typeof entry.output === "string" && Boolean(finalText) && entry.output === finalText;
   const notice = entry.kind === "final" ? modelLimitNotice(limit) : null;   // EJC-T01: only what the run detail sent
   const failed = entry.kind === "final" && entry.status === "failed";
   const rawUserInputs = raw && entry.kind === "user_message" && filled(entry.inputs);
@@ -384,7 +385,7 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
       onAction=${onAction} runId=${runId} token=${token} mode=${mode} />`}
     ${!raw && objectOutput && html`<div class="thread-final-readable"><${ReadableValue} node=${simpleReadable(finalValue)} openLong=${true} /></div>`}
     ${!raw && !objectOutput && finalText && html`<p class="thread-final-text">${finalText}</p>`}
-    ${!raw && entry.kind === "final" && entry.output != null && html`<details class="thread-json">
+    ${!raw && entry.kind === "final" && entry.output != null && !duplicatePlainFinal && html`<details class="thread-json">
       <summary ...${helpFor("thread.output_full")}>${t("thread.output.full")}</summary>
       <${Help} topic="thread.output_full" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.output)}</pre></details>`}
     ${raw && output && html`<pre class="thread-output">${output}</pre>`}

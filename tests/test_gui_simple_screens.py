@@ -170,16 +170,58 @@ def test_simple_final_has_readable_text_and_full_output_in_a_closed_disclosure()
           else { out.push(n); nodes(n.props?.children, out); } } return out; };
         const parts = nodes(view);
         const disclosure = parts.find((n) => n.type === "details" && n.props.class === "thread-json");
-        const full = nodes(disclosure).find((n) => n.type === "pre");
+        const full = disclosure ? nodes(disclosure).find((n) => n.type === "pre") : null;
         return {text: parts.find((n) => n.props?.class === "thread-final-text")?.props.children,
-          open: disclosure.props.open === true, visiblePre: parts.filter((n) => n.type === "pre" && n !== full).length};
+          hasDisclosure: Boolean(disclosure),
+          open: disclosure ? disclosure.props.open === true : null,
+          visiblePre: parts.filter((n) => n.type === "pre" && n !== full).length};
       };
-      // A string saved as a JSON string literal is decoded; a plain text keeps every backslash, as a Windows path needs.
+      // A string saved as a JSON string literal is decoded (Full output stays); identical plain text omits Full output.
       console.log(JSON.stringify({encoded: draw(JSON.stringify("Line one\\nLine two")),
         path: draw("Saved to C:\\\\new\\\\notes.txt")}));
     """)
-    assert result["encoded"] == {"text": "Line one\nLine two", "open": False, "visiblePre": 0}
-    assert result["path"] == {"text": "Saved to C:\\new\\notes.txt", "open": False, "visiblePre": 0}
+    assert result["encoded"] == {"text": "Line one\nLine two", "hasDisclosure": True, "open": False, "visiblePre": 0}
+    assert result["path"] == {"text": "Saved to C:\\new\\notes.txt", "hasDisclosure": False, "open": None, "visiblePre": 0}
+
+
+@needs_node
+def test_simple_final_keeps_full_output_only_when_it_adds_detail():
+    result = node({CARDS: 0}, """
+      const draw = (entry, mode = "simple") => {
+        const view = m0.ThreadCard({entry: {kind: "final", seq: 4, status: entry.error ? "failed" : "completed", ...entry},
+          status: entry.error ? "failed" : "completed", runId: "r", token: "t", reviewView: null, busy: false, onAction() {}, mode});
+        const nodes = (n, out = []) => { if (n && typeof n === 'object') { if (Array.isArray(n)) n.forEach((v) => nodes(v, out));
+          else { out.push(n); nodes(n.props?.children, out); } } return out; };
+        const parts = nodes(view);
+        const disclosure = parts.find((n) => n.type === "details" && n.props.class === "thread-json");
+        return {
+          hasDisclosure: Boolean(disclosure),
+          text: parts.find((n) => n.props?.class === "thread-final-text")?.props.children ?? null,
+          rawOutput: parts.find((n) => n.type === "pre" && n.props?.class === "thread-output")?.props.children ?? null,
+        };
+      };
+      console.log(JSON.stringify({
+        plain: draw({output: "All done."}),
+        jsonString: draw({output: JSON.stringify("All done.")}),
+        jsonObject: draw({output: '{"answer": "All done."}'}),
+        number: draw({output: 42}),
+        failedWithOutput: draw({error: "Step failed", output: "Partial text"}),
+        object: draw({output: {answer: "All done."}}),
+        boolean: draw({output: true}),
+        empty: draw({output: ""}),
+        advanced: draw({output: "All done."}, "advanced"),
+      }));
+    """)
+    assert result["plain"] == {"hasDisclosure": False, "text": "All done.", "rawOutput": None}
+    assert result["jsonString"] == {"hasDisclosure": True, "text": "All done.", "rawOutput": None}
+    assert result["jsonObject"] == {"hasDisclosure": True, "text": None, "rawOutput": None}
+    assert result["number"] == {"hasDisclosure": True, "text": None, "rawOutput": None}
+    assert result["failedWithOutput"] == {"hasDisclosure": True, "text": "Step failed", "rawOutput": None}
+    assert result["object"] == {"hasDisclosure": True, "text": None, "rawOutput": None}
+    assert result["boolean"] == {"hasDisclosure": True, "text": None, "rawOutput": None}
+    assert result["empty"] == {"hasDisclosure": True, "text": None, "rawOutput": None}
+    # Advanced mode is unchanged: no disclosure, the output itself in its own block.
+    assert result["advanced"] == {"hasDisclosure": False, "text": None, "rawOutput": "All done."}
 
 
 @needs_node

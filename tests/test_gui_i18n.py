@@ -219,3 +219,16 @@ def test_plan_event_warning_translations_exist_and_switch_languages():
             "plans.thread.eventsLimit": "Solo se pudieron revisar los primeros 10 000 eventos del grupo para actualizar el plan.",
         },
     }
+
+
+@needs_node
+def test_retired_orphan_keys_are_absent_and_dictionaries_keep_parity():
+    dictionaries = _dictionary_keys()
+    for name, retired in (
+        ("i18n/thread.js", ("thread.document.title", "thread.inbox.write")),
+        ("i18n/new-session.js", ("new_session.starter_options",)),
+    ):
+        for lang in ("en", "es"):
+            keys = set(dictionaries[name][lang])
+            present = sorted(key for key in retired if key in keys)
+            assert not present, (name, lang, present)

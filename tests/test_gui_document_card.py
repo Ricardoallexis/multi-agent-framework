@@ -195,15 +195,19 @@ def test_document_card_lives_inside_current_final_bubble_and_works_in_both_modes
         const docCard = allElements(currentFinal).find((n) => hasClass(n, "document-card")) || null;
         const details = docCard ? allElements(docCard).find((n) => n.localName === "details" && hasClass(n, "document-source")) : null;
         const saveBtn = docCard ? allElements(docCard).find((n) => n.localName === "button" && n.textContent.includes("Save as Markdown")) : null;
-        const docHelp = details ? allElements(details).find((n) => hasClass(n, "help-toggle")) : null;
-        const docHint = details ? allElements(details).find((n) => n.id === "help-thread-document-hint") : null;
-        const docMore = details ? allElements(details).find((n) => n.id === "help-thread-document-more") : null;
+        const docHint = docCard ? allElements(docCard).find((n) => n.id === "help-thread-document-hint") : null;
+        const docMore = docCard ? allElements(docCard).find((n) => n.id === "help-thread-document-more") : null;
+        const docHelp = docCard ? allElements(docCard).find((n) => n.localName === "button" && n.getAttribute("aria-controls") === "help-thread-document-more") : null;
+        const detailsElements = details ? allElements(details) : [];
+        const docHelpInsideDetails = Boolean(docHelp && detailsElements.includes(docHelp));
         const initialOpen = details ? details.hasAttribute("open") : null;
-        if (details && !initialOpen) details.setAttribute("open", "");
+        let helpOpenedWhileClosed = null;
         if (docHelp) {{
           docHelp.emit("click", {{ target: docHelp, currentTarget: docHelp }});
           await waitUntil(() => docHelp.getAttribute("aria-expanded") === "true" && !docMore.hidden, 5000, mode + " help open");
+          helpOpenedWhileClosed = Boolean(details && !details.hasAttribute("open"));
         }}
+        if (details && !initialOpen) details.setAttribute("open", "");
         saveBtn?.emit("click", {{ target: saveBtn, currentTarget: saveBtn }});
 
         summary[mode] = {{
@@ -214,11 +218,13 @@ def test_document_card_lives_inside_current_final_bubble_and_works_in_both_modes
           afterListClasses: afterList.map((n) => n.getAttribute?.("class") || n.localName),
           afterListHasDoc: afterList.some((n) => hasClass(n, "document-card") || allElements(n).some((c) => hasClass(c, "document-card"))),
           initialOpen,
+          helpOpenedWhileClosed,
+          docHelpInsideDetails,
           saveBtnClass: saveBtn ? saveBtn.getAttribute("class") || "" : "",
-          saveInsideDetails: Boolean(details && saveBtn && allElements(details).includes(saveBtn)),
+          saveInsideDetails: Boolean(details && saveBtn && detailsElements.includes(saveBtn)),
           saveDescribedBy: saveBtn ? saveBtn.getAttribute("aria-describedby") || "" : "",
-          summaryDescribedBy: details ? allElements(details).find((n) => n.localName === "summary")?.getAttribute("aria-describedby") || "" : "",
-          preText: details ? allElements(details).find((n) => n.localName === "pre" && hasClass(n, "document-text"))?.textContent || "" : "",
+          summaryDescribedBy: details ? detailsElements.find((n) => n.localName === "summary")?.getAttribute("aria-describedby") || "" : "",
+          preText: details ? detailsElements.find((n) => n.localName === "pre" && hasClass(n, "document-text"))?.textContent || "" : "",
           docHelpExpanded: docHelp ? docHelp.getAttribute("aria-expanded") : null,
           docHintVisible: Boolean(docHint && !docHint.hidden && docHint.textContent.includes("Markdown source")),
           docMoreVisible: Boolean(docMore && !docMore.hidden && docMore.textContent.includes("plain text")),
@@ -243,6 +249,8 @@ def test_document_card_lives_inside_current_final_bubble_and_works_in_both_modes
         assert entry["afterListHasDoc"] is False
         assert entry["afterListClasses"] == ["thread-end", "thread-composer"]
         assert entry["initialOpen"] is expected_open
+        assert entry["helpOpenedWhileClosed"] is (not expected_open)
+        assert entry["docHelpInsideDetails"] is False
         assert "btn" in entry["saveBtnClass"].split() and (
             "small" in entry["saveBtnClass"].split() or "text" in entry["saveBtnClass"].split()
         )
@@ -267,6 +275,24 @@ def test_simple_document_source_is_closed_and_save_is_outside_it():
         saveOutside: !walk(details).some((n) => n.type === 'button') && walk(actions).some((n) => n.type === 'button')}));
     """)
     assert result == {"open": False, "source": True, "saveOutside": True}
+
+
+@needs_node
+def test_document_help_sits_outside_closed_details_in_simple_mode():
+    result = run_node("""
+      const view = card.DocumentView({payload: {markdown: '# Result'}, onSave() {}, mode: 'simple'});
+      const nodes = walk(view);
+      const details = nodes.find((n) => n.type === 'details' && n.props?.class === 'document-source');
+      const disclosure = nodes.find((n) => n.props && n.props.class === 'document-disclosure');
+      const isDocHelp = (n) => typeof n.type === 'function' && n.props?.topic === 'thread.document';
+      console.log(JSON.stringify({
+        open: details.props.open === true,
+        helpInDetails: walk(details).some(isDocHelp),
+        helpInDisclosure: Boolean(disclosure && walk(disclosure).some(isDocHelp)),
+        helpInCard: nodes.some(isDocHelp),
+      }));
+    """)
+    assert result == {"open": False, "helpInDetails": False, "helpInDisclosure": True, "helpInCard": True}
 
 
 @needs_node
