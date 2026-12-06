@@ -61,7 +61,6 @@ export default {
   "shell.used": "used",
   "shell.hide_sidebar": "Hide the sidebar",
   "shell.show_sidebar": "Show the sidebar",
-  "shell.show_panel": "Show the context panel",
   "shell.resize_sidebar": "Resize the sidebar",
   "shell.resize_panel": "Resize the context panel",
   "shell.offices_heading": "Offices",

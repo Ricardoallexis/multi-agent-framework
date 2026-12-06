@@ -242,8 +242,6 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
     </header>
     ${sideGone && html`<button type="button" class="edge-tab edge-side" ref=${edgeSideButton} data-help-exempt="navigation" aria-keyshortcuts="Control+B"
       title=${t("shell.show_sidebar") + " (Ctrl+B)"} aria-label=${t("shell.show_sidebar")} onClick=${() => toggleSide(false)}><span aria-hidden="true">»</span></button>`}
-    ${hasSubject && !panelShown && !narrow && html`<button type="button" class="edge-tab edge-panel" data-help-exempt="navigation"
-      title=${t("shell.show_panel")} aria-label=${t("shell.show_panel")} onClick=${togglePanel}><span aria-hidden="true">«</span></button>`}
     <div class="scrim" hidden=${!drawerOpen} onClick=${() => closeDrawer(true)}></div>
     <div class="scrim panel-scrim" hidden=${!overlay} onClick=${() => closePanelOverlay(true)}></div>
     <nav id="sidebar" class="sidebar" aria-label=${t("shell.nav_label")} ref=${sidebarBox} inert=${sideGone} onClick=${onSidebarClick}>

@@ -235,7 +235,8 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
 
 Below about 900 px the sidebar becomes a drawer opened by the «Menú» button (Esc or a
 click outside closes it; so does choosing a route, also with Intro in Ctrl+K) and the
-«Contexto» panel stacks under the content. A minimal bar keeps «Menú», the brand and
+«Contexto» panel opens over the content from its button in the top bar (the same button,
+Esc or a click outside closes it). A minimal bar keeps «Menú», the brand and
 «MOCK». Shared UI components in `js/ui/` provide status chips, progress bars, tabs, level
 badges and `icon.js`, 24 inline SVG icons drawn in the page (decorative, with no icon
 package and nothing from the network). Status text accompanies color; tabs support arrow
@@ -260,7 +261,7 @@ and extension uses the same two breakpoints and no others, written at the top of
 
 | Breakpoint | Applies to | What changes |
 | --- | --- | --- |
-| `max-width: 899.98px` | tablet and phone | The sidebar becomes a drawer, the «Contexto» panel stacks under the content, grids fall to one column, and «Ejecuciones» shows the list and the selected run one after the other. |
+| `max-width: 899.98px` | tablet and phone | The sidebar becomes a drawer, the «Contexto» panel opens over the content, grids fall to one column, and «Ejecuciones» shows the list and the selected run one after the other. |
 | `max-width: 599.98px` | phone | The content padding shrinks, the bar over the content keeps its sides, and a run that waits for a person gets a fixed action bar. |
 
 Grid and flex children can shrink (`min-width: 0`), controls keep the 44 px touch

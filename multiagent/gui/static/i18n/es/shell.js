@@ -61,7 +61,6 @@ export default {
   "shell.used": "usado",
   "shell.hide_sidebar": "Ocultar la barra lateral",
   "shell.show_sidebar": "Mostrar la barra lateral",
-  "shell.show_panel": "Mostrar el panel de contexto",
   "shell.resize_sidebar": "Cambiar el ancho de la barra lateral",
   "shell.resize_panel": "Cambiar el ancho del panel de contexto",
   "shell.offices_heading": "Oficinas",
@@ -251,7 +250,7 @@ export default {
       "Empieza cerrado y solo aparece con una sesión o una ejecución abierta.",
       "Reúne los cambios, los subagentes, los tokens y las fuentes, y solo dibuja las tarjetas con contenido.",
       "Un punto junto al botón avisa de que, con el panel cerrado, hay algo que ver.",
-      "En pantallas estrechas aparece debajo del contenido."
+      "En pantallas estrechas se abre encima del contenido y se cierra con el mismo botón, con la tecla Esc o tocando fuera."
     ]
   },
   "help.shell.new_session": {

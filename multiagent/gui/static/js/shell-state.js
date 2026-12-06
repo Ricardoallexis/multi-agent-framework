@@ -5,7 +5,7 @@
 // like throw or return nothing) and the page works the same without it.
 const PANEL_KEY = "multiagent.gui.right-panel";
 
-// Below this width the right panel stacks under the content and the sidebar becomes a drawer (app.css agrees).
+// Below this width the right panel is laid over the content and the sidebar becomes a drawer (app.css agrees).
 export const WIDE_QUERY = "(min-width: 900px)";
 export const NARROW_QUERY = "(max-width: 899.98px)";
 

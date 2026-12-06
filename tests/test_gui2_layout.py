@@ -283,7 +283,7 @@ def test_stylesheet_has_the_drawer_and_the_stacking_rules_below_900px():
     assert "visibility: hidden" in rule(narrow, ".sidebar")                       # a closed drawer is not tabbable
     assert re.search(r'\.app\[data-drawer="open"\] \.sidebar \{[^}]*visibility: visible', narrow)
     assert "display: block" in rule(narrow, ".scrim") and "display: flex" in rule(narrow, ".menu-only")
-    assert "position: static" in rule(narrow, ".rightpanel")                      # the panel stacks below the content
+    assert "position: static" in rule(narrow, ".rightpanel")                      # the first narrow block; GUI4-T03 lays the panel over the content (.app .rightpanel)
     assert "grid-template-columns: minmax(0, 1fr)" in narrow
     state = read("shell-state.js")
     assert 'WIDE_QUERY = "(min-width: 900px)"' in state and 'NARROW_QUERY = "(max-width: 899.98px)"' in state

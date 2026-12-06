@@ -213,3 +213,492 @@ def test_the_subagents_panel_reports_whether_it_has_subagents():
     mount = ui_text((JS / "subagents-mount.js"))
     assert "onContent({ has: data.loaded && data.children.length > 0 })" in panel
     assert "onContent({ has: false })" in mount and "onContent=${onContent}" in mount
+
+
+def _shell_dom_prelude() -> str:
+    """Return a minimal browser DOM shim for mounting ``Shell`` in Node."""
+    return r"""
+const matchesSelector = (node, selector) => {
+  const classes = (node.getAttribute?.("class") || "").split(/\s+/).filter(Boolean);
+  for (const part of selector.split(",").map((s) => s.trim()).filter(Boolean)) {
+    if (part === ".topbar" && classes.includes("topbar")) return true;
+    if (part === ".help-block.open" && classes.includes("help-block") && classes.includes("open")) return true;
+    if (part === "dialog[open]" && node.localName === "dialog" && (node.open || node.hasAttribute("open"))) return true;
+  }
+  return false;
+};
+class FakeNode {
+  constructor(name, nodeType = 1, ownerDocument = null) {
+    this.nodeType = nodeType;
+    this.localName = name;
+    this.nodeName = nodeType === 3 ? "#text" : String(name).toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.parentNode = null;
+    this.childNodes = [];
+    this._attributes = new Map();
+    this._events = new Map();
+    this._props = new Map();
+    this.style = {
+      cssText: "",
+      setProperty: (k, v) => { this._props.set(k, String(v)); },
+      removeProperty: (k) => { this._props.delete(k); },
+    };
+    this.value = "";
+    this.checked = false;
+    this.disabled = false;
+    this.hidden = false;
+    this.inert = false;
+    this.open = false;
+    this.type = "";
+    this.id = "";
+    this.data = "";
+    this.onclick = this.oninput = this.onsubmit = this.onkeydown = this.onchange = this.onblur = this.onfocus = null;
+  }
+  get firstChild() { return this.childNodes[0] || null; }
+  get nextSibling() {
+    if (!this.parentNode) return null;
+    const siblings = this.parentNode.childNodes;
+    return siblings[siblings.indexOf(this) + 1] || null;
+  }
+  get className() { return this.getAttribute("class") || ""; }
+  set className(value) { this.setAttribute("class", value); }
+  get attributes() { return [...this._attributes].map(([name, value]) => ({ name, value })); }
+  get textContent() { return this.nodeType === 3 ? this.data : this.childNodes.map((child) => child.textContent).join(""); }
+  set textContent(value) {
+    if (this.nodeType === 3) { this.data = String(value); return; }
+    this.childNodes.splice(0).forEach((child) => { child.parentNode = null; });
+    if (String(value)) this.appendChild(this.ownerDocument.createTextNode(String(value)));
+  }
+  setAttribute(name, value) {
+    if (name === "id") this.id = String(value);
+    this._attributes.set(name, String(value));
+  }
+  getAttribute(name) {
+    if (name === "id" && this.id) return this.id;
+    if (name === "type" && this.type) return this.type;
+    return this._attributes.has(name) ? this._attributes.get(name) : null;
+  }
+  hasAttribute(name) { return this._attributes.has(name); }
+  removeAttribute(name) { if (name === "id") this.id = ""; this._attributes.delete(name); }
+  appendChild(child) {
+    if (child.parentNode) child.parentNode.removeChild(child);
+    this.childNodes.push(child); child.parentNode = this; return child;
+  }
+  insertBefore(child, reference) {
+    if (!reference) return this.appendChild(child);
+    if (child.parentNode) child.parentNode.removeChild(child);
+    const index = this.childNodes.indexOf(reference);
+    if (index < 0) return this.appendChild(child);
+    this.childNodes.splice(index, 0, child); child.parentNode = this; return child;
+  }
+  removeChild(child) {
+    const index = this.childNodes.indexOf(child);
+    if (index >= 0) this.childNodes.splice(index, 1);
+    child.parentNode = null; return child;
+  }
+  contains(target) {
+    let cur = target;
+    while (cur) { if (cur === this) return true; cur = cur.parentNode; }
+    return false;
+  }
+  closest(selector) {
+    let cur = this;
+    while (cur && cur.nodeType === 1) { if (matchesSelector(cur, selector)) return cur; cur = cur.parentNode; }
+    return null;
+  }
+  querySelector(selector) {
+    for (const child of this.childNodes) {
+      if (child.nodeType === 1 && matchesSelector(child, selector)) return child;
+      const hit = child.querySelector?.(selector);
+      if (hit) return hit;
+    }
+    return null;
+  }
+  addEventListener(type, callback, capture = false) {
+    const key = type + ":" + Boolean(capture);
+    if (!this._events.has(key)) this._events.set(key, new Set());
+    this._events.get(key).add(callback);
+  }
+  removeEventListener(type, callback, capture = false) {
+    this._events.get(type + ":" + Boolean(capture))?.delete(callback);
+  }
+  dispatchEvent(event) {
+    event.target ||= this;
+    const path = [];
+    for (let cur = this; cur; cur = cur.parentNode) path.push(cur);
+    for (let i = path.length - 1; i >= 0 && !event._stop; i--) {
+      event.currentTarget = path[i];
+      for (const cb of [...(path[i]._events.get(event.type + ":true") || [])]) {
+        cb.call(path[i], event);
+        if (event._stopImmediate) break;
+      }
+      if (event._stopImmediate) break;
+    }
+    for (let i = 0; i < path.length && !event._stop; i++) {
+      event.currentTarget = path[i];
+      for (const cb of [...(path[i]._events.get(event.type + ":false") || [])]) {
+        cb.call(path[i], event);
+        if (event._stopImmediate) break;
+      }
+      if (!event.bubbles || event._stopImmediate) break;
+    }
+    return !event.defaultPrevented;
+  }
+  emit(type, extra = {}) {
+    const event = {
+      type, bubbles: true, defaultPrevented: false, _stop: false, _stopImmediate: false,
+      preventDefault() { this.defaultPrevented = true; },
+      stopPropagation() { this._stop = true; },
+      stopImmediatePropagation() { this._stop = true; this._stopImmediate = true; },
+      ...extra,
+    };
+    this.dispatchEvent(event);
+    return event;
+  }
+  focus() { if (this.ownerDocument) this.ownerDocument.activeElement = this; }
+  close() { this.open = false; this.emit("close", { bubbles: false }); }
+}
+class FakeDocument {
+  constructor() {
+    this.documentElement = { lang: "" };
+    this.body = new FakeNode("body", 1, this);
+    this.activeElement = null;
+    this._events = new Map();
+  }
+  createElement(name) { return new FakeNode(name, 1, this); }
+  createElementNS(_namespace, name) { return this.createElement(name); }
+  createTextNode(value) { const node = new FakeNode("#text", 3, this); node.data = String(value); return node; }
+  getElementById(id) {
+    const visit = (node) => {
+      if (node.nodeType === 1 && node.id === id) return node;
+      for (const child of node.childNodes) { const hit = visit(child); if (hit) return hit; }
+      return null;
+    };
+    return visit(this.body);
+  }
+  contains(node) { return this.body.contains(node); }
+  querySelector(selector) { return this.body.querySelector(selector); }
+  addEventListener(type, callback, capture = false) {
+    const key = type + ":" + Boolean(capture);
+    if (!this._events.has(key)) this._events.set(key, new Set());
+    this._events.get(key).add(callback);
+  }
+  removeEventListener(type, callback, capture = false) {
+    this._events.get(type + ":" + Boolean(capture))?.delete(callback);
+  }
+  dispatchEvent(event) {
+    event.target ||= this.body;
+    for (const capture of ["true", "false"]) {
+      for (const cb of [...(this._events.get(event.type + ":" + capture) || [])]) {
+        event.currentTarget = this;
+        cb.call(this, event);
+        if (event._stopImmediate) return !event.defaultPrevented;
+      }
+    }
+    return !event.defaultPrevented;
+  }
+}
+const store = new Map();
+const windowListeners = new Map();
+const mediaListeners = new Map();
+let narrowState = false;
+const location = { pathname: "/", search: "", hash: "#sessions/claude:1" };
+globalThis.document = new FakeDocument();
+globalThis.location = location;
+globalThis.history = { replaceState() {} };
+globalThis.window = {
+  location,
+  localStorage: { getItem: (k) => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)) },
+  sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  addEventListener(type, cb) { if (!windowListeners.has(type)) windowListeners.set(type, new Set()); windowListeners.get(type).add(cb); },
+  removeEventListener(type, cb) { windowListeners.get(type)?.delete(cb); },
+  dispatchEvent(event) { for (const cb of windowListeners.get(event.type) || []) cb(event); },
+  matchMedia(query) {
+    const matches = () => (query.includes("max-width: 899.98px") ? narrowState : false);
+    return {
+      get matches() { return matches(); },
+      addEventListener(type, cb) {
+        if (!mediaListeners.has(query)) mediaListeners.set(query, new Set());
+        mediaListeners.get(query).add(cb);
+      },
+      removeEventListener(type, cb) { mediaListeners.get(query)?.delete(cb); },
+    };
+  },
+};
+globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ connections: [] }) });
+const setNarrow = (value) => {
+  narrowState = value;
+  for (const [query, listeners] of mediaListeners.entries()) {
+    const event = { matches: query.includes("max-width: 899.98px") ? value : false };
+    for (const cb of [...listeners]) cb(event);
+  }
+};
+const allElements = (root) => {
+  const out = [];
+  const visit = (node) => { for (const child of node.childNodes || []) { out.push(child); visit(child); } };
+  visit(root);
+  return out;
+};
+const hasClass = (node, name) => (node.getAttribute?.("class") || "").split(/\s+/).includes(name);
+const waitUntil = async (predicate, timeout = 3000, label = "UI state") => {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    if (predicate()) return;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  throw new Error("Timed out waiting for " + label);
+};
+"""
+
+
+def test_single_context_button_per_width_and_no_edge_panel_in_shell_or_css():
+    """Verify the lateral .edge-panel tab is removed while one Context button stays visible per viewport."""
+    shell = ui_text((JS / "shell.js"))
+    sheet = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    assert "edge-panel" not in shell
+    assert ".edge-panel" not in sheet
+    assert "edge-side" in shell and ".edge-side" in sheet
+    narrow = sheet[sheet.index("@media (max-width: 899.98px)"):]
+    assert ".panel-only { display: flex; }" in narrow
+    assert ".content-toolbar { display: none; }" in narrow
+    assert ".tool-btn" in sheet and "min-height: var(--target)" in sheet
+
+
+def test_the_context_help_says_the_narrow_panel_opens_over_the_content():
+    """GUI5-T15: below 900 px the panel is laid over the content (app.css), so the help no longer says it stacks below."""
+    help_en = (JS / "help-text-shell.js").read_text(encoding="utf-8")
+    help_es = (STATIC_DIR / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")
+    en = help_en[help_en.index('"shell.panel": {'):]
+    en = en[:en.index("}")]
+    es = help_es[help_es.index('"help.shell.panel": {'):]
+    es = es[:es.index("}")]
+    assert "below the content" not in en and "debajo del contenido" not in es
+    assert "opens over the content" in en and "Esc" in en
+    assert "encima del contenido" in es and "Esc" in es
+
+
+@needs_node
+def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
+    """Verify Context button toggles, keyboard activation, Escape/scrim focus return, dot, and zero .edge-panel in DOM."""
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    shell_uri = json.dumps((JS / "shell.js").as_uri())
+    i18n_uri = json.dumps((JS / "i18n.js").as_uri())
+    out = run_node(_shell_dom_prelude() + f"""
+      const {{ render, html }} = await import({preact});
+      const {{ Shell }} = await import({shell_uri});
+      const {{ setLanguage }} = await import({i18n_uri});
+      const root = document.createElement("div");
+      document.body.appendChild(root);
+
+      const draw = (props) => render(html`<${{Shell}} status="connected" statusText="Connected" mock=${{true}}
+        sidebar=${{html`<div>side</div>`}} panel=${{html`<div>panel body</div>`}} ...${{props}}>
+        <div>main view</div>
+      <//>`, root);
+
+      const dispatchDocEscape = () => {{
+        const event = {{
+          type: "keydown", key: "Escape", isComposing: false, bubbles: true, defaultPrevented: false,
+          _stop: false, _stopImmediate: false, target: document.body,
+          preventDefault() {{ this.defaultPrevented = true; }},
+          stopPropagation() {{ this._stop = true; }},
+          stopImmediatePropagation() {{ this._stop = true; this._stopImmediate = true; }},
+        }};
+        document.dispatchEvent(event);
+        return event;
+      }};
+      const activateByKey = (button, key) => {{
+        button.focus();
+        const keyEvent = button.emit("keydown", {{ key, isComposing: false }});
+        if (!keyEvent.defaultPrevented && button.localName === "button" && !button.disabled) button.emit("click");
+        return keyEvent.defaultPrevented;
+      }};
+
+      // 1. Without a subject, there are zero Context controls and the aside remains mounted and hidden.
+      draw({{ hasSubject: false, contextDot: false }});
+      await waitUntil(() => mediaListeners.size > 0, 3000, "media subscription");
+      const noSubject = {{
+        edgePanels: allElements(root).filter((n) => hasClass(n, "edge-panel")).length,
+        contextButtons: allElements(root).filter((n) => n.localName === "button" && n.getAttribute("aria-controls") === "right-panel").length,
+        asideHidden: Boolean(document.getElementById("right-panel")?.hidden),
+      }};
+
+      // 2. Desktop (narrow = false) with subject: only the content-toolbar button is visible; zero .edge-panel.
+      setNarrow(false);
+      draw({{ hasSubject: true, contextDot: true }});
+      const appNode = () => allElements(root).find((n) => hasClass(n, "app"));
+      const aside = () => document.getElementById("right-panel");
+      const toolbarBtn = () => {{
+        const bar = allElements(root).find((n) => hasClass(n, "content-toolbar"));
+        return bar ? allElements(bar).find((n) => n.localName === "button" && n.getAttribute("aria-controls") === "right-panel") : null;
+      }};
+      const topbarBtn = () => {{
+        const box = allElements(root).find((n) => hasClass(n, "panel-only"));
+        return box ? allElements(box).find((n) => n.localName === "button" && n.getAttribute("aria-controls") === "right-panel") : null;
+      }};
+      await waitUntil(() => Boolean(toolbarBtn()) && allElements(root).some((n) => hasClass(n, "resize-side")), 3000, "desktop toolbar button");
+      const desktopClosed = {{
+        edgePanels: allElements(root).filter((n) => hasClass(n, "edge-panel")).length,
+        hasToolbarBtn: Boolean(toolbarBtn()),
+        btnTag: toolbarBtn()?.localName,
+        btnType: toolbarBtn()?.getAttribute("type"),
+        ariaExpanded: toolbarBtn()?.getAttribute("aria-expanded"),
+        ariaControls: toolbarBtn()?.getAttribute("aria-controls"),
+        hasDot: allElements(toolbarBtn()).some((n) => hasClass(n, "context-dot")),
+        helpHintExists: Boolean(document.getElementById(toolbarBtn()?.getAttribute("aria-describedby") || "")),
+        asideHidden: Boolean(aside()?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+      }};
+
+      toolbarBtn().emit("click");
+      await waitUntil(() => toolbarBtn()?.getAttribute("aria-expanded") === "true", 3000, "desktop open click");
+      const desktopOpenedClick = {{
+        edgePanels: allElements(root).filter((n) => hasClass(n, "edge-panel")).length,
+        ariaExpanded: toolbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+        hasDot: allElements(toolbarBtn()).some((n) => hasClass(n, "context-dot")),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      const enterPrevented = activateByKey(toolbarBtn(), "Enter");
+      await waitUntil(() => toolbarBtn()?.getAttribute("aria-expanded") === "false", 3000, "desktop close Enter");
+      const desktopClosedEnter = {{
+        enterPrevented,
+        ariaExpanded: toolbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      const spacePrevented = activateByKey(toolbarBtn(), " ");
+      await waitUntil(() => toolbarBtn()?.getAttribute("aria-expanded") === "true", 3000, "desktop open Space");
+      const desktopOpenedSpace = {{
+        spacePrevented,
+        ariaExpanded: toolbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+      }};
+
+      // Close before switching to mobile.
+      activateByKey(toolbarBtn(), "Enter");
+      await waitUntil(() => toolbarBtn()?.getAttribute("aria-expanded") === "false", 3000, "desktop re-close");
+
+      // 3. Mobile (narrow = true): top-bar button opens overlay, moves focus to aside, and Escape / scrim restore focus.
+      setNarrow(true);
+      await waitUntil(() => !allElements(root).some((n) => hasClass(n, "resize-side")), 3000, "narrow breakpoint");
+      const mobileClosed = {{
+        edgePanels: allElements(root).filter((n) => hasClass(n, "edge-panel")).length,
+        hasTopbarBtn: Boolean(topbarBtn()),
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        ariaControls: topbarBtn()?.getAttribute("aria-controls"),
+        helpHintExists: Boolean(document.getElementById(topbarBtn()?.getAttribute("aria-describedby") || "")),
+        hasDot: allElements(topbarBtn()).some((n) => hasClass(n, "context-dot")),
+        asideHidden: Boolean(aside()?.hidden),
+        scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
+        mainInert: Boolean(document.getElementById("main-content")?.inert),
+      }};
+
+      topbarBtn().emit("click");
+      await waitUntil(() => document.activeElement === aside(), 3000, "mobile overlay focus to aside");
+      const mobileOpened = {{
+        edgePanels: allElements(root).filter((n) => hasClass(n, "edge-panel")).length,
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
+        mainInert: Boolean(document.getElementById("main-content")?.inert),
+        focusInAside: document.activeElement === aside(),
+        hasDot: allElements(topbarBtn()).some((n) => hasClass(n, "context-dot")),
+      }};
+
+      const escEvent = dispatchDocEscape();
+      await waitUntil(() => document.activeElement === topbarBtn(), 3000, "mobile Escape focus return");
+      const mobileAfterEscape = {{
+        escPrevented: escEvent.defaultPrevented,
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
+        mainInert: Boolean(document.getElementById("main-content")?.inert),
+        focusReturned: document.activeElement === topbarBtn(),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      // Re-open with Space and close with the scrim.
+      activateByKey(topbarBtn(), " ");
+      await waitUntil(() => document.activeElement === aside(), 3000, "mobile reopen Space");
+      const reopenedSpace = {{
+        asideHidden: Boolean(aside()?.hidden),
+        focusInAside: document.activeElement === aside(),
+      }};
+      allElements(root).find((n) => hasClass(n, "panel-scrim")).emit("click");
+      await waitUntil(() => document.activeElement === topbarBtn(), 3000, "mobile scrim focus return");
+      const mobileAfterScrim = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        mainInert: Boolean(document.getElementById("main-content")?.inert),
+        focusReturned: document.activeElement === topbarBtn(),
+      }};
+
+      // The same top button closes the overlay too (the help says so).
+      topbarBtn().emit("click");
+      await waitUntil(() => document.activeElement === aside(), 3000, "mobile reopen click");
+      topbarBtn().emit("click");
+      await waitUntil(() => topbarBtn()?.getAttribute("aria-expanded") === "false", 3000, "mobile close click");
+      const mobileClosedByButton = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
+        mainInert: Boolean(document.getElementById("main-content")?.inert),
+      }};
+
+      // 4. English language parity check (conftest.py sets es-ES by default).
+      const spanishText = topbarBtn()?.textContent;
+      setLanguage("en");
+      draw({{ hasSubject: true, contextDot: true }});
+      await waitUntil(() => (topbarBtn()?.textContent || "").startsWith("Context "), 3000, "English render");
+      const englishText = topbarBtn()?.textContent;
+      const englishAsideLabel = aside()?.getAttribute("aria-label");
+
+      render(null, root);
+      console.log(JSON.stringify({{
+        noSubject, desktopClosed, desktopOpenedClick, desktopClosedEnter, desktopOpenedSpace,
+        mobileClosed, mobileOpened, mobileAfterEscape, reopenedSpace, mobileAfterScrim, mobileClosedByButton,
+        spanishText, englishText, englishAsideLabel,
+      }}));
+    """)
+    assert out["noSubject"] == {"edgePanels": 0, "contextButtons": 0, "asideHidden": True}
+    assert out["desktopClosed"] == {
+        "edgePanels": 0, "hasToolbarBtn": True, "btnTag": "button", "btnType": "button",
+        "ariaExpanded": "false", "ariaControls": "right-panel", "hasDot": True,
+        "helpHintExists": True, "asideHidden": True, "dataPanel": "closed",
+    }
+    assert out["desktopOpenedClick"] == {
+        "edgePanels": 0, "ariaExpanded": "true", "asideHidden": False,
+        "dataPanel": "open", "hasDot": False, "stored": "open",
+    }
+    assert out["desktopClosedEnter"] == {
+        "enterPrevented": False, "ariaExpanded": "false", "asideHidden": True,
+        "dataPanel": "closed", "stored": "closed",
+    }
+    assert out["desktopOpenedSpace"] == {
+        "spacePrevented": False, "ariaExpanded": "true", "asideHidden": False, "dataPanel": "open",
+    }
+    assert out["mobileClosed"] == {
+        "edgePanels": 0, "hasTopbarBtn": True, "ariaExpanded": "false", "ariaControls": "right-panel",
+        "helpHintExists": True, "hasDot": True, "asideHidden": True, "scrimHidden": True, "mainInert": False,
+    }
+    assert out["mobileOpened"] == {
+        "edgePanels": 0, "ariaExpanded": "true", "asideHidden": False, "scrimHidden": False,
+        "mainInert": True, "focusInAside": True, "hasDot": False,
+    }
+    assert out["mobileAfterEscape"] == {
+        "escPrevented": True, "ariaExpanded": "false", "asideHidden": True, "scrimHidden": True,
+        "mainInert": False, "focusReturned": True, "stored": "closed",
+    }
+    assert out["reopenedSpace"] == {"asideHidden": False, "focusInAside": True}
+    assert out["mobileAfterScrim"] == {
+        "ariaExpanded": "false", "asideHidden": True, "mainInert": False, "focusReturned": True,
+    }
+    assert out["mobileClosedByButton"] == {"ariaExpanded": "false", "asideHidden": True, "scrimHidden": True, "mainInert": False}
+    assert out["spanishText"] == "Contexto (hay contenido)"
+    assert out["englishText"] == "Context (has content)"
+    assert out["englishAsideLabel"] == "Session context"

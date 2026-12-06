@@ -184,7 +184,7 @@ export const HELP = {
       "It starts closed and appears only when a session or run is open.",
       "It groups changes, subagents, tokens, and sources, and shows cards only when they have content.",
       "A dot by the button means there is something to see while the panel is closed.",
-      "On narrow screens, the panel appears below the content."
+      "On narrow screens, the panel opens over the content; the same button, Esc or a tap outside it closes it."
     ]
   },
   "shell.new_session": {

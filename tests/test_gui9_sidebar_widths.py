@@ -180,11 +180,12 @@ def test_view_plan_is_offered_only_while_the_floor_plan_view_is_registered():
 def test_new_texts_are_in_english_and_spanish_and_the_old_spanish_is_untouched():
     en = (JS.parent / "i18n" / "en" / "shell.js").read_text(encoding="utf-8")
     es = (JS.parent / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")
-    keys = ["hide_sidebar", "show_sidebar", "show_panel", "resize_sidebar", "resize_panel", "offices_heading", "projects_heading",
+    keys = ["hide_sidebar", "show_sidebar", "resize_sidebar", "resize_panel", "offices_heading", "projects_heading",
             "recent_heading", "add_office", "new_in", "show_more", "show_fewer", "view_plan", "office_areas", "needs_attention",
             "no_offices", "no_projects"]
     for key in keys:
         assert f'"shell.{key}"' in en and f'"shell.{key}"' in es, key
+    assert '"shell.show_panel"' not in en and '"shell.show_panel"' not in es   # GUI5-T15: no edge tab, no label
     # the Spanish that already existed in the bar, letter by letter
     for key, text in {"new_session": "Nueva sesión", "search": "Buscar", "more": "Más", "understood": "Entendido",
                       "sessions_heading": "Sesiones", "view_all": "Ver todas", "customize": "Personalizar", "help": "Ayuda"}.items():
@@ -243,6 +244,6 @@ def test_recent_has_one_show_more_button_with_aria_expanded():
 def test_edge_tab_touch_area_and_the_office_marker_and_the_notice_hover():
     sheet = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     assert re.search(r"\.edge-side::before \{ left: 0; right: -16px; \}", sheet)      # 28 visible + 16 = 44 px
-    assert re.search(r"\.edge-panel::before \{ left: -16px; right: 0; \}", sheet)
+    assert ".edge-panel" not in sheet
     assert r'.office-folder::before { content: "\25B8"' in sheet and r'details[open] > .office-folder::before { content: "\25BE"' in sheet
     assert ".side-more-notice .btn.secondary:hover:not(:disabled) { background: var(--line-strong); }" in sheet
