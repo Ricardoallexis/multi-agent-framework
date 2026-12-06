@@ -43,6 +43,8 @@ export function sectionEntries(navigation, tabs = [], mode = "advanced", palette
     seen.add(id);
     entries.push(entry);
   };
+  add({ key: "section:new", kind: "section", label: t("shell.new_session"), route: ["new", null],
+    ...(paletteData ? { group: "actions" } : {}) });
   for (const section of [...navigation.primary, ...navigation.more]) {
     if (section.action || !visibleIn(section, mode)) continue;
     add({
@@ -59,7 +61,7 @@ export function sectionEntries(navigation, tabs = [], mode = "advanced", palette
   }
   if (paletteData) {
     entries.push(
-      ...officeEntries(paletteData.offices, paletteData.areasByOffice),
+      ...officeEntries(paletteData.offices, paletteData.areasByOffice, mode),
       ...projectEntries(paletteData.projects),
       ...paletteData.items,
       ...officeActionEntries(paletteData.offices),
@@ -77,7 +79,7 @@ export function itemEntries(items, mode = "advanced", options = null) {
   return options && options.recent ? groupRecentEntries(entries, options.now) : entries;
 }
 
-export function officeEntries(offices, areasByOffice = {}) {
+export function officeEntries(offices, areasByOffice = {}, mode = "advanced") {
   const entries = [];
   for (const office of Array.isArray(offices) ? offices : []) {
     if (!office || typeof office.id !== "string") continue;
@@ -91,7 +93,7 @@ export function officeEntries(offices, areasByOffice = {}) {
       if (!area || typeof area.id !== "string") continue;
       entries.push({
         key: "area:" + JSON.stringify([office.id, area.id]), kind: "area", group: "offices",
-        label: String(area.name || area.id), hint: name,
+        label: String(area.name || (mode === "simple" ? t("new_session.unnamed_area") : area.id)), hint: name,
         route: ["new/office/" + encodeURIComponent(office.id), area.id],
       });
     }

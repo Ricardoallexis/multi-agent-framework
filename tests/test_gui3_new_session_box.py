@@ -109,7 +109,8 @@ def test_one_box_menu_and_limit_banners_stay_visible_in_each_mode():
 def test_welcome_starters_remain_in_the_plus_menu_without_extra_entries_elsewhere():
     view = (JS / "new-session.js").read_text(encoding="utf-8")
     box = view[view.index("function SessionBox"):view.index("// SES-T03:")]
-    assert 'hidden=${!allowExecutor && !allowForm && !showStarters}' in box
+    assert 'hidden=${!menuAvailable}' in box
+    assert 'const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable' in box
     assert 'showStarters && STARTERS.map((starter)' in box
     assert 'onClick=${() => { setMenuOpen(false); onStarter(starter); }}' in box
     assert '...${helpFor("chat.starters")}' in box
@@ -144,6 +145,15 @@ def test_box_selects_line_up_by_their_top():
     assert "margin-top: 0" in re.search(r"\.ns-plus-wrap \{([^}]*)\}", css).group(1)
     send = re.search(r"\.ns-box-controls \.ns-send \{([^}]*)\}", css).group(1)
     assert "min-height: var(--target)" in send and "calc(1.25rem + 3px)" not in send
+
+
+def test_project_select_fills_its_row_in_the_plus_menu():
+    # The bar's chip rule (auto width, at most 12rem) also reaches the select inside «＋»; there it takes the menu row.
+    css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
+    assert "min-width: min(16rem, 75vw)" in re.search(r"\.ns-plus-menu \.ns-project-select \{([^}]*)\}", css).group(1)
+    assert "max-width: min(100%, 12rem)" in css
+    menu_select = re.search(r"\.ns-box-controls \.ns-plus-menu \.ns-project-select select \{([^}]*)\}", css)
+    assert menu_select and "width: 100%" in menu_select.group(1) and "max-width: 100%" in menu_select.group(1)
 
 
 @needs_node
@@ -228,14 +238,12 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
 
 
 @needs_node
-def test_project_selector_chip_renders_when_projects_exist_and_updates_selection():
+def test_project_selector_in_plus_menu_keeps_selection_and_help_in_both_modes():
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     script = DOM_PRELUDE + r"""
       const { setCurrentMode } = await import(__GUI_MODE__);
       const { render, html } = await import(__PREACT__);
       const { NewSession } = await import(__NEW_SESSION__);
-      setCurrentMode("simple");
-      location._hash = "#new";
       const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
       globalThis.fetch = async (path) => {
         if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
@@ -246,27 +254,65 @@ def test_project_selector_chip_renders_when_projects_exist_and_updates_selection
         if (path.startsWith("/gui/api/runs")) return reply([{ id: "r1", project_name: "Alpha", status: "completed" }]);
         throw new Error("Unexpected fake API request: " + path);
       };
-      const root = document.createElement("div");
-      render(html`<${NewSession} token="fake" mock=${true} />`, root);
-      await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-project-select")), 5000, "project chip");
-      const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
-      const projectSelect = allElements(controls).find((node) => node.id === "ns-project-select");
-      const officeSelect = allElements(controls).find((node) => node.id === "ns-office-select");
-      const projectLabel = allElements(controls).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-project-select");
-      const officeLabel = allElements(controls).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-office-select");
-      const visibleControls = allElements(controls).filter((node) => !node.hidden
-        && ["button", "select", "a"].includes(node.localName)
-        && !hasClass(node, "help-toggle") && !hasClass(node.parentNode, "ns-plus-menu")).length;
-      projectSelect.value = "Alpha";
-      projectSelect.emit("change", { target: projectSelect, currentTarget: projectSelect });
-      await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Alpha"), 5000, "where Alpha");
-      console.log(JSON.stringify({
-        inControls: Boolean(projectSelect) && Boolean(officeSelect),
-        hiddenLabels: hasClass(projectLabel, "sr-only") && hasClass(officeLabel, "sr-only"),
-        visibleControls,
-      }));
-      render(null, root);
+      const results = [];
+      for (const mode of ["simple", "advanced"]) {
+        setCurrentMode(mode);
+        location._hash = "#new";
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "ns-plus"))), 5000, "plus button");
+        await waitUntil(() => root.textContent.includes("Alpha"), 5000, "recent project");
+        const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
+        const plus = allElements(controls).find((node) => hasClass(node, "ns-plus"));
+        const officeSelect = allElements(controls).find((node) => node.id === "ns-office-select");
+        const officeLabel = allElements(controls).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-office-select");
+        const closed = !allElements(controls).some((node) => node.id === "ns-project-select");
+        const visibleControls = allElements(controls).filter((node) => !node.hidden
+          && ["button", "select", "a"].includes(node.localName)
+          && !hasClass(node, "help-toggle") && !hasClass(node.parentNode, "ns-plus-menu")).length;
+        plus.emit("click", { target: plus });
+        await waitUntil(() => Boolean(allElements(controls).find((node) => hasClass(node, "ns-plus-menu"))), 5000, "plus menu");
+        const menu = allElements(controls).find((node) => hasClass(node, "ns-plus-menu"));
+        const projectSelect = allElements(menu).find((node) => node.id === "ns-project-select");
+        const projectLabel = allElements(menu).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-project-select");
+        const help = allElements(menu).find((node) => node.id === "help-chat-project-select-hint");
+        projectSelect.value = "Alpha";
+        projectSelect.emit("change", { target: projectSelect, currentTarget: projectSelect });
+        await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Alpha"), 5000, "where Alpha");
+        // Keyboard: «＋» is a native button (Enter and Space click it). The project help opens from its «?»; Esc there closes only
+        // the help, and Esc on the select closes the menu and gives the focus back to «＋».
+        const keyboardButton = plus.localName === "button" && plus.type === "button";
+        let focused = 0;
+        plus.focus = () => { focused += 1; };
+        const toggle = allElements(projectSelect.parentNode).find((node) => hasClass(node, "help-toggle"));
+        toggle.parentNode.parentNode.querySelector = (selector) => (selector === ".help-toggle" ? toggle : null);   // no querySelector in the fake DOM
+        toggle.emit("click", { target: toggle });
+        const more = () => allElements(root).find((node) => node.id === "help-chat-project-select-more");
+        await waitUntil(() => more()?.hidden === false, 5000, "project help open");
+        const helpShown = allElements(root).find((node) => node.id === "help-chat-project-select-hint")?.hidden === false;
+        const helpEscape = toggle.emit("keydown", { key: "Escape", bubbles: true });
+        await waitUntil(() => more()?.hidden === true, 5000, "project help closed");
+        const menuAfterHelpEscape = allElements(controls).some((node) => hasClass(node, "ns-plus-menu"));
+        const selectEscape = projectSelect.emit("keydown", { key: "Escape", bubbles: true });
+        await waitUntil(() => !allElements(controls).some((node) => hasClass(node, "ns-plus-menu")), 5000, "menu closed by Esc");
+        results.push({ mode, keyboardButton, helpShown, helpEscape: helpEscape.defaultPrevented, menuAfterHelpEscape,
+          selectEscape: selectEscape.defaultPrevented, focused, expanded: plus.getAttribute("aria-expanded"),
+          closed, menuSelect: Boolean(projectSelect),
+          hiddenLabels: hasClass(projectLabel, "sr-only") && hasClass(officeLabel, "sr-only"),
+          described: Boolean(projectSelect.getAttribute("aria-describedby")), help: Boolean(help),
+          value: projectSelect.value, where: allElements(root).find((node) => hasClass(node, "ns-where")).textContent,
+          visibleControls });
+        render(null, root);
+      }
+      console.log(JSON.stringify(results));
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
         .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
     out = run_node(script)
-    assert out == {"inControls": True, "hiddenLabels": True, "visibleControls": 6}
+    assert len(out) == 2
+    for item in out:
+        assert item["closed"] and item["menuSelect"] and item["hiddenLabels"]
+        assert item["described"] and item["help"]
+        assert item["value"] == "Alpha" and "Alpha" in item["where"]
+        assert item["visibleControls"] == 5
+        assert item["keyboardButton"] and item["helpShown"] and item["helpEscape"] and item["menuAfterHelpEscape"]
+        assert item["selectEscape"] and item["focused"] == 1 and item["expanded"] == "false"

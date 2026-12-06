@@ -80,7 +80,40 @@ def test_an_empty_query_lists_the_screens_and_a_few_recent_items_and_never_help(
       console.log(JSON.stringify({ rows: searchPalette(entries, "").map((entry) => [entry.kind, entry.label]) }));
     """)
     kinds = [kind for kind, _ in out["rows"]]
-    assert kinds[:7] == ["section"] * 5 + ["tab"] * 2 and "help" not in kinds and {"session", "run"} <= set(kinds)
+    assert kinds[:8] == ["section"] * 6 + ["tab"] * 2 and "help" not in kinds and {"session", "run"} <= set(kinds)
+
+
+@needs_node
+def test_new_session_is_searchable_and_navigable_in_both_modes_without_duplicate_routes():
+    out = run_node(SETUP + """
+      const { setLanguage } = await import(__I18N__);
+      setLanguage("en");
+      const build = (mode) => sectionEntries(navigation, tabs, mode);
+      console.log(JSON.stringify(["simple", "advanced"].map((mode) => ({
+        mode,
+        found: searchPalette(build(mode), "New session").map(openEntry),
+        routes: build(mode).map((entry) => JSON.stringify(entry.route)),
+      }))));
+    """.replace("__I18N__", uri("i18n.js")))
+    for item in out:
+        assert item["found"] == [{"route": ["new", None]}]
+        assert len(item["routes"]) == len(set(item["routes"]))
+
+
+@needs_node
+def test_unnamed_area_uses_a_generic_label_in_simple_palette_only():
+    out = run_node(SETUP + """
+      const data = { offices: [{ id: "office-id", name: "Office" }],
+        areasByOffice: { "office-id": [{ id: "internal-area-id", name: "" }] },
+        projects: [], items: [] };
+      console.log(JSON.stringify(["simple", "advanced"].map((mode) => {
+        const area = sectionEntries(navigation, tabs, mode, data).find((entry) => entry.kind === "area");
+        return { label: area.label, route: area.route };
+      })));
+    """)
+    assert "internal-area-id" not in out[0]["label"]
+    assert out[1]["label"] == "internal-area-id"
+    assert out[0]["route"] == out[1]["route"] == ["new/office/office-id", "internal-area-id"]
 
 
 @needs_node
@@ -93,7 +126,8 @@ def test_arrows_stop_at_the_ends_enter_opens_and_other_keys_do_nothing():
         actions: [keyAction({ key: "ArrowDown" }), keyAction({ key: "Enter" }), keyAction({ key: "Enter", isComposing: true }), keyAction({ key: "Escape" }), keyAction({ key: "a" })],
         ctrlK: [isPaletteKey({ key: "k", ctrlKey: true }), isPaletteKey({ key: "K", metaKey: true }), isPaletteKey({ key: "k" }),
                 isPaletteKey({ key: "k", ctrlKey: true, shiftKey: true }), isPaletteKey({ key: "k", ctrlKey: true, altKey: true })],
-        sectionOpen: openEntry(entries[0]), helpOpen: openEntry(entries[entries.length - 1]), nothing: openEntry(undefined),
+        sectionOpen: openEntry(entries.find((entry) => entry.key === "section:project")),
+        helpOpen: openEntry(entries[entries.length - 1]), nothing: openEntry(undefined),
       }));
     """)
     assert out["down"] == [1, 2] and out["up"] == [0, 0] and out["empty"] == -1
@@ -121,9 +155,20 @@ def test_the_dialog_is_native_closes_with_esc_and_gives_the_focus_back():
     assert 'event.key === "F1"' in read("shell-state.js") and "isPaletteKey" not in shell
 
 
+def shown_text(name: str) -> str:
+    """The source plus the Spanish text of each key it uses. ui_text would add whole dictionaries, and the palette borrows one
+    new-session key whose dictionary also holds the launch wording of the new-session screen."""
+    source = (JS / name).read_text(encoding="utf-8")
+    words: dict[str, str] = {}
+    for path in sorted((STATIC_DIR / "i18n" / "es").glob("*.js")):
+        words.update(re.findall(r'"([^"\\]+)"\s*:\s*"((?:\\.|[^"\\])*)"', path.read_text(encoding="utf-8")))
+    return "\n".join([source, *(words.get(key, "") for key in sorted(set(re.findall(r'\bt\("([^"]+)"', source))))])
+
+
 def test_the_palette_only_navigates_and_explains():
+    assert "Nueva sesión" in shown_text("command-palette-model.js") and "Área sin nombre" in shown_text("command-palette-model.js")
     for name in ("command-palette.js", "command-palette-model.js"):
-        text = read(name)
+        text = shown_text(name)
         for forbidden in ("apiPost", "apiGet", "fetch(", "/challenge", "/decision", "extensions/approvals", "Aprobar", "Permitir la consulta",
                           "Cargar este bundle", "innerHTML", "localStorage"):
             assert forbidden not in text, (name, forbidden)

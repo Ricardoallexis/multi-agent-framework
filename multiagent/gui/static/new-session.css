@@ -192,11 +192,12 @@
   border-radius: 14px; background: var(--panel); box-shadow: 0 8px 20px rgb(0 0 0 / .12); }
 .ns-plus-menu button { min-height: var(--target); padding: 8px 12px; border: 0; border-radius: 6px;
   background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ns-plus-menu .ns-project-select { min-width: min(16rem, 75vw); max-width: 100%; }
+.ns-box-controls .ns-plus-menu .ns-project-select select { width: 100%; max-width: 100%; }
 .ns-box-controls .ns-send { margin-top: 0; min-height: var(--target); }
 .ns-mock-note { margin: -8px 0 0; }
 .ns-single-model-details p { margin: 2px 0; }
 @media (max-width: 599.98px) {
-  .ns-box-select, .ns-model-select { flex-basis: calc(50% - 8px); }
   .ns-box-controls .ns-send { margin-top: 0; margin-left: auto; }
 }
 
@@ -294,6 +295,11 @@
 
 /* GUI4-T04 */
 .ns-title { font-size: 1.75rem; }
+/* GUI5-T14: in simple mode the sub-views and the form opened from #new title with an h2 and their panels with an h3;
+   they keep the look of the old h3 and h4. */
+.content h2.ns-title { font-size: 1.75rem; line-height: 1.25; }
+.create-run > .row > h2 { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.panel > h3.ns-panel-title { margin: 0 0 8px; font-size: 1em; }
 .ns-lead { max-width: 48rem; font-size: .9375rem; }
 .ns-composer { gap: 8px; padding: 12px; }
 .ns-composer-head label { font-size: 1.125rem; font-weight: 600; }
@@ -346,7 +352,7 @@
 .ns-welcome .ns-intro { align-items: center; text-align: center; padding-top: clamp(0px, 8vh, 72px); }
 .ns-home-mark { width: 64px; height: 64px; margin-block: clamp(12px, 4vh, 32px); color: var(--muted); }
 .ns-welcome .ns-composer { margin-top: auto; }
-.ns-welcome .ns-recent { text-align: center; }
+.ns-welcome .ns-recent { text-align: left; }
 .ns-limit-note { margin: 0; }
 .ns-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ns-office-starters .ns-chips { gap: 6px; }

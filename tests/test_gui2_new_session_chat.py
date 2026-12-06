@@ -126,7 +126,7 @@ def test_the_chat_replaces_the_form_at_new_and_the_form_stays_available():
     runs = source("runs.js")
     assert "<${CreateRun}" in runs and "Nueva ejecución" in runs        # the classic way from «Ejecuciones» is untouched
     form = source("create-run.js")
-    assert "export function CreateRun({ token, mock, onCreated, onClose, initial = null })" in form
+    assert "export function CreateRun({ token, mock, onCreated, onClose, initial = null, headingLevel = 3 })" in form
     assert "export function PreviewPanel" in form
     assert 'if (!seed.current) setWorkflowId("")' in form              # without a seed the form clears the workflow as before
 
@@ -199,7 +199,8 @@ def test_composer_keyboard_focus_and_labels():
     assert "(pointer: fine)" in chat                                   # no soft keyboard forced open on a touch screen
     assert 'role="alert"' in chat and 'aria-invalid=${error ? "true" : null}' in chat
     assert "ns-composer-error" in chat and "ns-q-desc" in chat         # the box is described by the question and the error
-    assert chat.count('aria-live="polite"') >= 1 and 'role="group" aria-label="Opciones de inicio"' in chat
+    assert chat.count('aria-live="polite"') >= 1
+    assert 'role="group" aria-label=${t("new_session.more_options")}' in (JS / "new-session.js").read_text(encoding="utf-8")
     assert 'tabindex="-1" ref=${boxRef}' in chat
     assert "scrollIntoView" in chat
 

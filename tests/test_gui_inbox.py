@@ -285,6 +285,9 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       followBtn.emit("click", {{ target: followBtn, currentTarget: followBtn }});
       await waitUntil(() => location.hash === "#new" && allElements(root).find((node) => node.id === "ns-composer-input")?.value === "Add Friday snacks", 5000, "navigate to #new");
       const nsTextarea = allElements(root).find((node) => node.id === "ns-composer-input");
+      const nsPlus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+      nsPlus.emit("click", {{ target: nsPlus }});
+      await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-project-select")), 5000, "prefilled project in plus menu");
       const nsProject = allElements(root).find((node) => node.id === "ns-project-select");
       const nsOffice = allElements(root).find((node) => node.id === "ns-office-select");
       const whereEl = allElements(root).find((node) => hasClass(node, "ns-where"));

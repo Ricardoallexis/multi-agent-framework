@@ -223,8 +223,10 @@ def test_view_new_session_rwd():
         assert "min-width: 0" in rule(ns_css, selector)
     assert "flex-wrap: wrap" in rule(ns_css, ".ns-route-chip") and "max-width: 100%" in rule(ns_css, ".ns-route-chip")
     phone = all_media(ns_css, PHONE_QUERY)
-    for selector in (".ns-box-select", ".ns-model-select"):
-        assert "flex-basis: calc(50% - 8px)" in rule(phone, selector)
+    for selector in (".ns-box-controls .ns-box-select", ".ns-box-controls .ns-model-select", ".ns-picker-slot"):
+        assert "flex: 0 1 auto" in rule(phone, selector)
+        assert "max-width: 100%" in rule(phone, selector)
+    assert "flex-basis: calc(50% - 8px)" not in phone
     assert "width: 100%" in rule(phone, ".ns-route-chip")
     assert "max-width: 100%" in rule(phone, ".ns-route-chip select")
     office_select = rule(app, ".ns-office-select")

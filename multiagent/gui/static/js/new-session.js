@@ -371,7 +371,10 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
   showProject = true, showSubmit = true, hidden = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
-  useEffect(() => { if (hidden) setMenuOpen(false); }, [hidden]);
+  const projectAvailable = showProject && projects.length > 0;
+  const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
+  const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable;
+  useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
   return html`<form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label><${Help} topic="chat.composer" compact=${true} /></div>
     <textarea id="ns-composer-input" ref=${inputRef} rows=${rows} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
@@ -383,22 +386,27 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
       }}></textarea>
     ${error && html`<p id="ns-composer-error" class="field-error" role="alert">${error}</p>`}
     <div class="ns-box-controls">
-      <div class="ns-plus-wrap" hidden=${!allowExecutor && !allowForm && !showStarters} onKeyDown=${(event) => {
+      <div class="ns-plus-wrap" hidden=${!menuAvailable} onKeyDown=${(event) => {
         // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋». An open help text
         // inside the wrap closes first (it prevents the default).
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
         ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}>＋</button>
         <${Help} topic="chat.box_menu" compact=${true} />
-        ${menuOpen && html`<div class="ns-plus-menu" role="group" aria-label=${t("new_session.starter_options")}>
+        ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" role="group" aria-label=${t("new_session.more_options")}>
           ${allowExecutor && html`<button type="button" disabled=${executorActive} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${t("new_session.use_executor")}</button>
           <${Help} topic="chat.executor_launch" compact=${true} />`}
-          ${allowForm && plusMenuEntries(currentMode()).includes("form") && html`<button type="button" ...${helpFor("chat.form")} onClick=${() => { setMenuOpen(false); onForm(); }}>${t("new_session.view_as_form")}</button>
+          ${formAvailable && html`<button type="button" ...${helpFor("chat.form")} onClick=${() => { setMenuOpen(false); onForm(); }}>${t("new_session.view_as_form")}</button>
             <${Help} topic="chat.form" compact=${true} />`}
           ${showStarters && STARTERS.map((starter) => html`<button key=${starter.id} type="button" disabled=${disabled}
             ...${helpFor("chat.starters")} onClick=${() => { setMenuOpen(false); onStarter(starter); }}>${starter.label}</button>`)}
           ${showStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
+          ${projectAvailable && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t("new_session.project")}</label><select id="ns-project-select" aria-label=${t("new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
+            ...${helpFor("chat.project_select")} onChange=${(event) => onProject(event.target.value)}>
+            <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t("new_session.project")}</option>
+            ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
+            <${Help} topic="chat.project_select" compact=${true} /></div>`}
         </div>`}
       </div>
       ${officeControl}
@@ -406,11 +414,6 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
         onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
         <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>
       ${modelControl}
-      ${showProject && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t("new_session.project")}</label><select id="ns-project-select" aria-label=${t("new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
-        ...${helpFor("chat.project_select")} onChange=${(event) => onProject(event.target.value)}>
-        <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t("new_session.project")}</option>
-        ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
-        <${Help} topic="chat.project_select" compact=${true} /></div>`}
       ${showSubmit && html`<${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />
       <${Help} topic="chat.send" compact=${true} />`}
     </div>
@@ -517,7 +520,9 @@ export function SingleSession({
     <option value="connect">${t("model_picker.connect_another", { count: disconnectedCount })}</option></select>
     <${Help} topic="chat.single_model" compact=${true} /></div>`;
   return html`
-    <div class="ns-intro"><h3 class="ns-title">${t("new_session.single_session")}</h3>
+    <div class="ns-intro">${currentMode() === "simple"
+      ? html`<h2 class="ns-title">${t("new_session.single_session")}</h2>`
+      : html`<h3 class="ns-title">${t("new_session.single_session")}</h3>`}
       <p class="ns-lead">${t("new_session.single_session_system_lead")}</p>
     </div>
     <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }} onSubmit=${check}
@@ -537,7 +542,7 @@ export function SingleSession({
     ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")}>
       <p><strong>${t("new_session.model")}:</strong> ${displayKnownModel(model)}</p><p><strong>${t("new_session.project")}:</strong> ${project || t("new_session.single_session")}</p>
       <p><strong>${t("new_session.task")}:</strong> ${task}</p>
-      <${PreviewPanel} preview=${preview} error=${null} loading=${false} />
+      <${PreviewPanel} preview=${preview} error=${null} loading=${false} headingLevel=${currentMode() === "simple" ? 3 : 4} />
       <p class="muted small">${t("new_session.launch_ready")}</p>
       ${cloudSelected && html`<label class="check"><input type="checkbox" checked=${confirmCloud}
         ...${helpFor("chat.cloud_confirm")} onChange=${(event) => setConfirmCloud(event.target.checked)} />
@@ -727,7 +732,9 @@ function SingleExecutorSession({
 
   return html`<div class="ns">
     <div class="ns-intro">
-      <h3 class="ns-title">${t("new_session.single_executor_session")}</h3>
+      ${currentMode() === "simple"
+        ? html`<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>`
+        : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
       <p class="ns-lead">${t("new_session.single_executor_lead")}</p>
       ${!launched && html`<button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")}
         onClick=${onBack}>${t("new_session.back_to_model_session")}</button><${Help} topic="chat.executor_launch" compact=${true} />`}
@@ -782,7 +789,9 @@ function SingleExecutorSession({
       </div>
       ${launchError && html`<p class="message error" role="alert">${errorText(launchError)}</p>`}
       ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
-        <h4>${t("new_session.confirm_this_launch")}</h4>
+        ${currentMode() === "simple"
+          ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
+          : html`<h4>${t("new_session.confirm_this_launch")}</h4>`}
         <dl class="ns-answers">
           <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${selected?.label || executorLabels[executorId] || executorId}</dd></div>
           <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
@@ -801,7 +810,9 @@ function SingleExecutorSession({
       </section>`}
     `}
     ${launched && html`<section class="ns-executor-tracking panel" aria-label=${t("new_session.executor_tracking")}>
-      <h4>${t("new_session.task_tracking")}</h4>
+      ${currentMode() === "simple"
+        ? html`<h3 class="ns-panel-title">${t("new_session.task_tracking")}</h3>`
+        : html`<h4>${t("new_session.task_tracking")}</h4>`}
       ${tracking.error && html`<p class="message error" role="alert">${errorText(tracking.error)}</p>`}
       ${tracking.data?.task && html`<p role="status">${t("new_session.status")}: ${tracking.data.task.state} · ${tracking.data.task.status}</p>`}
       ${tracking.data?.latest_result && html`<div class="ns-executor-response">
@@ -1772,7 +1783,7 @@ export function NewSession({ token, mock }) {
   if (runId) return html`<${RunThread} key=${runId} token=${token} runId=${runId} />`;
 
   if (view === "form") {
-    return html`<${CreateRun} token=${token} mock=${mock} initial=${formInitial}
+    return html`<${CreateRun} token=${token} mock=${mock} initial=${formInitial} headingLevel=${currentMode() === "simple" ? 2 : 3}
       onClose=${() => {
         setAutomaticModel(true);
         setAutomaticEffort("medium");

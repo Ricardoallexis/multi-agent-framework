@@ -341,8 +341,8 @@ The same box serves the three flows. **Modo** is a selector: **Orquestador** is 
 flow above (bundle, workflow, team and plan) and **Sesión única** is one task answered by
 one model or one executor, with no workflow to pick. The mode is remembered in the browser;
 with nothing stored, or with storage blocked, it is «Orquestador». There is no screen that
-asks how to start. **«＋»** opens a menu with **Usar un ejecutor** and **Ver como
-formulario**; Esc closes it and the focus returns to «＋». **Modelo** lists the connected
+asks how to start. **«＋»** opens a menu with **Usar un ejecutor**, **Ver como
+formulario** and, when there are recent projects, **Proyecto**; Esc closes it and the focus returns to «＋». **Modelo** lists the connected
 models and ends in «Conectar otro… (N sin conectar)», which opens «Apps y agentes».
 **Proyecto** lists the names of recent runs (`GET /gui/api/runs?limit=50`); in the executor
 flow it is disabled («No aplica al ejecutor»), because the launch contract takes no
@@ -1062,7 +1062,7 @@ boundary, not at once, and nothing is approved. With the availability policy off
 the section says so and the button is disabled.
 
 **Ctrl+K** (Cmd+K on a Mac), or the «Buscar» row of the sidebar, opens one native dialog
-with a search field. It finds screens (every row of the sidebar and of «Más»), the tabs of
+with a search field. It finds screens («Nueva sesión» and every row of the sidebar and of «Más»), the tabs of
 «Pendientes», sessions, runs and help titles, matching without accents. Up and Down move,
 Intro opens the entry, and one Esc closes the dialog, also with text typed; the focus goes
 back to where it was. On a phone, choosing a route closes the drawer. A help entry shows

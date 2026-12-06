@@ -278,6 +278,57 @@ def test_new_session_heading_and_event_counter_follow_the_mode():
     assert 'aria-keyshortcuts="Control+K"' in sidebar and 'setPaletteOpen(true)' in sidebar
 
 
+def test_simple_new_session_subviews_use_h2_below_the_home_h1():
+    source = (JS / "new-session.js").read_text(encoding="utf-8")
+    create = (JS / "create-run.js").read_text(encoding="utf-8")
+    assert '<h2 class="ns-title">${t("new_session.single_session")}</h2>' in source
+    assert '<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>' in source
+    assert 'headingLevel=${currentMode() === "simple" ? 2 : 3}' in source
+    assert 'headingLevel = 3' in create and '<h2>${t("create_run.title")}</h2>' in create
+
+
+def test_simple_subview_h2_titles_keep_the_look_of_the_old_h3():
+    # «.content h2» in app.css is more specific than «.ns-title», and «.row > h3» does not reach an h2: the h2 titles of the
+    # simple sub-views and of the form opened from #new keep the size and the header row they had as h3.
+    app = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
+    css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
+    assert re.search(r"\.content h2 \{[^}]*font-size: 1\.25rem", app)
+    assert re.search(r"\.row > h3 \{[^}]*flex: 1 1 10rem", app)
+    title = re.search(r"\.content h2\.ns-title \{([^}]*)\}", css)
+    assert title and "font-size: 1.75rem" in title.group(1) and "line-height: 1.25" in title.group(1)
+    header = re.search(r"\.create-run > \.row > h2 \{([^}]*)\}", css)
+    assert header and all(part in header.group(1) for part in ("flex: 1 1 10rem", "min-width: 0", "overflow-wrap: anywhere"))
+
+
+def test_simple_subview_panels_stay_one_heading_level_below_the_h2():
+    # Under an h2 title (simple) the panels use an h3 drawn like the old h4; under the h3 title (advanced, #runs) they keep h4.
+    source = (JS / "new-session.js").read_text(encoding="utf-8")
+    create = (JS / "create-run.js").read_text(encoding="utf-8")
+    single = source[source.index("export function SingleSession("):source.index("function ReportCard(")]
+    executor = source[source.index("function SingleExecutorSession("):source.index("export function NewSession(")]
+    assert 'headingLevel=${currentMode() === "simple" ? 3 : 4}' in single
+    for key in ("confirm_this_launch", "task_tracking"):
+        assert f'<h3 class="ns-panel-title">${{t("new_session.{key}")}}</h3>' in executor
+        assert f'<h4>${{t("new_session.{key}")}}</h4>' in executor
+    preview = create[create.index("export function PreviewPanel("):create.index("export function CreateRun(")]
+    assert "headingLevel = 4" in preview and '<h3 id="preview-title" class="ns-panel-title">' in preview
+    assert '<h4 id="preview-title">' in preview and "headingLevel=${headingLevel + 1}" in create
+    runs = (JS / "runs.js").read_text(encoding="utf-8")
+    assert "<${CreateRun}" in runs and "headingLevel" not in runs        # #runs keeps the h3 title and the h4 preview
+    css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
+    rule = re.search(r"\.panel > h3\.ns-panel-title \{([^}]*)\}", css)
+    assert rule and "margin: 0 0 8px" in rule.group(1) and "font-size: 1em" in rule.group(1)
+
+
+def test_sidebar_uses_the_unnamed_area_label_for_simple_navigation():
+    source = (JS / "sidebar.js").read_text(encoding="utf-8")
+    row = source[source.index("function OfficeRow"):source.index("export function Sidebar")]
+    assert 'mode === "simple" ? t("new_session.unnamed_area") : area.id' in row
+    assert '<span class="side-title">${name}</span>' in row
+    assert 't("shell.new_in", { name })' in row
+    assert 'plan=${hasFloorPlan} mode=${mode}' in source
+
+
 def test_gui_mode_has_no_local_storage():
     source = read("gui-mode.js")
     assert "localStorage" not in source and "sessionStorage" not in source and "indexedDB" not in source

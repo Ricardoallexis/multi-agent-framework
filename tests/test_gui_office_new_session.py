@@ -26,6 +26,116 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
+@needs_node
+def test_single_office_area_route_keeps_project_only_plus_menu_keyboard_reachable():
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage } = await import(__I18N__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setLanguage("en");
+      setCurrentMode("simple");
+      location._hash = "#new/office/bakery/front";
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
+        if (path === "/gui/api/offices/bakery") return reply({ id: "bakery", name: "Bakery", areas: [{ id: "front", name: "Front" }] });
+        if (path === "/gui/api/offices/bakery/scene") return reply({ office: { id: "bakery" }, areas: [{ data_class: "non_sensitive" }] });
+        if (path === "/gui/api/offices/bakery/privacy") return reply({ areas: [{ id: "front", data_class: "non_sensitive", cloud_effective: true }] });
+        if (path === "/gui/api/connections") return reply({ connections: [] });
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([{ id: "r1", project_name: "Alpha", status: "completed" }]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      await waitUntil(() => allElements(root).find((node) => node.id === "ns-office-select")?.value === "bakery", 5000, "office route");
+      await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Front"), 5000, "area route");
+      const mode = allElements(root).find((node) => node.id === "ns-mode-select").value;
+      const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+      await waitUntil(() => plus.parentNode.hidden === false, 5000, "project only plus");
+      plus.emit("click", { target: plus });
+      await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-project-select")), 5000, "project in menu");
+      const select = allElements(allElements(root).find((node) => hasClass(node, "ns-plus-menu"))).find((node) => node.id === "ns-project-select");
+      let focused = 0;
+      plus.focus = () => { focused += 1; };
+      const wrap = plus.parentNode;
+      const escape = select.emit("keydown", { key: "Escape", bubbles: true });
+      await waitUntil(() => !allElements(root).some((node) => hasClass(node, "ns-plus-menu")), 5000, "menu closed");
+      console.log(JSON.stringify({ mode, route: location.hash, menu: Boolean(select), hidden: wrap.hidden,
+        escape: escape.defaultPrevented, focused }));
+      render(null, root);
+    """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
+        .replace("__I18N__", file_url(JS / "i18n.js")) \
+        .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
+        .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
+    assert run_node(script) == {"mode": "single", "route": "#new/office/bakery/front",
+                                "menu": True, "hidden": False, "escape": True, "focused": 1}
+
+
+@needs_node
+def test_privacy_rows_hide_unnamed_area_ids_in_simple_mode():
+    out = run_node("""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { privacyRows } = await import(__LEVEL__);
+      const payload = { areas: [{ id: "internal-area-id", cloud: { source: "default" } }] };
+      const areas = [{ id: "internal-area-id", name: "" }];
+      setCurrentMode("simple");
+      const simple = privacyRows(payload, areas)[0].name;
+      setCurrentMode("advanced");
+      const advanced = privacyRows(payload, areas)[0].name;
+      console.log(JSON.stringify({ simple, advanced }));
+    """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js"))
+        .replace("__LEVEL__", file_url(JS / "office-level-question.js")))
+    assert "internal-area-id" not in out["simple"]
+    assert out["advanced"] == "internal-area-id"
+
+
+@needs_node
+def test_plus_menu_closes_when_office_route_has_no_available_entries():
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setCurrentMode("simple");
+      location._hash = "#new";
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
+        if (path === "/gui/api/offices/bakery") return reply({ id: "bakery", name: "Bakery", areas: [{ id: "front", name: "Front" }] });
+        if (path === "/gui/api/offices/bakery/scene") return reply({ office: { id: "bakery" }, areas: [{ data_class: "non_sensitive" }] });
+        if (path === "/gui/api/offices/bakery/privacy") return reply({ areas: [{ id: "front", data_class: "non_sensitive", cloud_effective: true }] });
+        if (path === "/gui/api/bundles") return reply([{ name: "general" }]);
+        if (path === "/gui/api/connections") return reply({ connections: [] });
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "ns-plus"))), 5000, "plus button");
+      const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+      plus.emit("click", { target: plus });
+      await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-plus-menu")), 5000, "open menu");
+      await waitUntil(() => (windowListeners.get("hashchange")?.size || 0) > 0, 5000, "route listener");
+      location.hash = "#new/office/bakery/front";
+      const currentPlus = () => allElements(root).find((node) => hasClass(node, "ns-plus"));
+      await waitUntil(() => currentPlus()?.parentNode.hidden && currentPlus()?.getAttribute("aria-expanded") === "false"
+        && !allElements(root).some((node) => hasClass(node, "ns-plus-menu")),
+        5000, "hidden plus and closed menu");
+      console.log(JSON.stringify({ hidden: currentPlus()?.parentNode.hidden, expanded: currentPlus()?.getAttribute("aria-expanded"),
+        menu: allElements(root).some((node) => hasClass(node, "ns-plus-menu")), route: location.hash,
+        mode: allElements(root).find((node) => node.id === "ns-mode-select")?.value }));
+      render(null, root);
+    """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
+        .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
+        .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
+    assert run_node(script) == {"hidden": True, "expanded": "false", "menu": False,
+                                "route": "#new/office/bakery/front", "mode": "single"}
+
+
 def file_url(path: Path) -> str:
     return json.dumps(path.as_uri())
 

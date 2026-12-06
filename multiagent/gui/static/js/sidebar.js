@@ -95,7 +95,7 @@ function LimitedList({ rows, render }) {
 
 // One office: a <details> (its areas load when it opens) with the «+» beside the summary, not inside it, so the keyboard and
 // touch reach it. The «Ver plano» row is there only while the floor-plan view is registered.
-function OfficeRow({ office, token, plan }) {
+function OfficeRow({ office, token, plan, mode }) {
   const [areas, setAreas] = useState(null);
   const onToggle = (event) => {
     if (!event.currentTarget.open || areas !== null) return;
@@ -108,9 +108,12 @@ function OfficeRow({ office, token, plan }) {
     <details onToggle=${onToggle}>
       <summary class="office-folder"><span class="side-text"><span class="side-title">${office.name}</span></span>${office.attention && html`<${StatusChip} status="error" labels="dot" variant="dot" detail=${t("shell.needs_attention")} />`}</summary>
       <div class="office-areas" role="group" aria-label=${t("shell.office_areas", { name: office.name })}>
-        ${(areas || []).map((area) => html`<div class="area-row" key=${area.id}><span class="side-title">${area.name || area.id}</span>
-          <button type="button" class="side-mini" data-nav data-help-exempt="navigation" aria-label=${t("shell.new_in", { name: area.name || area.id })}
-            title=${t("shell.new_in", { name: area.name || area.id })} onClick=${() => { location.hash = officeHref(office.id, area.id); }}><span aria-hidden="true">+</span></button></div>`)}
+        ${(areas || []).map((area) => {
+          const name = area.name || (mode === "simple" ? t("new_session.unnamed_area") : area.id);
+          return html`<div class="area-row" key=${area.id}><span class="side-title">${name}</span>
+            <button type="button" class="side-mini" data-nav data-help-exempt="navigation" aria-label=${t("shell.new_in", { name })}
+              title=${t("shell.new_in", { name })} onClick=${() => { location.hash = officeHref(office.id, area.id); }}><span aria-hidden="true">+</span></button></div>`;
+        })}
         ${plan && html`<a class="side-item office-plan" href=${routeHref("floor_plan", office.id)}><${Icon} name="building" /><span class="side-title">${t("shell.view_plan")}</span></a>`}
       </div>
     </details>
@@ -333,7 +336,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
       ${isRegisteredView("offices") && html`<${SideSection} id="offices" title=${t("shell.offices_heading")} count=${lists.offices.length}
         addLabel=${t("shell.add_office")} onAdd=${() => navigate("offices")}>
         ${lists.offices.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_offices")}</p>`
-          : html`<${LimitedList} rows=${lists.offices} render=${(office) => html`<${OfficeRow} key=${office.id} office=${office} token=${token} plan=${hasFloorPlan} />`} />`}
+          : html`<${LimitedList} rows=${lists.offices} render=${(office) => html`<${OfficeRow} key=${office.id} office=${office} token=${token} plan=${hasFloorPlan} mode=${mode} />`} />`}
       </${SideSection}>`}
       ${isRegisteredView("project") && html`<${SideSection} id="projects" title=${t("shell.projects_heading")} count=${lists.projects.length}>
         ${lists.projects.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_projects")}</p>`

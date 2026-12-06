@@ -23,6 +23,57 @@ NEW_SESSION_ES = ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "new-s
 NODE = shutil.which("node")
 EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
+
+
+@needs_node
+def test_where_names_normal_and_sensitive_office_areas_in_dom():
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage } = await import(__I18N__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setLanguage("en");
+      setCurrentMode("simple");
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      const results = [];
+      for (const dataClass of ["non_sensitive", "sensitive"]) {
+        location._hash = "#new/office/bakery/front";
+        globalThis.fetch = async (path) => {
+          if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
+          if (path === "/gui/api/offices/bakery") return reply({ id: "bakery", name: "Bakery", areas: [{ id: "front", name: "Front" }] });
+          if (path === "/gui/api/offices/bakery/scene") return reply({ office: { id: "bakery" }, areas: [{ data_class: dataClass }] });
+          if (path === "/gui/api/offices/bakery/privacy") return reply({ areas: [{ id: "front", data_class: dataClass, cloud_effective: dataClass !== "sensitive" }] });
+          if (path === "/gui/api/connections") return reply({ connections: [] });
+          if (path.startsWith("/gui/api/workflows")) return reply([]);
+          if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => {
+          const where = allElements(root).find((node) => hasClass(node, "ns-where"));
+          return where?.textContent.includes(dataClass === "sensitive" ? "Sensitive" : "Normal");
+        }, 5000, dataClass + " where");
+        results.push(allElements(root).find((node) => hasClass(node, "ns-where")).textContent);
+        render(null, root);
+      }
+      console.log(JSON.stringify(results));
+    """
+    script = script.replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri())) \
+        .replace("__I18N__", json.dumps((JS / "i18n.js").as_uri())) \
+        .replace("__PREACT__", json.dumps((ROOT / "multiagent" / "gui" / "static" / "vendor" / "htm-preact-standalone.module.js").as_uri())) \
+        .replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri()))
+    result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                            encoding="utf-8", timeout=60)
+    assert result.returncode == 0, result.stderr
+    normal, sensitive = json.loads(result.stdout)
+    assert "Bakery" in normal and "Front (Normal)" in normal
+    assert "Bakery" in sensitive and "Front (Sensitive · Local only)" in sensitive
+
+
 needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for browser geometry")
 
 
@@ -192,6 +243,7 @@ def test_recent_card_browser_focus_target_and_column_widths(tmp_path):
               cardHeight:first.getBoundingClientRect().height,
               decoration:style.textDecorationLine,
               titleAlign:getComputedStyle(first.querySelector('strong')).textAlign,
+              headAlign:getComputedStyle(document.querySelector('.ns-recent-head')).textAlign,
               outlineStyle:style.outlineStyle,
               outlineWidth:parseFloat(style.outlineWidth),
               focused:document.activeElement === first,
@@ -215,7 +267,7 @@ def test_recent_card_browser_focus_target_and_column_widths(tmp_path):
     assert result.returncode == 0, result.stderr
     measured = json.loads(result.stdout)
     for case in measured.values():
-        assert case["decoration"] == "none" and case["titleAlign"] == "left"
+        assert case["decoration"] == "none" and case["titleAlign"] == "left" and case["headAlign"] == "left"
         assert case["focused"] and case["outlineStyle"] != "none" and case["outlineWidth"] >= 2
         assert case["cardHeight"] >= 44 and case["fits"]
     assert abs(measured["one"]["cardWidth"] - measured["one"]["gridWidth"]) <= 1

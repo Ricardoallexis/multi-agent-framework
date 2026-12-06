@@ -582,7 +582,7 @@ export default {
     "hint": "Abre las otras formas de empezar.",
     "more": [
       "Al empezar, elige Trabajar en un workflow, Continuar una ejecución o Ayuda.",
-      "El ejecutor está disponible cuando se permite; el formulario completo aparece en modo avanzado cuando se permite.",
+      "El ejecutor está disponible cuando se permite; el formulario completo aparece en modo avanzado cuando se permite. Con proyectos recientes, el proyecto de la sesión también se elige aquí.",
       "Al comenzar la conversación, las tres opciones de inicio salen de este menú. Elegir una opción no lanza nada."
     ]
   },

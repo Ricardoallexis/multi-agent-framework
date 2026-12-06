@@ -509,7 +509,7 @@ export const HELP = {
   "chat.box_menu": {
     "title": "More options",
     "hint": "Open other ways to get started.",
-    "more": ["At the start, choose Work on a workflow, Continue a run, or Help.", "The executor is available when allowed; the full form is available in advanced mode when allowed.", "After the conversation starts, the three starting choices leave this menu. Choosing an option does not launch anything."]
+    "more": ["At the start, choose Work on a workflow, Continue a run, or Help.", "The executor is available when allowed; the full form is available in advanced mode when allowed. With recent projects, the session project is chosen here too.", "After the conversation starts, the three starting choices leave this menu. Choosing an option does not launch anything."]
   },
   "chat.project_select": {
     "title": "Session project",

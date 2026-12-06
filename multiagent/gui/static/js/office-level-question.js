@@ -1,6 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 import { t } from "./i18n.js";
+import { currentMode } from "./gui-mode.js";
 
 export const LEVEL_OPTIONS = [
   { value: "normal", get label() { return t("office_level.normal"); } },
@@ -26,7 +27,8 @@ export function isLowering(current, chosen) {
 }
 
 export function privacyRows(payload, areas = []) {
-  const names = new Map((Array.isArray(areas) ? areas : []).map((area) => [area.id, area.name || area.id]));
+  const areaName = (area) => area.name || (currentMode() === "simple" ? t("new_session.unnamed_area") : area.id);
+  const names = new Map((Array.isArray(areas) ? areas : []).map((area) => [area.id, areaName(area)]));
   return (Array.isArray(payload?.areas) ? payload.areas : []).map((area) => {
     const areaCloud = area.cloud || {};
     const cloudFromArea = areaCloud.source !== "default";
@@ -35,7 +37,7 @@ export function privacyRows(payload, areas = []) {
       : cloudRecord.source !== "default" ? t("office_level.source.office") : t("office_level.source.default");
     return {
       id: area.id,
-      name: names.get(area.id) || area.name || area.id,
+      name: names.get(area.id) || areaName(area),
       level: area.local_only && !payload.local_only ? "local_only" : area.sensitivity || null,
       setBy: area.set_by || null,
       setAt: area.set_at || null,

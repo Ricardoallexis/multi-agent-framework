@@ -86,7 +86,7 @@ function Field({ item, value, touched, disabled, onChange, onBlur }) {
   </div>`;
 }
 
-export function PreviewPanel({ preview, error, loading }) {
+export function PreviewPanel({ preview, error, loading, headingLevel = 4 }) {
   const [copied, setCopied] = useState("");
   async function copy(step) {
     try { await navigator.clipboard.writeText(step.text); setCopied(t("create_run.prompt_copied", { id: step.id })); }
@@ -94,7 +94,9 @@ export function PreviewPanel({ preview, error, loading }) {
   }
   const firstRunnable = preview ? preview.steps.findIndex((step) => !step.skipped) : -1;
   return html`<section class="panel" aria-labelledby="preview-title">
-    <h4 id="preview-title">${t("create_run.preview_title")}</h4>
+    ${headingLevel === 3
+      ? html`<h3 id="preview-title" class="ns-panel-title">${t("create_run.preview_title")}</h3>`
+      : html`<h4 id="preview-title">${t("create_run.preview_title")}</h4>`}
     <${Help} topic="preview.panel" />
     ${error && html`<p class="message error" role="alert">${t("create_run.preview_failed", { error: errorText(error) })}</p>`}
     ${!preview && !error && html`<p class="muted">${loading ? t("create_run.generating_preview") : t("create_run.choose_workflow_preview")}</p>`}
@@ -120,7 +122,7 @@ export function PreviewPanel({ preview, error, loading }) {
 // GUI4-T04: this existing form remains available from the new-session composer menu.
 // initial may include { bundle, workflowId, project, values, mode, sensitive } plus officeId, privacy, connections and
 // sensitiveTouched; the guided chat uses this context for «Ver como formulario». Without it the form opens empty.
-export function CreateRun({ token, mock, onCreated, onClose, initial = null }) {
+export function CreateRun({ token, mock, onCreated, onClose, initial = null, headingLevel = 3 }) {
   const [bundles, setBundles] = useState([]);
   const [bundle, setBundle] = useState(initial ? initial.bundle || "" : "");
   const [workflows, setWorkflows] = useState([]);
@@ -364,7 +366,7 @@ export function CreateRun({ token, mock, onCreated, onClose, initial = null }) {
 
   return html`<div class="create-run">
     <header class="row">
-      <h3>${t("create_run.title")}</h3>
+      ${headingLevel === 2 ? html`<h2>${t("create_run.title")}</h2>` : html`<h3>${t("create_run.title")}</h3>`}
       <div class="header-tools"><button type="button" class="btn secondary small" ...${helpFor("create.back")} onClick=${onClose}>${t("create_run.back")}</button>
         <${Help} topic="create.back" compact=${true} /></div>
     </header>
@@ -428,6 +430,6 @@ export function CreateRun({ token, mock, onCreated, onClose, initial = null }) {
       </div>
       <${Help} topic="create.submit" />
     </form>
-    <${PreviewPanel} preview=${preview} error=${previewError} loading=${previewing} />
+    <${PreviewPanel} preview=${preview} error=${previewError} loading=${previewing} headingLevel=${headingLevel + 1} />
   </div>`;
 }
