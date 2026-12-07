@@ -51,19 +51,23 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
         const context = allElements(shell).find(node => hasClass(node,"ns-composer-context"));
         const form = allElements(shell).find(node => hasClass(node,"ns-composer"));
         const bar = allElements(form).find(node => hasClass(node,"ns-box-controls"));
-        const help = allElements(form).find(node => hasClass(node,"ns-composer-help"));
         const officeSelect = allElements(context).find(node => node.id === "ns-office-select");
         const modeSelect = allElements(context).find(node => node.id === "ns-mode-select");
         const plus = allElements(bar).find(node => hasClass(node,"ns-plus"));
         const model = allElements(bar).find(node => hasClass(node,"ns-auto-trigger"));
         const send = allElements(bar).find(node => hasClass(node,"ns-send"));
         const barControls = allElements(bar).filter(node => ["button","select"].includes(node.localName));
-        const helpButtons = allElements(help).filter(node => hasClass(node,"help-toggle"));
+        const slots = allElements(bar).filter(node => hasClass(node,"ns-control-slot"));
+        const helpButtons = slots.flatMap(slot => allElements(slot).filter(node => hasClass(node,"ns-control-help"))
+          .flatMap(help => allElements(help).filter(node => hasClass(node,"help-toggle"))));
+        const slotOrder = slots.map(slot => allElements(slot).filter(node =>
+          ["button","select"].includes(node.localName) && !node.closest?.(".ns-plus-menu"))
+          .map(node => hasClass(node,"help-toggle") ? "help" : "control"));
         results.push({mode,office,contextCount:context.childNodes.filter(node => node.nodeType === 1).length,
           officePresent:Boolean(officeSelect),modeNative:modeSelect?.localName === "select",
           officeNative:officeSelect?.localName === "select",barCount:barControls.length,
           plusNative:plus?.localName === "button",modelNative:model?.localName === "button",
-          sendNative:send?.localName === "button",helpCount:helpButtons.length,
+          sendNative:send?.localName === "button",helpCount:helpButtons.length,slotOrder,
           described:[plus,model,send,modeSelect,officeSelect].filter(Boolean)
             .every(node => Boolean(node.getAttribute("aria-describedby")))});
         render(null,root);
@@ -82,7 +86,8 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
         assert case["officePresent"] is case["office"]
         assert case["modeNative"] and case["plusNative"] and case["modelNative"] and case["sendNative"]
         assert case["officeNative"] is case["office"]
-        assert case["barCount"] == 3 and case["helpCount"] == 4 and case["described"]
+        assert case["barCount"] == 6 and case["helpCount"] == 3 and case["described"]
+        assert case["slotOrder"] == [["control", "help"]] * 3
 
 
 @needs_node
@@ -93,9 +98,8 @@ def test_composer_control_widths_in_edge(tmp_path):
       import { spawn } from "node:child_process";
       import { readFileSync } from "node:fs";
       import { createServer } from "node:net";
-      const [appFile, boxFile, viewFile, edge, profile] = process.argv.slice(1);
+      const [appFile, boxFile, edge, profile] = process.argv.slice(1);
       const css = readFileSync(appFile, "utf8") + readFileSync(boxFile, "utf8");
-      const moved = readFileSync(viewFile, "utf8").includes('class="ns-composer-shell"');
       const port = await new Promise(resolve => {
         const server = createServer();
         server.listen(0, "127.0.0.1", () => {
@@ -134,7 +138,6 @@ def test_composer_control_widths_in_edge(tmp_path):
         await send("Runtime.enable");
         // The same structure as help.js, ModelPicker's no-model chip and ComposerSendButton.
         const help = '<div class="help-block compact"><div class="hint-row"><span class="hint-text" hidden>Short hint.</span><button type="button" class="help-toggle">?</button></div><div class="help-more" hidden>More.</div></div>';
-        const openHelp = '<div class="help-block compact open"><div class="hint-row"><span class="hint-text">Choose how this box starts the work.</span><button type="button" class="help-toggle">?</button></div><div class="help-more">The model stays on this computer until you connect another application. Review your options before sending.</div></div>';
         const cases = [];
         for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
           await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
@@ -143,15 +146,13 @@ def test_composer_control_widths_in_edge(tmp_path):
             const model = lang === "es" ? "Modelos sin comprobar" : "Models not checked";
             const officeNode = office ? `<div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>Example Café</option></select>${help}</div>` : "";
             const modeNode = `<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">Mode</label><select id="ns-mode-select"><option>${mode}</option></select>${help}</div>`;
-            const plus = `<div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button>${moved ? "" : help}</div>`;
-            const picker = `<div class="ns-picker-slot"><div class="ns-model-select"><label id="ns-model-label">Model</label><button type="button" class="ns-auto-trigger ns-no-model-chip">${model}</button>${moved ? "" : help + help}</div></div>`;
-            const sendButton = `<button type="submit" class="btn ns-send"><span aria-hidden="true">↑</span></button>${moved ? "" : help}`;
+            const plus = `<div class="ns-control-slot ns-plus-slot"><div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button><div class="ns-plus-menu"><button type="button">Project</button></div></div><div class="ns-control-help">${help}</div></div>`;
+            const picker = `<div class="ns-control-slot ns-model-slot"><div class="ns-picker-slot"><div class="ns-model-select"><label id="ns-model-label">Model</label><button type="button" class="ns-auto-trigger ns-no-model-chip">${model}</button></div></div><div class="ns-control-help">${help}</div></div>`;
+            const sendButton = `<div class="ns-control-slot ns-send-slot"><button type="submit" class="btn ns-send"><span aria-hidden="true">↑</span></button><div class="ns-control-help">${help}</div></div>`;
             const context = `<div class="ns-composer-context">${officeNode}${modeNode}</div>`;
-            const controls = `<div class="ns-box-controls">${plus}${moved ? "" : officeNode + modeNode}${picker}${sendButton}</div>`;
-            const firstHelp = width === 375 && lang === "es" && office && helpOn ? openHelp : help;
-            const helpRow = moved ? `<div class="ns-composer-help">${firstHelp}${help}${help}${help}</div>` : "";
-            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}${helpRow}</form>`;
-            const composer = moved ? `<div class="ns-composer-shell">${context}${form}</div>` : form;
+            const controls = `<div class="ns-box-controls">${plus}${picker}${sendButton}</div>`;
+            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}</form>`;
+            const composer = `<div class="ns-composer-shell">${context}${form}</div>`;
             const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns">${composer}</div></main>`;
             await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
             for (let i = 0; i < 20; i++) {
@@ -163,16 +164,25 @@ def test_composer_control_widths_in_edge(tmp_path):
               const bar = document.querySelector('.ns-box-controls');
               const visible = [...bar.children].filter(el => getComputedStyle(el).display !== 'none');
               const center = el => { const r = el.getBoundingClientRect(); return (r.top+r.bottom)/2; };
+              const centerX = el => { const r = el.getBoundingClientRect(); return (r.left+r.right)/2; };
               const context = document.querySelector('.ns-composer-context');
-              const targets = [...bar.querySelectorAll('button, select'),
+              const targets = [...bar.querySelectorAll('.ns-plus, .ns-auto-trigger, .ns-send'),
                 ...(context ? context.querySelectorAll('select') : [])];
-              const helpTargets = [...document.querySelectorAll('.ns-composer-help .help-toggle')]
+              const helpTargets = [...document.querySelectorAll('.ns-control-help .help-toggle')]
                 .filter(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el.closest('.help-block')).display !== 'none');
+              const alignment = [...bar.querySelectorAll('.ns-control-slot')].map(slot => {
+                const control = slot.querySelector('.ns-plus, .ns-auto-trigger, .ns-send');
+                const help = slot.querySelector('.ns-control-help .help-toggle');
+                return Math.abs(centerX(control) - centerX(help));
+              });
               // The touch target of a help button is its 24 px circle grown by the ::after inset (app.css), as in the rest of the app.
               const target = el => { const r = el.getBoundingClientRect(); const grow = Math.max(0, -parseFloat(getComputedStyle(el, '::after').top) || 0);
                 return {left:r.left-grow, right:r.right+grow, top:r.top-grow, bottom:r.bottom+grow}; };
               const overlaps = (a, b) => !!b && a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
               const modelButton = bar.querySelector('.ns-auto-trigger');
+              const plusButton = bar.querySelector('.ns-plus');
+              const plusMenu = bar.querySelector('.ns-plus-menu');
+              const menuGap = plusButton.getBoundingClientRect().top - plusMenu.getBoundingClientRect().bottom;
               // An open office or mode help drops under its select instead of squeezing it.
               let openShrink = 0, openScroll = 0;
               for (const id of ['ns-mode-select', 'ns-office-select']) {
@@ -187,8 +197,8 @@ def test_composer_control_widths_in_edge(tmp_path):
                 block.classList.remove('open');
                 block.querySelectorAll('.hint-text, .help-more').forEach(el => { el.hidden = true; });
               }
-              return {openShrink, openScroll,available:bar.clientWidth, widths:visible.map(el => +el.getBoundingClientRect().width.toFixed(1)),
-                centers:visible.map(center), row:Math.max(...visible.map(center))-Math.min(...visible.map(center)),
+              return {openShrink, openScroll, menuGap, available:bar.clientWidth, widths:visible.map(el => +el.getBoundingClientRect().width.toFixed(1)),
+                alignment, centers:targets.slice(0, 3).map(center), row:Math.max(...targets.slice(0, 3).map(center))-Math.min(...targets.slice(0, 3).map(center)),
                 scroll:document.documentElement.scrollWidth-innerWidth,
                 contextScroll:context ? context.scrollWidth-context.clientWidth : 0,
                 contextRow:context && context.children.length > 1 ?
@@ -211,7 +221,7 @@ def test_composer_control_widths_in_edge(tmp_path):
     """
     result = subprocess.run(
         [NODE, "--input-type=module", "-e", script, str(STATIC / "app.css"),
-         str(STATIC / "new-session.css"), str(STATIC / "js" / "new-session.js"),
+         str(STATIC / "new-session.css"),
          str(EDGE), str(tmp_path / "edge-profile")],
         capture_output=True, text=True, encoding="utf-8", timeout=90, env=os.environ.copy(),
     )
@@ -219,8 +229,10 @@ def test_composer_control_widths_in_edge(tmp_path):
     cases = json.loads(result.stdout)
     assert len(cases) == 24
     failures = [case for case in cases if case["row"] > 4 or case["scroll"] > 0
+                or (case["helpOn"] and (len(case["alignment"]) != 3 or max(case["alignment"]) > 6))
                 or case["contextScroll"] > 0 or case["contextRow"] > 4
                 or case["targetMin"] < 44 or case["helpTargetMin"] < 44 or case["helpCircleMax"] > 25 or case["helpOverlap"]
+                or abs(case["menuGap"] - 4) > 1
                 or not case["modelFull"] or case["sticky"] != "sticky" or case["shellBackground"] in ("transparent", "rgba(0, 0, 0, 0)")
                 or case["openShrink"] > 1 or case["openScroll"] > 0]
     assert not failures, json.dumps(failures, ensure_ascii=False)
@@ -228,7 +240,7 @@ def test_composer_control_widths_in_edge(tmp_path):
 
 @needs_node
 def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their_own_help():
-    # Single session, the executor box and an office area route share the context row; the help row explains visible controls only.
+    # Single session, the executor box and an office area route share the context row; each control owns its help.
     from tests.test_gui9_launch import DOM_PRELUDE
 
     script = DOM_PRELUDE + r"""
@@ -245,9 +257,11 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         const part = name => allElements(shell).find(node => hasClass(node,name));
         return {
           context:allElements(part("ns-composer-context")).map(node => node.id).filter(id => id.startsWith("ns-")),
-          bar:allElements(part("ns-box-controls")).filter(node => ["button","select"].includes(node.localName) && visible(node))
+          bar:allElements(part("ns-box-controls")).filter(node => ["button","select"].includes(node.localName)
+            && !hasClass(node,"help-toggle") && visible(node))
             .map(node => node.id || node.getAttribute("class")),
-          help:allElements(part("ns-composer-help")).filter(node => hasClass(node,"hint-text")).map(node => node.id)};
+          help:allElements(part("ns-box-controls")).filter(node => hasClass(node,"ns-control-help") && visible(node))
+            .flatMap(node => allElements(node).filter(child => hasClass(child,"hint-text")).map(child => child.id))};
       };
       const results = {};
       for (const mode of ["simple","advanced"]) for (const office of [false,true]) {

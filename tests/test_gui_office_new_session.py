@@ -218,7 +218,8 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
             && allElements(root).some((node) => node.getAttribute?.("role") === "status" && node.textContent === counted),
             5000, "empty office catalog");
           const result = { toggle: allElements(root).some((node) => hasClass(node, "ns-office-workflows-toggle")),
-            picker: allElements(root).some((node) => hasClass(node, "ns-office-workflows")) };
+            picker: allElements(root).some((node) => hasClass(node, "ns-office-workflows")),
+            strayHelp: allElements(root).some((node) => node.id === "help-chat-office-office-workflows-hint") };
           render(null, root);
           return result;
         }
@@ -271,14 +272,18 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
         render(null, root);
         return result;
       };
-      console.log(JSON.stringify({
+      const english = {
         first: await runScene("simple", "#new/office/cafe_internal_id", "weekly menu"),
         second: await runScene("simple", "#new/office/cafe_internal_id", "write notice"),
         advanced: await runScene("advanced", "#new/office/cafe_internal_id", ""),
         area: await runScene("simple", "#new/office/cafe_internal_id/menu_internal_id", ""),
         reroute: await runScene("simple", "#new/office/cafe_internal_id", "reroute"),
         empty: await runScene("simple", "#new/office/cafe_internal_id", "empty"),
-      }));
+        advancedEmpty: await runScene("advanced", "#new/office/cafe_internal_id", "empty"),
+      };
+      setLanguage("es");
+      const spanish = await runScene("simple", "#new/office/cafe_internal_id", "");
+      console.log(JSON.stringify({ ...english, spanish }));
     """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
         .replace("__I18N__", file_url(JS / "i18n.js")) \
         .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
@@ -302,7 +307,23 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
     # A hash-only round trip folds the workflow list again.
     assert out["reroute"]["closedAfterRoute"] is True
     # With no workflows there is nothing to unfold, so simple mode shows no toggle.
-    assert out["empty"] == {"toggle": False, "picker": False}
+    assert out["empty"] == {"toggle": False, "picker": False, "strayHelp": False}
+    assert out["advancedEmpty"] == {"toggle": False, "picker": False, "strayHelp": False}
+    assert out["spanish"]["toggleFromOwnKey"] is True
+    assert out["spanish"]["toggleLabel"] != out["first"]["toggleLabel"]
+    assert out["spanish"]["controlsPicker"] is True
+    assert out["spanish"]["labels"] == ["weekly menu", "write notice"]
+
+
+def test_office_workflow_toggle_has_neutral_css_chevrons_for_both_states():
+    css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
+    assert ".ns-office-workflows-toggle::after" in css
+    assert '.ns-office-workflows-toggle[aria-expanded="true"]::after' in css
+    assert "border-right: 1.5px solid currentColor" in css
+    assert "border-bottom: 1.5px solid currentColor" in css
+    assert "transform: rotate(45deg)" in css
+    assert "transform: rotate(-135deg)" in css
+    assert 'content: ""' in css
 
 
 def file_url(path: Path) -> str:
@@ -780,3 +801,9 @@ def test_office_chip_above_the_box_changes_the_route_without_starting_anything()
     assert out["optionTexts"] == ["Oficina", "Bakery"]
     assert out["hash"] == "#new/office/bakery" and out["value"] == "bakery"
     assert out["writes"] == []
+
+
+def test_plus_menu_escape_also_works_from_the_help_beside_the_plus_button():
+    source = (JS / "new-session.js").read_text(encoding="utf-8")
+    slot = source[source.index('<div class="ns-control-slot ns-plus-slot"'):source.index('<div class="ns-plus-wrap"')]
+    assert 'event.key === "Escape" && menuOpen' in slot and "menuButton.current?.focus()" in slot

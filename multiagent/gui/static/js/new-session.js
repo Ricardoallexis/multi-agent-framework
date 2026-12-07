@@ -399,9 +399,12 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
       }}></textarea>
     ${error && html`<p id="ns-composer-error" class="field-error" role="alert">${error}</p>`}
     <div class="ns-box-controls">
-      <div class="ns-plus-wrap" hidden=${!menuAvailable} onKeyDown=${(event) => {
-        // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋». An open help text
-        // inside the wrap closes first (it prevents the default).
+      <div class="ns-control-slot ns-plus-slot" hidden=${!menuAvailable} onKeyDown=${(event) => {
+        // Esc on the help beside «＋» closes the open menu too (an open help text closes first and prevents the default).
+        if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
+      }}>
+        <div class="ns-plus-wrap" hidden=${!menuAvailable} onKeyDown=${(event) => {
+        // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋».
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
         ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}>＋</button>
@@ -420,14 +423,14 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
             ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
             <${Help} topic="chat.project_select" compact=${true} /></div>`}
         </div>`}
+        </div>
+        <div class="ns-control-help"><${Help} topic="chat.box_menu" compact=${true} /></div>
       </div>
-      ${modelControl}
-      ${showSubmit && html`<${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />`}
-    </div>
-    <div class="ns-composer-help">
-      ${menuAvailable && html`<${Help} topic="chat.box_menu" compact=${true} />`}
-      ${modelHelp}
-      ${showSubmit && html`<${Help} topic="chat.send" compact=${true} />`}
+      ${modelControl && html`<div class="ns-control-slot ns-model-slot">${modelControl}
+        ${modelHelp && html`<div class="ns-control-help">${modelHelp}</div>`}</div>`}
+      ${showSubmit && html`<div class="ns-control-slot ns-send-slot">
+        <${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />
+        <div class="ns-control-help"><${Help} topic="chat.send" compact=${true} /></div></div>`}
     </div>
     ${(onBack || onSkip) && html`<div class="ns-composer-row">
       ${onBack && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.back")} onClick=${onBack}>${t("new_session.previous_question")}</button><${Help} topic="chat.back" compact=${true} />`}
@@ -1871,8 +1874,9 @@ export function NewSession({ token, mock }) {
       help=${{ ...pickerHelp, picker: null, connect: null }}
       noModelLabel=${t("new_session.no_model_connect")}
       noModelNote=${`${t("new_session.connect_model_when_ready")} ${t("new_session.message_stays_local")}`}
-      appsLink=${isRegisteredView("apps") && html`<a class="ns-apps-link" href=${routeHref("apps")} ...${helpFor("chat.connect_other")}>
-        ${t("new_session.apps_agents")} <span class="sr-only">${t("new_session.connect_another_short")}</span></a>`} />
+      appsLink=${isRegisteredView("apps") && html`<div class="ns-row"><a class="ns-apps-link" href=${routeHref("apps")} ...${helpFor("chat.connect_other")}>
+        ${t("new_session.apps_agents")} <span class="sr-only">${t("new_session.connect_another_short")}</span></a>
+        ${pickerHelp.connect}</div>`} />
   </div>`;
   const selectedOffice = officeList.offices.find((item) => item.id === officeId);
   const currentOfficeArea = currentOfficeDetail?.areas?.find((area) => area.id === officeArea);
@@ -1920,7 +1924,7 @@ export function NewSession({ token, mock }) {
     <${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
-      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${modelControl && html`${pickerHelp.picker}${pickerHelp.connect}`}
+      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${modelControl && pickerHelp.picker}
       project=${project} projects=${projectChoices} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
@@ -1942,7 +1946,7 @@ export function NewSession({ token, mock }) {
         ...${helpFor("chat.office", { scope: "office-workflows-toggle" })}
         onClick=${() => setOfficeWorkflowsOpen(!officeWorkflowsOpen)}>${t("new_session.office_workflows_toggle")}</button>
         <${Help} topic="chat.office" compact=${true} scope="office-workflows-toggle" /></div>`}
-      ${(!simpleMode || officeSingle || officeWorkflowsOpen) && html`<${OfficeWorkflowPicker}
+      ${officeOptionCount > 0 && (!simpleMode || officeSingle || officeWorkflowsOpen) && html`<${OfficeWorkflowPicker}
         groups=${officeGroups} areas=${currentOfficeDetail?.areas || []} disabled=${busy || officeLoading}
         onPick=${pickOfficeWorkflow} />`}`}
     ${activeCatalog.error && html`<div class="ns-row"><p class="message error" role="alert">

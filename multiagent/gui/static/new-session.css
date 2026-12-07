@@ -184,11 +184,12 @@
 .ns-composer { z-index: 1; }
 .ns-composer-head { display: contents; }
 .ns-box-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-/* GUI5-T16: the box's help buttons keep the app's 24 px circle; the row is 44 px tall so each 44 px target (::after)
-   stays inside it, and the first circle sits under the center of the 44 px plus button. */
-.ns-composer-help { display: flex; flex-wrap: wrap; align-items: center; gap: 20px; min-width: 0; min-height: var(--target);
-  padding-inline: 10px; }
-[data-help="off"] .ns-composer-help, .ns-composer-help:not(:has(.help-toggle)) { display: none; }
+/* Each help target follows its own control in the keyboard and visual order. */
+.ns-control-slot { display: flex; flex: 0 1 auto; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
+.ns-model-slot { min-width: 0; }
+.ns-send-slot { margin-left: auto; }
+.ns-control-help { display: flex; align-items: center; justify-content: center; min-height: var(--target); width: 100%; }
+[data-help="off"] .ns-control-help { display: none; }
 .ns-box-select, .ns-model-select { display: flex; flex: 0 1 auto; flex-direction: column; gap: 3px; min-width: 0; color: var(--muted); font-size: .8125rem; }
 .ns-box-select select, .ns-model-select select { min-width: 0; width: 100%; min-height: var(--target); padding: 8px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }
@@ -349,9 +350,14 @@
   margin: 4px 4px 0; color: var(--muted); font-size: .8125rem; }
 .ns-where strong { color: var(--text); font-weight: 600; }
 .ns-where-separator { width: 1px; height: 16px; background: var(--line-strong); }
-.ns-office-workflows-toggle { align-self: flex-start; min-height: var(--target); padding: 8px 12px;
+.ns-office-workflows-toggle { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
+  min-height: var(--target); padding: 8px 12px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
   font: inherit; cursor: pointer; }
+.ns-office-workflows-toggle::after { content: ""; width: 8px; height: 8px; flex: none;
+  border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
+  transform: rotate(45deg); pointer-events: none; }
+.ns-office-workflows-toggle[aria-expanded="true"]::after { transform: rotate(-135deg); }
 .ns-office-workflows-toggle:hover { background: var(--hover); border-color: var(--line-strong); }
 .ns-recent, .ns-office-starters { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ns-recent-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }

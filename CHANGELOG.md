@@ -194,6 +194,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- GUI: on the new-session screen each help `?` sits right under its own control (＋, model, send) and Tab goes control, its `?`, next control, with Escape still closing the ＋ menu from that `?`; the connect help lives next to the Apps & agents link inside the model picker; an office's workflows button shows a neutral chevron that follows open or closed; and an office with no workflows no longer shows an empty workflows block with a stray `?` in advanced mode.
 - Tests: a DOM test mounts the offices view in the simple mode and checks, in English and Spanish, that each area shows its privacy level in plain words (never the internal code) next to its help and its actions, and that the office's Privacy button stays available.
 - GUI: the new-session ＋ menu closes whenever the address changes, also when only the hash moves between `#new` and an office; in the simple mode an office's welcome view no longer shows the "Highest privacy level" line (advanced mode keeps it, and each area's level stays in the "Where" line once an area is chosen) and folds the office's full workflow list behind a "What this office can do" button that opens it by click or keyboard, folds again on the next route change and is not shown when the office has no workflows.
 - GUI: three document card rules in `app.css` that `new-session.css` already overrode are removed (no visible change), and the completed run's document is checked by one DOM test instead of two.
