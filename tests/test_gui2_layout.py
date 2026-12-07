@@ -153,7 +153,7 @@ def test_both_toggles_are_buttons_with_aria_expanded_and_aria_controls_that_exis
     assert 'aria-expanded=${panelOpen ? "true" : "false"}' in panel and 'aria-controls="right-panel"' in panel
     assert 'id="sidebar"' in shell and 'id="right-panel"' in shell
     assert "hidden=${!panelShown}" in shell and "panelOpen && hasSubject" in shell   # collapsed (or nothing open) means really gone
-    assert "/>Contexto" in shell and "${hasSubject && html`<div class=\"content-toolbar\">" in shell   # GUI3-T04: only with a session or run
+    assert '<span class="tool-label">Contexto</span>' in shell and "${hasSubject && html`<div class=\"content-toolbar\">" in shell   # GUI3-T04: only with a session or run
     assert "readPanelOpen(defaultPanelOpen())" in shell and "writePanelOpen(next)" in shell
     sidebar = read("sidebar.js")
     assert 'aria-expanded=${moreOpen ? "true" : "false"}' in sidebar and 'aria-controls="side-more"' in sidebar
@@ -288,7 +288,7 @@ def test_stylesheet_has_the_drawer_and_the_stacking_rules_below_900px():
     state = read("shell-state.js")
     assert 'WIDE_QUERY = "(min-width: 900px)"' in state and 'NARROW_QUERY = "(max-width: 899.98px)"' in state
     assert "overflow-x: clip" in rule(sheet, ".app")                              # no horizontal page scroll
-    assert "max-width: 599.98px" in sheet and "flex-wrap: wrap" in media(sheet, "(max-width: 599.98px)")
+    assert "max-width: 599.98px" in sheet and "flex-wrap: nowrap" in rule(media(sheet, "(max-width: 599.98px)"), ".topbar")
 
 
 def test_stylesheet_has_visible_focus_touch_targets_and_reduced_motion():

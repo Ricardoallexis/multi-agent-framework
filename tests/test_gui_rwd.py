@@ -2,10 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """RWD-T01: reference widths (360/390 px phone, 768 px tablet, desktop), unified breakpoints, and per-view checks.
 
-All checks are static (no browser, no Playwright, no TestClient) using the ``rule`` and ``media`` helpers from
-``tests/test_gui2_layout.py`` plus a pure Node check on ``shell-state.js`` (skipped if Node is absent). Things that
-depend on real rendered geometry (visual wrapping, no horizontal overflow with live content at 390 and 768 px) are
-documented in each test's docstring and verified by manual QA."""
+Static checks use the ``rule`` and ``media`` helpers from ``tests/test_gui2_layout.py``. Node checks cover
+``shell-state.js`` and Edge measures the rendered Shell top bar at phone and narrow desktop widths."""
 from __future__ import annotations
 
 import json
@@ -448,7 +446,7 @@ needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for
 @needs_node
 @needs_edge
 def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(tmp_path):
-    """Verify the real Shell topbar keeps 'Multi-Agent' unwrapped and >= 44 px targets at 390 and 375 px with help on."""
+    """Measure the real Shell topbar at phone widths and the minimum desktop sidebar width."""
     script = r"""
       import { spawn } from "node:child_process";
       import { existsSync, readFileSync } from "node:fs";
@@ -555,18 +553,24 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
         await send("Page.enable");
         await send("Runtime.enable");
 
-        const measure = async ({ width, height, lang, help, label, hasSubject, openHelp = false }) => {
+        const measure = async ({ width, height, lang, help, label, mock = true, hasSubject, contextDot = true, openLabelHelp = false, openPanelHelp = false, sideWidth = null }) => {
           await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
           await send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/test-shell.html` });
           for (let i = 0; i < 40; i++) {
             if (await evaluate(`Boolean(window.__ready)`)) break;
             await new Promise((resolve) => setTimeout(resolve, 50));
           }
-          await evaluate(`window.__mountShell(${JSON.stringify({ lang, help, label, mock: true, hasSubject, contextDot: true })}); true`);
-          if (openHelp) {
-            await evaluate(`document.querySelector(".topbar .help-toggle")?.click(); true`);
+          await evaluate(`window.__mountShell(${JSON.stringify({ lang, help, label, mock, hasSubject, contextDot })}); true`);
+          if (openLabelHelp) {
+            await evaluate(`document.querySelector(".topbar > .help-block .help-toggle")?.click(); true`);
+          }
+          if (openPanelHelp) {
+            await evaluate(`document.querySelector(".topbar .panel-tool .help-toggle")?.click(); true`);
           }
           await new Promise((resolve) => setTimeout(resolve, 50));
+          if (sideWidth !== null) {
+            await evaluate(`document.querySelector(".app").style.setProperty("--side-w", ${JSON.stringify(`${sideWidth}px`)}); true`);
+          }
           return evaluate(`(() => {
             const topbar = document.querySelector(".topbar");
             const h1 = topbar.querySelector("h1");
@@ -575,24 +579,69 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
             const h1Rects = range.getClientRects().length;
             const visibleChildren = [...topbar.children].filter((el) => getComputedStyle(el).display !== "none").map((el) => {
               const r = el.getBoundingClientRect();
-              return { tag: el.tagName.toLowerCase(), cls: el.className, width: r.width, height: r.height, right: r.right };
+              return { tag: el.tagName.toLowerCase(), cls: el.className, left: r.left, width: r.width, height: r.height, right: r.right };
             });
-            const buttons = [...topbar.querySelectorAll("button")].filter((btn) => {
+            const visibleButtons = [...topbar.querySelectorAll("button")].filter((btn) => {
               let cur = btn;
-              while (cur) { if (getComputedStyle(cur).display === "none") return false; cur = cur.parentElement; }
-              return true;
-            }).map((btn) => {
+              while (cur) { if (getComputedStyle(cur).display === "none" || getComputedStyle(cur).visibility === "hidden") return false; cur = cur.parentElement; }
+              return btn.getBoundingClientRect().width > 0;
+            });
+            const hitRect = (button) => {
+              const r = button.getBoundingClientRect();
+              const after = getComputedStyle(button, "::after");
+              const hasAfter = after.content && after.content !== "none" && after.position === "absolute";
+              const side = (value) => hasAfter ? Math.min(0, parseFloat(value) || 0) : 0;
+              return { left: r.left + side(after.left), right: r.right - side(after.right),
+                top: r.top + side(after.top), bottom: r.bottom - side(after.bottom) };
+            };
+            const buttons = visibleButtons.map((btn) => {
               const r = btn.getBoundingClientRect();
-              const after = getComputedStyle(btn, "::after");
-              const inset = after.content && after.content !== "none" ? Math.min(0, parseFloat(after.top || "0")) : 0;
-              return { cls: btn.className, w: r.width, h: r.height, hitW: r.width - 2 * inset, hitH: r.height - 2 * inset };
+              const hit = hitRect(btn);
+              return { cls: btn.className, w: r.width, h: r.height, hitW: hit.right - hit.left, hitH: hit.bottom - hit.top, hit };
             });
             const topbarRect = topbar.getBoundingClientRect();
+            const badge = topbar.querySelector(".badge.instance");
+            const menu = topbar.querySelector(".menu-only > button");
+            const panel = topbar.querySelector(".panel-only > button");
+            const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+            const overlappingTargets = [];
+            for (let i = 0; i < buttons.length; i++) for (let j = i + 1; j < buttons.length; j++) {
+              if (overlaps(buttons[i].hit, buttons[j].hit)) overlappingTargets.push([buttons[i].cls, buttons[j].cls]);
+            }
+            const labelHelp = topbar.querySelector(".topbar > .help-block");
+            const labelMore = labelHelp?.querySelector(".help-more");
+            const moreRect = labelMore?.getBoundingClientRect();
             return {
               fits: document.documentElement.scrollWidth <= window.innerWidth,
               topbarFits: Math.max(...visibleChildren.map((c) => c.right)) <= topbarRect.right + 1,
               topbarHeight: topbarRect.height,
+              topbarWidth: topbarRect.width,
+              flexWrap: getComputedStyle(topbar).flexWrap,
+              sideWidth: getComputedStyle(document.querySelector(".app")).getPropertyValue("--side-w").trim(),
               h1Rects,
+              h1Unclipped: h1.scrollWidth <= h1.clientWidth,
+              badgeWidth: badge?.getBoundingClientRect().width ?? null,
+              badgeTitle: badge?.title ?? null,
+              mockVisible: Boolean(topbar.querySelector(".badge.mock")),
+              dotVisible: Boolean(panel?.querySelector(".context-dot")),
+              sideHideRight: topbar.querySelector(".side-hide")?.getBoundingClientRect().right ?? null,
+              topbarRight: topbarRect.right,
+              menuText: menu?.textContent ?? null,
+              panelText: panel?.textContent ?? null,
+              menuHint: menu ? document.getElementById(menu.getAttribute("aria-describedby"))?.textContent ?? null : null,
+              panelHint: panel ? document.getElementById(panel.getAttribute("aria-describedby"))?.textContent ?? null : null,
+              menuLabelHidden: menu?.querySelector(".tool-label") ? getComputedStyle(menu.querySelector(".tool-label")).clipPath === "inset(50%)" : false,
+              panelLabelHidden: panel?.querySelector(".tool-label") ? getComputedStyle(panel.querySelector(".tool-label")).clipPath === "inset(50%)" : false,
+              overlappingTargets,
+              labelHelpVisible: Boolean(moreRect && moreRect.width > 0 && moreRect.height > 0 && getComputedStyle(labelMore).visibility === "visible" && labelMore.textContent.includes(${JSON.stringify(longLabel)})),
+              labelHintShown: Boolean(moreRect && moreRect.width > 0 && labelHelp.querySelector(".hint-text").textContent
+                && labelMore.textContent.includes(labelHelp.querySelector(".hint-text").textContent)),
+              panelHintShown: (() => {
+                const hint = topbar.querySelector(".panel-tool .hint-text");
+                if (!hint) return false;
+                const r = hint.getBoundingClientRect();
+                return r.width > 0 && r.height > 0 && getComputedStyle(hint).display !== "none" && hint.textContent.length > 0;
+              })(),
               maxChildHeight: Math.max(...visibleChildren.map((c) => c.height)),
               minHitW: Math.min(...buttons.map((b) => b.hitW)),
               minHitH: Math.min(...buttons.map((b) => b.hitH)),
@@ -603,19 +652,99 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
         };
 
         const cases = {};
+        const longLabel = "Forty character instance label for QA 01";
         for (const [width, height] of [[390, 844], [375, 812]]) {
           for (const lang of ["es", "en"]) {
-            cases[`${width}_${lang}_home_help`] = await measure({ width, height, lang, help: true, label: "Staging instance alpha", hasSubject: false });
-            cases[`${width}_${lang}_home_help_open`] = await measure({ width, height, lang, help: true, label: "Staging instance alpha", hasSubject: false, openHelp: true });
+            cases[`${width}_${lang}_home_help`] = await measure({ width, height, lang, help: true, label: longLabel, hasSubject: false });
+            cases[`${width}_${lang}_home_help_open`] = await measure({ width, height, lang, help: true, label: longLabel, hasSubject: false, openLabelHelp: true });
+            cases[`${width}_${lang}_home_no_help`] = await measure({ width, height, lang, help: false, label: longLabel, hasSubject: false });
+            cases[`${width}_${lang}_thread_help_open_no_mock`] = await measure({ width, height, lang, help: true, mock: false, label: longLabel, hasSubject: true, openLabelHelp: true });
             cases[`${width}_${lang}_thread_help_no_label`] = await measure({ width, height, lang, help: true, label: "", hasSubject: true });
-            cases[`${width}_${lang}_thread_help_label`] = await measure({ width, height, lang, help: true, label: "Staging instance alpha", hasSubject: true });
+            cases[`${width}_${lang}_thread_help_label`] = await measure({ width, height, lang, help: true, label: longLabel, hasSubject: true });
             cases[`${width}_${lang}_thread_no_help_short`] = await measure({ width, height, lang, help: false, label: "QA", hasSubject: true });
-            cases[`${width}_${lang}_thread_no_help_label`] = await measure({ width, height, lang, help: false, label: "Staging instance alpha", hasSubject: true });
+            cases[`${width}_${lang}_thread_no_help_label`] = await measure({ width, height, lang, help: false, label: longLabel, hasSubject: true });
+            for (const help of [true, false]) for (const mock of [true, false]) {
+              cases[`${width}_${lang}_targets_${help ? "help" : "no_help"}_${mock ? "mock" : "no_mock"}`] =
+                await measure({ width, height, lang, help, mock, label: longLabel, hasSubject: true });
+            }
           }
         }
-        cases["1280_es_desktop_help"] = await measure({ width: 1280, height: 800, lang: "es", help: true, label: "Staging instance alpha", hasSubject: true });
-        console.log(JSON.stringify(cases));
+        for (const sideWidth of [220, 264, 340]) {
+          for (const lang of ["es", "en"]) {
+            for (const help of [true, false]) {
+              for (const hasSubject of [true, false]) {
+                cases[`1280_${sideWidth}_${lang}_${help ? "help" : "no_help"}_${hasSubject ? "thread" : "home"}`] =
+                  await measure({ width: 1280, height: 800, lang, help, label: longLabel, hasSubject, sideWidth });
+                for (const mock of [true, false]) {
+                  cases[`1280_${sideWidth}_${lang}_targets_${help ? "help" : "no_help"}_${hasSubject ? "thread" : "home"}_${mock ? "mock" : "no_mock"}`] =
+                    await measure({ width: 1280, height: 800, lang, help, mock, label: longLabel, hasSubject, sideWidth });
+                }
+              }
+            }
+          }
+        }
+        for (const lang of ["es", "en"]) {
+          cases[`1280_220_${lang}_label_help_open`] = await measure({ width: 1280, height: 800, lang, help: true, label: longLabel, hasSubject: true, sideWidth: 220, openLabelHelp: true });
+          for (const sideWidth of [220, 264, 340]) {
+            cases[`1280_${sideWidth}_${lang}_label_help_open_no_mock`] = await measure({ width: 1280, height: 800, lang, help: true, mock: false, label: longLabel, hasSubject: true, sideWidth, openLabelHelp: true });
+          }
+        }
+        const tablet = {};
+        for (const lang of ["es", "en"]) {
+          tablet[`768_${lang}_context_help_open`] = await measure({ width: 768, height: 1024, lang, help: true, label: longLabel, hasSubject: true, openPanelHelp: true });
+          tablet[`768_${lang}_label_help_open_no_mock`] = await measure({ width: 768, height: 1024, lang, help: true, mock: false, label: longLabel, hasSubject: true, openLabelHelp: true });
+        }
+        const interactions = {};
+        for (const lang of ["es", "en"]) {
+          for (const contextDot of [true, false]) {
+            await measure({ width: 375, height: 812, lang, help: true, label: longLabel, hasSubject: true, contextDot });
+            const key = `${lang}_${contextDot ? "dot" : "no_dot"}`;
+            const menuBefore = await evaluate(`(() => {
+              const button = document.querySelector(".menu-only > button");
+              return { label: button.textContent, described: Boolean(document.getElementById(button.getAttribute("aria-describedby"))) };
+            })()`);
+            await evaluate(`document.querySelector(".menu-only > button").click(); true`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const menuOpened = await evaluate(`document.querySelector(".menu-only > button").getAttribute("aria-expanded") === "true" && document.querySelector(".app").getAttribute("data-drawer") === "open"`);
+            await evaluate(`document.querySelector(".menu-only > button").click(); true`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            await evaluate(`document.querySelector(".panel-only > button").focus(); true`);
+            await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+            await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const panelState = await evaluate(`(() => ({ expanded: document.querySelector(".panel-only > button").getAttribute("aria-expanded"), dataPanel: document.querySelector(".app").getAttribute("data-panel"), focused: document.activeElement === document.querySelector(".panel-only > button"), drawer: document.querySelector(".app").getAttribute("data-drawer") }))()`);
+            const panelOpened = panelState.expanded === "true" && panelState.dataPanel === "open";
+            const panelText = await evaluate(`document.querySelector(".panel-only > button").textContent`);
+            await evaluate(`document.querySelector(".panel-only > button").click(); true`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            await evaluate(`document.querySelector(".menu-only > button").focus(); true`);
+            await send("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", unmodifiedText: "\r", windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13 });
+            await send("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const menuOpenedByKey = await evaluate(`document.querySelector(".menu-only > button").getAttribute("aria-expanded") === "true"`);
+            await evaluate(`document.querySelector(".menu-only > button").click(); true`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            await evaluate(`document.querySelector(".panel-only > button").click(); true`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const panelOpenedByClick = await evaluate(`document.querySelector(".panel-only > button").getAttribute("aria-expanded") === "true"`);
+            await evaluate(`document.querySelector(".topbar > .help-block .help-toggle").click(); true`);
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            const labelHelp = await evaluate(`(() => {
+              const block = document.querySelector(".topbar > .help-block");
+              const more = block.querySelector(".help-more");
+              const rect = more.getBoundingClientRect();
+              return { expanded: block.querySelector(".help-toggle").getAttribute("aria-expanded"),
+                hint: block.querySelector(".hint-text").textContent, title: document.querySelector(".badge.instance").title,
+                moreVisible: rect.width > 0 && rect.height > 0 && more.textContent.includes(${JSON.stringify(longLabel)}) };
+            })()`);
+            interactions[key] = { menuBefore, menuOpened, menuOpenedByKey, panelOpened, panelOpenedByClick, panelState, panelText, labelHelp };
+          }
+        }
+        console.log(JSON.stringify({ cases, tablet, interactions }));
       } finally {
+        if (ws?.readyState === WebSocket.OPEN) {
+          try { await send("Browser.close"); } catch { /* Edge may have already closed. */ }
+        }
         ws?.close();
         browser.kill();
         httpServer.close();
@@ -626,21 +755,63 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
         capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
     assert result.returncode == 0, result.stderr
-    cases = json.loads(result.stdout)
+    output = json.loads(result.stdout)
+    cases = output["cases"]
     for name, m in cases.items():
         assert m["fits"], f"{name}: horizontal overflow"
         assert m["topbarFits"], f"{name}: topbar internal horizontal overflow"
         assert m["h1Rects"] == 1, f"{name}: Multi-Agent wrapped into {m['h1Rects']} lines"
+        assert m["h1Unclipped"], f"{name}: Multi-Agent clipped"
+        assert m["topbarHeight"] <= 56, f"{name}: topbar height {m['topbarHeight']} > 56"
+        assert m["mockVisible"] == ("no_mock" not in name), f"{name}: MOCK badge visibility is wrong"
         assert m["maxChildHeight"] <= 56, f"{name}: child height {m['maxChildHeight']} > 56"
         assert m["minHitH"] >= 44, f"{name}: target height < 44 ({m['minHitH']})"
         if not name.startswith("1280_"):
+            assert m["flexWrap"] == "nowrap", f"{name}: topbar allows wrapping"
             assert m["minHitW"] >= 44, f"{name}: target width < 44 ({m['minHitW']})"
+            assert m["menuLabelHidden"], f"{name}: Menu label is visible"
+            if "thread" in name:
+                assert m["panelLabelHidden"], f"{name}: Context label is visible"
+        else:
+            side_width = int(name.split("_")[1])
+            assert m["sideWidth"] == f"{side_width}px", f"{name}: sidebar width override was lost"
+            assert abs(m["topbarWidth"] - side_width) <= 1, f"{name}: measured a different sidebar width"
+            assert m["sideHideRight"] <= m["topbarRight"] + 1, f"{name}: sidebar hide button overflows"
+        assert not m["overlappingTargets"], f"{name}: touch targets overlap: {m['overlappingTargets']}"
+        if "help_open" in name:
+            assert m["labelHelpVisible"], f"{name}: full label is not visible in the open help"
+            assert m["labelHintShown"], f"{name}: the label's explanation is missing from its open help"
+        if "no_label" not in name and "short" not in name:
+            assert m["badgeTitle"] == "Forty character instance label for QA 01", f"{name}: full label title missing"
+        if not name.startswith("1280_"):
+            assert m["menuText"] == ("Menú" if "_es_" in name else "Menu"), f"{name}: Menu accessible name changed"
+            assert m["menuHint"], f"{name}: Menu help description missing"
+            if "thread" in name:
+                assert m["dotVisible"], f"{name}: Context content dot is missing"
+                assert m["panelText"].startswith("Contexto" if "_es_" in name else "Context"), f"{name}: Context accessible name changed"
+                assert m["panelHint"], f"{name}: Context help description missing"
+    for name, m in output["tablet"].items():   # 600 to 899 px: the bar's other helps keep their own line
+        assert m["fits"], f"{name}: horizontal overflow"
+        if "context_help_open" in name:
+            assert m["panelHintShown"], f"{name}: the Context help lost its explanation line"
+        else:
+            assert m["labelHelpVisible"] and m["labelHintShown"], f"{name}: the open label help misses the name or its explanation"
+            assert m["badgeTitle"] == "Forty character instance label for QA 01", f"{name}: full label title missing"
     for width in (390, 375):
         for lang in ("es", "en"):
-            for key in ("home_help", "home_help_open", "thread_help_no_label", "thread_no_help_short"):
-                m = cases[f"{width}_{lang}_{key}"]
-                assert m["topbarHeight"] <= 56, f"{width}_{lang}_{key} height {m['topbarHeight']} > 56"
             assert cases[f"{width}_{lang}_home_help"]["visibleButtons"] == 3  # Menu + 2 compact '?' toggles
             assert cases[f"{width}_{lang}_thread_help_no_label"]["visibleButtons"] == 4  # Menu + Context + 2 '?' toggles
             assert cases[f"{width}_{lang}_thread_help_label"]["visibleButtons"] == 5  # Menu + Context + 3 '?' toggles
-    assert cases["1280_es_desktop_help"]["topbarHeight"] <= 56
+            assert 32 <= cases[f"{width}_{lang}_thread_help_label"]["badgeWidth"] <= 120
+            assert cases[f"{width}_{lang}_home_help"]["badgeWidth"] >= cases[f"{width}_{lang}_thread_help_label"]["badgeWidth"]
+            assert cases[f"{width}_{lang}_thread_no_help_label"]["badgeWidth"] >= cases[f"{width}_{lang}_thread_help_label"]["badgeWidth"]
+    for name, interaction in output["interactions"].items():
+        assert interaction["menuBefore"]["label"] == ("Menú" if name.startswith("es_") else "Menu")
+        assert interaction["menuBefore"]["described"]
+        assert interaction["menuOpened"], f"{name}: Menu click did not open the drawer"
+        assert interaction["menuOpenedByKey"], f"{name}: Menu Enter did not open the drawer"
+        assert interaction["panelOpened"], f"{name}: Context Enter did not open the panel: {interaction['panelState']}"
+        assert interaction["panelOpenedByClick"], f"{name}: Context click did not open the panel"
+        assert interaction["panelText"].startswith("Contexto" if name.startswith("es_") else "Context")
+        assert interaction["labelHelp"] == {"expanded": "true", "hint": "The name set for this instance. It also appears in the tab title." if name.startswith("en_") else "Es el nombre que se puso a esta instancia. También aparece en el título de la pestaña.",
+                                             "title": "Forty character instance label for QA 01", "moreVisible": True}

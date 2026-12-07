@@ -8,6 +8,7 @@
 // The sidebar and the panel content come in as props (sidebar.js, right-panel.js); this file only lays them out.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { Help, helpFor } from "./help.js";
+import { localizedHelp } from "./help-text.js";
 import { QuickGuide } from "./quick-guide.js";   // GUI4-T06
 import { requestQuickGuide } from "./quick-guide-model.js";
 import { Icon } from "./ui/icon.js";
@@ -45,6 +46,8 @@ const focusable = (root) => (root ? root.querySelector("button:not([disabled]), 
 // a card of the closed panel has content.
 export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = false, contextDot = false, children }) {
   const [label, setLabel] = useState(instanceLabel);   // PRV-T01: the instance label follows the session read of main.js
+  const labelHelp = label && localizedHelp("shell.instance_label");
+  const labelHelpEntry = labelHelp && { ...labelHelp, more: [t("shell.instance_label_name", { label }), labelHelp.hint, ...labelHelp.more] };
   useEffect(() => onInstanceLabelChange(setLabel), []);
   const narrow = useMedia(NARROW_QUERY);
   const [drawer, setDrawer] = useState(false);
@@ -238,16 +241,16 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
     <header class="topbar">
       <div class="menu-only">
         <button type="button" class="tool-btn" ref=${menuButton} aria-expanded=${drawerOpen ? "true" : "false"} aria-controls="sidebar"
-          ...${helpFor("shell.menu")} onClick=${toggleDrawer}><span class="burger" aria-hidden="true"></span>${t("shell.menu")}</button>
+          ...${helpFor("shell.menu")} onClick=${toggleDrawer}><span class="burger" aria-hidden="true"></span><span class="tool-label">${t("shell.menu")}</span></button>
         <${Help} topic="shell.menu" compact=${true} />
       </div>
       <h1>Multi-Agent</h1>
-      ${label && html`<span class="badge instance" title=${label}>${label}</span><${Help} topic="shell.instance_label" compact=${true} />`}
+      ${label && html`<span class="badge instance" title=${label}>${label}</span><${Help} topic="shell.instance_label" entry=${labelHelpEntry} compact=${true} />`}
       ${mock && html`<span class="badge mock" title=${t("shell.mock_title")}>MOCK</span>`}
       <button type="button" class="tool-btn side-hide" ref=${sideHideButton} data-help-exempt="navigation" aria-keyshortcuts="Control+B" title=${t("shell.hide_sidebar") + " (Ctrl+B)"}
         aria-label=${t("shell.hide_sidebar")} onClick=${() => toggleSide(true)}><span aria-hidden="true">«</span></button>
       ${hasSubject && html`<div class="panel-tool panel-only"><button type="button" class="tool-btn" ref=${panelButton} aria-expanded=${panelOpen ? "true" : "false"} aria-controls="right-panel"
-        ...${helpFor("shell.panel", { scope: "top" })} onClick=${togglePanel}><${Icon} name="panel" />${t("shell.panel")}${!panelOpen && contextDot && html`<span class="context-dot" aria-hidden="true"></span><span class="sr-only">${t("shell.panel_has_content")}</span>`}</button>
+        ...${helpFor("shell.panel", { scope: "top" })} onClick=${togglePanel}><${Icon} name="panel" /><span class="tool-label">${t("shell.panel")}</span>${!panelOpen && contextDot && html`<span class="context-dot" aria-hidden="true"></span><span class="sr-only">${t("shell.panel_has_content")}</span>`}</button>
         <${Help} topic="shell.panel" scope="top" compact=${true} /></div>`}
     </header>
     ${sideGone && html`<button type="button" class="edge-tab edge-side" ref=${edgeSideButton} data-help-exempt="navigation" aria-keyshortcuts="Control+B"

@@ -3,6 +3,7 @@
 export default {
   "shell.skip_link": "Skip to content",
   "shell.menu": "Menu",
+  "shell.instance_label_name": "This instance is called “{label}”.",
   "shell.mock_title": "Synthetic results, no model calls",
   "shell.nav_label": "Sessions and runs",
   "shell.customize": "Customize",
