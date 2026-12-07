@@ -438,3 +438,209 @@ def test_apps_key_setting_copy_value_is_exact():
                          encoding="utf-8", timeout=60)
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout) == {"setting": "GEMINI_API_KEY", "copied": "GEMINI_API_KEY="}
+
+
+EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
+needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for browser geometry")
+
+
+@needs_node
+@needs_edge
+def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(tmp_path):
+    """Verify the real Shell topbar keeps 'Multi-Agent' unwrapped and >= 44 px targets at 390 and 375 px with help on."""
+    script = r"""
+      import { spawn } from "node:child_process";
+      import { existsSync, readFileSync } from "node:fs";
+      import { createServer as createHttpServer } from "node:http";
+      import { createServer as createNetServer } from "node:net";
+      import { extname, resolve } from "node:path";
+
+      const staticDir = resolve(process.argv[1]);
+      const edge = process.argv[2];
+      const profile = process.argv[3];
+      const MIME = {
+        ".html": "text/html; charset=utf-8",
+        ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8",
+        ".svg": "image/svg+xml",
+        ".json": "application/json; charset=utf-8",
+      };
+      const freePort = () => new Promise((res) => {
+        const s = createNetServer();
+        s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
+      });
+      const httpServer = createHttpServer((req, res) => {
+        const urlPath = (req.url || "/").split("?")[0];
+        if (urlPath === "/test-shell.html") {
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(`<!doctype html><html><head>
+            <meta charset="utf-8">
+            <meta name="viewport" content="width=device-width,initial-scale=1">
+            <link rel="stylesheet" href="/gui/static/app.css">
+            <link rel="stylesheet" href="/gui/static/panels.css">
+          </head><body><div id="app"></div><script type="module">
+            import { html, render } from "/gui/static/vendor/htm-preact-standalone.module.js";
+            import { Shell } from "/gui/static/js/shell.js";
+            import { setLanguage } from "/gui/static/js/i18n.js";
+            import { setInstanceLabel } from "/gui/static/js/instance.js";
+            import { writeHelpMode } from "/gui/static/js/shell-state.js";
+
+            window.__mountShell = ({ lang = "es", help = true, label = "", mock = true, hasSubject = false, contextDot = true } = {}) => {
+              setLanguage(lang);
+              setInstanceLabel(label);
+              writeHelpMode(help);
+              render(html\`<\${Shell} status="connected" statusText="Connected" mock=\${mock} hasSubject=\${hasSubject} contextDot=\${contextDot}
+                sidebar=\${html\`<div>side</div>\`} panel=\${html\`<div>panel</div>\`}><div>main</div><//>\`, document.getElementById("app"));
+            };
+            window.__ready = true;
+          </script></body></html>`);
+          return;
+        }
+        if (urlPath.startsWith("/gui/api/")) {
+          res.writeHead(200, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ connections: [] }));
+          return;
+        }
+        if (urlPath.startsWith("/gui/static/")) {
+          const rel = urlPath.slice("/gui/static/".length);
+          const full = resolve(staticDir, rel);
+          if (full.startsWith(staticDir) && existsSync(full)) {
+            res.writeHead(200, { "Content-Type": MIME[extname(full)] || "application/octet-stream" });
+            res.end(readFileSync(full));
+            return;
+          }
+        }
+        res.writeHead(404);
+        res.end("not found");
+      });
+
+      const httpPort = await freePort();
+      await new Promise((r) => httpServer.listen(httpPort, "127.0.0.1", r));
+      const port = await freePort();
+      const browser = spawn(edge, [
+        "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+        `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1",
+        `--user-data-dir=${profile}`, "about:blank",
+      ], { stdio: "ignore" });
+
+      let ws;
+      try {
+        let version;
+        for (let i = 0; i < 150 && !version; i++) {
+          try { version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); }
+          catch { await new Promise((resolve) => setTimeout(resolve, 100)); }
+        }
+        if (!version) throw new Error("Edge did not open its debugging port");
+        const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
+        ws = new WebSocket(target.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+        let next = 0;
+        const pending = new Map();
+        ws.onmessage = ({ data }) => {
+          const message = JSON.parse(data);
+          if (pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+        };
+        const send = (method, params = {}) => new Promise((resolve) => {
+          const id = ++next;
+          pending.set(id, resolve);
+          ws.send(JSON.stringify({ id, method, params }));
+        }).then((message) => {
+          if (message.error) throw new Error(`${method}: ${message.error.message}`);
+          return message.result;
+        });
+        const evaluate = async (expression) => (await send("Runtime.evaluate",
+          { expression, returnByValue: true, awaitPromise: true })).result.value;
+
+        await send("Page.enable");
+        await send("Runtime.enable");
+
+        const measure = async ({ width, height, lang, help, label, hasSubject, openHelp = false }) => {
+          await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+          await send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/test-shell.html` });
+          for (let i = 0; i < 40; i++) {
+            if (await evaluate(`Boolean(window.__ready)`)) break;
+            await new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          await evaluate(`window.__mountShell(${JSON.stringify({ lang, help, label, mock: true, hasSubject, contextDot: true })}); true`);
+          if (openHelp) {
+            await evaluate(`document.querySelector(".topbar .help-toggle")?.click(); true`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 50));
+          return evaluate(`(() => {
+            const topbar = document.querySelector(".topbar");
+            const h1 = topbar.querySelector("h1");
+            const range = document.createRange();
+            range.selectNodeContents(h1.firstChild);
+            const h1Rects = range.getClientRects().length;
+            const visibleChildren = [...topbar.children].filter((el) => getComputedStyle(el).display !== "none").map((el) => {
+              const r = el.getBoundingClientRect();
+              return { tag: el.tagName.toLowerCase(), cls: el.className, width: r.width, height: r.height, right: r.right };
+            });
+            const buttons = [...topbar.querySelectorAll("button")].filter((btn) => {
+              let cur = btn;
+              while (cur) { if (getComputedStyle(cur).display === "none") return false; cur = cur.parentElement; }
+              return true;
+            }).map((btn) => {
+              const r = btn.getBoundingClientRect();
+              const after = getComputedStyle(btn, "::after");
+              const inset = after.content && after.content !== "none" ? Math.min(0, parseFloat(after.top || "0")) : 0;
+              return { cls: btn.className, w: r.width, h: r.height, hitW: r.width - 2 * inset, hitH: r.height - 2 * inset };
+            });
+            const topbarRect = topbar.getBoundingClientRect();
+            return {
+              fits: document.documentElement.scrollWidth <= window.innerWidth,
+              topbarFits: Math.max(...visibleChildren.map((c) => c.right)) <= topbarRect.right + 1,
+              topbarHeight: topbarRect.height,
+              h1Rects,
+              maxChildHeight: Math.max(...visibleChildren.map((c) => c.height)),
+              minHitW: Math.min(...buttons.map((b) => b.hitW)),
+              minHitH: Math.min(...buttons.map((b) => b.hitH)),
+              visibleButtons: buttons.length,
+              children: visibleChildren,
+            };
+          })()`);
+        };
+
+        const cases = {};
+        for (const [width, height] of [[390, 844], [375, 812]]) {
+          for (const lang of ["es", "en"]) {
+            cases[`${width}_${lang}_home_help`] = await measure({ width, height, lang, help: true, label: "Staging instance alpha", hasSubject: false });
+            cases[`${width}_${lang}_home_help_open`] = await measure({ width, height, lang, help: true, label: "Staging instance alpha", hasSubject: false, openHelp: true });
+            cases[`${width}_${lang}_thread_help_no_label`] = await measure({ width, height, lang, help: true, label: "", hasSubject: true });
+            cases[`${width}_${lang}_thread_help_label`] = await measure({ width, height, lang, help: true, label: "Staging instance alpha", hasSubject: true });
+            cases[`${width}_${lang}_thread_no_help_short`] = await measure({ width, height, lang, help: false, label: "QA", hasSubject: true });
+            cases[`${width}_${lang}_thread_no_help_label`] = await measure({ width, height, lang, help: false, label: "Staging instance alpha", hasSubject: true });
+          }
+        }
+        cases["1280_es_desktop_help"] = await measure({ width: 1280, height: 800, lang: "es", help: true, label: "Staging instance alpha", hasSubject: true });
+        console.log(JSON.stringify(cases));
+      } finally {
+        ws?.close();
+        browser.kill();
+        httpServer.close();
+      }
+    """
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-topbar-profile")],
+        capture_output=True, text=True, encoding="utf-8", timeout=60,
+    )
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(result.stdout)
+    for name, m in cases.items():
+        assert m["fits"], f"{name}: horizontal overflow"
+        assert m["topbarFits"], f"{name}: topbar internal horizontal overflow"
+        assert m["h1Rects"] == 1, f"{name}: Multi-Agent wrapped into {m['h1Rects']} lines"
+        assert m["maxChildHeight"] <= 56, f"{name}: child height {m['maxChildHeight']} > 56"
+        assert m["minHitH"] >= 44, f"{name}: target height < 44 ({m['minHitH']})"
+        if not name.startswith("1280_"):
+            assert m["minHitW"] >= 44, f"{name}: target width < 44 ({m['minHitW']})"
+    for width in (390, 375):
+        for lang in ("es", "en"):
+            for key in ("home_help", "home_help_open", "thread_help_no_label", "thread_no_help_short"):
+                m = cases[f"{width}_{lang}_{key}"]
+                assert m["topbarHeight"] <= 56, f"{width}_{lang}_{key} height {m['topbarHeight']} > 56"
+            assert cases[f"{width}_{lang}_home_help"]["visibleButtons"] == 3  # Menu + 2 compact '?' toggles
+            assert cases[f"{width}_{lang}_thread_help_no_label"]["visibleButtons"] == 4  # Menu + Context + 2 '?' toggles
+            assert cases[f"{width}_{lang}_thread_help_label"]["visibleButtons"] == 5  # Menu + Context + 3 '?' toggles
+    assert cases["1280_es_desktop_help"]["topbarHeight"] <= 56

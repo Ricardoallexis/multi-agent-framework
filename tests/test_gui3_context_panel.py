@@ -579,10 +579,7 @@ def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
         dataPanel: appNode()?.getAttribute("data-panel"),
       }};
 
-      // Close before switching to mobile.
-      activateByKey(toolbarBtn(), "Enter");
-      await waitUntil(() => toolbarBtn()?.getAttribute("aria-expanded") === "false", 3000, "desktop re-close");
-
+      // Keep the desktop preference open before switching to mobile: phone must still start closed.
       // 3. Mobile (narrow = true): top-bar button opens overlay, moves focus to aside, and Escape / scrim restore focus.
       setNarrow(true);
       await waitUntil(() => !allElements(root).some((n) => hasClass(n, "resize-side")), 3000, "narrow breakpoint");
@@ -596,6 +593,7 @@ def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
         asideHidden: Boolean(aside()?.hidden),
         scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
         mainInert: Boolean(document.getElementById("main-content")?.inert),
+        stored: store.get("multiagent.gui.right-panel"),
       }};
 
       topbarBtn().emit("click");
@@ -638,17 +636,31 @@ def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
         focusReturned: document.activeElement === topbarBtn(),
       }};
 
-      // The same top button closes the overlay too (the help says so).
+      // The same top button closes the overlay too (the help says so) and restores focus without changing desktop storage.
       topbarBtn().emit("click");
       await waitUntil(() => document.activeElement === aside(), 3000, "mobile reopen click");
       topbarBtn().emit("click");
-      await waitUntil(() => topbarBtn()?.getAttribute("aria-expanded") === "false", 3000, "mobile close click");
+      await waitUntil(() => document.activeElement === topbarBtn(), 3000, "mobile close click focus return");
       const mobileClosedByButton = {{
         ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
         asideHidden: Boolean(aside()?.hidden),
         scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
         mainInert: Boolean(document.getElementById("main-content")?.inert),
+        focusReturned: document.activeElement === topbarBtn(),
+        stored: store.get("multiagent.gui.right-panel"),
       }};
+
+      // Returning to desktop restores the untouched saved desktop preference.
+      setNarrow(false);
+      await waitUntil(() => allElements(root).some((n) => hasClass(n, "resize-side")), 3000, "back to desktop");
+      const desktopRecovered = {{
+        ariaExpanded: toolbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+      setNarrow(true);
+      await waitUntil(() => !allElements(root).some((n) => hasClass(n, "resize-side")), 3000, "back to mobile");
 
       // 4. English language parity check (conftest.py sets es-ES by default).
       const spanishText = topbarBtn()?.textContent;
@@ -662,7 +674,7 @@ def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
       console.log(JSON.stringify({{
         noSubject, desktopClosed, desktopOpenedClick, desktopClosedEnter, desktopOpenedSpace,
         mobileClosed, mobileOpened, mobileAfterEscape, reopenedSpace, mobileAfterScrim, mobileClosedByButton,
-        spanishText, englishText, englishAsideLabel,
+        desktopRecovered, spanishText, englishText, englishAsideLabel,
       }}));
     """)
     assert out["noSubject"] == {"edgePanels": 0, "contextButtons": 0, "asideHidden": True}
@@ -685,6 +697,7 @@ def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
     assert out["mobileClosed"] == {
         "edgePanels": 0, "hasTopbarBtn": True, "ariaExpanded": "false", "ariaControls": "right-panel",
         "helpHintExists": True, "hasDot": True, "asideHidden": True, "scrimHidden": True, "mainInert": False,
+        "stored": "open",
     }
     assert out["mobileOpened"] == {
         "edgePanels": 0, "ariaExpanded": "true", "asideHidden": False, "scrimHidden": False,
@@ -692,13 +705,126 @@ def test_shell_context_control_desktop_and_mobile_dom_keyboard_and_focus():
     }
     assert out["mobileAfterEscape"] == {
         "escPrevented": True, "ariaExpanded": "false", "asideHidden": True, "scrimHidden": True,
-        "mainInert": False, "focusReturned": True, "stored": "closed",
+        "mainInert": False, "focusReturned": True, "stored": "open",
     }
     assert out["reopenedSpace"] == {"asideHidden": False, "focusInAside": True}
     assert out["mobileAfterScrim"] == {
         "ariaExpanded": "false", "asideHidden": True, "mainInert": False, "focusReturned": True,
     }
-    assert out["mobileClosedByButton"] == {"ariaExpanded": "false", "asideHidden": True, "scrimHidden": True, "mainInert": False}
+    assert out["mobileClosedByButton"] == {
+        "ariaExpanded": "false", "asideHidden": True, "scrimHidden": True, "mainInert": False,
+        "focusReturned": True, "stored": "open",
+    }
+    assert out["desktopRecovered"] == {
+        "ariaExpanded": "true", "asideHidden": False, "dataPanel": "open", "stored": "open",
+    }
     assert out["spanishText"] == "Contexto (hay contenido)"
     assert out["englishText"] == "Context (has content)"
     assert out["englishAsideLabel"] == "Session context"
+
+
+@needs_node
+def test_mobile_mount_starts_closed_even_when_desktop_preference_is_open():
+    """Pre-loading right-panel='open' on mobile (390 px) starts closed, keeps desktop storage intact, and restores on >= 900 px."""
+    preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
+    shell_uri = json.dumps((JS / "shell.js").as_uri())
+    out = run_node(_shell_dom_prelude() + f"""
+      const {{ render, html }} = await import({preact});
+      const {{ Shell }} = await import({shell_uri});
+      store.set("multiagent.gui.right-panel", "open");
+      setNarrow(true);
+      const root = document.createElement("div");
+      document.body.appendChild(root);
+      render(html`<${{Shell}} status="connected" statusText="Connected" mock=${{true}}
+        hasSubject=${{true}} contextDot=${{true}}
+        sidebar=${{html`<div>side</div>`}} panel=${{html`<div>panel body</div>`}}>
+        <div>main view</div>
+      <//>`, root);
+
+      const appNode = () => allElements(root).find((n) => hasClass(n, "app"));
+      const aside = () => document.getElementById("right-panel");
+      const topbarBtn = () => {{
+        const box = allElements(root).find((n) => hasClass(n, "panel-only"));
+        return box ? allElements(box).find((n) => n.localName === "button" && n.getAttribute("aria-controls") === "right-panel") : null;
+      }};
+      const toolbarBtn = () => {{
+        const bar = allElements(root).find((n) => hasClass(n, "content-toolbar"));
+        return bar ? allElements(bar).find((n) => n.localName === "button" && n.getAttribute("aria-controls") === "right-panel") : null;
+      }};
+      await waitUntil(() => Boolean(topbarBtn()), 3000, "mobile mount topbar button");
+
+      const initial = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        scrimHidden: Boolean(allElements(root).find((n) => hasClass(n, "panel-scrim"))?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+        mainInert: Boolean(document.getElementById("main-content")?.inert),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      topbarBtn().emit("click");
+      await waitUntil(() => document.activeElement === aside(), 3000, "mobile mount open");
+      const opened = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      document.dispatchEvent({{
+        type: "keydown", key: "Escape", isComposing: false, bubbles: true, defaultPrevented: false,
+        _stop: false, _stopImmediate: false, target: document.body,
+        preventDefault() {{ this.defaultPrevented = true; }},
+        stopPropagation() {{ this._stop = true; }},
+        stopImmediatePropagation() {{ this._stop = true; this._stopImmediate = true; }},
+      }});
+      await waitUntil(() => document.activeElement === topbarBtn(), 3000, "mobile mount Escape");
+      const afterEscape = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        focusReturned: document.activeElement === topbarBtn(),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      topbarBtn().emit("click");
+      await waitUntil(() => document.activeElement === aside(), 3000, "mobile mount reopen for scrim");
+      allElements(root).find((n) => hasClass(n, "panel-scrim")).emit("click");
+      await waitUntil(() => document.activeElement === topbarBtn(), 3000, "mobile mount scrim close");
+      const afterScrim = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        focusReturned: document.activeElement === topbarBtn(),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      topbarBtn().emit("click");
+      await waitUntil(() => document.activeElement === aside(), 3000, "mobile mount reopen for button");
+      topbarBtn().emit("click");
+      await waitUntil(() => document.activeElement === topbarBtn(), 3000, "mobile mount button close");
+      const afterButton = {{
+        ariaExpanded: topbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        focusReturned: document.activeElement === topbarBtn(),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      setNarrow(false);
+      await waitUntil(() => Boolean(toolbarBtn()) && !aside()?.hidden, 3000, "desktop recovery");
+      const atDesktop = {{
+        ariaExpanded: toolbarBtn()?.getAttribute("aria-expanded"),
+        asideHidden: Boolean(aside()?.hidden),
+        dataPanel: appNode()?.getAttribute("data-panel"),
+        stored: store.get("multiagent.gui.right-panel"),
+      }};
+
+      render(null, root);
+      console.log(JSON.stringify({{ initial, opened, afterEscape, afterScrim, afterButton, atDesktop }}));
+    """)
+    assert out["initial"] == {
+        "ariaExpanded": "false", "asideHidden": True, "scrimHidden": True,
+        "dataPanel": "closed", "mainInert": False, "stored": "open",
+    }
+    assert out["opened"] == {"ariaExpanded": "true", "asideHidden": False, "stored": "open"}
+    assert out["afterEscape"] == {"ariaExpanded": "false", "asideHidden": True, "focusReturned": True, "stored": "open"}
+    assert out["afterScrim"] == {"ariaExpanded": "false", "asideHidden": True, "focusReturned": True, "stored": "open"}
+    assert out["afterButton"] == {"ariaExpanded": "false", "asideHidden": True, "focusReturned": True, "stored": "open"}
+    assert out["atDesktop"] == {"ariaExpanded": "true", "asideHidden": False, "dataPanel": "open", "stored": "open"}

@@ -48,7 +48,8 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
   useEffect(() => onInstanceLabelChange(setLabel), []);
   const narrow = useMedia(NARROW_QUERY);
   const [drawer, setDrawer] = useState(false);
-  const [panelOpen, setPanelOpen] = useState(() => readPanelOpen(defaultPanelOpen()));
+  const [desktopPanelOpen, setDesktopPanelOpen] = useState(() => readPanelOpen(defaultPanelOpen()));
+  const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
   const [helpOn, setHelpOn] = useState(readHelpMode);   // GUI3-T02: the "?" blocks show only in help mode
   const [accent, setAccent] = useState(readAccent);   // GUI3-T09: the palette; app.css gives its colours by data-accent
   const [sideHidden, setSideHidden] = useState(readSideHidden);   // GUI4-T03: Ctrl+B, the hide button and the edge tab
@@ -62,6 +63,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
   const helpRef = useRef(helpOn);
   helpRef.current = helpOn;
   const drawerOpen = drawer && narrow;
+  const panelOpen = narrow ? mobilePanelOpen : desktopPanelOpen;
   const panelShown = panelOpen && hasSubject;
   const sideGone = sideHidden && !narrow;   // below 900 px the bar is the drawer: «hidden» does not apply
   const menuButton = useRef(null);
@@ -76,15 +78,23 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
 
   const closeDrawer = (restoreFocus) => { state.current.restore = restoreFocus; setDrawer(false); };
   const toggleDrawer = () => { if (drawerOpen) closeDrawer(true); else setDrawer(true); };
-  const togglePanel = () => { const next = !panelOpen; setPanelOpen(next); writePanelOpen(next); };
-  const closePanelOverlay = (restoreFocus) => { state.current.panelRestore = restoreFocus; setPanelOpen(false); writePanelOpen(false); };
+  const togglePanel = () => {
+    if (state.current.narrow) {
+      if (mobilePanelOpen) closePanelOverlay(true); else setMobilePanelOpen(true);
+      return;
+    }
+    const next = !desktopPanelOpen;
+    setDesktopPanelOpen(next);
+    writePanelOpen(next);
+  };
+  const closePanelOverlay = (restoreFocus) => { state.current.panelRestore = restoreFocus; setMobilePanelOpen(false); };
   const toggleSide = (hide) => { state.current.sideFocus = true; setSideHidden(hide); writeSideHidden(hide); };
   // The end of a drag (px = where the edge ended) or a key: a width inside the range, or the pane hidden at the edge.
   const commitWidth = (kind, px) => {
     const next = resolvePaneWidth(kind, px);
     applyWidths(kind === "side" && !next.hidden ? next.width : sideWidth, kind === "panel" && !next.hidden ? next.width : panelWidth);   // a drop that hides puts the old width back
     if (next.hidden) {
-      if (kind === "side") toggleSide(true); else { setPanelOpen(false); writePanelOpen(false); }
+      if (kind === "side") toggleSide(true); else { setDesktopPanelOpen(false); writePanelOpen(false); }
     } else if (kind === "side") { setSideWidth(next.width); writePaneWidth("side", next.width); }
     else { setPanelWidth(next.width); writePaneWidth("panel", next.width); }
   };
@@ -161,7 +171,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
     return () => document.removeEventListener("keydown", onKey, true);
   }, []);
 
-  useEffect(() => { if (!narrow) setDrawer(false); }, [narrow]);
+  useEffect(() => { if (!narrow) { setDrawer(false); setMobilePanelOpen(false); } }, [narrow]);
 
   // Opening moves the focus into the drawer; closing with Esc, the menu button or the scrim gives it back to the button.
   // Closing because the address changed with no click (GUI3-T07) moves it to the new view.

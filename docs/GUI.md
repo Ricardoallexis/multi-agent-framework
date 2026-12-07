@@ -1171,7 +1171,7 @@ open. «Personalizar» says so when the browser does not remember.
 
 | Key (`multiagent.gui.…`) | What it keeps | Default |
 | --- | --- | --- |
-| `right-panel` | «Contexto» open or closed | closed |
+| `right-panel` | «Contexto» open or closed at 900 px or more (below that it starts closed and is not saved) | closed |
 | `context-cards` | the mode of each card (`auto`, `always`, `never`) | each card's own default |
 | `pinned-sections` | the sections pinned to the sidebar | none |
 | `more-notice` | that the note under «Más» was seen | not seen |
