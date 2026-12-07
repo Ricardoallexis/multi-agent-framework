@@ -278,7 +278,8 @@ export default {
     "more": [
       "El selector muestra solo las oficinas instaladas.",
       "En Sesión única, las opciones aparecen agrupadas por área; al elegir una, te preguntaré sus datos.",
-      "Al pedir algo a la oficina, el coordinador puede preparar un plan."
+      "Al pedir algo a la oficina, el coordinador puede preparar un plan.",
+      "En modo simple, fuera de Sesión única, «Lo que sabe hacer la oficina» abre o cierra la lista de sus opciones."
     ]
   },
   "help.chat.starters": {

@@ -202,6 +202,21 @@ def test_spanish_help_matches_its_topics():
             assert not FORBIDDEN_IN_TEXT.search(text), (topic, text)
 
 
+def test_office_help_names_the_simple_mode_workflows_button():
+    # GUI5-T23: in the simple mode (outside Single session) the office's options sit behind a button whose "?" opens
+    # chat.office; that help names the button with its real label, in English and in Spanish.
+    labels = {}
+    for lang in ("en", "es"):
+        source = (STATIC_DIR / "i18n" / lang / "new-session.js").read_text(encoding="utf-8")
+        labels[lang] = re.search(r'"new_session\.office_workflows_toggle": "([^"]+)"', source)[1]
+    english, spanish = HELP["chat.office"], spanish_help()["chat.office"]
+    assert len(english["more"]) == len(spanish["more"]) == 4
+    assert any(f"“{labels['en']}”" in sentence and "simple mode" in sentence for sentence in english["more"])
+    assert any(f"«{labels['es']}»" in sentence and "modo simple" in sentence for sentence in spanish["more"])
+    new_session = read("new-session.js")
+    assert 'helpFor("chat.office", { scope: "office-workflows-toggle" })' in new_session   # the button's own "?"
+
+
 def test_each_execution_mode_has_a_hint_and_matches_the_form():
     form_modes = re.search(r"const MODES = \[(.*?)\];", read("create-run.js"))[1]
     modes = re.findall(r'"(\w+)"', form_modes)

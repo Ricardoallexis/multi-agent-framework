@@ -212,7 +212,8 @@ export const HELP = {
     "more": [
       "The picker shows installed offices only.",
       "In Single session, options are grouped by area. After you choose one, I will ask for its inputs.",
-      "When you ask an office to do something, its coordinator may prepare a plan."
+      "When you ask an office to do something, its coordinator may prepare a plan.",
+      "In simple mode, outside Single session, “What this office can do” opens or closes the list of its options."
     ]
   },
   "chat.starters": {
