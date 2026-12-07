@@ -12,7 +12,7 @@ from fastapi.testclient import TestClient
 from multiagent import cli
 from multiagent.api import create_app
 from multiagent.config import Settings
-from multiagent.documents import document_filename
+from multiagent.documents import TITLE_MAX, document_filename
 from multiagent.gui.token import ensure_token
 from multiagent.services import ApplicationServices
 from multiagent.services.errors import ServiceError
@@ -77,6 +77,42 @@ def test_document_of_completed_run(env):
     assert document["title"] == "Answers a simple task in a single session with the chosen model."
     assert document["markdown"].startswith("# ")
     assert document["filename"].endswith(f"-{run_id[:8]}.md")
+
+
+def test_document_truncates_long_workflow_title_consistently(env):
+    response = env.client.post("/api/v1/runs", json={
+        "workflow_id": "social_post",
+        "project_name": "Social check",
+        "inputs": {
+            "topic": "24/7 support",
+            "platform": "LinkedIn",
+            "audience": "Small business owners",
+            "instructions": "Friendly tone",
+            "objective": "Inform customers",
+        },
+    })
+    assert response.status_code == 202, response.text
+    run_id = response.json()["id"]
+    assert env.services.system.worker.process_once()
+    env.services.runs.approve(run_id, recorded_only=True, channel="api")
+    assert env.services.runs.get(run_id)["status"] == "completed"
+
+    expected_title = (
+        "Writes a social media post from a topic, an audience and some instructions. "
+        "If the run asks for web search, it first\u2026"
+    )
+    document = env.services.runs.document(run_id)
+    assert len(document["title"]) <= TITLE_MAX
+    assert document["title"] == expected_title
+    assert not document["title"].endswith("res")
+    assert document["filename"] == document_filename(expected_title, run_id)
+    assert document["filename"].endswith(f"-{run_id[:8]}.md")
+    assert document["markdown"].startswith(f"# {expected_title}\n\n")
+
+    http_doc = env.client.get(f"/api/v1/runs/{run_id}/document.md")
+    assert http_doc.status_code == 200
+    assert http_doc.headers["content-disposition"] == f'attachment; filename="{document["filename"]}"'
+    assert http_doc.text == document["markdown"]
 
 
 def test_document_reasons(env):

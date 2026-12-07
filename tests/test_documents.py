@@ -154,6 +154,77 @@ def test_title_from_description_or_id():
     assert document_title(_definition("a", description="   \n  ")) == "sample_flow"
 
 
+def test_title_truncates_long_sentences_on_word_boundary(settings):
+    social_post = WorkflowCatalog(
+        settings, workflows_dir=Path(__file__).resolve().parents[1] / "workflows",
+    ).load("social_post")
+    social_title = document_title(social_post)
+    assert len(social_title) <= TITLE_MAX
+    assert social_title == (
+        "Writes a social media post from a topic, an audience and some instructions. "
+        "If the run asks for web search, it first\u2026"
+    )
+    assert not social_title.endswith("res")
+
+    sentence = (
+        "Generates an exhaustive quarterly financial summary across regional branches "
+        "before consolidating every spreadsheet into Markdown"
+    )
+    truncated = document_title(_definition("a", description=sentence))
+    assert len(truncated) <= TITLE_MAX
+    assert truncated.endswith("\u2026")
+    assert truncated == (
+        "Generates an exhaustive quarterly financial summary across regional branches "
+        "before consolidating every spreadsheet\u2026"
+    )
+    assert "into" not in truncated
+
+
+def test_title_truncation_edge_cases():
+    exact_119 = "Word " * 23 + "word"
+    assert len(exact_119) == TITLE_MAX - 1
+    assert document_title(_definition("a", description=exact_119)) == exact_119
+
+    exact_120 = "Word " * 23 + "words"
+    assert len(exact_120) == TITLE_MAX
+    assert document_title(_definition("a", description=exact_120)) == exact_120
+    assert document_title(_definition("a", description=f"{exact_120}   \nSecond line")) == exact_120
+
+    over_121 = "Word " * 23 + "wordss"
+    assert len(over_121) == TITLE_MAX + 1
+    assert document_title(_definition("a", description=over_121)) == "Word " * 22 + "Word\u2026"
+
+    # Space right at index TITLE_MAX - 1 leaves room for the ellipsis inside 120 chars.
+    space_at_limit = f"Alpha {'b' * 113} tail"
+    assert len(space_at_limit[:TITLE_MAX]) == TITLE_MAX and space_at_limit[TITLE_MAX - 1] == " "
+    assert document_title(_definition("a", description=space_at_limit)) == f"Alpha {'b' * 113}\u2026"
+    assert len(document_title(_definition("a", description=space_at_limit))) == TITLE_MAX
+
+    # Word ending at index TITLE_MAX - 1 (length 120 before space) cannot fit an ellipsis after it.
+    word_ending_at_120 = f"Alpha {'b' * 114} tail"
+    assert len(word_ending_at_120.split(" tail")[0]) == TITLE_MAX
+    assert document_title(_definition("a", description=word_ending_at_120)) == "Alpha\u2026"
+
+    assert document_title(_definition("a", description=f"{'A' * 119} tail")) == f"{'A' * 119}\u2026"
+    assert document_title(_definition("a", description=f"{'A' * 120} tail")) == "A" * TITLE_MAX
+    assert document_title(_definition("a", description="B" * (TITLE_MAX + 1))) == "B" * TITLE_MAX
+
+    # Repeated spaces, trailing spaces, and hanging punctuation before the cut.
+    assert document_title(_definition("a", description=f"Alpha  beta   {'z' * 115}   ")) == "Alpha  beta\u2026"
+    assert document_title(_definition("a", description=f"Alpha{' ' * 120}tail")) == "Alpha\u2026"
+    for mark in (".", ",", ";", ":", "!", "?", "-"):
+        text = f"Alpha beta{mark} {'z' * 115}"
+        assert document_title(_definition("a", description=text)) == "Alpha beta\u2026"
+    assert document_title(_definition("a", description=f"Alpha -   {'z' * 115}")) == "Alpha\u2026"
+    assert document_title(_definition("a", description=f"Wait... {'z' * 115}")) == "Wait\u2026"
+
+    # Never emit a lone ellipsis when stripping punctuation/spaces leaves an empty prefix.
+    dots_prefix = f"... {'A' * 130}"
+    assert document_title(_definition("a", description=dots_prefix)) == dots_prefix[:TITLE_MAX]
+    dashes_prefix = f"--- {'A' * 130}"
+    assert document_title(_definition("a", description=dashes_prefix)) == dashes_prefix[:TITLE_MAX]
+
+
 def test_render_with_contract_descriptions():
     md = render_markdown("Resumen semanal", SAMPLE_OUTPUTS["DocumentSummary"], DocumentSummary.model_json_schema())
     assert md.startswith("# Resumen semanal\n\n")

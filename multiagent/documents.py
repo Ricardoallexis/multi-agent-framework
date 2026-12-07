@@ -13,6 +13,7 @@ from .workflows import WorkflowDefinition
 DOCUMENT_KEY = "x-maf-document"
 TITLE_MAX = 120
 MAX_DEPTH = 6
+_TITLE_TRAILING_PUNCTUATION = ".,;:!?-"
 
 
 def escape_text(value: str) -> str:
@@ -20,15 +21,31 @@ def escape_text(value: str) -> str:
     return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def _clean_title_prefix(text: str) -> str:
+    """Drop trailing whitespace and hanging punctuation before appending an ellipsis."""
+    cleaned = text.rstrip()
+    while cleaned and cleaned[-1] in _TITLE_TRAILING_PUNCTUATION:
+        cleaned = cleaned[:-1].rstrip()
+    return cleaned
+
+
 def document_title(definition: WorkflowDefinition) -> str:
-    """Return the first line of ``definition.description`` (max 120 chars), or ``definition.id``."""
+    """Return the first line of ``definition.description`` (up to ``TITLE_MAX`` chars on a word boundary), or ``definition.id``."""
     desc = (definition.description or "").strip()
     if not desc:
         return definition.id
     first_line = desc.splitlines()[0].strip()
     if not first_line:
         return definition.id
-    return first_line[:TITLE_MAX]
+    if len(first_line) <= TITLE_MAX:
+        return first_line
+    head = first_line[:TITLE_MAX]
+    cut = max((idx for idx, ch in enumerate(head) if ch.isspace()), default=-1)
+    if cut > 0:
+        prefix = _clean_title_prefix(head[:cut])
+        if prefix:
+            return f"{prefix}\u2026"
+    return head
 
 
 def document_filename(title: str, run_id: str) -> str:
