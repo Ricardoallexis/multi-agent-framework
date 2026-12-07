@@ -365,3 +365,91 @@ def test_no_offices_changes_nothing(tmp_path):
         assert not registry.exists()
     finally:
         services.runs.close()
+
+
+@needs_node
+def test_simple_office_view_shows_each_area_level_in_plain_words_en_and_es():
+    """GUI5-T25: in simple mode, #offices keeps each area's privacy level in plain words, with its help and actions, in EN and ES."""
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    office = {**OFFICE, "areas": [{"id": area} for area in ("one", "two", "three", "four")]}
+    scene = {**SCENE, "areas": [
+        {"id": "one", "name": "Area one", "state": "idle", "label": "", "data_class": "non_sensitive", "members": []},
+        {"id": "two", "name": "Area two", "state": "idle", "label": "", "data_class": "sensitive", "members": []},
+        {"id": "three", "name": "Area three", "state": "idle", "label": "", "data_class": "restricted", "members": []},
+        {"id": "four", "name": "Area four", "state": "idle", "label": "", "data_class": None, "members": []},
+    ]}
+    script = DOM_PRELUDE + r"""
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      document.hidden = false;
+      const { setLanguage } = await import(__I18N__);
+      await import(__EXT_I18N__);
+      const { setCurrentMode } = await import(__MODE__);
+      const { OfficesView } = await import(__VIEW__);
+      const { render, html } = await import(__PREACT__);
+      const office = __OFFICE__;
+      const scene = __SCENE__;
+      const ok = (body) => ({ ok: true, status: 200, json: async () => body });
+      globalThis.fetch = async (path) => {
+        const url = String(path).split("?")[0];
+        if (url === "/gui/api/offices") return ok({ offices: [office], example_available: false });
+        if (url === "/gui/api/offices/demo") return ok({ ...office, version: "1", requirements: { areas: [] } });
+        if (url === "/gui/api/offices/demo/scene") return ok(scene);
+        throw new Error("Unexpected fetch: " + path);
+      };
+      setCurrentMode("simple");
+      const results = {};
+      for (const lang of ["en", "es"]) {
+        setLanguage(lang);
+        const root = document.createElement("div");
+        try {
+          render(html`<${OfficesView} token="token" route=${null} />`, root);
+          const areaRows = () => allElements(root).filter((node) => hasClass(node, "offices-area"));
+          await waitUntil(() => areaRows().length === 4, 5000, "four area rows in " + lang);
+          const officeActions = allElements(root).filter((node) => hasClass(node, "offices-office-actions"))
+            .flatMap((node) => allElements(node))
+            .filter((node) => node.localName === "button" && hasClass(node, "btn") && !node.disabled)
+            .map((node) => node.textContent.trim());
+          const areas = areaRows().map((row) => {
+            const nodes = allElements(row);
+            const meta = nodes.filter((node) => hasClass(node, "offices-meta")).map((node) => node.textContent.trim());
+            const help = nodes.find((node) => node.localName === "button" && hasClass(node, "help-toggle")
+              && (node.getAttribute("aria-controls") || "") === "help-offices-levels-more");
+            const actions = nodes.filter((node) => ["a", "button"].includes(node.localName) && hasClass(node, "btn"))
+              .map((node) => node.textContent.trim());
+            return { meta, help: Boolean(help), actions, text: row.textContent };
+          });
+          results[lang] = { areas, officeActions };
+        } finally {
+          render(null, root);
+        }
+      }
+      console.log(JSON.stringify(results));
+    """
+    for key, value in {
+        "__I18N__": (JS / "i18n.js").as_uri(), "__EXT_I18N__": (EXT / "i18n.js").as_uri(),
+        "__MODE__": (JS / "gui-mode.js").as_uri(), "__VIEW__": (EXT / "index.js").as_uri(),
+        "__PREACT__": (STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri(),
+    }.items():
+        script = script.replace(key, json.dumps(value))
+    script = script.replace("__OFFICE__", json.dumps(office)).replace("__SCENE__", json.dumps(scene))
+    completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+                               encoding="utf-8", timeout=60)
+    assert completed.returncode == 0, completed.stderr
+    out = json.loads(completed.stdout)
+    levels = {"en": ["Level: Normal", "Level: Sensitive", "Level: Local only", "Level: No level set"],
+              "es": ["Nivel: Normal", "Nivel: Sensible", "Nivel: Solo local", "Nivel: Sin nivel"]}
+    actions = {"en": ["Ask this area", "Export area", "Remove"], "es": ["Pedir a esta área", "Exportar área", "Quitar"]}
+    privacy = {"en": "Privacy", "es": "Privacidad"}
+    for lang in ("en", "es"):
+        # The office privacy button stays reachable and enabled in simple mode.
+        assert privacy[lang] in out[lang]["officeActions"], (lang, out[lang]["officeActions"])
+        rows = out[lang]["areas"]
+        for row, level in zip(rows, levels[lang], strict=True):
+            assert level in row["meta"], (lang, level, row["meta"])
+        for row in rows:
+            assert row["actions"] == actions[lang], (lang, row)
+            assert row["help"], (lang, row)  # the levels help stays reachable next to each level
+            for code in ("non_sensitive", "restricted", "data_class", "null", "undefined"):
+                assert code not in row["text"], (lang, code, row["text"])
