@@ -194,6 +194,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- GUI: three document card rules in `app.css` that `new-session.css` already overrode are removed (no visible change), and the completed run's document is checked by one DOM test instead of two.
 - GUI: the new-session box keeps ＋, model and Send on one row at 375, 390 and 1280 px; the office selector (when an office is installed) and the session mode move to a context row above the box, which stays anchored with the box and hides with it while confirming. With help on, the help buttons of ＋, model and Send sit in their own row under the controls, and an open office or mode help drops under its selector.
 - GUI: «Context» has a single control, its button over the content (in the top bar below 900 px); the tab on the right edge that also opened it is gone. The panel, its cards, the content dot, the help and the remembered open state are unchanged, and the help now says that below 900 px the panel opens over the content and closes with the same button, Esc or a tap outside it.
 - GUI: a run thread no longer repeats a plain-text result under "Full output" when the disclosure would show the same text already on screen (JSON, decoded text, non-text values and failed runs keep it, and advanced mode is unchanged); the "?" of "Document source" stays in view beside the closed disclosure; and the top bar fits its 56 px height, so the new-session view and a short thread no longer scroll by 5 px. Three unused interface strings are removed in English and Spanish.

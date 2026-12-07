@@ -217,6 +217,8 @@ def test_document_card_lives_inside_current_final_bubble_and_works_in_both_modes
           currentFinalHasDoc: Boolean(docCard),
           afterListClasses: afterList.map((n) => n.getAttribute?.("class") || n.localName),
           afterListHasDoc: afterList.some((n) => hasClass(n, "document-card") || allElements(n).some((c) => hasClass(c, "document-card"))),
+          afterListHasSaveOrSource: afterList.some((n) => n.textContent.includes("Save as Markdown") || n.textContent.includes("Document source")),
+          currentFinalHasSource: Boolean(details),
           initialOpen,
           helpOpenedWhileClosed,
           docHelpInsideDetails,
@@ -248,6 +250,8 @@ def test_document_card_lives_inside_current_final_bubble_and_works_in_both_modes
         assert entry["currentFinalHasDoc"] is True
         assert entry["afterListHasDoc"] is False
         assert entry["afterListClasses"] == ["thread-end", "thread-composer"]
+        assert entry["afterListHasSaveOrSource"] is False
+        assert entry["currentFinalHasSource"] is True
         assert entry["initialOpen"] is expected_open
         assert entry["helpOpenedWhileClosed"] is (not expected_open)
         assert entry["docHelpInsideDetails"] is False

@@ -83,3 +83,14 @@ def test_recent_cards_have_visible_link_cues_without_an_underline():
     assert "background: var(--hover)" in hover and "border-color: var(--line-strong)" in hover
     assert "outline: 2px solid var(--accent)" in focus
     assert 'class="ns-recent-arrow" aria-hidden="true">→</span>' in view
+
+
+def test_document_text_keeps_scrolling_without_legacy_card_rules():
+    css = strip_comments((STATIC_DIR / "app.css").read_text(encoding="utf-8"))
+    document_text = rule(css, ".document-text")
+    assert "max-height: 24rem" in document_text and "overflow: auto" in document_text
+    selectors = [part.strip() for prelude in re.findall(r"([^{}]+)\{[^{}]*\}", css)
+                 for part in prelude.split(",")]
+    assert ".document-card" not in selectors
+    assert ".document-card .document-actions" not in selectors
+    assert ".document-card .document-actions .btn" not in selectors
