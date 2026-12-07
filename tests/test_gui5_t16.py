@@ -199,6 +199,8 @@ def test_composer_control_widths_in_edge(tmp_path):
                 helpOverlap:helpTargets.some((el, i) => [...helpTargets.slice(i+1), ...targets].some(other => overlaps(target(el), other === el ? null : target(other)))),
                 modelFull:modelButton.scrollWidth <= modelButton.clientWidth,
                 sticky:getComputedStyle(document.querySelector('.ns-composer-shell') || document.querySelector('.ns-composer')).position,
+                // Text scrolling under the anchored box must not show between the pills: the wrapper paints the page background.
+                shellBackground:getComputedStyle(document.querySelector('.ns-composer-shell') || document.querySelector('.ns-composer')).backgroundColor,
                 font:getComputedStyle(bar).fontFamily};
             })()`);
             cases.push({width,lang,office,helpOn,...result});
@@ -219,7 +221,7 @@ def test_composer_control_widths_in_edge(tmp_path):
     failures = [case for case in cases if case["row"] > 4 or case["scroll"] > 0
                 or case["contextScroll"] > 0 or case["contextRow"] > 4
                 or case["targetMin"] < 44 or case["helpTargetMin"] < 44 or case["helpCircleMax"] > 25 or case["helpOverlap"]
-                or not case["modelFull"] or case["sticky"] != "sticky"
+                or not case["modelFull"] or case["sticky"] != "sticky" or case["shellBackground"] in ("transparent", "rgba(0, 0, 0, 0)")
                 or case["openShrink"] > 1 or case["openScroll"] > 0]
     assert not failures, json.dumps(failures, ensure_ascii=False)
 

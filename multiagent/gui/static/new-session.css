@@ -174,7 +174,10 @@
 .ns-executor-tracking p { margin: 0; overflow-wrap: anywhere; }
 
 /* GUI3-T06 / GUI5-T03: one task box with compact chip controls aligned vertically at 44 px. */
-.ns-composer-shell { display: flex; flex-direction: column; gap: 6px; min-width: 0; position: sticky; bottom: 8px; z-index: 10; }
+/* Anchored like the run thread's box (.thread-composer): the page background behind the context row and the box, so text
+   scrolling under them never shows between the pills; the old 8 px gap above the window edge is now padding. */
+.ns-composer-shell { display: flex; flex-direction: column; gap: 6px; min-width: 0; position: sticky; bottom: 0; z-index: 10;
+  padding: 6px 0 8px; background: var(--bg); }
 .ns-composer-shell .ns-composer { position: static; bottom: auto; z-index: 1; }
 .ns-composer-context { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
 .ns-composer-context .ns-box-select { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px; }
@@ -377,7 +380,7 @@
   .ns-welcome { min-height: calc(100dvh - var(--bar-h) - 24px); }
   .ns-home-mark { width: 48px; height: 48px; margin-block: 12px 16px; }
   .ns-composer { padding: 10px 12px; gap: 6px; }
-  .ns-composer-shell { bottom: 4px; }
+  .ns-composer-shell { padding-bottom: 4px; }
   .ns-composer textarea { min-height: var(--target); }
   .ns-box-controls { gap: 6px; }
   .ns-box-controls .ns-box-select, .ns-box-controls .ns-model-select, .ns-picker-slot { flex: 0 1 auto; min-width: 0; max-width: 100%; }
