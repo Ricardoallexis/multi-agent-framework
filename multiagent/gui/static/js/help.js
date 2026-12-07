@@ -59,6 +59,19 @@ const HOVER_DELAY = 400;
 const LEAVE_DELAY = 150;
 const HOLD_DELAY = 500;
 const GAP = 8;
+const TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
+
+// Editable text controls match :focus-visible on every focus (including touch, click, and programmatic focus), so focusin
+// must not pop the hint over adjacent buttons; mouse hover and touch long-press still open it.
+export function isTextInput(control) {
+  if (!control) return false;
+  if (control.isContentEditable === true) return true;
+  const tag = String(control.localName || control.tagName || "").toLowerCase();
+  if (tag === "textarea") return true;
+  if (tag !== "input") return false;
+  const rawType = (typeof control.getAttribute === "function" ? control.getAttribute("type") : "") || control.type || "";
+  return TEXT_INPUT_TYPES.has(String(rawType).trim().toLowerCase());
+}
 
 // The hint element a control is described by (the first id of aria-describedby that is a help hint), or null.
 export function hintSourceFor(control, doc = document) {
@@ -191,7 +204,7 @@ export function installHoverHint(doc = document) {
   });
   doc.addEventListener("focusin", (event) => {
     const control = controlOf(event.target);
-    if (!control) return;
+    if (!control || isTextInput(control)) return;
     let visible = true;
     try { visible = control.matches(":focus-visible"); } catch (error) { visible = true; }
     if (visible) show(control);

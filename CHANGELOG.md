@@ -264,6 +264,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: focusing a text box (the message box, a text field or an editable area) no longer opens its floating hint over the buttons next to it, whether by click, touch or the automatic focus of `#new`; the hint still opens on mouse hover and on a 500 ms long press, and other controls keep it on keyboard focus.
 - GUI: the top bar keeps "Multi-Agent" on one line on phones (375 and 390 px, with help on or off) and in the desktop sidebar corner when an instance label is shown, and a Context panel left open on a computer no longer covers the thread when the app opens on a phone: below 900 px it starts closed, and opening or closing it there keeps the saved desktop choice.
 - GUI: in simple mode the thread also hides camelCase internal ids (stepId, runUUID, sessionID) and nested values left empty, and shows “—” when nothing is left to show; words such as valid or paid stay, and the complete JSON and the person's own inputs are unchanged.
 - GUI: the Usage page names Antigravity with its capital letter in the plan cards, token rows, sources and "Your pace", and puts the missing space after "Copilot credits:" ("Créditos de Copilot:").
