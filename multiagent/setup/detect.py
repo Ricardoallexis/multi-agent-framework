@@ -6,6 +6,10 @@ Output is an allowlist of parsed facts. In particular, command output, account n
 authentication methods containing keys, and exception text never enter the report.
 The existing catalog has capability evidence, but no CLI version compatibility
 evidence: descriptor/adapter versions must not be treated as CLI versions.
+
+Each app is looked for in a fixed order (EXA-T16): the declared path, the safe ``PATH``,
+then the bounded known places of ``executors.acp_probe.known_places``. The report names the
+kind of place (``origin``) and the places searched, never the path itself.
 """
 from __future__ import annotations
 
@@ -15,21 +19,24 @@ import platform
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
-from ..executors import process
+from ..executors import acp_probe, process
 
 CONTRACT_DATE = "2026-10-29"
 CONTEXTS = ("user_console", "packaged_process")
 APPS = ("claude", "codex", "copilot")
+CODEX_ACP = acp_probe.CODEX_ACP_EXECUTABLE
+ALL_APPS = (*APPS, "agy", CODEX_ACP)
 COMMANDS = {
     "claude": (("--version",), ("auth", "status")),
     "codex": (("--version",), ("login", "status")),
     "copilot": (("--version",), None),
     "agy": (("--version",), None),
 }
+ORIGINS = ("declared_path", "PATH", "npm_global", "user_local_bin", "claude_desktop", "desktop_package_npm")
 VERSION = re.compile(r"(?<![\w.])v?(\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc|preview|dev)(?:[.-]?\d{1,6})?)?)(?!\w|\.\d)")
 
 
@@ -133,30 +140,65 @@ def _session(app: str, executable: str, cwd: Path) -> dict[str, Any]:
         return unknown
 
 
+def searched_places(app: str) -> list[str]:
+    """The kinds of place looked at for ``app`` when nothing was declared, in their fixed order."""
+    return ["PATH", "npm_global", "user_local_bin", *(("claude_desktop",) if app == "claude" else ()),
+            "desktop_package_npm"]
+
+
+def locate(app: str, cwd: Path, declared_path: str | None = None) -> tuple[str, str]:
+    """``(absolute program, origin)`` for ``app`` from a bounded search; ``ProcessLaunchError``/``ValueError`` if none.
+
+    A declared path is the only place looked at when given (an invalid one is never replaced by another copy).
+    Otherwise: the safe ``PATH`` (absolute entries, not the working folder), then the fixed known places. Every
+    result lies outside the working folder and the framework checkout. Nothing is started here.
+    """
+    if app not in ALL_APPS:
+        raise ValueError(f"app must be one of {', '.join(ALL_APPS)}")
+    if declared_path:
+        return acp_probe.configured_executable(app, declared_path, cwd), "declared_path"
+    try:
+        found = process.resolve_executable(app, cwd)
+    except (process.ProcessLaunchError, OSError, ValueError):
+        found = None
+    if found and not acp_probe.in_framework(found):
+        return found, "PATH"
+    # detection only measures on Windows, so the Windows layout of the known places applies
+    for origin, candidate in acp_probe.known_places(app, windows=True):
+        accepted = acp_probe.accept_candidate(candidate, cwd)
+        if accepted:
+            return accepted, origin
+    raise process.ProcessLaunchError(process.EXECUTABLE_NOT_FOUND, f"{app} was not found in a known place")
+
+
 def _app(app: str, cwd: Path, declared_path: str | None, steps: _Steps) -> dict[str, Any]:
     result: dict[str, Any] = {
         "app": app, "detection": "not_detected", "executable_found": False,
         "context": steps.context, "windows_package_path": False,
-        "origin": "declared_path" if declared_path else "PATH",
+        "origin": "declared_path" if declared_path else None,
+        "searched": ["declared_path"] if declared_path else searched_places(app),
         "version": None, "version_status": "version not checked",
-        "version_command": [app, "--version"], "compatibility": "compatibility not declared",
+        "version_command": [app, "--version"] if app in COMMANDS else None,
+        "compatibility": "compatibility not declared",
         "session": {"state": "unknown", "message": "cannot be checked"},
-        "next_step": "Check PATH from the user's console.",
+        "next_step": ("Not found in the known places (PATH, npm global, ~/.local/bin, app-managed copies); "
+                      "install it or declare its absolute path."),
     }
     if app == "agy":
         result["informational_only"] = True
         result["warning"] = "Review the limited-use notice in the Antigravity FAQ; this does not enable an executor."
     try:
-        if declared_path and not Path(declared_path).is_absolute():
-            raise ValueError("absolute path required")
-        if declared_path and app == "claude" and Path(declared_path).name.lower() not in {"claude", "claude.exe", "claude.cmd"}:
-            raise ValueError("Claude executable name required")
-        executable = process.resolve_executable(declared_path or app, cwd)
+        executable, origin = locate(app, cwd, declared_path)
     except (process.ProcessLaunchError, OSError, ValueError):
         if declared_path:
             result.update(detection="invalid_declared_path", next_step="Declare an existing absolute path outside the working directory.")
-        elif app == "claude":
-            result["next_step"] = "The app-managed installation could not be checked; declare its absolute path."
+        return result
+    result["origin"] = origin
+    if app == CODEX_ACP:
+        # Located only: compatibility is the ACP initialize probe of "Apps and agents", never a command run here.
+        result.update(detection="detected", executable_found=True,
+                      windows_package_path=_is_windows_package_path(executable),
+                      next_step="Check ACP compatibility with the initialize probe in Apps and agents.")
         return result
     observation = steps.run(app, "version", [app, "--version"], "Check the version without modifying the app.",
                             lambda: _version_fact(executable, cwd))
@@ -177,14 +219,15 @@ def _app(app: str, cwd: Path, declared_path: str | None, steps: _Steps) -> dict[
     return result
 
 
-def _failed_app(app: str, context: str) -> dict[str, Any]:
+def _failed_app(app: str, context: str, declared_path: str | None = None) -> dict[str, Any]:
     return {
         "app": app,
         "detection": "probe_failed",
         "executable_found": None,
         "context": context,
         "windows_package_path": False,
-        "origin": "PATH",
+        "origin": "declared_path" if declared_path else None,
+        "searched": ["declared_path"] if declared_path else searched_places(app),
         "version": None,
         "version_status": "version not checked",
         "version_result": "probe_failed",
@@ -220,11 +263,28 @@ def _requirements(cwd: Path, steps: _Steps) -> list[dict[str, Any]]:
             for name, minimum in (("node", 22), ("npm", None), ("pwsh", 6), ("winget", None))]
 
 
+def _configured(configured_paths: Mapping[str, str] | None, claude_path: str | None) -> dict[str, str]:
+    """The declared paths by app name; empty values count as not declared."""
+    paths: dict[str, str] = {}
+    for name, value in (configured_paths or {}).items():
+        if name not in ALL_APPS or not isinstance(value, str):
+            raise ValueError(f"configured_paths maps one of {', '.join(ALL_APPS)} to a path")
+        if value.strip():
+            paths[name] = value.strip()
+    claude_path = claude_path.strip() if isinstance(claude_path, str) else claude_path
+    if claude_path:
+        if paths.get("claude", claude_path) != claude_path:
+            raise ValueError("claude_path and configured_paths['claude'] declare different programs")
+        paths["claude"] = claude_path
+    return paths
+
+
 def detect(*, cwd: Path | str | None = None, context: str = "user_console",
            claude_path: str | None = None, include_antigravity: bool = False,
            app: str | None = None, parallel_apps: bool = False, include_requirements: bool = True,
            system: str | None = None, before_step: Callable | None = None,
-           after_step: Callable | None = None) -> dict[str, Any]:
+           after_step: Callable | None = None, include_codex_acp: bool = False,
+           configured_paths: Mapping[str, str] | None = None) -> dict[str, Any]:
     """Measure one explicitly identified context; never claim to have measured another.
 
     No credential store, account usage reader, catalog writer or executor-enabling
@@ -232,10 +292,15 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
     exposing subprocess output. A version observation is not a readiness verdict.
     App probes stay serial unless requested, and hook-enabled measurements always
     stay serial so configuration evidence retains its established order.
+
+    ``configured_paths`` maps an app name of ``ALL_APPS`` to the absolute program the
+    person declared (``claude_path`` is the older form for Claude). ``include_codex_acp``
+    adds ``codex-acp``, which is located only: no command of it is run here.
     """
     if context not in CONTEXTS:
         raise ValueError("context must be user_console or packaged_process")
-    available_apps = (*APPS, *(("agy",) if include_antigravity else ()))
+    declared = _configured(configured_paths, claude_path)
+    available_apps = (*APPS, *(("agy",) if include_antigravity else ()), *((CODEX_ACP,) if include_codex_acp else ()))
     if app is not None and app not in available_apps:
         raise ValueError("app must be one of the selected apps")
     folder = process.validate_cwd(Path.cwd() if cwd is None else cwd)
@@ -258,8 +323,8 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
             app_name,
             "detection",
             None,
-            "Resolve PATH or the declared path; do not open credential stores.",
-            lambda: _app(app_name, folder, claude_path if app_name == "claude" else None, steps),
+            "Resolve the declared path, PATH or a fixed known place; do not open credential stores.",
+            lambda: _app(app_name, folder, declared.get(app_name), steps),
         )
 
     if parallel_apps and before_step is None and after_step is None and len(apps) > 1:
@@ -270,7 +335,7 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
                 try:
                     app_results.append(futures[name].result())
                 except Exception:
-                    app_results.append(_failed_app(name, context))
+                    app_results.append(_failed_app(name, context, declared.get(name)))
     else:
         app_results = [measure_app(name) for name in apps]
     requirements = _requirements(folder, steps) if include_requirements and app is None else []

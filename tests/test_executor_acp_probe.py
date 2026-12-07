@@ -155,3 +155,140 @@ def test_probe_clears_inherited_secret_values_and_untrusted_path(tmp_path, monke
     assert captured["env_extra"]["CUSTOM_PRIVATE_CONTEXT"] == ""
     assert "CLAUDE_API_KEY" not in captured["env_extra"]  # process.build_environment removes it
     assert captured["env_extra"]["PATH"] == str(installed)
+
+
+# --------------------------------------------------------------------------- EXA-T16: bounded known places
+
+def executable(folder: Path, name: str) -> Path:
+    """A synthetic adapter file; nothing here starts it."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_text("synthetic executable\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def same(found, expected: Path) -> bool:
+    return found is not None and os.path.normcase(found) == os.path.normcase(os.path.abspath(expected))
+
+
+@pytest.fixture
+def known(tmp_path, monkeypatch):
+    """A synthetic Windows profile, an empty PATH and a working folder; nothing from this computer is visible."""
+    root = tmp_path / "isolated-profile"
+    for name, folder in (("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local"), ("USERPROFILE", "home"), ("HOME", "home")):
+        monkeypatch.setenv(name, str(root / folder))
+    for name in ("NPM_CONFIG_PREFIX", "npm_config_prefix"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(acp_probe, "_windows", lambda: True)
+    working = tmp_path / "working"
+    working.mkdir()
+    return SimpleNamespace(
+        working=working, chosen=tmp_path / "chosen", npm_global=root / "Roaming" / "npm",
+        user_local_bin=root / "home" / ".local" / "bin", packages=root / "Local" / "Packages",
+        desktop_package_npm=root / "Local" / "Packages" / "Claude_synthetic" / "LocalCache" / "Roaming" / "npm")
+
+
+def test_resolver_finds_npm_global_local_bin_and_the_desktop_npm_after_path(known):
+    assert resolve_codex_acp(known.working) is None
+    package = executable(known.desktop_package_npm, "codex-acp.cmd")
+    assert same(resolve_codex_acp(known.working), package)
+    local_bin = executable(known.user_local_bin, "codex-acp.exe")
+    assert same(resolve_codex_acp(known.working), local_bin)
+    npm = executable(known.npm_global, "codex-acp.cmd")
+    assert same(resolve_codex_acp(known.working), npm)
+    executable(known.packages / "OtherVendor.App_x" / "LocalCache" / "Roaming" / "npm", "codex-acp.exe")
+    npm.unlink()
+    local_bin.unlink()
+    package.unlink()
+    assert resolve_codex_acp(known.working) is None     # another vendor's package is never searched
+
+
+def test_resolver_takes_the_configured_path_first_and_never_falls_back_from_an_invalid_one(known):
+    executable(known.npm_global, "codex-acp.cmd")
+    chosen = executable(known.chosen, "codex-acp.exe")
+    assert same(resolve_codex_acp(known.working, configured_paths={"codex-acp": str(chosen)}), chosen)
+    assert same(resolve_codex_acp(known.working, configured_paths={"claude": str(chosen)}),
+                known.npm_global / "codex-acp.cmd")     # another app's entry is not this adapter's path
+    wrong = executable(known.chosen, "other-adapter.exe")
+    inside = executable(known.working / "tools", "codex-acp.exe")
+    for declared in ("relative\\codex-acp.exe", str(wrong), str(known.chosen / "missing" / "codex-acp.exe"), str(inside)):
+        assert resolve_codex_acp(known.working, configured_paths={"codex-acp": declared}) is None, declared
+
+
+def test_a_declared_path_never_takes_another_suffix_from_pathext(known, monkeypatch):
+    # On Windows ``shutil.which`` adds any PATHEXT suffix to a path declared without one: only the exact names count
+    monkeypatch.setenv("PATHEXT", ".TXT;.EXE;.CMD;.BAT")
+    other = executable(known.chosen, "codex-acp.txt")
+    declared = {"codex-acp": str(known.chosen / "codex-acp")}
+    assert resolve_codex_acp(known.working, configured_paths=declared) is None
+    if os.name == "nt":
+        other.unlink()
+        chosen = executable(known.chosen, "codex-acp.exe")
+        assert same(resolve_codex_acp(known.working, configured_paths=declared), chosen)
+
+
+def test_a_declared_path_is_trimmed_and_a_blank_one_counts_as_not_declared(known):
+    npm = executable(known.npm_global, "codex-acp.cmd")
+    chosen = executable(known.chosen, "codex-acp.exe")
+    assert same(resolve_codex_acp(known.working, configured_paths={"codex-acp": "   "}), npm)
+    assert same(resolve_codex_acp(known.working, configured_paths={"codex-acp": f"  {chosen}  "}), chosen)
+
+
+def test_known_places_keep_the_working_folder_and_framework_isolation(known, monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(known.working))       # ~/.local/bin inside the working folder
+    executable(known.working / ".local" / "bin", "codex-acp.exe")
+    assert resolve_codex_acp(known.working) is None
+    framework = tmp_path / "framework-checkout"
+    monkeypatch.setattr(acp_probe, "_framework_root", lambda: framework)
+    monkeypatch.setenv("APPDATA", str(framework / "Roaming"))   # npm global inside the framework checkout
+    executable(framework / "Roaming" / "npm", "codex-acp.cmd")
+    assert resolve_codex_acp(known.working) is None
+    chosen = executable(framework / "bin", "codex-acp.exe")
+    assert resolve_codex_acp(known.working, configured_paths={"codex-acp": str(chosen)}) is None
+
+
+def test_known_place_lookup_lists_one_fixed_folder_and_never_walks(known, monkeypatch):
+    executable(known.desktop_package_npm / "node_modules" / "codex-acp" / "bin", "codex-acp.exe")
+    executable(known.npm_global / "node_modules" / "codex-acp", "codex-acp.exe")
+    executable(known.user_local_bin.parent.parent / "Downloads", "codex-acp.exe")
+    listed = []
+    real_scandir = os.scandir
+
+    def scandir(path="."):
+        listed.append(os.path.normcase(os.path.abspath(path)))
+        return real_scandir(path)
+
+    def walk(*args, **kwargs):
+        pytest.fail("a known-place lookup never walks a folder tree")
+
+    with monkeypatch.context() as guard:
+        guard.setattr(os, "scandir", scandir)
+        guard.setattr(os, "walk", walk)
+        guard.setattr(os, "listdir", walk)
+        for name in ("rglob", "glob", "iterdir", "walk"):
+            if hasattr(Path, name):
+                guard.setattr(Path, name, walk)
+        assert resolve_codex_acp(known.working) is None
+    assert listed == [os.path.normcase(os.path.abspath(known.packages))]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="the POSIX layout needs an executable file without an extension")
+def test_posix_layout_uses_the_npm_prefix_and_local_bin(known, monkeypatch, tmp_path):
+    monkeypatch.setattr(acp_probe, "_windows", lambda: False)
+    local_bin = executable(known.user_local_bin, "codex-acp")
+    assert same(resolve_codex_acp(known.working), local_bin)
+    monkeypatch.setenv("NPM_CONFIG_PREFIX", str(tmp_path / "npm-prefix"))
+    prefixed = executable(tmp_path / "npm-prefix" / "bin", "codex-acp")
+    assert same(resolve_codex_acp(known.working), prefixed)
+
+
+def test_path_still_comes_before_the_known_places(known, monkeypatch, tmp_path):
+    executable(known.npm_global, "codex-acp.cmd")
+    installed = tmp_path / "installed"
+    installed.mkdir()
+    monkeypatch.setenv("PATH", str(installed))
+    monkeypatch.setattr(shutil, "which", lambda name, *, path=None: str(installed / "codex-acp.exe") if path else None)
+    monkeypatch.setattr(process, "resolve_executable", lambda name, cwd: name)
+    assert resolve_codex_acp(known.working) == str(installed / "codex-acp.exe")

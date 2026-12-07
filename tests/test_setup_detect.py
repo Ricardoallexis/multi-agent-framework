@@ -6,15 +6,18 @@ import importlib
 import io
 import json
 import os
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
 from multiagent import cli
-from multiagent.executors import process
+from multiagent.executors import acp_probe, process
 
 detection = importlib.import_module("multiagent.setup.detect")
+
+FIVE = ("claude", "codex", "copilot", "agy", "codex-acp")
 
 
 def outcome(text="1.2.3", *, code=0, stderr="", **kw):
@@ -22,6 +25,17 @@ def outcome(text="1.2.3", *, code=0, stderr="", **kw):
                   cancelled=False, stdout_truncated=False, stderr_truncated=False)
     values.update(kw)
     return SimpleNamespace(**values)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_known_places(monkeypatch, tmp_path):
+    """Every known place points into an empty synthetic profile: no test sees what this computer has installed."""
+    root = tmp_path / "isolated-profile"
+    for name, folder in (("APPDATA", "Roaming"), ("LOCALAPPDATA", "Local"), ("USERPROFILE", "home"), ("HOME", "home")):
+        monkeypatch.setenv(name, str(root / folder))
+    for name in ("NPM_CONFIG_PREFIX", "npm_config_prefix"):
+        monkeypatch.delenv(name, raising=False)
+    return root
 
 
 @pytest.fixture
@@ -34,7 +48,9 @@ def probes(monkeypatch, tmp_path):
     responses = {}
 
     def resolve(name, folder):
-        if name not in detection.COMMANDS and name not in {"node", "npm", "pwsh", "winget"}:
+        if os.path.isabs(name) and os.path.isfile(name):
+            return name
+        if name not in (*detection.COMMANDS, "codex-acp") and name not in {"node", "npm", "pwsh", "winget"}:
             raise process.ProcessLaunchError("missing", "synthetic failure")
         return str(binaries / name)
 
@@ -360,3 +376,312 @@ def test_invalid_context_fails_before_probe(probes):
     with pytest.raises(ValueError, match="context"):
         measure(probes, context="invented")
     assert not probes[1]
+
+
+# --------------------------------------------------------------------------- EXA-T16: bounded search for the five CLIs
+
+def executable(folder: Path, name: str) -> Path:
+    """A synthetic program file; it is never started (``process.run`` is replaced)."""
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_text("synthetic executable\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path
+
+
+def on_path_name(app: str) -> str:
+    return app + (".exe" if os.name == "nt" else "")
+
+
+@pytest.fixture
+def places(monkeypatch, tmp_path, _isolated_known_places):
+    """The synthetic Windows profile of ``_isolated_known_places`` with each known place named, all empty."""
+    root = _isolated_known_places
+    spots = SimpleNamespace(
+        cwd=tmp_path / "work", declared=tmp_path / "chosen", path=tmp_path / "on-path",
+        npm_global=root / "Roaming" / "npm", user_local_bin=root / "home" / ".local" / "bin",
+        claude_data=root / "Local" / "Claude-Data", packages=root / "Local" / "Packages",
+        desktop_package_npm=root / "Local" / "Packages" / "Claude_synthetic" / "LocalCache" / "Roaming" / "npm",
+        runs=[])
+    spots.cwd.mkdir()
+    monkeypatch.chdir(spots.cwd)
+    monkeypatch.setenv("PATH", "")
+
+    def run(argv, **kwargs):
+        spots.runs.append(list(argv))
+        program = Path(argv[0])
+        if argv[1:] == ["--version"]:
+            # an app-managed copy answers with the version of its folder, so the test sees which copy ran
+            return outcome(program.parent.parent.name if "Claude-Data" in program.parts else "1.2.3")
+        return outcome('{"loggedIn": true}') if program.stem == "claude" else outcome("Logged in using ChatGPT")
+
+    monkeypatch.setattr(process, "run", run)
+    return spots
+
+
+def five(spots, **kwargs):
+    report = detection.detect(cwd=spots.cwd, system="Windows", include_antigravity=True, include_codex_acp=True,
+                              include_requirements=False, **kwargs)
+    return apps(report)
+
+
+@pytest.mark.parametrize("origin", ["declared_path", "PATH", "npm_global", "user_local_bin", "desktop_package_npm"])
+@pytest.mark.parametrize("app", FIVE)
+def test_each_of_the_five_clis_is_found_in_each_known_place(places, monkeypatch, app, origin):
+    configured = None
+    if origin == "declared_path":
+        configured = {app: str(executable(places.declared, app + ".exe"))}
+    elif origin == "PATH":
+        executable(places.path, on_path_name(app))
+        monkeypatch.setenv("PATH", str(places.path))
+    else:
+        executable(getattr(places, origin), app + (".exe" if origin == "user_local_bin" else ".cmd"))
+
+    row = five(places, configured_paths=configured)[app]
+
+    assert row["detection"] == "detected" and row["executable_found"] is True
+    assert row["origin"] == origin
+    assert row["windows_package_path"] is (origin == "desktop_package_npm")
+    launched = [[Path(argv[0]).stem, *argv[1:]] for argv in places.runs]
+    if app == "codex-acp":
+        # located only: its compatibility is the ACP initialize probe, never a command run by detection
+        assert launched == [] and row["version_command"] is None
+        assert row["version_status"] == "version not checked" and "ACP" in row["next_step"]
+    else:
+        assert [app, "--version"] in launched and row["version"] == "1.2.3"
+
+
+def test_claude_app_managed_copy_prefers_the_newest_semantic_version(places):
+    versions = places.claude_data / "claude_abc" / "claude-code"
+    executable(versions / "2.1.9" / "aaa111", "claude.exe")        # v1: first by text order, older by version
+    newest = executable(versions / "2.1.10" / "bbb222", "claude.exe")  # v2
+    (versions / "2.1.12" / "ccc333").mkdir(parents=True)             # a newer folder without a copy is skipped
+    executable(versions / "2.1.11-beta.1" / "ddd444" / "nested", "claude.exe")  # deeper than the fixed level
+    executable(versions / "latest" / "eee555", "claude.exe")         # not a version: ignored
+    executable(places.claude_data / "claude_def" / "claude-code" / "2.0.99" / "fff666", "claude.exe")
+    executable(places.claude_data / "other_xyz" / "claude-code" / "9.9.9" / "ggg777", "claude.exe")  # not claude_<id>
+
+    row = five(places)["claude"]
+
+    assert row["detection"] == "detected" and row["origin"] == "claude_desktop"
+    assert row["version"] == "2.1.10"
+    found, origin = detection.locate("claude", places.cwd)
+    assert origin == "claude_desktop" and os.path.normcase(found) == os.path.normcase(os.path.abspath(newest))
+    # only Claude has an app-managed copy
+    for app in ("codex", "copilot", "agy", "codex-acp"):
+        executable(versions / "3.0.0" / "hhh888", app + ".exe")
+    assert all(five(places)[app]["detection"] == "not_detected" for app in ("codex", "copilot", "agy", "codex-acp"))
+
+
+def test_semantic_version_order_is_numeric_and_puts_releases_after_their_prereleases():
+    names = ["2.1.9", "latest", "2.1.10", "2.1.10-beta.2", "2.1.10-beta.11", "v3.0.0", "10.0.0", "1.2", "2.1.10-rc"]
+    keyed = sorted((name for name in names if acp_probe.semantic_version_key(name) is not None),
+                   key=acp_probe.semantic_version_key, reverse=True)
+    assert keyed == ["10.0.0", "v3.0.0", "2.1.10", "2.1.10-rc", "2.1.10-beta.11", "2.1.10-beta.2", "2.1.9"]
+
+
+def test_known_places_follow_the_fixed_order(places, monkeypatch):
+    package = executable(places.desktop_package_npm, "claude.cmd")
+    managed = executable(places.claude_data / "claude_abc" / "claude-code" / "1.0.0" / "h1", "claude.exe")
+    local_bin = executable(places.user_local_bin, "claude.exe")
+    npm = executable(places.npm_global, "claude.cmd")
+    on_path = executable(places.path, on_path_name("claude"))
+    declared = executable(places.declared, "claude.exe")
+    monkeypatch.setenv("PATH", str(places.path))
+
+    found, origin = detection.locate("claude", places.cwd, str(declared))
+    assert origin == "declared_path" and os.path.normcase(found) == os.path.normcase(os.path.abspath(declared))
+    order =[("PATH", on_path), ("npm_global", npm), ("user_local_bin", local_bin),
+             ("claude_desktop", managed), ("desktop_package_npm", package)]
+    for origin, winner in order:
+        found, where = detection.locate("claude", places.cwd)
+        assert where == origin and os.path.normcase(found) == os.path.normcase(os.path.abspath(winner))
+        winner.unlink()
+    with pytest.raises(process.ProcessLaunchError):
+        detection.locate("claude", places.cwd)
+    assert five(places)["claude"]["searched"] == ["PATH", "npm_global", "user_local_bin", "claude_desktop",
+                                                  "desktop_package_npm"]
+
+
+def test_bounded_search_lists_only_fixed_folders_and_never_walks_the_disk(places, monkeypatch):
+    local = places.claude_data.parent
+    executable(local / "Programs" / "Claude", "claude.exe")                        # elsewhere in %LOCALAPPDATA%
+    executable(places.user_local_bin.parent.parent / "Downloads", "codex.exe")    # elsewhere in the profile
+    executable(places.claude_data / "claude_abc" / "claude-code" / "2.0.0" / "h1" / "deeper", "claude.exe")
+    executable(places.claude_data / "claude_abc" / "nested" / "claude-code" / "3.0.0" / "h2", "claude.exe")
+    executable(places.packages / "OtherVendor.App_x" / "LocalCache" / "Roaming" / "npm", "copilot.cmd")
+    executable(places.desktop_package_npm / "node_modules" / "codex-acp" / "bin", "codex-acp.exe")
+    executable(places.npm_global / "node_modules" / "agy", "agy.exe")
+    executable(places.cwd, "claude.exe")
+    listed = []
+    real_scandir = os.scandir
+
+    def scandir(path="."):
+        listed.append(os.path.normcase(os.path.abspath(path)))
+        return real_scandir(path)
+
+    def walk(*args, **kwargs):
+        pytest.fail("a known-place lookup never walks a folder tree")
+
+    with monkeypatch.context() as guard:
+        guard.setattr(os, "scandir", scandir)
+        guard.setattr(os, "walk", walk)
+        guard.setattr(os, "listdir", walk)
+        for name in ("rglob", "glob", "iterdir", "walk"):
+            if hasattr(Path, name):
+                guard.setattr(Path, name, walk)
+        found = five(places)
+
+    assert {row["detection"] for row in found.values()} == {"not_detected"}
+    allowed = {os.path.normcase(os.path.abspath(folder)) for folder in (
+        places.claude_data, places.claude_data / "claude_abc" / "claude-code",
+        places.claude_data / "claude_abc" / "claude-code" / "2.0.0", places.packages)}
+    assert listed and set(listed) <= allowed
+    assert not places.runs
+
+
+def test_known_places_in_the_working_folder_or_the_framework_are_rejected(places, monkeypatch, tmp_path):
+    monkeypatch.setenv("USERPROFILE", str(places.cwd))                 # ~/.local/bin inside the working folder
+    executable(places.cwd / ".local" / "bin", "codex.exe")
+    framework = tmp_path / "framework-checkout"
+    monkeypatch.setattr(acp_probe, "_framework_root", lambda: framework)
+    monkeypatch.setenv("APPDATA", str(framework / "Roaming"))           # npm global inside the framework
+    executable(framework / "Roaming" / "npm", "copilot.cmd")
+    executable(framework / "chosen", "agy.exe")
+
+    found = five(places, configured_paths={"agy": str(framework / "chosen" / "agy.exe")})
+
+    assert found["codex"]["detection"] == "not_detected"
+    assert found["copilot"]["detection"] == "not_detected"
+    assert found["agy"]["detection"] == "invalid_declared_path"
+    assert not places.runs
+
+
+def test_configured_paths_are_validated_before_any_probe(places):
+    for bad in ({"invented": "C:\\tool.exe"}, {"codex": 7}):
+        with pytest.raises(ValueError, match="configured_paths"):
+            five(places, configured_paths=bad)
+    with pytest.raises(ValueError, match="claude_path"):
+        five(places, claude_path=str(places.declared / "claude.exe"),
+             configured_paths={"claude": str(places.declared / "other" / "claude.exe")})
+    wrong_name = executable(places.declared, "other.exe")
+    row = five(places, configured_paths={"codex": str(wrong_name)})["codex"]
+    assert row["detection"] == "invalid_declared_path" and row["origin"] == "declared_path"
+    executable(places.npm_global, "codex.cmd")   # an invalid declared path never falls back to a known place
+    assert five(places, configured_paths={"codex": "relative\\codex.exe"})["codex"]["detection"] == "invalid_declared_path"
+    assert five(places, configured_paths={"codex": ""})["codex"]["origin"] == "npm_global"   # empty: not declared
+    assert not places.runs or all(Path(argv[0]).stem == "codex" for argv in places.runs)
+
+
+def test_a_declared_path_never_takes_another_suffix_from_pathext(places, monkeypatch):
+    # On Windows ``shutil.which`` adds any PATHEXT suffix to a path declared without one: only the exact names count
+    monkeypatch.setenv("PATHEXT", ".TXT;.EXE;.CMD;.BAT")
+    executable(places.declared, "codex.txt")
+    row = five(places, configured_paths={"codex": str(places.declared / "codex")})["codex"]
+    assert row["detection"] == "invalid_declared_path" and not places.runs
+
+
+def test_declared_paths_are_trimmed_and_blank_ones_are_not_declared(places):
+    chosen = executable(places.declared, "codex.exe")
+    rows = five(places, configured_paths={"codex": f"  {chosen}  "}, claude_path="   ")
+    assert rows["codex"]["detection"] == "detected" and rows["codex"]["origin"] == "declared_path"
+    assert rows["claude"]["detection"] == "not_detected" and rows["claude"]["origin"] is None
+
+
+def test_a_failed_parallel_probe_names_no_place_it_did_not_find(places, monkeypatch):
+    measure_app = detection._app
+
+    def failing(app, cwd, declared_path, steps):
+        if app in {"codex", "agy"}:
+            raise RuntimeError("synthetic failure")
+        return measure_app(app, cwd, declared_path, steps)
+
+    monkeypatch.setattr(detection, "_app", failing)
+    rows = five(places, parallel_apps=True, configured_paths={"agy": str(places.declared / "agy.exe")})
+    assert rows["codex"]["detection"] == "probe_failed" and rows["codex"]["origin"] is None
+    assert rows["codex"]["searched"] == detection.searched_places("codex")
+    assert rows["agy"]["origin"] == "declared_path" and rows["agy"]["searched"] == ["declared_path"]
+
+
+def test_codex_acp_and_agy_stay_opt_in(probes):
+    assert set(apps(measure(probes))) == {"claude", "codex", "copilot"}
+    with pytest.raises(ValueError, match="app"):
+        measure(probes, app="codex-acp")
+    row = apps(measure(probes, app="codex-acp", include_codex_acp=True))["codex-acp"]
+    assert row["detection"] == "detected" and row["origin"] == "PATH"
+    assert all(Path(argv[0]).name != "codex-acp" for argv, _ in probes[1])
+
+
+def setup_args(*arguments):
+    return cli.build_parser().parse_args(["setup", "detect", *arguments])
+
+
+def test_setup_detect_reports_the_five_clis_readable_and_json(monkeypatch, capsys, probes):
+    module = importlib.import_module("multiagent.setup.cli")
+    monkeypatch.setenv("LOCAL_DIR", str(probes[0] / "local"))
+    seen = []
+
+    def measure_with(**kwargs):
+        seen.append(kwargs)
+        return detection.detect(cwd=probes[0], system="Windows", **kwargs)
+
+    monkeypatch.setattr(module, "detect", measure_with)
+    chosen = executable(probes[0].parent / "chosen", "codex-acp.exe")
+
+    args = setup_args("--path", f"codex-acp={chosen}")
+    args.func(args)
+    readable = capsys.readouterr()
+    for name in FIVE:
+        assert re.search(rf"^\s+{re.escape(name)}\s+detected; found in ", readable.out, re.M), name
+    assert re.search(r"^\s+codex-acp\s+detected; found in declared path", readable.out, re.M)
+    assert re.search(r"^\s+claude\s+detected; found in PATH; version 1\.2\.3; session signed_in", readable.out, re.M)
+    assert "SYNTHETIC_SECRET" not in readable.out and "person@example.invalid" not in readable.out
+    assert seen[-1]["include_antigravity"] is True and seen[-1]["include_codex_acp"] is True
+    assert seen[-1]["configured_paths"] == {"codex-acp": str(chosen)}
+    evidence = probes[0] / "local" / "setup-evidence"
+    earlier = set(evidence.glob("*.jsonl"))
+    assert len(earlier) == 1
+
+    args = setup_args("--json", "--context", "packaged_process")
+    args.func(args)
+    captured = capsys.readouterr()
+    result = json.loads(captured.out)
+    rows = apps(result, "packaged_process")
+    assert tuple(rows) == FIVE
+    assert {row["origin"] for row in rows.values()} == {"PATH"}
+    assert rows["codex-acp"]["version_command"] is None
+    plans = [json.loads(line)["before_action"] for line in captured.err.splitlines()]
+    files = set(evidence.glob("*.jsonl")) - earlier
+    assert len(files) == 1
+    events = [json.loads(line) for line in files.pop().read_text(encoding="utf-8").splitlines()]
+    assert len(plans) == len(events) == 19    # the legacy 18 steps plus the codex-acp location
+    assert all(event["context"] == "packaged_process" for event in events)
+
+
+def test_setup_detect_readable_output_names_the_places_searched(monkeypatch, capsys, places):
+    module = importlib.import_module("multiagent.setup.cli")
+    monkeypatch.setenv("LOCAL_DIR", str(places.cwd.parent / "local"))
+    monkeypatch.setattr(module, "detect", lambda **kwargs: detection.detect(cwd=places.cwd, system="Windows", **kwargs))
+    monkeypatch.setattr(detection, "_requirements", lambda cwd, steps: [])
+    executable(places.claude_data / "claude_abc" / "claude-code" / "2.1.10" / "h1", "claude.exe")
+
+    args = setup_args()
+    args.func(args)
+    out = capsys.readouterr().out
+
+    assert re.search(r"^\s+claude\s+detected; found in the app-managed Claude Code copy; version 2\.1\.10", out, re.M)
+    assert re.search(r"^\s+copilot\s+not detected; searched PATH, npm global, ~/\.local/bin, desktop app npm$", out, re.M)
+    assert re.search(r"^\s+next step: .*declare its absolute path", out, re.M)
+
+
+@pytest.mark.parametrize("bad", ["invented=C:\\tool.exe", "codex", "codex="])
+def test_setup_detect_rejects_a_malformed_path_option(bad, capsys):
+    with pytest.raises(SystemExit) as stopped:
+        setup_args("--path", bad)
+    assert stopped.value.code == 2
+    assert "APP=ABSOLUTE_PATH" in capsys.readouterr().err
+
+
+def test_legacy_setup_command_is_unchanged_by_the_detect_subcommand():
+    args = cli.build_parser().parse_args(["setup", "--context", "packaged_process"])
+    assert args.func.__name__ == "command" and args.setup_action is None
