@@ -11,7 +11,7 @@ import { navigate } from "./route.js";
 import { BUDGET_MODES, budgetChanged, openTab, budgetPayload, budgetRows, budgetValid, paceText, parseAmount, sourceText, usagePace, usageTabFromHash } from "./usage-model.js";
 import { Progress, Tabs, LevelBadge, StatusChip, levelInfo } from "./ui/index.js";
 
-const APPS = { claude: "Claude", codex: "Codex", copilot: "Copilot" };
+const APPS = { claude: "Claude", codex: "Codex", copilot: "Copilot", antigravity: "Antigravity" };
 const SOURCE_STATUS = {
   ok: { get text() { return t("usage.available"); }, tone: "success" },
   partial: { get text() { return t("usage.partial"); }, tone: "warning" },
@@ -72,8 +72,7 @@ export function PlanCard({ app }) {
         <p class="muted small">${pace}</p>
       </div>`;
     }) : html`<p>${t("usage.no_usage")}</p>`}
-    ${app.app === "copilot" && credits && html`<p class="usage-credit"><strong>${t("usage.copilot_credits")}</strong>
-      ${credits.used == null ? t("usage.credit_use_unavailable") : amount(credits.used) + t("usage.credits")}
+    ${app.app === "copilot" && credits && html`<p class="usage-credit"><strong>${t("usage.copilot_credits")}</strong> ${credits.used == null ? t("usage.credit_use_unavailable") : amount(credits.used) + t("usage.credits")}
       ${credits.cap == null ? t("usage.no_credit_cap") : credits.used == null ? t("usage.of") + amount(credits.cap) + t("usage.credits") : t("usage.of") + amount(credits.cap) + " (" + pct(credits.cap > 0 ? credits.used / credits.cap * 100 : null) + ")"}</p>`}
     ${Array.isArray(app.notes) && app.notes.length > 0 && html`<div class="usage-disclosure"><details>
       <summary ...${helpFor("usage.plan_notes", { scope: app.app || "app" })}>${t("usage.source_notes")}${app.notes.length})</summary>

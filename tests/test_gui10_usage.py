@@ -96,6 +96,62 @@ def test_the_sentence_has_three_cases_and_no_data(node_root):
 
 
 @needs_node
+def test_pace_sentences_and_plan_card_render_antigravity_and_copilot_credit_space(node_root):
+    out = run_node(node_root, r"""
+      import { PaceSentences, PlanCard } from "./js/usage.js";
+      import { setLanguage } from "./js/i18n.js";
+      const expand = (v) => {
+        if (v == null || typeof v === "boolean" || typeof v === "string" || typeof v === "number") return v;
+        if (Array.isArray(v)) return v.map(expand);
+        if (v.type?.name === "Help") return { type: "help-placeholder", props: { topic: v.props?.topic } };
+        if (typeof v.type === "function") return expand(v.type(v.props || {}));
+        return { type: v.type, props: { ...v.props, children: expand(v.props?.children) } };
+      };
+      const text = (v) => v == null || typeof v === "boolean" ? "" : Array.isArray(v) ? v.map(text).join("")
+        : typeof v === "object" ? text(v.props?.children) : String(v);
+      const all = (v) => v == null ? [] : Array.isArray(v) ? v.flatMap(all) : typeof v === "object" ? [v, ...all(v.props?.children)] : [];
+      const plans = { apps: [
+        { app: "antigravity", status: "ok", plan: "Pro", source: { kind: "agy_usage_command" },
+          windows: [{ window: "five_hour", used_percent: 25, elapsed_percent: 50, state: "current", resets_at: "2026-10-18T12:00:00Z" }] },
+        { app: "codex", status: "ok", source: { kind: "codex_cli" },
+          windows: [{ window: "weekly", used_percent: 40, elapsed_percent: 60, state: "current", resets_at: "2026-10-18T12:00:00Z" }] },
+      ] };
+      const copilot30 = { app: "copilot", status: "ok", credits: { used: 30, cap: 100 }, windows: [] };
+      const copilotUnknown = { app: "copilot", status: "partial", credits: { used: null, cap: 20 }, windows: [
+        { window: "monthly", used_percent: null, elapsed_percent: 25, state: "current", resets_at: "2026-11-01T00:00:00Z" }] };
+      const sample = () => {
+        const paceView = expand(PaceSentences({ plans }));
+        const agyCard = expand(PlanCard({ app: plans.apps[0] }));
+        return {
+          paceApps: all(paceView).filter((n) => n.type === "strong").map((n) => text(n)),
+          paceText: text(paceView),
+          agyHeading: text(all(agyCard).find((n) => n.type === "h4")),
+          agyText: text(agyCard),
+          copilot30Text: text(expand(PlanCard({ app: copilot30 }))),
+          copilotUnknownText: text(expand(PlanCard({ app: copilotUnknown }))),
+        };
+      };
+      setLanguage("es"); const es = sample();
+      setLanguage("en"); const en = sample();
+      setLanguage("es");
+      console.log(JSON.stringify({ es, en }));
+    """)
+    for lang in ("es", "en"):
+        assert out[lang]["paceApps"] == ["Antigravity", "Codex"]
+        assert "Antigravity" in out[lang]["paceText"]
+        assert "antigravity" not in out[lang]["paceText"]
+        assert out[lang]["agyHeading"] == "Antigravity"
+        assert "Antigravity" in out[lang]["agyText"]
+        assert "antigravity" not in out[lang]["agyText"]
+    assert "Antigravity Vas bien: llevas el 25 % del plan y ha pasado el 50 % de las cinco horas." in out["es"]["paceText"]
+    assert "Antigravity On track: you have used 25 % of the plan and 50 % of the five hours has passed." in out["en"]["paceText"]
+    assert "Créditos de Copilot: 30 créditos de 100 (30 %)" in out["es"]["copilot30Text"]
+    assert "Créditos de Copilot: consumo no disponible de 20 créditos" in out["es"]["copilotUnknownText"]
+    assert "Copilot credits: 30 credits of 100 (30 %)" in out["en"]["copilot30Text"]
+    assert "Copilot credits: usage unavailable of 20 credits" in out["en"]["copilotUnknownText"]
+
+
+@needs_node
 def test_tab_addresses_and_the_open_tab_in_both_modes(node_root):
     out = run_node(node_root, r"""
       import { openTab, usageHref, usageTabFromHash } from "./js/usage-model.js";

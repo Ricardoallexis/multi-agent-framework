@@ -92,11 +92,11 @@ def test_plans_never_invent_a_percent_for_missing_snapshot_or_reset_and_keep_cop
     assert "100 % used" in out["reachedEnglish"]["text"]
     assert out["reachedEnglish"]["bars"][0]["valueText"] == "100 % used"
     assert "Créditos de Copilot" not in out["codexCredits"]["text"]
-    assert "30 créditos de 100 (30 %)" in out["copilotCredits"]["text"]
-    assert "5 créditos" in out["copilot"]["text"] and "sin tope configurado" in out["copilot"]["text"]
+    assert "Créditos de Copilot: 30 créditos de 100 (30 %)" in out["copilotCredits"]["text"]
+    assert "Créditos de Copilot: 5 créditos" in out["copilot"]["text"] and "sin tope configurado" in out["copilot"]["text"]
     assert "porcentaje no disponible" in out["copilot"]["text"] and out["copilot"]["bars"] == []
     assert "80" not in out["copilot"]["text"] and "Ritmo estimado" not in out["copilot"]["text"]
-    assert "consumo no disponible" in out["copilotUnknown"]["text"] and "de 20 créditos" in out["copilotUnknown"]["text"]
+    assert "Créditos de Copilot: consumo no disponible de 20 créditos" in out["copilotUnknown"]["text"]
     assert "de 0 créditos" not in out["copilotUnknown"]["text"] and " (0 %)" not in out["copilotUnknown"]["text"]
     assert "Ritmo estimado" not in out["copilotUnknown"]["text"]
     assert "Ritmo estimado al reinicio: 50 %" in out["pace"]["text"]
@@ -148,7 +148,64 @@ def test_usage_view_uses_all_three_gui_routes_and_contains_no_inline_style_or_ht
     assert "cost_unknown_records" in source and "evidence" in source
 
 
-@pytest.mark.skipif(NODE is None, reason="node is not installed")
+@needs_node
+def test_antigravity_name_and_copilot_credits_space_in_both_languages(node_root):
+    out = run_node(node_root, WALKER + r"""
+      import { PlanCard, TokenRows } from "./js/usage.js";
+      import { setLanguage } from "./js/i18n.js";
+      const planSample = (app) => {
+        const view = expand(PlanCard({ app }));
+        const h4 = all(view).find((n) => n.type === "h4");
+        return { heading: text(h4), text: text(view) };
+      };
+      const tokenSample = () => {
+        const view = expand(TokenRows({ label: "week", result: {
+          window: { since: "2026-10-04T12:00:00Z", until: "2026-10-11T12:00:00Z" },
+          totals: { total: 10, events: 1 },
+          apps: { antigravity: { status: "ok", events: 1, warnings: [] } },
+          rows: [{ app: "antigravity", model: "gemini-4-argon-high", level: "T2", role: "primary", total: 10, events: 1 }],
+        } }));
+        return {
+          cells: all(view).filter((n) => n.type === "td").map((n) => text(n)),
+          sources: all(view).filter((n) => n.type === "li").map((n) => text(all(n).find((c) => c.type === "strong"))),
+          text: text(view),
+        };
+      };
+      const agyOk = { app: "antigravity", status: "ok", plan: "Pro", source: { kind: "agy_usage_command", observed_at: "2026-10-11T14:00:00Z" },
+        windows: [{ window: "five_hour", used_percent: 25, elapsed_percent: 50, state: "current", resets_at: "2026-10-11T18:00:00Z" }] };
+      const agyDisabled = { app: "antigravity", status: "disabled" };
+      const copilot30 = { app: "copilot", status: "ok", credits: { used: 30, cap: 100 }, windows: [] };
+      const copilotUnknown = { app: "copilot", status: "partial", credits: { used: null, cap: 20 }, windows: [
+        { window: "monthly", used_percent: null, elapsed_percent: 25, state: "current", resets_at: "2026-11-01T00:00:00Z" }] };
+      const collect = () => ({
+        agyOk: planSample(agyOk),
+        agyDisabled: planSample(agyDisabled),
+        copilot30: planSample(copilot30),
+        copilotUnknown: planSample(copilotUnknown),
+        tokens: tokenSample(),
+      });
+      setLanguage("es"); const es = collect();
+      setLanguage("en"); const en = collect();
+      setLanguage("es");
+      console.log(JSON.stringify({ es, en }));
+    """)
+    for lang in ("es", "en"):
+        assert out[lang]["agyOk"]["heading"] == "Antigravity"
+        assert "Antigravity" in out[lang]["agyOk"]["text"]
+        assert "antigravity" not in out[lang]["agyOk"]["text"]
+        assert out[lang]["agyDisabled"]["heading"] == "Antigravity"
+        assert "antigravity" not in out[lang]["agyDisabled"]["text"]
+        assert out[lang]["tokens"]["cells"][0] == "Antigravity"
+        assert out[lang]["tokens"]["sources"] == ["Antigravity:"]
+        assert "Antigravity" in out[lang]["tokens"]["text"]
+        assert "antigravity" not in out[lang]["tokens"]["text"]
+    assert "Créditos de Copilot: 30 créditos de 100 (30 %)" in out["es"]["copilot30"]["text"]
+    assert "Créditos de Copilot: consumo no disponible de 20 créditos" in out["es"]["copilotUnknown"]["text"]
+    assert "Copilot credits: 30 credits of 100 (30 %)" in out["en"]["copilot30"]["text"]
+    assert "Copilot credits: usage unavailable of 20 credits" in out["en"]["copilotUnknown"]["text"]
+
+
+@needs_node
 def test_usage_is_a_supported_hash_route(node_root):
     out = run_node(node_root, r"""
       import { parseRoute, routeHref } from "./js/route.js";
