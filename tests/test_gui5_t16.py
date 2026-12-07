@@ -1,0 +1,326 @@
+# Copyright 2026 Ricardoallexis and contributors
+# SPDX-License-Identifier: Apache-2.0
+"""The new-session composer keeps its context and controls usable at phone widths."""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+STATIC = ROOT / "multiagent" / "gui" / "static"
+EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+NODE = shutil.which("node")
+needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
+needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for geometry")
+
+
+@needs_node
+def test_context_controls_and_help_reachable_in_both_modes_with_or_without_office():
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      const reply = payload => ({ok:true,status:200,json:async () => payload});
+      const results = [];
+      for (const mode of ["simple", "advanced"]) for (const office of [false, true]) {
+        setCurrentMode(mode);
+        location._hash = "#new";
+        globalThis.fetch = async path => {
+          if (path === "/gui/api/offices") return reply({offices:office ? [{id:"bakery",name:"Bakery"}] : []});
+          if (path === "/gui/api/bundles") return reply([]);
+          if (path.startsWith("/gui/api/workflows")) return reply([]);
+          if (path === "/gui/api/connections") return reply({connections:[]});
+          if (path.startsWith("/gui/api/composer/options")) return reply({options:[]});
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => Boolean(allElements(root).find(node => hasClass(node,"ns-auto-trigger"))),
+          5000, "model control");
+        if (office) await waitUntil(() => Boolean(allElements(root).find(node => node.id === "ns-office-select")),
+          5000, "office control");
+        const shell = allElements(root).find(node => hasClass(node,"ns-composer-shell"));
+        const context = allElements(shell).find(node => hasClass(node,"ns-composer-context"));
+        const form = allElements(shell).find(node => hasClass(node,"ns-composer"));
+        const bar = allElements(form).find(node => hasClass(node,"ns-box-controls"));
+        const help = allElements(form).find(node => hasClass(node,"ns-composer-help"));
+        const officeSelect = allElements(context).find(node => node.id === "ns-office-select");
+        const modeSelect = allElements(context).find(node => node.id === "ns-mode-select");
+        const plus = allElements(bar).find(node => hasClass(node,"ns-plus"));
+        const model = allElements(bar).find(node => hasClass(node,"ns-auto-trigger"));
+        const send = allElements(bar).find(node => hasClass(node,"ns-send"));
+        const barControls = allElements(bar).filter(node => ["button","select"].includes(node.localName));
+        const helpButtons = allElements(help).filter(node => hasClass(node,"help-toggle"));
+        results.push({mode,office,contextCount:context.childNodes.filter(node => node.nodeType === 1).length,
+          officePresent:Boolean(officeSelect),modeNative:modeSelect?.localName === "select",
+          officeNative:officeSelect?.localName === "select",barCount:barControls.length,
+          plusNative:plus?.localName === "button",modelNative:model?.localName === "button",
+          sendNative:send?.localName === "button",helpCount:helpButtons.length,
+          described:[plus,model,send,modeSelect,officeSelect].filter(Boolean)
+            .every(node => Boolean(node.getAttribute("aria-describedby")))});
+        render(null,root);
+      }
+      console.log(JSON.stringify(results));
+    """.replace("__GUI_MODE__", json.dumps((STATIC / "js" / "gui-mode.js").as_uri())) \
+        .replace("__PREACT__", json.dumps((STATIC / "vendor" / "htm-preact-standalone.module.js").as_uri())) \
+        .replace("__NEW_SESSION__", json.dumps((STATIC / "js" / "new-session.js").as_uri()))
+    result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True,
+                            text=True, encoding="utf-8", timeout=60, env=os.environ.copy())
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(result.stdout)
+    assert len(cases) == 4
+    for case in cases:
+        assert case["contextCount"] == (2 if case["office"] else 1)
+        assert case["officePresent"] is case["office"]
+        assert case["modeNative"] and case["plusNative"] and case["modelNative"] and case["sendNative"]
+        assert case["officeNative"] is case["office"]
+        assert case["barCount"] == 3 and case["helpCount"] == 4 and case["described"]
+
+
+@needs_node
+@needs_edge
+def test_composer_control_widths_in_edge(tmp_path):
+    # Measure the actual Edge font, select arrows, CSS, and compact help targets.
+    script = r"""
+      import { spawn } from "node:child_process";
+      import { readFileSync } from "node:fs";
+      import { createServer } from "node:net";
+      const [appFile, boxFile, viewFile, edge, profile] = process.argv.slice(1);
+      const css = readFileSync(appFile, "utf8") + readFileSync(boxFile, "utf8");
+      const moved = readFileSync(viewFile, "utf8").includes('class="ns-composer-shell"');
+      const port = await new Promise(resolve => {
+        const server = createServer();
+        server.listen(0, "127.0.0.1", () => {
+          const value = server.address().port;
+          server.close(() => resolve(value));
+        });
+      });
+      const browser = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run",
+        `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1",
+        `--user-data-dir=${profile}`, "about:blank"], {stdio:"ignore"});
+      let ws;
+      try {
+        let ready;
+        for (let i = 0; i < 150 && !ready; i++) {
+          try { ready = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); }
+          catch { await new Promise(resolve => setTimeout(resolve, 100)); }
+        }
+        if (!ready) throw new Error("Edge did not open its debugging port");
+        const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, {method:"PUT"})).json();
+        ws = new WebSocket(target.webSocketDebuggerUrl);
+        await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject; });
+        let next = 0;
+        const pending = new Map();
+        ws.onmessage = ({data}) => {
+          const message = JSON.parse(data);
+          if (pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+        };
+        const send = (method, params = {}) => new Promise(resolve => {
+          const id = ++next; pending.set(id, resolve); ws.send(JSON.stringify({id, method, params}));
+        }).then(message => {
+          if (message.error) throw new Error(`${method}: ${message.error.message}`);
+          return message.result;
+        });
+        const evaluate = async expression => (await send("Runtime.evaluate", {expression, returnByValue:true})).result.value;
+        await send("Page.enable");
+        await send("Runtime.enable");
+        // The same structure as help.js, ModelPicker's no-model chip and ComposerSendButton.
+        const help = '<div class="help-block compact"><div class="hint-row"><span class="hint-text" hidden>Short hint.</span><button type="button" class="help-toggle">?</button></div><div class="help-more" hidden>More.</div></div>';
+        const openHelp = '<div class="help-block compact open"><div class="hint-row"><span class="hint-text">Choose how this box starts the work.</span><button type="button" class="help-toggle">?</button></div><div class="help-more">The model stays on this computer until you connect another application. Review your options before sending.</div></div>';
+        const cases = [];
+        for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
+          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          for (const lang of ["en", "es"]) for (const office of [false,true]) for (const helpOn of [false,true]) {
+            const mode = lang === "es" ? "Sesión única" : "Single session";
+            const model = lang === "es" ? "Modelos sin comprobar" : "Models not checked";
+            const officeNode = office ? `<div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>Example Café</option></select>${help}</div>` : "";
+            const modeNode = `<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">Mode</label><select id="ns-mode-select"><option>${mode}</option></select>${help}</div>`;
+            const plus = `<div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button>${moved ? "" : help}</div>`;
+            const picker = `<div class="ns-picker-slot"><div class="ns-model-select"><label id="ns-model-label">Model</label><button type="button" class="ns-auto-trigger ns-no-model-chip">${model}</button>${moved ? "" : help + help}</div></div>`;
+            const sendButton = `<button type="submit" class="btn ns-send"><span aria-hidden="true">↑</span></button>${moved ? "" : help}`;
+            const context = `<div class="ns-composer-context">${officeNode}${modeNode}</div>`;
+            const controls = `<div class="ns-box-controls">${plus}${moved ? "" : officeNode + modeNode}${picker}${sendButton}</div>`;
+            const firstHelp = width === 375 && lang === "es" && office && helpOn ? openHelp : help;
+            const helpRow = moved ? `<div class="ns-composer-help">${firstHelp}${help}${help}${help}</div>` : "";
+            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}${helpRow}</form>`;
+            const composer = moved ? `<div class="ns-composer-shell">${context}${form}</div>` : form;
+            const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns">${composer}</div></main>`;
+            await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
+            for (let i = 0; i < 20; i++) {
+              if (await evaluate("Boolean(document.querySelector('.ns-box-controls'))")) break;
+              await new Promise(resolve => setTimeout(resolve, 25));
+            }
+            const result = await evaluate(`(() => {
+              document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};
+              const bar = document.querySelector('.ns-box-controls');
+              const visible = [...bar.children].filter(el => getComputedStyle(el).display !== 'none');
+              const center = el => { const r = el.getBoundingClientRect(); return (r.top+r.bottom)/2; };
+              const context = document.querySelector('.ns-composer-context');
+              const targets = [...bar.querySelectorAll('button, select'),
+                ...(context ? context.querySelectorAll('select') : [])];
+              const helpTargets = [...document.querySelectorAll('.ns-composer-help .help-toggle')]
+                .filter(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el.closest('.help-block')).display !== 'none');
+              // The touch target of a help button is its 24 px circle grown by the ::after inset (app.css), as in the rest of the app.
+              const target = el => { const r = el.getBoundingClientRect(); const grow = Math.max(0, -parseFloat(getComputedStyle(el, '::after').top) || 0);
+                return {left:r.left-grow, right:r.right+grow, top:r.top-grow, bottom:r.bottom+grow}; };
+              const overlaps = (a, b) => !!b && a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
+              const modelButton = bar.querySelector('.ns-auto-trigger');
+              // An open office or mode help drops under its select instead of squeezing it.
+              let openShrink = 0, openScroll = 0;
+              for (const id of ['ns-mode-select', 'ns-office-select']) {
+                const select = document.getElementById(id);
+                if (!select || !${JSON.stringify(helpOn)}) continue;
+                const block = select.parentElement.querySelector('.help-block');
+                const closed = select.getBoundingClientRect().width;
+                block.classList.add('open');
+                block.querySelectorAll('[hidden]').forEach(el => { el.hidden = false; });
+                openShrink = Math.max(openShrink, closed - select.getBoundingClientRect().width);
+                openScroll = Math.max(openScroll, document.documentElement.scrollWidth - innerWidth);
+                block.classList.remove('open');
+                block.querySelectorAll('.hint-text, .help-more').forEach(el => { el.hidden = true; });
+              }
+              return {openShrink, openScroll,available:bar.clientWidth, widths:visible.map(el => +el.getBoundingClientRect().width.toFixed(1)),
+                centers:visible.map(center), row:Math.max(...visible.map(center))-Math.min(...visible.map(center)),
+                scroll:document.documentElement.scrollWidth-innerWidth,
+                contextScroll:context ? context.scrollWidth-context.clientWidth : 0,
+                contextRow:context && context.children.length > 1 ?
+                  Math.max(...[...context.children].map(center))-Math.min(...[...context.children].map(center)) : 0,
+                targetMin:Math.min(...targets.map(el => Math.min(el.getBoundingClientRect().width, el.getBoundingClientRect().height))),
+                helpTargetMin:helpTargets.length ? Math.min(...helpTargets.map(el => { const r = target(el); return Math.min(r.right-r.left, r.bottom-r.top); })) : 44,
+                helpCircleMax:helpTargets.length ? Math.max(...helpTargets.map(el => el.getBoundingClientRect().width)) : 24,
+                helpOverlap:helpTargets.some((el, i) => [...helpTargets.slice(i+1), ...targets].some(other => overlaps(target(el), other === el ? null : target(other)))),
+                modelFull:modelButton.scrollWidth <= modelButton.clientWidth,
+                sticky:getComputedStyle(document.querySelector('.ns-composer-shell') || document.querySelector('.ns-composer')).position,
+                font:getComputedStyle(bar).fontFamily};
+            })()`);
+            cases.push({width,lang,office,helpOn,...result});
+          }
+        }
+        console.log(JSON.stringify(cases));
+      } finally { ws?.close(); browser.kill(); }
+    """
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script, str(STATIC / "app.css"),
+         str(STATIC / "new-session.css"), str(STATIC / "js" / "new-session.js"),
+         str(EDGE), str(tmp_path / "edge-profile")],
+        capture_output=True, text=True, encoding="utf-8", timeout=90, env=os.environ.copy(),
+    )
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(result.stdout)
+    assert len(cases) == 24
+    failures = [case for case in cases if case["row"] > 4 or case["scroll"] > 0
+                or case["contextScroll"] > 0 or case["contextRow"] > 4
+                or case["targetMin"] < 44 or case["helpTargetMin"] < 44 or case["helpCircleMax"] > 25 or case["helpOverlap"]
+                or not case["modelFull"] or case["sticky"] != "sticky"
+                or case["openShrink"] > 1 or case["openScroll"] > 0]
+    assert not failures, json.dumps(failures, ensure_ascii=False)
+
+
+@needs_node
+def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their_own_help():
+    # Single session, the executor box and an office area route share the context row; the help row explains visible controls only.
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage } = await import(__I18N__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setLanguage("en");
+      const reply = payload => ({ok:true,status:200,json:async () => payload});
+      const visible = node => { for (let item = node; item; item = item.parentNode) if (item.hidden) return false; return true; };
+      const byId = (root, id) => allElements(root).find(node => node.id === id);
+      const scene = root => {
+        const shell = allElements(root).find(node => hasClass(node,"ns-composer-shell"));
+        const part = name => allElements(shell).find(node => hasClass(node,name));
+        return {
+          context:allElements(part("ns-composer-context")).map(node => node.id).filter(id => id.startsWith("ns-")),
+          bar:allElements(part("ns-box-controls")).filter(node => ["button","select"].includes(node.localName) && visible(node))
+            .map(node => node.id || node.getAttribute("class")),
+          help:allElements(part("ns-composer-help")).filter(node => hasClass(node,"hint-text")).map(node => node.id)};
+      };
+      const results = {};
+      for (const mode of ["simple","advanced"]) for (const office of [false,true]) {
+        setCurrentMode(mode);
+        location._hash = "#new";
+        globalThis.fetch = async path => {
+          if (path === "/gui/api/offices") return reply({offices:office ? [{id:"bakery",name:"Bakery"}] : []});
+          if (path === "/gui/api/bundles") return reply([]);
+          if (path.startsWith("/gui/api/workflows")) return reply([]);
+          if (path === "/gui/api/connections") return reply({connections:[]});
+          if (path.startsWith("/gui/api/composer/options")) return reply({options:[]});
+          if (path === "/gui/api/composer/executors") return reply({executors:[]});
+          if (path === "/gui/api/runs/preview") return reply({routing:{steps:[]}});
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        await waitUntil(() => Boolean(byId(root, "ns-mode-select")), 5000, "mode control");
+        if (office) await waitUntil(() => Boolean(byId(root, "ns-office-select")), 5000, "office control");
+        const modeSelect = byId(root, "ns-mode-select");
+        modeSelect.value = "single";
+        modeSelect.emit("change", {target:modeSelect, currentTarget:modeSelect});
+        await waitUntil(() => Boolean(byId(root, "ns-single-model")), 5000, "single session box");
+        const single = scene(root);
+        const plus = allElements(root).find(node => hasClass(node,"ns-plus"));
+        plus.emit("click", {target:plus});
+        const executorButton = () => {
+          const menu = allElements(root).find(node => hasClass(node,"ns-plus-menu"));
+          return menu ? allElements(menu).find(node => node.localName === "button"
+            && (node.getAttribute("aria-describedby") || "").split(" ").includes("help-chat-executor-launch-hint")) : null;
+        };
+        await waitUntil(() => Boolean(executorButton()), 5000, "executor entry");
+        executorButton().emit("click", {target:executorButton()});
+        await waitUntil(() => Boolean(byId(root, "ns-executor-model")), 5000, "executor box");
+        results[mode + (office ? "-office" : "")] = {single, executor:scene(root)};
+        render(null, root);
+      }
+      setCurrentMode("simple");
+      location._hash = "#new/office/bakery/front";
+      globalThis.fetch = async path => {
+        if (path === "/gui/api/offices") return reply({offices:[{id:"bakery",name:"Bakery"}]});
+        if (path === "/gui/api/offices/bakery") return reply({id:"bakery",name:"Bakery",areas:[{id:"front",name:"Front"}]});
+        if (path === "/gui/api/offices/bakery/scene") return reply({office:{id:"bakery"},areas:[{data_class:"non_sensitive"}]});
+        if (path === "/gui/api/offices/bakery/privacy") return reply({areas:[{id:"front",data_class:"non_sensitive",cloud_effective:true}]});
+        if (path === "/gui/api/connections") return reply({connections:[]});
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path.startsWith("/gui/api/composer/options")) return reply({options:[]});
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      await waitUntil(() => allElements(root).find(node => hasClass(node,"ns-where"))?.textContent.includes("Front"), 5000, "area route");
+      await waitUntil(() => allElements(root).find(node => hasClass(node,"ns-plus"))?.parentNode.hidden === true, 5000, "empty plus menu");
+      results.officeArea = scene(root);
+      render(null, root);
+      console.log(JSON.stringify(results));
+    """.replace("__GUI_MODE__", json.dumps((STATIC / "js" / "gui-mode.js").as_uri())) \
+        .replace("__I18N__", json.dumps((STATIC / "js" / "i18n.js").as_uri())) \
+        .replace("__PREACT__", json.dumps((STATIC / "vendor" / "htm-preact-standalone.module.js").as_uri())) \
+        .replace("__NEW_SESSION__", json.dumps((STATIC / "js" / "new-session.js").as_uri()))
+    result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True,
+                            text=True, encoding="utf-8", timeout=60, env=os.environ.copy())
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(result.stdout)
+    for key in ("simple", "simple-office", "advanced", "advanced-office"):
+        context = ["ns-office-select", "ns-mode-select"] if key.endswith("office") else ["ns-mode-select"]
+        single, executor = cases[key]["single"], cases[key]["executor"]
+        assert single["context"] == context and executor["context"] == context, key
+        assert single["bar"] == ["ns-plus", "ns-single-model"], key
+        assert executor["bar"] == ["ns-plus", "ns-executor-model", "btn ns-send"], key
+        assert single["help"] == ["help-chat-box-menu-hint", "help-chat-single-model-hint"], key
+        assert executor["help"] == ["help-chat-box-menu-hint", "help-chat-send-hint"], key
+    area = cases["officeArea"]
+    assert area["context"] == ["ns-office-select", "ns-mode-select"]
+    assert area["bar"] == ["btn ns-send"]
+    assert area["help"] == ["help-chat-send-hint"]

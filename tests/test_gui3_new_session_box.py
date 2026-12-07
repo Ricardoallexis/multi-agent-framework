@@ -264,8 +264,10 @@ def test_project_selector_in_plus_menu_keeps_selection_and_help_in_both_modes():
         await waitUntil(() => root.textContent.includes("Alpha"), 5000, "recent project");
         const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
         const plus = allElements(controls).find((node) => hasClass(node, "ns-plus"));
-        const officeSelect = allElements(controls).find((node) => node.id === "ns-office-select");
-        const officeLabel = allElements(controls).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-office-select");
+        const context = allElements(root).find((node) => hasClass(node, "ns-composer-context"));
+        const officeSelect = allElements(context).find((node) => node.id === "ns-office-select");
+        const officeLabel = allElements(context).find((node) => node.localName === "label" && node.getAttribute("for") === "ns-office-select");
+        const modeSelect = allElements(context).find((node) => node.id === "ns-mode-select");
         const closed = !allElements(controls).some((node) => node.id === "ns-project-select");
         const visibleControls = allElements(controls).filter((node) => !node.hidden
           && ["button", "select", "a"].includes(node.localName)
@@ -299,6 +301,7 @@ def test_project_selector_in_plus_menu_keeps_selection_and_help_in_both_modes():
           selectEscape: selectEscape.defaultPrevented, focused, expanded: plus.getAttribute("aria-expanded"),
           closed, menuSelect: Boolean(projectSelect),
           hiddenLabels: hasClass(projectLabel, "sr-only") && hasClass(officeLabel, "sr-only"),
+          contextControls: Boolean(officeSelect && modeSelect),
           described: Boolean(projectSelect.getAttribute("aria-describedby")), help: Boolean(help),
           value: projectSelect.value, where: allElements(root).find((node) => hasClass(node, "ns-where")).textContent,
           visibleControls });
@@ -313,6 +316,6 @@ def test_project_selector_in_plus_menu_keeps_selection_and_help_in_both_modes():
         assert item["closed"] and item["menuSelect"] and item["hiddenLabels"]
         assert item["described"] and item["help"]
         assert item["value"] == "Alpha" and "Alpha" in item["where"]
-        assert item["visibleControls"] == 5
+        assert item["visibleControls"] == 3 and item["contextControls"]
         assert item["keyboardButton"] and item["helpShown"] and item["helpEscape"] and item["menuAfterHelpEscape"]
         assert item["selectEscape"] and item["focused"] == 1 and item["expanded"] == "false"

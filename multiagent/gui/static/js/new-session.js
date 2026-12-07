@@ -366,7 +366,7 @@ function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWrit
 
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows = 2, mode, onMode,
-  officeControl = null, modelControl, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
+  officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, hidden = false }) {
   const [menuOpen, setMenuOpen] = useState(false);
@@ -375,7 +375,14 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
   const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable;
   useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
-  return html`<form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
+  return html`<div class="ns-composer-shell" hidden=${hidden}>
+    <div class="ns-composer-context">
+      ${officeControl}
+      <div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
+        onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
+        <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>
+    </div>
+    <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label><${Help} topic="chat.composer" compact=${true} /></div>
     <textarea id="ns-composer-input" ref=${inputRef} rows=${rows} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
       aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
@@ -392,7 +399,6 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
         ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}>＋</button>
-        <${Help} topic="chat.box_menu" compact=${true} />
         ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" role="group" aria-label=${t("new_session.more_options")}>
           ${allowExecutor && html`<button type="button" disabled=${executorActive} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${t("new_session.use_executor")}</button>
@@ -409,19 +415,20 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
             <${Help} topic="chat.project_select" compact=${true} /></div>`}
         </div>`}
       </div>
-      ${officeControl}
-      <div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
-        onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
-        <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>
       ${modelControl}
-      ${showSubmit && html`<${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />
-      <${Help} topic="chat.send" compact=${true} />`}
+      ${showSubmit && html`<${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />`}
+    </div>
+    <div class="ns-composer-help">
+      ${menuAvailable && html`<${Help} topic="chat.box_menu" compact=${true} />`}
+      ${modelHelp}
+      ${showSubmit && html`<${Help} topic="chat.send" compact=${true} />`}
     </div>
     ${(onBack || onSkip) && html`<div class="ns-composer-row">
       ${onBack && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.back")} onClick=${onBack}>${t("new_session.previous_question")}</button><${Help} topic="chat.back" compact=${true} />`}
       ${onSkip && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.skip")} onClick=${onSkip}>${t("new_session.skip")}</button><${Help} topic="chat.skip" compact=${true} />`}
     </div>`}
-  </form>`;
+    </form>
+  </div>`;
 }
 
 // SES-T03: one task, one catalog model, then the same run thread as every workflow.
@@ -518,7 +525,7 @@ export function SingleSession({
     }}><option value="">${choices.some((choice) => choice.models.length) ? t("model_picker.choose_model") : t("model_picker.connect_model")}</option>
     ${choices.map((choice) => choice.models.map((item) => html`<option key=${item.id} value=${item.id}>${connectionLabel(choice.provider)} · ${displayKnownModel(item.id)}</option>`))}
     <option value="connect">${t("model_picker.connect_another", { count: disconnectedCount })}</option></select>
-    <${Help} topic="chat.single_model" compact=${true} /></div>`;
+    </div>`;
   return html`
     <div class="ns-intro">${currentMode() === "simple"
       ? html`<h2 class="ns-title">${t("new_session.single_session")}</h2>`
@@ -527,7 +534,8 @@ export function SingleSession({
     </div>
     <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }} onSubmit=${check}
       disabled=${ready || busy} label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} mode="single" onMode=${onMode}
-      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
+      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${html`<${Help} topic="chat.single_model" compact=${true} />`}
+      project=${project} projects=${projects} onProject=${onProject}
       onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0} showSubmit=${false} />
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
@@ -1847,7 +1855,7 @@ export function NewSession({ token, mock }) {
       onRetry=${() => { refreshConnections(); refreshComposerOptions(); }}
       onConnect=${() => { location.hash = routeHref("apps"); }} composerOptions=${composerOptions.data}
       onAutoChange=${changeAutomaticModel} onEffortChange=${setAutomaticEffort} onSelectExecutor=${chooseExecutor}
-      help=${pickerHelp}
+      help=${{ ...pickerHelp, picker: null, connect: null }}
       noModelLabel=${t("new_session.no_model_connect")}
       noModelNote=${`${t("new_session.connect_model_when_ready")} ${t("new_session.message_stays_local")}`}
       appsLink=${isRegisteredView("apps") && html`<a class="ns-apps-link" href=${routeHref("apps")} ...${helpFor("chat.connect_other")}>
@@ -1899,7 +1907,8 @@ export function NewSession({ token, mock }) {
     <${SessionBox} hidden=${conv.phase === "confirm"} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
-      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projectChoices} onProject=${chooseProject}
+      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${modelControl && html`${pickerHelp.picker}${pickerHelp.connect}`}
+      project=${project} projects=${projectChoices} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
       allowExecutor=${!officeId} allowForm=${!officeId}

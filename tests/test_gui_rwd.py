@@ -252,7 +252,7 @@ def test_view_new_session_rwd():
     office_select = rule(app, ".ns-office-select")
     assert "flex-wrap: wrap" in office_select and "min-width: 0" in office_select
     assert "min-height: var(--target)" in rule(app, ".ns-office-select select")
-    assert "margin-bottom: 0" in rule(ns_css, ".ns-box-controls .ns-office-select")
+    assert "margin-bottom: 0" in rule(ns_css, ".ns-composer-context .ns-office-select")
     assert "bottom: calc(100% + 4px)" in rule(ns_css, ".ns-auto-popover")
     assert "bottom: calc(100% + 4px)" in rule(phone, ".ns-auto-popover")
     # GUI5-T03: from 600 px up the model popover hangs from the composer's left edge, not from the chip's right edge,

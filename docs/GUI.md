@@ -316,8 +316,8 @@ model is pure (`js/new-session-model.js`) and is tested with Node. The proposal 
 `POST /gui/api/new-session/interpret` (`{"text"}`; it answers `source` `model` with a
 `proposal`, or `source` `keywords` with a `reason`) and creates nothing.
 
-**Using an office.** The selector at the top of «Nueva sesión» lists «Ninguna» and the
-installed offices. Choosing an office opens `#new/office/<id>` in Orquestador; its
+**Using an office.** The office selector, in the context row above the «Nueva sesión» box,
+lists «Ninguna» and the installed offices. Choosing an office opens `#new/office/<id>` in Orquestador; its
 interpretation and plan requests include that office. «Pídele algo a la oficina» opens
 the same route. «Pedir a esta área» opens `#new/office/<id>/<area>` in Sesión única,
 where workflows are grouped by area and only the selected area's workflows are listed.
@@ -337,7 +337,8 @@ again. Advanced mode links the error to the Privacy view instead.
 In «Nueva sesión», an office installed from a folder shows an update notice when that folder changed. «Actualizar oficina» opens the install card with the area and file changes, and nothing is installed until the person approves it there. The folder path stays local and is never exported. Typing a folder path is advanced-only; `.zip` import and export work in both modes.
 
 **One task box.** «Nueva sesión» starts from a single box (`js/new-session.js`): the task
-text and, in one row of 44 px controls, «＋», «Modo», «Modelo», «Proyecto» and «Enviar».
+text and, in one row of 44 px controls, «＋», «Modelo» and «Enviar»; «Proyecto» is in the «＋»
+menu, and the office selector (when an office is installed) and «Modo» sit in a context row above the box.
 The same box serves the three flows. **Modo** is a selector: **Orquestador** is the guided
 flow above (bundle, workflow, team and plan) and **Sesión única** is one task answered by
 one model or one executor, with no workflow to pick. The mode is remembered in the browser;

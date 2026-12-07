@@ -467,7 +467,7 @@ def test_interpret_and_plan_forward_office_to_service(env):
 
 
 @needs_node
-def test_office_selector_lives_in_composer_and_simple_mode_hides_missing_ids():
+def test_office_selector_lives_in_composer_shell_and_simple_mode_hides_missing_ids():
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     new_session = json.dumps((JS / "new-session.js").as_uri())
     gui_mode = json.dumps((JS / "gui-mode.js").as_uri())
@@ -525,14 +525,18 @@ def test_office_selector_lives_in_composer_and_simple_mode_hides_missing_ids():
         const composer = allElements(root).find((node) => hasClass(node, "ns-composer"));
         const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
         const where = allElements(root).find((node) => hasClass(node, "ns-where"));
+        const shell = allElements(root).find((node) => hasClass(node, "ns-composer-shell"));
+        const context = allElements(root).find((node) => hasClass(node, "ns-composer-context"));
         const insideComposer = composer ? allElements(composer).includes(select) : false;
         const insideControls = controls ? allElements(controls).includes(select) : false;
+        const insideContext = context ? allElements(context).includes(select) : false;
+        const insideShell = shell ? allElements(shell).includes(select) : false;
         const selectText = select.textContent;
         const whereText = where ? where.textContent : "";
         const pickerNode = allElements(root).find((node) => hasClass(node, "ns-office-workflows"));
         const pickerText = pickerNode ? pickerNode.textContent : "";
         render(null, root);
-        return { insideComposer, insideControls, selectText, whereText, pickerText };
+        return { insideComposer, insideControls, insideContext, insideShell, selectText, whereText, pickerText };
       };
 
       const simpleUnnamed = await runScene("simple", false);
@@ -545,7 +549,8 @@ def test_office_selector_lives_in_composer_and_simple_mode_hides_missing_ids():
     assert out["optionSimple"][1]["label"] != "cafe_internal_id"
     assert out["optionSimple"][2] == {"value": "bistro", "label": "Bistro"}
     assert out["optionAdvanced"][1] == {"value": "cafe_internal_id", "label": "cafe_internal_id"}
-    assert out["simpleUnnamed"]["insideComposer"] is True and out["simpleUnnamed"]["insideControls"] is True
+    assert out["simpleUnnamed"]["insideComposer"] is False and out["simpleUnnamed"]["insideControls"] is False
+    assert out["simpleUnnamed"]["insideContext"] is True and out["simpleUnnamed"]["insideShell"] is True
     for text in (out["simpleUnnamed"]["selectText"], out["simpleUnnamed"]["whereText"], out["simpleUnnamed"]["pickerText"]):
         assert "cafe_internal_id" not in text
         assert "area_internal_id" not in text
@@ -557,8 +562,8 @@ def test_office_selector_lives_in_composer_and_simple_mode_hides_missing_ids():
 
 
 @needs_node
-def test_office_chip_in_the_box_changes_the_route_without_starting_anything():
-    # GUI5-T03: the office chip lives in the box's control bar; choosing an office there only changes the route.
+def test_office_chip_above_the_box_changes_the_route_without_starting_anything():
+    # Choosing an office in the context row only changes the route.
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     script = DOM_PRELUDE + r"""
       document.addEventListener = () => {};
@@ -585,20 +590,20 @@ def test_office_chip_in_the_box_changes_the_route_without_starting_anything():
       };
       const root = document.createElement("div");
       render(html`<${NewSession} token="fake" mock=${true} />`, root);
-      const officeInBar = () => {
-        const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
-        return controls ? allElements(controls).find((node) => node.id === "ns-office-select") : null;
+      const officeInContext = () => {
+        const context = allElements(root).find((node) => hasClass(node, "ns-composer-context"));
+        return context ? allElements(context).find((node) => node.id === "ns-office-select") : null;
       };
-      await waitUntil(() => Boolean(officeInBar()), 5000, "office chip in the bar");
-      const select = officeInBar();
+      await waitUntil(() => Boolean(officeInContext()), 5000, "office chip in the context row");
+      const select = officeInContext();
       const optionTexts = allElements(select).filter((node) => node.localName === "option").map((node) => node.textContent.trim());
       select.value = "bakery";
       select.emit("change", { target: select, currentTarget: select });
       await waitUntil(() => location.hash === "#new/office/bakery", 5000, "office route");
-      await waitUntil(() => officeInBar()?.value === "bakery", 5000, "office chip shows the chosen office");
+      await waitUntil(() => officeInContext()?.value === "bakery", 5000, "office chip shows the chosen office");
       await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Bakery"),
         5000, "where names the office");
-      console.log(JSON.stringify({ optionTexts, hash: location.hash, value: officeInBar().value, writes }));
+      console.log(JSON.stringify({ optionTexts, hash: location.hash, value: officeInContext().value, writes }));
       render(null, root);
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
         .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))

@@ -106,7 +106,7 @@ def test_welcome_layout_keeps_the_composer_at_the_foot_and_recent_cards_clickabl
     assert 'class="ns-home-mark"' in view and 'aria-label=${t("new_session.logo")}' in view
     assert 'class="ns-recent-card" href=${threadHref(run.id)}' in view
     assert 'run.title || run.project_name || t("new_session.conversation")' in view
-    assert '.ns-welcome .ns-composer { margin-top: auto;' in css
+    assert '.ns-welcome .ns-composer-shell { margin-top: auto;' in css
     assert 'min-height: calc(100dvh - 48px)' in css
     assert 'min-height: calc(100dvh - var(--bar-h) - 24px)' in css
     assert '.ns-composer { position: relative; bottom: auto; z-index: 1; }' not in css
@@ -457,7 +457,7 @@ def test_gui4_t04_mode_selector_and_single_model_labels_remain_accessible():
     assert 'class="ns-box-select ns-mode-select"' in source
     assert 'class="ns-box-select ns-office-select"' in source
     assert 'class="ns-box-select ns-project-select"' in source
-    assert ".ns-box-controls #ns-mode-select { max-width: 11rem; }" in block
+    assert ".ns-composer-context #ns-mode-select { max-width: 11rem; }" in block
     assert ".ns-box-select.ns-mode-select > label, .ns-picker-slot .ns-model-select > label" in block
     assert ".ns-box-select.ns-office-select > label, .ns-box-select.ns-project-select > label" in block
     help_es = (ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")

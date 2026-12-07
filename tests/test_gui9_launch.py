@@ -337,6 +337,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
       await waitUntil(() => root.textContent.includes("Esta área guarda sus datos solo en este equipo."), 5000, "bundle privacy load");
       // GUI4-T04 keeps the composer mounted but hidden while confirming, so the picker keeps its state
       const hasComposerWhileConfirming = allElements(root).some((node) => hasClass(node, "ns-composer") && !node.hidden);
+      const composerShell = allElements(root).find((node) => hasClass(node, "ns-composer-shell"));
       const inputs = allElements(root).filter((node) => node.localName === "input" && node.type === "checkbox");
       const localOnly = inputs[0];
       const modeSelect = allElements(root).find((node) => node.id === "ns-mode");
@@ -364,6 +365,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
       const createCall = calls.find((call) => call.method === "POST" && call.path === "/gui/api/runs");
       console.log(JSON.stringify({
         composerHidden: !hasComposerWhileConfirming,
+        composerShellHidden: Boolean(composerShell?.hidden),
         localOnlyCheckedAndLocked: localOnly.checked && localOnly.disabled,
         cloudModeHidden: !modeOptions.includes("cloud"),
         localOnlyReasonVisible: pendingText.includes("Esta área guarda sus datos solo en este equipo."),
@@ -378,6 +380,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", new_session)
     out = run_node(script)
     assert out["composerHidden"] is True
+    assert out["composerShellHidden"] is True
     assert out["localOnlyCheckedAndLocked"] is True
     assert out["cloudModeHidden"] is True
     assert out["localOnlyReasonVisible"] is True
