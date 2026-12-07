@@ -349,6 +349,10 @@
   margin: 4px 4px 0; color: var(--muted); font-size: .8125rem; }
 .ns-where strong { color: var(--text); font-weight: 600; }
 .ns-where-separator { width: 1px; height: 16px; background: var(--line-strong); }
+.ns-office-workflows-toggle { align-self: flex-start; min-height: var(--target); padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
+  font: inherit; cursor: pointer; }
+.ns-office-workflows-toggle:hover { background: var(--hover); border-color: var(--line-strong); }
 .ns-recent, .ns-office-starters { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ns-recent-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
 .ns-recent-head h2, .ns-office-starters h2 { margin: 0; font-size: .875rem; font-weight: 600; }

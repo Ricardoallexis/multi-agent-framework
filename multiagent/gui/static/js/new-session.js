@@ -82,7 +82,7 @@ const mergeRoutingPreferences = (automatic, overrides) => {
 function OfficeWorkflowPicker({ groups, areas, disabled, onPick }) {
   const simple = currentMode() === "simple";
   const names = new Map((areas || []).map((area) => [area.id, area.name || (simple ? t("new_session.unnamed_area") : area.id)]));
-  return html`<section class="ns-office-workflows" aria-label=${t("new_session.office_workflows_aria")}>
+  return html`<section id="ns-office-workflows" class="ns-office-workflows" aria-label=${t("new_session.office_workflows_aria")}>
     ${groups.map((group) => html`<div key=${group.area} class="ns-office-area">
       <h4>${names.get(group.area) || (simple ? t("new_session.unnamed_area") : group.area)}</h4>
       <div class="ns-office-workflow-list">
@@ -368,13 +368,19 @@ function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWrit
 function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows = 2, mode, onMode,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
-  showProject = true, showSubmit = true, hidden = false }) {
+  showProject = true, showSubmit = true, hidden = false, resetKey = "" }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
+  const lastResetKey = useRef(resetKey);
   const projectAvailable = showProject && projects.length > 0;
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
   const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable;
   useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
+  useEffect(() => {
+    if (lastResetKey.current === resetKey) return;
+    lastResetKey.current = resetKey;
+    setMenuOpen(false);
+  }, [resetKey]);
   return html`<div class="ns-composer-shell" hidden=${hidden}>
     <div class="ns-composer-context">
       ${officeControl}
@@ -860,6 +866,7 @@ export function NewSession({ token, mock }) {
   const [catalog, setCatalog] = useState({ entries: [], loading: true, error: null });
   const [officeCatalog, setOfficeCatalog] = useState({ entries: [], loading: false, error: null });
   const [officeCatalogVersion, setOfficeCatalogVersion] = useState(0);
+  const [officeWorkflowsOpen, setOfficeWorkflowsOpen] = useState(false);
   const [officeList, setOfficeList] = useState({ offices: [], loading: true, error: null });
   const [officeDetail, setOfficeDetail] = useState(null);
   const [OfficeSourceUpdateView, setOfficeSourceUpdateView] = useState(null);
@@ -909,6 +916,12 @@ export function NewSession({ token, mock }) {
   const officeCatalogRun = useRef(null);
   const officeRouteKey = useRef([route.kind, officeId, officeArea].join("|"));
   const routeKey = [route.kind, officeId, officeArea].join("|");
+  const lastWorkflowRouteKey = useRef(routeKey);
+  useEffect(() => {
+    if (lastWorkflowRouteKey.current === routeKey) return;
+    lastWorkflowRouteKey.current = routeKey;
+    setOfficeWorkflowsOpen(false);
+  }, [routeKey]);
   const routeChanged = officeRouteKey.current !== routeKey;
   const selectedWorkflow = conv.workflow;
   const officesForBundle = officeId ? [...officeList.offices, { id: officeId }] : officeList.offices;
@@ -1874,7 +1887,7 @@ export function NewSession({ token, mock }) {
     : "";
   const welcome = conv.phase === "welcome" && !conv.messages.length;
   return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
-    ${officeId && currentOfficeScene && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
+    ${officeId && currentOfficeScene && !simpleMode && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
     ${currentOfficePrivacyState?.error && html`<p class="message error small" role="alert">${errorText(currentOfficePrivacyState.error)}</p>`}
     ${effectiveOfficeId && currentOfficePrivacyState?.loading && html`<p class="muted small" role="status">${t("new_session.loading_office_options")}</p>`}
     ${effectiveOfficeId && privacyReason && html`<p class="hint" role="status">${t(privacyReason)}</p>`}
@@ -1904,7 +1917,7 @@ export function NewSession({ token, mock }) {
       onPick=${typing} />`}
     ${welcome && html`<${RecentConversations} recent=${recentRuns} />`}
     ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class=${currentMode() === "simple" ? "sr-only" : "muted small"} role="status" aria-live="polite">${status}</p>`}
-    <${SessionBox} hidden=${conv.phase === "confirm"} task=${draft} onTask=${typing} onSubmit=${submit}
+    <${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
       officeControl=${officeControl} modelControl=${modelControl} modelHelp=${modelControl && html`${pickerHelp.picker}${pickerHelp.connect}`}
@@ -1923,9 +1936,15 @@ export function NewSession({ token, mock }) {
     </div>`}
     ${welcome && followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
-    ${officeId && currentOfficeDetail && conv.phase === "welcome" && !activeCatalog.loading && !activeCatalog.error && html`<${OfficeWorkflowPicker}
-      groups=${officeGroups} areas=${currentOfficeDetail?.areas || []} disabled=${busy || officeLoading}
-      onPick=${pickOfficeWorkflow} />`}
+    ${officeId && currentOfficeDetail && conv.phase === "welcome" && !activeCatalog.loading && !activeCatalog.error && html`
+      ${simpleMode && !officeSingle && officeOptionCount > 0 && html`<div class="ns-row"><button type="button" class="ns-office-workflows-toggle"
+        aria-expanded=${officeWorkflowsOpen ? "true" : "false"} aria-controls="ns-office-workflows"
+        ...${helpFor("chat.office", { scope: "office-workflows-toggle" })}
+        onClick=${() => setOfficeWorkflowsOpen(!officeWorkflowsOpen)}>${t("new_session.office_workflows_toggle")}</button>
+        <${Help} topic="chat.office" compact=${true} scope="office-workflows-toggle" /></div>`}
+      ${(!simpleMode || officeSingle || officeWorkflowsOpen) && html`<${OfficeWorkflowPicker}
+        groups=${officeGroups} areas=${currentOfficeDetail?.areas || []} disabled=${busy || officeLoading}
+        onPick=${pickOfficeWorkflow} />`}`}
     ${activeCatalog.error && html`<div class="ns-row"><p class="message error" role="alert">
       ${officeId
         ? t("new_session.office_options_failed", { error: errorText(activeCatalog.error) })

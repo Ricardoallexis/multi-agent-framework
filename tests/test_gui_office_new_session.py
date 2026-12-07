@@ -136,6 +136,175 @@ def test_plus_menu_closes_when_office_route_has_no_available_entries():
                                 "route": "#new/office/bakery/front", "mode": "single"}
 
 
+@needs_node
+def test_plus_menu_closes_on_hash_changes_while_entries_remain_available():
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setCurrentMode("simple");
+      location._hash = "#new";
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/offices") return reply({ offices: [{ id: "bakery", name: "Bakery" }] });
+        if (path === "/gui/api/offices/bakery") return reply({ id: "bakery", name: "Bakery", areas: [{ id: "front", name: "Front" }] });
+        if (path === "/gui/api/offices/bakery/scene") return reply({ office: { id: "bakery" }, areas: [{ data_class: "non_sensitive" }] });
+        if (path === "/gui/api/offices/bakery/privacy") return reply({ areas: [{ id: "front", data_class: "non_sensitive", cloud_effective: true }] });
+        if (path === "/gui/api/connections") return reply({ connections: [] });
+        if (path.startsWith("/gui/api/workflows")) return reply([]);
+        if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        throw new Error("Unexpected fake API request: " + path);
+      };
+      const root = document.createElement("div");
+      render(html`<${NewSession} token="fake" mock=${true} />`, root);
+      const plus = () => allElements(root).find((node) => hasClass(node, "ns-plus"));
+      const menu = () => allElements(root).some((node) => hasClass(node, "ns-plus-menu"));
+      await waitUntil(() => plus() && (windowListeners.get("hashchange")?.size || 0) > 0, 5000, "route listener");
+      plus().emit("click", { target: plus() });
+      await waitUntil(menu, 5000, "initial menu");
+      location.hash = "#new/office/bakery";
+      await waitUntil(() => plus()?.parentNode.hidden === false && !menu() && plus()?.getAttribute("aria-expanded") === "false", 5000, "office menu closed");
+      plus().emit("click", { target: plus() });
+      await waitUntil(menu, 5000, "office menu reopened");
+      location.hash = "#new";
+      await waitUntil(() => plus()?.parentNode.hidden === false && !menu() && plus()?.getAttribute("aria-expanded") === "false", 5000, "home menu closed");
+      console.log(JSON.stringify({ route: location.hash, menu: menu(), available: !plus().parentNode.hidden }));
+      render(null, root);
+    """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
+        .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
+        .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
+    assert run_node(script) == {"route": "#new", "menu": False, "available": True}
+
+
+@needs_node
+def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced_mode():
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage, t } = await import(__I18N__);
+      const { render, html } = await import(__PREACT__);
+      const { NewSession } = await import(__NEW_SESSION__);
+      setLanguage("en");
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      const runScene = async (mode, route, selection) => {
+        setCurrentMode(mode);
+        location._hash = route;
+        const requested = [];
+        let workflowCalls = 0;
+        globalThis.fetch = async (path) => {
+          if (path === "/gui/api/offices") return reply({ offices: [{ id: "cafe_internal_id", name: "Cafe" }] });
+          if (path === "/gui/api/offices/cafe_internal_id") return reply({ id: "cafe_internal_id", name: "Cafe",
+            areas: [{ id: "menu_internal_id", name: "Menu" }, { id: "notices_internal_id", name: "Notices" }] });
+          if (path === "/gui/api/offices/cafe_internal_id/scene") return reply({ office: { id: "cafe_internal_id" }, areas: [{ data_class: "non_sensitive" }] });
+          if (path === "/gui/api/offices/cafe_internal_id/privacy") return reply({ areas: [
+            { id: "menu_internal_id", data_class: "non_sensitive", cloud_effective: true },
+            { id: "notices_internal_id", data_class: "non_sensitive", cloud_effective: true }] });
+          if (path.includes("/inputs")) { requested.push(path); return reply({ description: "Ready", inputs: [] }); }
+          if (path.startsWith("/gui/api/workflows")) workflowCalls += 1;
+          if (path.startsWith("/gui/api/workflows")) return reply(selection === "empty" ? [] : path.includes("notices_internal_id")
+            ? [{ id: "write_notice", bundle: "cafe_internal_id__notices_internal_id", label: "Write a notice" }]
+            : [{ id: "weekly_menu", bundle: "cafe_internal_id__menu_internal_id", label: "Weekly menu" }]);
+          if (path === "/gui/api/connections") return reply({ connections: [] });
+          if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path.startsWith("/gui/api/runs")) return reply([]);
+          throw new Error("Unexpected fake API request: " + path);
+        };
+        const root = document.createElement("div");
+        render(html`<${NewSession} token="fake" mock=${true} />`, root);
+        if (selection === "empty") {
+          // An office with no workflows: once its options are counted, no toggle opens an empty list.
+          const counted = t("new_session.office_option_many", { count: 0 });
+          await waitUntil(() => workflowCalls > 0
+            && allElements(root).some((node) => node.getAttribute?.("role") === "status" && node.textContent === counted),
+            5000, "empty office catalog");
+          const result = { toggle: allElements(root).some((node) => hasClass(node, "ns-office-workflows-toggle")),
+            picker: allElements(root).some((node) => hasClass(node, "ns-office-workflows")) };
+          render(null, root);
+          return result;
+        }
+        await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-office-starters")), 5000, "office starters");
+        const picker = () => allElements(root).find((node) => hasClass(node, "ns-office-workflows"));
+        const toggle = () => allElements(root).find((node) => hasClass(node, "ns-office-workflows-toggle"));
+        const privacy = () => allElements(root).some((node) => node.textContent?.includes("Highest privacy level:"));
+        const initiallyVisible = Boolean(picker());
+        const privacyInitiallyVisible = privacy();
+        const toggleLabel = toggle()?.textContent;
+        const toggleFromOwnKey = toggle() ? toggleLabel === t("new_session.office_workflows_toggle") : null;
+        const keyboardButton = toggle()?.localName === "button" && (toggle()?.type === "button" || toggle()?.getAttribute("type") === "button")
+          && toggle()?.getAttribute("aria-expanded") === "false" && Boolean(toggle()?.getAttribute("aria-describedby"));
+        const activateByKey = (button, key) => {
+          button.focus();
+          const event = button.emit("keydown", { key });
+          if (!event.defaultPrevented && button.localName === "button" && !button.disabled) button.emit("click");
+          return !event.defaultPrevented;
+        };
+        let keyboardActivation = false;
+        if (toggle()) {
+          if (selection === "write notice") keyboardActivation = activateByKey(toggle(), "Enter");
+          else toggle().emit("click", { target: toggle() });
+          await waitUntil(() => Boolean(picker()) && toggle()?.getAttribute("aria-expanded") === "true", 5000, "opened workflow list");
+        }
+        const controlsPicker = toggle() ? Boolean(picker().id) && toggle().getAttribute("aria-controls") === picker().id : null;
+        const labels = allElements(picker()).filter((node) => hasClass(node, "ns-card")).map((node) => node.textContent);
+        const leakedIds = /cafe_internal_id|menu_internal_id|notices_internal_id/.test(picker().textContent);
+        let closedAfterRoute = null;
+        if (selection === "reroute") {
+          location.hash = "#new";
+          await waitUntil(() => !toggle(), 5000, "left the office route");
+          location.hash = route;
+          await waitUntil(() => Boolean(toggle()), 5000, "back on the office route");
+          closedAfterRoute = toggle().getAttribute("aria-expanded") === "false" && !picker();
+        }
+        const whereText = () => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent || "";
+        const onArea = route.split("/").length > 3;
+        if (onArea) await waitUntil(() => whereText().includes("(Normal)"), 5000, "area privacy level in where");
+        const previousRequests = requested.length;
+        if (selection && selection !== "reroute") {
+          const card = allElements(picker()).find((node) => hasClass(node, "ns-card") && node.textContent === selection);
+          if (selection === "write notice") keyboardActivation = activateByKey(card, " ") && keyboardActivation;
+          else card.emit("click", { target: card });
+          await waitUntil(() => requested.length > previousRequests, 5000, "selected workflow");
+        }
+        const result = { initiallyVisible, privacyInitiallyVisible, toggleLabel, toggleFromOwnKey, controlsPicker, keyboardButton,
+          keyboardActivation, labels, leakedIds, closedAfterRoute, where: onArea ? whereText() : null,
+          selected: requested.length > previousRequests };
+        render(null, root);
+        return result;
+      };
+      console.log(JSON.stringify({
+        first: await runScene("simple", "#new/office/cafe_internal_id", "weekly menu"),
+        second: await runScene("simple", "#new/office/cafe_internal_id", "write notice"),
+        advanced: await runScene("advanced", "#new/office/cafe_internal_id", ""),
+        area: await runScene("simple", "#new/office/cafe_internal_id/menu_internal_id", ""),
+        reroute: await runScene("simple", "#new/office/cafe_internal_id", "reroute"),
+        empty: await runScene("simple", "#new/office/cafe_internal_id", "empty"),
+      }));
+    """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
+        .replace("__I18N__", file_url(JS / "i18n.js")) \
+        .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
+        .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
+    out = run_node(script)
+    for key in ("first", "second"):
+        assert out[key] == {"initiallyVisible": False, "privacyInitiallyVisible": False,
+                            "toggleLabel": "What this office can do", "toggleFromOwnKey": True,
+                            "controlsPicker": True, "keyboardButton": True,
+                            "keyboardActivation": key == "second",
+                            "labels": ["weekly menu", "write notice"], "leakedIds": False,
+                            "closedAfterRoute": None, "where": None, "selected": True}
+    assert out["advanced"]["initiallyVisible"] is True
+    assert out["advanced"]["privacyInitiallyVisible"] is True
+    assert out["advanced"]["labels"] == ["weekly menu", "write notice"]
+    assert out["area"]["initiallyVisible"] is True
+    assert out["area"]["privacyInitiallyVisible"] is False
+    # Simple mode keeps the area's privacy level reachable in the "Where" line.
+    assert "Menu (Normal)" in out["area"]["where"]
+    assert out["area"]["leakedIds"] is False
+    # A hash-only round trip folds the workflow list again.
+    assert out["reroute"]["closedAfterRoute"] is True
+    # With no workflows there is nothing to unfold, so simple mode shows no toggle.
+    assert out["empty"] == {"toggle": False, "picker": False}
+
+
 def file_url(path: Path) -> str:
     return json.dumps(path.as_uri())
 

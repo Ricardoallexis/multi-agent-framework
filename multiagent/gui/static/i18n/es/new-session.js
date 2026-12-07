@@ -86,6 +86,7 @@ export default {
   "new_session.use_summary_buttons": "Para seguir usa los botones del resumen: «Lanzar», «Editar» o «Ver como formulario». Escribe /workflow para empezar con otro workflow.",
   "new_session.run_created": "La ejecución está creada. Seguimos aquí su avance.",
   "new_session.office_workflows_aria": "Lo que sabe hacer la oficina",
+  "new_session.office_workflows_toggle": "Lo que sabe hacer la oficina",
   "new_session.conversation": "Conversación",
   "new_session.you_prefix": "Tú: ",
   "new_session.assistant_prefix": "Asistente: ",

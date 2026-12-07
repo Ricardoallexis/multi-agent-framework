@@ -86,6 +86,7 @@ export default {
   "new_session.use_summary_buttons": "Use the summary buttons to continue: “Launch”, “Edit”, or “View as form”. Enter /workflow to start another workflow.",
   "new_session.run_created": "The run is created. You can follow its progress here.",
   "new_session.office_workflows_aria": "What this office can do",
+  "new_session.office_workflows_toggle": "What this office can do",
   "new_session.conversation": "Conversation",
   "new_session.you_prefix": "You: ",
   "new_session.assistant_prefix": "Assistant: ",
