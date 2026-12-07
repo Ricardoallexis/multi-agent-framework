@@ -373,6 +373,71 @@ def test_simple_initial_request_keeps_inputs_named_like_ids():
 
 
 @needs_node
+def test_simple_thread_hides_camel_case_ids_and_keeps_business_words():
+    result = node({CARDS: 0}, """
+      const output = {stepId: "secret-step", runUUID: "secret-run", userUuid: "secret-user",
+        sessionID: "secret-session", valid: true, grid: "2x2", void: false, paid: true,
+        android: "phone", summary: "Ready", ID: "secret-upper", RUN_UUID: "secret-snake", Order_Id: "secret-mixed"};
+      const entry = {kind: "final", seq: 4, status: "completed", output};
+      const card = (mode) => m0.ThreadCard({entry, status: "completed", runId: "r", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode});
+      console.log(JSON.stringify({simple: openText(card("simple")), full: flat(card("simple")).text,
+        advanced: flat(card("advanced")).text}));
+    """)
+    for secret in ("secret-step", "secret-run", "secret-user", "secret-session", "secret-upper", "secret-snake", "secret-mixed"):
+        assert secret not in result["simple"]
+        assert secret in result["full"] and secret in result["advanced"]
+    for visible in ("true", "2x2", "false", "phone", "Ready"):
+        assert visible in result["simple"]
+
+
+@needs_node
+def test_simple_thread_omits_empty_nested_values_and_marks_id_only_root():
+    result = node({CARDS: 0}, """
+      const render = (output) => m0.ThreadCard({entry: {kind: "final", seq: 4, status: "completed", text: "Run completed", output},
+        status: "completed", runId: "r", token: "t", reviewView: null, busy: false, onAction() {}, mode: "simple"});
+      const inspect = (output) => {
+        const tree = render(output);
+        const empty = [];
+        const walk = (n) => {
+          if (n === null || n === undefined || typeof n !== "object") return;
+          if (Array.isArray(n)) { n.forEach(walk); return; }
+          if (typeof n.type === "function") { if (n.type.name === "ReadableValue") walk(n.type(n.props)); return; }
+          if (["p", "li"].includes(n.type) && !openText(n).trim()) empty.push(n.type);
+          walk(n.props?.children);
+        };
+        walk(tree);
+        return {open: openText(tree), full: flat(tree).text, empty};
+      };
+      console.log(JSON.stringify({only: inspect({run_id: "secret-run", stepId: "secret-step"}),
+        nested: inspect({meta: {run_id: "secret-nested"}, title: "Minutes",
+          rows: [{taskId: "secret-row"}, {text: "Present"}], empty: [{userUuid: "secret-list"}]}),
+        deep: inspect({outer: {middle: {deep: {runUUID: "secret-deep"}, list: [{stepId: "secret-list-deep"}]}}})}));
+    """)
+    assert result["only"]["open"].count("—") == 1
+    assert result["only"]["empty"] == []
+    assert "secret-run" in result["only"]["full"] and "secret-step" in result["only"]["full"]
+    assert "Minutes" in result["nested"]["open"] and "Present" in result["nested"]["open"]
+    assert result["nested"]["empty"] == []
+    assert all(secret not in result["nested"]["open"] for secret in ("secret-nested", "secret-row", "secret-list"))
+    assert "{Objeto}" in result["deep"]["open"] and "[Lista]" in result["deep"]["open"]
+    assert result["deep"]["empty"] == []
+    assert "secret-deep" not in result["deep"]["open"] and "secret-list-deep" not in result["deep"]["open"]
+
+
+@needs_node
+def test_simple_projection_keeps_camel_case_ids_in_request_inputs():
+    result = node({CARDS: 0}, """
+      const entry = {kind: "user_message", message_kind: "initial", text: "Own values",
+        inputs: {stepId: "my-step", runUUID: "my-run"}};
+      const tree = m0.ThreadCard({entry, status: "running", runId: "r", token: "t",
+        reviewView: null, busy: false, onAction() {}, mode: "simple"});
+      console.log(JSON.stringify({open: openText(tree)}));
+    """)
+    assert "my-step" in result["open"] and "my-run" in result["open"]
+
+
+@needs_node
 def test_simple_final_shows_a_multiline_field_without_opening_a_fold():
     # The result of the 2026-12-04 capture: a JSON string whose main field has several lines is read in the open.
     result = node({CARDS: 0}, """

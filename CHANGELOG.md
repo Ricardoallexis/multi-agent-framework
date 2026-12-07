@@ -260,6 +260,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI: in simple mode the thread also hides camelCase internal ids (stepId, runUUID, sessionID) and nested values left empty, and shows “—” when nothing is left to show; words such as valid or paid stay, and the complete JSON and the person's own inputs are unchanged.
 - GUI: the Usage page names Antigravity with its capital letter in the plan cards, token rows, sources and "Your pace", and puts the missing space after "Copilot credits:" ("Créditos de Copilot:").
 - Documents: a workflow description longer than 120 characters now gives a document title cut at the last whole word with a trailing "…" (no hanging punctuation), instead of stopping mid-word; a first word longer than the limit is still cut at 120 characters.
 - GUI: the thread of a plan proposal no longer stops at the group's first 1,000 team events. It reads them in pages of 1,000 up to 10,000, so later plan advances, failures and delegation advisories appear and a later rearm still closes its advisory. When a page cannot be read, or the group has more than 10,000 events, the thread keeps what it read, ends with an alert in English or Spanish and does not offer the manual advance.
