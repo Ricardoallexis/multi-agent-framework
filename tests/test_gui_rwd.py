@@ -446,7 +446,9 @@ needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for
 @needs_node
 @needs_edge
 def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(tmp_path):
-    """Measure the real Shell topbar at phone widths and the minimum desktop sidebar width."""
+    """Measure the real Shell topbar at phone widths, at 768 px (tablet) and the minimum desktop sidebar width.
+
+    GUI5-T28: no two touch targets overlap in any group, tablet included (help on/off, MOCK on/off)."""
     script = r"""
       import { spawn } from "node:child_process";
       import { existsSync, readFileSync } from "node:fs";
@@ -693,6 +695,10 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
         for (const lang of ["es", "en"]) {
           tablet[`768_${lang}_context_help_open`] = await measure({ width: 768, height: 1024, lang, help: true, label: longLabel, hasSubject: true, openPanelHelp: true });
           tablet[`768_${lang}_label_help_open_no_mock`] = await measure({ width: 768, height: 1024, lang, help: true, mock: false, label: longLabel, hasSubject: true, openLabelHelp: true });
+          for (const help of [true, false]) for (const mock of [true, false]) {
+            tablet[`768_${lang}_targets_${help ? "help" : "no_help"}_${mock ? "mock" : "no_mock"}`] =
+              await measure({ width: 768, height: 1024, lang, help, mock, label: longLabel, hasSubject: true });
+          }
         }
         const interactions = {};
         for (const lang of ["es", "en"]) {
@@ -790,13 +796,22 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
                 assert m["dotVisible"], f"{name}: Context content dot is missing"
                 assert m["panelText"].startswith("Contexto" if "_es_" in name else "Context"), f"{name}: Context accessible name changed"
                 assert m["panelHint"], f"{name}: Context help description missing"
-    for name, m in output["tablet"].items():   # 600 to 899 px: the bar's other helps keep their own line
+    tablet = output["tablet"]
+    assert sum("_targets_" in name for name in tablet) == 8  # 2 languages x help on/off x MOCK on/off
+    for name, m in tablet.items():   # 600 to 899 px: the bar's other helps keep their own line
         assert m["fits"], f"{name}: horizontal overflow"
+        assert not m["overlappingTargets"], f"{name}: touch targets overlap: {m['overlappingTargets']}"
         if "context_help_open" in name:
             assert m["panelHintShown"], f"{name}: the Context help lost its explanation line"
-        else:
+            continue
+        assert m["badgeTitle"] == "Forty character instance label for QA 01", f"{name}: full label title missing"
+        if "label_help_open" in name:
             assert m["labelHelpVisible"] and m["labelHintShown"], f"{name}: the open label help misses the name or its explanation"
-            assert m["badgeTitle"] == "Forty character instance label for QA 01", f"{name}: full label title missing"
+        else:
+            assert m["topbarFits"], f"{name}: topbar internal horizontal overflow"
+            assert m["topbarHeight"] <= 56, f"{name}: topbar height {m['topbarHeight']} > 56"
+            assert m["mockVisible"] == ("no_mock" not in name), f"{name}: MOCK badge visibility is wrong"
+            assert m["minHitW"] >= 44 and m["minHitH"] >= 44, f"{name}: target smaller than 44 px ({m['minHitW']} x {m['minHitH']})"
     for width in (390, 375):
         for lang in ("es", "en"):
             assert cases[f"{width}_{lang}_home_help"]["visibleButtons"] == 3  # Menu + 2 compact '?' toggles

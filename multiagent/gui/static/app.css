@@ -120,6 +120,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(
 @media (max-width: 899.98px) {
   .app, .app[data-panel="closed"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
   .menu-only { display: flex; }
+  .topbar .menu-only, .topbar .panel-tool { gap: 10px; } /* the "?" target reaches 10 px past its circle; it must not touch the button's */
   .content { grid-area: 2 / 1; }
   .rightpanel { grid-area: 3 / 1; position: static; height: auto; overflow: visible; border-left: 0; border-top: 1px solid var(--line); }
   .sidebar { position: fixed; top: var(--bar-h); left: 0; bottom: 0; width: min(320px, 88vw); height: auto; z-index: 40;
@@ -130,7 +131,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(
 @media (prefers-reduced-motion: reduce) { .sidebar { transition: none !important; } }
 @media (max-width: 599.98px) {
   .topbar { flex-wrap: nowrap; gap: 2px; padding: 5px 4px; }
-  .topbar .menu-only, .topbar .panel-tool { gap: 10px; }
   .app .topbar > .help-block.compact { margin-right: 8px; }
   .topbar .menu-only > .tool-btn, .topbar .panel-only > .tool-btn { min-width: var(--target); justify-content: center; }
   .topbar .tool-label { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
@@ -624,9 +624,7 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
 }
 @media (max-width: 599.98px) {
   .app .topbar { gap: 2px; padding: 5px 4px; }
-  .topbar h1 { position: static; width: auto; height: auto; margin: 0; padding: 0; overflow: visible;
-    clip: auto; flex: 0 0 auto; white-space: nowrap; font-size: .8125rem; }
-  .topbar .badge.mock { margin-left: 0; }
+  .topbar h1 { flex: 0 0 auto; white-space: nowrap; font-size: .8125rem; }
   .topbar .panel-only { margin-left: auto; }
   /* The content keeps its 12 px padding; the compact bar leaves room for every control. */
   .content-toolbar { margin: -4px 0 8px; }
@@ -782,8 +780,7 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
 /* PRV-T01 */
 .badge.instance { max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; flex: 0 3 auto; min-width: 0; }
 @media (max-width: 599.98px) {
-  .topbar .badge.instance { flex: 0 1 auto; min-width: 2rem; max-width: 7.5rem; margin-left: 0; }
-  .topbar h1 ~ .badge.instance { margin-left: 0; }
+  .topbar .badge.instance { flex: 0 1 auto; min-width: 2rem; max-width: 7.5rem; }
 }
 /* INI-T03 */
 /* «Inicio»: the pending steps, their buttons and «Tiempos». Only tokens of the page, no colour of its own; one column on a phone. */
