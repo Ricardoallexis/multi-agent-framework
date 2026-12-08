@@ -59,7 +59,7 @@ from ..sessions import (
     TokenUsage,
     decode_cursor,
 )
-from ..sessions._common import clip, normalize_ts
+from ..sessions._common import clip, normalize_ts, within_root
 from ..sessions.children import GROUPS, LevelOf, derive_status, group_of, sort_children
 from .errors import INVALID_CURSOR, INVALID_REQUEST, INVALID_SESSION_ID, NOT_FOUND, ServiceError
 
@@ -178,25 +178,43 @@ class SessionServices:
     def _sources(self) -> tuple[str, ...]:
         return tuple(self._settings().gui_session_sources)
 
-    def _roots(self) -> tuple[str, ...]:
+    def _folder_roots(self) -> tuple[str, ...]:
+        folders = getattr(self._services, "project_folders", None)
+        if folders is None:
+            return ()
+        return tuple(item["path"] for item in folders.list(available_only=True))
+
+    def _roots(self, folder_roots: tuple[str, ...] | None = None) -> tuple[str, ...]:
+        """Allowed roots; ``folder_roots`` reuses the project folders this request already read."""
         settings = self._settings()
         executor_roots = (str(settings.executor_workdir_root),) if settings.executor_workdir_root.is_dir() else ()
-        return tuple(dict.fromkeys((*settings.gui_session_roots, *executor_roots)))
+        folders = self._folder_roots() if folder_roots is None else folder_roots
+        return tuple(dict.fromkeys((*settings.gui_session_roots, *executor_roots, *folders)))
 
-    def _has_viewer_roots(self) -> bool:
+    def _has_viewer_roots(self, folder_roots: tuple[str, ...] | None = None) -> bool:
         settings = self._settings()
-        return bool(settings.gui_session_roots) or settings.executor_workdir_root.is_dir()
+        if settings.gui_session_roots or settings.executor_workdir_root.is_dir():
+            return True
+        return bool(self._folder_roots() if folder_roots is None else folder_roots)
 
-    def _get_registry(self) -> SessionRegistry:
+    def _resolve_folder(self, folder_id: str) -> dict[str, Any]:
+        folders = getattr(self._services, "project_folders", None)
+        if folders is None:
+            raise ServiceError(NOT_FOUND, f"Project folder not found: {folder_id}", status=404,
+                               details={"folder_id": folder_id})
+        return folders.get(folder_id)
+
+    def _get_registry(self, roots: tuple[str, ...] | None = None) -> SessionRegistry:
         s = self._settings()
         overrides = {name: getattr(s, f"gui_{name}") for name in
                      ("claude_home", "codex_home", "copilot_home", "antigravity_home", "claude_desktop_dir")
                      if getattr(s, f"gui_{name}") is not None}
         external = tuple(x for x in self._sources() if x != "framework")
-        key = (self._roots(), external, tuple(sorted((k, str(v)) for k, v in overrides.items())))
+        roots = self._roots() if roots is None else roots
+        key = (roots, external, tuple(sorted((k, str(v)) for k, v in overrides.items())))
         with self._lock:
             if self._registry is None or key != self._registry_key:
-                config = SessionsConfig.defaults(allowed_roots=self._roots(), sources=external, **overrides)
+                config = SessionsConfig.defaults(allowed_roots=roots, sources=external, **overrides)
                 self._registry, self._registry_key = SessionRegistry(config), key
             return self._registry
 
@@ -251,11 +269,12 @@ class SessionServices:
         return out
 
     @staticmethod
-    def _framework_summary(row: dict[str, Any], usage: tuple[list[str], TokenUsage | None] | None = None) -> SessionSummary:
+    def _framework_summary(row: dict[str, Any], usage: tuple[list[str], TokenUsage | None] | None = None,
+                           *, cwd: str | None = None) -> SessionSummary:
         models, tokens = usage or ([], None)
         return SessionSummary(
             id=f"framework:{row['id']}", source=Source.FRAMEWORK, surface=Surface.FRAMEWORK, native_id=row["id"],
-            title=row["workflow_id"], cwd=None, created_at=normalize_ts(row["created_at"]),
+            title=row["workflow_id"], cwd=cwd, created_at=normalize_ts(row["created_at"]),
             updated_at=normalize_ts(row["updated_at"]), models=list(models),
             status=_RUN_STATUS.get(row["status"], Status.UNKNOWN), tokens=tokens,
             open_in_app=OpenInApp("url", f"/gui/#run={row['id']}", False), reader=FRAMEWORK_READER,
@@ -271,16 +290,83 @@ class SessionServices:
         values = (summary.title, summary.cwd, summary.source.value, *summary.task_ids, *metadata)
         return any(isinstance(value, str) and query in value.casefold() for value in values)
 
-    def _framework_matches(self, filters: SessionFilters) -> list[tuple[SessionSummary, Any]]:
+    def _runs_for_folder(self, rows: list[dict[str, Any]], folder_id: str) -> set[str]:
+        """Run ids associated with ``folder_id`` via linked task continuity, run request, or run events."""
+        matched: set[str] = set()
+        task_ids = list(dict.fromkeys(r["task_id"] for r in rows if isinstance(r.get("task_id"), str) and r["task_id"]))
+        matching_tasks: set[str] = set()
+        if task_ids:
+            with self._services.tasks.store.db.connect() as conn:
+                for start in range(0, len(task_ids), 500):
+                    chunk = task_ids[start:start + 500]
+                    marks = ",".join("?" * len(chunk))
+                    for trow in conn.execute(f"SELECT id,execution_json FROM tasks WHERE id IN ({marks})", chunk):
+                        try:
+                            execution = json.loads(trow["execution_json"])
+                        except ValueError:
+                            continue
+                        if not isinstance(execution, dict):
+                            continue
+                        continuity = execution.get("continuity")
+                        linked = continuity.get("folder_id") if isinstance(continuity, dict) else None
+                        if linked == folder_id or execution.get("folder_id") == folder_id:
+                            matching_tasks.add(trow["id"])
+        by_store: dict[int, tuple[Any, list[str]]] = {}
+        for row in rows:
+            if row.get("task_id") in matching_tasks:
+                matched.add(row["id"])
+            else:
+                store = row["_store"]
+                by_store.setdefault(id(store), (store, []))[1].append(row["id"])
+        for store, run_ids in by_store.values():
+            with store.db.connect() as conn:
+                for start in range(0, len(run_ids), 500):
+                    chunk = run_ids[start:start + 500]
+                    marks = ",".join("?" * len(chunk))
+                    for rrow in conn.execute(f"SELECT id,request_json FROM runs WHERE id IN ({marks})", chunk):
+                        try:
+                            req = json.loads(rrow["request_json"])
+                        except ValueError:
+                            continue
+                        if isinstance(req, dict) and req.get("folder_id") == folder_id:
+                            matched.add(rrow["id"])
+                    remaining = [rid for rid in chunk if rid not in matched]
+                    if not remaining:
+                        continue
+                    rem_marks = ",".join("?" * len(remaining))
+                    for erow in conn.execute(
+                        f'SELECT run_id,payload_json FROM run_events WHERE run_id IN ({rem_marks}) '
+                        f'AND payload_json LIKE \'%"folder_id"%\'',
+                        remaining,
+                    ):
+                        try:
+                            payload = json.loads(erow["payload_json"])
+                        except ValueError:
+                            continue
+                        if isinstance(payload, dict) and payload.get("folder_id") == folder_id:
+                            matched.add(erow["run_id"])
+        return matched
+
+    def _framework_matches(self, filters: SessionFilters, *, folder_id: str | None = None,
+                           folder_cwd: str | None = None) -> list[tuple[SessionSummary, Any]]:
         """``(summary, store)`` of the runs matching the filters, without usage (added for the page only)."""
-        if filters.surface not in (None, "framework") or filters.cwd:  # runs have no working folder
+        if filters.surface not in (None, "framework"):
+            return []
+        if folder_id is None:
+            if filters.cwd:  # runs have no working folder when not queried by folder_id
+                return []
+        elif filters.cwd and (folder_cwd is None or not within_root(folder_cwd, (filters.cwd,))):
             return []
         since = normalize_ts(filters.since) if filters.since else None
         until = normalize_ts(filters.until) if filters.until else None
+        all_rows = self._framework_rows()
+        allowed_runs = self._runs_for_folder(all_rows, folder_id) if folder_id is not None else None
         keep = []
         offices: dict[str, tuple[Any, ...]] = {}
-        for row in self._framework_rows():
-            summary = self._framework_summary(row)
+        for row in all_rows:
+            if allowed_runs is not None and row["id"] not in allowed_runs:
+                continue
+            summary = self._framework_summary(row, cwd=folder_cwd if folder_id is not None else None)
             if since and (summary.updated_at or "") < since:
                 continue
             if until and (summary.updated_at or "") > until:
@@ -389,31 +475,49 @@ class SessionServices:
     # --- public: list / get / items ----------------------------------------------
 
     def list_sessions(self, *, source: str | None = None, surface: str | None = None, cwd: str | None = None,
-                      since: str | None = None, until: str | None = None, text: str | None = None,
-                      limit: int = DEFAULT_LIST_LIMIT, after: str | None = None) -> dict[str, Any]:
+                      folder_id: str | None = None, since: str | None = None, until: str | None = None,
+                      text: str | None = None, limit: int = DEFAULT_LIST_LIMIT,
+                      after: str | None = None) -> dict[str, Any]:
         """One page of sessions, newest first: ``{sessions, next_cursor, warnings, hint}``.
 
         Filters: ``source`` (claude, codex, copilot, antigravity, framework), ``surface`` (desktop, cli, framework,
-        unknown), ``cwd`` (only sessions whose folder is under it), ``since``/``until`` (ISO-8601,
-        compared with ``updated_at``) and ``text`` (case-insensitive substring of title, folder, source, linked
-        task IDs, office names/IDs, or project names/titles/IDs). Conversation content is not searched. Without operator roots or a created
-        executor root, the page is empty and ``hint`` says how to configure roots (``None`` otherwise).
+        unknown), ``cwd`` (only sessions whose folder is under it), ``folder_id`` (registered project folder id:
+        resolves ``cwd`` on the server and includes framework runs linked to that folder), ``since``/``until``
+        (ISO-8601, compared with ``updated_at``) and ``text`` (case-insensitive substring of title, folder, source,
+        linked task IDs, office names/IDs, or project names/titles/IDs). Conversation content is not searched. Without
+        operator roots, a created executor root, or registered project folders, the page is empty and ``hint`` says
+        how to configure roots (``None`` otherwise).
         """
         # An empty value (a blank form field, ``?since=``) means "no filter".
-        source, surface, cwd, since, until, text, after = (
-            None if value == "" else value for value in (source, surface, cwd, since, until, text, after))
+        source, surface, cwd, folder_id, since, until, text, after = (
+            None if value == "" else value for value in (source, surface, cwd, folder_id, since, until, text, after))
         filters = self._check_filters(source, surface, cwd, since, until, text, limit, after)
+        if folder_id is not None and (not isinstance(folder_id, str) or len(folder_id) > 128):
+            raise _invalid("folder_id must be text of at most 128 characters", field="folder_id")
         with _session_errors():
             _, start = decode_cursor(after, 1)
-        if not self._has_viewer_roots():
+        folder = self._resolve_folder(folder_id) if folder_id is not None else None
+        folder_roots = self._folder_roots()
+        if folder is None and not self._has_viewer_roots(folder_roots):
             return {"sessions": [], "next_cursor": None, "hint": ROOTS_HINT,
                     "warnings": ["no_allowed_roots: configure gui_session_roots to list sessions"]}
+        folder_cwd = folder["path"] if folder is not None else None
+        effective_cwd = filters.cwd
+        skip_files = False
+        if folder is not None:
+            if not folder["available"]:
+                skip_files = True
+            elif effective_cwd is None or within_root(folder_cwd, (effective_cwd,)):
+                effective_cwd = folder_cwd
+            elif not within_root(effective_cwd, (folder_cwd,)):
+                skip_files = True
         warnings: list[str] = []
         rows: list[SessionSummary] = []
         run_stores: dict[str, Any] = {}
-        if source != "framework":
+        if source != "framework" and not skip_files:
             with _session_errors():  # no lock held: the registry reads files, and the stream polls this service
-                found, found_warnings = self._get_registry().find_sessions(replace(filters, text=None))
+                found, found_warnings = self._get_registry(self._roots(folder_roots)).find_sessions(
+                    replace(filters, cwd=effective_cwd, text=None))
             if filters.text:
                 found = [replace(summary) for summary in found]
                 self._with_task_ids(found)
@@ -425,8 +529,8 @@ class SessionServices:
             rows += found
             warnings += [w for w in found_warnings if w not in warnings]
         if (source in (None, "framework") and "framework" in self._sources()
-                and self._settings().gui_session_roots):
-            for summary, store in self._framework_matches(filters):
+                and (folder is not None or self._settings().gui_session_roots or folder_roots)):
+            for summary, store in self._framework_matches(filters, folder_id=folder_id, folder_cwd=folder_cwd):
                 rows.append(summary)
                 run_stores[summary.native_id] = store
         rows.sort(key=lambda s: (s.updated_at or "", s.id), reverse=True)
@@ -446,12 +550,13 @@ class SessionServices:
         """
         counts = {source: {"total": 0, "active": 0, "idle": 0, "archived": 0, "unknown": 0}
                   for source in SESSION_SOURCES}
-        if not self._has_viewer_roots():
+        folder_roots = self._folder_roots()
+        if not self._has_viewer_roots(folder_roots):
             return {"counts": counts, "hint": ROOTS_HINT}
         with _session_errors():
-            for source, row in self._get_registry().count_sessions().items():
+            for source, row in self._get_registry(self._roots(folder_roots)).count_sessions().items():
                 counts[source].update(row)
-        if "framework" in self._sources() and self._settings().gui_session_roots:
+        if "framework" in self._sources() and (self._settings().gui_session_roots or folder_roots):
             for summary, _ in self._framework_matches(SessionFilters(source="framework")):
                 row = counts["framework"]
                 row["total"] += 1

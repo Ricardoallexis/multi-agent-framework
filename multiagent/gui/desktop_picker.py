@@ -1,0 +1,258 @@
+# Copyright 2026 Ricardoallexis and contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Desktop native folder picker abstraction (CAR-T01).
+
+In browser mode on Windows, opens the native OS folder dialog via COM
+``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` using standard-library ``ctypes``
+(zero external dependencies). Tests inject a fake ``folder_picker``; future
+desktop wrappers (``APP-T01``) can register a backend via
+:func:`set_folder_backend`.
+"""
+from __future__ import annotations
+
+import ctypes
+import inspect
+import os
+import threading
+import uuid
+from collections.abc import Callable
+from ctypes import wintypes
+from pathlib import Path
+
+from ..services.errors import INVALID_STATE, ServiceError
+
+_COINIT_APARTMENTTHREADED = 0x2
+_COINIT_DISABLE_OLE1DDE = 0x4
+_CLSCTX_INPROC_SERVER = 0x1
+_RPC_E_CHANGED_MODE = 0x80010106
+_ERROR_CANCELLED = 0x800704C7
+_S_OK = 0x0
+_S_FALSE = 0x1
+_UOI_FLAGS = 1
+_WSF_VISIBLE = 0x1
+
+FOS_NOCHANGEDIR = 0x00000008
+FOS_PICKFOLDERS = 0x00000020
+FOS_FORCEFILESYSTEM = 0x00000040
+FOS_PATHMUSTEXIST = 0x00000800
+_SIGDN_FILESYSPATH = 0x80058000
+
+_CLSID_FILE_OPEN_DIALOG = "{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}"
+_IID_IFILE_OPEN_DIALOG = "{D57C7288-D4AD-4768-BE02-9D969532D960}"
+
+_DIALOG_LOCK = threading.Lock()
+_CUSTOM_FOLDER_BACKEND: Callable[..., str | Path | None] | None = None
+
+
+def _already_open() -> ServiceError:
+    return ServiceError(
+        INVALID_STATE,
+        "A folder selection dialog is already open",
+        status=409,
+        details={"reason": "dialog_already_open"},
+    )
+
+
+def _unavailable(message: str = "No interactive desktop folder dialog is available") -> ServiceError:
+    return ServiceError(
+        INVALID_STATE,
+        message,
+        status=409,
+        details={"reason": "desktop_dialog_unavailable"},
+    )
+
+
+def _is_interactive_desktop() -> bool:
+    """True when running in an interactive Windows desktop session."""
+    if os.name != "nt":
+        return False
+    try:
+        class _UserObjectFlags(ctypes.Structure):
+            _fields_ = [
+                ("fInherit", wintypes.BOOL),
+                ("fReserved", wintypes.BOOL),
+                ("dwFlags", wintypes.DWORD),
+            ]
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetProcessWindowStation.argtypes = []
+        user32.GetProcessWindowStation.restype = wintypes.HANDLE
+        user32.GetUserObjectInformationW.argtypes = [
+            wintypes.HANDLE,
+            ctypes.c_int,
+            ctypes.c_void_p,
+            wintypes.DWORD,
+            ctypes.POINTER(wintypes.DWORD),
+        ]
+        user32.GetUserObjectInformationW.restype = wintypes.BOOL
+
+        winsta = user32.GetProcessWindowStation()
+        if not winsta:
+            return False
+        flags = _UserObjectFlags()
+        needed = wintypes.DWORD()
+        ok = user32.GetUserObjectInformationW(
+            winsta, _UOI_FLAGS, ctypes.byref(flags), ctypes.sizeof(flags), ctypes.byref(needed)
+        )
+        return bool(ok and (flags.dwFlags & _WSF_VISIBLE))
+    except Exception:  # noqa: BLE001 - fail closed if desktop session cannot be verified
+        return False
+
+
+def _guid_buffer(guid_text: str) -> ctypes.Array[ctypes.c_ubyte]:
+    return (ctypes.c_ubyte * 16).from_buffer_copy(uuid.UUID(guid_text).bytes_le)
+
+
+def _vtbl(com_ptr: ctypes.c_void_p) -> ctypes.POINTER(ctypes.c_void_p):
+    return ctypes.cast(
+        ctypes.cast(com_ptr, ctypes.POINTER(ctypes.c_void_p))[0],
+        ctypes.POINTER(ctypes.c_void_p),
+    )
+
+
+def _open_windows_folder_dialog_sta(title: str) -> str | None:
+    """Create and run COM ``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` on the current STA thread."""
+    ole32 = ctypes.WinDLL("ole32", use_last_error=True)
+    ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
+    ole32.CoInitializeEx.restype = ctypes.c_long
+    ole32.CoCreateInstance.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    ole32.CoCreateInstance.restype = ctypes.c_long
+    ole32.CoTaskMemFree.argtypes = [ctypes.c_void_p]
+    ole32.CoTaskMemFree.restype = None
+    ole32.CoUninitialize.argtypes = []
+    ole32.CoUninitialize.restype = None
+
+    init_hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE) & 0xFFFFFFFF
+    if init_hr in (_S_OK, _S_FALSE):
+        should_uninit = True
+    elif init_hr == _RPC_E_CHANGED_MODE:
+        should_uninit = False
+    else:
+        raise _unavailable()
+
+    dialog = ctypes.c_void_p()
+    shell_item = ctypes.c_void_p()
+    path_ptr = wintypes.LPWSTR()
+    try:
+        clsid = _guid_buffer(_CLSID_FILE_OPEN_DIALOG)
+        iid = _guid_buffer(_IID_IFILE_OPEN_DIALOG)
+        hr = ole32.CoCreateInstance(
+            ctypes.byref(clsid), None, _CLSCTX_INPROC_SERVER, ctypes.byref(iid), ctypes.byref(dialog)
+        )
+        if hr != 0 or not dialog.value:
+            raise _unavailable()
+
+        vtbl = _vtbl(dialog)
+        release_dialog = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(vtbl[2])
+        show_dialog = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.HWND)(vtbl[3])
+        set_options = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.DWORD)(vtbl[9])
+        get_options = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD))(vtbl[10])
+        set_title = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR)(vtbl[17])
+        get_result = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p))(vtbl[20])
+
+        try:
+            opts = wintypes.DWORD()
+            if get_options(dialog, ctypes.byref(opts)) != 0:
+                raise _unavailable()
+            wanted_opts = opts.value | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR
+            if set_options(dialog, wanted_opts) != 0:
+                raise _unavailable()
+            if title:
+                set_title(dialog, title)
+            show_hr = show_dialog(dialog, None)
+            if (show_hr & 0xFFFFFFFF) == _ERROR_CANCELLED:
+                return None
+            if show_hr != 0:
+                raise _unavailable()
+            if get_result(dialog, ctypes.byref(shell_item)) != 0 or not shell_item.value:
+                raise _unavailable()
+
+            item_vtbl = _vtbl(shell_item)
+            release_item = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(item_vtbl[2])
+            get_display_name = ctypes.WINFUNCTYPE(
+                ctypes.c_long, ctypes.c_void_p, wintypes.DWORD, ctypes.POINTER(wintypes.LPWSTR)
+            )(item_vtbl[5])
+            try:
+                if get_display_name(shell_item, _SIGDN_FILESYSPATH, ctypes.byref(path_ptr)) != 0:
+                    raise _unavailable()
+                if not path_ptr.value:
+                    return None
+                return ctypes.wstring_at(path_ptr.value)
+            finally:
+                if path_ptr.value:
+                    ole32.CoTaskMemFree(path_ptr)
+                release_item(shell_item)
+        finally:
+            release_dialog(dialog)
+    finally:
+        if should_uninit:
+            ole32.CoUninitialize()
+
+
+def _open_windows_folder_dialog(title: str = "Select project folder") -> str | None:
+    """Run the COM dialog on a dedicated STA thread so FastAPI worker threads keep clean COM state."""
+    outcome: dict[str, object] = {}
+
+    def runner() -> None:
+        try:
+            outcome["path"] = _open_windows_folder_dialog_sta(title)
+        except BaseException as exc:  # noqa: BLE001 - re-raised on calling thread
+            outcome["error"] = exc
+
+    thread = threading.Thread(target=runner, name="win32-folder-picker", daemon=True)
+    thread.start()
+    thread.join()
+    if "error" in outcome:
+        raise outcome["error"]  # type: ignore[misc]
+    result = outcome.get("path")
+    return str(result) if result else None
+
+
+def folder_picker(*, title: str = "Select project folder") -> str | None:
+    """Open the native OS folder dialog and return the chosen folder path or ``None`` if cancelled."""
+    if not _is_interactive_desktop():
+        raise _unavailable()
+    return _open_windows_folder_dialog(title=title)
+
+
+def set_folder_backend(backend: Callable[..., str | Path | None] | None) -> None:
+    """Register or clear the desktop window folder backend (reserved for ``APP-T01``)."""
+    global _CUSTOM_FOLDER_BACKEND
+    _CUSTOM_FOLDER_BACKEND = backend
+
+
+def _invoke_picker(target: Callable[..., str | Path | None], *, title: str) -> str | Path | None:
+    try:
+        sig = inspect.signature(target)
+        accepts_title = "title" in sig.parameters or any(
+            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+        )
+    except (TypeError, ValueError):
+        accepts_title = False
+    return target(title=title) if accepts_title else target()
+
+
+def pick_folder(
+    picker: Callable[..., str | Path | None] | None = None,
+    *,
+    title: str = "Select project folder",
+) -> str | None:
+    """Acquire the single-dialog lock and obtain one folder path from the native dialog or injected double."""
+    if not _DIALOG_LOCK.acquire(blocking=False):
+        raise _already_open()
+    try:
+        target = picker if picker is not None else (
+            _CUSTOM_FOLDER_BACKEND if _CUSTOM_FOLDER_BACKEND is not None else folder_picker
+        )
+        selected = _invoke_picker(target, title=title)
+        if selected is None:
+            return None
+        return str(os.fspath(selected))
+    finally:
+        _DIALOG_LOCK.release()

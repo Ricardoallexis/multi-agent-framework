@@ -424,3 +424,85 @@ def test_the_registry_follow_read_skips_the_folder_check_so_open_follow_must_run
         registry.read_items_unchecked(f"claude:{CLAUDE_ID}", after="nope")
     with pytest.raises(InvalidSessionId):
         registry.read_items_unchecked("nope")
+
+
+def test_list_sessions_with_folder_id_returns_cli_and_linked_runs_sorted(stores):
+    from multiagent.run_request import RunRequest
+
+    folder_dir = stores.tmp / "project_folder"
+    folder_dir.mkdir()
+    other_dir = stores.tmp / "other_project_folder"
+    other_dir.mkdir()
+
+    services = make_services(stores, gui_session_roots=[])
+    try:
+        picked = services.project_folders.pick(picker=lambda: str(folder_dir))["folder"]
+        other_picked = services.project_folders.pick(picker=lambda: str(other_dir))["folder"]
+        assert services.project_folders.pick(picker=lambda: None) == {"cancelled": True, "folder": None}
+
+        write_claude(stores, CLAUDE_ID, cwd=folder_dir)
+        write_codex(stores, CODEX_ID, cwd=folder_dir)
+        write_claude(stores, CLAUDE_OTHER, cwd=stores.other)
+
+        services.tasks.create_group("G1", "Group 1", actor="test", authorized=True)
+        services.tasks.create_task("G1", "G1-T1", "Task 1", actor="test", continuity={"folder_id": picked["id"]})
+        services.tasks.create_task("G1", "G1-T2", "Task 2", actor="test", continuity={"folder_id": other_picked["id"]})
+
+        linked_run = services.system.store.create_run(
+            RunRequest(workflow_id="w", project_name="linked-folder-run", task_id="G1-T1"), 4, 300
+        )["id"]
+        services.system.store.create_run(
+            RunRequest(workflow_id="w", project_name="other-folder-run", task_id="G1-T2"), 4, 300
+        )
+        add_framework_run(services, name="unlinked-run")
+
+        page = services.sessions.list_sessions(folder_id=picked["id"])
+        assert page["hint"] is None
+        returned_ids = ids(page)
+        assert set(returned_ids) == {f"claude:{CLAUDE_ID}", f"codex:{CODEX_ID}", f"framework:{linked_run}"}
+        assert returned_ids[0] == f"framework:{linked_run}"
+        updated = [row["updated_at"] for row in page["sessions"]]
+        assert updated == sorted(updated, reverse=True)
+        run_row = next(row for row in page["sessions"] if row["id"] == f"framework:{linked_run}")
+        assert run_row["cwd"] == picked["path"]
+
+        # Filtering by cwd without folder_id still excludes framework runs
+        cwd_only = services.sessions.list_sessions(cwd=str(folder_dir))
+        assert set(ids(cwd_only)) == {f"claude:{CLAUDE_ID}", f"codex:{CODEX_ID}"}
+
+        # Unavailable folder preserves linked framework run history without returning external sessions
+        removable = stores.tmp / "removable_folder"
+        removable.mkdir()
+        rem_picked = services.project_folders.pick(picker=lambda: str(removable))["folder"]
+        services.tasks.create_task("G1", "G1-T3", "Task 3", actor="test", continuity={"folder_id": rem_picked["id"]})
+        rem_run = services.system.store.create_run(
+            RunRequest(workflow_id="w", project_name="removable-run", task_id="G1-T3"), 4, 300
+        )["id"]
+        removable.rmdir()
+        rem_page = services.sessions.list_sessions(folder_id=rem_picked["id"])
+        assert ids(rem_page) == [f"framework:{rem_run}"]
+        assert rem_page["hint"] is None
+
+        err = error_of(services.sessions.list_sessions, folder_id="fld-missing0000")
+        assert (err.code, err.status) == ("not_found", 404)
+    finally:
+        services.runs.close()
+
+
+def test_list_sessions_reads_the_project_folders_once_per_request(stores, monkeypatch):
+    folder_dir = stores.tmp / "once_folder"
+    folder_dir.mkdir()
+    services = make_services(stores, gui_session_roots=[])
+    try:
+        services.project_folders.pick(picker=lambda: str(folder_dir))
+        calls = []
+        real_list = services.project_folders.list
+        monkeypatch.setattr(services.project_folders, "list", lambda **kw: calls.append(kw) or real_list(**kw))
+
+        assert services.sessions.list_sessions()["hint"] is None
+        assert len(calls) == 1
+        calls.clear()
+        assert services.sessions.counts()["hint"] is None
+        assert len(calls) == 1
+    finally:
+        services.runs.close()

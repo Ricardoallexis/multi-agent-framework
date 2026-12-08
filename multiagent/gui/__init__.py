@@ -49,6 +49,7 @@ from .packages_api import add_package_routes
 from .plans_api import add_plans_routes
 from .pending_api import add_pending_routes
 from .project_api import add_project_routes
+from .project_folders_api import add_project_folder_routes
 from .runs import build_router as build_runs_router
 from .security import ApprovalSessions, GUISecurityHeadersMiddleware, require_json, require_token
 from .sessions_api import add_session_routes
@@ -153,6 +154,7 @@ def mount_gui(app: FastAPI) -> None:
     add_executor_activation_routes(api, services)  # /gui/api/executors/* "Activate" (EJE-T01)
     add_setup_routes(api, services)  # /gui/api/setup/* (INS-T05)
     add_project_routes(api, services)  # /gui/api/projects (PRY-T03)
+    add_project_folder_routes(api, services)  # /gui/api/project-folders (CAR-T01)
     add_document_alerts_routes(api, services)
     add_continuity_routes(api, services)  # /gui/api/continuity/* (CNT-T06)
     add_evaluation_routes(api, services)  # /gui/api/evaluations/* (EVA-T03, read only)

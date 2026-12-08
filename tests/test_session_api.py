@@ -400,3 +400,36 @@ def test_the_list_resolves_the_projects_of_a_page_in_one_query(world, monkeypatc
     page = world.client.get("/gui/api/sessions", headers=world.auth).json()
     assert len(page["sessions"]) >= 5 and len(calls) == 1
     assert {"alt-INV-T01", "mkt-INV-T01"} <= set(calls[0])
+
+
+def test_http_sessions_filter_by_folder_id_and_404_when_missing(tmp_path):
+    from multiagent.run_request import RunRequest
+
+    stores = make_stores(tmp_path)
+    folder_dir = tmp_path / "picked_project"
+    folder_dir.mkdir()
+    services = make_services(stores, gui_session_roots=[])
+    write_claude(stores, CLAUDE_ID, cwd=folder_dir)
+    write_claude(stores, CLAUDE_OTHER, cwd=stores.other)
+    picked = services.project_folders.pick(picker=lambda: str(folder_dir))["folder"]
+    services.tasks.create_group("G1", "Group 1", actor="test", authorized=True)
+    services.tasks.create_task("G1", "G1-T1", "Task 1", actor="test", continuity={"folder_id": picked["id"]})
+    run_id = services.system.store.create_run(
+        RunRequest(workflow_id="w", project_name="folder-http-run", task_id="G1-T1"), 4, 300
+    )["id"]
+    add_framework_run(services, name="unlinked-http-run")
+    token = ensure_token(services.settings.gui_token_file)
+    auth = {"Authorization": f"Bearer {token}"}
+    try:
+        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+            res = client.get("/gui/api/sessions", params={"folder_id": picked["id"]}, headers=auth)
+            assert res.status_code == 200, res.text
+            payload = res.json()
+            assert [s["id"] for s in payload["sessions"]] == [f"framework:{run_id}", f"claude:{CLAUDE_ID}"]
+            assert payload["sessions"][0]["cwd"] == picked["path"]
+
+            missing = client.get("/gui/api/sessions", params={"folder_id": "fld-doesnotexist"}, headers=auth)
+            assert missing.status_code == 404
+            assert missing.json()["detail"]["code"] == "not_found"
+    finally:
+        services.runs.close()

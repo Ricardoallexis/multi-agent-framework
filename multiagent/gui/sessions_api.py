@@ -28,11 +28,11 @@ def add_session_routes(api: APIRouter, sessions: SessionServices,
 
     @api.get("/sessions")
     def list_sessions(source: str | None = None, surface: str | None = None, cwd: str | None = None,
-                      since: str | None = None, until: str | None = None, text: str | None = None,
-                      limit: int = DEFAULT_LIST_LIMIT, after: str | None = None):
+                      folder_id: str | None = None, since: str | None = None, until: str | None = None,
+                      text: str | None = None, limit: int = DEFAULT_LIST_LIMIT, after: str | None = None):
         """Sessions, newest first; empty with a ``hint`` until ``gui_session_roots`` is configured."""
-        return sessions.list_sessions(source=source, surface=surface, cwd=cwd, since=since, until=until,
-                                      text=text, limit=limit, after=after)
+        return sessions.list_sessions(source=source, surface=surface, cwd=cwd, folder_id=folder_id,
+                                      since=since, until=until, text=text, limit=limit, after=after)
 
     @api.get("/sessions/{session_id}")
     def get_session(session_id: str):

@@ -59,6 +59,7 @@ from .installed import InstalledServices
 from .plan_autoadvance import PlanAutoAdvance
 from .plan_proposals import PlanProposalServices
 from ..planning import PlanningServices
+from .project_folders import ProjectFolderServices
 from .projects import ProjectServices
 from .reports import build_run_report, render_run_report_markdown
 from .runs import RunServices
@@ -91,6 +92,7 @@ __all__ = [
     "PlanServices",
     "PlanProposalServices",
     "PlanningServices",
+    "ProjectFolderServices",
     "ProjectServices",
     "build_run_report",
     "render_run_report_markdown",
@@ -141,6 +143,7 @@ class ApplicationServices:
         self.executors = ExecutorServices(self)
         self.assignment = AssignmentServices(self, adapters=self.executors.build_adapters)
         self.sessions = SessionServices(self)
+        self.project_folders = ProjectFolderServices(self)
         self.projects = ProjectServices(self)
         self.activities = ActivityServices(self)
         self.usage = UsageServices(self)
