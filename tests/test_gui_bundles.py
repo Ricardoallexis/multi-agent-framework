@@ -27,6 +27,7 @@ from multiagent import cli
 from multiagent.bundles import load_bundle
 from multiagent.config import Settings
 from multiagent.gui import __main__ as gui_main
+from multiagent.gui.token import read_token
 from multiagent.run_request import RunRequest
 from multiagent.services import ApplicationServices
 from multiagent.workflow_validation import WorkflowDefinitionError, parse_workflow_document
@@ -242,7 +243,7 @@ def server(tmp_path, monkeypatch):
 def serve(server, **kwargs) -> TestClient:
     gui_main.run(port=8123, no_browser=True, **kwargs)
     assert len(server.started) == 1
-    token = server.token_file.read_text(encoding="ascii").strip()
+    token = read_token(server.token_file)   # sealed with DPAPI on Windows (SEC-T06): never read it as text
     client = TestClient(server.started[0], base_url="http://localhost", headers={"Authorization": f"Bearer {token}"})
     client.__enter__()
     return client

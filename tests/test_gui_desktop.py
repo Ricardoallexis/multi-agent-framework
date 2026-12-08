@@ -35,7 +35,7 @@ from multiagent.config import PROJECT_ROOT, Settings
 from multiagent.gui import STATIC_DIR, desktop, desktop_picker, events
 from multiagent.gui import __main__ as gui_main
 from multiagent.gui.security import APPROVAL_COOKIE
-from multiagent.gui.token import ensure_token
+from multiagent.gui.token import ensure_token, read_token
 from multiagent.services import ApplicationServices
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -193,7 +193,7 @@ def test_the_window_opens_the_gui_without_the_token_in_its_address(desktop_env, 
 
     fake = use(monkeypatch, FakeWebview(page))
     assert gui_main.run(port=PORT) == "window"
-    token = desktop_env.token_file.read_text(encoding="utf-8").strip()
+    token = read_token(desktop_env.token_file)   # sealed with DPAPI on Windows (SEC-T06): never read it as text
     window = fake.windows[0]
     assert window.url == ORIGIN + "/gui/" and "#" not in window.url and token not in window.url
     assert seen["first"]["token"] == token and seen["first"]["approval"]   # handed over once...
@@ -283,7 +283,7 @@ def test_the_bridge_serves_an_ipv6_gui_once_across_threads_and_never_raises():
 # ---------------------------------------------------------------- the browser fallback and --desktop / --browser
 def test_without_pywebview_the_gui_opens_in_the_browser(desktop_env, capsys):
     assert gui_main.run(port=PORT) == "browser_fallback"
-    token = desktop_env.token_file.read_text(encoding="utf-8").strip()
+    token = read_token(desktop_env.token_file)   # sealed with DPAPI on Windows (SEC-T06): never read it as text
     assert desktop_env.opened == [f"{ORIGIN}/gui/#token={token}&approval=" + desktop_env.opened[0].split("approval=")[1]]
     assert len(desktop_env.served) == 1 and FakeServer.instances == []
     out = capsys.readouterr().out
