@@ -38,6 +38,7 @@ export default {
   "shell.list_read_failed": "Could not read the list of {kinds}; it will retry automatically.",
   "shell.or": " or ",
   "shell.session_roots_hint": "Claude, Codex, and Copilot sessions need allowed folders (gui_session_roots). See “Sessions” for details.",
+  "shell.session_roots_hint_simple": "To see your Claude, Codex and Copilot sessions here, choose a project folder in “New session”.",
   "shell.workflows": "Workflows",
   "shell.no_project": "No project",
   "shell.unassigned": "Unassigned",

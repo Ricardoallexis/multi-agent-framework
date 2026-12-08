@@ -519,12 +519,21 @@ export const HELP = {
   },
   "chat.folder": {
     "title": "Project folder",
-    "hint": "Choose the folder agents work in; they only read it until you allow edits.",
+    "hint": "An executor works here, read only until you allow edits; Coordinator and Single session just group the chat.",
     "more": [
       "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
       "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
       "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
       "Remove only takes a folder off this list and never touches its files."
+    ]
+  },
+  "chat.folder_sessions": {
+    "title": "Work in this folder",
+    "hint": "Select one to open it: a CLI session opens in Sessions, a run opens its thread.",
+    "more": [
+      "It lists the CLI sessions that ran in this folder and the framework runs linked to it.",
+      "Only the most recent ones appear here.",
+      "Opening one does not resume or change it."
     ]
   },
   "palette.search": {

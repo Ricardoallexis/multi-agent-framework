@@ -259,7 +259,7 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
     last_opened_at: "2026-12-07T10:00:00Z", available: true, unavailable_reason: null, warnings: [], ...extra });
   const warn = (...codes) => codes.map((code) => ({ code, message: "Server text for " + code }));
   const calls = [];
-  const api = { folders: [], connections: [], executors: [], pick: null, routes: {} };
+  const api = { folders: [], connections: [], executors: [], pick: null, routes: {}, sessions: {} };
   const folderId = (path) => decodeURIComponent(path.split("/")[4]);
   globalThis.fetch = async (path, options = {}) => {
     const method = options.method || "GET";
@@ -291,6 +291,10 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
         api.folders = api.folders.filter((item) => item !== found);
         return reply({ removed: true, id: found.id });
       }
+    }
+    if (path.startsWith("/gui/api/sessions?") && method === "GET") {   // GUI5-T27: the sessions linked to a folder
+      const folderId = new URLSearchParams(path.slice(path.indexOf("?") + 1)).get("folder_id");
+      return reply({ sessions: api.sessions[folderId] || [], next_cursor: null, warnings: [], hint: null });
     }
     if (/^\/gui\/api\/approvals\/[^/]+\/challenge$/.test(path)) return reply({ code: "one-use-code", expires_in: 60, sha256: "same" });
     if (/^\/gui\/api\/approvals\/[^/]+\/decision$/.test(path)) return reply({ id: "apr-1", state: "approved" });
@@ -359,7 +363,10 @@ def test_the_folder_row_sits_above_the_context_row_and_lists_folders_only_when_o
       const root = await mount("en");
       const shell = byClass(root, "ns-composer-shell");
       const order = shell.childNodes.filter((node) => node.nodeType === 1).map((node) => node.getAttribute("class"));
-      const listedBeforeOpen = calls.some((call) => call.path.startsWith("/gui/api/project-folders"));
+      // GUI5-T27: the start screen reads the list once for «Recent folders»; the row's menu reads it again when it opens.
+      await waitUntil(() => calls.some((call) => call.path === "/gui/api/project-folders"), 5000, "recent folders read");
+      await pause(60);
+      const listedBeforeOpen = calls.filter((call) => call.path.startsWith("/gui/api/project-folders")).length;
       const button = byClass(root, "ns-folder-btn");
       let focused = 0;
       button.focus = () => { focused += 1; };
@@ -406,7 +413,7 @@ def test_the_folder_row_sits_above_the_context_row_and_lists_folders_only_when_o
       render(null, root);
     """)
     assert out["order"][:2] == ["ns-folder", "ns-composer-context"]
-    assert out["listedBeforeOpen"] is False
+    assert out["listedBeforeOpen"] == 1
     assert out["empty"]["label"] == "Folder: choose a project folder…" and out["empty"]["pill"] is False
     assert "Folder:" not in out["empty"]["where"]
     first, second = out["rows"]
@@ -419,13 +426,14 @@ def test_the_folder_row_sits_above_the_context_row_and_lists_folders_only_when_o
     assert out["afterEscape"] == {"expanded": "false", "focused": 1, "prevented": True}
     assert out["chosen"] == {"title": SITE, "hidden": [SITE], "pill": "Read only",
                              "where": out["chosen"]["where"], "open": False}
-    assert "Folder: site-web (Read only)" in out["chosen"]["where"]
+    assert "Folder: site-web (groups this conversation; agents do not work in it)" in out["chosen"]["where"]
     assert out["warnings"] == [WARNINGS["en"]["wide_folder"], WARNINGS["en"]["cloud_synced"]]
     assert out["codes"] is False
     assert out["afterRemove"] == {"label": "Folder: Desktop", "rows": [SITE, r"D:\Shared\Desktop"]}
     assert out["cleared"]["pill"] is False and out["cleared"]["warn"] is False
     assert "Folder:" not in out["cleared"]["where"]
     assert out["calls"] == [
+        ["GET", "/gui/api/project-folders", None],
         ["GET", "/gui/api/project-folders", None],
         ["GET", "/gui/api/project-folders", None],
         ["PATCH", "/gui/api/project-folders/fld-1", {"touch": True}],
@@ -455,11 +463,12 @@ def test_the_five_folder_warnings_read_in_plain_words_in_english_and_spanish():
       }
       console.log(JSON.stringify(results));
     """)
-    for lang, label, permission in (("en", "Folder", "Read only"), ("es", "Carpeta", "Solo lectura")):
+    for lang, label, permission, note in (("en", "Folder", "Read only", "groups this conversation; agents do not work in it"),
+                                          ("es", "Carpeta", "Solo lectura", "agrupa esta conversación; los agentes no trabajan en ella")):
         case = out[lang]
         assert case["warnings"] == [WARNINGS[lang][code] for code in ALL_WARNINGS], lang
         assert case["label"] == f"{label}: workspace" and case["pill"] == permission and case["codes"] is False, lang
-        assert f"{label}: workspace ({permission})" in case["where"], lang
+        assert f"{label}: workspace ({note})" in case["where"], lang
 
 
 @needs_node
@@ -514,7 +523,7 @@ def test_can_edit_needs_the_persons_confirmation_and_goes_back_to_read_only_at_o
         ["PATCH", "/gui/api/project-folders/fld-1/permission", {"permission": "write", "approval_id": "apr-1"}],
     ]
     assert "write" in out["granted"]["pill"].split() and out["granted"]["note"] is False
-    assert "Folder: site-web (Can edit)" in out["granted"]["where"]
+    assert "Folder: site-web (groups this conversation; agents do not work in it)" in out["granted"]["where"]
     assert out["backFlow"] == [["PATCH", "/gui/api/project-folders/fld-1/permission", {"permission": "read"}]]
     assert out["refused"] == {"error": "This window has no approval session. Open the GUI again from its start link.",
                               "pill": "Read only", "writes": 1}
@@ -527,6 +536,8 @@ def test_an_unavailable_folder_blocks_sending_and_a_link_says_to_choose_the_real
       api.folders = [folder("fld-9", "old-drive", { path: "E:\\old-drive", available: false,
         unavailable_reason: "drive_or_folder_missing" })];
       await chooseRow(root, 1, "old-drive");
+      // GUI5-T27: the start screen lists the folder's runs first; that read is not a send.
+      await waitUntil(() => calls.some((call) => call.path.startsWith("/gui/api/sessions?folder_id=fld-9")), 5000, "folder sessions");
       type(root, "Tidy the notes");
       await pause();
       const before = calls.length;
@@ -639,7 +650,7 @@ def test_a_single_session_run_is_linked_to_the_chosen_folder_but_its_preview_is_
       console.log(JSON.stringify({ summary, previews, created }));
       render(null, root);
     """)
-    assert "Folder: site-web (Read only)" in out["summary"]
+    assert "Folder: site-web (groups this conversation; agents do not work in it)" in out["summary"]
     assert out["previews"] and not [keys for keys in out["previews"] if "folder_id" in keys]
     assert out["created"]["folder_id"] == "fld-1" and out["created"]["inputs"] == {"task": "Write a summary"}
 

@@ -23,6 +23,7 @@ import {
   cardDescription, connectionLabel, createConversation, createSecretReview, currentQuestion, executorLaunchBody, formSeed, inputsPath,
   folderButtonText, folderErrorText, folderFrameworkRisk, folderPermissionText, folderUnavailableText, folderWarningLines,
   folderWhereText, withFolder,
+  folderContextBody, folderContextText, folderLinkText, folderResumePlan, folderSessionRows,   // GUI5-T27
   cardOrigin, originLabel, interpretBody, isSecretReviewRequired, loadCatalog, officeConnectionData,
   officeExecutionModes, officeLevelRequiredText, officeLimitNotice, officeModelOptions, officeModelValue, officeOptions,
   officeRequestBody,
@@ -33,8 +34,9 @@ import {
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
-import { navigate, officeHref, routeHref, threadHref, useRoute } from "./route.js";
-import { readNewSessionMode, writeNewSessionMode } from "./shell-state.js";
+import { navigate, officeHref, parseRoute, routeHref, threadHref, useRoute } from "./route.js";
+import { readNewSessionFolder, readNewSessionMode, writeNewSessionFolder, writeNewSessionMode } from "./shell-state.js";
+import { statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft } from "./thread-model.js";
 import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
@@ -172,12 +174,13 @@ function RunsList({ runs }) {
   </div>`;
 }
 
-function RecentConversations({ recent }) {
+// GUI5-T27: «View all» opens «All conversations» (#sessions) in simple mode, where «Runs» is not shown; #runs in advanced.
+function RecentConversations({ recent, simple }) {
   if (recent.error) return html`<p class="message error" role="alert">${errorText(recent.error)}</p>`;
   const runs = recent.runs || [];
   return html`<section class="ns-recent" aria-labelledby="ns-recent-title">
     <div class="ns-recent-head"><h2 id="ns-recent-title">${t("new_session.recent_conversations")}</h2>
-      <a class="btn text" href=${routeHref("runs")} ...${helpFor("chat.runs")}>${t("new_session.view_all_conversations")}</a>
+      <a class="btn text" href=${routeHref(simple ? "sessions" : "runs")} ...${helpFor("chat.runs")}>${t("new_session.view_all_conversations")}</a>
       <${Help} topic="chat.runs" compact=${true} />
     </div>
     ${recent.runs === null
@@ -369,14 +372,15 @@ function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWrit
 
 // GUI5-T26: the «Folder» row of the box (option B: its own row above the context row). The person picks a folder in this
 // PC's own folder window (the server's dialog, or the desktop app's when it offers one) and never types a path; the folders
-// chosen before are read only when the list opens. Agents only read a folder until the person confirms «Can edit» on this
+// chosen before are read again when the list opens (GUI5-T27: the start screen reads them once for «Recent folders», and
+// onList/onRemoved keep that list in step with this one). Agents only read a folder until the person confirms «Can edit» on this
 // screen (a one-use approval, as «Activar»); going back to read only needs nothing. The warnings say the risks in plain words
 // and never block; «Remove» takes a folder off the list and touches no file. The choice itself lives in NewSession.
 const FOLDERS_PATH = "/gui/api/project-folders";
 const folderPath = (id, action = "") => FOLDERS_PATH + "/" + encodeURIComponent(id) + (action ? "/" + action : "");
 const approvalPath = (id, action) => "/gui/api/approvals/" + encodeURIComponent(id) + "/" + action;
 
-function FolderBar({ token, folder, onFolder }) {
+function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState({ folders: null, error: null });
   const [busy, setBusy] = useState("");
@@ -403,6 +407,7 @@ function FolderBar({ token, folder, onFolder }) {
       if (!alive.current) return;
       const folders = Array.isArray(data?.folders) ? data.folders : [];
       setList({ folders, error: null });
+      if (onList) onList(folders);
       // The chosen folder is shown as the list has it now (moved, unplugged or gone from the list).
       if (folder) onFolder(folders.find((item) => item.id === folder.id) || null);
     } catch (failure) { if (alive.current) setList({ folders: [], error: asError(failure) }); }
@@ -431,6 +436,7 @@ function FolderBar({ token, folder, onFolder }) {
     await apiPost(folderPath(item.id, "remove"), token, {});
     if (!alive.current) return;
     setList((current) => ({ ...current, folders: (current.folders || []).filter((row) => row.id !== item.id) }));
+    if (onRemoved) onRemoved(item.id);
     if (folder?.id === item.id) onFolder(null);
     chooseButton.current?.focus();
   });
@@ -527,6 +533,68 @@ function FolderBar({ token, folder, onFolder }) {
   </div>`;
 }
 
+// GUI5-T27: «Recent folders», the start screen of «New session» while no folder is chosen. One click resumes a folder: its
+// office, area, project and mode come back (NewSession.resumeFolder) and no executor is chosen or turned on. A folder that
+// cannot be reached is never chosen: the click only says why. «+ Choose folder…» opens the same folder window as the row.
+// The full path is the card's title; the card shows it shortened, and in simple mode no id or internal key.
+const RECENT_FOLDER_LIMIT = 4;
+
+function RecentFolders({ list, offices, simple, busy, opening, notice, onResume, onChoose }) {
+  const folders = (list.folders || []).slice(0, RECENT_FOLDER_LIMIT);
+  return html`<section class="ns-folders" aria-labelledby="ns-folders-title">
+    <div class="ns-folders-head"><h2 id="ns-folders-title">${t("new_session.recent_folders")}</h2>
+      <span class="ns-folders-actions"><button type="button" class="btn text ns-folders-choose" disabled=${busy}
+        ...${helpFor("chat.folder", { scope: "recent-folders" })} onClick=${onChoose}>${t("new_session.folder_choose")}</button>
+      <${Help} topic="chat.folder" compact=${true} scope="recent-folders" /></span>
+    </div>
+    ${opening && html`<p class="muted small" role="status">${opening}</p>`}
+    ${notice && html`<p class="ns-folders-note" role="status">${notice}</p>`}
+    ${list.folders === null && !list.error
+      ? html`<p class="muted small" role="status" aria-busy="true">${t("new_session.recent_folders_loading")}</p>`
+      : list.error ? html`<p class="muted small">${t("new_session.recent_folders_failed")}</p>`
+      : folders.length === 0 ? html`<p class="muted small">${t("new_session.recent_folders_empty")}</p>`
+      : html`<div class="ns-folders-grid">${folders.map((item) => {
+        const gone = item.available === false;
+        const context = folderContextText(item, offices, simple);
+        return html`<button key=${item.id} type="button" class=${"ns-folder-card" + (gone ? " unavailable" : "")} title=${item.path}
+          disabled=${busy} ...${helpFor("chat.folder", { scope: "recent-folders" })} onClick=${() => onResume(item)}>
+          <span class="ns-folder-card-head"><span class="ns-folder-card-name">${item.name || item.path}</span>
+            <span class=${"ns-folder-card-badge" + (!gone && item.permission === "write" ? " write" : "")}>${folderPermissionText(item)}</span></span>
+          <span class="ns-folder-card-path">${item.path}</span>
+          ${context && html`<span class="ns-folder-card-meta">${context}</span>`}
+          <span class="sr-only">${t("new_session.resume_folder")}</span>
+        </button>`;
+      })}</div>`}
+  </section>`;
+}
+
+// GUI5-T27: «In <folder>» once a folder is chosen: the CLI sessions that ran in it (they open in «Sessions») and the runs of
+// the framework linked to it (they open their thread). NewSession reads them (GET /gui/api/sessions?folder_id=<id>, CAR-T01)
+// once per chosen folder, so moving to the folder's office does not read them again; reading changes nothing.
+const FOLDER_SESSION_LIMIT = 6;
+
+function FolderSessions({ folder, state }) {
+  const current = state.folderId === folder.id ? state : { rows: null, error: null };
+  const rows = current.rows || [];
+  return html`<section class="ns-folders ns-folder-sessions" aria-labelledby="ns-folder-sessions-title">
+    <div class="ns-folders-head"><h2 id="ns-folder-sessions-title" title=${folder.path}>${t("new_session.folder_sessions", { name: folder.name || folder.path })}</h2>
+      <${Help} topic="chat.folder_sessions" compact=${true} scope="folder-sessions" /></div>
+    ${current.rows === null
+      ? html`<p class="muted small" role="status" aria-busy="true">${t("new_session.folder_sessions_loading")}</p>`
+      : current.error ? html`<p class="muted small">${t("new_session.folder_sessions_failed")}</p>`
+      : rows.length === 0 ? html`<p class="muted small">${t("new_session.folder_sessions_empty")}</p>`
+      : html`<div class="ns-folders-grid">${rows.map((row) => {
+        const info = sessionStatusInfo(row.status);
+        return html`<a key=${row.id} class="ns-folder-session" href=${row.run ? threadHref(row.runId) : routeHref("sessions", row.id)}
+          ...${helpFor("chat.folder_sessions", { scope: "folder-sessions" })}>
+          <span class="ns-folder-session-title">${row.title}</span>
+          <span class="ns-folder-session-meta">${[row.kind, info.label].filter(Boolean).join(" · ")}</span>
+          <span class="sr-only">${t("new_session.open_folder_session")}</span>
+        </a>`;
+      })}</div>`}
+  </section>`;
+}
+
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 // GUI5-T26: the «Folder» row comes first; while the chosen folder cannot be reached, nothing is sent from the box.
 function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
@@ -611,6 +679,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
 export function SingleSession({
   token, mock, connections, task, onTaskChange, project, projects, onProject, onMode, onForm,
   initialProvider = "", onSwitchExecutor = null, officeControl = null, folder = null, folderControl = null,
+  onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [model, setModel] = useState("");
@@ -691,6 +760,7 @@ export function SingleSession({
         ...body, idempotency_key: attempt.current.key,
       });
       attempt.current = { fingerprint: "", key: "" };
+      if (onLaunched) onLaunched();
       location.hash = threadHref(run.id);
     } catch (failure) { setError(asError(failure)); setBusy(false); }
   };
@@ -728,7 +798,7 @@ export function SingleSession({
     ${error && html`<p class="message error" role="alert">${folderErrorText(error) || errorText(error)}</p>`}
     ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")}>
       <p><strong>${t("new_session.model")}:</strong> ${displayKnownModel(model)}</p><p><strong>${t("new_session.project")}:</strong> ${project || t("new_session.single_session")}</p>
-      ${folder && html`<p title=${folder.path}><strong>${t("new_session.folder")}:</strong> ${folder.name || folder.path} (${folderPermissionText(folder)})</p>`}
+      ${folder && html`<p title=${folder.path}><strong>${t("new_session.folder")}:</strong> ${folder.name || folder.path} (${folderLinkText(folder)})</p>`}
       <p><strong>${t("new_session.task")}:</strong> ${task}</p>
       <${PreviewPanel} preview=${preview} error=${null} loading=${false} headingLevel=${currentMode() === "simple" ? 3 : 4} />
       <p class="muted small">${t("new_session.launch_ready")}</p>
@@ -790,6 +860,7 @@ function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
   initialExecutorId = "", onSwitchModel = null, officeControl = null, folder = null, folderControl = null,
+  onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(initialExecutorId);
@@ -891,6 +962,7 @@ function SingleExecutorSession({
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
       setLaunched({ task_id: result.task_id, launch: result.launch });
       setReady(false);
+      if (onLaunched) onLaunched();
     } catch (failure) {
       const err = asError(failure);
       setLaunchError(err);
@@ -1062,6 +1134,12 @@ export function NewSession({ token, mock }) {
   const [draft, setDraft] = useState(restored ? restored.draft : "");
   const [project, setProject] = useState("");
   const [folder, setFolder] = useState(null);                        // GUI5-T26: the project folder of «Folder»
+  const [recentFolders, setRecentFolders] = useState({ folders: null, error: null });   // GUI5-T27: «Recent folders»
+  const [folderSessions, setFolderSessions] = useState({ folderId: "", rows: null, error: null });   // GUI5-T27: «In <folder>»
+  const [folderNotice, setFolderNotice] = useState("");             // GUI5-T27: why a recent folder was not opened
+  const [folderWork, setFolderWork] = useState({ kind: "", name: "" });   // GUI5-T27: "resume" or "pick" while it runs
+  const resumeKind = useRef(null);                                  // GUI5-T27: the mode a resume asks for after its route
+  const folderRestored = useRef(false);                             // GUI5-T27: the folder of before a reload, once
   const [followUpNotice, setFollowUpNotice] = useState(false);
   const [projects, setProjects] = useState([]);
   const [recentRuns, setRecentRuns] = useState({ runs: null, error: null });
@@ -1154,6 +1232,98 @@ export function NewSession({ token, mock }) {
       dispatch({ type: "project", project: value });
       if (currentQuestion(store.current)?.key === PROJECT_KEY) setDraft(value);
     }
+  }
+
+  // GUI5-T27: the chosen folder is remembered by its id only (shell-state.js), never by its path; the recent list follows it.
+  function chooseFolder(next) {
+    setFolder(next || null);
+    setFolderNotice("");
+    writeNewSessionFolder(next?.id || "");
+    if (next?.id) setRecentFolders((current) => (current.folders
+      ? { ...current, folders: [next, ...current.folders.filter((item) => item.id !== next.id)] } : current));
+  }
+
+  function forgetFolder(id) {
+    setRecentFolders((current) => (current.folders
+      ? { ...current, folders: current.folders.filter((item) => item.id !== id) } : current));
+  }
+
+  // GUI5-T27: after a launch the folder keeps the context it used (office, area, project, mode), so one click on it brings
+  // that context back. Best effort: the run is already launched, and a failure here changes nothing on the screen.
+  function saveFolderContext(context) {
+    const chosen = folder;
+    if (!chosen?.id || chosen.available === false) return;
+    apiPatch(folderPath(chosen.id), token, folderContextBody(context)).then((data) => {
+      const saved = data?.folder;
+      if (!saved?.id) return;
+      setFolder((current) => (current?.id === saved.id ? saved : current));
+      setRecentFolders((current) => (current.folders
+        ? { ...current, folders: current.folders.map((item) => (item.id === saved.id ? saved : item)) } : current));
+    }, () => {});
+  }
+
+  // GUI5-T27: one click on a recent folder. A folder that cannot be reached is never chosen (the click only says why); a
+  // reachable one is touched, chosen, and its office, area, project and mode come back. No executor is chosen or turned on.
+  async function resumeFolder(item) {
+    if (folderWork.kind) return;
+    if (item.available === false) { setFolderNotice(folderUnavailableText(item)); return; }
+    setFolderNotice("");
+    setFolderWork({ kind: "resume", name: item.name || item.path });
+    try {
+      const data = await apiPatch(folderPath(item.id), token, { touch: true });
+      const chosen = data?.folder || item;
+      if (chosen.available === false) {   // it became unreachable after the list was read: say why, never choose it
+        setRecentFolders((current) => (current.folders
+          ? { ...current, folders: current.folders.map((row) => (row.id === chosen.id ? chosen : row)) } : current));
+        setFolderNotice(folderUnavailableText(chosen));
+        return;
+      }
+      const plan = folderResumePlan(chosen, officeList.loading || officeList.error ? null : officeList.offices);
+      if (plan.areaId) {
+        // An area that is no longer in its office is dropped; the office itself is checked by its route.
+        const detail = await apiGet(OFFICE_LIST_PATH + "/" + encodeURIComponent(plan.officeId), token).catch(() => null);
+        if (!(Array.isArray(detail?.areas) && detail.areas.some((area) => area?.id === plan.areaId))) plan.areaId = "";
+      }
+      chooseFolder(chosen);
+      applyResume(plan);
+    } catch (failure) {
+      const error = asError(failure);
+      setFolderNotice(folderErrorText(error) || errorText(error));
+      if (failure?.status === 404) forgetFolder(item.id);
+    } finally { setFolderWork({ kind: "", name: "" }); }
+  }
+
+  function applyResume(plan) {
+    setUnknownOfficeNotice(plan.officeGone);
+    chooseProject(plan.project);
+    const kind = plan.officeId ? (plan.areaId || plan.mode !== "single" ? "" : "single") : plan.mode;
+    if (!plan.officeId && kind) writeNewSessionMode(kind === "orchestrator" ? "orchestrator" : "single");
+    const target = plan.officeId ? officeHref(plan.officeId, plan.areaId || null) : "#new";
+    const next = parseRoute(target);
+    const nextKey = [next.kind, next.kind === "office" ? next.office : "", next.kind === "office" ? next.area : null].join("|");
+    if (nextKey !== routeKey) {
+      resumeKind.current = kind || null;   // the route change below resets the screen, then applies this mode
+      location.hash = target;
+      return;
+    }
+    if (kind === "single-executor") chooseExecutor("");
+    else if (kind) setSessionKind(kind);
+  }
+
+  // GUI5-T27: «+ Choose folder…» of the start screen opens the same folder window as the «Folder» row.
+  async function pickFolder() {
+    if (folderWork.kind) return;
+    setFolderNotice("");
+    setFolderWork({ kind: "pick", name: "" });
+    try {
+      const desktop = globalThis.multiagentDesktop;
+      const result = desktop && typeof desktop.pickFolder === "function"
+        ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+      if (result && !result.cancelled && result.folder) chooseFolder(result.folder);
+    } catch (failure) {
+      const error = asError(failure);
+      setFolderNotice(folderErrorText(error) || errorText(error));
+    } finally { setFolderWork({ kind: "", name: "" }); }
   }
 
   // Every change of the conversation goes through the pure reducer; this returns the new state at once. The writing box is
@@ -1329,7 +1499,10 @@ export function NewSession({ token, mock }) {
     setView("chat");
     setFormInitial(null);
     setFollowUpNotice(false);
-    setSessionKind(route.kind === "office" ? (officeArea ? "single" : "orchestrator") : readNewSessionMode());
+    const resumed = resumeKind.current;   // GUI5-T27: the mode of a resumed folder, once
+    resumeKind.current = null;
+    if (resumed === "single-executor") setSingleExecutorId("");
+    setSessionKind(resumed || (route.kind === "office" ? (officeArea ? "single" : "orchestrator") : readNewSessionMode()));
     if (route.kind === "office") setUnknownOfficeNotice(false);
   }, [route.kind, officeId, officeArea]);
 
@@ -1387,6 +1560,41 @@ export function NewSession({ token, mock }) {
     });
     return () => { active = false; };
   }, [token, runId]);
+
+  // GUI5-T27: the folders chosen before, read for «Recent folders». The first answer also brings back the folder chosen before
+  // a reload (by its id), or forgets that id once the folder is no longer in the list. A folder that cannot be reached now is
+  // not chosen, as with its card; its id stays, so it comes back once its drive is connected again.
+  useEffect(() => {
+    if (runId) return undefined;
+    let active = true;
+    apiGet(FOLDERS_PATH, token).then((data) => {
+      if (!active) return;
+      const folders = Array.isArray(data?.folders) ? data.folders : [];
+      setRecentFolders({ folders, error: null });
+      if (folderRestored.current) return;
+      folderRestored.current = true;
+      const stored = readNewSessionFolder();
+      if (!stored) return;
+      const found = folders.find((item) => item.id === stored);
+      if (!found) writeNewSessionFolder("");
+      else if (found.available !== false) setFolder((current) => current || found);
+    }, (failure) => {
+      if (active) setRecentFolders({ folders: [], error: asError(failure) });
+    });
+    return () => { active = false; };
+  }, [token, runId]);
+
+  useEffect(() => {
+    if (runId || !folder?.id) return undefined;
+    let active = true;
+    const folderId = folder.id;
+    setFolderSessions({ folderId, rows: null, error: null });
+    apiGet("/gui/api/sessions?folder_id=" + encodeURIComponent(folderId) + "&limit=" + FOLDER_SESSION_LIMIT, token).then(
+      (data) => { if (active) setFolderSessions({ folderId, rows: folderSessionRows(data?.sessions), error: null }); },
+      (failure) => { if (active) setFolderSessions({ folderId, rows: [], error: asError(failure) }); },
+    );
+    return () => { active = false; };
+  }, [token, folder?.id, runId]);
 
   const question = currentQuestion(conv);
   const currentOfficePrivacyState = officePrivacy.officeId === effectiveOfficeId ? officePrivacy : null;
@@ -1911,6 +2119,9 @@ export function NewSession({ token, mock }) {
       const run = await apiPost("/gui/api/runs", token, { ...body, idempotency_key: attempt.current.key });
       attempt.current = { fingerprint: "", key: "" };
       dispatch({ type: "launched", runId: run.id });
+      saveFolderContext({   // GUI5-T27
+        officeId, areaId: officeArea || "", project: body.project_name, mode: officeSingle ? "single" : "orchestrator",
+      });
       location.hash = threadHref(run.id);
     } catch (failure) {
       setLaunchError(asError(failure));
@@ -1995,19 +2206,29 @@ export function NewSession({ token, mock }) {
   }
   const projectChoices = project && !projects.includes(project) ? [project, ...projects] : projects;
   const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />`;
-  const folderControl = html`<${FolderBar} token=${token} folder=${folder} onFolder=${setFolder} />`;
+  const folderControl = html`<${FolderBar} token=${token} folder=${folder} onFolder=${chooseFolder}
+    onList=${(folders) => setRecentFolders({ folders, error: null })} onRemoved=${forgetFolder} />`;
   const folderBlocked = Boolean(folder) && folder.available === false;
+  // GUI5-T27: the start screen to resume a folder: «Recent folders» while none is chosen, «In <folder>» once one is.
+  const folderStart = folder
+    ? html`<${FolderSessions} folder=${folder} state=${folderSessions} />`
+    : !officeId && html`<${RecentFolders} list=${recentFolders} offices=${officeList.offices} simple=${currentMode() === "simple"}
+      busy=${Boolean(folderWork.kind)} notice=${folderNotice}
+      opening=${folderWork.kind === "resume" ? t("new_session.resuming_folder", { name: folderWork.name })
+        : folderWork.kind === "pick" ? t("new_session.folder_choosing") : ""}
+      onResume=${resumeFolder} onChoose=${pickFolder} />`;
   if (sessionKind === "single" && !officeId) return html`<div class="ns">
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}
     <${SingleSession} token=${token} mock=${mock} connections=${connections.data}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider} officeControl=${officeControl}
-    folder=${folder} folderControl=${folderControl}
+    folder=${folder} folderControl=${folderControl} onLaunched=${() => saveFolderContext({ project, mode: "single" })}
     onSwitchExecutor=${(executorId, keptTask) => {
       setDraft(keptTask); setSingleExecutorId(executorId); setSessionKind("single-executor");
     }} />
     ${followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
+    ${folderStart}
   </div>`;
   if (sessionKind === "single-executor" && !officeId) return html`<div class="ns">
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
@@ -2015,10 +2236,11 @@ export function NewSession({ token, mock }) {
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}
-    folder=${folder} folderControl=${folderControl}
+    folder=${folder} folderControl=${folderControl} onLaunched=${() => saveFolderContext({ mode: "single-executor" })}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
     }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")} />
+    ${folderStart}
   </div>`;
 
   const { n, total } = progress(conv);
@@ -2100,7 +2322,8 @@ export function NewSession({ token, mock }) {
       }} />
     ${officeId && conv.phase === "welcome" && html`<${OfficeStarters} groups=${officeGroups} disabled=${busy}
       onPick=${typing} />`}
-    ${welcome && html`<${RecentConversations} recent=${recentRuns} />`}
+    ${welcome && folderStart}
+    ${welcome && html`<${RecentConversations} recent=${recentRuns} simple=${simpleMode} />`}
     ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class=${currentMode() === "simple" ? "sr-only" : "muted small"} role="status" aria-live="polite">${status}</p>`}
     <${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}

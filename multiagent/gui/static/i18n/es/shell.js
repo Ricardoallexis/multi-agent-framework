@@ -38,6 +38,7 @@ export default {
   "shell.list_read_failed": "No se pudo leer la lista de {kinds}; se reintentará sola.",
   "shell.or": " ni de ",
   "shell.session_roots_hint": "Las sesiones de Claude, Codex y Copilot necesitan carpetas permitidas (gui_session_roots). En «Sesiones» se explica cómo.",
+  "shell.session_roots_hint_simple": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nueva sesión».",
   "shell.workflows": "Workflows",
   "shell.no_project": "Sin proyecto",
   "shell.unassigned": "Sin asignar",
@@ -598,12 +599,21 @@ export default {
   },
   "help.chat.folder": {
     "title": "Carpeta del proyecto",
-    "hint": "Elige la carpeta en la que trabajan los agentes; solo la leen hasta que permitas editar.",
+    "hint": "Aquí trabaja un ejecutor (solo lee si no permites editar); Coordinador y Sesión única solo agrupan la charla.",
     "more": [
       "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
       "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
       "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
       "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
+    ]
+  },
+  "help.chat.folder_sessions": {
+    "title": "Lo hecho en esta carpeta",
+    "hint": "Pulsa una para abrirla: una sesión de CLI se abre en Sesiones y una ejecución, en su hilo.",
+    "more": [
+      "Muestra las sesiones de CLI que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
+      "Aquí solo aparecen las más recientes.",
+      "Abrirla no la retoma ni la cambia."
     ]
   },
   "help.customize.pin": {

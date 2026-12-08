@@ -815,3 +815,243 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
         assert interaction["panelText"].startswith("Contexto" if name.startswith("es_") else "Context")
         assert interaction["labelHelp"] == {"expanded": "true", "hint": "The name set for this instance. It also appears in the tab title." if name.startswith("en_") else "Es el nombre que se puso a esta instancia. También aparece en el título de la pestaña.",
                                              "title": "Forty character instance label for QA 01", "moreVisible": True}
+
+
+@needs_node
+@needs_edge
+def test_empty_new_session_with_recent_folders_and_the_global_list_fits_at_desktop_and_phone_widths(tmp_path):
+    """GUI5-T27: the real «New session» start screen inside the real Shell, simple mode, with four recent folders (a long one,
+    a synced one and an unreachable one) above the global list of recent conversations, at 1280, 390 and 375 px."""
+    script = r"""
+      import { spawn } from "node:child_process";
+      import { existsSync, readFileSync } from "node:fs";
+      import { createServer as createHttpServer } from "node:http";
+      import { createServer as createNetServer } from "node:net";
+      import { extname, resolve } from "node:path";
+
+      const staticDir = resolve(process.argv[1]);
+      const edge = process.argv[2];
+      const profile = process.argv[3];
+      const MIME = { ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
+        ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json; charset=utf-8" };
+      const freePort = () => new Promise((res) => {
+        const s = createNetServer();
+        s.listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); });
+      });
+      const page = `<!doctype html><html><head><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1">
+        <link rel="stylesheet" href="/gui/static/app.css"><link rel="stylesheet" href="/gui/static/panels.css">
+        <link rel="stylesheet" href="/gui/static/new-session.css">
+        </head><body><div id="app"></div><script type="module">
+          import { html, render } from "/gui/static/vendor/htm-preact-standalone.module.js";
+          import { Shell } from "/gui/static/js/shell.js";
+          import { NewSession } from "/gui/static/js/new-session.js";
+          import { setLanguage } from "/gui/static/js/i18n.js";
+          import { setCurrentMode } from "/gui/static/js/gui-mode.js";
+          import { writeHelpMode } from "/gui/static/js/shell-state.js";
+          const LONG = "quarterly-reports-and-shared-drafts-for-every-regional-office-2027";
+          const folders = [
+            { id: "fld-1", name: LONG, path: "D:\\\\Projects\\\\Clients\\\\Example\\\\" + LONG, permission: "write",
+              office_id: "cafe", area_id: null, project_name: "Menu", mode: "orchestrator", available: true, warnings: [] },
+            { id: "fld-2", name: "Shared notes", path: "D:\\\\Sync\\\\OneDrive\\\\Shared notes", permission: "read", office_id: null,
+              area_id: null, project_name: null, mode: "single", available: true, warnings: [{ code: "cloud_synced", message: "x" }] },
+            { id: "fld-3", name: "old-drive", path: "E:\\\\old-drive", permission: "read", office_id: null, area_id: null,
+              project_name: null, mode: "single-executor", available: false, unavailable_reason: "drive_or_folder_missing", warnings: [] },
+            { id: "fld-4", name: "site-web", path: "D:\\\\Projects\\\\site-web", permission: "read", office_id: null, area_id: null,
+              project_name: null, mode: null, available: true, warnings: [] },
+          ];
+          const runs = [
+            { id: "run-1", title: "Weekly menu for the three shops and the catering orders", status: "completed", project_name: "Menu" },
+            { id: "run-2", title: "Supplier list", status: "waiting_approval", project_name: "Menu" },
+          ];
+          const reply = (payload) => new Response(JSON.stringify(payload), { status: 200, headers: { "Content-Type": "application/json" } });
+          window.fetch = async (input) => {
+            const path = String(input);
+            if (path === "/gui/api/project-folders") return reply({ folders });
+            if (path === "/gui/api/offices") return reply({ offices: [{ id: "cafe", name: "Example Café" }] });
+            if (path.startsWith("/gui/api/runs")) return reply(runs);
+            if (path === "/gui/api/connections") return reply({ connections: [] });
+            if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+            if (path.startsWith("/gui/api/workflows") || path === "/gui/api/bundles") return reply([]);
+            return reply({});
+          };
+          window.__mount = ({ lang, help }) => {
+            setLanguage(lang);
+            setCurrentMode("simple");
+            writeHelpMode(help);
+            render(html\`<\${Shell} status="connected" statusText="Connected" mock=\${false} hasSubject=\${false}
+              sidebar=\${html\`<div>side</div>\`} panel=\${html\`<div>panel</div>\`}><\${NewSession} token="fake" mock=\${false} /><//>\`,
+              document.getElementById("app"));
+          };
+          window.__ready = true;
+        </script></body></html>`;
+      const httpServer = createHttpServer((req, res) => {
+        const urlPath = (req.url || "/").split("?")[0];
+        if (urlPath === "/test-new.html") {
+          res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+          res.end(page);
+          return;
+        }
+        if (urlPath.startsWith("/gui/static/")) {
+          const full = resolve(staticDir, urlPath.slice("/gui/static/".length));
+          if (full.startsWith(staticDir) && existsSync(full)) {
+            res.writeHead(200, { "Content-Type": MIME[extname(full)] || "application/octet-stream" });
+            res.end(readFileSync(full));
+            return;
+          }
+        }
+        res.writeHead(404);
+        res.end("not found");
+      });
+      const httpPort = await freePort();
+      await new Promise((r) => httpServer.listen(httpPort, "127.0.0.1", r));
+      const port = await freePort();
+      const browser = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
+        `--remote-debugging-port=${port}`, "--remote-debugging-address=127.0.0.1", `--user-data-dir=${profile}`, "about:blank"],
+        { stdio: "ignore" });
+      let ws;
+      try {
+        let version;
+        for (let i = 0; i < 150 && !version; i++) {
+          try { version = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json(); }
+          catch { await new Promise((r) => setTimeout(r, 100)); }
+        }
+        if (!version) throw new Error("Edge did not open its debugging port");
+        const target = await (await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: "PUT" })).json();
+        ws = new WebSocket(target.webSocketDebuggerUrl);
+        await new Promise((r, reject) => { ws.onopen = r; ws.onerror = reject; });
+        let next = 0;
+        const pending = new Map();
+        ws.onmessage = ({ data }) => {
+          const message = JSON.parse(data);
+          if (pending.has(message.id)) { pending.get(message.id)(message); pending.delete(message.id); }
+        };
+        const send = (method, params = {}) => new Promise((r) => {
+          const id = ++next;
+          pending.set(id, r);
+          ws.send(JSON.stringify({ id, method, params }));
+        }).then((message) => {
+          if (message.error) throw new Error(`${method}: ${message.error.message}`);
+          return message.result;
+        });
+        const evaluate = async (expression) => (await send("Runtime.evaluate",
+          { expression, returnByValue: true, awaitPromise: true })).result.value;
+        await send("Page.enable");
+        await send("Runtime.enable");
+        const cases = {};
+        for (const [width, height] of [[1280, 800], [390, 844], [375, 812]]) {
+          for (const lang of ["en", "es"]) for (const help of [false, true]) {
+            await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
+            await send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/test-new.html#new` });
+            for (let i = 0; i < 60; i++) {
+              if (await evaluate(`Boolean(window.__ready)`)) break;
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            await evaluate(`window.__mount(${JSON.stringify({ lang, help })}); true`);
+            for (let i = 0; i < 100; i++) {
+              if (await evaluate(`document.querySelectorAll(".ns-folder-card").length === 4 && document.querySelectorAll(".ns-recent-card").length > 0`)) break;
+              await new Promise((r) => setTimeout(r, 50));
+            }
+            await new Promise((r) => setTimeout(r, 100));
+            cases[`${width}_${lang}_${help ? "help" : "no_help"}`] = await evaluate(`(() => {
+              const shown = (el) => {
+                for (let cur = el; cur; cur = cur.parentElement) {
+                  const style = getComputedStyle(cur);
+                  if (style.display === "none" || style.visibility === "hidden") return false;
+                }
+                const r = el.getBoundingClientRect();
+                return r.width > 0 && r.height > 0;
+              };
+              // A help button is a 24 px circle whose ::after inset grows its touch area (app.css), as in the rest of the app.
+              const hit = (el) => { const r = el.getBoundingClientRect(); const grow = Math.max(0, -parseFloat(getComputedStyle(el, "::after").top) || 0);
+                return { left: r.left - grow, right: r.right + grow, top: r.top - grow, bottom: r.bottom + grow }; };
+              const overlaps = (a, b) => a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
+              const folders = document.querySelector(".ns-folders");
+              const recent = document.querySelector(".ns-recent");
+              const targets = [folders, recent].flatMap((section) => section ? [...section.querySelectorAll("a, button")] : []).filter(shown);
+              const boxes = targets.map((el) => ({ cls: el.className, box: hit(el) }));
+              const overlapping = [];
+              for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) {
+                if (overlaps(boxes[i].box, boxes[j].box)) overlapping.push([boxes[i].cls, boxes[j].cls]);
+              }
+              const cards = [...document.querySelectorAll(".ns-folder-card")].filter(shown);
+              const sectionBox = folders.getBoundingClientRect();
+              const longCard = cards.find((el) => el.title.includes("quarterly-reports"));
+              const longPath = longCard.querySelector(".ns-folder-card-path");
+              const longName = longCard.querySelector(".ns-folder-card-name");
+              const gone = cards.find((el) => el.title === "E:\\\\old-drive");
+              const composer = document.querySelector(".ns-composer");
+              // The box is sticky at the foot of the screen (GUI4-T04), so the order is read in the page, and once scrolled to
+              // the end the global list must sit above the box: nothing stays hidden under it.
+              const follows = (a, b) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+              const foldersFirst = follows(folders, recent) && sectionBox.bottom <= recent.getBoundingClientRect().top + .5;
+              // A target reached with the keyboard never stays under the sticky box (WCAG 2.4.11): from the top, focus each one
+              // in order, as Tab does, and nothing of it may sit under the box.
+              const scrollers = [...new Set([document.scrollingElement, ...document.querySelectorAll(".content, main")])].filter(Boolean);
+              scrollers.forEach((el) => { el.scrollTop = 0; });
+              const shell = document.querySelector(".ns-composer-shell");
+              const hiddenOnFocus = [];
+              for (const el of targets) {
+                el.focus();
+                const a = el.getBoundingClientRect();
+                const b = shell.getBoundingClientRect();
+                const hidden = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+                if (hidden > .5) hiddenOnFocus.push(el.className + " " + Math.round(hidden) + "/" + Math.round(a.height));
+              }
+              const shellHeight = Math.round(shell.getBoundingClientRect().height);
+              document.activeElement?.blur();
+              scrollers.forEach((el) => { el.scrollTop = el.scrollHeight; });
+              const uncovered = recent.getBoundingClientRect().bottom <= composer.getBoundingClientRect().top + .5;
+              return {
+                fits: document.documentElement.scrollWidth <= window.innerWidth,
+                cards: cards.length,
+                recentCards: [...document.querySelectorAll(".ns-recent-card")].filter(shown).length,
+                viewAll: [...recent.querySelectorAll("a.btn")].filter(shown).map((el) => el.getAttribute("href")),
+                minTarget: Math.min(...boxes.map(({ box }) => Math.min(box.right - box.left, box.bottom - box.top))),
+                small: boxes.filter(({ box }) => Math.min(box.right - box.left, box.bottom - box.top) < 44).map(({ cls }) => cls),
+                overlapping,
+                cardsInside: cards.every((el) => { const r = el.getBoundingClientRect(); return r.left >= sectionBox.left - .5 && r.right <= sectionBox.right + .5; }),
+                cardsUnclipped: cards.every((el) => el.scrollWidth <= el.clientWidth + 1),
+                longTitle: longCard.title,
+                pathEllipsis: getComputedStyle(longPath).textOverflow === "ellipsis" && longPath.scrollWidth > longPath.clientWidth,
+                nameInside: longName.getBoundingClientRect().right <= longCard.getBoundingClientRect().right + .5,
+                goneBadge: gone.querySelector(".ns-folder-card-badge")?.textContent || "",
+                foldersAboveRecent: foldersFirst,
+                recentAboveComposer: follows(recent, composer) && uncovered,
+                helpCount: [...folders.querySelectorAll(".help-toggle")].filter(shown).length,
+                hiddenOnFocus,
+                shellHeight,
+              };
+            })()`);
+          }
+        }
+        console.log(JSON.stringify(cases));
+      } finally {
+        if (ws?.readyState === WebSocket.OPEN) {
+          try { await send("Browser.close"); } catch { /* Edge may have already closed. */ }
+        }
+        ws?.close();
+        browser.kill();
+        httpServer.close();
+      }
+    """
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-new-profile")],
+        capture_output=True, text=True, encoding="utf-8", timeout=120,
+    )
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(result.stdout)
+    assert len(cases) == 12
+    long_path = r"D:\Projects\Clients\Example\quarterly-reports-and-shared-drafts-for-every-regional-office-2027"
+    for name, m in cases.items():
+        assert m["fits"], f"{name}: horizontal overflow"
+        assert m["cards"] == 4, f"{name}: {m['cards']} recent folders shown"
+        assert m["recentCards"] >= 1 and m["viewAll"] == ["#sessions"], f"{name}: the global list is not reachable"
+        assert m["minTarget"] >= 44, f"{name}: targets under 44 px: {m['small']}"
+        assert not m["overlapping"], f"{name}: overlapping targets {m['overlapping']}"
+        assert m["cardsInside"] and m["cardsUnclipped"], f"{name}: a folder card leaves its section"
+        assert m["longTitle"] == long_path and m["pathEllipsis"] and m["nameInside"], f"{name}: the long path is not shortened"
+        assert m["goneBadge"] == ("Unavailable" if "_en_" in name else "No disponible"), name
+        assert m["foldersAboveRecent"] and m["recentAboveComposer"], f"{name}: sections out of order"
+        assert m["helpCount"] == (1 if name.endswith("_help") and not name.endswith("no_help") else 0), name
+        assert m["hiddenOnFocus"] == [], f"{name}: under the {m['shellHeight']} px box on focus: {m['hiddenOnFocus']}"

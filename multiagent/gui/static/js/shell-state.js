@@ -126,6 +126,20 @@ export function writeNewSessionMode(mode) {
   writeStored(NEW_SESSION_MODE_KEY, mode === "single" ? "single" : "orchestrator");
 }
 
+// GUI5-T27: «New session» opens again on the project folder chosen last. Only the folder's id is kept, never its path; the
+// start screen looks the id up in the server's list, so a folder taken off the list is forgotten. "" forgets the choice.
+const NEW_SESSION_FOLDER_KEY = "multiagent.gui.new-session-folder";
+const FOLDER_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function readNewSessionFolder() {
+  const value = readStored(NEW_SESSION_FOLDER_KEY);
+  return typeof value === "string" && FOLDER_ID.test(value) ? value : "";
+}
+
+export function writeNewSessionFolder(id) {
+  writeStored(NEW_SESSION_FOLDER_KEY, typeof id === "string" && FOLDER_ID.test(id) ? id : "");
+}
+
 /* GUI3-T07 */
 // «Personalizar» changes three stored choices (the pinned sections, the modes of the cards, help mode). Whoever draws one of
 // them hears the change through onChoiceChange as { pinned } | { modes } | { help }: the value travels with the message, so the

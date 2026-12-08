@@ -16,7 +16,7 @@ import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, buildGroups, countsOf, isCurrent, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, projectRows, runItems, sessionItems } from "./sidebar-model.js";
+import { activityItems, appLabel, buildGroups, countsOf, isCurrent, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeSectionOpen } from "./shell-state.js";
@@ -354,7 +354,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
       aria-busy=${activitiesMode ? (activityData.loaded && !activityData.loading ? "false" : "true") : (data.loaded ? "false" : "true")}>${summary}</p>
     ${activitiesMode && activityData.failed && html`<p class="message error small" role="alert">${t("shell.activities_read_failed")}</p>`}
     ${!activitiesMode && data.failed.length > 0 && html`<p class="message error small" role="alert">${t("shell.list_read_failed", { kinds: data.failed.join(t("shell.or")) })}</p>`}
-    ${!activitiesMode && data.loaded && data.hint && data.sessions.length === 0 && html`<p class="muted small">${t("shell.session_roots_hint")}</p>`}
+    ${!activitiesMode && data.loaded && data.hint && data.sessions.length === 0 && html`<p class="muted small">${t(sessionRootsHint(mode))}</p>`}
     <div class="side-groups">
       ${recentGroups.map((group) => html`<${Group} key=${group.key} group=${group} route=${route} now=${now} />`)}
     </div>

@@ -364,3 +364,56 @@ def test_the_help_texts_exist_and_the_css_block_is_marked():
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     block = css[css.index("/* SIM-T02 */"):]
     assert ".advanced-only" in block and "style=" not in block and "url(" not in block
+
+
+@needs_node
+def test_simple_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_setting():
+    # GUI5-T27 (fault 1b): with no session roots and no sessions, the simple sidebar never shows the internal setting
+    # gui_session_roots; it invites to choose a project folder in «New session». Advanced mode keeps its technical note.
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    script = DOM_PRELUDE + r"""
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage } = await import(__I18N__);
+      const { render, html } = await import(__PREACT__);
+      const { Sidebar } = await import(__SIDEBAR__);
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        if (path.startsWith("/gui/api/sessions")) return reply({ sessions: [], next_cursor: null, warnings: [],
+          hint: "Set gui_session_roots in the settings." });
+        if (path.startsWith("/gui/api/runs")) return reply([]);
+        if (path === "/gui/api/offices") return reply({ offices: [] });
+        if (path === "/gui/api/projects") return reply([]);
+        return reply({});
+      };
+      const out = {};
+      for (const mode of ["simple", "advanced"]) for (const lang of ["en", "es"]) {
+        setLanguage(lang);
+        setCurrentMode(mode);
+        location._hash = "#new";
+        const root = document.createElement("div");
+        render(html`<${Sidebar} token="fake" status="connected" route=${{ section: "new", id: null }} sections=${[]} mode=${mode} />`, root);
+        await waitUntil(() => allElements(root).some((node) => hasClass(node, "side-summary")
+          && node.getAttribute("aria-busy") === "false"), 5000, mode + " " + lang);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        out[mode + "_" + lang] = allElements(root).filter((node) => node.localName === "p").map((node) => node.textContent);
+        render(null, root);
+      }
+      process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
+    """
+    script = script.replace("__GUI_MODE__", uri("gui-mode.js")).replace("__I18N__", uri("i18n.js")) \
+        .replace("__PREACT__", json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())) \
+        .replace("__SIDEBAR__", uri("sidebar.js"))
+    result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8",
+                            cwd=STATIC_DIR, timeout=60)
+    assert result.returncode == 0, result.stderr
+    out = json.loads(result.stdout)
+    invite = {"en": "To see your Claude, Codex and Copilot sessions here, choose a project folder in “New session”.",
+              "es": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nueva sesión»."}
+    for lang in ("en", "es"):
+        simple = out[f"simple_{lang}"]
+        assert invite[lang] in simple, simple
+        assert not [text for text in simple if "gui_session_roots" in text], simple
+        assert [text for text in out[f"advanced_{lang}"] if "gui_session_roots" in text], out[f"advanced_{lang}"]

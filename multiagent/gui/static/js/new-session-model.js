@@ -127,8 +127,76 @@ export function folderButtonText(folder) {
   return folder ? t("new_session.folder_label", { name: folder.name || folder.path }) : t("new_session.folder_none");
 }
 
+// GUI5-T27: Coordinator and Single session only link their conversation to the folder (the run keeps folder_id as data);
+// their agents neither work nor write there. Only an executor works in the folder, so only its summary shows the permission.
+export function folderLinkText(folder) {
+  return folder?.available === false ? t("new_session.folder_unavailable") : t("new_session.folder_link_note");
+}
+
 export function folderWhereText(folder) {
-  return folder ? t("new_session.folder_where", { name: folder.name || folder.path, permission: folderPermissionText(folder) }) : "";
+  return folder ? t("new_session.folder_where", { name: folder.name || folder.path, note: folderLinkText(folder) }) : "";
+}
+
+// GUI5-T27: «New session» as the start screen to resume a folder. The modes a folder remembers; anything else is not a mode.
+export const FOLDER_MODES = ["orchestrator", "single", "single-executor"];
+const FOLDER_MODE_KEYS = {
+  orchestrator: "new_session.coordinator_mode",
+  single: "new_session.single_session",
+  "single-executor": "new_session.single_executor_session",
+};
+
+// The line under a recent folder: its last office (by name; an id only in advanced mode, never in simple) and its last mode.
+export function folderContextText(folder, offices = [], simple = true) {
+  const office = (Array.isArray(offices) ? offices : []).find((item) => item?.id === folder?.office_id);
+  const officeText = office ? office.name || (simple ? t("new_session.unnamed_office") : office.id)
+    : folder?.office_id && !simple ? folder.office_id : "";
+  const modeKey = FOLDER_MODE_KEYS[folder?.mode];
+  return [officeText, modeKey ? t(modeKey) : ""].filter(Boolean).join(" · ");
+}
+
+// What one click on a recent folder brings back. An office that is no longer installed is dropped (offices === null: the list
+// is not read yet, so the office route checks it); an area only counts with its office; executors are not offered inside an
+// office, so a folder last used there with an executor goes back to Single session. No executor is ever chosen here.
+export function folderResumePlan(folder, offices = null) {
+  const wanted = typeof folder?.office_id === "string" ? folder.office_id : "";
+  const known = offices === null || (Array.isArray(offices) && offices.some((item) => item?.id === wanted));
+  const officeId = wanted && known ? wanted : "";
+  const mode = FOLDER_MODES.includes(folder?.mode) ? folder.mode : "";
+  return {
+    officeId,
+    areaId: officeId && typeof folder?.area_id === "string" ? folder.area_id : "",
+    mode: officeId && mode === "single-executor" ? "single" : mode,
+    project: typeof folder?.project_name === "string" ? folder.project_name : "",
+    officeGone: Boolean(wanted) && !officeId,
+  };
+}
+
+// The context a launch used, saved on its folder (PATCH /gui/api/project-folders/{id}); null clears a field. An executor
+// task has no project, so its body leaves the folder's project as it was.
+export function folderContextBody({ officeId = "", areaId = "", project, mode }) {
+  return {
+    office_id: officeId || null,
+    area_id: officeId && areaId ? areaId : null,
+    ...(project === undefined ? {} : { project_name: String(project || "").trim().slice(0, 200) || null }),
+    mode: FOLDER_MODES.includes(mode) ? mode : null,
+    touch: true,
+  };
+}
+
+// The rows of «In this folder»: the sessions of the CLI apps (to «Sessions») and the framework's runs (to their thread). A
+// subagent belongs to its session and is not listed; a run is named by its project, never by its workflow key.
+const SESSION_SOURCES = { claude: "Claude", codex: "Codex", copilot: "Copilot", antigravity: "Antigravity" };
+
+export function folderSessionRows(sessions) {
+  return (Array.isArray(sessions) ? sessions : []).filter((item) => item && typeof item.id === "string" && !item.parent_id)
+    .map((item) => {
+      const run = item.source === "framework";
+      const kind = run ? t("new_session.conversation") : SESSION_SOURCES[item.source] || "";
+      const title = run ? item.project_title || item.project_name || kind
+        : item.title || t("new_session.untitled_session");
+      return { id: item.id, run, runId: run ? String(item.native_id || item.id.slice("framework:".length)) : "",
+        title, kind: kind === title ? "" : kind, status: item.status || "unknown", when: item.updated_at || item.created_at || "" };
+    });
 }
 
 // The run body names the chosen folder (the server links the run to it); a body without a folder is left as it was.

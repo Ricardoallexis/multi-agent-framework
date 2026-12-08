@@ -432,6 +432,32 @@
 .ns-limit-note { margin: 0; }
 .ns-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ns-office-starters .ns-chips { gap: 6px; }
+/* GUI5-T27: the start screen to resume a folder. «Recent folders» (cards) while none is chosen, «In <folder>» once one is.
+   Every card is one target of at least 44 px; a long name or path is cut with … and the full path is the card's title. */
+.ns-folders { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ns-welcome .ns-folders { text-align: left; }
+.ns-folders-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-width: 0; }
+.ns-folders-head h2 { min-width: 0; margin: 0; font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.ns-folders-actions { display: inline-flex; align-items: center; gap: 12px; }   /* the help circle's 44 px target reaches 10 px out */
+.ns-folders-note { margin: 0; color: var(--text); font-size: .875rem; }
+.ns-folders-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.ns-folder-card, .ns-folder-session { display: flex; flex-direction: column; align-items: stretch; gap: 2px; min-width: 0;
+  min-height: var(--target); padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel);
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ns-folder-session { text-decoration: none; }   /* a card link: its border, hover and focus ring are the link cues */
+.ns-folder-card:hover:not(:disabled), .ns-folder-session:hover { background: var(--hover); border-color: var(--line-strong); }
+.ns-folder-card:focus-visible, .ns-folder-session:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ns-folder-card:disabled { cursor: progress; }
+.ns-folder-card.unavailable { color: var(--muted); }
+.ns-folder-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.ns-folder-card-name, .ns-folder-session-title { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-folder-card-badge { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: .75rem; }
+.ns-folder-card-badge.write { background: var(--warn-soft); color: var(--warn); }
+.ns-folder-card-path { min-width: 0; color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-folder-card-meta, .ns-folder-session-meta { min-width: 0; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+/* The box stays at the foot of the screen (sticky, GUI4-T04). A card or link reached with the keyboard scrolls up above it
+   instead of staying under it (WCAG 2.4.11); 24rem is a little more than the box is tall with help on (about 20rem). */
+.ns-folders a, .ns-folders button, .ns-recent a, .ns-recent button { scroll-margin-bottom: 24rem; }
 
 @media (max-width: 599.98px) {
   .ns-welcome { min-height: calc(100dvh - var(--bar-h) - 24px); }
@@ -446,6 +472,7 @@
   .ns-box-controls .ns-send { margin-left: auto; }
   .ns-recent-grid { grid-template-columns: minmax(0, 1fr); }
   .ns-recent-card:nth-child(n + 2) { display: none; }
+  .ns-folders-grid { grid-template-columns: minmax(0, 1fr); }
   .ns-where { justify-content: flex-start; }
 }
 

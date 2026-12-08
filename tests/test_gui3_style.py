@@ -19,7 +19,7 @@ CORE_SHEETS = [
 # marked by aria-current and the accent bar like the other rows. Recent cards use a border, hover,
 # focus ring, and arrow to identify their destination without an underline.
 ALLOWED_NO_UNDERLINE = {".skip-link", ".side-item", ".session-row", "a.btn", ".ns-card", ".sub-item",
-                        ".side .views a.side-link", ".ns-recent-card"}
+                        ".side .views a.side-link", ".ns-recent-card", ".ns-folder-session"}
 
 
 def all_sheets():
@@ -83,6 +83,19 @@ def test_recent_cards_have_visible_link_cues_without_an_underline():
     assert "background: var(--hover)" in hover and "border-color: var(--line-strong)" in hover
     assert "outline: 2px solid var(--accent)" in focus
     assert 'class="ns-recent-arrow" aria-hidden="true">→</span>' in view
+
+
+def test_folder_session_cards_have_visible_link_cues_without_an_underline():
+    # GUI5-T27: the sessions and runs of «In <folder>» are card links like the recent conversations.
+    css = strip_comments((STATIC_DIR / "new-session.css").read_text(encoding="utf-8"))
+    card = rule(css, ".ns-folder-session")          # the rule it shares with the folder cards
+    own = [body for prelude, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css) if prelude.strip() == ".ns-folder-session"]
+    assert "min-height: var(--target)" in card and "border: 1px solid var(--line)" in card and "text-align: left" in card
+    assert len(own) == 1 and "text-decoration: none" in own[0]
+    hover = rule(css, ".ns-folder-session:hover")
+    focus = rule(css, ".ns-folder-session:focus-visible")
+    assert "background: var(--hover)" in hover and "border-color: var(--line-strong)" in hover
+    assert "outline: 2px solid var(--accent)" in focus
 
 
 def test_document_text_keeps_scrolling_without_legacy_card_rules():

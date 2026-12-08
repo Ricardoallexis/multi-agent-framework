@@ -63,6 +63,10 @@ const RUN_DOT = {
 export const runDot = (status) => RUN_DOT[status] || "finished";
 
 export const NO_PROJECT = "shell.no_project";
+
+// GUI5-T27: with no CLI session to show, simple mode invites the person to choose a project folder in «New session»; only
+// advanced mode names the gui_session_roots setting.
+export const sessionRootsHint = (mode) => (mode === "simple" ? "shell.session_roots_hint_simple" : "shell.session_roots_hint");
 const noProjectLabel = () => t(NO_PROJECT);
 
 // Last part of a folder path, for both kinds of separator; "" when there is none.

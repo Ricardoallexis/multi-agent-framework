@@ -81,7 +81,7 @@ def test_home_composer_recent_cards_and_responsive_fit():
     view = (JS / "new-session.js").read_text(encoding="utf-8")
     css = CSS.read_text(encoding="utf-8")
     assert 't("new_session.home_title")' in view
-    assert '<${RecentConversations} recent=${recentRuns} />' in view
+    assert '<${RecentConversations} recent=${recentRuns} simple=${simpleMode} />' in view
     assert 'href=${threadHref(run.id)}' in view and 't("new_session.continue_conversation")' in view
     assert 't("new_session.where")' in view and 't("new_session.test_run_no_cost")' in view
     assert 't("new_session.start_with_office")' in view and "onPick=${typing}" in view
@@ -122,8 +122,10 @@ def test_recent_grid_uses_full_width_for_one_card_and_two_columns_for_more():
 
 @needs_node
 def test_recent_cards_keep_run_links_arrow_and_view_all_link():
+    # GUI5-T27 (fault 1a): «View all» opens «All conversations» (#sessions) in simple mode, where #runs is not shown, and
+    # keeps #runs in advanced mode; the cards stay links to their threads in both.
     source = (JS / "new-session.js").read_text(encoding="utf-8")
-    component = re.search(r"function RecentConversations\(\{ recent \}\) \{[\s\S]*?^\}", source, re.M)
+    component = re.search(r"function RecentConversations\(\{ recent, simple \}\) \{[\s\S]*?^\}", source, re.M)
     assert component is not None
     script = f"""
       import {{ html }} from {json.dumps((ROOT / "multiagent" / "gui" / "static" / "vendor" / "htm-preact-standalone.module.js").as_uri())};
@@ -139,31 +141,37 @@ def test_recent_cards_keep_run_links_arrow_and_view_all_link():
         nodes.push(node);
         visit(node.props?.children);
       }};
-      const render = (runs) => {{ nodes.length = 0; visit(RecentConversations({{recent:{{runs}}}})); return [...nodes]; }};
-      const one = render([{{id:"run-1",title:"First",status:"completed"}}]);
-      const oneCards = one.filter((node) => node.props?.class === "ns-recent-card");
-      const two = render([{{id:"run-1",title:"First",status:"completed"}},{{id:"run-2",title:"Second",status:"completed"}}]);
-      const twoCards = two.filter((node) => node.props?.class === "ns-recent-card");
-      console.log(JSON.stringify({{
-        oneHref:oneCards[0]?.props.href,
-        twoHrefs:twoCards.map((node) => node.props.href),
-        arrow:one.some((node) => node.props?.class === "ns-recent-arrow" && node.props?.["aria-hidden"] === "true"
-          && node.props.children === "→"),
-        viewAll:one.some((node) => node.type === "a" && node.props.href === "#runs"
-          && node.props.children === "View all conversations"),
-      }}));
+      const render = (runs, simple) => {{ nodes.length = 0; visit(RecentConversations({{recent:{{runs}}, simple}})); return [...nodes]; }};
+      const out = {{}};
+      for (const [mode, simple] of [["simple", true], ["advanced", false]]) {{
+        const one = render([{{id:"run-1",title:"First",status:"completed"}}], simple);
+        const oneCards = one.filter((node) => node.props?.class === "ns-recent-card");
+        const two = render([{{id:"run-1",title:"First",status:"completed"}},{{id:"run-2",title:"Second",status:"completed"}}], simple);
+        const twoCards = two.filter((node) => node.props?.class === "ns-recent-card");
+        out[mode] = {{
+          oneHref:oneCards[0]?.props.href,
+          twoHrefs:twoCards.map((node) => node.props.href),
+          arrow:one.some((node) => node.props?.class === "ns-recent-arrow" && node.props?.["aria-hidden"] === "true"
+            && node.props.children === "→"),
+          viewAll:one.filter((node) => node.type === "a" && node.props.children === "View all conversations")
+            .map((node) => node.props.href),
+        }};
+      }}
+      console.log(JSON.stringify(out));
     """
     result = subprocess.run(
         [NODE, "--input-type=module", "-e", script],
         capture_output=True, text=True, encoding="utf-8", timeout=30,
     )
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == {
-        "oneHref": "#new/run/run-1",
-        "twoHrefs": ["#new/run/run-1", "#new/run/run-2"],
-        "arrow": True,
-        "viewAll": True,
-    }
+    out = json.loads(result.stdout)
+    for mode, view_all in (("simple", "#sessions"), ("advanced", "#runs")):
+        assert out[mode] == {
+            "oneHref": "#new/run/run-1",
+            "twoHrefs": ["#new/run/run-1", "#new/run/run-2"],
+            "arrow": True,
+            "viewAll": [view_all],
+        }, mode
 
 
 @needs_node
@@ -513,3 +521,288 @@ def test_auto_effort_uses_existing_step_preferences_and_option_reason_precedence
     assert output["preserved"].startswith("Límite alcanzado")
     assert output["supplied"] == "Sin acceso."
     assert output["local"] == "No disponible en un área solo local."
+
+
+# -------- GUI5-T27: «New session» as the start screen to resume a project folder --------
+
+FOLDER_OFFICE_ROUTES = r"""
+      api.routes["GET /gui/api/offices"] = () => reply({ offices: [{ id: "bakery-01", name: "Bakery" }] });
+      api.routes["GET /gui/api/offices/bakery-01"] = () => reply({ id: "bakery-01", name: "Bakery",
+        areas: [{ id: "front-desk", name: "Front desk" }] });
+      api.routes["GET /gui/api/offices/bakery-01/scene"] = () => reply({ office: { id: "bakery-01" },
+        areas: [{ data_class: "non_sensitive" }] });
+      api.routes["GET /gui/api/offices/bakery-01/privacy"] = () => reply({ areas: [{ id: "front-desk",
+        data_class: "non_sensitive", cloud_effective: true }] });
+      const LONG = "D:\\Projects\\Clients\\Example\\quarterly-reports-and-shared-drafts-for-every-regional-office-2027";
+      api.folders = [
+        folder("fld-1", "site-web", { office_id: "bakery-01", area_id: "front-desk", project_name: "Spring menu", mode: "single" }),
+        folder("fld-2", "old-drive", { path: "E:\\old-drive", available: false, unavailable_reason: "drive_or_folder_missing",
+          mode: "orchestrator" }),
+        folder("fld-3", "notes", { mode: "single-executor", project_name: "Notes" }),
+        folder("fld-4", "archive", { office_id: "gone-office", mode: "orchestrator", path: LONG }),
+      ];
+      api.sessions["fld-1"] = [
+        { id: "claude:abc123", source: "claude", surface: "cli", native_id: "abc123", title: "Fix the header", status: "idle",
+          updated_at: "2026-12-07T10:00:00Z", parent_id: null },
+        { id: "claude:abc123:agent-1", source: "claude", surface: "cli", native_id: "agent-1", title: "", status: "idle",
+          updated_at: "2026-12-07T10:00:00Z", parent_id: "claude:abc123" },
+        { id: "framework:run-7", source: "framework", surface: "framework", native_id: "run-7", title: "ask_once",
+          project_name: "Spring menu", status: "completed", updated_at: "2026-12-07T09:00:00Z", parent_id: null },
+      ];
+      const cards = (root) => allByClass(root, "ns-folder-card");
+      const card = (root, name) => cards(root).find((node) => node.textContent.includes(name));
+"""
+
+
+@needs_node
+def test_one_click_on_a_recent_folder_restores_its_context_and_lists_its_sessions():
+    from tests.test_gui_project_folders import run_folder_scene
+
+    out = run_folder_scene(FOLDER_OFFICE_ROUTES + r"""
+      const root = await mount("en");
+      await waitUntil(() => cards(root).length === 4, 5000, "four recent folders");
+      const listed = cards(root).map((node) => ({ title: node.getAttribute("title"), text: node.textContent,
+        tag: node.localName, badge: allElements(node).find((item) => hasClass(item, "ns-folder-card-badge"))?.textContent }));
+      const section = byClass(root, "ns-folders").textContent;
+      const globalList = Boolean(byClass(root, "ns-recent"));
+      const before = calls.length;
+      // An unreachable folder is never chosen: nothing is sent and the screen keeps its context.
+      click(card(root, "old-drive"));
+      await waitUntil(() => Boolean(byClass(root, "ns-folders-note")), 5000, "unavailable note");
+      const unavailable = { note: byClass(root, "ns-folders-note").textContent, label: label(root), hash: location.hash,
+        sent: calls.slice(before).map((call) => call.method + " " + call.path) };
+      // One click on a reachable folder brings back its office, area, project and mode and lists what was done there.
+      const start = calls.length;
+      click(card(root, "site-web"));
+      await waitUntil(() => label(root) === "Folder: site-web" && location.hash === "#new/office/bakery-01/front-desk",
+        5000, "resumed in the office area");
+      await waitUntil(() => allByClass(root, "ns-folder-session").length === 2, 5000, "the folder's sessions");
+      const rows = allByClass(root, "ns-folder-session").map((node) => ({ href: node.getAttribute("href"), text: node.textContent }));
+      const modeValue = byId(root, "ns-mode-select").value;
+      click(byClass(root, "ns-plus"));
+      await waitUntil(() => Boolean(byId(root, "ns-project-select")), 5000, "project select");
+      const resumed = { rows, modeValue, project: byId(root, "ns-project-select").value,
+        recentFolders: cards(root).length, globalList: Boolean(byClass(root, "ns-recent")),
+        where: byClass(root, "ns-where").textContent,
+        sessions: calls.filter((call) => call.path.startsWith("/gui/api/sessions")).map((call) => call.path),
+        folderCalls: folderCalls(start), launches: calls.filter((call) => call.method === "POST").length };
+      render(null, root);
+      console.log(JSON.stringify({ listed, section, globalList, unavailable, resumed }));
+    """)
+    names = [card["text"] for card in out["listed"]]
+    assert [card["title"] for card in out["listed"]] == [
+        r"D:\Projects\Clients\Example\site-web", r"E:\old-drive", r"D:\Projects\Clients\Example\notes",
+        r"D:\Projects\Clients\Example\quarterly-reports-and-shared-drafts-for-every-regional-office-2027"]
+    assert all(card["tag"] == "button" for card in out["listed"])
+    assert "site-web" in names[0] and "Bakery" in names[0] and "Single session" in names[0]
+    assert [card["badge"] for card in out["listed"]] == ["Read only", "Unavailable", "Read only", "Read only"]
+    assert "Single session with executor" in names[2] and "Coordinator" in names[3]
+    assert "+ Choose folder…" in out["section"] and "Recent folders" in out["section"]
+    # Simple mode shows no internal key or id: no folder id, no office id, no mode key.
+    assert not re.search(r"fld-\d|bakery-01|gone-office|single-executor|orchestrator", out["section"]), out["section"]
+    assert out["globalList"] is True
+    assert out["unavailable"] == {
+        "note": "old-drive cannot be reached now: its drive or folder is missing. Connect it, or choose another folder.",
+        "label": "Folder: choose a project folder…", "hash": "#new", "sent": []}
+    resumed = out["resumed"]
+    assert resumed["folderCalls"] == [["PATCH", "/gui/api/project-folders/fld-1", {"touch": True}]]
+    assert resumed["modeValue"] == "single" and resumed["project"] == "Spring menu"
+    assert resumed["sessions"] == ["/gui/api/sessions?folder_id=fld-1&limit=6"]
+    assert [row["href"] for row in resumed["rows"]] == ["#sessions/claude%3Aabc123", "#new/run/run-7"]
+    assert "Fix the header" in resumed["rows"][0]["text"] and "Claude" in resumed["rows"][0]["text"]
+    assert "Spring menu" in resumed["rows"][1]["text"] and "ask_once" not in resumed["rows"][1]["text"]
+    assert resumed["recentFolders"] == 0 and resumed["globalList"] is True
+    assert "Bakery" in resumed["where"] and "Front desk" in resumed["where"]
+    assert resumed["launches"] == 0
+
+
+@needs_node
+def test_a_resumed_executor_folder_chooses_no_executor_and_a_missing_office_degrades_to_new_session():
+    from tests.test_gui_project_folders import run_folder_scene
+
+    out = run_folder_scene(FOLDER_OFFICE_ROUTES + r"""
+      api.connections = [{ id: "codex_cli", enabled: true, available: true }];
+      api.executors = [{ executor_id: "codex_cli", available: true, models: ["gpt-test"], efforts: [] }];
+      const executorRoot = await mount("en");
+      await waitUntil(() => cards(executorRoot).length === 4, 5000, "four recent folders");
+      click(card(executorRoot, "notes"));
+      const radio = () => allElements(executorRoot).find((node) => node.localName === "input" && node.value === "codex_cli");
+      await waitUntil(() => label(executorRoot) === "Folder: notes" && radio() && !radio().disabled, 5000, "executor session");
+      const executor = { title: byClass(executorRoot, "ns-title").textContent, checked: radio().checked, hash: location.hash,
+        posts: calls.filter((call) => call.method === "POST").map((call) => call.path) };
+      render(null, executorRoot);
+      const officeRoot = await mount("en");
+      await waitUntil(() => cards(officeRoot).length === 4, 5000, "four recent folders again");
+      click(card(officeRoot, "archive"));
+      await waitUntil(() => label(officeRoot) === "Folder: archive", 5000, "archive chosen");
+      await pause(60);
+      const missing = { hash: location.hash, mode: byId(officeRoot, "ns-mode-select").value,
+        notes: allElements(officeRoot).filter((node) => hasClass(node, "message")).map((node) => node.textContent) };
+      render(null, officeRoot);
+      console.log(JSON.stringify({ executor, missing }));
+    """)
+    assert out["executor"] == {"title": "Single session with executor", "checked": False, "hash": "#new", "posts": []}
+    assert out["missing"]["hash"] == "#new" and out["missing"]["mode"] == "orchestrator"
+    assert "That office is no longer available." in out["missing"]["notes"]
+
+
+@needs_node
+def test_the_chosen_folder_is_remembered_by_its_id_after_a_reload_and_forgotten_once_removed():
+    from tests.test_gui_project_folders import run_folder_scene
+
+    out = run_folder_scene(r"""
+      const memory = new Map();
+      window.localStorage = { getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+        setItem: (key, value) => { memory.set(key, String(value)); }, removeItem: (key) => { memory.delete(key); } };
+      api.folders = [folder("fld-1", "site-web")];
+      const first = await mount("en");
+      await waitUntil(() => allByClass(first, "ns-folder-card").length === 1, 5000, "one recent folder");
+      click(allByClass(first, "ns-folder-card")[0]);
+      await waitUntil(() => label(first) === "Folder: site-web", 5000, "chosen");
+      const stored = [...memory.entries()];
+      render(null, first);
+      const second = await mount("en");
+      await waitUntil(() => label(second) === "Folder: site-web", 5000, "the folder after a reload");
+      const reloaded = { cards: allByClass(second, "ns-folder-card").length, where: byClass(second, "ns-where").textContent };
+      render(null, second);
+      api.folders = [];
+      const third = await mount("en");
+      // The list is read (empty now): the stored id is forgotten, never turned into a folder.
+      await waitUntil(() => byClass(third, "ns-folders")?.textContent.includes("No folders yet."), 5000, "empty recent folders");
+      await pause(60);
+      const gone = { label: label(third), stored: [...memory.entries()] };
+      render(null, third);
+      console.log(JSON.stringify({ stored, reloaded, gone }));
+    """)
+    assert ["multiagent.gui.new-session-folder", "fld-1"] in out["stored"]
+    assert not [value for _key, value in out["stored"] if "\\" in value or "site-web" in value]
+    assert out["reloaded"]["cards"] == 0 and "Folder: site-web" in out["reloaded"]["where"]
+    assert out["gone"]["label"] == "Folder: choose a project folder…"
+    assert dict(out["gone"]["stored"]).get("multiagent.gui.new-session-folder", "") == ""
+
+
+@needs_node
+def test_a_folder_that_cannot_be_reached_is_never_chosen_after_a_reload_or_by_a_resume():
+    # A folder kept by its id but unreachable at the reload is not chosen (the id stays, so it comes back once its drive is
+    # connected); a folder that became unreachable after the list was read is not chosen by its card either.
+    from tests.test_gui_project_folders import run_folder_scene
+
+    out = run_folder_scene(r"""
+      const memory = new Map([["multiagent.gui.new-session-folder", "fld-1"]]);
+      window.localStorage = { getItem: (key) => (memory.has(key) ? memory.get(key) : null),
+        setItem: (key, value) => { memory.set(key, String(value)); }, removeItem: (key) => { memory.delete(key); } };
+      api.folders = [folder("fld-1", "old-drive", { path: "E:\\old-drive", available: false,
+        unavailable_reason: "drive_or_folder_missing" })];
+      const first = await mount("en");
+      await waitUntil(() => allByClass(first, "ns-folder-card").length === 1, 5000, "the unreachable folder listed");
+      await pause(60);
+      const reload = { label: label(first), stored: memory.get("multiagent.gui.new-session-folder"),
+        sessions: calls.filter((call) => call.path.startsWith("/gui/api/sessions")).length };
+      render(null, first);
+      api.folders = [folder("fld-2", "site-web")];
+      api.routes["PATCH /gui/api/project-folders/fld-2"] = () => reply({ folder: folder("fld-2", "site-web",
+        { available: false, unavailable_reason: "drive_or_folder_missing" }) });
+      const second = await mount("en");
+      await waitUntil(() => allByClass(second, "ns-folder-card").length === 1, 5000, "the reachable folder listed");
+      click(allByClass(second, "ns-folder-card")[0]);
+      await waitUntil(() => Boolean(byClass(second, "ns-folders-note")), 5000, "why it was not opened");
+      await pause(60);
+      const resumed = { label: label(second), note: byClass(second, "ns-folders-note").textContent, hash: location.hash,
+        badge: byClass(second, "ns-folder-card-badge").textContent, stored: memory.get("multiagent.gui.new-session-folder") };
+      render(null, second);
+      console.log(JSON.stringify({ reload, resumed }));
+    """)
+    assert out["reload"] == {"label": "Folder: choose a project folder…", "stored": "fld-1", "sessions": 0}
+    assert out["resumed"] == {
+        "label": "Folder: choose a project folder…",
+        "note": "site-web cannot be reached now: its drive or folder is missing. Connect it, or choose another folder.",
+        "hash": "#new", "badge": "Unavailable", "stored": ""}   # fld-1 left the list; fld-2 was never stored
+
+
+@needs_node
+def test_a_launch_saves_the_context_it_used_on_the_folder():
+    from tests.test_gui_project_folders import SINGLE_MODEL_SETUP, run_folder_scene
+
+    out = run_folder_scene(SINGLE_MODEL_SETUP + r"""
+      api.routes["POST /gui/api/runs"] = () => reply({ id: "run-1" });
+      api.routes["POST /gui/api/executors/launch"] = () => reply({ task_id: "task-1", launch: { outcome: "started" },
+        status: { task: { state: "submitted", status: "queued", sessions: [], attempts: [] } } });
+      api.folders = [folder("fld-1", "site-web")];
+      await chooseRow(root, 1, "site-web");
+      type(root, "Write a summary");
+      await pause();
+      click(buttonNamed(root, "Review and launch"));
+      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation");
+      windowListeners.get("hashchange")?.clear();     // the run thread is not part of this test
+      const single = calls.length;
+      click(buttonNamed(byClass(root, "ns-confirm"), "Launch"));
+      await waitUntil(() => folderCalls(single).length > 0, 5000, "context saved after the single session");
+      const singleCalls = folderCalls(single);
+      click(byClass(root, "ns-plus"));
+      await waitUntil(() => Boolean(buttonNamed(root, "Use an executor")), 5000, "executor entry");
+      click(buttonNamed(root, "Use an executor"));
+      const radio = () => allElements(root).find((node) => node.localName === "input" && node.value === "codex_cli");
+      await waitUntil(() => radio() && !radio().disabled, 5000, "Codex can be chosen");
+      radio().emit("change", { target: radio(), currentTarget: radio() });
+      await waitUntil(() => byId(root, "ns-executor-model")?.value === "gpt-test", 5000, "model");
+      type(root, "Fix the page title");
+      await pause();
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
+      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "executor confirmation");
+      const executor = calls.length;
+      click(buttonNamed(byClass(root, "ns-confirm"), "Approve and launch"));
+      await waitUntil(() => folderCalls(executor).length > 0, 5000, "context saved after the executor launch");
+      console.log(JSON.stringify({ singleCalls, executorCalls: folderCalls(executor) }));
+      render(null, root);
+    """)
+    assert out["singleCalls"] == [["PATCH", "/gui/api/project-folders/fld-1",
+                                   {"office_id": None, "area_id": None, "project_name": None, "mode": "single", "touch": True}]]
+    assert out["executorCalls"] == [["PATCH", "/gui/api/project-folders/fld-1",
+                                     {"office_id": None, "area_id": None, "mode": "single-executor", "touch": True}]]
+
+
+@needs_node
+def test_the_folder_says_it_only_groups_the_chat_in_coordinator_and_single_session():
+    # Coordinator and Single session only link the conversation to the folder (gui/runs.py keeps folder_id as data): the
+    # «Where» line and the single-session summary say so in English and Spanish; the executor summary keeps the permission.
+    from tests.test_gui_project_folders import SINGLE_MODEL_SETUP, run_folder_scene
+
+    out = run_folder_scene(r"""
+      const where = {};
+      for (const lang of ["en", "es"]) {
+        api.folders = [folder("fld-1", "site-web", { permission: "write" })];
+        const root = await mount(lang);
+        await waitUntil(() => allByClass(root, "ns-folder-card").length === 1, 5000, "one folder in " + lang);
+        click(allByClass(root, "ns-folder-card")[0]);
+        await waitUntil(() => byClass(root, "ns-where").textContent.includes("site-web"), 5000, "where in " + lang);
+        where[lang] = byClass(root, "ns-where").textContent;
+        render(null, root);
+      }
+      console.log(JSON.stringify(where));
+    """)
+    assert "Folder: site-web (groups this conversation; agents do not work in it)" in out["en"]
+    assert "Carpeta: site-web (agrupa esta conversación; los agentes no trabajan en ella)" in out["es"]
+    assert "Can edit" not in out["en"] and "Puede editar" not in out["es"]
+    summary = run_folder_scene(SINGLE_MODEL_SETUP + r"""
+      api.folders = [folder("fld-1", "site-web", { permission: "write" })];
+      await chooseRow(root, 1, "site-web");
+      type(root, "Write a summary");
+      await pause();
+      click(buttonNamed(root, "Review and launch"));
+      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation");
+      console.log(JSON.stringify(paragraphs(byClass(root, "ns-confirm"))));
+      render(null, root);
+    """)
+    assert "Folder: site-web (groups this conversation; agents do not work in it)" in summary
+
+
+def test_folder_help_says_where_agents_work_in_each_mode():
+    english = HELP_EN.read_text(encoding="utf-8")
+    spanish = HELP_ES.read_text(encoding="utf-8")
+    en_hint = re.search(r'"chat\.folder": \{\s*"title": "[^"]*",\s*"hint": "([^"]*)"', english)[1]
+    es_hint = re.search(r'"help\.chat\.folder": \{\s*"title": "[^"]*",\s*"hint": "([^"]*)"', spanish)[1]
+    assert en_hint == ("An executor works here, read only until you allow edits; "
+                       "Coordinator and Single session just group the chat.")
+    assert es_hint == ("Aquí trabaja un ejecutor (solo lee si no permites editar); "
+                       "Coordinador y Sesión única solo agrupan la charla.")
+    assert "the folder agents work in" not in en_hint.lower() and len(en_hint) <= 110 and len(es_hint) <= 110
