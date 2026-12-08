@@ -199,7 +199,8 @@ def test_token_file_creation(tmp_path):
     assert read_token(path) is None and ensure_token(path) != "short"
 
 
-def test_default_token_path_is_under_home():
+def test_default_token_path_is_under_home(monkeypatch):
+    monkeypatch.delenv("GUI_TOKEN_FILE", raising=False)  # conftest points it at a throwaway file
     settings = Settings(_env_file=None)
     assert settings.gui_token_file == (Path.home() / ".multiagent" / "gui-token").resolve()
 

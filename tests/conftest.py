@@ -36,3 +36,15 @@ def _no_real_skillspector(monkeypatch):
     from multiagent import bundle_scan
     real = bundle_scan.default_python
     monkeypatch.setattr(bundle_scan, "default_python", lambda env=None: None if env is None else real(env))
+
+
+@pytest.fixture(scope="session")
+def _gui_token_folder(tmp_path_factory):
+    return tmp_path_factory.mktemp("gui-token-home")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_gui_token(monkeypatch, _gui_token_folder):
+    """No test reads or writes the person's GUI token (~/.multiagent/gui-token): settings without a token file
+    take a throwaway one. A test that needs its own file, or the default path, sets or removes GUI_TOKEN_FILE."""
+    monkeypatch.setenv("GUI_TOKEN_FILE", str(_gui_token_folder / "gui-token"))
