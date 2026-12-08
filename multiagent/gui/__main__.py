@@ -39,9 +39,14 @@ def serve(app, *, host: str, port: int, stopped: str) -> None:
     print(stopped)
 
 
+def open_in_browser(url: str) -> None:
+    """Open ``url`` in the default browser a moment after the server starts listening."""
+    threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+
+
 def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
         bundles: Mapping[str, str | Path] | None = None, trust_functions: Iterable[str] = (),
-        launcher: bool = False) -> None:
+        launcher: bool = False, open_with: str = "auto") -> str:
     """Start the server; ``bundles`` maps a name to a trusted definition-bundle folder.
 
     ``launcher`` is the double-click start (INI-T01): the ``models`` key of ``gui-settings.json`` picks Mock
@@ -49,14 +54,24 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
 
     ``trust_functions`` names the registered or installed bundles whose ``functions.py`` may be imported after the
     scan (PAQ-T03). An unknown name stops the start with ``ValueError``.
+
+    ``open_with`` (APP-T01): ``auto`` opens the GUI in a window of its own when the optional ``[desktop]`` extra and
+    Edge WebView2 are there, else in the browser; ``window`` (``--desktop``) refuses to start without them; ``browser``
+    (``--browser``) is the browser tab as before. Returns how the GUI was shown: ``window``, ``browser``,
+    ``browser_fallback`` or ``no_browser``.
     """
     from ..api import create_app
     from ..bootstrap import build_system
     from ..cli import _check_port_free
     from ..config import Settings
     from ..services import ApplicationServices
+    from . import desktop
     from .token import check_token_location, ensure_token
 
+    if open_with not in desktop.OPEN_WITH:
+        raise ValueError(f"open_with must be one of {', '.join(desktop.OPEN_WITH)}, not {open_with!r}.")
+    if open_with == "window" and no_browser:
+        raise ValueError("--desktop opens the GUI in a window of its own, so it cannot go with --no-browser.")
     if launcher and not real:
         from ..services.gui_settings import load_file
 
@@ -70,6 +85,11 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
             f"The GUI serves local files and tokens, so it only starts on a loopback address "
             f"({', '.join(LOOPBACK_HOSTS)}); APP_HOST is {host!r}. Set APP_HOST=127.0.0.1.")
     check_token_location(settings.gui_token_file, allow_outside_home=settings.gui_token_outside_home)
+    support = None   # looked at only when a window may open, and before anything is written
+    if not no_browser and open_with != "browser":
+        support = desktop.window_support()
+        if not support.available and open_with == "window":
+            raise RuntimeError(desktop.strict_message(support.reason))
     settings.ensure_directories()
     port = port or settings.app_port
     _check_port_free(host, port)
@@ -91,21 +111,58 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
         print(f"Bundles: {', '.join(registered)}")
     if not settings.gui_session_roots:
         print("Sessions: no folder is allowed yet; set GUI_SESSION_ROOTS to choose which sessions the viewer shows.")
+    if support is not None and support.available:
+        # The address above has no token: the window's page takes it once from the window's bridge.
+        print("Close the window to stop (or press Ctrl+C here).")
+        status = desktop.run_window(app, host=host, port=port, base_url=base_url, token=token, approval=approval_code,
+                                    webview=support.webview, storage_dir=settings.local_dir / "desktop-window",
+                                    browser_url=url, strict=open_with == "window", open_browser=open_in_browser)
+        print("GUI detenida.")
+        return status
+    if support is not None and support.reason != "not_windows":   # the window is offered on Windows only
+        print(desktop.fallback_message(support.reason))
     print("Press Ctrl+C to stop.")
     if not no_browser:
-        threading.Timer(1.0, webbrowser.open, args=(url,)).start()
+        open_in_browser(url)
     serve(app, host=host, port=port, stopped="GUI detenida.")
+    if no_browser:
+        return "no_browser"
+    return "browser" if support is None else "browser_fallback"
+
+
+def start(args: argparse.Namespace) -> str | None:
+    """Run the parsed ``gui`` options: the Start-menu shortcut flags, or the GUI itself (shared by ``multiagent gui``).
+
+    Under ``pythonw.exe`` (the shortcut) there is no console: printing goes nowhere and a refused start is shown in a
+    message box before it is raised."""
+    from ..cli import _parse_ui_bundles
+    from . import desktop
+
+    quiet = desktop.without_console()
+    if quiet:
+        desktop.give_streams_a_sink()
+    try:
+        if getattr(args, "install_shortcut", False) or getattr(args, "remove_shortcut", False):
+            done = desktop.install_shortcut() if args.install_shortcut else desktop.remove_shortcut()
+            print(done["message"])
+            return None
+        options = {"open_with": args.open_with} if getattr(args, "open_with", None) else {}
+        return run(port=args.port, real=args.real, no_browser=args.no_browser, bundles=_parse_ui_bundles(args.bundle),
+                   trust_functions=tuple(args.trust_functions or ()), launcher=args.launcher, **options)
+    except (RuntimeError, ValueError) as exc:
+        if quiet:
+            desktop.show_error(f"ERROR: {exc}")
+        raise
 
 
 def main(argv: list[str] | None = None) -> None:
-    from ..cli import _parse_ui_bundles, add_gui_arguments  # options and --bundle parsing are shared with the CLI
+    from ..cli import add_gui_arguments  # options and --bundle parsing are shared with the CLI
 
     parser = argparse.ArgumentParser(prog="python -m multiagent.gui", description="Start the local GUI")
     add_gui_arguments(parser)
     args = parser.parse_args(argv)
     try:
-        run(port=args.port, real=args.real, no_browser=args.no_browser, bundles=_parse_ui_bundles(args.bundle),
-            trust_functions=tuple(args.trust_functions or ()), launcher=args.launcher)
+        start(args)
     except (RuntimeError, ValueError) as exc:  # a refused launch (host, token folder, busy port, bad --bundle): no traceback
         raise SystemExit(f"ERROR: {exc}") from None
 

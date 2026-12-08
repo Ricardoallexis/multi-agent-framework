@@ -398,3 +398,98 @@ def test_launcher_flag_reaches_run_from_the_cli_and_the_module(monkeypatch):
     cli.main(["gui", "--no-browser"])
     assert [row["launcher"] for row in seen] == [True, True, False]
     assert ALLOWED_VALUES["models"] == ("mock", "real")
+
+
+# ---------------------------------------------------------------- APP-T01: the app window and the Start-menu shortcut
+def test_window_flags_reach_run_from_the_cli_and_the_module(monkeypatch):
+    import multiagent.cli as cli
+    import multiagent.gui.__main__ as gui_main
+
+    seen = []
+    monkeypatch.setattr(gui_main, "run", lambda **kwargs: seen.append(kwargs))
+    for entry in (lambda argv: cli.main(["gui", *argv]), gui_main.main):
+        for argv in (["--desktop"], ["--browser"], []):
+            entry(argv)
+    assert [row.get("open_with") for row in seen] == ["window", "browser", None] * 2
+    assert "open_with" not in seen[2] and "open_with" not in seen[5]   # without a flag the call is the one it always was
+
+
+@pytest.mark.parametrize("argv", [["--desktop", "--browser"], ["--install-shortcut", "--remove-shortcut"]])
+def test_window_and_shortcut_flags_exclude_each_other(argv, monkeypatch, capsys):
+    import multiagent.cli as cli
+    import multiagent.gui.__main__ as gui_main
+
+    monkeypatch.setattr(gui_main, "run", lambda **kwargs: pytest.fail("the server started"))
+    for entry in (lambda: cli.main(["gui", *argv]), lambda: gui_main.main(argv)):
+        with pytest.raises(SystemExit) as caught:
+            entry()
+        assert caught.value.code == 2
+    assert capsys.readouterr().err.count("not allowed with argument") == 2
+
+
+def test_shortcut_flags_only_touch_the_shortcut(monkeypatch, capsys):
+    import multiagent.cli as cli
+    import multiagent.gui.__main__ as gui_main
+    from multiagent.gui import desktop
+
+    done = []
+
+    def action(name):
+        return lambda: done.append(name) or {"status": name, "path": "x.lnk", "message": f"Shortcut {name}: x.lnk"}
+
+    monkeypatch.setattr(gui_main, "run", lambda **kwargs: pytest.fail("the server started"))
+    monkeypatch.setattr(desktop, "install_shortcut", action("created"))
+    monkeypatch.setattr(desktop, "remove_shortcut", action("removed"))
+    cli.main(["gui", "--install-shortcut"])
+    gui_main.main(["--install-shortcut"])
+    cli.main(["gui", "--remove-shortcut"])
+    gui_main.main(["--remove-shortcut"])
+    assert done == ["created", "created", "removed", "removed"]
+    out = capsys.readouterr().out
+    assert out.count("Shortcut created: x.lnk") == 2 and out.count("Shortcut removed: x.lnk") == 2
+
+
+def test_a_refused_shortcut_is_an_error_line_in_both_entries(monkeypatch, capsys):
+    import multiagent.cli as cli
+    import multiagent.gui.__main__ as gui_main
+    from multiagent.gui import desktop
+
+    def refuse():
+        raise RuntimeError("The Start menu shortcut exists on Windows only.")
+
+    monkeypatch.setattr(desktop, "install_shortcut", refuse)
+    with pytest.raises(SystemExit) as cli_exit:
+        cli.main(["gui", "--install-shortcut"])
+    with pytest.raises(SystemExit) as module_exit:
+        gui_main.main(["--install-shortcut"])
+    assert cli_exit.value.code == 1 and "ERROR: The Start menu shortcut" in capsys.readouterr().err
+    assert str(module_exit.value) == "ERROR: The Start menu shortcut exists on Windows only."
+
+
+def test_the_new_options_are_in_the_help_of_both_entries(capsys):
+    import multiagent.cli as cli
+    import multiagent.gui.__main__ as gui_main
+
+    for entry in (lambda: cli.main(["gui", "--help"]), lambda: gui_main.main(["--help"])):
+        with pytest.raises(SystemExit) as caught:
+            entry()
+        assert caught.value.code == 0
+        text = capsys.readouterr().out
+        for option in ("--desktop", "--browser", "--install-shortcut", "--remove-shortcut", "--no-browser"):
+            assert option in text, option
+
+
+def test_iniciar_cmd_lets_the_window_open_and_says_how_to_close_it():
+    text = (ROOT / "Iniciar.cmd").read_text(encoding="utf-8")
+    start = re.search(r'call "%VENV_PY%" -m multiagent gui --launcher(.*)', text)
+    assert start and start.group(1).strip() == ""   # no --desktop or --browser: the window when it can, else the browser
+    assert "close this window or press Ctrl+C" in text and "its own window, closing that window" in text
+
+
+def test_the_window_and_shortcut_code_touch_nothing_global():
+    source = (ROOT / "multiagent" / "gui" / "desktop.py").read_text(encoding="utf-8")
+    for forbidden in ("setx", "reg add", "SetValue", "CreateKey", "DeleteKey", "putenv", "subprocess", "powershell",
+                      "SHChangeNotify"):
+        assert forbidden not in source, forbidden
+    assert re.search(r"os\.environ\[[^\]]+\]\s*=", source) is None and "environ.setdefault" not in source
+    assert "KEY_READ" in source   # the registry is only read (the WebView2 check)

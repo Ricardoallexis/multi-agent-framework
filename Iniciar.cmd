@@ -87,6 +87,7 @@ if errorlevel 1 (
 :start_gui
 rem 7. The interface.
 echo [4/4] Opening the interface. To close it, close this window or press Ctrl+C.
+echo       When it opens in its own window, closing that window also stops it.
 call "%VENV_PY%" -m multiagent gui --launcher
 if errorlevel 1 (
   set "FAIL=step 4 of 4, opening the interface."

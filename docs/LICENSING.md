@@ -19,6 +19,25 @@ The license asks, among other things, that redistributions:
 
 Using the framework commercially is **allowed**. Redistributing it without the license or the `NOTICE`, or presenting someone else's work as the original project, may be a **license violation**. The two are different, and only the second is a compliance concern.
 
+## Optional dependencies
+
+The framework itself installs only the packages listed under `dependencies` in [`pyproject.toml`](../pyproject.toml). Optional extras install more, only when you ask for them, and none of those packages is bundled with or redistributed by this project: each keeps its own license.
+
+The `desktop` extra (`pip install "multi-agent-framework[desktop]"`) shows the GUI in a window of its own. It pins pywebview 6.2.1; on Windows, pywebview brings the rest of this table. Versions were checked on PyPI on 2026-12-07; pip may resolve newer versions of the packages pywebview does not pin.
+
+| Package | License | Installed by |
+| --- | --- | --- |
+| pywebview 6.2.1 | BSD-3-Clause | the `desktop` extra |
+| pythonnet 3.2.1 | MIT | pywebview (Windows) |
+| clr_loader 0.3.1 | MIT | pythonnet |
+| cffi (1.17 or newer) | MIT-0 | clr_loader |
+| pycparser | BSD-3-Clause | cffi |
+| proxy_tools 0.1.0 | MIT | pywebview (Windows) |
+| bottle 0.13.5 | MIT | pywebview (Windows) |
+| typing_extensions | PSF-2.0 | pywebview (Windows) |
+
+The window runs on the Microsoft Edge WebView2 Runtime, Microsoft software preinstalled on Windows 11 or installed from Microsoft. This project does not distribute it. Without pywebview or WebView2 the GUI opens in the browser, as before.
+
 ## Contributions
 
 Contributions are accepted under the same Apache-2.0 license ("inbound = outbound"), as described in [`CONTRIBUTING.md`](../CONTRIBUTING.md). There is no Contributor License Agreement.

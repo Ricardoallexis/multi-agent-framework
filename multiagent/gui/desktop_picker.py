@@ -4,9 +4,10 @@
 
 In browser mode on Windows, opens the native OS folder dialog via COM
 ``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` using standard-library ``ctypes``
-(zero external dependencies). Tests inject a fake ``folder_picker``; future
-desktop wrappers (``APP-T01``) can register a backend via
-:func:`set_folder_backend`.
+(zero external dependencies). Tests inject a fake ``folder_picker``. The app
+window (``APP-T01``, :mod:`multiagent.gui.desktop`) registers its own dialogs
+while it is open via :func:`set_folder_backend` and :func:`set_file_backend`,
+behind the same routes and the same lock.
 
 :func:`pick_file` is the same dialog without ``FOS_PICKFOLDERS`` (a file that must exist, with an optional filter of
 file names). Both share one lock, so only one native dialog is open at a time.
@@ -366,7 +367,7 @@ def file_picker(*, title: str = DEFAULT_FILE_TITLE, filters: Sequence[tuple[str,
 
 
 def set_folder_backend(backend: Callable[..., str | Path | None] | None) -> None:
-    """Register or clear the desktop window folder backend (reserved for ``APP-T01``)."""
+    """Register or clear the app window's folder backend (``APP-T01``: set while the window is open)."""
     global _CUSTOM_FOLDER_BACKEND
     _CUSTOM_FOLDER_BACKEND = backend
 

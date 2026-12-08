@@ -1407,14 +1407,27 @@ def add_gui_arguments(parser: argparse.ArgumentParser) -> None:
                         help="Import the functions.py of a registered bundle, after its scan (PAQ-T03); repeatable")
     parser.add_argument("--launcher", action="store_true",
                         help="Double-click start (Iniciar.cmd): read the models setting of gui-settings.json; --real still wins")
+    # APP-T01: without either flag the GUI opens in a window of its own when the optional [desktop] extra and Edge
+    # WebView2 are installed (Windows), else in the browser.
+    shown = parser.add_mutually_exclusive_group()
+    shown.add_argument("--desktop", dest="open_with", action="store_const", const="window", default=None,
+                       help="Open the GUI in a window of its own; stop with an error if that window cannot open "
+                            "(needs the [desktop] extra and Edge WebView2, Windows)")
+    shown.add_argument("--browser", dest="open_with", action="store_const", const="browser",
+                       help="Open the GUI in the browser, even when its own window could open")
+    shortcut = parser.add_mutually_exclusive_group()
+    shortcut.add_argument("--install-shortcut", action="store_true",
+                          help="Create or update the Start menu shortcut that opens the GUI in its own window "
+                               "(Windows; the environment's pythonw.exe, no registry or PATH change), then exit")
+    shortcut.add_argument("--remove-shortcut", action="store_true",
+                          help="Delete that Start menu shortcut, then exit")
 
 
 def cmd_gui(args) -> None:
     """Start the local server with the new GUI; same as ``python -m multiagent.gui``."""
     from .gui import __main__ as gui_main
 
-    gui_main.run(port=args.port, real=args.real, no_browser=args.no_browser, bundles=_parse_ui_bundles(args.bundle),
-                 trust_functions=tuple(args.trust_functions or ()), launcher=args.launcher)
+    gui_main.start(args)
 
 
 def _session_services():
@@ -1566,7 +1579,8 @@ def build_parser() -> argparse.ArgumentParser:
         x.set_defaults(func=unavailable_setup)
     else:
         add_setup_parser(sub)
-    x = sub.add_parser("gui", help="Start the local server with the new GUI (Mock mode unless --real) and open the browser")
+    x = sub.add_parser("gui", help="Start the local server with the new GUI (Mock mode unless --real) and open it "
+                                   "in its own window or the browser")
     add_gui_arguments(x); x.set_defaults(func=cmd_gui)
     sess = sub.add_parser("sessions", help="Read Claude, Codex, Copilot and framework sessions (local, read-only)")
     sess = sess.add_subparsers(dest="sessions_command", required=True)

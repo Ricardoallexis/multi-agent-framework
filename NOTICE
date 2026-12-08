@@ -9,3 +9,14 @@ Human contributors are responsible for architecture decisions, integration,
 review, validation, testing, and publication.
 
 Licensed under the Apache License, Version 2.0.
+
+Optional third-party components
+
+The optional "desktop" extra (pip install "multi-agent-framework[desktop]")
+installs pywebview 6.2.1 (BSD-3-Clause), which shows the GUI in a window of its
+own. On Windows pywebview also installs pythonnet 3.2.1 (MIT), clr_loader 0.3.1
+(MIT), cffi (MIT-0), pycparser (BSD-3-Clause), proxy_tools 0.1.0 (MIT),
+bottle 0.13.5 (MIT) and typing_extensions (PSF-2.0). None of them is bundled
+with this project, and each keeps its own license. The window runs on the
+Microsoft Edge WebView2 Runtime, Microsoft software preinstalled on Windows 11
+or installed from Microsoft, which is not distributed by this project.
