@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import json
 import ast
+import os
 import re
 import sys
 from datetime import datetime, timedelta, timezone
@@ -911,11 +912,12 @@ def test_the_script_covers_every_public_operation():
     # The checkpoint operations (CNT-T03) are for the other services (hold and hand-off), not for HTTP or the CLI.
     # The waits by condition (CNT-T12) are for the watcher process (CNT-T13), which calls the services itself.
     # The hand-off (CNT-T05) is both: ``handoff`` and ``decide-holds`` have a route and a command; ``continuity_policy`` is read
-    # by the other services (the GUI shows it).
+    # by the other services (the GUI shows it). ``project_folder_workdir`` (GUI5-T26) is the GUI launch route's check that
+    # a project folder and the app's configured folder agree, before any task is made.
     assert public - set(operations.values()) == {"build_adapters", "record_app_open", "session_guard",
                                                  "checkpoint_limit", "latest_checkpoint", "retire_session",
                                                  "hold_on_condition", "record_approval", "check_waits", "resume_met",
-                                                 "continuity_policy"}
+                                                 "continuity_policy", "project_folder_workdir"}
 
 def test_structured_claude_permission_denial_pauses_only_the_task(world):
     world.fake.set("claude", stdout=claude_out(permission_denials=[
@@ -1019,3 +1021,118 @@ def test_codex_live_id_is_read_from_the_bounded_stdout_probe(world, monkeypatch)
 
     assert out["outcome"] == "submitted", out
     assert THREAD in observed
+
+
+# --------------------------------------------------------------------------- GUI5-T26: a registered project folder
+
+def register_folder(services, folder: Path) -> str:
+    """The folder as the person registers it: through the dialog (a test double), never through a typed path."""
+    return services.project_folders.pick(picker=lambda: str(folder))["folder"]["id"]
+
+
+def folder_task(services, task_id: str, folder_id: str, *, write: bool = False) -> None:
+    services.tasks.create_task("ORQ", task_id, "Work in a project folder", actor="user", objective="Edit the page.",
+                               file_scope=["."] if write else (), continuity={"mode": "manual", "folder_id": folder_id})
+
+
+def codex_without_envelope() -> list[str]:
+    return [json.dumps({"type": "thread.started", "thread_id": THREAD}),
+            json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "no envelope here"}}),
+            json.dumps({"type": "turn.completed", "usage": {"input_tokens": 3, "output_tokens": 1}})]
+
+
+def test_a_task_of_a_registered_folder_runs_and_resumes_in_it_and_codex_skips_the_git_check(world, tmp_path):
+    services = world.services
+    project = tmp_path / "project"
+    project.mkdir()
+    folder_id = register_folder(services, project)
+    folder_task(services, "F1", folder_id, write=True)
+    plan = SimpleNamespace(executor_id="codex_cli", declaration={})
+    assert services.executors._workdir("F1", plan) == project.resolve()
+    assert services.executors._workdir_key("F1", {}) == os.path.normcase(os.path.abspath(project.resolve()))
+    world.fake.set("codex", stdout=codex_without_envelope())
+
+    first = services.executors.run_task("F1", "codex_cli")
+    assert first["outcome"] == "failed" and first["permission"] == "write"
+    assert services.tasks.get_task("F1")["state"] == "paused"
+    world.fake.set("codex", stdout=codex_out())
+    again = services.executors.resume_task("F1")
+
+    assert again["outcome"] == "submitted" and again["mode"] == "resume"
+    launch, resume = world.fake.calls("codex")
+    assert "resume" not in launch["argv"] and "resume" in resume["argv"]
+    for call in (launch, resume):
+        assert Path(call["cwd"]).resolve() == project.resolve()
+        assert "--skip-git-repo-check" in call["argv"]          # friction 12: the folder has no .git
+    assert services.executors._known_workdir("F1", "codex_cli") == project.resolve()
+    assert not (services.settings.executor_workdir_root / "task-F1").exists()
+
+
+def test_git_history_a_catalog_folder_or_the_framework_folder_never_skip_the_git_check(world, tmp_path):
+    services = world.services
+    repo, catalog_folder = tmp_path / "repo", tmp_path / "catalog-folder"
+    (repo / ".git").mkdir(parents=True)
+    catalog_folder.mkdir()
+    folder_task(services, "F2", register_folder(services, repo))
+    services.system.catalog.executor_routing["task_workdirs"] = {"T3": str(catalog_folder)}
+
+    for task_id in ("F2", "T3", "T1"):
+        assert services.executors.run_task(task_id, "codex_cli")["outcome"] == "submitted"
+
+    calls = world.fake.calls("codex")
+    assert [Path(call["cwd"]).resolve() for call in calls] == [
+        repo.resolve(), catalog_folder.resolve(), (services.settings.executor_workdir_root / "task-T1").resolve()]
+    assert all("--skip-git-repo-check" not in call["argv"] for call in calls)
+
+
+def test_a_catalog_folder_other_than_the_registered_one_is_a_conflict_before_anything_runs(world, tmp_path):
+    services = world.services
+    project, other = tmp_path / "project", tmp_path / "other"
+    project.mkdir()
+    other.mkdir()
+    folder_id = register_folder(services, project)
+    for task_id in ("F3", "F4", "F6"):
+        folder_task(services, task_id, folder_id)
+    services.system.catalog.executor_routing["task_workdirs"] = {"F3": str(other), "F4": str(project)}
+
+    refused(lambda: services.executors.run_task("F3", "codex_cli"), reason="workdir_conflict")
+    assert services.tasks.get_task("F3")["state"] == "open" and world.fake.calls("codex") == []
+    # The executor's own catalog folder conflicts the same way; the same folder named in the catalog is no conflict.
+    executor_folder = SimpleNamespace(executor_id="codex_cli", declaration={"workdir": str(other)})
+    refused(lambda: services.executors._workdir("F6", executor_folder), reason="workdir_conflict")
+    assert services.executors._workdir("F4", executor_folder) == project.resolve()     # the task's own entry wins
+    assert services.executors._workdir("F6", SimpleNamespace(executor_id="codex_cli", declaration={})) == project.resolve()
+    with pytest.raises(ServiceError) as caught:
+        services.executors.project_folder_workdir("codex_cli", folder_id, task_id="F3")
+    assert caught.value.details["reason"] == "workdir_conflict"
+    assert services.executors.project_folder_workdir("codex_cli", folder_id)["path"] == str(project.resolve())
+
+
+def test_a_registered_folder_that_went_away_is_checked_again_before_the_launch(world, tmp_path):
+    services = world.services
+    project = tmp_path / "project"
+    project.mkdir()
+    folder_task(services, "F5", register_folder(services, project))
+    project.rmdir()
+
+    refused(lambda: services.executors.run_task("F5", "codex_cli"), reason="folder_unavailable")
+    assert services.tasks.get_task("F5")["state"] == "open" and world.fake.calls("codex") == []
+    assert services.executors._known_workdir("F5", "codex_cli") is None
+    assert not (services.settings.executor_workdir_root / "task-F5").exists()
+
+
+def test_a_registered_folder_that_went_away_while_paused_is_refused_on_resume(world, tmp_path):
+    # The folder is checked again before the resume too: nothing runs and no framework folder is made in its stead.
+    services = world.services
+    project = tmp_path / "project"
+    project.mkdir()
+    folder_task(services, "F7", register_folder(services, project))
+    world.fake.set("codex", stdout=codex_without_envelope())
+    assert services.executors.run_task("F7", "codex_cli")["outcome"] == "failed"
+    assert services.tasks.get_task("F7")["state"] == "paused"
+    project.rename(tmp_path / "moved")
+    world.fake.set("codex", stdout=codex_out())
+
+    refused(lambda: services.executors.resume_task("F7"), reason="folder_unavailable")
+    assert len(world.fake.calls("codex")) == 1 and services.tasks.get_task("F7")["state"] == "paused"
+    assert not (services.settings.executor_workdir_root / "task-F7").exists()

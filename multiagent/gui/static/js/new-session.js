@@ -8,7 +8,7 @@
 // Free text goes to POST /gui/api/new-session/interpret (a model on the server proposes a workflow and inputs, GUI2-T17);
 // without a valid proposal the words are compared with names and descriptions, and the chat says which one it used.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
-import { ApiError, apiGet, apiPost } from "./api.js";
+import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
 import { Help, helpFor } from "./help.js";
@@ -21,6 +21,8 @@ import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-ques
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
   cardDescription, connectionLabel, createConversation, createSecretReview, currentQuestion, executorLaunchBody, formSeed, inputsPath,
+  folderButtonText, folderErrorText, folderFrameworkRisk, folderPermissionText, folderUnavailableText, folderWarningLines,
+  folderWhereText, withFolder,
   cardOrigin, originLabel, interpretBody, isSecretReviewRequired, loadCatalog, officeConnectionData,
   officeExecutionModes, officeLevelRequiredText, officeLimitNotice, officeModelOptions, officeModelValue, officeOptions,
   officeRequestBody,
@@ -231,6 +233,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
   const blockers = [];
   if (!mock && !confirmReal) blockers.push(t("create_run.blocker_confirm_real"));
   if (fileToolsMissing) blockers.push(t("new_session.blocker_file_tools"));
+  if (state.folderBlocked) blockers.push(t("new_session.blocker_folder_unavailable"));   // GUI5-T26
   const routingSteps = routing && Array.isArray(routing.steps) ? routing.steps : [];
   const changedRoutes = Object.entries(routingOverrides).filter(([, override]) => Object.keys(override).length > 0);
   if (previewing) blockers.push(t("new_session.blocker_wait_preferences"));
@@ -320,7 +323,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
       onChange=${(event) => setConfirmReal(event.target.checked)} /> ${t("create_run.confirm_real_text")}</label>
       <${Help} topic="create.confirm_real" /></div>`}
     <${PreviewPanel} preview=${preview} error=${previewError} loading=${previewing} />
-    ${launchError && html`<p class="message error" role="alert">${errorText(launchError)}</p>`}
+    ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
     ${fileToolsNotice && fileToolsMissing && html`<p class="message error small" role="alert">${fileToolsNotice}</p>`}
     ${fileToolsNotice && !fileToolsMissing && html`<p class="hint" role="status">${fileToolsNotice}</p>`}
     ${blockers.length > 0 && html`<p id="ns-blockers" class="hint" role="status">${t("new_session.blockers_summary", { blockers: blockers.join(" ") })}</p>`}
@@ -364,11 +367,174 @@ function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWrit
   </div>`;
 }
 
+// GUI5-T26: the «Folder» row of the box (option B: its own row above the context row). The person picks a folder in this
+// PC's own folder window (the server's dialog, or the desktop app's when it offers one) and never types a path; the folders
+// chosen before are read only when the list opens. Agents only read a folder until the person confirms «Can edit» on this
+// screen (a one-use approval, as «Activar»); going back to read only needs nothing. The warnings say the risks in plain words
+// and never block; «Remove» takes a folder off the list and touches no file. The choice itself lives in NewSession.
+const FOLDERS_PATH = "/gui/api/project-folders";
+const folderPath = (id, action = "") => FOLDERS_PATH + "/" + encodeURIComponent(id) + (action ? "/" + action : "");
+const approvalPath = (id, action) => "/gui/api/approvals/" + encodeURIComponent(id) + "/" + action;
+
+function FolderBar({ token, folder, onFolder }) {
+  const [open, setOpen] = useState(false);
+  const [list, setList] = useState({ folders: null, error: null });
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState(null);
+  const [ask, setAsk] = useState(null);                 // the write request whose note the person is reading
+  const button = useRef(null);
+  const chooseButton = useRef(null);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  useEffect(() => { setAsk(null); }, [folder?.id]);   // a note belongs to the folder it was asked for
+  const run = async (kind, work) => {
+    if (busy) return;
+    setBusy(kind);
+    setError(null);
+    try { await work(); }
+    catch (failure) { if (alive.current) setError(asError(failure)); }
+    finally { if (alive.current) setBusy(""); }
+  };
+  const close = () => { setOpen(false); button.current?.focus(); };
+  async function load() {
+    setList({ folders: null, error: null });
+    try {
+      const data = await apiGet(FOLDERS_PATH, token);
+      if (!alive.current) return;
+      const folders = Array.isArray(data?.folders) ? data.folders : [];
+      setList({ folders, error: null });
+      // The chosen folder is shown as the list has it now (moved, unplugged or gone from the list).
+      if (folder) onFolder(folders.find((item) => item.id === folder.id) || null);
+    } catch (failure) { if (alive.current) setList({ folders: [], error: asError(failure) }); }
+  }
+  function toggle() {
+    if (open) { setOpen(false); return; }
+    setOpen(true);
+    setError(null);
+    load();
+  }
+  const choose = () => run("pick", async () => {
+    const desktop = globalThis.multiagentDesktop;
+    const result = desktop && typeof desktop.pickFolder === "function"
+      ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+    if (!alive.current || !result || result.cancelled || !result.folder) return;
+    onFolder(result.folder);
+    close();
+  });
+  const select = (item) => run("select", async () => {
+    const data = await apiPatch(folderPath(item.id), token, { touch: true });
+    if (!alive.current) return;
+    onFolder(data?.folder || item);
+    close();
+  });
+  const remove = (item) => run("remove", async () => {
+    await apiPost(folderPath(item.id, "remove"), token, {});
+    if (!alive.current) return;
+    setList((current) => ({ ...current, folders: (current.folders || []).filter((row) => row.id !== item.id) }));
+    if (folder?.id === item.id) onFolder(null);
+    chooseButton.current?.focus();
+  });
+  const clear = () => { onFolder(null); setError(null); close(); };
+  const askWrite = () => run("permission", async () => {
+    const request = await apiPost(folderPath(folder.id, "permission/request"), token, {});
+    if (alive.current) setAsk(request);
+  });
+  const confirmWrite = () => run("permission", async () => {
+    const request = ask;
+    setAsk(null);
+    const challenge = await apiPost(approvalPath(request.approval_id, "challenge"), token, {});
+    if (!challenge || typeof challenge.code !== "string" || !challenge.code) {
+      throw new ApiError({ code: "invalid_state", details: { reason: "invalid_or_expired_code" } });
+    }
+    if (request.sha256 && challenge.sha256 && request.sha256 !== challenge.sha256) {
+      throw new ApiError({ code: "invalid_state", details: { reason: "folder_changed" } });
+    }
+    await apiPost(approvalPath(request.approval_id, "decision"), token, { code: challenge.code, decision: "approve" });
+    const data = await apiPatch(folderPath(folder.id, "permission"), token, { permission: "write", approval_id: request.approval_id });
+    if (alive.current) onFolder(data?.folder || { ...folder, permission: "write" });
+  });
+  const setReadOnly = () => run("permission", async () => {
+    setAsk(null);
+    const data = await apiPatch(folderPath(folder.id, "permission"), token, { permission: "read" });
+    if (alive.current) onFolder(data?.folder || { ...folder, permission: "read" });
+  });
+  const name = folder ? folder.name || folder.path : "";
+  const unavailable = Boolean(folder) && folder.available === false;
+  const writing = folder?.permission === "write" && !unavailable;
+  const warnings = folderWarningLines(folder);
+  const failure = error ? folderErrorText(error) || errorText(error) : "";
+  const rows = list.folders || [];
+  return html`<div class="ns-folder">
+    ${warnings.length > 0 && html`<div class="ns-folder-warn" role="note" aria-label=${t("new_session.folder_warnings")}>
+      ${warnings.map((line) => html`<p key=${line}>${line}</p>`)}</div>`}
+    ${unavailable && html`<p class="ns-folder-unavailable" role="status">${folderUnavailableText(folder)}</p>`}
+    ${ask && folder && html`<div class="ns-folder-confirm" role="group" aria-label=${t("new_session.folder_write_title", { name })}>
+      <p>${t("new_session.folder_write_note", { name })}</p>
+      ${folderFrameworkRisk(ask) && html`<p><strong>${t("new_session.folder_write_framework_risk")}</strong></p>`}
+      <div class="ns-folder-confirm-actions">
+        <button type="button" class="btn warn" disabled=${Boolean(busy)} ...${helpFor("chat.folder")}
+          onClick=${confirmWrite}>${t("new_session.folder_write_confirm", { name })}</button>
+        <button type="button" class="btn secondary" disabled=${Boolean(busy)} ...${helpFor("chat.folder")}
+          onClick=${() => setAsk(null)}>${t("new_session.folder_write_cancel")}</button>
+      </div>
+    </div>`}
+    ${failure && html`<p class="message error small ns-folder-error" role="alert">${failure}</p>`}
+    <div class="ns-folder-bar" onKeyDown=${(event) => {
+      // Esc closes the open list from anywhere in the row (an open help text closes first) and the focus goes back to the button.
+      if (event.key === "Escape" && open && !event.defaultPrevented) { event.preventDefault(); close(); }
+    }}>
+      <div class="ns-folder-wrap">
+        <button type="button" ref=${button} class="ns-folder-btn" title=${folder ? folder.path : null}
+          aria-expanded=${open ? "true" : "false"} ...${helpFor("chat.folder")} onClick=${toggle}>
+          <span class="ns-folder-btn-label">${folderButtonText(folder)}</span>
+          ${folder && html`<span class="sr-only">${folder.path}</span>`}
+          <span class="ns-folder-chevron" aria-hidden="true"></span>
+        </button>
+        ${open && html`<div class="ns-folder-menu" role="group" aria-label=${t("new_session.folder_list_title")}>
+          <p class="ns-folder-menu-title">${t("new_session.folder_list_title")}</p>
+          ${list.folders === null && !list.error && html`<p class="muted small" role="status">${t("new_session.folder_list_loading")}</p>`}
+          ${list.error && html`<p class="message error small" role="alert">${errorText(list.error)}</p>`}
+          ${list.folders && rows.length === 0 && !list.error && html`<p class="muted small">${t("new_session.folder_list_empty")}</p>`}
+          ${rows.length > 0 && html`<ul class="ns-folder-list">
+            ${rows.map((item) => html`<li key=${item.id} class="ns-folder-row">
+              <button type="button" class="ns-folder-pick" title=${item.path} aria-current=${folder?.id === item.id ? "true" : null}
+                disabled=${Boolean(busy)} ...${helpFor("chat.folder")} onClick=${() => select(item)}>
+                <span class="ns-folder-name">${item.name || item.path}</span>
+                <span class="ns-folder-path">${item.path}</span>
+                ${(item.available === false || item.permission === "write") && html`<span
+                  class=${"ns-folder-badge" + (item.available === false ? "" : " write")}>${folderPermissionText(item)}</span>`}
+              </button>
+              <button type="button" class="ns-folder-remove" disabled=${Boolean(busy)}
+                aria-label=${t("new_session.folder_remove_aria", { name: item.name || item.path })} ...${helpFor("chat.folder")}
+                onClick=${() => remove(item)}>${t("new_session.folder_remove")}</button>
+            </li>`)}
+          </ul>`}
+          <div class="ns-folder-menu-foot">
+            ${folder && html`<button type="button" class="ns-folder-clear" disabled=${Boolean(busy)} ...${helpFor("chat.folder")}
+              onClick=${clear}>${t("new_session.folder_clear")}</button>`}
+            <button type="button" ref=${chooseButton} class="ns-folder-choose" disabled=${Boolean(busy)} ...${helpFor("chat.folder")}
+              onClick=${choose}>${busy === "pick" ? t("new_session.folder_choosing") : t("new_session.folder_choose")}</button>
+          </div>
+        </div>`}
+      </div>
+      ${folder && (unavailable
+        ? html`<span class="ns-perm-pill unavailable">${t("new_session.folder_unavailable")}</span>`
+        : html`<button type="button" class=${"ns-perm-pill" + (writing ? " write" : "")} disabled=${Boolean(busy)}
+            aria-label=${t(writing ? "new_session.folder_pill_write_aria" : "new_session.folder_pill_read_aria", { name })}
+            ...${helpFor("chat.folder")} onClick=${writing ? setReadOnly : askWrite}>${folderPermissionText(folder)}</button>`)}
+      <${Help} topic="chat.folder" compact=${true} />
+    </div>
+  </div>`;
+}
+
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
-function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows = 2, mode, onMode,
+// GUI5-T26: the «Folder» row comes first; while the chosen folder cannot be reached, nothing is sent from the box.
+function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
+  folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, hidden = false, resetKey = "" }) {
+  const onSubmit = folderBlocked ? () => {} : submitTask;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
   const lastResetKey = useRef(resetKey);
@@ -382,6 +548,7 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
     setMenuOpen(false);
   }, [resetKey]);
   return html`<div class="ns-composer-shell" hidden=${hidden}>
+    ${folderControl}
     <div class="ns-composer-context">
       ${officeControl}
       <div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
@@ -429,7 +596,7 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
       ${modelControl && html`<div class="ns-control-slot ns-model-slot">${modelControl}
         ${modelHelp && html`<div class="ns-control-help">${modelHelp}</div>`}</div>`}
       ${showSubmit && html`<div class="ns-control-slot ns-send-slot">
-        <${ComposerSendButton} type="submit" disabled=${disabled} label=${t("new_session.send")} topic="chat.send" />
+        <${ComposerSendButton} type="submit" disabled=${disabled || folderBlocked} label=${t("new_session.send")} topic="chat.send" />
         <div class="ns-control-help"><${Help} topic="chat.send" compact=${true} /></div></div>`}
     </div>
     ${(onBack || onSkip) && html`<div class="ns-composer-row">
@@ -443,8 +610,9 @@ function SessionBox({ task, onTask, onSubmit, disabled, label, placeholder, rows
 // SES-T03: one task, one catalog model, then the same run thread as every workflow.
 export function SingleSession({
   token, mock, connections, task, onTaskChange, project, projects, onProject, onMode, onForm,
-  initialProvider = "", onSwitchExecutor = null, officeControl = null,
+  initialProvider = "", onSwitchExecutor = null, officeControl = null, folder = null, folderControl = null,
 }) {
+  const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [model, setModel] = useState("");
   const [catalogPreview, setCatalogPreview] = useState(null);
   const [preview, setPreview] = useState(null);
@@ -501,7 +669,7 @@ export function SingleSession({
     }
   };
   const check = async () => {
-    if (!task.trim() || !selected || busy) return;
+    if (!task.trim() || !selected || busy || folderBlocked) return;
     setBusy(true); setError(null);
     try {
       const body = singleSessionBody(task, model, false, project);
@@ -512,10 +680,11 @@ export function SingleSession({
     finally { setBusy(false); }
   };
   const launch = async () => {
-    if (!ready || !preview || !selected || busy || (!mock && !confirmReal) || (cloudSelected && !confirmCloud)) return;
+    if (!ready || !preview || !selected || busy || folderBlocked || (!mock && !confirmReal) || (cloudSelected && !confirmCloud)) return;
     setBusy(true); setError(null);
     try {
-      const body = singleSessionBody(task, model, cloudSelected && confirmCloud, project);
+      // GUI5-T26: the run is linked to the chosen folder (the preview takes no folder).
+      const body = withFolder(singleSessionBody(task, model, cloudSelected && confirmCloud, project), folder);
       const fingerprint = JSON.stringify(body);
       if (attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() };
       const run = await apiPost(SINGLE_RUN_PATH, token, {
@@ -543,6 +712,7 @@ export function SingleSession({
     </div>
     <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }} onSubmit=${check}
       disabled=${ready || busy} label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} mode="single" onMode=${onMode}
+      folderControl=${folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${modelControl} modelHelp=${html`<${Help} topic="chat.single_model" compact=${true} />`}
       project=${project} projects=${projects} onProject=${onProject}
       onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0} showSubmit=${false} />
@@ -555,9 +725,10 @@ export function SingleSession({
       ${catalogPreview && choices.length === 0 && html`<p role="status">${t("new_session.no_connected_providers")}</p>`}
       <p class="muted small ns-row">${t("new_session.provider_status")} <${Help} topic="chat.connection_checks" compact=${true} /></p>
     </section>
-    ${error && html`<p class="message error" role="alert">${errorText(error)}</p>`}
+    ${error && html`<p class="message error" role="alert">${folderErrorText(error) || errorText(error)}</p>`}
     ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")}>
       <p><strong>${t("new_session.model")}:</strong> ${displayKnownModel(model)}</p><p><strong>${t("new_session.project")}:</strong> ${project || t("new_session.single_session")}</p>
+      ${folder && html`<p title=${folder.path}><strong>${t("new_session.folder")}:</strong> ${folder.name || folder.path} (${folderPermissionText(folder)})</p>`}
       <p><strong>${t("new_session.task")}:</strong> ${task}</p>
       <${PreviewPanel} preview=${preview} error=${null} loading=${false} headingLevel=${currentMode() === "simple" ? 3 : 4} />
       <p class="muted small">${t("new_session.launch_ready")}</p>
@@ -567,13 +738,13 @@ export function SingleSession({
       ${!mock && html`<label class="check"><input type="checkbox" checked=${confirmReal}
         ...${helpFor("create.confirm_real")} onChange=${(event) => setConfirmReal(event.target.checked)} />
         ${t("new_session.confirm_real_single")}</label>`}
-      <button type="button" class="btn" disabled=${busy || !selected || (!mock && !confirmReal) || (cloudSelected && !confirmCloud)}
+      <button type="button" class="btn" disabled=${busy || !selected || folderBlocked || (!mock && !confirmReal) || (cloudSelected && !confirmCloud)}
         ...${helpFor("chat.launch")} onClick=${launch}>${busy ? t("new_session.launching") : t("new_session.launch")}</button>
       <${Help} topic="chat.launch" compact=${true} />
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.edit")} onClick=${edit}>${t("new_session.edit")}</button>
       <${Help} topic="chat.edit" compact=${true} />
     </section>`}
-    ${!ready && html`<button type="button" class="btn" disabled=${busy || !task.trim() || !selected}
+    ${!ready && html`<button type="button" class="btn" disabled=${busy || !task.trim() || !selected || folderBlocked}
       ...${helpFor("chat.single_task")} onClick=${check}>${t("new_session.review_and_launch")}</button><${Help} topic="chat.single_task" compact=${true} />`}
   `;
 }
@@ -618,8 +789,9 @@ function ReportCard({ result, token }) {
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
-  initialExecutorId = "", onSwitchModel = null, officeControl = null,
+  initialExecutorId = "", onSwitchModel = null, officeControl = null, folder = null, folderControl = null,
 }) {
+  const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(initialExecutorId);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
@@ -672,7 +844,7 @@ function SingleExecutorSession({
   const models = selectedOption?.models || [];
   const efforts = selectedOption?.efforts || [];
   const canReview = Boolean(task.trim() && selectedAvailable && models.includes(model) &&
-    (!efforts.length || efforts.includes(effort)) && !busy);
+    (!efforts.length || efforts.includes(effort)) && !busy && !folderBlocked);
 
   const updateTask = (value) => {
     onTaskChange(value);
@@ -713,7 +885,7 @@ function SingleExecutorSession({
       const result = await apiPost(
         EXECUTOR_LAUNCH_PATH,
         token,
-        executorLaunchBody(task, executorId, model, effort, acceptWarning),
+        executorLaunchBody(task, executorId, model, effort, acceptWarning, folder?.id),
       );
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
@@ -759,7 +931,7 @@ function SingleExecutorSession({
     ${!launched && !ready && html`<${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }}
       onSubmit=${() => { if (canReview) setReady(true); }} disabled=${ready || busy}
       label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
-      mode="single" onMode=${onMode}
+      mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
       showProject=${false} onExecutor=${() => {}} onForm=${onForm} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
@@ -804,7 +976,7 @@ function SingleExecutorSession({
           <${Help} topic="chat.executor_launch" compact=${true} />
         </label>`}
       </div>
-      ${launchError && html`<p class="message error" role="alert">${errorText(launchError)}</p>`}
+      ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
       ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
         ${currentMode() === "simple"
           ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
@@ -814,6 +986,9 @@ function SingleExecutorSession({
           <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
           <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${effort || t("new_session.default")}</dd></div>
           <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(selectedConnection?.quota).join(" · ")}</dd></div>
+          <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${folder
+            ? html`<dd title=${folder.path}>${folder.name || folder.path} (${folderPermissionText(folder)})<span class="ns-folder-path">${folder.path}</span></dd>`
+            : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
           <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${task}</dd></div>
         </dl>
         ${selected?.warning && html`<p class="notice ns-picker-notice" role="status">${selected.warning}</p>`}
@@ -886,6 +1061,7 @@ export function NewSession({ token, mock }) {
     : officeId ? (officeArea ? "single" : "orchestrator") : readNewSessionMode());
   const [draft, setDraft] = useState(restored ? restored.draft : "");
   const [project, setProject] = useState("");
+  const [folder, setFolder] = useState(null);                        // GUI5-T26: the project folder of «Folder»
   const [followUpNotice, setFollowUpNotice] = useState(false);
   const [projects, setProjects] = useState([]);
   const [recentRuns, setRecentRuns] = useState({ runs: null, error: null });
@@ -1722,8 +1898,9 @@ export function NewSession({ token, mock }) {
       && automaticPreferences.current.workflowKey === currentWorkflowKey
       && automaticPreferences.current.effort === automaticEffort
       ? automaticPreferences.current.values : {};
+    if (folder && folder.available === false) return;
     const body = {
-      ...runBody(state, { mode, sensitive: sensitiveSelection }),
+      ...withFolder(runBody(state, { mode, sensitive: sensitiveSelection }), folder),   // GUI5-T26: linked to the folder
       routing_preferences: mergeRoutingPreferences(activeAutomaticPreferences, routingOverrides),
     };
     const fingerprint = JSON.stringify(body);
@@ -1818,12 +1995,15 @@ export function NewSession({ token, mock }) {
   }
   const projectChoices = project && !projects.includes(project) ? [project, ...projects] : projects;
   const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />`;
+  const folderControl = html`<${FolderBar} token=${token} folder=${folder} onFolder=${setFolder} />`;
+  const folderBlocked = Boolean(folder) && folder.available === false;
   if (sessionKind === "single" && !officeId) return html`<div class="ns">
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}
     <${SingleSession} token=${token} mock=${mock} connections=${connections.data}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider} officeControl=${officeControl}
+    folder=${folder} folderControl=${folderControl}
     onSwitchExecutor=${(executorId, keptTask) => {
       setDraft(keptTask); setSingleExecutorId(executorId); setSessionKind("single-executor");
     }} />
@@ -1835,6 +2015,7 @@ export function NewSession({ token, mock }) {
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}
+    folder=${folder} folderControl=${folderControl}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
     }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")} />
@@ -1924,6 +2105,7 @@ export function NewSession({ token, mock }) {
     <${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
+      folderControl=${folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${modelControl} modelHelp=${modelControl && pickerHelp.picker}
       project=${project} projects=${projectChoices} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
@@ -1935,6 +2117,8 @@ export function NewSession({ token, mock }) {
       onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} />
     ${conv.phase !== "confirm" && html`<div class="ns-where" role="status" aria-label=${t("new_session.where")}>
       <span><strong>${t("new_session.where")}:</strong> ${whereName}${whereAreaText ? " · " + whereAreaText : ""}</span>
+      ${folder && html`<span class="ns-where-separator" aria-hidden="true"></span>
+      <span title=${folder.path}>${folderWhereText(folder)}</span>`}
       ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
       <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`}
@@ -2017,7 +2201,7 @@ export function NewSession({ token, mock }) {
       state=${{ mode, setMode, sensitive: sensitiveSelection, setSensitive, confirmReal, setConfirmReal, preview, previewError, previewing,
         routing: preview && preview.routing, routingError: previewError, routingLoading: previewing, launchError,
         routingOverrides, setRoutingOverrides, cloudAllowed, fileToolsNotice, fileToolsMissing,
-        privacyReason, localModelAvailable, localModelKnown, sensitiveLocked: privacyRequiresLocal }}
+        privacyReason, localModelAvailable, localModelKnown, sensitiveLocked: privacyRequiresLocal, folderBlocked }}
       onLaunch=${launch} onEdit=${() => dispatch({ type: "edit" })} onForm=${openForm} />`}
     ${(conv.messages.length > 0 || conv.phase !== "welcome") && html`<div class="ns-end" ref=${endMark}></div>`}
     ${conv.phase !== "welcome" && html`<div class="ns-tools">

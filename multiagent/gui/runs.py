@@ -77,6 +77,8 @@ class CreateBody(PreviewBody):
     operating_mode: Literal["supervised", "autonomous"] | None = None
     step_modes: dict[str, ExecutionMode] = Field(default_factory=dict)
     confirm_cloud: bool = False
+    # GUI5-T26: the project folder chosen in «New session»; only a link for listing sessions by folder (CAR-T01).
+    folder_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class ChangesBody(_Body):
@@ -513,6 +515,16 @@ def _routing_preview(services, workflow_id: str, bundle: str | None, inputs: dic
     ]}
 
 
+def _link_project_folder(services, run_id: str, folder_id: str) -> None:
+    """GUI5-T26: record once that the run belongs to a project folder, so ``/gui/api/sessions?folder_id=`` lists it.
+
+    Only a link: the run's files stay where runs keep them. A retry with the same idempotency key is the same run and
+    adds no second link."""
+    if any(event.get("event_type") == "project_folder_linked" for event in services.runs.events(run_id)):
+        return
+    services.runs._find(run_id).store.db.log_event(run_id, "project_folder_linked", {"folder_id": folder_id})
+
+
 def build_router(services) -> APIRouter:
     """Routes for the runs screen; ``services`` is read at call time."""
     router = APIRouter()
@@ -598,7 +610,12 @@ def build_router(services) -> APIRouter:
             raise translate(exc) from exc
         catalog = (services.system.catalog if body.bundle is None else services.definitions._bundle(body.bundle).catalog)
         require_cloud_confirmation(request, catalog)
-        return run_view(services, services.runs.create(request, bundle=body.bundle))
+        if body.folder_id is not None:
+            services.project_folders.get(body.folder_id)        # an unknown folder is not_found before any run is made
+        run = services.runs.create(request, bundle=body.bundle)
+        if body.folder_id is not None:
+            _link_project_folder(services, run["id"], body.folder_id)
+        return run_view(services, run)
 
     @router.get("/runs")
     def list_runs(limit: int = Query(50, ge=1, le=200), status: str = ""):

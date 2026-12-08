@@ -90,11 +90,9 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
         assert case["slotOrder"] == [["control", "help"]] * 3
 
 
-@needs_node
-@needs_edge
-def test_composer_control_widths_in_edge(tmp_path):
-    # Measure the actual Edge font, select arrows, CSS, and compact help targets.
-    script = r"""
+# Opens headless Edge with the GUI style sheets (arguments: app.css, new-session.css, Edge, a profile folder) and hands the
+# body `send` and `evaluate` (DevTools protocol) and an empty `cases` list; the end prints `cases` as JSON.
+EDGE_BOOT = r"""
       import { spawn } from "node:child_process";
       import { readFileSync } from "node:fs";
       import { createServer } from "node:net";
@@ -136,9 +134,39 @@ def test_composer_control_widths_in_edge(tmp_path):
         const evaluate = async expression => (await send("Runtime.evaluate", {expression, returnByValue:true})).result.value;
         await send("Page.enable");
         await send("Runtime.enable");
-        // The same structure as help.js, ModelPicker's no-model chip and ComposerSendButton.
+        // The same structure as help.js.
         const help = '<div class="help-block compact"><div class="hint-row"><span class="hint-text" hidden>Short hint.</span><button type="button" class="help-toggle">?</button></div><div class="help-more" hidden>More.</div></div>';
         const cases = [];
+        const load = async (page, selector) => {
+          await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
+          for (let i = 0; i < 20; i++) {
+            if (await evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`)) break;
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+        };
+"""
+EDGE_END = r"""
+        console.log(JSON.stringify(cases));
+      } finally { ws?.close(); browser.kill(); }
+"""
+
+
+def run_edge(body, tmp_path):
+    result = subprocess.run(
+        [NODE, "--input-type=module", "-e", EDGE_BOOT + body + EDGE_END, str(STATIC / "app.css"),
+         str(STATIC / "new-session.css"), str(EDGE), str(tmp_path / "edge-profile")],
+        capture_output=True, text=True, encoding="utf-8", timeout=90, env=os.environ.copy(),
+    )
+    assert result.returncode == 0, result.stderr
+    return json.loads(result.stdout)
+
+
+@needs_node
+@needs_edge
+def test_composer_control_widths_in_edge(tmp_path):
+    # Measure the actual Edge font, select arrows, CSS, and compact help targets.
+    # The same structure as ModelPicker's no-model chip and ComposerSendButton.
+    body = r"""
         for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
           await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
           for (const lang of ["en", "es"]) for (const office of [false,true]) for (const helpOn of [false,true]) {
@@ -216,17 +244,8 @@ def test_composer_control_widths_in_edge(tmp_path):
             cases.push({width,lang,office,helpOn,...result});
           }
         }
-        console.log(JSON.stringify(cases));
-      } finally { ws?.close(); browser.kill(); }
     """
-    result = subprocess.run(
-        [NODE, "--input-type=module", "-e", script, str(STATIC / "app.css"),
-         str(STATIC / "new-session.css"),
-         str(EDGE), str(tmp_path / "edge-profile")],
-        capture_output=True, text=True, encoding="utf-8", timeout=90, env=os.environ.copy(),
-    )
-    assert result.returncode == 0, result.stderr
-    cases = json.loads(result.stdout)
+    cases = run_edge(body, tmp_path)
     assert len(cases) == 24
     failures = [case for case in cases if case["row"] > 4 or case["scroll"] > 0
                 or (case["helpOn"] and (len(case["alignment"]) != 3 or max(case["alignment"]) > 6))
@@ -236,6 +255,101 @@ def test_composer_control_widths_in_edge(tmp_path):
                 or not case["modelFull"] or case["sticky"] != "sticky" or case["shellBackground"] in ("transparent", "rgba(0, 0, 0, 0)")
                 or case["openShrink"] > 1 or case["openScroll"] > 0]
     assert not failures, json.dumps(failures, ensure_ascii=False)
+
+
+@needs_node
+@needs_edge
+def test_folder_row_stays_on_one_row_above_the_context_in_edge(tmp_path):
+    # GUI5-T26: the «Folder» row (FolderBar in new-session.js) with no folder, a short name, a long name that can edit and an
+    # unreachable folder, in English and Spanish, help on and off, at both phone widths and the desktop.
+    body = r"""
+        const long = "quarterly-reports-and-shared-drafts-for-every-regional-office-2027";
+        const texts = {
+          en:{none:"Folder: choose a project folder…", label:"Folder: ", read:"Read only", write:"Can edit", gone:"Unavailable", mode:"Single session"},
+          es:{none:"Carpeta: elige una carpeta de proyecto…", label:"Carpeta: ", read:"Solo lectura", write:"Puede editar", gone:"No disponible", mode:"Sesión única"}};
+        const folderRow = (text, kind) => {
+          const name = kind === "long" ? long : kind === "gone" ? "old-drive" : "site-web";
+          const path = "D:\\Projects\\Example\\" + name;
+          const label = kind === "none" ? text.none : text.label + name;
+          const pill = kind === "none" ? "" : kind === "gone" ? `<span class="ns-perm-pill unavailable">${text.gone}</span>`
+            : `<button type="button" class="ns-perm-pill${kind === "long" ? " write" : ""}">${kind === "long" ? text.write : text.read}</button>`;
+          const pathText = kind === "none" ? "" : `<span class="sr-only">${path}</span>`;
+          return `<div class="ns-folder"><div class="ns-folder-bar"><div class="ns-folder-wrap"><button type="button" class="ns-folder-btn" aria-expanded="false"><span class="ns-folder-btn-label">${label}</span>${pathText}<span class="ns-folder-chevron" aria-hidden="true"></span></button></div>${pill}${help}</div></div>`;
+        };
+        for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
+          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          for (const lang of ["en", "es"]) for (const kind of ["none", "short", "long", "gone"]) for (const helpOn of [false, true]) {
+            const text = texts[lang];
+            const context = `<div class="ns-composer-context"><div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>Example Café</option></select>${help}</div><div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">Mode</label><select id="ns-mode-select"><option>${text.mode}</option></select>${help}</div></div>`;
+            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea></form>`;
+            const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns"><div class="ns-composer-shell">${folderRow(text, kind)}${context}${form}</div></div></main>`;
+            await load(page, ".ns-folder-bar");
+            const result = await evaluate(`(() => {
+              document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};
+              const bar = document.querySelector('.ns-folder-bar');
+              const shown = el => getComputedStyle(el).display !== 'none';
+              const parts = [...bar.children].filter(shown);
+              const box = el => el.getBoundingClientRect();
+              const center = el => { const r = box(el); return (r.top+r.bottom)/2; };
+              const button = bar.querySelector('.ns-folder-btn');
+              const label = bar.querySelector('.ns-folder-btn-label');
+              const pill = bar.querySelector('.ns-perm-pill');
+              const targets = [button, ...(pill && pill.localName === 'button' ? [pill] : [])];
+              const helpTargets = [...bar.querySelectorAll('.help-toggle')].filter(el => shown(el) && shown(el.closest('.help-block')));
+              // The touch target of a help button is its 24 px circle grown by the ::after inset (app.css).
+              const target = el => { const r = box(el); const grow = Math.max(0, -parseFloat(getComputedStyle(el, '::after').top) || 0);
+                return {left:r.left-grow, right:r.right+grow, top:r.top-grow, bottom:r.bottom+grow}; };
+              const overlaps = (a, b) => !!b && a.left < b.right - .5 && b.left < a.right - .5 && a.top < b.bottom - .5 && b.top < a.bottom - .5;
+              const boxes = parts.map(box);
+              const context = document.querySelector('.ns-composer-context');
+              const barBox = box(bar);
+              // An open help drops under the row; the folder button and the pill stay side by side.
+              let openRow = 0, openBelow = true, openScroll = 0;
+              const block = bar.querySelector('.help-block');
+              if (${JSON.stringify(helpOn)}) {
+                block.classList.add('open');
+                block.querySelectorAll('[hidden]').forEach(el => { el.hidden = false; });
+                const row = [button, ...(pill ? [pill] : [])];
+                openRow = Math.max(...row.map(center)) - Math.min(...row.map(center));
+                openBelow = box(block).top >= Math.max(...row.map(el => box(el).bottom)) - .5;
+                openScroll = Math.max(document.documentElement.scrollWidth - innerWidth, bar.scrollWidth - bar.clientWidth);
+                block.classList.remove('open');
+                block.querySelectorAll('.hint-text, .help-more').forEach(el => { el.hidden = true; });
+              }
+              return {available:bar.clientWidth, widths:boxes.map(r => +r.width.toFixed(1)),
+                inside:boxes.every(r => r.left >= barBox.left - .5 && r.right <= barBox.left + bar.clientWidth + .5),
+                barScroll:bar.scrollWidth - bar.clientWidth,
+                row:Math.max(...parts.map(center)) - Math.min(...parts.map(center)),
+                overlap:parts.some((el, i) => parts.slice(i+1).some(other => overlaps(box(el), box(other)))),
+                targetMin:Math.min(...targets.map(el => Math.min(box(el).width, box(el).height))),
+                pillMin:pill ? Math.min(box(pill).width, box(pill).height) : 44,
+                helpTargetMin:helpTargets.length ? Math.min(...helpTargets.map(el => { const r = target(el); return Math.min(r.right-r.left, r.bottom-r.top); })) : 44,
+                helpOverlap:helpTargets.some(el => targets.concat(pill ? [pill] : []).some(other => overlaps(target(el), box(other)))),
+                helpCount:helpTargets.length,
+                clipped:label.scrollWidth > label.clientWidth, ellipsis:getComputedStyle(label).textOverflow,
+                labelInside:box(label).right <= box(button).right + .5,
+                pillWhole:pill ? pill.scrollWidth <= pill.clientWidth : true,
+                above:barBox.bottom <= box(context).top + .5,
+                contextScroll:context.scrollWidth - context.clientWidth,
+                contextRow:Math.max(...[...context.children].map(center)) - Math.min(...[...context.children].map(center)),
+                scroll:document.documentElement.scrollWidth - innerWidth, openRow, openBelow, openScroll};
+            })()`);
+            cases.push({width,lang,kind,helpOn,...result});
+          }
+        }
+    """
+    cases = run_edge(body, tmp_path)
+    assert len(cases) == 48
+    failures = [case for case in cases if not case["inside"] or case["barScroll"] > 0 or case["row"] > 4 or case["overlap"]
+                or case["targetMin"] < 44 or case["pillMin"] < 44 or case["helpTargetMin"] < 44 or case["helpOverlap"]
+                or case["helpCount"] != (1 if case["helpOn"] else 0)
+                or case["ellipsis"] != "ellipsis" or not case["labelInside"] or not case["pillWhole"] or not case["above"]
+                or case["contextScroll"] > 0 or case["contextRow"] > 4 or case["scroll"] > 0
+                or case["openRow"] > 4 or not case["openBelow"] or case["openScroll"] > 0]
+    assert not failures, json.dumps(failures, ensure_ascii=False)
+    # A long folder name is shortened at phone widths instead of pushing the pill or the help onto a second row.
+    assert all(case["clipped"] for case in cases if case["kind"] == "long" and case["width"] < 600)
+    assert not any(case["clipped"] for case in cases if case["kind"] == "short")
 
 
 @needs_node

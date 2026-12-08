@@ -384,7 +384,7 @@ export const HELP = {
   },
   "chat.model_picker": {
     "title": "Connected models and executors",
-    "hint": "Choose a checked option for the next single session.",
+    "hint": "Choose a checked model or executor; it applies in Coordinator and in Single session.",
     "more": [
       "The list shows when each connection was checked and each executor's quota.",
       "This choice does not launch anything or change the current workflow routing."
@@ -516,6 +516,16 @@ export const HELP = {
     "title": "Session project",
     "hint": "Choose a recent project or confirm one during the flow.",
     "more": ["The guided flow still asks for a project.", "You can change the name before launch.", "Launching with an executor does not use projects."]
+  },
+  "chat.folder": {
+    "title": "Project folder",
+    "hint": "Choose the folder agents work in; they only read it until you allow edits.",
+    "more": [
+      "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
+      "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
+      "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
+      "Remove only takes a folder off this list and never touches its files."
+    ]
   },
   "palette.search": {
     "title": "Search everywhere",

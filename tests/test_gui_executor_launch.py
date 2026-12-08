@@ -249,6 +249,102 @@ def test_agy_exhausted_quota_reports_limit_and_does_not_launch(world):
     assert world.fake_agy.runs() == []
 
 
+
+# -------- GUI5-T26: launches in a registered project folder --------
+
+def register_folder(world, folder: Path) -> str:
+    """The folder as the person registers it: through the dialog (a test double), never through a typed path."""
+    folder.mkdir(parents=True, exist_ok=True)
+    return world.services.project_folders.pick(picker=lambda: str(folder))["folder"]["id"]
+
+
+def allow_write(world, folder_id: str) -> None:
+    asked = world.services.project_folders.request_write_permission(folder_id)
+    world.services.user_approvals.decide(asked["approval_id"], "approve")      # the person's decision, as a double
+    world.services.project_folders.set_permission(folder_id, "write", approval_id=asked["approval_id"])
+
+
+def gui_tasks(world) -> list[dict]:
+    return [task for task in world.services.tasks.list_tasks() if task["id"].startswith("gui-executor-")]
+
+
+def test_a_launch_in_a_read_only_project_folder_works_there_with_no_write_scope(world, tmp_path):
+    world.configure({"claude_cli"})
+    project = tmp_path / "project"
+    folder_id = register_folder(world, project)
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=folder_id))
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    task = world.services.tasks.get_task(task_id)
+    assert task["continuity"]["mode"] == "manual" and task["continuity"]["folder_id"] == folder_id
+    assert task["file_scope"] == []
+    assert Path(world.fake_cli.calls("claude")[0]["cwd"]).resolve() == project.resolve()
+    assert world.services.executors._known_workdir(task_id, "claude_cli").resolve() == project.resolve()
+
+
+def test_a_launch_in_a_folder_the_person_let_agents_edit_gets_the_whole_folder_and_skips_codex_git_check(world, tmp_path):
+    world.configure({"codex_cli"})
+    project = tmp_path / "site"
+    folder_id = register_folder(world, project)
+    allow_write(world, folder_id)
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("codex_cli", folder_id=folder_id))
+    assert response.status_code == 200, response.text
+    assert world.services.tasks.get_task(response.json()["task_id"])["file_scope"] == ["."]
+    call = world.fake_cli.calls("codex")[0]
+    assert Path(call["cwd"]).resolve() == project.resolve()
+    assert "--skip-git-repo-check" in call["argv"]                           # friction 12: no .git in the folder
+    assert call["argv"][call["argv"].index("--sandbox") + 1] == "workspace-write"
+
+
+def test_a_folder_launch_against_a_catalog_work_folder_is_refused_before_any_task(world, tmp_path):
+    configured = tmp_path / "catalog-workdir"
+    configured.mkdir()
+    world.config["executors"]["claude_cli"]["workdir"] = str(configured)
+    world.configure({"claude_cli"})
+    folder_id = register_folder(world, tmp_path / "project")
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=folder_id))
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "invalid_state" and detail["details"]["reason"] == "workdir_conflict"
+    assert world.fake_cli.calls() == [] and gui_tasks(world) == []
+    # The same folder as the catalog's is no conflict: the launch works there.
+    same = register_folder(world, configured)
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=same))
+    assert response.status_code == 200, response.text
+    assert Path(world.fake_cli.calls("claude")[0]["cwd"]).resolve() == configured.resolve()
+
+
+def test_a_folder_that_is_gone_unknown_or_now_a_link_launches_nothing(world, tmp_path):
+    world.configure({"claude_cli"})
+    unknown = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id="fld-000000000000"))
+    assert unknown.status_code == 404, unknown.text
+    project = tmp_path / "project"
+    folder_id = register_folder(world, project)
+    project.rmdir()
+    gone = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=folder_id))
+    assert gone.status_code == 409, gone.text
+    assert gone.json()["detail"]["details"]["reason"] == "folder_unavailable"
+    if sys.platform == "win32":
+        import _winapi
+
+        real = tmp_path / "real"
+        real.mkdir()
+        _winapi.CreateJunction(str(real), str(project))                   # the same path is now a junction
+        linked = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=folder_id))
+        assert linked.status_code == 409, linked.text
+        detail = linked.json()["detail"]
+        assert detail["details"]["reason"] == "folder_link_forbidden"
+        assert "choose the real folder" in detail["message"]
+    assert world.fake_cli.calls() == [] and gui_tasks(world) == []
+
+
+def test_a_folder_id_is_checked_like_the_other_fields(world):
+    world.configure({"claude_cli"})
+    for folder_id in ("", "x" * 65, 7):
+        response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=folder_id))
+        assert response.status_code == 422, (folder_id, response.text)
+    assert world.fake_cli.calls() == [] and gui_tasks(world) == []
+
 def run_node(script: str) -> Any:
     if not NODE:
         pytest.skip("Node is not installed")
@@ -270,6 +366,19 @@ def test_node_executor_approval_body_carries_only_the_confirmed_selection():
     """)
     assert body == {"task": "Review this code", "executor_id": "codex_cli", "model": "gpt-5",
                     "effort": "high", "confirmed": True}
+
+
+def test_node_executor_approval_body_names_the_chosen_project_folder():
+    # GUI5-T26: the folder the person chose in «Folder» goes as its id; without one the body is as before.
+    bodies = run_node("""
+      console.log(JSON.stringify([m.executorLaunchBody("Fix it", "codex_cli", "gpt-5", "", false, "fld-1"),
+        m.executorLaunchBody("Fix it", "codex_cli", "gpt-5", "", true, ""),
+        m.executorLaunchBody("Fix it", "codex_cli", "gpt-5", "", false, null)]));
+    """)
+    assert bodies[0] == {"task": "Fix it", "executor_id": "codex_cli", "model": "gpt-5", "effort": None,
+                         "confirmed": True, "folder_id": "fld-1"}
+    assert "folder_id" not in bodies[1] and bodies[1]["accept_quota_warning"] is True
+    assert "folder_id" not in bodies[2]
 
 
 def test_node_quota_summary_reports_remaining_and_unknown_values():

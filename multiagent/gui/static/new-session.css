@@ -214,6 +214,53 @@
   .ns-box-controls .ns-send { margin-top: 0; margin-left: auto; }
 }
 
+/* GUI5-T26: the «Folder» row sits above the context row. It stays on one row at any width: the folder name shortens with an
+   ellipsis (the full path is in the button's title and its hidden text), the permission pill and the help keep their size,
+   and only an open help text drops under the row. The list opens upwards like the «＋» menu. */
+.ns-folder { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ns-folder-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: 10px; min-width: 0; }
+.ns-folder-bar:has(> .help-block.open) { flex-wrap: wrap; }
+.ns-folder-bar:has(> .help-block.open) > .ns-folder-wrap { flex: 1 1 0; }
+.ns-folder-bar > .help-block { flex: none; margin-right: 10px; } /* room for the 44 px touch area of «?» inside the row */
+.ns-folder-wrap { position: relative; display: flex; flex: 0 1 auto; align-items: center; min-width: 0; }
+.ns-folder-btn { display: inline-flex; align-items: center; gap: 8px; min-width: 0; max-width: 100%; min-height: var(--target);
+  padding: 8px 14px; border: 1px solid var(--line); border-radius: 999px; background: var(--panel); color: var(--text);
+  font: inherit; font-size: .875rem; text-align: left; cursor: pointer; }
+.ns-folder-btn:hover, .ns-folder-menu button:hover:not(:disabled) { background: var(--hover); }
+.ns-folder-btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-folder-chevron { flex: none; width: 7px; height: 7px; margin: -3px 2px 0; border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted); transform: rotate(45deg); }
+.ns-folder-btn[aria-expanded="true"] .ns-folder-chevron { margin-top: 3px; transform: rotate(-135deg); }
+.ns-perm-pill { display: inline-flex; flex: none; align-items: center; min-height: var(--target); padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 999px; background: var(--hover); color: var(--muted); font: inherit;
+  font-size: .8125rem; white-space: nowrap; cursor: pointer; }
+.ns-perm-pill.write { border-color: var(--warn); background: var(--warn-soft); color: var(--warn); }
+.ns-perm-pill.unavailable { cursor: default; }
+.ns-folder-menu { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column; gap: 2px;
+  width: max-content; min-width: min(18rem, 88vw); max-width: min(28rem, 88vw); padding: 4px; border: 1px solid var(--line-strong);
+  border-radius: 14px; background: var(--panel); box-shadow: 0 8px 20px rgb(0 0 0 / .12); }
+.ns-folder-menu > p { margin: 0; padding: 6px 12px; }
+.ns-folder-menu-title { color: var(--muted); font-size: .8125rem; }
+.ns-folder-list { display: flex; flex-direction: column; gap: 2px; max-height: min(50vh, 22rem); margin: 0; padding: 0;
+  overflow-y: auto; list-style: none; }
+.ns-folder-row { display: flex; align-items: stretch; gap: 4px; min-width: 0; }
+.ns-folder-menu button { min-height: var(--target); padding: 8px 12px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.ns-folder-menu button[aria-current="true"] { background: var(--hover); }
+.ns-folder-pick { display: flex; flex: 1 1 auto; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+.ns-folder-name { max-width: 100%; overflow-wrap: anywhere; }
+.ns-folder-path { display: block; max-width: 100%; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
+.ns-folder-badge { padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: .75rem; }
+.ns-folder-badge.write { background: var(--warn-soft); color: var(--warn); }
+.ns-folder-remove { flex: none; color: var(--muted); font-size: .8125rem; }
+.ns-folder-menu-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); padding-top: 4px; }
+.ns-folder-warn, .ns-folder-unavailable, .ns-folder-confirm { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0;
+  padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: .8125rem; overflow-wrap: anywhere; }
+.ns-folder-warn p, .ns-folder-confirm p { margin: 0; }
+.ns-folder-confirm strong { font-weight: 600; }
+.ns-folder-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.ns-folder-error { margin: 0; }
+
 /* CHT-T06: the plan thread and the inputs of each task (the long text uses .thread-readable-text, which already scrolls). */
 .plan-task-list { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin: 8px 0; padding-left: 20px; }
 .plan-task-list li { min-width: 0; overflow-wrap: anywhere; }

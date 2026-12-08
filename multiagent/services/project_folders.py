@@ -40,6 +40,10 @@ FRAMEWORK_WRITE_RISK = (
     "If you only need one project, register that folder instead."
 )
 
+# The dialog opens the real folder; a link or junction path (for example a home folder moved to another drive) is
+# refused with this message, which tells the person what to do instead.
+_LINK_MESSAGE = "Symbolic links and junctions are not allowed; choose the real folder instead"
+
 _REPARSE_TAG_SYMLINK = getattr(stat, "IO_REPARSE_TAG_SYMLINK", 0xA000000C)
 _REPARSE_TAG_MOUNT_POINT = getattr(stat, "IO_REPARSE_TAG_MOUNT_POINT", 0xA0000003)
 _REPARSE_TAG_CLOUD_BASE = 0x9000001A
@@ -193,10 +197,10 @@ def _inspect_raw_prefixes(raw: str) -> bool:
                 unavailable_reason="drive_or_folder_missing",
             ) from None
         if stat.S_ISLNK(st.st_mode):
-            raise _conflict("folder_link_forbidden", "Symbolic links and junctions are not allowed")
+            raise _conflict("folder_link_forbidden", _LINK_MESSAGE)
         tag = int(getattr(st, "st_reparse_tag", 0) or 0)
         if tag in (_REPARSE_TAG_SYMLINK, _REPARSE_TAG_MOUNT_POINT):
-            raise _conflict("folder_link_forbidden", "Symbolic links and junctions are not allowed")
+            raise _conflict("folder_link_forbidden", _LINK_MESSAGE)
         if tag and _is_cloud_reparse_tag(tag):
             saw_cloud = True
     return saw_cloud

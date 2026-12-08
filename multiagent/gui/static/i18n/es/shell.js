@@ -451,7 +451,7 @@ export default {
   },
   "help.chat.model_picker": {
     "title": "Modelos y ejecutores conectados",
-    "hint": "Elige una opción comprobada para la próxima sesión única.",
+    "hint": "Elige un modelo o ejecutor comprobado; vale para Coordinador y para Sesión única.",
     "more": [
       "La lista muestra cuándo se comprobó cada conexión y la cuota de cada ejecutor.",
       "Esta elección no lanza nada ni cambia el enrutamiento del workflow actual."
@@ -594,6 +594,16 @@ export default {
       "La pregunta de proyecto sigue en el flujo guiado.",
       "Puedes corregir el nombre antes de lanzar.",
       "El lanzamiento con ejecutor no usa proyectos."
+    ]
+  },
+  "help.chat.folder": {
+    "title": "Carpeta del proyecto",
+    "hint": "Elige la carpeta en la que trabajan los agentes; solo la leen hasta que permitas editar.",
+    "more": [
+      "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
+      "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
+      "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
+      "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
     ]
   },
   "help.customize.pin": {

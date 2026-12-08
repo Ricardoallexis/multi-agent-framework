@@ -10,6 +10,7 @@ desktop wrappers (``APP-T01``) can register a backend via
 """
 from __future__ import annotations
 
+import contextlib
 import ctypes
 import inspect
 import os
@@ -30,6 +31,11 @@ _S_OK = 0x0
 _S_FALSE = 0x1
 _UOI_FLAGS = 1
 _WSF_VISIBLE = 0x1
+_WS_POPUP = 0x80000000
+_WS_EX_TOPMOST = 0x00000008
+_WS_EX_TOOLWINDOW = 0x00000080
+_SM_CXSCREEN = 0
+_SM_CYSCREEN = 1
 
 FOS_NOCHANGEDIR = 0x00000008
 FOS_PICKFOLDERS = 0x00000020
@@ -110,8 +116,8 @@ def _vtbl(com_ptr: ctypes.c_void_p) -> ctypes.POINTER(ctypes.c_void_p):
     )
 
 
-def _open_windows_folder_dialog_sta(title: str) -> str | None:
-    """Create and run COM ``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` on the current STA thread."""
+def _ole32():
+    """``ole32`` with the calls the dialog needs (a function, so tests put a double in its place)."""
     ole32 = ctypes.WinDLL("ole32", use_last_error=True)
     ole32.CoInitializeEx.argtypes = [ctypes.c_void_p, wintypes.DWORD]
     ole32.CoInitializeEx.restype = ctypes.c_long
@@ -127,6 +133,88 @@ def _open_windows_folder_dialog_sta(title: str) -> str | None:
     ole32.CoTaskMemFree.restype = None
     ole32.CoUninitialize.argtypes = []
     ole32.CoUninitialize.restype = None
+    return ole32
+
+
+def _user32():
+    """``user32`` with the calls the dialog's owner window needs (a function, so tests put a double in its place)."""
+    user32 = ctypes.WinDLL("user32", use_last_error=True)
+    user32.GetSystemMetrics.argtypes = [ctypes.c_int]
+    user32.GetSystemMetrics.restype = ctypes.c_int
+    user32.CreateWindowExW.argtypes = [
+        wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+        ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+        wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+    ]
+    user32.CreateWindowExW.restype = wintypes.HWND
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.AttachThreadInput.restype = wintypes.BOOL
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+    user32.BringWindowToTop.argtypes = [wintypes.HWND]
+    user32.BringWindowToTop.restype = wintypes.BOOL
+    user32.DestroyWindow.argtypes = [wintypes.HWND]
+    user32.DestroyWindow.restype = wintypes.BOOL
+    return user32
+
+
+def _bring_to_front(user32, owner: int) -> None:
+    """Ask Windows to make ``owner`` the foreground window; best effort, Windows may refuse it.
+
+    The browser holds the foreground when the person clicks, and a background process may not take it; sharing the
+    browser's input thread for this one call is the documented way to be allowed. It is given back at once."""
+    try:
+        foreground = user32.GetForegroundWindow()
+        other = int(user32.GetWindowThreadProcessId(foreground, None) or 0) if foreground else 0
+        current = threading.get_native_id()
+        attached = bool(other and other != current and user32.AttachThreadInput(current, other, True))
+        try:
+            user32.SetForegroundWindow(owner)
+            user32.BringWindowToTop(owner)
+        finally:
+            if attached:
+                user32.AttachThreadInput(current, other, False)
+    except Exception:  # noqa: BLE001 - the dialog still opens, only maybe behind the browser
+        pass
+
+
+@contextlib.contextmanager
+def _foreground_owner():
+    """A hidden, topmost window that owns the folder dialog, so the dialog opens in front of the browser (GUI5-T26).
+
+    The server is not the foreground app when the person clicks in the browser, and a dialog with no owner could open
+    behind it. A window owned by a topmost window stays above the others. The owner is never shown, sits mid-screen (the
+    dialog centres on it) and is destroyed afterwards on the same thread. Yields its handle, or ``None`` when it could
+    not be made: the dialog then opens with no owner, as before."""
+    try:
+        user32 = _user32()
+        x = max(int(user32.GetSystemMetrics(_SM_CXSCREEN)) // 2, 0)
+        y = max(int(user32.GetSystemMetrics(_SM_CYSCREEN)) // 2, 0)
+        owner = user32.CreateWindowExW(_WS_EX_TOPMOST | _WS_EX_TOOLWINDOW, "STATIC", "", _WS_POPUP,
+                                       x, y, 0, 0, None, None, None, None)
+    except Exception:  # noqa: BLE001 - no owner window: the dialog opens as before
+        owner = None
+    if not owner:
+        yield None
+        return
+    try:
+        _bring_to_front(user32, owner)
+        yield owner
+    finally:
+        try:
+            user32.DestroyWindow(owner)
+        except Exception:  # noqa: BLE001 - the window ends with the thread anyway
+            pass
+
+
+def _open_windows_folder_dialog_sta(title: str) -> str | None:
+    """Create and run COM ``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` on the current STA thread, owned by a hidden
+    topmost window so it opens in front of the browser."""
+    ole32 = _ole32()
 
     init_hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE) & 0xFFFFFFFF
     if init_hr in (_S_OK, _S_FALSE):
@@ -165,7 +253,8 @@ def _open_windows_folder_dialog_sta(title: str) -> str | None:
                 raise _unavailable()
             if title:
                 set_title(dialog, title)
-            show_hr = show_dialog(dialog, None)
+            with _foreground_owner() as owner:
+                show_hr = show_dialog(dialog, owner)
             if (show_hr & 0xFFFFFFFF) == _ERROR_CANCELLED:
                 return None
             if show_hr != 0:

@@ -155,6 +155,12 @@ def _permission(request: ExecutorLaunchRequest) -> Permission:
         raise CodexRequestError("permission", f"unknown permission: {request.permission!r}") from exc
 
 
+def _trust_options(request: ExecutorLaunchRequest) -> list[str]:
+    """Friction 12: Codex refuses a folder outside a git repository unless told to skip that check. Only a registered
+    project folder without git history gets the flag (the service decides); the app's own settings are never changed."""
+    return ["--skip-git-repo-check"] if request.allow_untrusted_workdir is True else []
+
+
 def _optional_options(request: ExecutorLaunchRequest) -> list[str]:
     options: list[str] = []
     if request.model is not None:
@@ -466,16 +472,17 @@ class CodexExecutorAdapter:
     # -- pure builders
 
     def build_command(self, request: ExecutorLaunchRequest) -> list[str]:
-        """``codex exec --json -C <workdir> --sandbox <mode> [-m <model>] [-c model_reasoning_effort=<effort>] -``."""
-        argv = [*self.command, "exec", "--json", "-C", _workdir_token(request.workdir),
+        """``codex exec --json [--skip-git-repo-check] -C <workdir> --sandbox <mode> [-m <model>] [-c ...] -``."""
+        argv = [*self.command, "exec", "--json", *_trust_options(request), "-C", _workdir_token(request.workdir),
                 "--sandbox", SANDBOX[_permission(request)]]
         return argv + _optional_options(request) + ["-"]
 
     def build_resume_command(self, request: ExecutorLaunchRequest, session_id: str) -> list[str]:
-        """``codex exec resume --json -c sandbox_mode=<mode> [-m ...] [-c ...] <thread-uuid> -`` (cwd is the folder)."""
+        """``codex exec resume --json [--skip-git-repo-check] -c sandbox_mode=<mode> [...] <thread-uuid> -`` (cwd is the folder)."""
         thread = validate_thread_id(session_id)
         _workdir_token(request.workdir)
-        argv = [*self.command, "exec", "resume", "--json", "-c", f"sandbox_mode={SANDBOX[_permission(request)]}"]
+        argv = [*self.command, "exec", "resume", "--json", *_trust_options(request),
+                "-c", f"sandbox_mode={SANDBOX[_permission(request)]}"]
         return argv + _optional_options(request) + [thread, "-"]
 
     def render_prompt(self, request: ExecutorLaunchRequest) -> str:

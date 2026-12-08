@@ -19,7 +19,7 @@ import pytest
 
 from multiagent.catalog import Catalog
 from multiagent.config import Settings
-from multiagent.executors import process
+from multiagent.executors import codex as codex_module, process
 from multiagent.executors.codex import (
     CodexExecutorAdapter, CodexRequestError, extract_result_envelope, parse_stream, validate_effort, validate_model,
     validate_thread_id,
@@ -284,6 +284,37 @@ def test_build_resume_command_exact_argv(pure, workdir):
         "-c", "model_reasoning_effort=ultra", THREAD, "-"]
     assert pure.build_resume_command(make_request(workdir, permission=Permission.WRITE), THREAD.upper()) == [
         "codex", "exec", "resume", "--json", "-c", "sandbox_mode=workspace-write", THREAD, "-"]
+
+
+def test_skip_git_repo_check_only_when_the_request_allows_an_untrusted_folder(pure, workdir):
+    # Friction 12 (a): the flag goes on the launch and on the resume, and only when the service allows it.
+    plain = make_request(workdir, permission=Permission.WRITE)
+    assert plain.allow_untrusted_workdir is False
+    assert "--skip-git-repo-check" not in pure.build_command(plain)
+    assert "--skip-git-repo-check" not in pure.build_resume_command(plain, THREAD)
+    untrusted = make_request(workdir, permission=Permission.WRITE, allow_untrusted_workdir=True)
+    assert pure.build_command(untrusted) == [
+        "codex", "exec", "--json", "--skip-git-repo-check", "-C", str(workdir), "--sandbox", "workspace-write", "-"]
+    assert pure.build_resume_command(untrusted, THREAD) == [
+        "codex", "exec", "resume", "--json", "--skip-git-repo-check", "-c", "sandbox_mode=workspace-write", THREAD, "-"]
+
+
+def test_an_untrusted_folder_run_never_reads_or_writes_the_codex_settings(fake, workdir, tmp_path, monkeypatch):
+    # Friction 12 (c): the folder is trusted through the flag of one run only; the app's own settings stay untouched.
+    home = tmp_path / "home"
+    home.mkdir()
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("USERPROFILE", str(home))
+    monkeypatch.setenv("CODEX_HOME", str(home / ".codex"))
+    request = make_request(workdir, allow_untrusted_workdir=True)
+    fake.scenario(stdout=good_stream())
+    assert fake.adapter.launch(request).status is RunStatus.COMPLETED
+    assert "--skip-git-repo-check" in fake.record["argv"] and Path(fake.record["cwd"]).resolve() == workdir.resolve()
+    fake.scenario(stdout=good_stream())
+    fake.adapter.resume(request, THREAD)
+    assert "--skip-git-repo-check" in fake.record["argv"] and Path(fake.record["cwd"]).resolve() == workdir.resolve()
+    assert list(home.iterdir()) == []
+    assert "config.toml" not in Path(codex_module.__file__).read_text(encoding="utf-8")
 
 
 @pytest.mark.parametrize("session", [

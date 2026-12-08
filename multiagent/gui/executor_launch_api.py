@@ -26,6 +26,8 @@ class ExecutorLaunchBody(BaseModel):
     effort: str | None = Field(default=None, max_length=32)
     confirmed: StrictBool = False
     accept_quota_warning: StrictBool = False
+    # GUI5-T26: the registered project folder the app works in; checked live before any task is made.
+    folder_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 def add_executor_launch_routes(api: APIRouter, services) -> None:
@@ -75,12 +77,24 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise ServiceError("model_required", "Copilot CLI requires an explicit model.", status=422,
                                details={"executor_id": body.executor_id})
 
+        continuity: dict[str, str] = {"mode": "manual"}
+        file_scope: list[str] = []
+        if body.folder_id is not None:
+            # GUI5-T26: the folder must exist, be reachable and not be a link now, and a catalog work folder that names
+            # another folder is refused (workdir_conflict): nothing is created or started. The services check it again
+            # before every launch and resume. Write permission (set only by the person) gives the whole folder. A drive
+            # that does not answer must not hold the page's other requests, so the check runs off the event loop.
+            folder = await anyio.to_thread.run_sync(lambda: services.executors.project_folder_workdir(
+                body.executor_id, body.folder_id))
+            continuity["folder_id"] = body.folder_id
+            file_scope = ["."] if folder.get("permission") == "write" else []
+
         identity = uuid4().hex
         group_id = "GuiExec-" + identity
         task_id = "gui-executor-" + identity
         services.tasks.create_group(group_id, "Single session with executor", actor="user:operator", authorized=True)
         services.tasks.create_task(group_id, task_id, "Single session with executor", actor="user:operator",
-                                   objective=task, continuity={"mode": "manual"})
+                                   objective=task, continuity=continuity, file_scope=file_scope)
         try:
             result = await anyio.to_thread.run_sync(lambda: services.executors.run_task(
                 task_id, body.executor_id, model, effort, actor="user:operator",

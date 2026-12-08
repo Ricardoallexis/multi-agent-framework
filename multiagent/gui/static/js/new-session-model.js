@@ -88,11 +88,87 @@ export function quotaRemainingLines(quota) {
   return formatQuotaLines(quota, { remaining: true });
 }
 
-export function executorLaunchBody(task, executorId, model, effort, acceptQuotaWarning = false) {
+// GUI5-T26: folderId is the project folder the person chose in «Folder»; the server checks it again before any task is made.
+export function executorLaunchBody(task, executorId, model, effort, acceptQuotaWarning = false, folderId = "") {
   return {
     task: String(task).trim(), executor_id: executorId, model: model || null, effort: effort || null, confirmed: true,
     ...(acceptQuotaWarning ? { accept_quota_warning: true } : {}),
+    ...(folderId ? { folder_id: folderId } : {}),
   };
+}
+
+// GUI5-T26: the «Folder» row of the box. The warning codes of a project folder are read here in plain words, and a code with
+// no words is left out: the screen never shows a code. The warnings explain a risk; none of them blocks the choice.
+const FOLDER_WARNING_KEYS = {
+  wide_folder: "new_session.folder_warning_wide",
+  cloud_synced: "new_session.folder_warning_cloud",
+  no_git_history: "new_session.folder_warning_no_git",
+  framework_folder: "new_session.folder_warning_framework",
+  contains_framework: "new_session.folder_warning_contains_framework",
+};
+const FRAMEWORK_WARNINGS = new Set(["framework_folder", "contains_framework"]);
+const warningCodes = (value) => (Array.isArray(value?.warnings) ? value.warnings : []).map((item) => item?.code);
+
+export function folderWarningLines(folder) {
+  return [...new Set(warningCodes(folder))].filter((code) => FOLDER_WARNING_KEYS[code]).map((code) => t(FOLDER_WARNING_KEYS[code]));
+}
+
+// A folder (or the answer of a write request) that is, or holds, the framework: the write note adds the framework risk.
+export function folderFrameworkRisk(value) {
+  return warningCodes(value).some((code) => FRAMEWORK_WARNINGS.has(code));
+}
+
+export function folderPermissionText(folder) {
+  if (folder?.available === false) return t("new_session.folder_unavailable");
+  return folder?.permission === "write" ? t("new_session.folder_can_edit") : t("new_session.folder_read_only");
+}
+
+export function folderButtonText(folder) {
+  return folder ? t("new_session.folder_label", { name: folder.name || folder.path }) : t("new_session.folder_none");
+}
+
+export function folderWhereText(folder) {
+  return folder ? t("new_session.folder_where", { name: folder.name || folder.path, permission: folderPermissionText(folder) }) : "";
+}
+
+// The run body names the chosen folder (the server links the run to it); a body without a folder is left as it was.
+export function withFolder(body, folder) {
+  return folder?.id ? { ...body, folder_id: folder.id } : body;
+}
+
+// Plain words for what the folder routes and the one-use approval answer; null when the answer is about something else.
+const FOLDER_ERROR_KEYS = {
+  folder_link_forbidden: "new_session.folder_error_link",
+  folder_unavailable: "new_session.folder_error_unavailable",
+  folder_invalid: "new_session.folder_error_invalid",
+  desktop_dialog_unavailable: "new_session.folder_error_dialog_unavailable",
+  dialog_already_open: "new_session.folder_error_dialog_open",
+  workdir_conflict: "new_session.folder_error_conflict",
+  person_required: "new_session.folder_error_person",
+  approval_session_unavailable: "new_session.folder_error_session",
+  missing_or_invalid_session: "new_session.folder_error_session",
+  invalid_or_expired_code: "new_session.folder_error_expired",
+  folder_changed: "new_session.folder_error_changed",
+};
+
+// Why a chosen folder is unavailable now, in plain words: a path that became a link or is no longer a usable folder says
+// so; anything else (a drive or folder that is missing) asks to connect it or choose another one.
+const UNAVAILABLE_KEYS = {
+  folder_link_forbidden: "new_session.folder_error_link",
+  folder_invalid: "new_session.folder_error_invalid",
+};
+
+export function folderUnavailableText(folder) {
+  const key = UNAVAILABLE_KEYS[folder?.unavailable_reason];
+  return key ? t(key) : t("new_session.folder_unavailable_note", { name: folder?.name || folder?.path || "" });
+}
+
+export function folderErrorText(failure) {
+  const details = failure && typeof failure.details === "object" && failure.details ? failure.details : {};
+  const key = FOLDER_ERROR_KEYS[details.reason] || FOLDER_ERROR_KEYS[details.cause];
+  if (key) return t(key);
+  if (failure?.status === 404 && details.folder_id) return t("new_session.folder_error_missing");
+  return null;
 }
 
 // CUO-T06: pure limit-notice, agy floor warning and suggestion selection helpers (no DOM, no network).

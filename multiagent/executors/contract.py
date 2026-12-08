@@ -189,6 +189,10 @@ class ExecutorLaunchRequest:
     privacy: Any = None
     privacy_decision: Mapping[str, Any] | None = None   # ``PrivacyDecision.to_dict()`` at launch, for MOD-T05 to read
     quota_warning_accepted: bool = False  # one explicitly confirmed launch; never inherited by a resume
+    # GUI5-T26 (friction 12): the work folder is a project folder the person registered and it has no git history, so an
+    # app that refuses such a folder may be told to skip that check for this run. Set only by the service, never for a
+    # catalog folder or the framework's own task folder.
+    allow_untrusted_workdir: bool = False
 
 
 @dataclass(frozen=True)

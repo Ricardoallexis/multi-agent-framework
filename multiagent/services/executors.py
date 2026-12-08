@@ -368,6 +368,17 @@ def _workdir_id(folder: Path | str) -> str:
     return hashlib.sha256(os.path.normcase(os.path.abspath(str(folder))).encode("utf-8")).hexdigest()[:12]
 
 
+def _same_folder(configured: Any, path: str) -> bool:
+    """Whether a catalog work folder and a project folder are the same folder (each resolved when it can be)."""
+    def normal(value: Any) -> str:
+        try:
+            folder = Path(str(value)).resolve()
+        except (OSError, RuntimeError):
+            folder = Path(os.path.abspath(str(value)))
+        return os.path.normcase(str(folder))
+    return normal(configured) == normal(path)
+
+
 def _supports(evidence: CapabilityEvidence, value: str | None) -> bool:
     """False only when the executor's evidence says it does not take ``value`` (unknown evidence passes)."""
     if value is None:
@@ -1101,12 +1112,21 @@ class ExecutorServices:
                      selection)
 
     def _workdir(self, task_id: str, plan: _Plan) -> Path:
-        """The folder the app works in: configured for the task or the executor, else one the framework creates."""
-        catalog = getattr(self._services.system, "catalog", None)
-        routing = getattr(catalog, "executor_routing", {}) or {}
-        per_task = routing.get("task_workdirs", {}) if isinstance(routing, Mapping) else {}
-        configured = per_task.get(task_id) if isinstance(per_task, Mapping) else None
-        configured = configured or plan.declaration.get("workdir")
+        """The folder the app works in: the task's registered project folder (GUI5-T26), else one configured for the task
+        or the executor, else one the framework creates.
+
+        A project folder comes from ``continuity.folder_id`` of the stored task and is checked again here, before every
+        launch and resume (missing, moved or turned into a link is refused). A catalog folder that names another folder
+        is ``workdir_conflict``: the catalog never wins over the person's choice without saying so."""
+        configured = self._catalog_workdir(task_id, plan.declaration)
+        folder_id = self._task_folder_id(task_id)
+        if folder_id is not None:
+            folder = self._project_folder(folder_id, configured, task_id=task_id, executor_id=plan.executor_id)
+            try:
+                return process.validate_cwd(folder["path"])
+            except process.ProcessLaunchError:
+                raise _conflict("folder_unavailable", "The project folder is missing or unreachable",
+                                folder_id=folder_id, executor_id=plan.executor_id) from None
         if configured:
             try:
                 return process.validate_cwd(str(configured))
@@ -1116,6 +1136,63 @@ class ExecutorServices:
         folder = self._services.settings.executor_workdir_root / f"task-{task_id}"
         folder.mkdir(parents=True, exist_ok=True)
         return folder
+
+    # -------- project folders (GUI5-T26) --------
+    def _catalog_workdir(self, task_id: str | None, declaration: Mapping[str, Any] | None) -> Any:
+        """The work folder the catalog sets for the task (``task_workdirs``) or for the executor (``workdir``), if any."""
+        catalog = getattr(self._services.system, "catalog", None)
+        routing = getattr(catalog, "executor_routing", {}) or {}
+        per_task = routing.get("task_workdirs", {}) if isinstance(routing, Mapping) else {}
+        configured = per_task.get(task_id) if task_id is not None and isinstance(per_task, Mapping) else None
+        return configured or (declaration.get("workdir") if isinstance(declaration, Mapping) else None)
+
+    def _task_folder_id(self, task_id: str) -> str | None:
+        """The registered project folder the task was created for (``continuity.folder_id``), if any."""
+        task = self._store.get_task(task_id)
+        folder_id = _hold.continuity_of(task).get("folder_id") if task else None
+        return folder_id if isinstance(folder_id, str) and folder_id else None
+
+    def _registered_folder_path(self, folder_id: str) -> str | None:
+        """The stored path of a registered folder that is reachable now; None when it was removed or is unavailable."""
+        try:
+            folder = self._services.project_folders.get(folder_id)
+        except ServiceError:
+            return None
+        return str(folder["path"]) if folder.get("available") else None
+
+    def _project_folder(self, folder_id: str, configured: Any, *, task_id: str | None,
+                        executor_id: str) -> dict[str, Any]:
+        """The registered folder, checked live; a catalog folder that names another folder is ``workdir_conflict``."""
+        folder = self._services.project_folders.resolve_for_launch(folder_id)
+        if configured and not _same_folder(configured, folder["path"]):
+            raise _conflict("workdir_conflict", "The catalog sets another work folder than the chosen project folder; "
+                            "nothing was launched", folder_id=folder_id, task_id=task_id, executor_id=executor_id)
+        return folder
+
+    def _untrusted_folder(self, task_id: str, workdir: Path) -> bool:
+        """Friction 12 (a): the task works in its registered project folder and that folder has no git history.
+
+        ``_workdir`` returned that folder (or refused), so this is never true for a catalog folder or the framework's
+        own ``task-<id>`` folder. Nothing reads or writes the app's own settings to trust the folder (c)."""
+        if self._task_folder_id(task_id) is None:
+            return False
+        try:
+            return not (Path(workdir) / ".git").exists()
+        except OSError:
+            return False
+
+    @service_errors
+    def project_folder_workdir(self, executor_id: str, folder_id: str, *, task_id: str | None = None) -> dict[str, Any]:
+        """The registered project folder a launch in ``executor_id`` would work in, checked live (GUI5-T26).
+
+        For a check before a task exists (the GUI launch route): it creates and starts nothing. Returns the folder as
+        ``services.project_folders.resolve_for_launch`` gives it. Errors: ``not_found`` (no such folder),
+        ``invalid_state`` with reason ``folder_unavailable`` or ``folder_link_forbidden``, and ``workdir_conflict`` when
+        the catalog sets another work folder for the task or the executor."""
+        executors = (self.registry.config.get("executors", {}) or {})
+        declaration = executors.get(executor_id, {}) if isinstance(executors, Mapping) else {}
+        configured = self._catalog_workdir(task_id, declaration)
+        return self._project_folder(folder_id, configured, task_id=task_id, executor_id=executor_id)
 
     # -------- turns (PAR-T03) --------
     def _take_turn(self, task: Mapping[str, Any], plan: _Plan, actor: str, mode: str,
@@ -1209,10 +1286,12 @@ class ExecutorServices:
 
     def _workdir_key(self, task_id: str, declaration: Mapping[str, Any]) -> str:
         """The folder ``_workdir`` will use, without creating it (the effect check comes before the folder exists)."""
-        catalog = getattr(self._services.system, "catalog", None)
-        routing = getattr(catalog, "executor_routing", {}) or {}
-        per_task = routing.get("task_workdirs", {}) if isinstance(routing, Mapping) else {}
-        configured = (per_task.get(task_id) if isinstance(per_task, Mapping) else None) or declaration.get("workdir")
+        folder_id = self._task_folder_id(task_id)
+        if folder_id is not None:
+            # A project folder (GUI5-T26) keys by its stored path; one that is gone keys by its id (the launch is refused).
+            path = self._registered_folder_path(folder_id)
+            return os.path.normcase(os.path.abspath(path)) if path else f"project-folder:{folder_id}"
+        configured = self._catalog_workdir(task_id, declaration)
         folder = Path(str(configured)) if configured else self._services.settings.executor_workdir_root / f"task-{task_id}"
         return os.path.normcase(os.path.abspath(folder))
 
@@ -1496,7 +1575,8 @@ class ExecutorServices:
         workdir = self._workdir(task_id, plan)
         request = ExecutorLaunchRequest(task_id=task_id, task_envelope=self._services.envelopes.get_envelope(task_id),
                                         workdir=workdir, model=plan.model, effort=plan.effort,
-                                        permission=permission, timeout_seconds=timeout)
+                                        permission=permission, timeout_seconds=timeout,
+                                        allow_untrusted_workdir=self._untrusted_folder(task_id, workdir))
         self._preflight(plan, request, None)
         snapshot_ref = report.get("snapshot_ref")
         if snapshot_ref is None:
@@ -1560,7 +1640,8 @@ class ExecutorServices:
             session_id=claude_session_id, data_class=privacy[0], privacy=privacy[1],
             privacy_decision=privacy[2],
             quota_warning_accepted=accept_quota_warning and plan.executor_id == "antigravity_cli"
-            and resume_session is None)
+            and resume_session is None,
+            allow_untrusted_workdir=self._untrusted_folder(task_id, workdir))
         self._preflight(plan, request, resume_session)
         cause = f"executor {mode} in {plan.executor_id}"
         # A place in the background is taken before the task changes, so a refusal leaves the task as it was.
@@ -2192,12 +2273,13 @@ class ExecutorServices:
 
     def _known_workdir(self, task_id: str, executor_id: str) -> Path | None:
         """The work folder of the task as ``_workdir`` would pick it, without creating it; None when there is none yet."""
-        catalog = getattr(self._services.system, "catalog", None)
-        routing = getattr(catalog, "executor_routing", {}) or {}
-        per_task = routing.get("task_workdirs", {}) if isinstance(routing, Mapping) else {}
+        folder_id = self._task_folder_id(task_id)
+        if folder_id is not None:
+            # A project folder (GUI5-T26) is the only place the task worked in: never another folder in its stead.
+            path = self._registered_folder_path(folder_id)
+            return Path(path) if path else None
         declaration = (self.registry.config.get("executors", {}) or {}).get(executor_id, {}) if executor_id else {}
-        configured = (per_task.get(task_id) if isinstance(per_task, Mapping) else None) or (
-            declaration.get("workdir") if isinstance(declaration, Mapping) else None)
+        configured = self._catalog_workdir(task_id, declaration)
         folder = (Path(str(configured)) if configured
                   else self._services.settings.executor_workdir_root / f"task-{task_id}")
         return folder if folder.is_absolute() and folder.is_dir() else None
