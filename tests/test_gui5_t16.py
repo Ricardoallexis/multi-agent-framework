@@ -353,6 +353,112 @@ def test_folder_row_stays_on_one_row_above_the_context_in_edge(tmp_path):
 
 
 @needs_node
+@needs_edge
+def test_coordinator_single_and_executor_keep_one_bar_row_and_the_box_in_place_in_edge(tmp_path):
+    # GUI5-T30: switching «Coordinator» -> «Single session» -> executor keeps the same screen (the structure new-session.js
+    # draws in simple mode): one bar row with «＋», the pill and «↑», no overflow, 44 px targets, the box at the same place and
+    # «Where» under it; the pill's popover (models, executors, effort, status, «Connect another…») opens inside the screen.
+    body = r"""
+        const texts = {
+          en:{title:{coordinator:"What can I help with?", single:"Single session", executor:"Single session with executor"},
+            pill:{coordinator:"Auto", single:"Ollama · Local default model", executor:"Codex · gpt-5.1-codex-max · high"},
+            mode:{coordinator:"Coordinator", single:"Single session", executor:"Single session"},
+            folder:"Folder: choose a project folder…", where:"Where:", none:"None", local:"On your PC (local)",
+            cloud:"Cloud services", apps:"Apps on your PC", connect:"Connect another… (1 unavailable)", link:"Apps & agents ›",
+            back:"Back to single session with model", model:"Model", effort:"Effort", executor:"Executor", status:"Not checked"},
+          es:{title:{coordinator:"¿En qué te ayudo?", single:"Sesión única", executor:"Sesión única con ejecutor"},
+            pill:{coordinator:"Automático", single:"Ollama · Modelo local predeterminado", executor:"Codex · gpt-5.1-codex-max · high"},
+            mode:{coordinator:"Coordinador", single:"Sesión única", executor:"Sesión única"},
+            folder:"Carpeta: elige una carpeta de proyecto…", where:"Dónde:", none:"Ninguna", local:"En tu PC (local)",
+            cloud:"Servicios en la nube", apps:"Apps en tu PC", connect:"Conectar otro… (1 sin conectar)", link:"Apps y agentes ›",
+            back:"Volver a Sesión única con modelo", model:"Modelo", effort:"Esfuerzo", executor:"Ejecutor", status:"Sin comprobar"}};
+        const option = (title, note, quota = "") => `<button type="button" class="ns-auto-option"><span><strong>${title}</strong>${note ? `<small>${note}</small>` : ""}</span>${quota ? `<span class="ns-auto-quota">${quota}</span>` : ""}</button>`;
+        const connect = x => `<div class="ns-row"><button type="button" class="ns-auto-connect"><span><strong>${x.connect}</strong></span><span>${x.link}</span></button>${help}</div>`;
+        const popovers = {
+          coordinator: () => "",
+          single: x => `<section class="ns-auto-group"><h3>${x.local}</h3>${option(x.pill.single, x.status)}</section>`
+            + `<section class="ns-auto-group"><h3>${x.cloud}</h3>${option("Gemini · cloud_fast", x.status)}</section>`
+            + `<section class="ns-auto-group"><h3>${x.apps}</h3>${option("Codex", x.executor, "80 %")}</section>`
+            + `<div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-single-model">${x.model}</label><select id="ns-single-model"><option>${x.pill.single}</option></select></div>`
+            + `<div class="ns-picker-details"><section class="ns-single-model-details"><p class="muted small">Gemini · ${x.status}</p><p class="muted small ns-row">${x.status} ${help}</p></section>${connect(x)}</div>`,
+          executor: x => `<section class="ns-auto-group"><h3>${x.apps}</h3><div class="ns-executor-picker" role="radiogroup">`
+            + `<label class="ns-executor-choice"><input type="radio" name="single-executor"><span class="ns-executor-facts"><strong>Codex</strong><span class="muted small">80 %</span></span></label></div></section>`
+            + `<div class="ns-executor-fields"><label>${x.model}<select id="ns-executor-model"><option>gpt-5.1-codex-max</option></select></label>`
+            + `<label>${x.effort}<select id="ns-executor-effort"><option>high</option></select></label></div>`
+            + `<section class="ns-auto-group"><h3>${x.mode.single}</h3>${option(x.back, "")}</section>`
+            + `<div class="ns-picker-details">${connect(x)}</div>`};
+        const slot = (kind, inner) => `<div class="ns-control-slot ${kind}">${inner}<div class="ns-control-help">${help}</div></div>`;
+        for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
+          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          for (const lang of ["en", "es"]) for (const helpOn of [false, true]) for (const kind of ["coordinator", "single", "executor"]) {
+            const x = texts[lang];
+            const heading = kind === "coordinator" ? `<h1 class="ns-title">${x.title[kind]}</h1>` : `<h2 class="ns-title">${x.title[kind]}</h2><p class="sr-only">Lead.</p>`;
+            const intro = `<div class="ns-intro">${heading}<svg class="ns-home-mark" viewBox="0 0 80 80" role="img" aria-label="logo"><circle cx="40" cy="40" r="26" fill="none" stroke="currentColor" /></svg>${help}</div>`;
+            const folder = `<div class="ns-folder"><div class="ns-folder-bar"><div class="ns-folder-wrap"><button type="button" class="ns-folder-btn"><span class="ns-folder-btn-label">${x.folder}</span><span class="ns-folder-chevron" aria-hidden="true"></span></button></div>${help}</div></div>`;
+            const context = `<div class="ns-composer-context"><div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">Mode</label><select id="ns-mode-select"><option>${x.mode[kind]}</option></select>${help}</div></div>`;
+            const popover = popovers[kind](x);
+            const pickerClass = kind === "coordinator" ? "ns-picker-slot" : "ns-picker-slot ns-single-picker";
+            const picker = `<div class="${pickerClass}"><div class="ns-model-select"><button type="button" class="ns-auto-trigger" aria-expanded="false">${x.pill[kind]}</button>`
+              + (popover ? `<div class="ns-auto-popover popover-surface" role="dialog" hidden>${popover}</div>` : "") + `</div></div>`;
+            const plus = `<div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button></div>`;
+            const sendButton = `<button type="submit" class="btn ns-send"><span aria-hidden="true">↑</span></button>`;
+            const controls = `<div class="ns-box-controls">${slot("ns-plus-slot", plus)}${slot("ns-model-slot", picker)}${slot("ns-send-slot", sendButton)}</div>`;
+            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}</form>`;
+            const where = `<div class="ns-where" role="status"><span><strong>${x.where}</strong> ${x.none}</span></div>`;
+            const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns ns-welcome">${intro}<div class="ns-composer-shell">${folder}${context}${form}</div>${where}</div></main>`;
+            await load(page, ".ns-box-controls");
+            const result = await evaluate(`(() => {
+              document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};
+              const box = el => el.getBoundingClientRect();
+              const center = el => { const r = box(el); return (r.top+r.bottom)/2; };
+              const shell = document.querySelector('.ns-composer-shell');
+              const bar = shell.querySelector('.ns-box-controls');
+              const controls = [...bar.querySelectorAll('.ns-plus, .ns-auto-trigger, .ns-send')];
+              const trigger = bar.querySelector('.ns-auto-trigger');
+              const targets = [...controls, shell.querySelector('.ns-folder-btn'), shell.querySelector('#ns-mode-select')];
+              const where = document.querySelector('.ns-where');
+              const pop = bar.querySelector('.ns-auto-popover');
+              let popover = null;
+              if (pop) {
+                pop.hidden = false;
+                const r = box(pop);
+                const items = [...pop.querySelectorAll('button:not(.help-toggle), select, .ns-executor-choice')];
+                popover = {inside:r.left >= -.5 && r.right <= innerWidth + .5 && r.top >= -.5,
+                  targetMin:Math.min(...items.map(el => Math.min(box(el).width, box(el).height))),
+                  scroll:document.documentElement.scrollWidth - innerWidth, popScroll:pop.scrollWidth - pop.clientWidth};
+                pop.hidden = true;
+              }
+              return {row:Math.max(...controls.map(center)) - Math.min(...controls.map(center)),
+                scroll:document.documentElement.scrollWidth - innerWidth, barScroll:bar.scrollWidth - bar.clientWidth,
+                targetMin:Math.min(...targets.map(el => Math.min(box(el).width, box(el).height))),
+                triggerInside:box(trigger).right <= box(bar).right + .5,
+                cut:trigger.scrollWidth > trigger.clientWidth, ellipsis:getComputedStyle(trigger).textOverflow,
+                shellTop:+box(shell).top.toFixed(1), shellHeight:+box(shell).height.toFixed(1),
+                whereBelow:box(where).top >= box(shell).bottom - .5, popover};
+            })()`);
+            cases.push({width,lang,helpOn,kind,...result});
+          }
+        }
+    """
+    cases = run_edge(body, tmp_path)
+    assert len(cases) == 36
+    failures = [case for case in cases if case["row"] > 4 or case["scroll"] > 0 or case["barScroll"] > 0
+                or case["targetMin"] < 44 or not case["triggerInside"] or not case["whereBelow"]
+                or (case["cut"] and case["ellipsis"] != "ellipsis")
+                or (case["kind"] != "coordinator" and (not case["popover"]["inside"] or case["popover"]["targetMin"] < 44
+                                                      or case["popover"]["scroll"] > 0 or case["popover"]["popScroll"] > 0))]
+    assert not failures, json.dumps(failures, ensure_ascii=False)
+    # The box does not jump: in each width, language and help setting the three modes put it at the same place and height.
+    for width in (375, 390, 1280):
+        for lang in ("en", "es"):
+            for help_on in (False, True):
+                group = [case for case in cases if (case["width"], case["lang"], case["helpOn"]) == (width, lang, help_on)]
+                assert len(group) == 3
+                assert max(case["shellTop"] for case in group) - min(case["shellTop"] for case in group) <= 1, group
+                assert max(case["shellHeight"] for case in group) - min(case["shellHeight"] for case in group) <= 1, group
+
+
+@needs_node
 def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their_own_help():
     # Single session, the executor box and an office area route share the context row; each control owns its help.
     from tests.test_gui9_launch import DOM_PRELUDE
@@ -399,7 +505,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         const modeSelect = byId(root, "ns-mode-select");
         modeSelect.value = "single";
         modeSelect.emit("change", {target:modeSelect, currentTarget:modeSelect});
-        await waitUntil(() => Boolean(byId(root, "ns-single-model")), 5000, "single session box");
+        await waitUntil(() => Boolean(byId(root, "ns-single-model-trigger")), 5000, "single session box");
         const single = scene(root);
         const plus = allElements(root).find(node => hasClass(node,"ns-plus"));
         plus.emit("click", {target:plus});
@@ -410,7 +516,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         };
         await waitUntil(() => Boolean(executorButton()), 5000, "executor entry");
         executorButton().emit("click", {target:executorButton()});
-        await waitUntil(() => Boolean(byId(root, "ns-executor-model")), 5000, "executor box");
+        await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor box");
         results[mode + (office ? "-office" : "")] = {single, executor:scene(root)};
         render(null, root);
       }
@@ -446,10 +552,12 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         context = ["ns-office-select", "ns-mode-select"] if key.endswith("office") else ["ns-mode-select"]
         single, executor = cases[key]["single"], cases[key]["executor"]
         assert single["context"] == context and executor["context"] == context, key
-        assert single["bar"] == ["ns-plus", "ns-single-model"], key
-        assert executor["bar"] == ["ns-plus", "ns-executor-model", "btn ns-send"], key
-        assert single["help"] == ["help-chat-box-menu-hint", "help-chat-single-model-hint"], key
-        assert executor["help"] == ["help-chat-box-menu-hint", "help-chat-send-hint"], key
+        # GUI5-T30: the same bar as the Coordinator: «＋», the pill (its popover is closed) and one «↑».
+        assert single["bar"] == ["ns-plus", "ns-single-model-trigger", "btn ns-send"], key
+        assert executor["bar"] == ["ns-plus", "ns-executor-trigger", "btn ns-send"], key
+        assert single["help"] == ["help-chat-box-menu-hint", "help-chat-single-model-hint", "help-chat-single-task-hint"], key
+        assert executor["help"] == ["help-chat-box-menu-hint", "help-chat-executor-launch-picker-hint",
+                                    "help-chat-executor-launch-hint"], key
     area = cases["officeArea"]
     assert area["context"] == ["ns-office-select", "ns-mode-select"]
     assert area["bar"] == ["btn ns-send"]

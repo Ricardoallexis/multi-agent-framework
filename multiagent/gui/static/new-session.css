@@ -506,3 +506,18 @@
 @media (max-width: 599.98px) {
   .thread-composer .thread-inbox.ns-composer { max-height: calc(100dvh - var(--bar-h) - 24px); }
 }
+
+/* GUI5-T30: both single sessions use the Coordinator's bar: «＋», the pill and «↑» stay on one row, and a long model name
+   is cut with an ellipsis instead of wrapping the bar. The pill's popover hangs from the box (its containing block is the
+   sticky .ns-composer-shell, so 100% below is the box's height) and stops below the top of the screen. */
+.ns-model-slot:has(> .ns-single-picker) { max-width: calc(100% - 2 * var(--target) - 12px); }
+.ns-single-picker .ns-auto-popover { max-height: min(34rem, calc(100dvh - 100% - var(--bar-h) - 6rem)); }
+.ns-auto-popover .ns-box-select select, .ns-auto-popover .ns-executor-fields select { width: 100%; max-width: 100%;
+  min-height: var(--target); border-radius: 8px; }
+.ns-auto-popover .ns-executor-picker { margin-bottom: 4px; }
+.ns-auto-popover .ns-executor-fields { margin: 8px 0; }
+.ns-auto-popover .ns-row > .ns-auto-connect { flex: 1 1 auto; width: auto; min-width: 0; }
+.ns-executor-details > summary { min-height: var(--target); padding-block: 10px; cursor: pointer; }
+@media (max-width: 599.98px) {
+  .ns-single-picker .ns-auto-popover { max-height: min(28rem, calc(100dvh - 100% - var(--bar-h) - 6rem)); }
+}

@@ -137,6 +137,45 @@ export function folderWhereText(folder) {
   return folder ? t("new_session.folder_where", { name: folder.name || folder.path, note: folderLinkText(folder) }) : "";
 }
 
+// GUI5-T30: an executor works in the folder, so its «Where» line names the permission instead of the Coordinator's note.
+export function folderExecutorWhereText(folder) {
+  return folder ? t("new_session.folder_where", { name: folder.name || folder.path, note: folderPermissionText(folder) }) : "";
+}
+
+// GUI5-T30: the executor tracking card says where the task is in plain words; the raw task.state, task.status and attempt
+// outcome stay under «Technical details». The status (blocked, ready, claimed…) is the finer one, so it is read first.
+const ATTEMPT_OUTCOME_TEXT = {
+  get started() { return t("new_session.attempt.started"); },
+  get running() { return t("new_session.attempt.running"); },
+  get submitted() { return t("new_session.attempt.submitted"); },
+  get failed() { return t("new_session.attempt.failed"); },
+  get timeout() { return t("new_session.attempt.timeout"); },
+  get cancelled() { return t("new_session.attempt.cancelled"); },
+  get quota_exhausted() { return t("new_session.attempt.quota_exhausted"); },
+  get blocked_open_session() { return t("new_session.attempt.blocked_open_session"); },
+  get permission_blocked() { return t("new_session.attempt.permission_blocked"); },
+  get secret_review_required() { return t("new_session.attempt.secret_review_required"); },
+  get waiting_turn() { return t("new_session.attempt.waiting_turn"); },
+};
+// The same words as the plan thread's task states (plans.taskState.*, CHT-T06); an «open» task is one nobody claimed yet.
+const TASK_STATE_KEYS = {
+  blocked: "plans.taskState.blocked", ready: "plans.taskState.ready", claimed: "plans.taskState.claimed",
+  running: "plans.taskState.running", paused: "plans.taskState.paused", validating: "plans.taskState.validating",
+  needs_changes: "plans.taskState.needsChanges", submitted: "plans.taskState.submitted", accepted: "plans.taskState.accepted",
+  failed: "plans.taskState.failed", cancelled: "plans.taskState.cancelled", open: "plans.taskState.ready",
+};
+const own = (map, key) => typeof key === "string" && Object.prototype.hasOwnProperty.call(map, key);
+
+export function executorTaskStateText(task) {
+  const key = own(TASK_STATE_KEYS, task?.status) ? TASK_STATE_KEYS[task.status]
+    : own(TASK_STATE_KEYS, task?.state) ? TASK_STATE_KEYS[task.state] : "new_session.task_state_unknown";
+  return t(key);
+}
+
+export function executorOutcomeText(outcome) {
+  return own(ATTEMPT_OUTCOME_TEXT, outcome) ? ATTEMPT_OUTCOME_TEXT[outcome] : t("new_session.attempt.other");
+}
+
 // GUI5-T27: «New session» as the start screen to resume a folder. The modes a folder remembers; anything else is not a mode.
 export const FOLDER_MODES = ["orchestrator", "single", "single-executor"];
 const FOLDER_MODE_KEYS = {

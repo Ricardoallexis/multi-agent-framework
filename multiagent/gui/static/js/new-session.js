@@ -23,6 +23,7 @@ import {
   cardDescription, connectionLabel, createConversation, createSecretReview, currentQuestion, executorLaunchBody, formSeed, inputsPath,
   folderButtonText, folderErrorText, folderFrameworkRisk, folderPermissionText, folderUnavailableText, folderWarningLines,
   folderWhereText, withFolder,
+  executorOutcomeText, executorTaskStateText, folderExecutorWhereText,   // GUI5-T30
   folderContextBody, folderContextText, folderLinkText, folderResumePlan, folderSessionRows,   // GUI5-T27
   cardOrigin, originLabel, interpretBody, isSecretReviewRequired, loadCatalog, officeConnectionData,
   officeExecutionModes, officeLevelRequiredText, officeLimitNotice, officeModelOptions, officeModelValue, officeOptions,
@@ -602,11 +603,12 @@ function FolderSessions({ folder, state }) {
 
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 // GUI5-T26: the «Folder» row comes first; while the chosen folder cannot be reached, nothing is sent from the box.
+// GUI5-T30: a single session brings its own «↑» (sendControl, with its help in sendHelp): it opens the review, never a run.
 function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
   folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
-  showProject = true, showSubmit = true, hidden = false, resetKey = "" }) {
+  showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "" }) {
   const onSubmit = folderBlocked ? () => {} : submitTask;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
@@ -669,8 +671,8 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
       ${modelControl && html`<div class="ns-control-slot ns-model-slot">${modelControl}
         ${modelHelp && html`<div class="ns-control-help">${modelHelp}</div>`}</div>`}
       ${showSubmit && html`<div class="ns-control-slot ns-send-slot">
-        <${ComposerSendButton} type="submit" disabled=${disabled || folderBlocked} label=${t("new_session.send")} topic="chat.send" />
-        <div class="ns-control-help"><${Help} topic="chat.send" compact=${true} /></div></div>`}
+        ${sendControl || html`<${ComposerSendButton} type="submit" disabled=${disabled || folderBlocked} label=${t("new_session.send")} topic="chat.send" />`}
+        <div class="ns-control-help">${sendHelp || html`<${Help} topic="chat.send" compact=${true} />`}</div></div>`}
     </div>
     ${(onBack || onSkip) && html`<div class="ns-composer-row">
       ${onBack && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.back")} onClick=${onBack}>${t("new_session.previous_question")}</button><${Help} topic="chat.back" compact=${true} />`}
@@ -680,11 +682,72 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   </div>`;
 }
 
+// GUI5-T30: the mark above the welcome title, shared by the Coordinator and both single sessions.
+function HomeMark() {
+  return html`<svg class="ns-home-mark" viewBox="0 0 80 80" role="img" aria-label=${t("new_session.logo")}>
+    <circle cx="40" cy="40" r="26" fill="none" stroke="currentColor" stroke-width="1.5" />
+    <circle cx="40" cy="40" r="8" fill="none" stroke="currentColor" stroke-width="1.5" />
+    <path d="M40 14v18M40 48v18M14 40h18M48 40h18" fill="none" stroke="currentColor" stroke-width="1.5" />
+  </svg>`;
+}
+
+// GUI5-T30: the pill of a single session (as the Coordinator's model pill): one button in the bar that opens a popover with
+// every choice and its status. The popover content is always drawn (hidden while closed), so its controls keep their ids;
+// Esc closes it and gives the focus back to the pill, and a click outside closes it.
+function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
+  const popover = useRef(null);
+  const close = (focus = false) => { setOpen(false); if (focus) trigger.current?.focus?.(); };
+  useEffect(() => {
+    if (!open) return undefined;
+    const box = popover.current;
+    if (box && typeof box.querySelector === "function") {
+      box.querySelector(".ns-auto-option:not(:disabled), input:not(:disabled), select:not(:disabled)")?.focus?.();
+    }
+    if (typeof document === "undefined" || typeof document.addEventListener !== "function") return undefined;
+    const outside = (event) => {
+      const target = event.target;
+      if (trigger.current?.contains?.(target) || popover.current?.contains?.(target)) return;
+      setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
+    <button type="button" id=${id} ref=${trigger} class="ns-auto-trigger" disabled=${disabled}
+      aria-haspopup="dialog" aria-expanded=${open ? "true" : "false"} aria-controls=${popoverId}
+      ...${kind === "executor" ? helpFor("chat.executor_launch", { scope: "picker" }) : helpFor("chat.single_model")}
+      onClick=${() => setOpen(!open)}>${text}</button>
+    <div id=${popoverId} ref=${popover} class="ns-auto-popover popover-surface" role="dialog" aria-label=${label} hidden=${!open}
+      onKeyDown=${(event) => {
+        if (event.key !== "Escape" || event.defaultPrevented) return;
+        event.preventDefault();
+        close(true);
+      }}>${content(close)}</div>
+  </div></div>`;
+}
+
+// GUI5-T30: «Where» under the box of both single sessions, as in the Coordinator.
+function SingleWhere({ project, folder, folderText, mock }) {
+  return html`<div class="ns-where" role="status" aria-label=${t("new_session.where")}>
+      <span><strong>${t("new_session.where")}:</strong> ${project || t("new_session.no_office")}</span>
+      ${folder && html`<span class="ns-where-separator" aria-hidden="true"></span>
+      <span title=${folder.path}>${folderText}</span>`}
+      ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
+      <span>${t("new_session.test_run_no_cost")}</span>`}
+    </div>`;
+}
+
 // SES-T03: one task, one catalog model, then the same run thread as every workflow.
+// GUI5-T30: the screen has the Coordinator's shape: a centered welcome (title, mark, recent folders and conversations) while
+// nothing is sent, the box at the foot with «＋», the model pill and «↑», and «Where» under it. «↑» or Enter shows the task as
+// the person's message and the review card above the box; only that card's «Launch» creates the run.
 export function SingleSession({
   token, mock, connections, task, onTaskChange, project, projects, onProject, onMode, onForm,
   initialProvider = "", onSwitchExecutor = null, officeControl = null, folder = null, folderControl = null,
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
+  notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [model, setModel] = useState("");
@@ -743,7 +806,7 @@ export function SingleSession({
     }
   };
   const check = async () => {
-    if (!task.trim() || !selected || busy || folderBlocked) return;
+    if (ready || !task.trim() || !selected || busy || folderBlocked) return;   // a second «↑» or Enter never launches
     setBusy(true); setError(null);
     try {
       const body = singleSessionBody(task, model, false, project);
@@ -770,36 +833,71 @@ export function SingleSession({
     } catch (failure) { setError(asError(failure)); setBusy(false); }
   };
   const edit = () => { setReady(false); setPreview(null); setError(null); };
-  const disconnectedCount = buildModelPicker(connections).disconnected.length;
-  const modelControl = html`<div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-single-model">${t("new_session.model")}</label><select id="ns-single-model" aria-label=${t("new_session.single_session_model")} value=${model}
-    ...${helpFor("chat.single_model")} onChange=${(event) => {
-      if (event.target.value === "connect") { location.hash = routeHref("apps"); return; }
-      setModel(event.target.value); setConfirmCloud(false); edit();
-    }}><option value="">${choices.some((choice) => choice.models.length) ? t("model_picker.choose_model") : t("model_picker.connect_model")}</option>
-    ${choices.map((choice) => choice.models.map((item) => html`<option key=${item.id} value=${item.id}>${connectionLabel(choice.provider)} · ${displayKnownModel(item.id)}</option>`))}
-    <option value="connect">${t("model_picker.connect_another", { count: disconnectedCount })}</option></select>
-    </div>`;
-  return html`
-    <div class="ns-intro">${currentMode() === "simple"
+  const simple = currentMode() === "simple";
+  const picker = buildModelPicker(connections);
+  const disconnectedCount = picker.disconnected.length;
+  const chosen = choices.find((choice) => choice.models.some((item) => item.id === model)) || null;
+  // One name for a choice in the pill, the popover and the select: «Gemini · cloud_fast» (only the app when it has no model).
+  const choiceLabel = (choice, id = "") => connectionLabel(choice.provider) + (id ? " · " + displayKnownModel(id) : "");
+  const pillText = chosen ? choiceLabel(chosen, model)
+    : catalogPreview && !choices.some((choice) => choice.models.length) ? t("model_picker.connect_model") : t("model_picker.choose_model");
+  const statusOf = (choice) => [choice.status, choice.quotaNote, choice.reason].filter(Boolean).join(" · ");
+  const modelGroups = [["local_pc", choices.filter((choice) => choice.provider === "ollama")],
+    ["cloud_services", choices.filter((choice) => choice.provider !== "ollama")]];
+  const executors = onSwitchExecutor ? picker.executors : [];
+  const chooseModel = (id, close) => { setModel(id); setConfirmCloud(false); edit(); close(true); };
+  const modelControl = html`<${SinglePicker} kind="model" id="ns-single-model-trigger" popoverId="ns-single-popover"
+    label=${t("new_session.single_session_model")} text=${pillText} content=${(close) => html`
+    ${modelGroups.map(([group, items]) => items.length > 0 && html`<section key=${group} class="ns-auto-group"><h3>${t("model_picker." + group)}</h3>
+      ${items.map((choice) => choice.models.length
+        ? choice.models.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option"
+          aria-current=${item.id === model ? "true" : null} ...${helpFor("chat.single_model")} onClick=${() => chooseModel(item.id, close)}>
+          <span><strong>${choiceLabel(choice, item.id)}</strong>${statusOf(choice) && html`<small>${statusOf(choice)}</small>`}</span>
+        </button>`)
+        : html`<button type="button" key=${choice.provider} class="ns-auto-option" disabled=${true} ...${helpFor("chat.single_model")}>
+          <span><strong>${choiceLabel(choice)}</strong><small>${statusOf(choice) || t("model_picker.not_connected")}</small></span>
+        </button>`)}
+    </section>`)}
+    ${executors.length > 0 && html`<section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
+      ${executors.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option" ...${helpFor("chat.single_model")}
+        onClick=${() => { close(); onSwitchExecutor(item.id, task); }}>
+        <span><strong>${item.label}</strong><small>${t("new_session.use_executor")}</small></span>
+        <span class="ns-auto-quota">${item.quota[0] || t("model_picker.ready")}</span>
+      </button>`)}
+    </section>`}
+    <div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-single-model">${t("new_session.model")}</label><select id="ns-single-model" aria-label=${t("new_session.single_session_model")} value=${model}
+      ...${helpFor("chat.single_model")} onChange=${(event) => {
+        if (event.target.value === "connect") { location.hash = routeHref("apps"); return; }
+        setModel(event.target.value); setConfirmCloud(false); edit();
+      }}><option value="">${choices.some((choice) => choice.models.length) ? t("model_picker.choose_model") : t("model_picker.connect_model")}</option>
+      ${choices.map((choice) => choice.models.map((item) => html`<option key=${item.id} value=${item.id}>${choiceLabel(choice, item.id)}</option>`))}
+      <option value="connect">${t("model_picker.connect_another", { count: disconnectedCount })}</option></select>
+    </div>
+    <div class="ns-picker-details">
+      <section class="ns-single-model-details" aria-label=${t("new_session.model_status")}>
+        ${!catalogPreview && !error && html`<p role="status">${t("new_session.loading_system_models")}</p>`}
+        ${choices.map((choice) => html`<p key=${choice.provider} class="muted small">${connectionLabel(choice.provider)}${choice.status ? " · " + choice.status : ""}
+          ${choice.quotaNote ? " · " + choice.quotaNote : ""}${choice.reason ? " · " + choice.reason : ""}</p>`)}
+        ${catalogPreview && choices.length === 0 && html`<p role="status">${t("new_session.no_connected_providers")}</p>`}
+        <p class="muted small ns-row">${t("new_session.provider_status")} <${Help} topic="chat.connection_checks" compact=${true} /></p>
+      </section>
+      <div class="ns-row"><button type="button" class="ns-auto-connect" ...${helpFor("chat.connect_other")}
+        onClick=${() => { close(); location.hash = routeHref("apps"); }}>
+        <span><strong>${t("model_picker.connect_another", { count: disconnectedCount })}</strong></span><span>${t("model_picker.apps_agents_link")}</span>
+      </button><${Help} topic="chat.connect_other" compact=${true} /></div>
+    </div>`} />`;
+  const welcome = !ready;
+  return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
+    <div class="ns-intro">${simple
       ? html`<h2 class="ns-title">${t("new_session.single_session")}</h2>`
       : html`<h3 class="ns-title">${t("new_session.single_session")}</h3>`}
-      <p class="ns-lead">${t("new_session.single_session_system_lead")}</p>
+      ${welcome && html`<${HomeMark} />`}
+      <p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_session_system_lead")}</p>
     </div>
-    <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }} onSubmit=${check}
-      disabled=${ready || busy} label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} mode="single" onMode=${onMode}
-      folderControl=${folderControl} folderBlocked=${folderBlocked}
-      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${html`<${Help} topic="chat.single_model" compact=${true} />`}
-      project=${project} projects=${projects} onProject=${onProject}
-      onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0} showSubmit=${false} />
+    ${notices}
+    ${welcome && start}
+    ${ready && html`<${Messages} messages=${[{ id: "task", role: "user", text: task }]} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
-    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
-    <section class="ns-single-model-details" aria-label=${t("new_session.model_status")}>
-      ${!catalogPreview && !error && html`<p role="status">${t("new_session.loading_system_models")}</p>`}
-      ${choices.map((choice) => html`<p key=${choice.provider} class="muted small">${connectionLabel(choice.provider)}${choice.status ? " · " + choice.status : ""}
-        ${choice.quotaNote ? " · " + choice.quotaNote : ""}${choice.reason ? " · " + choice.reason : ""}</p>`)}
-      ${catalogPreview && choices.length === 0 && html`<p role="status">${t("new_session.no_connected_providers")}</p>`}
-      <p class="muted small ns-row">${t("new_session.provider_status")} <${Help} topic="chat.connection_checks" compact=${true} /></p>
-    </section>
     ${error && html`<p class="message error" role="alert">${folderErrorText(error) || errorText(error)}</p>`}
     ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")}>
       <p><strong>${t("new_session.model")}:</strong> ${displayKnownModel(model)}</p><p><strong>${t("new_session.project")}:</strong> ${project || t("new_session.single_session")}</p>
@@ -819,9 +917,19 @@ export function SingleSession({
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.edit")} onClick=${edit}>${t("new_session.edit")}</button>
       <${Help} topic="chat.edit" compact=${true} />
     </section>`}
-    ${!ready && html`<button type="button" class="btn" disabled=${busy || !task.trim() || !selected || folderBlocked}
-      ...${helpFor("chat.single_task")} onClick=${check}>${t("new_session.review_and_launch")}</button><${Help} topic="chat.single_task" compact=${true} />`}
-  `;
+    <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }} onSubmit=${check}
+      disabled=${ready || busy} label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} mode="single" onMode=${onMode}
+      folderControl=${folderControl} folderBlocked=${folderBlocked}
+      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${html`<${Help} topic="chat.single_model" compact=${true} />`}
+      project=${project} projects=${projects} onProject=${onProject}
+      onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0}
+      sendControl=${html`<${ComposerSendButton} type="submit" disabled=${ready || busy || !task.trim() || !selected || folderBlocked}
+        label=${t("new_session.review_and_launch")} topic="chat.single_task" />`}
+      sendHelp=${html`<${Help} topic="chat.single_task" compact=${true} />`} />
+    <${SingleWhere} project=${project} folder=${folder} folderText=${folderWhereText(folder)} mock=${mock} />
+    ${welcome && followUp}
+    ${mock && !simple && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+  </div>`;
 }
 
 function ReportCard({ result, token }) {
@@ -861,11 +969,16 @@ function ReportCard({ result, token }) {
 }
 
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
+// GUI5-T30: the same screen as the single session with a model. The executors, the model and the effort live in the pill's
+// popover; «↑» or Enter shows the task and the review card above the box, and only «Approve and launch» starts the executor.
+// The tracking card names the state and the last attempt in plain words; the raw values stay under «Technical details»
+// (open by default in advanced mode). The box stays; «Start over» clears the screen after a launch.
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
   initialExecutorId = "", onSwitchModel = null, officeControl = null, folder = null, folderControl = null,
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
+  notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(initialExecutorId);
@@ -975,6 +1088,15 @@ function SingleExecutorSession({
     } finally { setBusy(false); }
   }
 
+  function startOver() {   // GUI5-T30: after a launch, a clean screen with the same executor, model and effort
+    setLaunched(null);
+    setTracking({ data: null, error: null });
+    setReady(false);
+    setLaunchError(null);
+    setLimitNotice(null);
+    onTaskChange("");
+  }
+
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity (agy)",
   };
@@ -991,37 +1113,17 @@ function SingleExecutorSession({
     claude_cli: "claude", codex_cli: "codex", copilot_cli: "copilot", antigravity_cli: "antigravity",
   };
   const activeLimit = limitNotice || (selectedConnection?.limit ? buildLimitNotice(selectedConnection.limit, connections) : null);
-  const modelControl = html`<div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-executor-model">${t("new_session.model")}</label><select id="ns-executor-model" aria-label=${t("new_session.executor_model")} value=${model}
-    disabled=${!selectedAvailable || busy} ...${helpFor("chat.executor_launch")}
-    onChange=${(event) => { setModel(event.target.value); edit(); }}><option value="">${t("new_session.choose_model")}</option>
-    ${models.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}</select></div>`;
-
-  return html`<div class="ns">
-    <div class="ns-intro">
-      ${currentMode() === "simple"
-        ? html`<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>`
-        : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
-      <p class="ns-lead">${t("new_session.single_executor_lead")}</p>
-      ${!launched && html`<button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")}
-        onClick=${onBack}>${t("new_session.back_to_model_session")}</button><${Help} topic="chat.executor_launch" compact=${true} />`}
-    </div>
-    ${!launched && !ready && html`<${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }}
-      onSubmit=${() => { if (canReview) setReady(true); }} disabled=${ready || busy}
-      label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
-      mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
-      officeControl=${officeControl} modelControl=${modelControl} project=${project} projects=${projects} onProject=${onProject}
-      showProject=${false} onExecutor=${() => {}} onForm=${onForm} />`}
-    <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
-    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
-    ${connectionError && html`<div class="ns-row"><p class="message error" role="alert">${errorText(connectionError)}</p>
-      <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
-      <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
-    ${connectionLoading && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}
-    ${composer.loading && html`<p class="muted small" role="status">${t("new_session.loading_models_efforts")}</p>`}
-    ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
-    ${!launched && html`
-      <section class="ns-executor-picker panel" aria-label=${t("new_session.connected_executors")}>
-        <strong>${t("new_session.executor")}</strong><${Help} topic="chat.executor_launch" compact=${true} />
+  const simple = currentMode() === "simple";
+  const welcome = !ready && !launched;
+  const executorName = selected?.label || executorLabels[executorId] || executorId;
+  const pillText = executorId ? [executorName, model && displayKnownModel(model), effort].filter(Boolean).join(" · ")
+    : t("new_session.choose_executor");
+  const executorControl = html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
+    label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched)} content=${(close) => html`
+    <section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
+      <div class="ns-executor-picker" role="radiogroup" aria-label=${t("new_session.connected_executors")}>
+        ${connectionLoading && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}
+        ${composer.loading && html`<p class="muted small" role="status">${t("new_session.loading_models_efforts")}</p>`}
         ${choices.length === 0 && !connectionLoading && html`<p class="muted small" role="status">${t("new_session.no_connected_executors")}</p>`}
         ${choices.map((item) => {
           const option = composer.options.find((candidate) => candidate.executor_id === item.id);
@@ -1032,7 +1134,7 @@ function SingleExecutorSession({
           const connection = (connections?.connections || []).find((candidate) => candidate.id === item.id);
           return html`<label key=${item.id} class=${"ns-executor-choice" + (selectable ? "" : " ns-picker-unavailable")}>
             <input type="radio" name="single-executor" value=${item.id} checked=${executorId === item.id}
-              disabled=${busy || !selectable} ...${helpFor("chat.executor_launch")} onChange=${() => chooseExecutor(item.id)} />
+              disabled=${busy || !selectable} ...${helpFor("chat.executor_launch", { scope: "picker" })} onChange=${() => chooseExecutor(item.id)} />
             <span class="ns-executor-facts"><strong>${item.label}</strong>
               ${reason && html`<span class="ns-picker-reason">${reason}</span>`}
               ${quotaRemainingLines(connection?.quota).map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
@@ -1041,58 +1143,91 @@ function SingleExecutorSession({
             </span>
           </label>`;
         })}
-      </section>
-      <div class="ns-executor-fields">
-        ${efforts.length > 0 && html`<label>${t("new_session.effort")}
-          <select value=${effort} disabled=${busy || !selectedAvailable}
-            ...${helpFor("chat.executor_launch")}
-            onChange=${(event) => { setEffort(event.target.value); edit(); }}>
-            <option value="">${t("new_session.choose_effort")}</option>
-            ${efforts.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}
-          </select>
-          <${Help} topic="chat.executor_launch" compact=${true} />
-        </label>`}
       </div>
-      ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
-      ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
-        ${currentMode() === "simple"
-          ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
-          : html`<h4>${t("new_session.confirm_this_launch")}</h4>`}
-        <dl class="ns-answers">
-          <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${selected?.label || executorLabels[executorId] || executorId}</dd></div>
-          <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
-          <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${effort || t("new_session.default")}</dd></div>
-          <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(selectedConnection?.quota).join(" · ")}</dd></div>
-          <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${folder
-            ? html`<dd title=${folder.path}>${folder.name || folder.path} (${folderPermissionText(folder)})<span class="ns-folder-path">${folder.path}</span></dd>`
-            : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
-          <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${task}</dd></div>
-        </dl>
-        ${selected?.warning && html`<p class="notice ns-picker-notice" role="status">${selected.warning}</p>`}
-        ${selected?.agyNotice && html`<p class="notice ns-picker-notice">${selected.agyNotice}</p>`}
-        <p class="hint" role="status">${t("new_session.nothing_until_approve_launch")}</p>
-        <button type="button" class="btn" disabled=${busy || !canReview}
-          ...${helpFor("chat.executor_launch")} onClick=${launch}>${busy ? t("new_session.launching") : t("new_session.approve_and_launch")}</button>
-        <${Help} topic="chat.executor_launch" compact=${true} />
-        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch")} onClick=${edit}>${t("new_session.edit")}</button>
-        <${Help} topic="chat.executor_launch" compact=${true} />
-      </section>`}
-    `}
+    </section>
+    <div class="ns-executor-fields">
+      <label>${t("new_session.model")}
+        <select id="ns-executor-model" aria-label=${t("new_session.executor_model")} value=${model}
+          disabled=${!selectedAvailable || busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
+          onChange=${(event) => { setModel(event.target.value); edit(); }}><option value="">${t("new_session.choose_model")}</option>
+          ${models.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}</select>
+      </label>
+      ${efforts.length > 0 && html`<label>${t("new_session.effort")}
+        <select id="ns-executor-effort" value=${effort} disabled=${busy || !selectedAvailable}
+          ...${helpFor("chat.executor_launch", { scope: "picker" })}
+          onChange=${(event) => { setEffort(event.target.value); edit(); }}>
+          <option value="">${t("new_session.choose_effort")}</option>
+          ${efforts.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}
+        </select>
+      </label>`}
+    </div>
+    ${onBack && html`<section class="ns-auto-group"><h3>${t("new_session.single_session")}</h3>
+      <button type="button" class="ns-auto-option" ...${helpFor("chat.executor_launch", { scope: "picker" })}
+        onClick=${() => { close(); onBack(); }}><span><strong>${t("new_session.back_to_model_session")}</strong></span></button>
+    </section>`}
+    <div class="ns-picker-details"><div class="ns-row"><button type="button" class="ns-auto-connect" ...${helpFor("chat.connect_other")}
+      onClick=${() => { close(); location.hash = routeHref("apps"); }}>
+      <span><strong>${t("model_picker.connect_another", { count: picker.disconnected.length })}</strong></span><span>${t("model_picker.apps_agents_link")}</span>
+    </button><${Help} topic="chat.connect_other" compact=${true} /></div></div>`} />`;
+
+  return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
+    <div class="ns-intro">
+      ${simple
+        ? html`<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>`
+        : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
+      ${welcome && html`<${HomeMark} />`}
+      <p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_executor_lead")}</p>
+    </div>
+    ${notices}
+    ${welcome && start}
+    ${connectionError && html`<div class="ns-row"><p class="message error" role="alert">${errorText(connectionError)}</p>
+      <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
+      <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
+    ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
+    ${(ready || launched) && html`<${Messages} messages=${[{ id: "task", role: "user", text: task }]} />`}
+    <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
+    ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
+    ${ready && !launched && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
+      ${simple
+        ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
+        : html`<h4>${t("new_session.confirm_this_launch")}</h4>`}
+      <dl class="ns-answers">
+        <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${executorName}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${effort || t("new_session.default")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(selectedConnection?.quota).join(" · ")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${folder
+          ? html`<dd title=${folder.path}>${folder.name || folder.path} (${folderPermissionText(folder)})<span class="ns-folder-path">${folder.path}</span></dd>`
+          : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
+        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${task}</dd></div>
+      </dl>
+      ${selected?.warning && html`<p class="notice ns-picker-notice" role="status">${selected.warning}</p>`}
+      ${selected?.agyNotice && html`<p class="notice ns-picker-notice">${selected.agyNotice}</p>`}
+      <p class="hint" role="status">${t("new_session.nothing_until_approve_launch")}</p>
+      <button type="button" class="btn" disabled=${busy || !canReview}
+        ...${helpFor("chat.executor_launch")} onClick=${launch}>${busy ? t("new_session.launching") : t("new_session.approve_and_launch")}</button>
+      <${Help} topic="chat.executor_launch" compact=${true} />
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch")} onClick=${edit}>${t("new_session.edit")}</button>
+      <${Help} topic="chat.executor_launch" compact=${true} />
+    </section>`}
     ${launched && html`<section class="ns-executor-tracking panel" aria-label=${t("new_session.executor_tracking")}>
-      ${currentMode() === "simple"
+      ${simple
         ? html`<h3 class="ns-panel-title">${t("new_session.task_tracking")}</h3>`
         : html`<h4>${t("new_session.task_tracking")}</h4>`}
       ${tracking.error && html`<p class="message error" role="alert">${errorText(tracking.error)}</p>`}
-      ${tracking.data?.task && html`<p role="status">${t("new_session.status")}: ${tracking.data.task.state} · ${tracking.data.task.status}</p>`}
+      ${tracking.data?.task && html`<p role="status">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</p>`}
       ${tracking.data?.latest_result && html`<div class="ns-executor-response">
         <strong>${t("new_session.executor_response")}</strong>
         <p>${tracking.data.latest_result.summary}</p>
         <${ReportCard} key=${tracking.data.latest_result.ref} result=${tracking.data.latest_result} token=${token} />
       </div>`}
-      ${(latestAttempt?.outcome || launched.launch?.outcome) && html`<p>${t("new_session.last_attempt")}: ${latestAttempt?.outcome || launched.launch?.outcome}</p>`}
+      ${attemptOutcome && html`<p>${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</p>`}
       ${failureText && html`<p class="message error" role="alert">${failureText}</p>`}
-      ${(latestAttempt?.evidence || launched.launch?.evidence || (latestAttempt?.notes || launched.launch?.notes || []).length > 0) && html`<details>
+      ${(tracking.data?.task || attemptOutcome || latestAttempt?.evidence || launched.launch?.evidence
+        || (latestAttempt?.notes || launched.launch?.notes || []).length > 0) && html`<details class="ns-executor-details" open=${!simple}>
         <summary>${t("new_session.technical_details")}</summary>
+        ${tracking.data?.task && html`<p class="muted small">${t("new_session.status")}: ${tracking.data.task.state} · ${tracking.data.task.status}</p>`}
+        ${attemptOutcome && html`<p class="muted small">${t("new_session.last_attempt")}: ${attemptOutcome}</p>`}
         ${(latestAttempt?.evidence || launched.launch?.evidence) && html`<p class="muted small">${displayExecutorEvidence(latestAttempt?.evidence || launched.launch.evidence)}</p>`}
         ${(latestAttempt?.notes || launched.launch?.notes || []).map((note) => html`<p class="muted small" key=${note}>${displayExecutorNote(note)}</p>`)}
       </details>`}
@@ -1105,6 +1240,25 @@ function SingleExecutorSession({
           <${Help} topic="chat.executor_launch" compact=${true} /></p>`;
       })}
     </section>`}
+    <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }}
+      onSubmit=${() => { if (canReview) setReady(true); }} disabled=${ready || busy || Boolean(launched)}
+      label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
+      mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
+      officeControl=${officeControl} modelControl=${executorControl}
+      modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
+      project=${project} projects=${projects} onProject=${onProject}
+      showProject=${false} onExecutor=${() => {}} onForm=${onForm}
+      sendControl=${html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
+        label=${t("new_session.review_and_launch")} topic="chat.executor_launch" />`}
+      sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
+    <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${mock} />
+    ${welcome && followUp}
+    ${mock && !simple && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+    ${launched && html`<div class="ns-tools">
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
+        onClick=${startOver}>${t("new_session.start_over")}</button>
+      <${Help} topic="chat.restart" compact=${true} />
+    </div>`}
   </div>`;
 }
 
@@ -2222,31 +2376,30 @@ export function NewSession({ token, mock }) {
       opening=${folderWork.kind === "resume" ? t("new_session.resuming_folder", { name: folderWork.name })
         : folderWork.kind === "pick" ? t("new_session.folder_choosing") : ""}
       onResume=${resumeFolder} onChoose=${pickFolder} />`;
-  if (sessionKind === "single" && !officeId) return html`<div class="ns">
-    ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
-    ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}
-    <${SingleSession} token=${token} mock=${mock} connections=${connections.data}
+  // GUI5-T30: both single sessions draw the Coordinator's screen themselves (one .ns column, welcome while nothing is sent):
+  // NewSession hands them its notices, the welcome lists (folders, then recent conversations) and the follow-up note.
+  const singleStart = html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${currentMode() === "simple"} />`;
+  const singleFollowUp = followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`;
+  const officeListNotice = officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`;
+  if (sessionKind === "single" && !officeId) return html`<${SingleSession} token=${token} mock=${mock} connections=${connections.data}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider} officeControl=${officeControl}
     folder=${folder} folderControl=${folderControl} onLaunched=${() => saveFolderContext({ project, mode: "single" })}
     onSwitchExecutor=${(executorId, keptTask) => {
       setDraft(keptTask); setSingleExecutorId(executorId); setSessionKind("single-executor");
-    }} />
-    ${followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
-    ${folderStart}
-  </div>`;
-  if (sessionKind === "single-executor" && !officeId) return html`<div class="ns">
-    ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
-    <${SingleExecutorSession} token=${token} mock=${mock}
+    }}
+    notices=${html`${officeListNotice}
+      ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}`}
+    start=${singleStart} followUp=${singleFollowUp} />`;
+  if (sessionKind === "single-executor" && !officeId) return html`<${SingleExecutorSession} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}
-    folder=${folder} folderControl=${folderControl} onLaunched=${() => saveFolderContext({ mode: "single-executor" })}
+    folder=${folder} folderControl=${folderControl} onLaunched=${() => { setFollowUpNotice(false); saveFolderContext({ mode: "single-executor" }); }}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
-    }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")} />
-    ${folderStart}
-  </div>`;
+    }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")}
+    notices=${officeListNotice} start=${singleStart} followUp=${singleFollowUp} />`;
 
   const { n, total } = progress(conv);
   const suggestions = suggestedEntries(conv, activeCatalog.entries);
@@ -2310,11 +2463,7 @@ export function NewSession({ token, mock }) {
     ${officeError && html`<p class="message error small" role="alert">${t("new_session.office_failed", { error: errorText(officeError) })}</p>`}
     <div class="ns-intro">
       <h1 class="ns-title">${t("new_session.home_title")}</h1>
-      ${welcome && html`<svg class="ns-home-mark" viewBox="0 0 80 80" role="img" aria-label=${t("new_session.logo")}>
-        <circle cx="40" cy="40" r="26" fill="none" stroke="currentColor" stroke-width="1.5" />
-        <circle cx="40" cy="40" r="8" fill="none" stroke="currentColor" stroke-width="1.5" />
-        <path d="M40 14v18M40 48v18M14 40h18M48 40h18" fill="none" stroke="currentColor" stroke-width="1.5" />
-      </svg>`}
+      ${welcome && html`<${HomeMark} />`}
       ${currentMode() === "advanced" && html`<p class="ns-lead">${officeSingle
         ? t("new_session.office_welcome")
         : t("new_session.chat_welcome")}</p>`}

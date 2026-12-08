@@ -731,7 +731,7 @@ def test_a_launch_saves_the_context_it_used_on_the_folder():
       await chooseRow(root, 1, "site-web");
       type(root, "Write a summary");
       await pause();
-      click(buttonNamed(root, "Review and launch"));
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });   // GUI5-T30: the box's ↑ (or Enter)
       await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation");
       windowListeners.get("hashchange")?.clear();     // the run thread is not part of this test
       const single = calls.length;
@@ -788,7 +788,7 @@ def test_the_folder_says_it_only_groups_the_chat_in_coordinator_and_single_sessi
       await chooseRow(root, 1, "site-web");
       type(root, "Write a summary");
       await pause();
-      click(buttonNamed(root, "Review and launch"));
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });   // GUI5-T30: the box's ↑ (or Enter)
       await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation");
       console.log(JSON.stringify(paragraphs(byClass(root, "ns-confirm"))));
       render(null, root);

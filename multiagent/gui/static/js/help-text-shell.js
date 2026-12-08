@@ -273,7 +273,7 @@ export const HELP = {
     "hint": "Discard this conversation and return to the start.",
     "more": [
       "Your answers so far are discarded.",
-      "This does not affect runs you already created."
+      "This does not affect runs or executor tasks you already launched."
     ]
   },
   "chat.form": {
@@ -366,9 +366,9 @@ export const HELP = {
   },
   "chat.single_model": {
     "title": "Task model",
-    "hint": "Choose a supported, connected model.",
+    "hint": "Choose a supported, connected model, or an executor.",
     "more": [
-      "Only models in the system catalog with a connected provider appear.",
+      "Models in the system catalog with a connected provider can be chosen; connected executors are listed under “Apps on your PC” and open Single session with executor.",
       "If a provider has no supported model, the reason is shown.",
       "The server checks your choice again when you review and launch."
     ]

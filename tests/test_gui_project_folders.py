@@ -639,7 +639,7 @@ def test_a_single_session_run_is_linked_to_the_chosen_folder_but_its_preview_is_
       await chooseRow(root, 1, "site-web");
       type(root, "Write a summary");
       await pause();
-      click(buttonNamed(root, "Review and launch"));
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });   // GUI5-T30: the box's ↑ (or Enter)
       await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation");
       const summary = paragraphs(byClass(root, "ns-confirm"));
       windowListeners.get("hashchange")?.clear();     // the run thread is not part of this test
@@ -712,9 +712,9 @@ def test_a_folder_that_became_a_link_says_so_and_blocks_the_single_and_executor_
       type(root, "Write a summary");
       await pause();
       const before = calls.length;
-      const review = buttonNamed(root, "Review and launch");
+      const review = byClass(root, "ns-send");     // GUI5-T30: the box's ↑ opens the review
       const single = { note: byClass(root, "ns-folder-unavailable")?.textContent || "", review: review.disabled };
-      click(review);
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
       await pause(60);
       single.confirm = Boolean(byClass(root, "ns-confirm"));
       single.runs = calls.slice(before).filter((call) => call.path === "/gui/api/runs").length;
@@ -747,7 +747,7 @@ def test_a_folder_removed_before_a_single_session_launch_reads_in_plain_words():
       await chooseRow(root, 1, "site-web");
       type(root, "Write a summary");
       await pause();
-      click(buttonNamed(root, "Review and launch"));
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });   // GUI5-T30: the box's ↑ (or Enter)
       await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation");
       windowListeners.get("hashchange")?.clear();
       click(buttonNamed(byClass(root, "ns-confirm"), "Launch"));

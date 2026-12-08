@@ -341,7 +341,7 @@ export default {
     "hint": "Descarta esta conversación y vuelve al inicio.",
     "more": [
       "Se borran las respuestas dadas hasta ahora.",
-      "No afecta a ninguna ejecución que ya hayas creado."
+      "No afecta a ninguna ejecución ni tarea de ejecutor que ya hayas lanzado."
     ]
   },
   "help.chat.form": {
@@ -434,9 +434,9 @@ export default {
   },
   "help.chat.single_model": {
     "title": "Modelo para la tarea",
-    "hint": "Elige un modelo admitido y conectado.",
+    "hint": "Elige un modelo admitido y conectado, o un ejecutor.",
     "more": [
-      "Solo aparecen modelos del catálogo del sistema cuyo proveedor está conectado.",
+      "Se pueden elegir los modelos del catálogo del sistema cuyo proveedor está conectado; los ejecutores conectados aparecen en «Apps en tu PC» y abren la Sesión única con ejecutor.",
       "Si un proveedor no tiene un modelo admitido, se muestra el motivo.",
       "El servidor valida de nuevo la elección al revisar y lanzar."
     ]
