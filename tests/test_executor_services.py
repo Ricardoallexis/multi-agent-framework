@@ -25,6 +25,8 @@ from fastapi.testclient import TestClient
 from multiagent import cli
 from multiagent.api import create_app
 from multiagent.config import Settings
+from multiagent.document_actions import ActionKind, Approval
+from multiagent.document_trust import DetectionPolicy, Provenance, SourceKind
 from multiagent.executors import process
 from multiagent.executors.antigravity import AntigravityAdapter
 from multiagent.executors.claude import ClaudeAdapter
@@ -1152,6 +1154,13 @@ def folder_task(services, task_id: str, folder_id: str, *, write: bool = False) 
                                file_scope=["."] if write else (), continuity={"mode": "manual", "folder_id": folder_id})
 
 
+def allow_write(services, folder_id: str) -> None:
+    """The person lets agents edit the folder: the approval in the GUI, as a test double."""
+    asked = services.project_folders.request_write_permission(folder_id)
+    services.user_approvals.decide(asked["approval_id"], "approve")
+    services.project_folders.set_permission(folder_id, "write", approval_id=asked["approval_id"])
+
+
 def codex_without_envelope() -> list[str]:
     return [json.dumps({"type": "thread.started", "thread_id": THREAD}),
             json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "no envelope here"}}),
@@ -1163,6 +1172,7 @@ def test_a_task_of_a_registered_folder_runs_and_resumes_in_it_and_codex_skips_th
     project = tmp_path / "project"
     project.mkdir()
     folder_id = register_folder(services, project)
+    allow_write(services, folder_id)            # as the GUI creates a write task: only in a folder that allows writing
     folder_task(services, "F1", folder_id, write=True)
     plan = SimpleNamespace(executor_id="codex_cli", declaration={})
     assert services.executors._workdir("F1", plan) == project.resolve()
@@ -1253,3 +1263,149 @@ def test_a_registered_folder_that_went_away_while_paused_is_refused_on_resume(wo
     refused(lambda: services.executors.resume_task("F7"), reason="folder_unavailable")
     assert len(world.fake.calls("codex")) == 1 and services.tasks.get_task("F7")["state"] == "paused"
     assert not (services.settings.executor_workdir_root / "task-F7").exists()
+
+
+# --------------------------------------------------------------------------- CAR-T02: the folder's permission now
+
+READ_ONLY_NOTE = "The project folder is read-only now, so this attempt runs read-only"
+
+
+def write_folder_task(services, tmp_path: Path, task_id: str) -> str:
+    """A write task as the GUI creates it: in a registered folder the person let agents edit."""
+    project = tmp_path / "project"
+    project.mkdir()
+    folder_id = register_folder(services, project)
+    allow_write(services, folder_id)
+    folder_task(services, task_id, folder_id, write=True)
+    return folder_id
+
+
+def codex_sandbox(call: dict) -> str:
+    """The sandbox Codex got: ``--sandbox <mode>`` on a launch, ``-c sandbox_mode=<mode>`` on a resume."""
+    argv = call["argv"]
+    if "--sandbox" in argv:
+        return argv[argv.index("--sandbox") + 1]
+    return next(arg.split("=", 1)[1] for arg in argv if arg.startswith("sandbox_mode="))
+
+
+def launch_only_gate(services) -> list[tuple]:
+    """The document barrier on, with the person's approval to launch only; returns the effects it was asked about."""
+    asked: list[tuple] = []
+    services.system.engine.document_policy = DetectionPolicy.PAUSE
+
+    def evidence(action, context):
+        asked.append((action.kind, action.target))
+        return [Approval(Provenance(SourceKind.USER.value, ref="chat:message-1"),
+                         frozenset({ActionKind.LAUNCH_EXECUTOR}))]
+
+    services.executors.effect_evidence = evidence
+    return asked
+
+
+def test_a_folder_turned_read_only_resumes_its_write_task_read_only_with_a_note(world, tmp_path):
+    services = world.services
+    folder_id = write_folder_task(services, tmp_path, "F8")
+    world.fake.set("codex", stdout=codex_without_envelope())
+    first = services.executors.run_task("F8", "codex_cli")
+    assert first["outcome"] == "failed" and first["permission"] == "write"
+    services.project_folders.set_permission(folder_id, "read")       # the person turns the folder back to read-only
+    asked = launch_only_gate(services)
+    world.fake.set("codex", stdout=codex_out())
+
+    again = services.executors.resume_task("F8")
+
+    assert again["outcome"] == "submitted" and again["mode"] == "resume" and again["permission"] == "read"
+    assert READ_ONLY_NOTE in again["notes"]
+    launch, resume = world.fake.calls("codex")
+    assert codex_sandbox(launch) == "workspace-write" and codex_sandbox(resume) == "read-only"
+    before, after = attempt_events(services, "F8")
+    assert before["permission"] == "write" and READ_ONLY_NOTE not in before["notes"]
+    assert after["permission"] == "read" and READ_ONLY_NOTE in after["notes"]
+    # No write approval was asked for: only the launch (and the app it may offer to open).
+    assert (ActionKind.LAUNCH_EXECUTOR, "codex_cli") in asked and ActionKind.WRITE not in {kind for kind, _ in asked}
+    assert services.tasks.get_task("F8")["file_scope"] == ["."]       # the decision is the attempt's, not the task's
+
+
+def test_a_new_launch_of_a_write_task_in_a_folder_turned_read_only_runs_read_only(world, tmp_path):
+    services = world.services
+    folder_id = write_folder_task(services, tmp_path, "F9")
+    services.project_folders.set_permission(folder_id, "read")
+
+    out = services.executors.run_task("F9", "codex_cli")
+
+    assert out["outcome"] == "submitted" and out["mode"] == "launch" and out["permission"] == "read"
+    assert READ_ONLY_NOTE in out["notes"]
+    (call,) = world.fake.calls("codex")
+    assert codex_sandbox(call) == "read-only"
+    (finished,) = attempt_events(services, "F9")
+    assert finished["permission"] == "read" and READ_ONLY_NOTE in finished["notes"]
+    session = next(e for e in services.tasks.events(task_id="F9") if e["type"] == "executor.session_recorded")
+    assert session["payload"]["permission"] == "read"
+
+
+def test_a_hand_off_check_reads_the_folder_permission_now_and_asks_for_no_write_once_it_is_read_only(
+        world, tmp_path, monkeypatch):
+    # The checks before a hand-off (and before an automatic relaunch) ask for the effects the attempt will have.
+    services = world.services
+    folder_id = write_folder_task(services, tmp_path, "F12")
+    asked = launch_only_gate(services)
+    monkeypatch.setattr(services.executors, "_budget_state", lambda: "ok")
+    task = services.tasks.get_task("F12")
+    with pytest.raises(ServiceError) as refused:                     # write folder: writing needs its own approval
+        services.executors._handoff_delegate(task, "codex_cli", automatic=False)
+    assert refused.value.details["reason"] == "effect_not_authorized"
+    assert ActionKind.WRITE in {kind for kind, _ in asked}
+    services.project_folders.set_permission(folder_id, "read")
+    asked.clear()
+
+    services.executors._handoff_delegate(task, "codex_cli", automatic=False)
+
+    assert asked == [(ActionKind.LAUNCH_EXECUTOR, "codex_cli")]
+
+
+def test_a_write_task_in_a_folder_that_still_allows_writing_keeps_write_with_no_note(world, tmp_path):
+    services = world.services
+    write_folder_task(services, tmp_path, "F10")
+
+    out = services.executors.run_task("F10", "codex_cli")
+
+    assert out["outcome"] == "submitted" and out["permission"] == "write"
+    assert READ_ONLY_NOTE not in out["notes"]
+    (call,) = world.fake.calls("codex")
+    assert codex_sandbox(call) == "workspace-write"
+    (finished,) = attempt_events(services, "F10")
+    assert finished["permission"] == "write" and READ_ONLY_NOTE not in finished["notes"]
+
+
+def test_a_read_only_task_stays_read_only_when_its_folder_later_allows_writing(world, tmp_path):
+    # The permission only goes down: writing needs a new conversation, created with the permission the person confirmed.
+    services = world.services
+    project = tmp_path / "project"
+    project.mkdir()
+    folder_id = register_folder(services, project)
+    folder_task(services, "F11", folder_id)                          # created while the folder was read-only
+    allow_write(services, folder_id)
+
+    out = services.executors.run_task("F11", "codex_cli")
+
+    assert out["outcome"] == "submitted" and out["permission"] == "read"
+    assert READ_ONLY_NOTE not in out["notes"]
+    (call,) = world.fake.calls("codex")
+    assert codex_sandbox(call) == "read-only"
+    assert services.tasks.get_task("F11")["file_scope"] == []
+
+
+def test_a_task_without_a_project_folder_keeps_the_write_permission_of_its_file_scope(world, monkeypatch):
+    # The CLI path: no ``continuity.folder_id``, so no folder is read and nothing changes.
+    services = world.services
+    monkeypatch.setattr(services.project_folders, "resolve_for_launch",
+                        lambda folder_id: pytest.fail("a task without a project folder reads no folder"))
+
+    out = services.executors.run_task("T2", "codex_cli")
+
+    assert out["outcome"] == "submitted" and out["permission"] == "write"
+    assert READ_ONLY_NOTE not in out["notes"]
+    (call,) = world.fake.calls("codex")
+    assert codex_sandbox(call) == "workspace-write"
+    (finished,) = attempt_events(services, "T2")
+    assert finished["permission"] == "write" and READ_ONLY_NOTE not in finished["notes"]

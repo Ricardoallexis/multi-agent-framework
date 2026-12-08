@@ -124,7 +124,8 @@ active (``WorkflowEngine.document_policy`` is ``None``, the default) nothing her
 attempt (``run_task``, ``resume_task`` and the automatic resumptions all end in ``_execute``) first needs the approval of
 the user or of an approved contract for the effects it has, checked with ``document_actions.authorize`` through
 ``launch_safety.require_effect`` before the task changes: launching the executor (``launch_executor``, target the
-executor id) and, when ``file_scope`` is not empty, writing (``write``, one check per path). The same goes for
+executor id) and, when ``file_scope`` is not empty and the attempt writes (a project folder turned read-only makes it
+read-only, CAR-T02), writing (``write``, one check per path). The same goes for
 ``open_target`` (an ``open_application`` effect); the result of an attempt carries ``open_target`` only if that effect
 is approved too (otherwise it is ``None``). An automatic relaunch checks the launch effects before it retires the held
 session, so a refusal leaves the session as it was. The evidence comes from ``effect_evidence``, a hook the host that
@@ -278,6 +279,7 @@ MAX_TIMEOUT_SECONDS = 86400
 MAX_EVIDENCE_CHARS = 800                  # trimmed output kept as evidence of a failed attempt
 MAX_NOTE_CHARS = 160
 MAX_NOTES = 6
+READ_ONLY_FOLDER_NOTE = "The project folder is read-only now, so this attempt runs read-only"     # CAR-T02
 MAX_BACKGROUND_ATTEMPTS = 8               # attempts (and so programs) one service keeps in the background at once (AVA-T02)
 BACKGROUND_SHUTDOWN_SECONDS = 10          # how long a shutdown waits for the cancelled attempts to record their end
 BACKGROUND_EXIT_SECONDS = 5               # the same, at interpreter exit
@@ -1156,6 +1158,23 @@ class ExecutorServices:
         folder_id = _hold.continuity_of(task).get("folder_id") if task else None
         return folder_id if isinstance(folder_id, str) and folder_id else None
 
+    def _effective_permission(self, task: Mapping[str, Any]) -> tuple[Permission, str | None]:
+        """The permission an attempt of ``task`` runs with, and the note that says why when it is lower (CAR-T02).
+
+        It starts from ``file_scope``, as the task was created. A write task of a registered project folder reads the
+        folder's permission now: if the person turned it back to read-only, the attempt runs read-only and the note goes
+        in its record. It only goes down: a task created read-only stays read-only when its folder allows writing later
+        (writing needs a new conversation). ``file_scope`` is not changed. An unavailable folder is ``_workdir``'s
+        refusal; an error of ``resolve_for_launch`` is raised as it comes."""
+        permission = Permission.WRITE if task["file_scope"] else Permission.READ
+        folder_id = self._task_folder_id(str(task["id"])) if permission is Permission.WRITE else None
+        if folder_id is None:
+            return permission, None
+        folder = self._services.project_folders.resolve_for_launch(folder_id)
+        if folder.get("permission") == Permission.WRITE.value:
+            return permission, None
+        return Permission.READ, READ_ONLY_FOLDER_NOTE
+
     def _registered_folder_path(self, folder_id: str) -> str | None:
         """The stored path of a registered folder that is reachable now; None when it was removed or is unavailable."""
         try:
@@ -1573,8 +1592,8 @@ class ExecutorServices:
         if blocked is not None:
             raise _conflict("session_open_in_app", "The session was opened in an app in the last 12 hours",
                             task_id=task_id, session_id=sid, blocked_until=_iso(blocked))
-        # Check the replacement can launch before the old session is made unusable.
-        permission = Permission.WRITE if task["file_scope"] else Permission.READ
+        # Check the replacement can launch before the old session is made unusable (its note is the attempt's).
+        permission, _note = self._effective_permission(task)
         self._require_launch_effects(task, plan.executor_id, permission, "launch")
         workdir = self._workdir(task_id, plan)
         request = ExecutorLaunchRequest(task_id=task_id, task_envelope=self._services.envelopes.get_envelope(task_id),
@@ -1631,7 +1650,7 @@ class ExecutorServices:
         mode = "resume" if resume_session else "launch"
         prior = dict(task.get("continuity") or {})
         held = dict(hold) if hold else (dict(prior["hold"]) if isinstance(prior.get("hold"), Mapping) else None)
-        permission = Permission.WRITE if task["file_scope"] else Permission.READ
+        permission, permission_note = self._effective_permission(task)     # CAR-T02: the folder's permission now
         # BDI-T04: with a document policy active, launching the executor and writing need an approval (the barrier
         # is off by default). Before the work folder is created and before the task changes.
         self._require_launch_effects(task, plan.executor_id, permission, mode)
@@ -1665,7 +1684,10 @@ class ExecutorServices:
 
         def call(launch_request: ExecutorLaunchRequest) -> _Attempt:
             # The one place the service reaches an adapter: after the effects were checked and the task is running.
-            return self._call_adapter(plan.adapter, launch_request, resume_session)
+            attempt = self._call_adapter(plan.adapter, launch_request, resume_session)
+            if permission_note:                 # CAR-T02: the record of the attempt says why it ran read-only
+                attempt = replace(attempt, notes=[permission_note, *attempt.notes][:MAX_NOTES])
+            return attempt
 
         launch = _Launch(task=task, plan=plan, actor=actor, timeout=timeout, resume_session=resume_session,
                          recorded=recorded, trigger=trigger, prior=prior, permission=permission, workdir=workdir,
@@ -2678,8 +2700,8 @@ class ExecutorServices:
                                        trigger=trigger)
         else:
             # BDI-T04: a relaunch that will be refused must not retire the held session first.
-            self._require_launch_effects(task, executor_id, Permission.WRITE if task["file_scope"] else Permission.READ,
-                                         "launch")
+            # CAR-T02: with the permission the relaunch will have, so a folder turned read-only asks for no write.
+            self._require_launch_effects(task, executor_id, self._effective_permission(task)[0], "launch")
             # MOD-T04: nor may the privacy check refuse it after the retirement (the model is the one ``_relaunch`` sends).
             self._privacy_precheck(task, executor_id, descriptor,
                                    recorded.get("model") if _supports(descriptor.model_support, recorded.get("model")) else None)
@@ -3532,7 +3554,7 @@ class ExecutorServices:
         or a budget that was filled in the meantime.
         """
         descriptor, adapter, _declaration = self._executor(executor_id)       # disabled, paused, no adapter
-        permission = Permission.WRITE if task["file_scope"] else Permission.READ
+        permission, _note = self._effective_permission(task)          # CAR-T02: the folder's permission now
         self._require_launch_effects(task, executor_id, permission, "handoff")
         budget = self._budget_state()
         # A budget that cannot be read stops everybody like a ``cut`` one, a person included: it is not a green light.
