@@ -117,11 +117,20 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 
 
 class EnvelopeError(ValueError):
-    """An envelope or reference is invalid; ``field`` names the offending field."""
+    """An envelope or reference is invalid; ``field`` names the offending field.
 
-    def __init__(self, field: str, message: str):
+    ORQ-T69: ``reason`` says why in a word a caller can test (``"too_long"`` for a text over its limit, ``"too_large"``
+    for a result over :data:`MAX_RESULT_BYTES`), ``index`` is the position of the item in its list and ``limit`` the
+    limit that was passed. They are ``None`` when they do not apply; the message stays the same.
+    """
+
+    def __init__(self, field: str, message: str, *, reason: str | None = None, index: int | None = None,
+                 limit: int | None = None):
         super().__init__(message)
         self.field = field
+        self.reason = reason
+        self.index = index
+        self.limit = limit
 
 
 @dataclass(frozen=True)
@@ -252,14 +261,15 @@ def _relative_path(field: str, raw: Any) -> str:
     return path
 
 
-def _text(field: str, value: Any, *, maximum: int, required: bool = True) -> str:
+def _text(field: str, value: Any, *, maximum: int, required: bool = True, index: int | None = None) -> str:
     if not isinstance(value, str):
-        raise EnvelopeError(field, f"{field} must be text")
+        raise EnvelopeError(field, f"{field} must be text", index=index)
     value = value.strip()
     if required and not value:
-        raise EnvelopeError(field, f"{field} is required")
+        raise EnvelopeError(field, f"{field} is required", index=index)
     if len(value) > maximum:
-        raise EnvelopeError(field, f"{field} is longer than {maximum} characters")
+        raise EnvelopeError(field, f"{field} is longer than {maximum} characters", reason="too_long", index=index,
+                            limit=maximum)
     return value
 
 
@@ -275,7 +285,8 @@ def _list(field: str, value: Any, *, maximum: int) -> list[Any]:
 
 
 def _texts(field: str, value: Any, *, maximum: int, chars: int) -> list[str]:
-    return [_text(field, item, maximum=chars) for item in _list(field, value, maximum=maximum)]
+    return [_text(field, item, maximum=chars, index=index)
+            for index, item in enumerate(_list(field, value, maximum=maximum))]
 
 
 def _integer(field: str, value: Any, *, minimum: int) -> int:
@@ -496,8 +507,74 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
     }
     size = len(canonical_json(result))
     if size > MAX_RESULT_BYTES:
-        raise EnvelopeError("result", f"The result is {size} bytes; the limit is {MAX_RESULT_BYTES}")
+        raise EnvelopeError("result", f"The result is {size} bytes; the limit is {MAX_RESULT_BYTES}",
+                            reason="too_large", limit=MAX_RESULT_BYTES)
     return result
+
+
+# ORQ-T69: the lists whose items may be split when one is over its limit, with (most items, most characters).
+SPLITTABLE_RESULT_LISTS = {
+    "decisions": (MAX_DECISIONS, MAX_DECISION_CHARS),
+    "risks": (MAX_RISKS, MAX_RISK_CHARS),
+    "tests_not_run": (MAX_TESTS_NOT_RUN, MAX_TEST_NOT_RUN_CHARS),
+}
+SPLIT_MARKS = ("; ", ". ", ", ")
+SPLIT_PREFIX = "(cont.) "
+
+
+def _split_item(text: str, chars: int) -> tuple[str, str] | None:
+    """Two pieces of an item over ``chars`` cut after its last sentence mark that leaves both within the limit.
+
+    The first piece ends with the mark and the second starts with :data:`SPLIT_PREFIX`; the space after the mark is
+    the only character between them, so ``first + " " + second[len(prefix):]`` is the item again. ``None`` when no
+    mark gives two pieces within the limit: the item is then left as it was.
+    """
+    cut = max((text.rfind(mark, 0, chars + 1) for mark in SPLIT_MARKS), default=-1)     # the mark within the limit
+    if cut < 1:
+        return None
+    first, rest = text[:cut + 1], text[cut + 2:]
+    second = SPLIT_PREFIX + rest
+    if not rest.strip() or len(second.strip()) > chars or first.strip() != first or second.strip() != second:
+        return None
+    return first, second
+
+
+def split_overlong_texts(result: Any) -> tuple[Any, list[str]]:
+    """Split the items of ``decisions``, ``risks`` and ``tests_not_run`` that pass their limit; ``(result, notes)``.
+
+    Only the length is repaired and no word changes: an item over its limit is cut in two at its last ``"; "``,
+    ``". "`` or ``", "`` that leaves both pieces within the limit, and the second piece starts with ``"(cont.) "``.
+    A list is left as it was when one of its long items has no such mark, when an item is not text, or when the
+    split would pass the number of items the list allows. ``summary``, ``patch`` and every other field are never
+    touched, and the caller's object is not changed. One note per split item says which one, for example
+    ``"decisions[0] split in two by the framework, wording unchanged"``. Whether the result is then valid is still
+    for :func:`validate_task_result` to say.
+    """
+    if not isinstance(result, Mapping):
+        return result, []
+    repaired = dict(result)
+    notes: list[str] = []
+    for field, (most, chars) in SPLITTABLE_RESULT_LISTS.items():
+        items = result.get(field)
+        if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
+            continue
+        pieces: list[str] = []
+        split_at: list[int] = []
+        for index, item in enumerate(items):
+            text = item.strip()
+            if len(text) <= chars:
+                pieces.append(item)
+                continue
+            split = _split_item(text, chars)
+            if split is None:
+                break
+            pieces.extend(split)
+            split_at.append(index)
+        else:
+            if split_at and len(pieces) <= most:
+                repaired[field] = pieces
+                notes.extend(f"{field}[{index}] split in two by the framework, wording unchanged" for index in split_at)
+    return (repaired, notes) if notes else (result, [])
 
 
 def _verdict(value: Any) -> str:

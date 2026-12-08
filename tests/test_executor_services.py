@@ -9,6 +9,7 @@ looked up on PATH. The gate (ORQ-2) and the lifecycle (ORQ-1) are the real servi
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import ast
 import os
@@ -36,7 +37,7 @@ from multiagent.routing.executor_capabilities import VerifiedOperatorContext
 from multiagent.services import ApplicationServices, ExecutorServices, ServiceError
 from multiagent.services import executors as executor_module
 from multiagent.services.assignment import AssignmentServices
-from multiagent.tasks.envelopes import TASK_RESULT_SCHEMA, build_task_envelope
+from multiagent.tasks.envelopes import TASK_RESULT_SCHEMA, build_task_envelope, canonical_json
 
 THREAD = "0199a213-81c0-7800-8aa1-bbab2a035a53"
 COPILOT_SID = "0cb916db-26aa-40f2-86b5-1ba81b225fd2"
@@ -309,6 +310,122 @@ def test_a_result_envelope_that_submit_result_rejects_fails_the_attempt(world):
     assert out["outcome"] == "failed" and "rejected" in out["evidence"] and "invalid_request" in out["evidence"]
     assert services.tasks.get_task("T1")["state"] == "paused"
     refused(lambda: services.envelopes.get_result("T1"), code="not_found")
+
+
+# --------------------------------------------------------------------------- a result is not lost for its length (ORQ-T69)
+
+HEAD = ("The review keeps the verdict as written and quotes the report " * 5)[:249] + ";"    # 250 characters
+TAIL = ("then it lists the six findings in the order of the report " * 3)[:119]
+LONG_DECISION = HEAD + " " + TAIL                                                          # 370 characters, as in the pilot
+SPLIT_NOTE = "decisions[0] split in two by the framework, wording unchanged"
+FAKE_SECRET = "sk-FAKEsynthetic0123456789ABCDEFGH"
+
+
+def rejected_events(services, task_id: str) -> list[dict]:
+    return [event for event in services.tasks.events(task_id=task_id) if event["type"] == "executor.result_rejected"]
+
+
+def payload_bytes(payload: dict) -> int:
+    return len(json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+
+
+def test_a_result_with_one_overlong_decision_is_split_and_submitted_without_help(world):
+    services = world.services
+    raw = {**RESULT, "decisions": [LONG_DECISION, "kept it small"]}
+    world.fake.set("claude", stdout=claude_out(json.dumps(raw)))
+
+    out = services.executors.run_task("T1", "claude_cli")
+
+    assert out["outcome"] == "submitted" and services.tasks.get_task("T1")["state"] == "submitted"
+    assert SPLIT_NOTE in out["notes"]
+    assert services.envelopes.get_result("T1")["decisions"] == [HEAD, "(cont.) " + TAIL, "kept it small"]
+    (finished,) = attempt_events(services, "T1")
+    assert finished["outcome"] == "submitted" and SPLIT_NOTE in finished["notes"]
+    assert rejected_events(services, "T1") == [] and len(world.fake.calls("claude")) == 1
+
+
+def test_a_long_decision_with_a_second_error_is_still_rejected_after_the_split(world):
+    services = world.services
+    raw = {**RESULT, "decisions": [LONG_DECISION], "requests": [{"to": "user"}]}     # requests.what is missing too
+    world.fake.set("claude", stdout=claude_out(json.dumps(raw)))
+
+    out = services.executors.run_task("T1", "claude_cli")
+
+    assert out["outcome"] == "failed" and services.tasks.get_task("T1")["state"] == "paused"
+    refused(lambda: services.envelopes.get_result("T1"), code="not_found")
+    assert SPLIT_NOTE not in out["notes"] and "requests.what" in out["evidence"]
+    (event,) = rejected_events(services, "T1")
+    assert event["payload"]["field"] == "requests.what" and event["payload"]["stored"] is True
+
+
+def test_a_rejected_result_is_kept_in_the_framework_store_and_its_event_holds_only_a_reference(world):
+    services = world.services
+    raw = {**RESULT, "attempt": 99, "decisions": [LONG_DECISION]}
+    world.fake.set("claude", stdout=claude_out(json.dumps(raw)))
+
+    out = services.executors.run_task("T1", "claude_cli")
+
+    assert out["outcome"] == "failed" and services.tasks.get_task("T1")["state"] == "paused"
+    kept = services.settings.data_dir / "rejected-results" / "T1" / "1.json"
+    assert kept.read_bytes() == canonical_json(raw)                       # the envelope as the app printed it
+    workdirs = services.settings.executor_workdir_root
+    assert not kept.resolve().is_relative_to(workdirs.resolve())
+    assert not list(workdirs.rglob("rejected-results")) and not list(workdirs.rglob("1.json"))
+    (event,) = rejected_events(services, "T1")
+    assert event["ref"] == "rejected://T1/1" and event["actor"] == "executor:claude_cli"
+    payload = event["payload"]
+    assert payload == {"attempt": 1, "field": "attempt", "bytes": len(kept.read_bytes()),
+                       "sha256": hashlib.sha256(kept.read_bytes()).hexdigest(), "stored": True,
+                       "ref": "rejected://T1/1"}
+    assert payload_bytes(payload) < 2048 and LONG_DECISION not in json.dumps(services.tasks.events(task_id="T1"))
+    assert "rejected:1" in out["evidence"]
+    (finished,) = attempt_events(services, "T1")
+    assert "rejected:1" in finished["evidence"]
+
+
+def test_a_result_too_large_or_with_a_secret_is_not_kept_and_its_event_says_why(world):
+    services = world.services
+    world.fake.set("claude", stdout=claude_out(json.dumps({**RESULT, "attempt": 99,
+                                                           "summary": f"Log in with {FAKE_SECRET} first."})))
+    secret = services.executors.run_task("T1", "claude_cli")
+    world.fake.set("claude", stdout=claude_out(json.dumps({**RESULT, "summary": "s" * 17000})))
+    large = services.executors.run_task("T3", "claude_cli")
+
+    assert secret["outcome"] == large["outcome"] == "failed"
+    assert not (services.settings.data_dir / "rejected-results").exists()
+    (found,) = rejected_events(services, "T1")
+    assert found["ref"] == "" and found["payload"]["stored"] is False
+    assert found["payload"]["withheld"] == "secret_found" and found["payload"]["secret_types"] == ["secret_key"]
+    assert "ref" not in found["payload"] and "masked_sample" not in found["payload"]
+    assert FAKE_SECRET[3:12] not in json.dumps(services.tasks.events(task_id="T1"))      # not even a fragment
+    assert "rejected:1" not in secret["evidence"] and "secret_found" in secret["evidence"]
+    (big,) = rejected_events(services, "T3")
+    assert big["payload"]["stored"] is False and big["payload"]["withheld"] == "too_large"
+    assert big["payload"]["bytes"] > 16 * 1024 and big["payload"]["reason"] == "too_long"
+    assert payload_bytes(found["payload"]) < 2048 and payload_bytes(big["payload"]) < 2048
+
+
+def test_a_rejected_result_is_recorded_from_the_store_only_after_a_person_approves_it(world):
+    services = world.services
+    content = b"diff --git a/src/app.py b/src/app.py\n+print('recovered')\n"
+    digest = hashlib.sha256(content).hexdigest()
+    raw = {**RESULT, "patch": {"blob": f"sha256:{digest}", "files": ["src/app.py"]}}   # its blob was never stored
+    world.fake.set("claude", stdout=claude_out(json.dumps(raw)))
+    out = services.executors.run_task("T1", "claude_cli")
+    assert out["outcome"] == "failed" and "rejected:1" in out["evidence"]
+    services.envelopes.put_blob(content, actor="user:operator", media_type="text/x-diff")
+
+    asked = services.envelopes.request_recovered_result("T1", source="rejected:1")
+    refused(lambda: services.envelopes.submit_recovered_result("T1", approval_id=asked["approval_id"]))
+    assert services.tasks.get_task("T1")["state"] == "paused"
+    services.user_approvals.decide(asked["approval_id"], "approve")      # the person's click in «Aprobaciones»
+    done = services.envelopes.submit_recovered_result("T1", approval_id=asked["approval_id"])
+
+    assert (done["recovered_by"], done["recovered_from"]) == ("user:gui", "rejected:1")
+    stored = services.envelopes.get_result("T1")
+    assert (stored["agent"], stored["attempt"], stored["patch"]["blob"]) == ("executor:claude_cli", 1, f"sha256:{digest}")
+    task = services.tasks.get_task("T1")
+    assert (task["state"], task["attempt"], task["assignee"]) == ("submitted", 1, "executor:claude_cli")
 
 
 def test_a_quota_stop_pauses_the_executor_until_the_configured_time(tmp_path):

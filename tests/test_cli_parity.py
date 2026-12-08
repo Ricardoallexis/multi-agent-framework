@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
 from fastapi.testclient import TestClient
 
 from multiagent import cli
@@ -290,3 +291,51 @@ def test_office_scene_cli_requests_api_and_renders_members(monkeypatch, capsys):
         "Reception: En curso",
         "  Writer: Espera tu revisión (local_default)",
     ]
+
+
+def test_task_result_recover_asks_and_recover_finish_records_and_neither_takes_an_actor(monkeypatch, capsys, tmp_path):
+    """ORQ-T69: the CLI asks for a recovered result and records it after the person's click; it never approves."""
+    calls = []
+
+    class Envelopes:
+        def request_recovered_result(self, task_id, result=None, *, source):
+            calls.append(("recover", task_id, result, source))
+            return {"approval_id": "ap-1", "task_id": task_id, "attempt": 1, "notes": [],
+                    "message": 'Complete this request in "Approvals"'}
+
+        def submit_recovered_result(self, task_id, *, approval_id):
+            calls.append(("recover-finish", task_id, approval_id))
+            return {"task": {"id": task_id, "state": "submitted"}, "recovered_by": "user:gui"}
+
+    monkeypatch.setattr(cli, "_envelope_services", lambda: Envelopes())
+    result = tmp_path / "result.json"
+    result.write_text(json.dumps({"summary": "Recovered."}), encoding="utf-8")
+    parser = cli.build_parser()
+    args = parser.parse_args(["task", "result", "recover", "T1", "--file", str(result), "--source", "the app session"])
+    assert args.func is cli.cmd_task_result
+    assert (args.operation, args.target, args.file, args.source) == ("recover", "T1", str(result), "the app session")
+    args = parser.parse_args(["task", "result", "recover-finish", "T1", "--approval", "ap-1"])
+    assert (args.func, args.operation, args.target, args.approval) == (cli.cmd_task_result, "recover-finish", "T1", "ap-1")
+
+    cli.main(["task", "result", "recover", "T1", "--file", str(result), "--source", "the app session"])
+    asked = capsys.readouterr().out
+    cli.main(["task", "result", "recover", "T1", "--source", "rejected:1"])
+    capsys.readouterr()
+    cli.main(["task", "result", "recover-finish", "T1", "--approval", "ap-1"])
+    finished = capsys.readouterr().out
+    assert calls == [("recover", "T1", {"summary": "Recovered."}, "the app session"),
+                     ("recover", "T1", None, "rejected:1"), ("recover-finish", "T1", "ap-1")]
+    assert "ap-1" in asked and "GUI > Approvals" in asked and '"submitted"' in finished
+
+    for argv in (["task", "result", "recover", "T1", "--source", "rejected:1", "--actor", "user:me"],
+                 ["task", "result", "recover-finish", "T1", "--approval", "ap-1", "--actor", "executor:claude_cli"],
+                 ["task", "result", "recover", "T1"],                              # --source is required
+                 ["task", "result", "recover-finish", "T1"]):                      # --approval is required
+        with pytest.raises(SystemExit) as exited:
+            cli.main(argv)
+        assert exited.value.code == 1, argv
+        assert "ERROR" in capsys.readouterr().err
+    with pytest.raises(SystemExit) as exited:                                      # there is no --yes
+        parser.parse_args(["task", "result", "recover-finish", "T1", "--approval", "ap-1", "--yes"])
+    assert exited.value.code == 2
+    assert len(calls) == 3

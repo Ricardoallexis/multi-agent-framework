@@ -195,3 +195,73 @@ def test_all_touched_scripts_pass_node_check():
     for name in ("pending-model.js", "pending.js", "shell.js", "help-text.js"):
         result = subprocess.run([NODE, "--check", str(JS / name)], capture_output=True, text=True, timeout=60)
         assert result.returncode == 0, (name, result.stderr)
+
+
+# -------- a recovered task result (ORQ-T69) --------
+EXT = STATIC_DIR / "extensions"
+needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
+RECOVER = {"kind": "result_recover", "destination": {"task_id": "T1", "attempt": 2}, "sha256": "b" * 64,
+           "location": {"source": "rejected:2", "executor": "executor:claude_cli",
+                        "summary": "Reviewed the module and listed six findings."}}
+
+
+def test_a_recovered_result_approval_has_a_readable_title_and_reason(env):
+    approval = env.services.user_approvals.request(**RECOVER)
+    item = next(item for item in get(env).json()["items"] if item["id"] == "approval:" + approval["id"])
+    assert item["title"] == "Recover a task result: T1, attempt 2"
+    assert item["reason"] == ("The result of executor:claude_cli was not recorded. Approve it in Approvals "
+                              "to record it once for this task")
+    assert "result_recover" not in item["title"] + item["reason"]
+    assert item["href"] == "#approvals/" + approval["id"]
+
+
+@needs_node
+def test_the_approval_card_of_a_recovered_result_shows_task_attempt_executor_source_and_summary():
+    source = f"""
+      const ui = await import({json.dumps((JS / "i18n.js").as_uri())});
+      const approvals = await import({json.dumps((EXT / "approvals" / "model.js").as_uri())});
+      const row = {json.dumps({**RECOVER, "id": "ap-1", "state": "pending"})};
+      ui.setLanguage("en");
+      const en = approvals.describeApproval(row);
+      ui.setLanguage("es");
+      const es = approvals.describeApproval(row);
+      console.log(JSON.stringify({{ en, es }}));
+    """
+    result = subprocess.run([NODE, "--input-type=module", "-e", source], capture_output=True, text=True,
+                            encoding="utf-8", cwd=STATIC_DIR, timeout=60)
+    assert result.returncode == 0, result.stderr
+    cards = json.loads(result.stdout)
+    en, es = cards["en"], cards["es"]
+    assert (en["title"], es["title"]) == ("Record a recovered task result", "Registrar un resultado recuperado")
+    assert (en["destination"], es["destination"]) == ("Task T1 · attempt 2", "Tarea T1 · intento 2")
+    assert en["location"] == "From rejected:2 · Executor executor:claude_cli · Reviewed the module and listed six findings."
+    assert es["location"] == "Desde rejected:2 · Ejecutor executor:claude_cli · Reviewed the module and listed six findings."
+    assert (en["typesText"], es["typesText"]) == ("None: checked before asking", "Ninguno: revisado antes de pedirlo")
+    assert (en["approveLabel"], es["approveLabel"]) == ("Approve", "Aprobar")
+    for card in (en, es):
+        assert "result_recover" not in card["title"] + card["reason"] and card["reason"]
+
+
+@needs_node
+def test_the_approval_card_of_a_recovered_result_has_no_masked_sample_row():
+    """ORQ-T69: a recovered result is not a secret being sent, so its card has no «Masked sample» row."""
+    source = f"""
+      const ui = await import({json.dumps((JS / "i18n.js").as_uri())});
+      const approvals = await import({json.dumps((EXT / "approvals" / "model.js").as_uri())});
+      const row = {json.dumps({**RECOVER, "id": "ap-1", "state": "pending"})};
+      const plain = {json.dumps({"id": "ap-2", "kind": "secret_send", "masked_sample": "sk-sy…cdef", "sha256": "c" * 64})};
+      const shown = {{}};
+      for (const language of ["en", "es"]) {{
+        ui.setLanguage(language);
+        shown[language] = [approvals.describeApproval(row).showSample, approvals.describeApproval(plain).showSample];
+      }}
+      console.log(JSON.stringify(shown));
+    """
+    result = subprocess.run([NODE, "--input-type=module", "-e", source], capture_output=True, text=True,
+                            encoding="utf-8", cwd=STATIC_DIR, timeout=60)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"en": [False, True], "es": [False, True]}
+    index_src = (EXT / "approvals" / "index.js").read_text(encoding="utf-8")
+    assert '${view.showSample && html`<dt>${t("ext.approvals.masked_sample")}</dt>' in index_src
+    assert index_src.count('t("ext.approvals.masked_sample")') == 1
+    assert "innerHTML" not in index_src and "style=" not in index_src

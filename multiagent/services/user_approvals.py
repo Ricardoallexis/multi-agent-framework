@@ -11,7 +11,9 @@ from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
 KINDS = frozenset({"secret_send", "osv_query", "bundle_load", "executor_activate", "memory_trust", "memory_delete",
-                   "office_privacy_change", "office_install", "folder_write"})
+                   "office_privacy_change", "office_install", "folder_write", "result_recover"})
+# ORQ-T69: ``result_recover`` (a person records a task result its executor produced and the framework did not) is
+# visible: it shows in "Approvals" and "Pending" and is decided there like any other.
 # EJE-T01: decided only by the fixed note of "Activate", never listed in "Approvals" or "Pending" (Decision 20).
 # SEN-T01: lowering the privacy level of an office area is decided only in "Privacy" (Decision 14), also hidden.
 # OFI-T04: an office install is decided on its card, not in the general approval list.

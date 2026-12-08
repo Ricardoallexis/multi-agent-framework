@@ -77,7 +77,7 @@ function ApprovalCard({ item, token, selected, sessionUnavailable, onSessionUnav
       <dt>${t("ext.approvals.destination")}</dt><dd>${view.destination}</dd>
       <dt>${t("ext.approvals.origin")}</dt><dd>${view.location}</dd>
       <dt>${t("ext.approvals.types")}</dt><dd>${view.typesText}</dd>
-      <dt>${t("ext.approvals.masked_sample")}</dt><dd><code class="approvals-sample">${view.maskedSample}</code></dd>
+      ${view.showSample && html`<dt>${t("ext.approvals.masked_sample")}</dt><dd><code class="approvals-sample">${view.maskedSample}</code></dd>`}
     </dl>`}
     ${cardError && html`<div class="approvals-card-error" role="alert">
       <p class="message error">${cardError.message}</p>

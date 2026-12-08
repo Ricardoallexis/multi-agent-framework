@@ -29,6 +29,7 @@ from multiagent.tasks.envelopes import (
     result_key,
     result_ref,
     same_result,
+    split_overlong_texts,
     task_envelope_sha256,
     unchanged_envelope,
     validate_reference,
@@ -486,6 +487,98 @@ def test_same_result_detects_a_replay_and_a_different_content():
     first = submit(result())
     assert same_result(first, submit(json.loads(json.dumps(result()))))
     assert not same_result(first, submit(result(summary="Other summary.")))
+
+
+# -------- a text over its limit (ORQ-T69) --------
+HEAD = ("The review keeps the verdict as written and quotes the report " * 5)[:249] + ";"    # 250 characters
+TAIL = ("then it lists the six findings in the order of the report " * 3)[:119]
+LONG_DECISION = HEAD + " " + TAIL                                                          # 370 characters
+SPLIT_NOTE = "decisions[{}] split in two by the framework, wording unchanged"
+
+
+def rejoined(first: str, second: str) -> str:
+    """The two pieces of a split item put back together: what the item said before the split."""
+    assert second.startswith("(cont.) ")
+    return first + " " + second[len("(cont.) "):]
+
+
+def test_a_long_decision_is_split_at_its_last_sentence_mark_and_nothing_else_changes():
+    assert len(LONG_DECISION) == 370 and len(HEAD) == 250
+    data = result(decisions=["Short one", LONG_DECISION])
+    original = json.loads(json.dumps(data))
+    with pytest.raises(EnvelopeError):
+        submit(data)
+
+    repaired, notes = split_overlong_texts(data)
+
+    assert notes == [SPLIT_NOTE.format(1)]
+    assert repaired["decisions"] == ["Short one", HEAD, "(cont.) " + TAIL]
+    assert {key: value for key, value in repaired.items() if key != "decisions"} == \
+        {key: value for key, value in original.items() if key != "decisions"}
+    assert data == original                                            # the caller's envelope is not touched
+    assert submit(repaired)["decisions"] == ["Short one", HEAD, "(cont.) " + TAIL]
+
+
+@pytest.mark.parametrize("text", [
+    ("Every word stays on one line without any sentence mark " * 7)[:370],
+    ("A long first sentence without marks " * 9)[:319] + "; " + ("and a short end " * 4).strip(),
+])
+def test_a_long_decision_without_a_sentence_mark_before_the_limit_is_not_repaired(text):
+    assert len(text.strip()) > 300
+    data = result(decisions=[text])
+    repaired, notes = split_overlong_texts(data)
+    assert notes == [] and repaired == data
+
+
+def test_a_split_that_would_pass_the_number_of_decisions_is_not_made():
+    data = result(decisions=[LONG_DECISION] + [f"decision {index}" for index in range(19)])
+    repaired, notes = split_overlong_texts(data)
+    assert notes == [] and repaired == data and len(repaired["decisions"]) == 20
+
+
+def test_a_long_summary_or_contract_change_is_never_repaired():
+    data = result(summary="One sentence of the summary. " * 60, contract_changes="One change, then another. " * 70)
+    repaired, notes = split_overlong_texts(data)
+    assert notes == [] and repaired == data
+    with pytest.raises(EnvelopeError) as raised:
+        submit(repaired)
+    assert (raised.value.field, raised.value.reason, raised.value.index) == ("summary", "too_long", None)
+
+
+def test_the_split_keeps_every_word_of_decisions_risks_and_tests_not_run():
+    risk = ("The cache may serve an old answer for a while. " * 8).strip()           # 375 characters, ". " marks
+    skipped = ("the GUI suite, the slow benchmark, the CLI parity run, the docs build " * 3).strip()   # ", " marks
+    data = result(decisions=[LONG_DECISION], risks=[risk], tests_not_run=[skipped])
+    assert len(risk) > 300 and len(skipped) > 200
+
+    repaired, notes = split_overlong_texts(data)
+
+    assert notes == [SPLIT_NOTE.format(0), "risks[0] split in two by the framework, wording unchanged",
+                     "tests_not_run[0] split in two by the framework, wording unchanged"]
+    for field, before in (("decisions", LONG_DECISION), ("risks", risk), ("tests_not_run", skipped)):
+        first, second = repaired[field]
+        assert rejoined(first, second) == before, field                 # 0 characters lost
+        assert first.endswith((";", ".", ",")), field
+    validated = submit(repaired)
+    assert validated["risks"] == repaired["risks"] and validated["tests_not_run"] == repaired["tests_not_run"]
+
+
+def test_a_text_over_its_limit_says_why_and_where_and_the_service_passes_it_on():
+    from multiagent.services.envelopes import _from_envelope_error
+
+    with pytest.raises(EnvelopeError) as raised:
+        submit(result(decisions=["fine", "x" * 301]))
+    error = raised.value
+    assert (error.field, error.reason, error.index, error.limit) == ("decisions", "too_long", 1, 300)
+    assert str(error) == "decisions is longer than 300 characters"                 # the message is unchanged
+    assert _from_envelope_error(error).details == {"field": "decisions", "reason": "too_long", "index": 1, "limit": 300}
+
+    with pytest.raises(EnvelopeError) as raised:
+        submit(result(summary="s" * 1501))
+    assert _from_envelope_error(raised.value).details == {"field": "summary", "reason": "too_long", "limit": 1500}
+    with pytest.raises(EnvelopeError) as raised:
+        submit(result(summary=""))
+    assert _from_envelope_error(raised.value).details == {"field": "summary"}
 
 
 def test_the_envelope_module_imports_no_database_services_or_processes():

@@ -88,12 +88,19 @@ GATE_TRANSITIONS: dict[str, tuple[tuple[str, ...], str]] = {
     "gate_fail": (("validating",), "needs_changes"),
     "gate_return": (("validating",), "submitted"),
 }
+# ORQ-T69: a result its executor produced and a person approved to recover (``envelopes.submit_recovered_result``,
+# after the one-use approval of «Aprobaciones» is spent) submits the paused task. Used only there, through the same
+# function; the public API refuses it and ``ASSIGNEE_ONLY`` does not change.
+RECOVERY_TRANSITIONS: dict[str, tuple[tuple[str, ...], str]] = {
+    "submit_recovered": (("paused",), "submitted"),
+}
 # Only the assignee may run these actions on its task.
 ASSIGNEE_ONLY = ("start", "pause", "resume", "submit")
 _EVENT_OF_ACTION = {
     "claim": "task.claimed", "unclaim": "task.unclaimed", "start": "task.started", "pause": "task.paused",
     "resume": "task.resumed", "submit": "task.submitted", "accept": "task.accepted",
     "request_changes": "task.changes_requested", "fail": "task.failed", "cancel": "task.cancelled", "reopen": "task.reopened",
+    "submit_recovered": "task.submitted",
 }
 # Stored states whose file_scope is locked against other assignees.
 _LOCKING_STATES = ("claimed", "running", "paused", "validating", "needs_changes")
@@ -1956,7 +1963,8 @@ class TaskServices:
                expected_revision: int | None = None, gate: bool = False, event: str | None = None,
                payload: Mapping[str, Any] | None = None, actor_domain: str | None = None,
                continuity: Mapping[str, Any] | None = None, auto_accept: bool = True,
-               _initial_read: _Read | None = None, _return_read: bool = False) -> dict[str, Any] | _Read:
+               _initial_read: _Read | None = None, _return_read: bool = False,
+               recovery: bool = False) -> dict[str, Any] | _Read:
         """Apply one transition inside the caller's transaction (the body of ``transition``).
 
         ``gate=True`` allows the internal gate actions (``GATE_TRANSITIONS``);
@@ -1966,11 +1974,11 @@ class TaskServices:
         the task's ``execution`` in the same update (CNT-T04). Submitting an activity accepts it right away unless
         ``auto_accept`` is false (``envelopes.submit_result`` stores the result first and then calls ``_accept_activity``).
         ``_return_read`` gives that caller the submitted activity's graph without an intermediate table read;
-        it requires ``auto_accept=False``.
+        it requires ``auto_accept=False``. ``recovery=True`` allows only ``RECOVERY_TRANSITIONS`` (ORQ-T69).
         """
         if _return_read and auto_accept:
             raise ValueError("_return_read requires auto_accept=False")
-        table = GATE_TRANSITIONS if gate else TRANSITIONS
+        table = GATE_TRANSITIONS if gate else RECOVERY_TRANSITIONS if recovery else TRANSITIONS
         if action not in table:
             raise _invalid("action", f"action must be one of {', '.join(table)}")
         allowed, target = table[action]

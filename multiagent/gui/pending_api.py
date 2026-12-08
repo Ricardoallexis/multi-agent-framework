@@ -34,10 +34,23 @@ _MEMORY_CLASH_REASON = ("This note contradicts one you confirmed. If you approve
                         "and yours remains in Pending for deletion")
 
 
+def _recovery_text(approval: dict[str, Any]) -> tuple[str, str]:
+    """ORQ-T69: the title and reason of a ``result_recover`` approval, from its task, attempt and executor."""
+    destination = approval.get("destination") if isinstance(approval.get("destination"), dict) else {}
+    location = approval.get("location") if isinstance(approval.get("location"), dict) else {}
+    task_id, attempt = destination.get("task_id"), destination.get("attempt")
+    executor = location.get("executor") if isinstance(location.get("executor"), str) else ""
+    title = "Recover a task result" + (f": {task_id}, attempt {attempt}" if task_id and attempt else "")
+    return title, (f"The result of {executor.strip() or 'an executor'} was not recorded. Approve it in Approvals "
+                   "to record it once for this task")
+
+
 def _approval_item(approval: dict[str, Any]) -> dict[str, Any]:
     approval_id = str(approval["id"])
     kind = str(approval["kind"])
     title, reason = "Approval required", kind
+    if kind == "result_recover":
+        title, reason = _recovery_text(approval)
     if kind in _MEMORY_REASONS:
         location = approval.get("location")
         entry = location.get("title") if isinstance(location, dict) else None

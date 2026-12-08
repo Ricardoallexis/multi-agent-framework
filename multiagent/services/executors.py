@@ -219,7 +219,8 @@ from ..routing.executor_capabilities import CapabilityEvidence, SupportState
 from ..secret_gate import masked_sample as _masked_sample, scan_text as _scan_secrets
 from ..routing_policy import MODEL_LEVELS, STEP_KINDS
 from ..sessions.models import is_uuid
-from ..tasks.envelopes import MAX_CONSTRAINTS, MAX_CONTEXT_REFS, EnvelopeError
+from ..tasks.envelopes import (MAX_CONSTRAINTS, MAX_CONTEXT_REFS, SPLITTABLE_RESULT_LISTS, EnvelopeError,
+                               split_overlong_texts)
 from . import checkpoint as _checkpoint
 from . import handoff as _handoff
 from . import hold as _hold
@@ -228,6 +229,7 @@ from .availability import (
     ATTEMPT_FINISHED_EVENT, FOREGROUND_RUNNING, HEARTBEAT_EVENT, AvailabilityPolicy, AvailabilityPolicyError,
     policy_from_settings,
 )
+from .envelopes import keep_rejected_result
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError, service_errors, translate
 from .tasks import _TASK_ID, _text
 
@@ -262,6 +264,8 @@ PIN_ACTOR = "system:executor-pins"
 EVENT_TYPES += (PIN_EVENT,)
 TURN_EVENT = "executor.waiting_turn"        # PAR-T03: the launch waits for a turn under the active concurrency mode (no failure)
 EVENT_TYPES += (TURN_EVENT,)
+REJECTED_EVENT = "executor.result_rejected"  # ORQ-T69: submit_result refused the envelope; ``ref`` is where it is kept
+EVENT_TYPES += (REJECTED_EVENT,)
 WATCHER_ACTOR = "system:watcher"          # who records the end of a wait by condition (CNT-T12); it resumes as the assignee
 AUTO_TRIGGERS = ("auto", "condition")     # resumptions the service makes by itself: a limit that returns counts as a failed one
 NOT_APPROVERS = ("system:", "executor:")  # the framework never approves in the name of a person
@@ -1862,14 +1866,11 @@ class ExecutorServices:
         # What the app says it ran a resumed session with, against what the session started with (contract section 10).
         reported = (_hold.detect_drift(recorded or {}, attempt.effective)
                     if resume_session and attempt.effective and recorded else [])
-        submission, problem = None, None
+        submission, problem, repaired = None, None, []
         if attempt.failure_kind is FailureKind.PERMISSION_DENIED:
             problem = "the executor reported a permission denial; its result was not submitted"
         elif attempt.status == "completed" and attempt.envelope is not None:
-            try:
-                submission = self._services.envelopes.submit_result(task_id, attempt.envelope, actor=actor)
-            except ServiceError as exc:
-                problem = f"the result envelope was rejected ({exc.code}): {exc.message}"
+            submission, problem, repaired = self._submit_envelope(launch, attempt.envelope)
         elif attempt.status == "completed":
             problem = "the run completed without a task result envelope"
         if submission is not None:
@@ -1887,7 +1888,7 @@ class ExecutorServices:
             "model_source": plan.selection.model_source if plan.selection else None,
             "effort_source": plan.selection.effort_source if plan.selection else None,
             "permission": permission.value, "usage": dict(attempt.usage) if attempt.usage else None,
-            "notes": attempt.notes, "evidence": evidence,
+            "notes": list(attempt.notes) + repaired, "evidence": evidence,
             "result_ref": submission["result"]["ref"] if submission else None,
             **({"config_drift": reported} if reported else {})})
         if background is not None:
@@ -1912,7 +1913,7 @@ class ExecutorServices:
                                              attempt=int(view["attempt"]))
                 launch.settled = True
             self._clear_streaks(task_id, prior, actor, reported)
-        notes = list(attempt.notes) + [note for note in (task_note, checkpoint_note) if note]
+        notes = list(attempt.notes) + repaired + [note for note in (task_note, checkpoint_note) if note]
         target = plan.adapter.open_target(attempt.session_id) if attempt.session_id else None
         if target is not None and not self._may_hand_out_target(
                 task_id, plan.executor_id, str(plan.adapter.adapter_id).removesuffix("_cli"), attempt.session_id, actor):
@@ -1928,6 +1929,48 @@ class ExecutorServices:
             "gate": self._services.gates.get_gate(task_id), "task": self._tasks.get_task(task_id),
             **({"secret_review": dict(attempt.secret_review)} if outcome == "secret_review_required"
                and attempt.secret_review else {})}
+
+    def _submit_envelope(self, launch: _Launch,
+                         envelope: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str | None, list[str]]:
+        """``(submission, problem, notes)`` for the envelope the run printed (ORQ-T69).
+
+        ``submit_result`` validates the whole envelope. When it refuses it only because an item of ``decisions``,
+        ``risks`` or ``tests_not_run`` is too long, those items are split (``split_overlong_texts``: no word
+        changes) and the whole envelope is sent once more, so any other error still refuses it; the notes say what
+        was split. A refused envelope is kept in the framework's store, never in the work folder (unless it is too
+        large or holds a secret), and ``executor.result_rejected`` records only where it is and its small facts.
+        """
+        task_id, view, actor = launch.task["id"], launch.view, launch.actor
+        submit = self._services.envelopes.submit_result
+        try:
+            return submit(task_id, envelope, actor=actor), None, []
+        except ServiceError as exc:
+            error = exc
+        details = error.details if isinstance(error.details, Mapping) else {}
+        if details.get("reason") == "too_long" and details.get("field") in SPLITTABLE_RESULT_LISTS:
+            fixed, notes = split_overlong_texts(envelope)
+            if notes:
+                try:
+                    return submit(task_id, fixed, actor=actor), None, [_collapse(n, MAX_NOTE_CHARS) for n in notes]
+                except ServiceError as exc:
+                    error = exc
+                    details = error.details if isinstance(error.details, Mapping) else {}
+        number = int(view["attempt"])
+        kept = keep_rejected_result(self._services.settings.data_dir, task_id, number, envelope, agent=actor)
+        where = {key: (_collapse(str(details[key]), 80) if key == "field" else details[key])
+                 for key in ("field", "reason", "index", "limit")
+                 if isinstance(details.get(key), (str, int)) and not isinstance(details.get(key), bool)}
+        self._append(REJECTED_EVENT, actor=actor, task=view, cause=launch.cause, ref=kept.get("ref", ""),
+                     payload={"attempt": number, **where, **kept})
+        if kept.get("withheld") == "secret_found":
+            # Only the kinds: the message of the refusal may quote the value of a field.
+            problem = (f"the result envelope was rejected ({error.code}) at {where.get('field', 'result')}; it was not "
+                       f"kept (secret_found: {', '.join(kept.get('secret_types', []))})")
+        else:
+            problem = f"the result envelope was rejected ({error.code}): {_collapse(error.message, 400)}"
+            problem += (f" | kept in the framework store; recover it with the source rejected:{number}" if kept["stored"]
+                        else f" | it was not kept ({kept.get('withheld')})")
+        return None, problem, []
 
     def _preflight(self, plan: _Plan, request: ExecutorLaunchRequest, resume_session: str | None) -> None:
         """Build the command and find the program before the task changes: a refusal here leaves the task as it was."""

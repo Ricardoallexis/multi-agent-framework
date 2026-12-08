@@ -443,3 +443,193 @@ def test_a_refused_review_writes_nothing(services):
     assert refusal(lambda: review(services.tasks, "T", "accept", actor=PERSON,
                                   expected_revision=services.tasks.get_task("T")["revision"])).code == "invalid_state"
     assert services.tasks.events(after=head) == [] and services.tasks.get_task("T")["state"] == "submitted"
+
+
+# -------- a result recovered with a person's approval (ORQ-T69) --------
+EXECUTOR = "executor:fake_cli"
+LONG_DECISION = (("The review keeps the verdict as written and quotes the report " * 5)[:249] + "; "
+                 + ("then it lists the six findings in the order of the report " * 3)[:119])        # 370 characters
+SYNTHETIC_SECRET = "sk-FAKEsynthetic0123456789ABCDEFGH"
+
+
+def paused_without_result(services, task_id: str = "T", group: str = "G") -> dict:
+    """A task whose executor ran attempt 1 and stopped without a recorded result: paused, still assigned to it."""
+    tasks = services.tasks
+    if tasks.store.get_group(group) is None:
+        tasks.create_group(group, "Group", actor="user", authorized=True)
+    tasks.create_task(group, task_id, "Task", actor="user")
+    tasks.transition(task_id, "claim", actor=EXECUTOR)
+    tasks.transition(task_id, "start", actor=EXECUTOR)
+    tasks.transition(task_id, "pause", actor=EXECUTOR, cause="attempt 1 failed")
+    return tasks.get_task(task_id)
+
+
+def candidate(services, task_id: str = "T", attempt: int = 1) -> Path:
+    return services.settings.data_dir / "recovered-results" / task_id / f"{attempt}.json"
+
+
+def test_a_recovered_result_is_recorded_for_the_same_attempt_only_after_the_persons_approval(services):
+    import hashlib
+
+    paused_without_result(services)
+    asked = services.envelopes.request_recovered_result(
+        "T", {"summary": "Reviewed the module.", "decisions": [LONG_DECISION]}, source="the session file of the app")
+
+    assert asked["message"] == 'Complete this request in "Approvals"'
+    assert asked["notes"] == ["decisions[0] split in two by the framework, wording unchanged"]
+    (item,) = services.user_approvals.pending()
+    assert (item["id"], item["kind"], item["state"]) == (asked["approval_id"], "result_recover", "pending")
+    assert item["destination"] == {"task_id": "T", "attempt": 1}
+    assert item["location"] == {"source": "the session file of the app", "executor": EXECUTOR,
+                                "summary": "Reviewed the module."}
+    assert item["sha256"] == hashlib.sha256(candidate(services).read_bytes()).hexdigest()
+    assert services.tasks.get_task("T")["state"] == "paused"                      # asking changes nothing
+
+    services.user_approvals.decide(asked["approval_id"], "approve")             # the person's click in «Aprobaciones»
+    done = services.envelopes.submit_recovered_result("T", approval_id=asked["approval_id"])
+
+    task = services.tasks.get_task("T")
+    assert (task["state"], task["attempt"], task["assignee"]) == ("submitted", 1, EXECUTOR)
+    assert (done["recovered_by"], done["recovered_from"], done["approval_id"]) == (
+        "user:gui", "the session file of the app", asked["approval_id"])
+    stored = services.envelopes.get_result("T")
+    assert (stored["agent"], stored["attempt"], stored["summary"]) == (EXECUTOR, 1, "Reviewed the module.")
+    assert len(stored["decisions"]) == 2 and stored["decisions"][1].startswith("(cont.) ")
+    events = services.tasks.events(task_id="T")
+    (recovered,) = [event for event in events if event["type"] == "result.recovered"]
+    assert (recovered["actor"], recovered["ref"]) == ("user:gui", "result://T/1")
+    assert {key: recovered["payload"][key] for key in ("attempt", "agent", "recovered_by", "recovered_from",
+                                                         "approval_id")} == {
+        "attempt": 1, "agent": EXECUTOR, "recovered_by": "user:gui", "recovered_from": "the session file of the app",
+        "approval_id": asked["approval_id"]}
+    submitted = [event for event in events if event["type"] == "task.submitted"][-1]
+    assert (submitted["actor"], submitted["payload"]["from"], submitted["payload"]["to"]) == (
+        "user:gui", "paused", "submitted")
+    assert services.user_approvals.peek(asked["approval_id"])["state"] == "consumed"
+
+
+def test_recording_needs_an_approved_unused_approval_for_this_task_and_this_content(services):
+    paused_without_result(services)
+    paused_without_result(services, "U")
+    ask, record = services.envelopes.request_recovered_result, services.envelopes.submit_recovered_result
+    approvals = services.user_approvals
+
+    assert refusal(lambda: record("T", approval_id="no-such-approval")).code == "not_found"
+    pending = ask("T", {"summary": "First."}, source="a note")
+    caught = refusal(lambda: record("T", approval_id=pending["approval_id"]))
+    assert (caught.code, caught.details["reason"]) == ("invalid_state", "approval_not_approved")
+    approvals.decide(pending["approval_id"], "reject")
+    caught = refusal(lambda: record("T", approval_id=pending["approval_id"]))
+    assert (caught.code, caught.details["reason"]) == ("invalid_state", "approval_not_approved")
+    other = ask("U", {"summary": "Other task."}, source="a note")
+    approvals.decide(other["approval_id"], "approve")
+    caught = refusal(lambda: record("T", approval_id=other["approval_id"]))                 # another task
+    assert (caught.code, caught.details["reason"]) == ("invalid_state", "approval_mismatch")
+    old = ask("T", {"summary": "Old."}, source="a note")
+    approvals.decide(old["approval_id"], "approve")
+    ask("T", {"summary": "Newer."}, source="a note")                       # the candidate changes: another SHA-256
+    caught = refusal(lambda: record("T", approval_id=old["approval_id"]))
+    assert (caught.code, caught.details["reason"]) == ("invalid_state", "approval_mismatch")
+    secret = approvals.request(kind="secret_send", destination={"task_id": "T", "attempt": 1}, location="task",
+                               sha256="e" * 64)
+    approvals.decide(secret["id"], "approve")
+    assert refusal(lambda: record("T", approval_id=secret["id"])).code == "not_found"      # not a recovery approval
+    for task_id in ("T", "U"):
+        assert services.tasks.get_task(task_id)["state"] == "paused"
+        assert services.envelopes.list_results(task_id) == []
+    assert approvals.peek(other["approval_id"])["state"] == "approved"           # a refused use does not spend it
+
+    record("U", approval_id=other["approval_id"])
+    caught = refusal(lambda: record("U", approval_id=other["approval_id"]))                 # a second time
+    assert caught.code == "invalid_state"
+    assert [result["attempt"] for result in services.envelopes.list_results("U")] == [1]
+
+
+def test_a_recovery_is_asked_only_for_a_paused_task_whose_attempt_ended_without_a_result(services):
+    tasks = services.tasks
+    tasks.create_group("G", "Group", actor="user", authorized=True)
+    tasks.create_task("G", "R", "Running", actor="user")
+    tasks.transition("R", "claim", actor=EXECUTOR)
+    tasks.transition("R", "start", actor=EXECUTOR)
+    delivered(services, "S")
+    delivered(services, "A")
+    tasks.transition("A", "accept", actor=PERSON)
+    for task_id, state in (("R", "running"), ("S", "submitted"), ("A", "accepted")):
+        caught = refusal(lambda: services.envelopes.request_recovered_result(task_id, {"summary": "x"}, source="a note"))
+        assert (caught.code, caught.details["status"]) == ("invalid_state", state), task_id
+    paused_without_result(services)
+    with pytest.raises(TypeError):                                          # nobody says who asks: only the person decides
+        services.envelopes.request_recovered_result("T", {"summary": "x"}, source="a note", actor=PERSON)
+    caught = refusal(lambda: services.envelopes.request_recovered_result(
+        "T", {"summary": f"Log in with {SYNTHETIC_SECRET} first."}, source="a note"))
+    assert (caught.code, caught.details["reason"], caught.details["secret_types"]) == (
+        "invalid_request", "secret_found", ["secret_key"])
+    assert SYNTHETIC_SECRET[3:12] not in caught.message + str(caught.details)
+    caught = refusal(lambda: services.envelopes.request_recovered_result("T", {"summary": "x"}, source="rejected:1"))
+    assert caught.code == "invalid_request"                                 # a stored source takes no result beside it
+    caught = refusal(lambda: services.envelopes.request_recovered_result("T", source="rejected:1"))
+    assert caught.code == "not_found"                                       # nothing was kept for attempt 1
+    assert services.user_approvals.pending() == [] and not (services.settings.data_dir / "recovered-results").exists()
+
+
+def test_resume_and_submit_stay_with_the_assignee(services):
+    paused_without_result(services)
+    assert task_module.ASSIGNEE_ONLY == ("start", "pause", "resume", "submit")
+    assert "submit_recovered" not in task_module.TRANSITIONS
+    caught = refusal(lambda: services.tasks.transition("T", "resume", actor=PERSON))
+    assert (caught.code, caught.details["assignee"]) == ("invalid_state", EXECUTOR)
+    caught = refusal(lambda: services.tasks.transition("T", "submit_recovered", actor=PERSON))
+    assert (caught.code, caught.details["field"]) == ("invalid_request", "action")
+    services.tasks.transition("T", "resume", actor=EXECUTOR)
+    caught = refusal(lambda: services.envelopes.submit_result("T", {"summary": "Done."}, actor=PERSON))
+    assert (caught.code, caught.details["assignee"]) == ("invalid_state", EXECUTOR)
+    assert services.tasks.get_task("T")["state"] == "running"
+
+
+def test_a_source_that_looks_like_a_secret_is_refused_before_anything_is_kept(services):
+    """ORQ-T69: the note of where a result came from goes into the approval and the record, so it is checked too."""
+    paused_without_result(services)
+    caught = refusal(lambda: services.envelopes.request_recovered_result(
+        "T", {"summary": "Reviewed the module."}, source=f"pasted with {SYNTHETIC_SECRET}"))
+    assert (caught.code, caught.details["field"], caught.details["reason"], caught.details["secret_types"]) == (
+        "invalid_request", "source", "secret_found", ["secret_key"])
+    assert SYNTHETIC_SECRET[3:12] not in caught.message + str(caught.details)
+    assert services.user_approvals.pending() == [] and not (services.settings.data_dir / "recovered-results").exists()
+    assert SYNTHETIC_SECRET[3:12] not in str(services.tasks.store.events(limit=500))
+
+
+def link_out(link: Path, target: Path) -> None:
+    """A folder link from ``link`` to ``target``: a symlink, or a junction where Windows refuses symlinks."""
+    import os
+
+    target.mkdir(parents=True, exist_ok=True)
+    link.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        link.symlink_to(target, target_is_directory=True)
+    except OSError:
+        if os.name != "nt":
+            raise
+        import _winapi
+
+        _winapi.CreateJunction(str(target), str(link))
+
+
+def test_a_link_under_the_store_never_takes_a_kept_file_out_of_the_data_folder(services, tmp_path):
+    """ORQ-T69: a symlink or junction under rejected-results or recovered-results is neither written nor read."""
+    from multiagent.services.envelopes import keep_rejected_result
+
+    paused_without_result(services)
+    data_dir, outside = services.settings.data_dir, tmp_path / "outside"
+    link_out(data_dir / "rejected-results" / "T", outside / "rejected")
+    link_out(data_dir / "recovered-results" / "T", outside / "recovered")
+
+    kept = keep_rejected_result(data_dir, "T", 1, {"summary": "Reviewed the module."}, agent=EXECUTOR)
+    assert (kept["stored"], kept["withheld"]) == (False, "write_failed") and "ref" not in kept
+    (outside / "rejected" / "1.json").write_text('{"summary": "Planted outside the store."}', encoding="utf-8")
+    caught = refusal(lambda: services.envelopes.request_recovered_result("T", source="rejected:1"))
+    assert (caught.code, caught.details["field"]) == ("invalid_request", "source")        # not read through the link
+    caught = refusal(lambda: services.envelopes.request_recovered_result(
+        "T", {"summary": "Reviewed the module."}, source="a note"))
+    assert caught.code == "invalid_request"                                               # not written through it
+    assert [item.name for item in outside.rglob("*") if item.is_file()] == ["1.json"]     # only the planted file
+    assert services.user_approvals.pending() == [] and services.tasks.get_task("T")["state"] == "paused"

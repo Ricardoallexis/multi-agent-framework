@@ -47,6 +47,7 @@ from __future__ import annotations
 import base64
 import errno
 import hashlib
+import hmac
 import json
 import logging
 import mimetypes
@@ -93,6 +94,7 @@ from ..context.snapshot import (
 from ..context.summary import SummaryAccess, SummaryPolicy, ValidationIssue, summarize_context
 from ..context.workflow import EVENT_CONTEXT_COMPACTED, EVENT_CONTEXT_COMPACTION_SKIPPED, minimum_summary_tokens
 from ..db.envelope_store import HARD_MAX_BLOB_BYTES, EnvelopeStore
+from ..secret_gate import scan_text as _scan_secrets
 from ..tasks import graph
 from ..tasks import release as release_policy
 from ..tasks.envelopes import (
@@ -116,6 +118,7 @@ from ..tasks.envelopes import (
     parse_reference,
     patch_sha256,
     result_ref,
+    split_overlong_texts,
     unchanged_envelope,
     validate_reference,
     validate_task_result,
@@ -151,7 +154,7 @@ MAX_CONSUMER_CHARS = 100
 MAX_EVENT_TYPE_CHARS = 64
 MAX_READ_EVENTS = 1000
 MAX_MODEL_ID_CHARS = 100
-EVENT_TYPES = ("result.submitted", "task.context_updated")
+EVENT_TYPES = ("result.submitted", "task.context_updated", "result.recovered")
 
 _COMMIT = re.compile(r"[0-9a-f]{7,40}")
 _SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -181,7 +184,104 @@ def _missing(kind: str, identifier: str) -> ServiceError:
 
 
 def _from_envelope_error(error: EnvelopeError) -> ServiceError:
-    return _invalid(error.field, str(error))
+    # ORQ-T69: why and where in ``details`` (``reason``, ``index``, ``limit``) when the validation says so.
+    extra = {name: getattr(error, name, None) for name in ("reason", "index", "limit")}
+    return _invalid(error.field, str(error), **{name: value for name, value in extra.items() if value is not None})
+
+
+# -------- results that were refused or are recovered (ORQ-T69) --------
+# Both live in the framework's own store (``settings.data_dir``), never in the work folder of a task.
+REJECTED_RESULTS_DIR = "rejected-results"
+RECOVERED_RESULTS_DIR = "recovered-results"
+RECOVERED_EVENT = "result.recovered"
+RECOVER_APPROVAL_KIND = "result_recover"
+RECOVER_MESSAGE = 'Complete this request in "Approvals"'
+MAX_RECOVERY_SOURCE_CHARS = 100
+MAX_RECOVERY_SUMMARY_CHARS = 160
+MAX_APPROVAL_LOCATION_CHARS = 300          # what ``user_approvals.request`` accepts for a description
+NOT_APPROVERS = ("system:", "executor:", "agent:")
+_REJECTED_SOURCE = re.compile(r"rejected:([1-9][0-9]{0,8})")
+_WINDOWS_DEVICE = re.compile(r"(?i)(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?")
+
+
+def result_file(data_dir: Path, folder: str, task_id: str, attempt: int) -> Path:
+    """``<data_dir>/<folder>/<task_id>/<attempt>.json``; ``ValueError`` for a task id that cannot name a folder, or
+    when a link (symlink or junction) under ``data_dir`` would take the file out of it."""
+    if (not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id) or task_id.endswith(".")
+            or _WINDOWS_DEVICE.fullmatch(task_id)):
+        raise ValueError(f"{task_id!r} cannot name a folder")
+    path = Path(data_dir) / folder / task_id / f"{int(attempt)}.json"
+    _within(Path(data_dir), path)
+    return path
+
+
+def _within(root: Path, path: Path) -> None:
+    """``ValueError`` when ``path``, with its links followed, is not inside ``root``."""
+    try:
+        inside = path.resolve().is_relative_to(root.resolve())
+    except (OSError, RuntimeError):            # a link loop, or a part that cannot be read
+        inside = False
+    if not inside:
+        raise ValueError("A link takes this file out of the framework's data folder")
+
+
+def secret_types_in(text: str, ours: Iterable[str]) -> list[str]:
+    """The kinds of secret ``secret_gate.scan_text`` finds in ``text``, once the ids the framework made are taken out.
+
+    A task id such as ``gui-executor-<hex>`` is long and looks random: it is not what anyone wrote, so it is taken out
+    first, as the gate of what is sent does (``ExecutorServices._secret_gate``). Only the kinds are returned.
+    """
+    for value in sorted((item for item in set(ours) if isinstance(item, str) and len(item) >= 8), key=len,
+                        reverse=True):
+        text = text.replace(value, "·")
+    return sorted({kind for _, _, kind in _scan_secrets(text)})
+
+
+def _write_file(path: Path, content: bytes, *, root: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _within(Path(root), path)                  # again once the folders exist: a link made meanwhile is refused too
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_bytes(content)
+    os.replace(temporary, path)
+
+
+def keep_rejected_result(data_dir: Path, task_id: str, attempt: int, envelope: Any, *, agent: str) -> dict[str, Any]:
+    """Keep an envelope that ``submit_result`` refused; return the small facts its event may carry.
+
+    The canonical JSON of the envelope as the run printed it goes to
+    ``<data_dir>/rejected-results/<task_id>/<attempt>.json`` (``stored`` true and ``ref`` ``rejected://<task>/<n>``).
+    It is not kept when it is over :data:`MAX_RESULT_BYTES` (``withheld: "too_large"``) or when
+    ``secret_gate.scan_text`` finds something in it (``withheld: "secret_found"`` and only the kinds; no part of the
+    text and no digest). The facts never hold the text itself.
+    """
+    try:
+        content = canonical_json(envelope)
+    except (TypeError, ValueError):
+        return {"stored": False, "withheld": "not_json"}
+    facts: dict[str, Any] = {"bytes": len(content)}
+    if len(content) > MAX_RESULT_BYTES:
+        return {**facts, "sha256": hashlib.sha256(content).hexdigest(), "stored": False, "withheld": "too_large"}
+    found = secret_types_in(content.decode("utf-8"), (task_id, agent))
+    if found:
+        return {**facts, "stored": False, "withheld": "secret_found", "secret_types": found}
+    facts["sha256"] = hashlib.sha256(content).hexdigest()
+    try:
+        _write_file(result_file(data_dir, REJECTED_RESULTS_DIR, task_id, attempt), content, root=data_dir)
+    except (OSError, ValueError):
+        return {**facts, "stored": False, "withheld": "write_failed"}
+    return {**facts, "stored": True, "ref": f"rejected://{task_id}/{int(attempt)}"}
+
+
+def _recovery_location(source: str, executor: str, summary: str) -> dict[str, str]:
+    """What the card in «Aprobaciones» shows: where the result came from, who produced it and its summary, cut."""
+    flat = " ".join(str(summary).split())
+    room = MAX_RECOVERY_SUMMARY_CHARS
+    while True:
+        text = flat if len(flat) <= room else flat[:max(room - 1, 0)].rstrip() + "…"
+        location = {"source": source, "executor": executor, "summary": text}
+        if len(str(location)) <= MAX_APPROVAL_LOCATION_CHARS or room <= 0:
+            return location
+        room -= 10
 
 
 def _event_payload(text: Any) -> dict[str, Any]:
@@ -1085,6 +1185,175 @@ class EnvelopeServices:
                 "result_sha256": row["result_sha256"], "created_at": row["created_at"],
             })
         return summaries
+
+    # -------- a result recovered with a person's approval (ORQ-T69) --------
+    def _check_recoverable(self, task: Mapping[str, Any], conn: sqlite3.Connection) -> None:
+        """A recovered result goes only to a paused task whose current attempt ended without a result."""
+        task_id, state = task["id"], task["state"]
+        if state != "paused":
+            raise _conflict(f"Only a paused task takes a recovered result; {task_id} is {state}", reason="not_paused",
+                            task_id=task_id, status=state)
+        if task["attempt"] < 1 or not task["assignee"]:
+            raise _conflict(f"{task_id} has no attempt of an executor to recover", reason="no_attempt",
+                            task_id=task_id, status=state)
+        if self.store.results(task_id, attempt=task["attempt"], conn=conn):
+            raise _conflict(f"Attempt {task['attempt']} of {task_id} already has a result", reason="already_recorded",
+                            task_id=task_id, status=state, ref=result_ref(task_id, task["attempt"]))
+
+    @service_errors
+    def request_recovered_result(self, task_id: str, result: Mapping[str, Any] | None = None, *,
+                                 source: str) -> dict[str, Any]:
+        """Ask a person to record a result its executor produced and the framework did not; nothing is recorded yet.
+
+        The task must be ``paused`` and its current attempt must have no result. ``source`` says where the result
+        comes from: ``rejected:<attempt>`` takes the envelope kept when ``submit_result`` refused it (then
+        ``result`` is not given), any other short note goes with the ``result`` given. The result is repaired only
+        in length (``split_overlong_texts``), validated whole as the executor's (``agent`` is the assignee) and
+        checked for secrets: one found refuses the request. The candidate is kept in
+        ``<data_dir>/recovered-results/<task_id>/<attempt>.json`` and a ``result_recover`` approval is created for
+        its SHA-256. There is no actor: whoever asks, only a person decides, in «Aprobaciones».
+        Returns ``{approval_id, task_id, attempt, executor, sha256, notes, message}``.
+        Errors: ``not_found`` (task, kept envelope), ``invalid_request`` (source, result, limits, a secret),
+        ``invalid_state`` (the task is not paused, has no attempt, or its attempt already has a result).
+        """
+        if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+            raise _invalid("task_id", f"Invalid task_id: {task_id!r}")
+        source = _text("source", source, maximum=MAX_RECOVERY_SOURCE_CHARS)
+        found = secret_types_in(source, (task_id,))        # the source goes into the approval and the record
+        if found:
+            raise _invalid("source", "The source holds text that looks like a secret; it is not kept",
+                           reason="secret_found", secret_types=found)
+        with self._tasks.store.db.connect() as conn:
+            task = self._task_or_missing(task_id, conn)
+            self._check_recoverable(task, conn)
+        attempt, executor = task["attempt"], task["assignee"]
+        data_dir = self._services.settings.data_dir
+        kept = _REJECTED_SOURCE.fullmatch(source)
+        if kept:
+            if result is not None:
+                raise _invalid("result", "A rejected:<attempt> source is the kept envelope; give no result beside it")
+            if int(kept.group(1)) != attempt:
+                raise _invalid("source", f"{task_id} is at attempt {attempt}: its source is rejected:{attempt}",
+                               attempt=attempt)
+            try:
+                result = json.loads(result_file(data_dir, REJECTED_RESULTS_DIR, task_id, attempt).read_bytes())
+            except FileNotFoundError:
+                raise _missing("Rejected result", f"rejected://{task_id}/{attempt}") from None
+            except (OSError, ValueError):
+                raise _invalid("source", f"The kept envelope rejected://{task_id}/{attempt} cannot be read") from None
+        elif result is None:
+            raise _invalid("result", "Give the result, or the source rejected:<attempt> of a kept envelope")
+        repaired, notes = split_overlong_texts(result)
+        try:
+            validated = validate_task_result(repaired, task_id=task_id, attempt=attempt, agent=executor)
+        except EnvelopeError as error:
+            raise _from_envelope_error(error) from None
+        patch = patch_sha256(validated)
+        if patch and self.store.get_blob(patch) is None:
+            raise _invalid("patch.blob", f"Unknown patch blob sha256:{patch}; store it with put_blob first")
+        content = canonical_json(validated)
+        found = secret_types_in(content.decode("utf-8"), (task_id, executor))
+        if found:
+            raise _invalid("result", "The result holds text that looks like a secret; it is not kept",
+                           reason="secret_found", secret_types=found)
+        digest = hashlib.sha256(content).hexdigest()
+        try:
+            _write_file(result_file(data_dir, RECOVERED_RESULTS_DIR, task_id, attempt), content, root=data_dir)
+        except ValueError:
+            raise _invalid("task_id", f"{task_id} has no safe folder in the framework's store") from None
+        approval = self._services.user_approvals.request(
+            kind=RECOVER_APPROVAL_KIND, destination={"task_id": task_id, "attempt": attempt},
+            location=_recovery_location(source, executor, validated["summary"]), sha256=digest)
+        return {"approval_id": approval["id"], "task_id": task_id, "attempt": attempt, "executor": executor,
+                "sha256": digest, "notes": notes, "message": RECOVER_MESSAGE}
+
+    @service_errors
+    def submit_recovered_result(self, task_id: str, *, approval_id: str) -> dict[str, Any]:
+        """Record the recovered result a person approved, for the same attempt, and submit the task.
+
+        Spends the one-use ``result_recover`` approval (``user_approvals.consume``) for this task, attempt and the
+        SHA-256 of the kept candidate: one not approved, for another task or content, or already spent is refused
+        and nothing changes. The result keeps ``agent`` = the executor that produced it; the task goes from
+        ``paused`` to ``submitted`` in the same transaction as the result, with ``result.recovered`` saying who
+        approved it (``recovered_by``, from the decision event), where it came from (``recovered_from``) and the
+        ``approval_id``. Returns ``{result, duplicate, task, approval_id, recovered_by, recovered_from}``.
+        Errors: ``not_found`` (task, approval, candidate), ``invalid_request``, ``invalid_state``.
+        """
+        if not isinstance(task_id, str) or not _TASK_ID.fullmatch(task_id):
+            raise _invalid("task_id", f"Invalid task_id: {task_id!r}")
+        approval_id = _text("approval_id", approval_id, maximum=100)
+        approvals = self._services.user_approvals
+        item = approvals.peek(approval_id)
+        if item is None or item.get("kind") != RECOVER_APPROVAL_KIND:
+            raise _missing("Approval", approval_id)
+        with self._tasks.store.db.connect() as conn:
+            task = self._task_or_missing(task_id, conn)
+            self._check_recoverable(task, conn)
+            decision = conn.execute(
+                "SELECT actor FROM team_events WHERE type='user_approval.decided' AND ref=? ORDER BY seq DESC LIMIT 1",
+                (approval_id,)).fetchone()
+        if item.get("state") != "approved":
+            raise _conflict(f"Approval {approval_id} is {item.get('state')}; a person approves it in Approvals",
+                            reason="approval_not_approved", approval_id=approval_id, state=item.get("state"))
+        attempt, executor = task["attempt"], task["assignee"]
+        destination = {"task_id": task_id, "attempt": attempt}
+        try:
+            content = result_file(self._services.settings.data_dir, RECOVERED_RESULTS_DIR, task_id, attempt).read_bytes()
+        except FileNotFoundError:
+            raise _missing("Recovered result", f"{task_id}/{attempt}") from None
+        except ValueError:
+            raise _invalid("task_id", f"{task_id} cannot name a folder of the store") from None
+        digest = hashlib.sha256(content).hexdigest()
+        if item.get("destination") != destination or not hmac.compare_digest(str(item.get("sha256")), digest):
+            raise _conflict(f"Approval {approval_id} is for another task, attempt or content",
+                            reason="approval_mismatch", approval_id=approval_id)
+        recovered_by = str(decision["actor"]) if decision is not None else ""
+        if not recovered_by or recovered_by.startswith(NOT_APPROVERS):
+            raise _conflict(f"Approval {approval_id} was not decided by a person", reason="approval_not_approved",
+                            approval_id=approval_id)
+        try:
+            validated = validate_task_result(json.loads(content), task_id=task_id, attempt=attempt, agent=executor)
+        except EnvelopeError as error:
+            raise _from_envelope_error(error) from None
+        except ValueError:
+            raise _invalid("result", "The kept candidate is not JSON") from None
+        if canonical_json(validated) != content:
+            raise _invalid("result", "The kept candidate is not the validated result")
+        patch = patch_sha256(validated)
+        if patch and self.store.get_blob(patch) is None:
+            raise _invalid("patch.blob", f"Unknown patch blob sha256:{patch}; store it with put_blob first")
+        location = item.get("location") if isinstance(item.get("location"), dict) else {}
+        recovered_from = str(location.get("source") or "")
+        if not approvals.consume(approval_id, sha256=digest, destination=destination):
+            raise _conflict(f"Approval {approval_id} cannot be used", reason="approval_not_consumable",
+                            approval_id=approval_id)
+        ref = result_ref(task_id, attempt)
+        with self._tasks.store.transaction() as conn:
+            task = self._task_or_missing(task_id, conn)
+            self._check_recoverable(task, conn)
+            if task["attempt"] != attempt or task["assignee"] != executor:
+                raise _conflict(f"{task_id} changed while its result was recovered", reason="task_changed",
+                                task_id=task_id)
+            blob = self.store.get_blob(patch, conn=conn) if patch else None
+            # The single transition function, with the one action only this path may use.
+            view = self._tasks._apply(conn, task_id, "submit_recovered", actor=recovered_by, cause="result_recovered",
+                                      payload={"approval_id": approval_id}, auto_accept=False, recovery=True)
+            row = self.store.insert_result(conn, task_id=task_id, attempt=attempt, agent=executor,
+                                           result_json=content.decode("utf-8"), result_sha256=digest,
+                                           patch_sha256=patch)
+            payload: dict[str, Any] = {"attempt": attempt, "result_ref": ref, "agent": executor,
+                                       "recovered_by": recovered_by, "recovered_from": recovered_from,
+                                       "approval_id": approval_id,
+                                       "files_count": len(validated["patch"]["files"]) if patch else 0}
+            if blob is not None:
+                payload.update(patch_blob=blob_ref(patch), patch_size=blob["size"])
+            self._tasks.store.append_event(conn, RECOVERED_EVENT, actor=recovered_by, group_id=task["group_id"],
+                                           task_id=task_id, ref=ref, payload=payload)
+            if task.get("kind") == "activity":
+                view = self._tasks._accept_activity(conn, task_id, recovered_by)   # as submit_result does
+        self._refresh_after_attempt(task_id)
+        return {"result": self._result_view(row), "duplicate": False, "task": view, "approval_id": approval_id,
+                "recovered_by": recovered_by, "recovered_from": recovered_from}
 
     # -------- cursors --------
     @service_errors

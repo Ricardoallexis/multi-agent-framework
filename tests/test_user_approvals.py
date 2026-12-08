@@ -238,3 +238,31 @@ def test_office_install_requires_ack_when_the_card_asks(env):
                                 {"decision": "approve", "code": challenge})
     assert approved_without_ack.status_code == 200
     assert approved_without_ack.json()["state"] == "approved"
+
+
+def test_result_recover_is_listed_and_spent_once_for_the_same_digest_and_task(env):
+    """ORQ-T69: a person approves a recovered task result in «Aprobaciones»; it shows there and in «Pendientes»."""
+    from multiagent.services import user_approvals as module
+
+    services, client, headers, _ = env
+    assert "result_recover" in module.KINDS and "result_recover" not in module.HIDDEN_KINDS
+    destination = {"task_id": "T1", "attempt": 1}
+    item = services.user_approvals.request(
+        kind="result_recover", destination=destination, sha256="f" * 64,
+        location={"source": "rejected:1", "executor": "executor:claude_cli", "summary": "Reviewed the module."})
+    assert [found["id"] for found in services.user_approvals.pending()] == [item["id"]]
+    assert [found["id"] for found in client.get("/gui/api/approvals", headers=headers).json()["items"]] == [item["id"]]
+    assert not services.user_approvals.consume(item["id"], sha256="f" * 64, destination=destination)    # pending
+
+    session(client, headers)
+    code = post(client, headers, f"/{item['id']}/challenge", {}).json()["code"]
+    decided = post(client, headers, f"/{item['id']}/decision", {"decision": "approve", "code": code})
+    assert decided.status_code == 200 and decided.json()["state"] == "approved"
+
+    assert not services.user_approvals.consume(item["id"], sha256="0" * 64, destination=destination)
+    assert not services.user_approvals.consume(item["id"], sha256="f" * 64, destination={"task_id": "T2", "attempt": 1})
+    assert not services.user_approvals.consume(item["id"], sha256="f" * 64, destination={"task_id": "T1", "attempt": 2})
+    assert services.user_approvals.consume(item["id"], sha256="f" * 64, destination=destination)
+    assert not services.user_approvals.consume(item["id"], sha256="f" * 64, destination=destination)
+    assert [event["actor"] for event in services.tasks.store.events(limit=500)
+            if event["ref"] == item["id"] and event["type"] == "user_approval.decided"] == ["user:gui"]

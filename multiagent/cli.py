@@ -733,6 +733,9 @@ def cmd_task_release(args) -> None:
 
 
 def cmd_task_result(args) -> None:
+    if args.operation in RECOVER_OPERATIONS:
+        cmd_task_result_recover(args)
+        return
     if args.operation == "submit":
         if not args.actor or not args.file:
             raise ValueError("task result submit needs --actor and --file")
@@ -751,6 +754,35 @@ def cmd_task_result(args) -> None:
             pretty(_api_json("GET", "/api/v1/results", params={"ref": results[0]["ref"]}))
         else:
             pretty(_api_json("GET", f"/api/v1/tasks/{_segment(args.target)}/results", params={"attempt": args.attempt}))
+
+
+# ORQ-T69: a result its executor produced and the framework did not record. ``recover`` asks for it and
+# ``recover-finish`` records it once a person approved it in the GUI > Approvals. The CLI never approves: it takes no
+# --actor and has no --yes. In process, like the sessions: there is no /api/v1 route for it.
+RECOVER_OPERATIONS = ("recover", "recover-finish")
+
+
+def _envelope_services():
+    from .services import ApplicationServices
+
+    return ApplicationServices.create(get_settings()).envelopes
+
+
+def cmd_task_result_recover(args) -> None:
+    if args.actor:
+        raise ValueError(f"task result {args.operation} takes no --actor: only a person approves, in the GUI > Approvals")
+    if args.operation == "recover":
+        if not args.source:
+            raise ValueError("task result recover needs --source (rejected:<attempt>, or a short note with --file)")
+        result = json.loads(Path(args.file).read_text(encoding="utf-8")) if args.file else None
+        asked = _envelope_services().request_recovered_result(args.target, result, source=args.source)
+        pretty(asked)
+        print(f"Approve it in the GUI > Approvals (approval {asked['approval_id']}), then run: "
+              f"multiagent task result recover-finish {args.target} --approval {asked['approval_id']}")
+    else:
+        if not args.approval:
+            raise ValueError("task result recover-finish needs --approval")
+        pretty(_envelope_services().submit_recovered_result(args.target, approval_id=args.approval))
 
 
 def cmd_blob_put(args) -> None:
@@ -1805,10 +1837,13 @@ def build_parser() -> argparse.ArgumentParser:
     x = task.add_parser("context-v2", help="Show release-aware task context, or 'unchanged' for a known fingerprint")
     x.add_argument("task_id"); x.add_argument("--known-fingerprint"); x.add_argument("--after", type=int, default=0)
     x.set_defaults(func=cmd_task_context_v2)
-    x = task.add_parser("result", help="Submit a result (and the task), show one, or list a task's results")
-    x.add_argument("operation", choices=["submit", "show", "list"])
+    x = task.add_parser("result", help="Submit a result (and the task), show one, list a task's results, "
+                                       "or recover one that a person approves in the GUI")
+    x.add_argument("operation", choices=["submit", "show", "list", *RECOVER_OPERATIONS])
     x.add_argument("target", help="Task id, or result://<task>/<attempt> for show")
     x.add_argument("--actor"); x.add_argument("--file", help="For submit: the result JSON"); x.add_argument("--attempt", type=int)
+    x.add_argument("--source", help="For recover: rejected:<attempt>, or a short note of where the --file came from")
+    x.add_argument("--approval", help="For recover-finish: the approval a person approved in the GUI > Approvals")
     x.set_defaults(func=cmd_task_result)
     blob = sub.add_parser("blob", help="Store content by its sha256").add_subparsers(dest="blob_command", required=True)
     x = blob.add_parser("put"); x.add_argument("file"); x.add_argument("--actor", required=True)

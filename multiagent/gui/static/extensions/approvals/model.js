@@ -39,6 +39,12 @@ const KIND_INFO = {
     approveLabel: "ext.approvals.approve",
     rejectLabel: "ext.approvals.reject",
   },
+  result_recover: {
+    label: "ext.approvals.kind.result_recover",
+    reason: "ext.approvals.reason.result_recover",
+    approveLabel: "ext.approvals.approve",
+    rejectLabel: "ext.approvals.reject",
+  },
 };
 
 export const MEMORY_KINDS = Object.freeze(["memory_trust", "memory_delete"]);
@@ -94,6 +100,7 @@ export function formatSecretTypes(secretTypes, kind) {
     ? secretTypes.map((item) => SECRET_TYPE_LABELS[item] ? t(SECRET_TYPE_LABELS[item]) : String(item || "").trim()).filter(Boolean)
     : [];
   if (list.length > 0) return list;
+  if (kind === "result_recover") return [t("ext.approvals.recover.no_secrets")];
   if (kind === "osv_query") return [t("ext.approvals.kind.osv_query")];
   if (kind === "bundle_load") return [t("ext.approvals.kind.bundle_load")];
   return [t("ext.approvals.no_types")];
@@ -140,6 +147,31 @@ export function formatLocation(location) {
   return pairs.length > 0 ? pairs.join(" · ") : t("ext.approvals.no_origin");
 }
 
+// ORQ-T69: a recovered task result shows its task and attempt, where it came from, its executor and its summary.
+// They are data: only ever shown as text, and the summary is cut again so a large answer cannot flood the card.
+const RECOVER_SUMMARY_MAX = 160;
+const plainObject = (value) => value && typeof value === "object" && !Array.isArray(value) ? value : {};
+const cleanText = (value) => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+
+export function recoveryDestination(destination) {
+  const row = plainObject(destination);
+  const id = cleanText(row.task_id);
+  const attempt = cleanText(row.attempt);
+  return id && attempt ? t("ext.approvals.recover.task_attempt", { id, attempt }) : formatDestination(destination);
+}
+
+export function recoveryOrigin(location) {
+  const row = plainObject(location);
+  const source = cleanText(row.source);
+  const executor = cleanText(row.executor);
+  const parts = [
+    source ? t("ext.approvals.recover.source", { source }) : "",
+    executor ? t("ext.approvals.recover.executor", { executor }) : "",
+    cutText(row.summary, RECOVER_SUMMARY_MAX),
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : t("ext.approvals.no_origin");
+}
+
 // Never display an unmasked string, even if malformed data arrives.
 export function safeMaskedSample(sample) {
   if (typeof sample !== "string" || !sample.trim()) return t("ext.approvals.no_sample");
@@ -159,6 +191,7 @@ export function describeApproval(item) {
   };
   const types = formatSecretTypes(row.secret_types, kind);
   const memory = MEMORY_KINDS.includes(kind);
+  const recovery = kind === "result_recover";
   const conflict = kind === "memory_trust" ? memoryClash(row) : null;
   return {
     memory,
@@ -168,10 +201,12 @@ export function describeApproval(item) {
     kind,
     title: info.label.startsWith("ext.approvals.") ? t(info.label) : info.label,
     reason: conflict ? clashReason() : t(info.reason),
-    destination: formatDestination(row.destination),
-    location: formatLocation(row.location),
+    destination: recovery ? recoveryDestination(row.destination) : formatDestination(row.destination),
+    location: recovery ? recoveryOrigin(row.location) : formatLocation(row.location),
     types,
     typesText: types.join(", "),
+    // ORQ-T69: a recovered task result sends no secret, so its card has no masked-sample row.
+    showSample: !recovery,
     maskedSample: safeMaskedSample(row.masked_sample),
     createdAt: typeof row.created_at === "string" ? row.created_at : "",
     sha256: typeof row.sha256 === "string" ? row.sha256 : "",
