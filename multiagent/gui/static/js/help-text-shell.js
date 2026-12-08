@@ -533,7 +533,8 @@ export const HELP = {
     "more": [
       "It lists the CLI sessions that ran in this folder and the framework runs linked to it.",
       "Only the most recent ones appear here.",
-      "Opening one does not resume or change it."
+      "Opening one does not resume or change it.",
+      "“View folder tasks” opens the task groups launched in this folder, to approve their tasks or ask for changes."
     ]
   },
   "palette.search": {

@@ -354,5 +354,7 @@ export default {
   "new_session.folder_sessions_empty": "Aún no hay nada aquí. Lo que empieces con esta carpeta aparecerá en esta lista.",
   "new_session.folder_sessions_failed": "No se pudo leer ahora lo que se hizo en esta carpeta.",
   "new_session.open_folder_session": "Abrir",
+  "new_session.folder_tasks": "Ver tareas de la carpeta",
+  "new_session.folder_tasks_title": "Ver los grupos de tareas lanzados en esta carpeta y revisarlos",
   "new_session.untitled_session": "Sesión sin título",
 };

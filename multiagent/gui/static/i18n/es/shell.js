@@ -613,7 +613,8 @@ export default {
     "more": [
       "Muestra las sesiones de CLI que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
       "Aquí solo aparecen las más recientes.",
-      "Abrirla no la retoma ni la cambia."
+      "Abrirla no la retoma ni la cambia.",
+      "«Ver tareas de la carpeta» abre los grupos de tareas lanzados en esta carpeta, para aprobar sus tareas o pedir cambios."
     ]
   },
   "help.customize.pin": {

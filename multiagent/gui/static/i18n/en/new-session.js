@@ -354,5 +354,7 @@ export default {
   "new_session.folder_sessions_empty": "Nothing here yet. What you start with this folder will be listed here.",
   "new_session.folder_sessions_failed": "What was done in this folder could not be read now.",
   "new_session.open_folder_session": "Open",
+  "new_session.folder_tasks": "View folder tasks",
+  "new_session.folder_tasks_title": "See the task groups launched in this folder and review them",
   "new_session.untitled_session": "Untitled session",
 };

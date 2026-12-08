@@ -1,0 +1,55 @@
+/* Copyright 2026 Ricardoallexis and contributors
+ * SPDX-License-Identifier: Apache-2.0 */
+/* GUI5-T32: «Tasks» (#tasks). Neutral, with the colours of app.css; every control keeps the 44 px target. */
+.tasks-view { display: flex; flex-direction: column; gap: 16px; min-width: 0; container-type: inline-size; overflow-wrap: anywhere; }
+.tasks-scope { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; min-width: 0; }
+.tasks-scope-text { flex: 1 1 220px; min-width: 0; margin: 0; }
+.tasks-actions, .tasks-review { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.tasks-split { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+.tasks-groups, .tasks-detail, .tasks-group { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tasks-groups h3, .tasks-detail h3 { margin: 0; font-size: 1rem; }
+.tasks-detail h4 { margin: 8px 0 0; font-size: .9375rem; }
+.tasks-group-list, .tasks-task-list, .tasks-history { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.tasks-bullets { display: grid; gap: 4px; min-width: 0; margin: 0; padding-left: 20px; }
+.tasks-group, .tasks-detail { padding: 12px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); }
+.tasks-group-head, .tasks-detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; min-width: 0; }
+.tasks-group-toggle { display: inline-flex; flex: 1 1 200px; align-items: center; gap: 10px; min-width: 0; min-height: var(--target);
+  padding: 4px 8px; margin-left: -8px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit;
+  font-weight: 500; text-align: left; cursor: pointer; }
+.tasks-group-toggle:hover { background: var(--hover); }
+.tasks-chevron { flex: none; width: 8px; height: 8px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(-45deg); }
+.tasks-group-toggle[aria-expanded="true"] .tasks-chevron { transform: rotate(45deg); }
+.tasks-group-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tasks-task { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; width: 100%; min-width: 0;
+  min-height: var(--target); padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text);
+  font: inherit; text-align: left; cursor: pointer; }
+.tasks-task:hover { background: var(--hover); border-color: var(--line-strong); }
+.tasks-task[aria-current="true"] { background: var(--hover); border-color: var(--line-strong); box-shadow: inset 3px 0 0 var(--accent); }
+.tasks-task-title, .tasks-group-title, .tasks-detail-name, .tasks-path-name { min-width: 0; overflow-wrap: anywhere; }
+.tasks-detail-name { margin: 0; font-weight: 500; }
+.tasks-meta, .tasks-label { margin: 0; color: var(--muted); font-size: .8125rem; }
+.tasks-empty { margin: 0; color: var(--muted); }
+.tasks-note, .tasks-summary, .tasks-status, .tasks-history-line, .tasks-history-note, .tasks-kept-text { margin: 0; color: var(--text); }
+.tasks-summary, .tasks-history-note, .tasks-kept-text { white-space: pre-wrap; }
+.tasks-error { margin: 0; padding-left: 8px; border-left: 3px solid var(--bad); color: var(--text); }
+.tasks-facts, .tasks-tech { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 12px; min-width: 0; margin: 0; font-size: .875rem; }
+.tasks-facts dt, .tasks-tech dt { color: var(--muted); }
+.tasks-facts dd, .tasks-tech dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+.tasks-tech { padding: 8px; border-radius: 8px; background: var(--chrome); font-family: var(--mono); font-size: .8125rem; }
+.tasks-result, .tasks-report, .tasks-part, .tasks-viewer, .tasks-review-area, .tasks-feedback { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.tasks-path { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
+.tasks-confirm { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line-strong); border-radius: 8px; background: var(--chrome); }
+.tasks-confirm p { margin: 0; }
+.tasks-feedback textarea { width: 100%; max-width: 100%; min-height: var(--target); }
+.tasks-history-item { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-top: 8px; border-top: 1px solid var(--line); }
+
+/* Side by side when the view is wide enough; the detail stays in sight while the list scrolls. */
+@container (min-width: 760px) {
+  .tasks-split.tasks-has-detail { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
+  .tasks-split.tasks-has-detail .tasks-detail { position: sticky; top: 8px; }
+}
+
+@media (max-width: 599.98px) {
+  .tasks-group, .tasks-detail { padding: 10px 12px; }
+  .tasks-facts, .tasks-tech { grid-template-columns: minmax(0, 1fr); }
+}

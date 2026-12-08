@@ -571,6 +571,8 @@ function RecentFolders({ list, offices, simple, busy, opening, notice, onResume,
 // GUI5-T27: «In <folder>» once a folder is chosen: the CLI sessions that ran in it (they open in «Sessions») and the runs of
 // the framework linked to it (they open their thread). NewSession reads them (GET /gui/api/sessions?folder_id=<id>, CAR-T01)
 // once per chosen folder, so moving to the folder's office does not read them again; reading changes nothing.
+// GUI5-T32: «View folder tasks» next to the title opens #tasks/<folder id> (the task groups launched in this folder) when the
+// tasks extension is there; it sits in this secondary line, never in the folder bar.
 const FOLDER_SESSION_LIMIT = 6;
 
 function FolderSessions({ folder, state }) {
@@ -578,7 +580,10 @@ function FolderSessions({ folder, state }) {
   const rows = current.rows || [];
   return html`<section class="ns-folders ns-folder-sessions" aria-labelledby="ns-folder-sessions-title">
     <div class="ns-folders-head"><h2 id="ns-folder-sessions-title" title=${folder.path}>${t("new_session.folder_sessions", { name: folder.name || folder.path })}</h2>
-      <${Help} topic="chat.folder_sessions" compact=${true} scope="folder-sessions" /></div>
+      <span class="ns-folders-actions">${isRegisteredView("tasks") && html`<a class="btn text ns-folders-tasks"
+        href=${routeHref("tasks", folder.id)} title=${t("new_session.folder_tasks_title")}
+        ...${helpFor("chat.folder_sessions", { scope: "folder-sessions" })}>${t("new_session.folder_tasks")}</a>`}
+      <${Help} topic="chat.folder_sessions" compact=${true} scope="folder-sessions" /></span></div>
     ${current.rows === null
       ? html`<p class="muted small" role="status" aria-busy="true">${t("new_session.folder_sessions_loading")}</p>`
       : current.error ? html`<p class="muted small">${t("new_session.folder_sessions_failed")}</p>`

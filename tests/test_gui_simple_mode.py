@@ -2,8 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """SIM-T02: simple and advanced mode in the views. The pure models run in Node (skipped without it); the rest is static.
 
-The real ``SECTIONS`` of ``main.js`` and the real ``registerView`` calls of the six extensions are read from the source and
-handed to Node as data, so a view that changes its ``mode`` changes these tests. No server, no browser."""
+The real ``SECTIONS`` of ``main.js`` and the real ``registerView`` calls of the simple extensions (``SIX``) are read from the
+source and handed to Node as data, so a view that changes its ``mode`` changes these tests. No server, no browser."""
 from __future__ import annotations
 
 import json
@@ -19,7 +19,8 @@ from gui_text import ui_text
 JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-SIX = ["approvals", "apps", "continuity", "document_alerts", "project", "task_waiting"]
+# The extension views of simple mode, a closed list. The name is from SIM-T02, when there were six; GUI5-T32 added «tasks».
+SIX = ["approvals", "apps", "continuity", "document_alerts", "project", "task_waiting", "tasks"]
 # GUI5-T29: the routes that simple mode answers with «This view is for advanced mode» (the advanced «SECTIONS» of main.js and
 # «#tree», the second view of a session). A closed list, equal to those (test below). A simple view, such as the #tasks that
 # GUI5-T32 adds, goes in SIX, never here.
@@ -118,6 +119,7 @@ def test_simple_navigation_is_the_closed_list():
     assert {"usage", "customize", "help"} <= set(more_ids)
     assert not {"runs", "evaluation", "teams", "plans", "map", "tree"} & set(primary_ids + more_ids)
     assert sorted(out["pending"]) == sorted(["approvals", "continuity", "document_alerts", "task_waiting"])   # the four views of today
+    assert "tasks" in more_ids and "tasks" not in primary_ids     # GUI5-T32: «Tasks» waits in «More»; «New session» links to it
     help_row = next(row for row in out["more"] if row["id"] == "help")
     assert help_row["action"] == "help"   # a row that turns help mode on, not a view
 
@@ -435,9 +437,12 @@ def test_simple_links_of_alerts_subagents_and_recent_conversations_never_lead_to
     # «Document alerts» (alert-item.js), a framework step in the subagents panel of «Context» (subagents-panel.js) and the recent
     # conversations of «New session» (new-session.js, fault 1a of GUI5-T27). In simple mode none leads to ADVANCED_ROUTES, every
     # one opens a screen simple mode shows; in advanced mode the run links keep #runs, so nothing is lost.
+    # GUI5-T32: «View folder tasks» of the chosen folder in «New session» (FolderSessions) leads to #tasks/<folder id>, a simple view.
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     recent = re.search(r"^function RecentConversations\(\{ recent, simple \}\) \{[\s\S]*?^\}", source, re.M)
     assert recent is not None
+    folder_start = re.search(r"^function FolderSessions\(\{ folder, state \}\) \{[\s\S]*?^\}", source, re.M)
+    assert folder_start is not None
     folder = STATIC_DIR / "extensions" / "document_alerts"
     out = run_node("""
       import { html } from %s;
@@ -450,6 +455,9 @@ def test_simple_links_of_alerts_subagents_and_recent_conversations_never_lead_to
       const RecentConversations = new Function("html", "t", "threadHref", "routeHref", "statusInfo", "Help", "helpFor", "errorText",
         %s + "; return RecentConversations;")(html, t, threadHref, routeHref, () => ({ tone: "success", label: "Done" }),
         () => null, () => ({}), String);
+      const FolderSessions = new Function("html", "t", "threadHref", "routeHref", "sessionStatusInfo", "Help", "helpFor",
+        "isRegisteredView", %s + "; return FolderSessions;")(html, t, threadHref, routeHref, () => ({ label: "Idle" }),
+        () => null, () => ({}), (id) => id === "tasks");
       // the links of a virtual tree; the «?» help has hooks and draws no link, so it is not called
       const hrefs = (node, found = []) => {
         if (Array.isArray(node)) { node.forEach((child) => hrefs(child, found)); return found; }
@@ -468,19 +476,21 @@ def test_simple_links_of_alerts_subagents_and_recent_conversations_never_lead_to
                       childHref({ source: "claude", link_id: "claude:abc" }, "claude:abc")],
           recent: hrefs(RecentConversations({ recent: { runs: [{ id: "run-7", title: "First", status: "completed" }] },
                                               simple: mode === "simple" })),
+          folder: hrefs(FolderSessions({ folder: { id: "fld-1", name: "site-web", path: "/projects/site-web" },
+                                         state: { folderId: "fld-1", rows: [], error: null } })),
         };
       }
       console.log(JSON.stringify(out));
     """ % (json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri()), uri("gui-mode.js"), uri("route.js"),
            uri("i18n.js"), json.dumps((folder / "alert-item.js").as_uri()), uri("subagents-panel.js"),
-           json.dumps((folder / "i18n.js").as_uri()), json.dumps(recent.group(0))))
-    simple_screens = {section["id"] for section in real_sections() if section["mode"] == "simple"} | {"new"}
+           json.dumps((folder / "i18n.js").as_uri()), json.dumps(recent.group(0)), json.dumps(folder_start.group(0))))
+    simple_screens = {section["id"] for section in real_sections() if section["mode"] == "simple"} | {"new"} | set(SIX)
     for origin, links in out["simple"].items():
         assert links, origin
         for href in links:
             section = href.removeprefix("#").split("/", 1)[0]
             assert section not in ADVANCED_ROUTES and section in simple_screens, (origin, href)
     assert out["simple"] == {"alerts": ["#new/run/run-7"], "subagents": ["#new/run/run-7", "#sessions/claude%3Aabc"],
-                             "recent": ["#sessions", "#new/run/run-7"]}
+                             "recent": ["#sessions", "#new/run/run-7"], "folder": ["#tasks/fld-1"]}
     assert out["advanced"] == {"alerts": ["#runs/run-7"], "subagents": ["#runs/run-7", "#sessions/claude%3Aabc"],
-                               "recent": ["#runs", "#new/run/run-7"]}
+                               "recent": ["#runs", "#new/run/run-7"], "folder": ["#tasks/fld-1"]}
