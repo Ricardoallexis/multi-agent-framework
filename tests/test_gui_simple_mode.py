@@ -20,6 +20,10 @@ JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 SIX = ["approvals", "apps", "continuity", "document_alerts", "project", "task_waiting"]
+# GUI5-T29: the routes that simple mode answers with «This view is for advanced mode» (the advanced «SECTIONS» of main.js and
+# «#tree», the second view of a session). A closed list, equal to those (test below). A simple view, such as the #tasks that
+# GUI5-T32 adds, goes in SIX, never here.
+ADVANCED_ROUTES = ("runs", "evaluation", "teams", "plans", "map", "tree")
 
 
 def read(name: str) -> str:
@@ -417,3 +421,66 @@ def test_simple_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_s
         assert invite[lang] in simple, simple
         assert not [text for text in simple if "gui_session_roots" in text], simple
         assert [text for text in out[f"advanced_{lang}"] if "gui_session_roots" in text], out[f"advanced_{lang}"]
+
+
+def test_the_closed_list_of_advanced_routes_holds_every_advanced_section():
+    advanced = {section["id"] for section in real_sections() if section["mode"] == "advanced"}
+    assert advanced | {"tree"} == set(ADVANCED_ROUTES)
+    assert len(set(ADVANCED_ROUTES)) == len(ADVANCED_ROUTES)
+
+
+@needs_node
+def test_simple_links_of_alerts_subagents_and_recent_conversations_never_lead_to_an_advanced_view():
+    # GUI5-T29: a bounded check of the links three simple screens draw, not an audit of every view (GUI5-T31, S23): «Open run» of
+    # «Document alerts» (alert-item.js), a framework step in the subagents panel of «Context» (subagents-panel.js) and the recent
+    # conversations of «New session» (new-session.js, fault 1a of GUI5-T27). In simple mode none leads to ADVANCED_ROUTES, every
+    # one opens a screen simple mode shows; in advanced mode the run links keep #runs, so nothing is lost.
+    source = (JS / "new-session.js").read_text(encoding="utf-8")
+    recent = re.search(r"^function RecentConversations\(\{ recent, simple \}\) \{[\s\S]*?^\}", source, re.M)
+    assert recent is not None
+    folder = STATIC_DIR / "extensions" / "document_alerts"
+    out = run_node("""
+      import { html } from %s;
+      import { setCurrentMode } from %s;
+      import { routeHref, threadHref } from %s;
+      import { setLanguage, t } from %s;
+      import { AlertItem } from %s;
+      import { childHref } from %s;
+      await import(%s);   // the words of «Document alerts»
+      const RecentConversations = new Function("html", "t", "threadHref", "routeHref", "statusInfo", "Help", "helpFor", "errorText",
+        %s + "; return RecentConversations;")(html, t, threadHref, routeHref, () => ({ tone: "success", label: "Done" }),
+        () => null, () => ({}), String);
+      // the links of a virtual tree; the «?» help has hooks and draws no link, so it is not called
+      const hrefs = (node, found = []) => {
+        if (Array.isArray(node)) { node.forEach((child) => hrefs(child, found)); return found; }
+        if (!node || typeof node !== "object") return found;
+        if (typeof node.type === "function") return node.type.name === "Help" ? found : hrefs(node.type(node.props), found);
+        if (node.props && node.props.href) found.push(node.props.href);
+        return hrefs(node.props && node.props.children, found);
+      };
+      setLanguage("en");
+      const out = {};
+      for (const mode of ["simple", "advanced"]) {
+        setCurrentMode(mode);
+        out[mode] = {
+          alerts: hrefs(AlertItem({ alert: { id: 1, run_id: "run-7", state: "open", source: {} }, showRun: true })),
+          subagents: [childHref({ source: "framework" }, "framework:run-7"),
+                      childHref({ source: "claude", link_id: "claude:abc" }, "claude:abc")],
+          recent: hrefs(RecentConversations({ recent: { runs: [{ id: "run-7", title: "First", status: "completed" }] },
+                                              simple: mode === "simple" })),
+        };
+      }
+      console.log(JSON.stringify(out));
+    """ % (json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri()), uri("gui-mode.js"), uri("route.js"),
+           uri("i18n.js"), json.dumps((folder / "alert-item.js").as_uri()), uri("subagents-panel.js"),
+           json.dumps((folder / "i18n.js").as_uri()), json.dumps(recent.group(0))))
+    simple_screens = {section["id"] for section in real_sections() if section["mode"] == "simple"} | {"new"}
+    for origin, links in out["simple"].items():
+        assert links, origin
+        for href in links:
+            section = href.removeprefix("#").split("/", 1)[0]
+            assert section not in ADVANCED_ROUTES and section in simple_screens, (origin, href)
+    assert out["simple"] == {"alerts": ["#new/run/run-7"], "subagents": ["#new/run/run-7", "#sessions/claude%3Aabc"],
+                             "recent": ["#sessions", "#new/run/run-7"]}
+    assert out["advanced"] == {"alerts": ["#runs/run-7"], "subagents": ["#runs/run-7", "#sessions/claude%3Aabc"],
+                               "recent": ["#runs", "#new/run/run-7"]}

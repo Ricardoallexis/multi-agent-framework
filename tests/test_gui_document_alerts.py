@@ -432,12 +432,14 @@ WALK = r"""
 PLAIN_TAGS = {"li", "div", "span", "p", "strong", "dl", "dt", "dd", "figure", "blockquote", "figcaption"}
 
 
-def draw(alerts: list, show_run: bool = False) -> list[dict]:
-    """What ``AlertItem`` draws for each alert (text, tags, links), run in Node on the JSON the route gave."""
+def draw(alerts: list, show_run: bool = False, mode: str = "simple") -> list[dict]:
+    """What ``AlertItem`` draws for each alert (text, tags, links) in ``mode``, run in Node on the JSON the route gave."""
     return run_node(f"""
       const ui = await import({json.dumps((JS / "i18n.js").as_uri())});
       await import({json.dumps((FOLDER / "i18n.js").as_uri())});
       ui.setLanguage("es");
+      const {{ setCurrentMode }} = await import({json.dumps((JS / "gui-mode.js").as_uri())});
+      setCurrentMode({json.dumps(mode)});
       const {{ AlertItem }} = await import({json.dumps((FOLDER / "alert-item.js").as_uri())});
       {WALK}
       let input = "";
@@ -472,10 +474,13 @@ def test_an_alert_draws_the_source_the_policy_and_the_fragment_as_plain_text_wit
     for shown in ("Espera una decisión", "Pausa para revisión", "Pagina externa", "Página web", "Esta pantalla no decide"):
         assert shown in open_drawn["text"], shown
 
-    # the list of all the runs names the run of each alert and links to it (a link, not an approval)
-    linked = draw([by_state["open"]], show_run=True)[0]
+    # the list of all the runs names the run of each alert and links to it (a link, not an approval): in advanced mode to the
+    # run screen, in simple mode to the run's chat thread, because #runs is an advanced view there (GUI5-T29)
+    linked = draw([by_state["open"]], show_run=True, mode="advanced")[0]
     assert linked["hrefs"] == [f"#runs/{run_id}"] and "a" in linked["tags"]
     assert not {"button", "input", "form", "textarea", "select"} & set(linked["tags"])
+    simple = draw([by_state["open"]], show_run=True, mode="simple")[0]
+    assert simple["hrefs"] == [f"#new/run/{run_id}"] and simple["tags"] == linked["tags"] and simple["text"] == linked["text"]
 
 
 @needs_node
@@ -513,3 +518,54 @@ def test_the_card_follows_the_run_that_is_open_and_says_so_when_there_is_none():
     assert out["app"] == out["none"] == "Sin ejecución abierta: abre una ejecución para ver sus alertas de documentos."
 
 
+@needs_node
+def test_the_view_opens_the_run_of_an_alert_in_a_screen_of_the_current_mode():
+    # GUI5-T29: «Document alerts» is a simple view (index.js registers it with mode "simple"), so in simple mode «Open run» leads
+    # to the run's chat thread (#new/run/<id>), never to #runs, which simple mode answers with «This view is for advanced mode»;
+    # advanced mode keeps the run screen. The real view is drawn in a small DOM in English and Spanish, and the link is followed
+    # the way the browser follows an in-page «#» link.
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage } = await import(__I18N__);
+      const { parseRoute } = await import(__ROUTE__);
+      const { render, html } = await import(__PREACT__);
+      const { DocumentAlertsView } = await import(__INDEX__);
+      const alert = { id: 7, run_id: "run-7", ts: "2026-12-07T10:00:00+00:00", state: "open", step_id: "read",
+                      source: { label: "Synthetic report", kind: "document" }, fragments: [], signals: [] };
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => (String(path).startsWith("/gui/api/document-alerts")
+        ? reply({ alerts: [alert], truncated: false }) : reply({}));
+      const out = {};
+      for (const mode of ["simple", "advanced"]) for (const lang of ["en", "es"]) {
+        setLanguage(lang);
+        setCurrentMode(mode);
+        location._hash = "#document_alerts";
+        const root = document.createElement("div");
+        render(html`<${DocumentAlertsView} token="fake" route=${{ section: "document_alerts", id: null }} />`, root);
+        await waitUntil(() => allElements(root).some((node) => hasClass(node, "document-alerts-run-link")), 5000, mode + " " + lang);
+        const links = allElements(root).filter((node) => node.localName === "a");
+        const link = links.find((node) => hasClass(node, "document-alerts-run-link"));
+        const click = link.emit("click", { bubbles: true });
+        if (!click.defaultPrevented) location.hash = link.getAttribute("href");   // what the browser does with a «#» link
+        const described = link.getAttribute("aria-describedby");
+        out[mode + "_" + lang] = { hrefs: links.map((node) => node.getAttribute("href")), text: link.textContent, described,
+          hint: allElements(root).find((node) => node.id === described)?.textContent ?? null, route: parseRoute(location.hash) };
+        render(null, root);
+      }
+      process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
+    """
+    for name, path in (("__GUI_MODE__", JS / "gui-mode.js"), ("__I18N__", JS / "i18n.js"), ("__ROUTE__", JS / "route.js"),
+                       ("__PREACT__", STATIC_DIR / "vendor" / "htm-preact-standalone.module.js"), ("__INDEX__", FOLDER / "index.js")):
+        script = script.replace(name, json.dumps(path.as_uri()))
+    out = run_node(script)
+    words = {"en": ("Open run", "Open the run that contains this alert."),
+             "es": ("Abrir la ejecución", "Abre la ejecución a la que pertenece la alerta.")}
+    for lang in ("en", "es"):
+        simple, advanced = out[f"simple_{lang}"], out[f"advanced_{lang}"]
+        assert simple["hrefs"] == ["#new/run/run-7"] and simple["route"] == {"section": "new", "id": "run-7"}, simple
+        assert advanced["hrefs"] == ["#runs/run-7"] and advanced["route"] == {"section": "runs", "id": "run-7"}, advanced
+        # the same words and the same contextual help in both modes: only where the link leads changes
+        assert (simple["text"], simple["hint"]) == (advanced["text"], advanced["hint"]) == words[lang]
+        assert simple["described"] == advanced["described"] == "help-document-alerts-open-run-7-hint"

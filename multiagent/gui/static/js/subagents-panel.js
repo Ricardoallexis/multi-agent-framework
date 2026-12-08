@@ -7,9 +7,10 @@
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet } from "./api.js";
 import { authHeaders } from "./auth.js";
+import { currentMode } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
-import { routeHref } from "./route.js";
+import { routeHref, threadHref } from "./route.js";
 import { parseBlock } from "./stream.js";
 import { errorText } from "./text.js";
 import { sourceLabel } from "./session-text.js";
@@ -80,10 +81,16 @@ export function followChildren({ token, session, onChange, onState }) {
   return () => { stopped = true; if (controller) controller.abort(); };
 }
 
-// Where an item goes: its own conversation, or (framework steps) the run that holds it.
-function childHref(child, sessionId) {
+// Where an item goes: its own conversation, or (framework steps) the run that holds it. GUI5-T29: the panel is drawn in simple
+// mode too, and simple mode answers #runs with «This view is for advanced mode», so there the run opens as its chat thread
+// (#new/run/<id>); advanced mode keeps the run screen (#runs/<id>). The mode is read when the item is drawn: main.js keeps it
+// in its state, so a change of mode draws the panel again.
+export function childHref(child, sessionId, mode = currentMode()) {
   if (child.link_id) return routeHref("sessions", child.link_id);
-  if (child.source === "framework" && sessionId.startsWith("framework:")) return routeHref("runs", sessionId.slice("framework:".length));
+  if (child.source === "framework" && sessionId.startsWith("framework:")) {
+    const runId = sessionId.slice("framework:".length);
+    return mode === "simple" ? threadHref(runId) : routeHref("runs", runId);
+  }
   return null;
 }
 

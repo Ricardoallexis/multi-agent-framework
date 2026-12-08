@@ -5,9 +5,10 @@
 // Everything that comes from the server is untrusted text (an excerpt is a piece of a hostile document): it only goes in
 // as a text child of htm/Preact, never as HTML, and the original of a fragment is never fetched or shown.
 import { html } from "../../vendor/htm-preact-standalone.module.js";
+import { currentMode } from "../../js/gui-mode.js";
 import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
-import { routeHref } from "../../js/route.js";
+import { routeHref, threadHref } from "../../js/route.js";
 import { fmtDate } from "../../js/text.js";
 
 const KINDS = {
@@ -98,6 +99,10 @@ function Fragment({ fragment }) {
   </figure>`;
 }
 
+// Where «Open run» leads (GUI5-T29): this view is simple, and simple mode answers #runs with «This view is for advanced
+// mode», so there the run opens as its chat thread (#new/run/<id>); advanced mode keeps the run screen (#runs/<id>).
+export const runHref = (runId, mode = currentMode()) => (mode === "simple" ? threadHref(runId) : routeHref("runs", runId));
+
 // showRun: the list of all runs names the run of each alert and links to it (the card of a run already is that run).
 export function AlertItem({ alert, showRun = false }) {
   const state = stateInfo(alert.state);
@@ -134,7 +139,7 @@ export function AlertItem({ alert, showRun = false }) {
       decision: alert.decision === "approved" ? t("ext.document_alerts.decision.approved") : t("ext.document_alerts.decision.rejected"),
     })}${alert.decided_by ? " · " + t("ext.document_alerts.decided_by", { person: alert.decided_by }) : ""}${alert.channel ? " (" + alert.channel + ")" : ""}</p>` : null}
     ${showRun && alert.run_id ? html`<p class="document-alerts-run">
-      <a class="document-alerts-run-link" href=${routeHref("runs", alert.run_id)} ...${helpFor("document_alerts.open_run", { scope })}>${t("ext.document_alerts.open_run")}</a>
+      <a class="document-alerts-run-link" href=${runHref(alert.run_id)} ...${helpFor("document_alerts.open_run", { scope })}>${t("ext.document_alerts.open_run")}</a>
       <${Help} topic="document_alerts.open_run" compact=${true} scope=${scope} />
     </p>` : null}
   </li>`;

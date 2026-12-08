@@ -713,7 +713,8 @@ def test_new_code_has_no_html_injection_eval_inline_handlers_or_remote_code(name
 
 
 def test_the_new_code_depends_only_on_shared_helpers_never_on_the_session_views():
-    allowed = {"api.js", "auth.js", "route.js", "stream.js", "text.js", "session-text.js", "help.js", *NEW_JS}
+    # gui-mode.js holds the simple or advanced mode of the page (GUI5-T29: where a framework step opens its run)
+    allowed = {"api.js", "auth.js", "route.js", "stream.js", "text.js", "session-text.js", "help.js", "gui-mode.js", *NEW_JS}
     for name in NEW_JS:
         imported = set(re.findall(r'from "\./([a-z-]+\.js)"', read(name)))
         assert imported <= allowed, (name, imported - allowed)
@@ -757,6 +758,7 @@ def test_status_is_never_colour_only_and_all_texts_are_spanish():
 def test_the_panel_opens_children_through_the_existing_route_scheme():
     panel, mount = read("subagents-panel.js"), read("subagents-mount.js")
     assert 'routeHref("sessions", child.link_id)' in panel and 'routeHref("runs", ' in panel
+    assert "threadHref(" in panel   # GUI5-T29: in simple mode a framework step opens its run as the chat thread
     assert 'only=children' in panel and "parseBlock" in panel and "setInterval(" in panel
     assert re.search(r"TICK_MS = (\d+)", panel) and int(re.search(r"TICK_MS = (\d+)", panel)[1]) >= 10000
     assert "export function SubagentsMount" in mount and "openId" in mount and "useListedSession" in mount
@@ -848,3 +850,66 @@ def test_text_helpers_under_node(tmp_path):
     assert out["activityNone"] == "sin hora registrada · tokens: desconocido"
     assert out["counts"] == ["1 activo y 0 terminados", "2 activos y 1 terminado", "0 activos y 0 terminados"]
     assert out["warning"][0].startswith("Solo se muestran") and "historial" in out["warning"][1]
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
+def test_a_framework_step_opens_its_run_in_a_screen_of_the_current_mode():
+    # GUI5-T29: the «Context» panel is drawn in simple mode too, so a step of a framework run opens the run's chat thread
+    # (#new/run/<id>) there, never #runs, which simple mode answers with «This view is for advanced mode»; advanced mode keeps
+    # the run screen. A child with its own conversation opens it in both modes (#sessions is a simple view). The real panel is
+    # drawn in a small DOM in English and Spanish, and the step's link is followed the way the browser follows a «#» link.
+    from tests.test_gui9_launch import DOM_PRELUDE
+
+    script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const { setLanguage } = await import(__I18N__);
+      const { parseRoute } = await import(__ROUTE__);
+      const { render, html } = await import(__PREACT__);
+      const { SubagentsPanel } = await import(__PANEL__);
+      const step = { id: "framework:run-7#s1", kind: "step", source: "framework", name: null, label: null, model: "m1", level: null,
+                     status: "running", note: null, last_activity_at: null, tokens: null, link_id: null };
+      // a child with a conversation of its own, in the same list so both rules are read from one panel
+      const own = { ...step, id: "claude:abc:agent-1", kind: "subagent", source: "claude", link_id: "claude:abc:agent-1" };
+      const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      globalThis.fetch = async (path) => {
+        const text = String(path);
+        if (text.startsWith("/gui/api/stream")) return { ok: false, status: 404, body: null };   // the stream stops; one read is enough
+        if (text === "/gui/api/sessions/" + encodeURIComponent("framework:run-7") + "/children") {
+          return reply({ children: [step, own], counts: { active: 2, done: 0, total: 2 }, version: 1, warnings: [] });
+        }
+        return reply({});
+      };
+      const out = {};
+      for (const mode of ["simple", "advanced"]) for (const lang of ["en", "es"]) {
+        setLanguage(lang);
+        setCurrentMode(mode);
+        location._hash = "#sessions/framework%3Arun-7";
+        const root = document.createElement("div");
+        render(html`<${SubagentsPanel} token="fake" sessionId="framework:run-7" currentId="framework:run-7" />`, root);
+        await waitUntil(() => allElements(root).filter((node) => node.localName === "a" && hasClass(node, "sub-item")).length === 2,
+          5000, mode + " " + lang);
+        const items = allElements(root).filter((node) => node.localName === "a" && hasClass(node, "sub-item"));
+        const link = items.find((node) => node.getAttribute("data-source") === "framework");
+        const click = link.emit("click", { bubbles: true });
+        if (!click.defaultPrevented) location.hash = link.getAttribute("href");   // what the browser does with a «#» link
+        out[mode + "_" + lang] = { hrefs: items.map((node) => node.getAttribute("href")), route: parseRoute(location.hash),
+          title: allElements(link).find((node) => hasClass(node, "sub-title")).textContent };
+        render(null, root);
+      }
+      process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
+    """
+    for name, path in (("__GUI_MODE__", JS / "gui-mode.js"), ("__I18N__", JS / "i18n.js"), ("__ROUTE__", JS / "route.js"),
+                       ("__PREACT__", STATIC_DIR / "vendor" / "htm-preact-standalone.module.js"),
+                       ("__PANEL__", JS / "subagents-panel.js")):
+        script = script.replace(name, json.dumps(path.as_uri()))
+    done = subprocess.run(["node", "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8",
+                          cwd=STATIC_DIR, timeout=60)
+    assert done.returncode == 0, done.stderr
+    out = json.loads(done.stdout)
+    for lang, title in (("en", "Step s1"), ("es", "Paso s1")):
+        simple, advanced = out[f"simple_{lang}"], out[f"advanced_{lang}"]
+        assert simple["hrefs"] == ["#new/run/run-7", "#sessions/claude%3Aabc%3Aagent-1"], simple
+        assert simple["route"] == {"section": "new", "id": "run-7"}, simple
+        assert advanced["hrefs"] == ["#runs/run-7", "#sessions/claude%3Aabc%3Aagent-1"], advanced
+        assert advanced["route"] == {"section": "runs", "id": "run-7"}, advanced
+        assert simple["title"] == advanced["title"] == title   # only where the link leads changes
