@@ -1117,48 +1117,46 @@ def cmd_attempts(args) -> None:
         pretty(_api_json("GET", f"/api/v1/runs/{run_id}/steps/{step_id}/attempts"))
 
 
-def _approve_with_token(run_id: str, permission_request_id: str | None = None):
-    """Approve a run through the token route of the GUI (``/gui/api``), with the token this user keeps in their profile."""
-    from .gui.token import read_token
+# SEC-T06: a tool call, the review before a function step, a budget cut and an egress review are approved only with the
+# person's click on the run's card in the GUI. The command line shows them and approves none of them.
+CLICK_NEXT = "approve it in the GUI, on the run's card"
+CLICK_REQUIRED = f"user_click_required: {CLICK_NEXT}"
+_CLICK_WAITS = frozenset({"tool_approval", "function_review", "budget_cut_approval", "egress_review"})
 
-    settings = get_settings()
-    token = read_token(settings.gui_token_file)
-    if token is None:
-        raise RuntimeError(f"person_required: this approval needs the GUI token and none was found at {settings.gui_token_file}; "
-                           "start `multiagent gui` once or approve it in the GUI")
-    with api_client() as client:
-        body = {"permission_request_id": permission_request_id} if permission_request_id else {}
-        response = client.post(f"/gui/api/runs/{run_id}/approve", json=body, headers={"Authorization": f"Bearer {token}"})
-    if response.status_code >= 400:
-        # Whatever the server answered, the token never goes into the message.
-        raise RuntimeError(f"HTTP {response.status_code}: {_detail(response)}".replace(token, "[token]"))
-    return response.json()
+
+def _approve_with_token(run_id: str, permission_request_id: str | None = None):
+    """Kept for old callers: the command line no longer approves with the GUI token (SEC-T06), it reads nothing."""
+    raise RuntimeError(CLICK_REQUIRED)
 
 
 def cmd_approve(args) -> None:
+    """Approve through ``/api/v1``. A wait that needs the person's click is shown, never approved (SEC-T06)."""
     permission_id = getattr(args, "permission_request", None)
-    if permission_id:
-        # Naming a tool request goes straight to the route with the token, never through the unauthenticated one.
-        pretty(_approve_with_token(args.run_id, permission_id))
-        return
-    try:
-        pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/approve"))
-    except RuntimeError as exc:
-        if "person_required" not in str(exc):
-            raise
-        # A budget cut spends money (USO-T04) and a tool call acts on the world (CAP-T14): /api/v1 has no token and refuses
-        # them, so the person at this terminal goes through the route that has one.
-        run = _api_json("GET", f"/api/v1/runs/{args.run_id}")
-        if run.get("waiting_reason") == "tool_approval" and run.get("status") == "waiting_human" and not permission_id:
-            # Show the request and approve nothing: the person approves by repeating the id they read here.
-            pending = run.get("tool_approval")
-            # ASCII-only output: what the request carries is shown escaped, never as raw Unicode controls.
-            print(json.dumps({"approved": False, "reason": "permission_request_required", "tool_approval": pending,
-                              "next": ("repeat with --permission-request " + pending["permission_request_id"]) if pending
-                                      else "no readable pending request: reject the run"},
-                             ensure_ascii=True, indent=2, default=str))
-            raise SystemExit(2)
-        pretty(_approve_with_token(args.run_id))
+    refused = None
+    if not permission_id:
+        try:
+            pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/approve"))
+            return
+        except RuntimeError as exc:
+            if "person_required" not in str(exc):
+                raise
+            refused = exc
+    # Read the run only: with ``--permission-request`` nothing is sent, the person approves on the run's card.
+    run = _api_json("GET", f"/api/v1/runs/{args.run_id}")
+    wait = run.get("waiting_reason") if run.get("status") == "waiting_human" else ""
+    if wait == "tool_approval":
+        pending = run.get("tool_approval")
+        # ASCII-only output: what the request carries is shown escaped, never as raw Unicode controls.
+        print(json.dumps({"approved": False, "reason": "user_click_required", "tool_approval": pending,
+                          "next": CLICK_NEXT if pending else "no readable pending request: reject the run"},
+                         ensure_ascii=True, indent=2, default=str))
+        raise SystemExit(2)
+    if wait in _CLICK_WAITS:
+        raise RuntimeError(CLICK_REQUIRED)
+    if refused is not None:
+        raise refused
+    raise RuntimeError("permission_request_mismatch: the run is not waiting on a tool request; "
+                       "approve it without --permission-request")
 
 
 def cmd_changes(args) -> None:
@@ -2054,7 +2052,8 @@ def build_parser() -> argparse.ArgumentParser:
     x = sub.add_parser("runs"); x.add_argument("--limit", type=int, default=20); x.add_argument("--status", default=""); x.add_argument("--project", default=""); x.set_defaults(func=cmd_runs)
     x = sub.add_parser("approve"); x.add_argument("run_id")
     x.add_argument("--permission-request", dest="permission_request", default=None,
-                   help="id of the pending tool request you were shown (needed to approve a tool call)")
+                   help="id of the pending tool request you were shown; it only shows the request again: "
+                        "a tool call is approved in the GUI, on the run's card")
     x.set_defaults(func=cmd_approve)
     x = sub.add_parser("changes"); x.add_argument("run_id"); x.add_argument("feedback", nargs="?"); x.add_argument("--comments-json"); x.set_defaults(func=cmd_changes)
     x = sub.add_parser("reject"); x.add_argument("run_id"); x.add_argument("--feedback", default=""); x.set_defaults(func=cmd_reject)

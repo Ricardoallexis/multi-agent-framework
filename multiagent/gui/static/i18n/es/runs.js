@@ -248,6 +248,10 @@ export default {
   "runs.external.receipt.manifest_hash": "SHA-256 del manifiesto",
   "runs.external.receipt.file_hashes": "SHA-256 de cada archivo",
   "runs.external.receipt.no_files": "sin archivos",
+  "runs.click.no_session": "Para aprobar esto, abre la GUI desde su enlace de inicio: esta ventana no tiene la sesión de aprobaciones. Si hace falta, reiníciala.",
+  "runs.click.expired": "La aprobación tardó demasiado. Vuelve a aprobar.",
+  "runs.click.changed": "La petición cambió antes de tu aprobación. Vuelve a leerla.",
+  "runs.click.not_valid": "Esa aprobación ya no vale. Vuelve a leer la petición y aprueba otra vez.",
   "help.runs.section": {
     "title": "Ejecuciones",
     "hint": "Aquí lanzas workflows del framework y decides qué pasa en cada paso.",

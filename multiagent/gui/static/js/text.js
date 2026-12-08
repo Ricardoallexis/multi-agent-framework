@@ -135,6 +135,9 @@ export function fmtJson(value) {
   try { return JSON.stringify(value, null, 2); } catch (_) { return String(value); }
 }
 
+const CLICK_TEXT = { missing_or_invalid_session: "no_session", approval_session_unavailable: "no_session",
+  invalid_or_expired_code: "expired", request_changed: "changed", approval_not_valid: "not_valid" };
+
 export function errorText(error) {
   const details = error?.details || {};
   const executor = ({ codex_cli: "Codex", claude_cli: "Claude", copilot_cli: "Copilot",
@@ -162,6 +165,12 @@ export function errorText(error) {
   }
   if (details.missing_inputs && details.missing_inputs.length) {
     return t("common.error.missing_inputs", { names: details.missing_inputs.join(", ") });
+  }
+  // SEC-T06: why the person's click on the run's card did not go through.
+  const click = details.reason === "approval_session_unavailable" ? "approval_session_unavailable"
+    : details.reason === "user_click_required" ? details.cause : "";
+  if (typeof click === "string" && Object.prototype.hasOwnProperty.call(CLICK_TEXT, click)) {
+    return t("runs.click." + CLICK_TEXT[click]);
   }
   switch (error?.code) {
     case "unauthorized":

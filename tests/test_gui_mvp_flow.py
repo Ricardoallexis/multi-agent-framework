@@ -4,7 +4,7 @@
 
 The server root opens ``/gui/``; the page loads without stray requests; and a workflow step that declares a write
 tool pauses in ``tool_approval``, the run view shows the pending call without raw arguments, and «Aprobar esta
-llamada» approves it by its id."""
+llamada» approves it by its id with the person's click (SEC-T06: the token alone is not enough)."""
 from __future__ import annotations
 
 import re
@@ -44,9 +44,14 @@ def env(tmp_path):
         (folder / name).write_text(yaml.safe_dump(document, allow_unicode=True), encoding="utf-8")
     services.system.engine.workflows = WorkflowCatalog(settings, workflows_dir=folder)
     token = ensure_token(settings.gui_token_file)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    app = create_app(services=services)
+    app.state.approval_sessions.bootstrap_code = START_CODE      # a synthetic approvals session for the click
+    with TestClient(app, base_url="http://localhost") as client:
         yield SimpleNamespace(client=client, services=services, headers={"Authorization": f"Bearer {token}"})
     services.runs.close()
+
+
+START_CODE = "synthetic-start-code"
 
 
 def view_of(env, run_id):
@@ -57,6 +62,22 @@ def view_of(env, run_id):
 
 def approve(env, run_id, body):
     return env.client.post(f"/gui/api/runs/{run_id}/approve", json=body, headers=env.headers)
+
+
+def approve_with_click(env, run_id, body):
+    """What «Aprobar esta llamada» does (``js/run-click.js``): the token alone asks for the click, the click decides the
+    one-use approval with the approvals session of this browser, and the same POST goes again with its ``approval_id``."""
+    asked = approve(env, run_id, body)
+    assert asked.status_code == 409, asked.text
+    details = asked.json()["detail"]["details"]
+    assert details["reason"] == "user_click_required" and details["cause"] == "run_card_click"
+    assert env.client.post("/gui/api/approvals/session", json={"code": START_CODE}, headers=env.headers).status_code == 200
+    base = f"/gui/api/approvals/{details['approval_id']}"
+    challenge = env.client.post(base + "/challenge", json={}, headers=env.headers).json()
+    assert challenge["sha256"] == details["sha256"]
+    decided = env.client.post(base + "/decision", json={"code": challenge["code"], "decision": "approve"}, headers=env.headers)
+    assert decided.status_code == 200, decided.text
+    return approve(env, run_id, {**body, "approval_id": details["approval_id"]})
 
 
 def test_the_gui_shows_the_pending_tool_call_and_approves_it_by_its_permission_request(env):
@@ -81,7 +102,7 @@ def test_the_gui_shows_the_pending_tool_call_and_approves_it_by_its_permission_r
     assert approve(env, run_id, {"permission_request_id": "pr_other"}).status_code == 409
     assert view_of(env, run_id)["waiting"]["reason"] == "tool_approval"           # nothing was approved
 
-    approved = approve(env, run_id, {"permission_request_id": call["permission_request_id"]})
+    approved = approve_with_click(env, run_id, {"permission_request_id": call["permission_request_id"]})
     assert approved.status_code == 200, approved.text
     assert approved.json()["status"] == "queued" and approved.json()["tool_approval"] is None
     env.services.system.worker.process_once()

@@ -28,6 +28,7 @@ from ..services.limits import LIMIT_ERRORS, limit_notice, require_cloud_confirma
 from ..services.runs import pending_tool_approval
 from ..services.workflow_inputs import missing_required
 from ..workflows import condition_is_true
+from .run_click import approve_run
 
 EVENTS_SHOWN = 200
 TEXT_LIMIT = 2000
@@ -91,8 +92,12 @@ class RejectBody(_Body):
 
 
 class ApproveBody(_Body):
-    """Optional body of the approve route: a run waiting for a tool approval needs the id of the request shown."""
+    """Optional body of the approve route: a run waiting for a tool approval needs the id of the request shown.
+
+    SEC-T06: a tool call, the review before a function step, a budget cut and an egress review also need the person's
+    click; ``approval_id`` names the approved click the route spends (see ``run_click``)."""
     permission_request_id: str | None = Field(default=None, max_length=100)
+    approval_id: str | None = Field(default=None, max_length=256)
 
 
 class CancelBody(_Body):
@@ -657,8 +662,10 @@ def build_router(services) -> APIRouter:
 
     @router.post("/runs/{run_id}/approve")
     def approve(run_id: str, body: ApproveBody | None = None):
-        services.runs.approve(run_id, by=EXTERNAL_ACTOR, channel="gui", person=True,
-                              permission_request_id=body.permission_request_id if body else None)
+        # SEC-T06: the token alone approves a review; a tool call, a function review and a held spend need the click.
+        approve_run(services, run_id, by=EXTERNAL_ACTOR,
+                    permission_request_id=body.permission_request_id if body else None,
+                    approval_id=body.approval_id if body else None)
         return run_view(services, services.runs.get(run_id))
 
     # CHT-T04: a read-only, hash-verified preview of the pending file.write call.

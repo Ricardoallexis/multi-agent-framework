@@ -291,16 +291,43 @@ def route(tmp_path):
     store, _, invoker, request, count = setup(tmp_path / "unused", services=services)
     denied = invoker.invoke(request, grants={"tool:mock.delete"})
     store.hold_tool_approval(denied.permission_request)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    app = create_app(services=services)
+    app.state.approval_sessions.bootstrap_code = START_CODE      # SEC-T06: a synthetic approvals session for the click
+    with TestClient(app, base_url="http://localhost") as client:
         yield SimpleNamespace(client=client, services=services, store=store, invoker=invoker, request=request,
                               permission=denied.permission_request, run_id=request.context.run_id, settings=settings,
-                              headers={"Authorization": f"Bearer {token}"}, count=count)
+                              headers={"Authorization": f"Bearer {token}"}, count=count, session=False)
     services.runs.close()
+
+
+START_CODE = "synthetic-start-code"
 
 
 def _gui(route, action, body=None):
     return route.client.post(f"/gui/api/runs/{route.run_id}/{action}", json=body if body is not None else {},
                              headers=route.headers)
+
+
+def _click(route, body=None):
+    """«Aprobar» on the run's card (SEC-T06): the token alone asks for the click, the click (challenge and decision with a
+    synthetic approvals session) approves it, and the same POST goes again with its ``approval_id``. Any other answer
+    of the first POST comes back as it is."""
+    body = body if body is not None else {}
+    first = _gui(route, "approve", body)
+    details = first.json()["detail"].get("details", {}) if first.status_code == 409 else {}
+    if details.get("cause") != "run_card_click":
+        return first
+    if not route.session:
+        opened = route.client.post("/gui/api/approvals/session", json={"code": START_CODE}, headers=route.headers)
+        assert opened.status_code == 200, opened.text
+        route.session = True
+    base = f"/gui/api/approvals/{details['approval_id']}"
+    challenge = route.client.post(base + "/challenge", json={}, headers=route.headers)
+    assert challenge.status_code == 200 and challenge.json()["sha256"] == details["sha256"], challenge.text
+    decided = route.client.post(base + "/decision", json={"code": challenge.json()["code"], "decision": "approve"},
+                                headers=route.headers)
+    assert decided.status_code == 200, decided.text
+    return _gui(route, "approve", {**body, "approval_id": details["approval_id"]})
 
 
 def test_gui_shows_the_pending_request_and_approves_only_with_its_id(route):
@@ -325,10 +352,10 @@ def test_gui_shows_the_pending_request_and_approves_only_with_its_id(route):
     assert _gui(route, "approve", {"permission_request_id": changed.permission_request_id}).status_code == 409
     assert route.store.get_run(route.run_id)["status"] == "waiting_human"
     assert "tool_approval_approved" not in _events(route.store, route.run_id)
-    ok = _gui(route, "approve", {"permission_request_id": shown["permission_request_id"]})
+    ok = _click(route, {"permission_request_id": shown["permission_request_id"]})
     assert ok.status_code == 200 and ok.json()["status"] == "queued" and ok.json()["tool_approval"] is None
     # a double click with the same id: the wait is settled, nothing more is approved
-    again = _gui(route, "approve", {"permission_request_id": shown["permission_request_id"]})
+    again = _click(route, {"permission_request_id": shown["permission_request_id"]})
     assert again.status_code == 409
     assert _events(route.store, route.run_id).count("tool_approval_approved") == 1
     route.store.update_run(route.run_id, status="running")
@@ -344,14 +371,14 @@ def test_gui_reject_works_with_or_without_an_id(route):
 
 def test_double_post_cannot_approve_the_next_request(route):
     shown = route.permission.permission_request_id
-    assert _gui(route, "approve", {"permission_request_id": shown}).status_code == 200
+    assert _click(route, {"permission_request_id": shown}).status_code == 200
     # the run goes on and holds a second request; the repeated POST still carries the first id
     route.store.update_run(route.run_id, status="running")
     second = route.invoker.invoke(_other_call(route.request, "next"), grants={"tool:mock.delete"}).permission_request
     route.store.hold_tool_approval(second)
-    assert _gui(route, "approve", {"permission_request_id": shown}).status_code == 409
+    assert _click(route, {"permission_request_id": shown}).status_code == 409
     assert route.store.get_run(route.run_id)["status"] == "waiting_human"
-    assert _gui(route, "approve", {"permission_request_id": second.permission_request_id}).status_code == 200
+    assert _click(route, {"permission_request_id": second.permission_request_id}).status_code == 200
 
 
 def test_unauthenticated_api_route_never_approves_a_tool_call(route):
@@ -366,14 +393,31 @@ def test_unauthenticated_api_route_never_approves_a_tool_call(route):
     assert route.client.post(f"/api/v1/runs/{route.run_id}/reject", json={"feedback": ""}).status_code == 200
 
 
-def test_cli_approves_only_with_the_permission_request_id(route, monkeypatch, capsys):
+def _no_token(monkeypatch):
+    """SEC-T06: the command line never reads the GUI token; a call to ``read_token`` fails the test."""
+    import multiagent.gui.token as token_module
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the command line read the GUI token")
+
+    monkeypatch.setattr(token_module, "read_token", refuse)
+
+
+def test_cli_never_approves_a_tool_call_and_never_reads_the_token(route, monkeypatch, capsys):
+    import inspect
+    import json
+
     from multiagent import cli
 
-    posts = []
+    calls = []
 
     class Proxy:
+        def request(self, method, path, **kwargs):
+            calls.append((method, path))
+            return route.client.request(method, path, **kwargs)
+
         def post(self, path, **kwargs):
-            posts.append(path)
+            calls.append(("POST", path))
             return route.client.post(path, **kwargs)
 
         def __getattr__(self, name):
@@ -388,39 +432,45 @@ def test_cli_approves_only_with_the_permission_request_id(route, monkeypatch, ca
 
     monkeypatch.setattr(cli, "api_client", lambda: Ctx())
     monkeypatch.setattr(cli, "get_settings", lambda: route.settings)
-    token = route.headers["Authorization"].split()[1]
-    with pytest.raises(SystemExit) as shown_exit:
-        cli.main(["approve", route.run_id])
-    assert shown_exit.value.code == 2            # shown, not approved: a script must not take it for approved
-    shown = capsys.readouterr().out
-    assert route.permission.permission_request_id in shown and "--permission-request" in shown
-    assert route.store.get_run(route.run_id)["status"] == "waiting_human"
-    posts.clear()
-    with pytest.raises(SystemExit):
-        cli.main(["approve", route.run_id, "--permission-request", "tpr_stale"])
-    captured = capsys.readouterr()
-    assert token not in captured.out + captured.err      # the token is never in a message
-    assert posts == [f"/gui/api/runs/{route.run_id}/approve"]   # straight to the token route, never /api/v1
-    assert route.store.get_run(route.run_id)["status"] == "waiting_human"
-    cli.main(["approve", route.run_id, "--permission-request", route.permission.permission_request_id])
-    assert route.store.get_run(route.run_id)["status"] == "queued"
-    assert not any(path.startswith("/api/v1") for path in posts)
+    _no_token(monkeypatch)
+    shown_id = route.permission.permission_request_id
+    for argv in (["approve", route.run_id], ["approve", route.run_id, "--permission-request", "tpr_stale"],
+                 ["approve", route.run_id, "--permission-request", shown_id]):
+        with pytest.raises(SystemExit) as shown_exit:
+            cli.main(argv)
+        assert shown_exit.value.code == 2        # shown, not approved: a script must not take it for approved
+        shown = json.loads(capsys.readouterr().out)
+        assert shown["approved"] is False and shown["reason"] == "user_click_required"
+        assert shown["tool_approval"]["permission_request_id"] == shown_id
+        assert shown["next"] == "approve it in the GUI, on the run's card"
+        assert route.store.get_run(route.run_id)["status"] == "waiting_human"
+    assert "tool_approval_approved" not in _events(route.store, route.run_id)
+    assert not any(path.startswith("/gui/api") for _, path in calls)       # never the token route
+    assert ("POST", f"/api/v1/runs/{route.run_id}/approve") in calls           # what /api/v1 approves still goes there
+    source = inspect.getsource(cli)
+    assert "read_token" not in source and "/gui/api/runs" not in source
 
 
-def test_cli_scrubs_the_token_from_a_server_error(route, monkeypatch, capsys):
+def test_cli_with_a_failing_server_reads_no_token_and_sends_nothing_to_the_gui(route, monkeypatch, capsys):
     from multiagent import cli
 
-    token = route.headers["Authorization"].split()[1]
+    calls = []
 
     class Bad:
         status_code = 500
-        text = "echo " + token
+        text = "synthetic failure"
+        reason_phrase = "Server Error"
 
         def json(self):
-            return {"detail": "echo " + token}
+            return {"detail": "synthetic failure"}
 
     class Client:
-        def post(self, *a, **k):
+        def request(self, method, path, **kwargs):
+            calls.append((method, path))
+            return Bad()
+
+        def post(self, path, **kwargs):
+            calls.append(("POST", path))
             return Bad()
 
         def __enter__(self):
@@ -431,16 +481,21 @@ def test_cli_scrubs_the_token_from_a_server_error(route, monkeypatch, capsys):
 
     monkeypatch.setattr(cli, "api_client", lambda: Client())
     monkeypatch.setattr(cli, "get_settings", lambda: route.settings)
-    with pytest.raises(SystemExit):
-        cli.main(["approve", route.run_id, "--permission-request", "tpr_x"])
-    captured = capsys.readouterr()
-    assert token not in captured.out + captured.err
+    _no_token(monkeypatch)
+    for argv in (["approve", route.run_id], ["approve", route.run_id, "--permission-request", "tpr_x"]):
+        with pytest.raises(SystemExit) as failed:
+            cli.main(argv)
+        assert failed.value.code == 1
+        captured = capsys.readouterr()
+        assert "HTTP 500" in captured.err and "the command line read the GUI token" not in captured.err
+    assert calls and not any(path.startswith("/gui/api") for _, path in calls)
+    assert route.store.get_run(route.run_id)["status"] == "waiting_human"
 
 
 @pytest.mark.parametrize("next_wait", ["budget_cut_approval", "user_message"])
 def test_old_id_never_approves_a_wait_of_another_kind(route, next_wait):
     shown = route.permission.permission_request_id
-    assert _gui(route, "approve", {"permission_request_id": shown}).status_code == 200
+    assert _click(route, {"permission_request_id": shown}).status_code == 200
     route.store.update_run(route.run_id, status="waiting_human", waiting_reason=next_wait, waiting_step="s", waiting_attempt=1)
     refused = _gui(route, "approve", {"permission_request_id": shown})
     assert refused.status_code == 409 and refused.json()["detail"]["details"]["reason"] == "permission_request_mismatch"

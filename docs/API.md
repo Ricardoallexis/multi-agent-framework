@@ -113,7 +113,7 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `GET` | `/api/v1/runs/{run_id}/document.md` | The result of a completed run as Markdown (`text/markdown; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.md"`). `409 invalid_state` with `details.reason` `run_not_completed` or `no_result` when there is no document yet; `404 not_found` for an unknown run. The same document as JSON, `{schema: "maf.run-document/1", run_id, title, step_id, filename, markdown}`, is `GET /gui/api/runs/{run_id}/document` (token). CLI: `multiagent run-document RUN_ID [--output FILE.md]`. See [Result document](GUI.md#result-document). |
 | `GET` | `/api/v1/runs/{run_id}/steps/{step_id}/attempts` | List completed attempts of one step with producer, revision input, JSON/Markdown output, review status, human notes/prompt, tokens, and role/member fields when present. |
 | `GET` | `/api/v1/runs/{run_id}/steps/{step_id}/attempts/compare` | Compare two completed attempts (`?a=1&b=2`) field by field, with unified line diffs for long or multi-line strings; `a` and `b` retain their role/member fields. |
-| `POST` | `/api/v1/runs/{run_id}/approve` | Approve the current human review (`tool_approval` requires `POST /gui/api/runs/{run_id}/approve` with `permission_request_id`; see [Built-in file tools](FILE_TOOLS.md#approvals)). |
+| `POST` | `/api/v1/runs/{run_id}/approve` | Approve the current human review. A tool call, the review before a function step, a budget cut and an egress review answer `409` here: they need the person's click in the GUI (see [Approvals and `user_click_required`](#approvals-and-user_click_required) and [Built-in file tools](FILE_TOOLS.md#approvals)). |
 | `POST` | `/api/v1/runs/{run_id}/changes` | Request changes with free text, structured comments, or both (see below). |
 | `POST` | `/api/v1/runs/{run_id}/regenerate` | Regenerate the item under review. |
 | `POST` | `/api/v1/runs/{run_id}/reject` | Reject the run with `{"feedback": "..."}`. |
@@ -463,6 +463,19 @@ sample and the digest. These channels cannot approve it and answer `409` `invali
   cannot be read, it answers `409` with `details.reason` `approval_lookup_failed` and decides nothing.
 
 Rejecting a held run works from any channel, since it sends nothing.
+
+A run's tool call (`tool_approval`), its review before a function step (`function_review`), a budget cut
+(`budget_cut_approval`) and an egress review (`egress_review`) also need the person's click, on the run's card.
+`POST /api/v1/runs/{run_id}/approve` answers `409` `person_required` and `multiagent approve` says
+`user_click_required` (exit code `2` for a tool call, with the pending request; `1` otherwise); neither approves
+them. `POST /gui/api/runs/{run_id}/approve` with the GUI token alone answers `409` `invalid_state` with
+`details.reason` `user_click_required`, `details.cause` `run_card_click`, an `approval_id` and its `sha256`: a
+one-use approval of the hidden kind `run_person_approve` for exactly that hold (the run, the wait, its step and
+attempt, and the pending tool request or the event that held the step). It is not listed by `GET /gui/api/approvals`.
+The browser asks its challenge, sends the decision with the session cookie and repeats the approve call with
+`approval_id`; the route spends the approval and only then approves. A pending, spent, foreign or stale approval
+answers `409` with `details.cause` `approval_not_valid` and approves nothing. Every other wait (a review, an
+escalation, a content review, a person's message) is still approved with the GUI token alone.
 
 The model planner (`POST /api/v1/plans/propose`) and the free-text reader of «Nueva sesión»
 (`POST /gui/api/new-session/interpret`) answer a held text with `409` `secret_review_required` (planner, in

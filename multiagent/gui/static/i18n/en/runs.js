@@ -247,5 +247,9 @@ export default {
   "runs.external.receipt.time": "Time",
   "runs.external.receipt.manifest_hash": "Manifest SHA-256",
   "runs.external.receipt.file_hashes": "File SHA-256 hashes",
-  "runs.external.receipt.no_files": "No files"
+  "runs.external.receipt.no_files": "No files",
+  "runs.click.no_session": "To approve this, open the GUI from its start link: this window has no approvals session. Restart the GUI if needed.",
+  "runs.click.expired": "The approval took too long. Approve again.",
+  "runs.click.changed": "The request changed before your approval. Read it again.",
+  "runs.click.not_valid": "That approval is no longer valid. Read the request again and approve again."
 };

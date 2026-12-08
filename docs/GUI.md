@@ -60,13 +60,29 @@ python -m multiagent.gui [--port N] [--real] [--no-browser] [--bundle NAME=FOLDE
 The GUI defaults to Mock mode. Use `--real` to leave the configured provider
 mode in effect; real provider calls may cost money. The server binds only to a
 loopback host and refuses other hosts. It creates a random 256-bit local token
-in `~/.multiagent/gui-token` and opens
+in `~/.multiagent/gui-token` (on Windows the file holds it encrypted with DPAPI
+for your Windows user; elsewhere it is plain text with mode 0600) and opens
 `http://127.0.0.1:<port>/gui/#token=…`. The page stores the token in
 `sessionStorage` and removes it from the URL. `--no-browser` prints the URL
 without opening it, and with the one-use approval code added to the fragment
 (`#token=…&approval=…`); without that option the printed URL carries neither,
 and the browser that the command opens gets both (see [Approvals](#approvals)).
 The default port is `APP_PORT` (8000).
+
+**The token file.** On Windows the launcher keeps the token encrypted with DPAPI
+for the current Windows user, as one `maf-dpapi-v1:` line: another Windows
+account, another computer, a backup or anyone who can only read the file cannot
+recover it. A plain-text token file from an earlier version is encrypted with
+the same value at the next start, so open tabs keep working; if another program
+has the file open at that moment it stays in plain text, keeps working, and the
+launcher says it will encrypt it at the next start. A file that cannot be
+decrypted (encrypted by another Windows user, or damaged) is kept as
+`gui-token.unreadable` and replaced by a new token, and open tabs must be opened
+again from the new link; if it cannot be replaced, the GUI does not start: close
+the other GUI windows and start again. On Linux and macOS the file stays in plain
+text with mode 0600, and a wider mode is closed to 0600. A GUI of an earlier
+version that shares this token file cannot read the encrypted file and answers
+401: restart it with the new version or give it its own `GUI_TOKEN_FILE`.
 
 From a source checkout, «Inicio» offers the example office for installation;
 you can also import an office of your own from «Oficinas». The example is not
@@ -439,7 +455,11 @@ with the actions the server accepts for that wait: «Aprobar», «Pedir cambios�
 note and optional comments, each with a part of the output, a type, a text and an
 optional quote) and «Rechazar». Each one asks for a confirmation first, then calls
 the route that «Ejecuciones» already uses (`POST /gui/api/runs/{id}/approve`,
-`/changes` or `/reject`) with the actor fixed by the server. Only the
+`/changes` or `/reject`) with the actor fixed by the server. Approving a tool
+call, the review before a function step, a budget cut or an egress review also
+needs the person's click: the same click gets a one-use approval for that stop,
+decides it with the approvals session of this browser and then approves (see
+[Approvals](#approvals)). Only the
 current stop offers actions; earlier stops stay in the thread as text.
 
 *Review.* The stop for a review shows the output of the attempt under review
@@ -1665,6 +1685,16 @@ and fails when you reject. A held executor task is checked right after the decis
 launches once; a rejection never launches it. In «Nueva sesión», a held message stays in the box and the card
 links to «Aprobaciones»; after you decide, send it again and it goes with its `approval_id`. The tray, the CLI, the
 HTTP API and MCP answer `user_click_required` for these approvals.
+
+**On the run's card.** A run's tool call (`tool_approval`), its review before a function step (`function_review`),
+a budget cut (`budget_cut_approval`) and an egress review (`egress_review`) are approved only with the same
+protected click, given on the run's card in the thread (a tool call and a function review also under «Acciones
+humanas»). They are not listed in «Aprobaciones» (hidden kind `run_person_approve`). In one click the approve button gets a one-use approval for
+exactly that stop, asks its challenge, sends the decision with the cookie of this browser and approves the run with
+it. The GUI token alone, the CLI and the HTTP API never approve these waits; a review, an escalation, a content
+review or a message stop is still approved with the token. When the click cannot go through, the card says why:
+the window has no approvals session (open the GUI from its start link, or restart it), the code took too long, the
+request changed before the approval, or the approval is no longer valid.
 
 The first real **Aprobar** is yours. The tests approve with a test client and seeded values, and no agent or
 worker presses the button in the real GUI. The guide to the [secret gate](security/secret-gate.md) says what

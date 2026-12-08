@@ -11,14 +11,16 @@ from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
 KINDS = frozenset({"secret_send", "osv_query", "bundle_load", "executor_activate", "memory_trust", "memory_delete",
-                   "office_privacy_change", "office_install", "folder_write", "result_recover"})
+                   "office_privacy_change", "office_install", "folder_write", "result_recover", "run_person_approve"})
 # ORQ-T69: ``result_recover`` (a person records a task result its executor produced and the framework did not) is
 # visible: it shows in "Approvals" and "Pending" and is decided there like any other.
 # EJE-T01: decided only by the fixed note of "Activate", never listed in "Approvals" or "Pending" (Decision 20).
 # SEN-T01: lowering the privacy level of an office area is decided only in "Privacy" (Decision 14), also hidden.
 # OFI-T04: an office install is decided on its card, not in the general approval list.
 # CAR-T01: write permission for a project folder is decided on its folder flow, not in the general approval list.
-HIDDEN_KINDS = frozenset({"executor_activate", "office_privacy_change", "office_install", "folder_write"})
+# SEC-T06: a run's tool call, its function review, a budget cut and an egress review are decided on the run's card.
+HIDDEN_KINDS = frozenset({"executor_activate", "office_privacy_change", "office_install", "folder_write",
+                          "run_person_approve"})
 # MEM-T01: a person confirms the trust and the deletion of a memory entry; both show in "Pending"
 MEMORY_KINDS = frozenset({"memory_trust", "memory_delete"})
 EVENTS = frozenset({"user_approval.requested", "user_approval.decided", "user_approval.consumed"})

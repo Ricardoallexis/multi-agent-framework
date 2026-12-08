@@ -4,6 +4,7 @@
 // The server decides what is possible; every action answers with the updated run.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
+import { approveWithClick } from "./run-click.js";
 import { Help, helpFor } from "./help.js";
 import { waitingReasonLabel } from "./runs-layout.js";
 import { errorText } from "./text.js";
@@ -74,7 +75,8 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
     setBusy(true);
     setMessage({ kind: "info", text: t("runs.human.sending") });
     try {
-      const updated = await apiPost(path, token, body);
+      // SEC-T06: approving goes through the person's click when the run asks for it; every other action as before.
+      const updated = await (path.endsWith("/approve") ? approveWithClick(path, token, body) : apiPost(path, token, body));
       setConfirm(null);
       onUpdate(updated);
       setMessage({ kind: "ok", text: okText(updated) });

@@ -4,6 +4,7 @@
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
 import { HumanActions } from "./human-actions.js";
+import { approveWithClick } from "./run-click.js";
 import { Help, helpFor } from "./help.js";
 import { ComposerSendButton } from "./composer-send.js";
 import { errorText } from "./text.js";
@@ -218,7 +219,9 @@ export function RunThread({ token, runId }) {
     try {
       const stepId = (where && where.stepId) || reviewView?.waiting?.step_id || "";   // the card that decided, or the view of the wait
       const waitSeq = where && Number.isFinite(where.waitSeq) ? where.waitSeq : waitSeqOf(thread.entries, stepId);
-      await apiPost(runPath(runId, action), token, body);
+      // SEC-T06: approving goes through the person's click when the run asks for it; every other decision as before.
+      if (action === "approve") await approveWithClick(runPath(runId, action), token, body);
+      else await apiPost(runPath(runId, action), token, body);
       if (stepId && waitSeq !== null && (action === "approve" || action === "changes")) {
         setDecisions((previous) => ({ ...previous, [stepId]: { wait_seq: waitSeq, choice: action } }));   // tied to that wait
       }

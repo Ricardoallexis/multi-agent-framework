@@ -1073,17 +1073,33 @@ def test_the_budget_rows_carry_the_consumption_unrounded_next_to_the_displayed_o
 # --- who may approve a spend ----------------------------------------------------------------------------------------
 
 
+START_CODE = "synthetic-start-code"
+
+
 @pytest.fixture
 def web(tmp_path):
     services = world(tmp_path, [CUT])
     token = ensure_token(services.settings.gui_token_file)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    app = create_app(services=services)
+    app.state.approval_sessions.bootstrap_code = START_CODE      # SEC-T06: a synthetic approvals session for the click
+    with TestClient(app, base_url="http://localhost") as client:
         yield SimpleNamespace(client=client, services=services, token=token, tmp_path=tmp_path)
     services.runs.close()
 
 
 def bearer(web) -> dict[str, str]:
     return {"Authorization": f"Bearer {web.token}"}
+
+
+def click(web, details: dict[str, Any]) -> None:
+    """The person's click on the run's card (SEC-T06): the approvals session of this browser, a challenge and the decision."""
+    assert web.client.post("/gui/api/approvals/session", json={"code": START_CODE}, headers=bearer(web)).status_code == 200
+    base = f"/gui/api/approvals/{details['approval_id']}"
+    challenge = web.client.post(base + "/challenge", json={}, headers=bearer(web))
+    assert challenge.status_code == 200 and challenge.json()["sha256"] == details["sha256"], challenge.text
+    decided = web.client.post(base + "/decision", json={"code": challenge.json()["code"], "decision": "approve"},
+                              headers=bearer(web))
+    assert decided.status_code == 200, decided.text
 
 
 def test_the_unauthenticated_api_cannot_approve_a_budget_cut(web):
@@ -1105,15 +1121,26 @@ def test_the_unauthenticated_api_can_still_reject_a_budget_cut_because_that_spen
     assert len(events(get(web.services.system, run_id), EVENT_REJECTED)) == 1
 
 
-def test_the_token_route_of_the_gui_approves_a_budget_cut(web):
+def test_the_gui_approves_a_budget_cut_only_with_the_persons_click(web):
+    """SEC-T06 (the person's decision of 2026-12-07: «Sí, también con clic»): the token alone asks for the click."""
     run_id = begin(web.services)
     path = f"/gui/api/runs/{run_id}/approve"
     assert web.client.post(path, json={}).status_code == 401                            # no token, no approval
     assert web.client.post(path, json={}, headers={"Authorization": "Bearer wrong"}).status_code == 401
-    assert not events(get(web.services.system, run_id), EVENT_APPROVED)
-    response = web.client.post(path, json={}, headers=bearer(web))
+    asked = web.client.post(path, json={}, headers=bearer(web))
+    assert asked.status_code == 409, asked.text
+    details = asked.json()["detail"]["details"]
+    assert details["reason"] == "user_click_required" and details["cause"] == "run_card_click" and details["approval_id"]
+    run = get(web.services.system, run_id)
+    assert run["status"] == RunStatus.WAITING_HUMAN.value and run["waiting_reason"] == "budget_cut_approval"
+    assert not events(run, EVENT_APPROVED) and web.services.system.ollama.prompts == []   # nothing was approved or spent
+    click(web, details)
+    response = web.client.post(path, json={"approval_id": details["approval_id"]}, headers=bearer(web))
     assert response.status_code == 200, response.text
     assert get(web.services.system, run_id)["status"] == RunStatus.QUEUED.value
+    assert web.services.user_approvals.peek(details["approval_id"])["state"] == "consumed"
+    assert web.services.user_approvals.peek(details["approval_id"])["destination"] == {
+        "run_id": run_id, "wait": "budget_cut_approval", "permission_request_id": ""}
     resume(web.services)
     run = get(web.services.system, run_id)
     (approval,) = events(run, EVENT_APPROVED)
@@ -1121,23 +1148,51 @@ def test_the_token_route_of_the_gui_approves_a_budget_cut(web):
     assert len(events(run, EVENT_RELEASED)) == 1
 
 
-def test_the_command_line_approves_a_budget_cut_through_the_token_route(web, monkeypatch, capsys):
+def test_a_click_for_one_held_call_does_not_approve_the_next_one(web):
     run_id = begin(web.services)
-    monkeypatch.setattr(cli, "api_client", lambda: contextlib.nullcontext(web.client))
-    monkeypatch.setattr(cli, "get_settings", lambda: web.services.settings)
-    cli.cmd_approve(SimpleNamespace(run_id=run_id))
-    assert json.loads(capsys.readouterr().out)["status"] == RunStatus.QUEUED.value
-    assert len(events(get(web.services.system, run_id), EVENT_APPROVED)) == 1
-
-
-def test_the_command_line_without_a_token_asks_for_one_and_approves_nothing(web, monkeypatch):
-    run_id = begin(web.services)
-    monkeypatch.setattr(cli, "api_client", lambda: contextlib.nullcontext(web.client))
-    monkeypatch.setattr(cli, "get_settings", lambda: web.services.settings)
-    web.services.settings.gui_token_file.unlink()
-    with pytest.raises(RuntimeError, match="person_required"):
-        cli.cmd_approve(SimpleNamespace(run_id=run_id))
+    path = f"/gui/api/runs/{run_id}/approve"
+    details = web.client.post(path, json={}, headers=bearer(web)).json()["detail"]["details"]
+    click(web, details)
+    run = get(web.services.system, run_id)
+    # the same step and attempt holds another call before the approval is used: the click named the earlier hold
+    web.services.system.store.db.log_event(run_id, "call_paused", {**events(run, "call_paused")[-1]})
+    refused = web.client.post(path, json={"approval_id": details["approval_id"]}, headers=bearer(web))
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["details"]["cause"] == "approval_not_valid"
+    assert get(web.services.system, run_id)["waiting_reason"] == "budget_cut_approval"
     assert not events(get(web.services.system, run_id), EVENT_APPROVED)
+
+
+def test_a_normal_review_is_still_approved_with_the_gui_token_alone(web):
+    other = world(web.tmp_path / "other", [{**CUT, "amount": 100}])
+    token = ensure_token(other.settings.gui_token_file)
+    run_id = begin(other)
+    assert get(other.system, run_id)["waiting_reason"] == "review"
+    with TestClient(create_app(services=other), base_url="http://localhost") as client:
+        response = client.post(f"/gui/api/runs/{run_id}/approve", json={}, headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200, response.text
+    assert get(other.system, run_id)["waiting_reason"] != "review" or get(other.system, run_id)["status"] != "waiting_human"
+    other.runs.close()
+
+
+def test_the_command_line_does_not_approve_a_budget_cut_nor_look_for_the_token(web, monkeypatch, capsys):
+    import multiagent.gui.token as token_module
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the command line read the GUI token")
+
+    run_id = begin(web.services)
+    monkeypatch.setattr(cli, "api_client", lambda: contextlib.nullcontext(web.client))
+    monkeypatch.setattr(cli, "get_settings", lambda: web.services.settings)
+    monkeypatch.setattr(token_module, "read_token", refuse)
+    with pytest.raises(RuntimeError, match="user_click_required: approve it in the GUI, on the run's card"):
+        cli.cmd_approve(SimpleNamespace(run_id=run_id))
+    with pytest.raises(SystemExit) as failed:
+        cli.main(["approve", run_id])
+    assert failed.value.code == 1
+    assert capsys.readouterr().err.startswith("ERROR: user_click_required: ")
+    run = get(web.services.system, run_id)
+    assert run["waiting_reason"] == "budget_cut_approval" and not events(run, EVENT_APPROVED)
 
 
 def test_every_other_wait_is_approved_through_the_unauthenticated_route_as_before(web):

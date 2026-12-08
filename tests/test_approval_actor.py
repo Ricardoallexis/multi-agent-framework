@@ -7,6 +7,8 @@ import contextlib
 import json
 from types import SimpleNamespace
 
+import pytest
+
 from multiagent import cli
 from multiagent.contracts import WaitingReason
 from multiagent.document_actions import ActionKind, Approval
@@ -57,13 +59,21 @@ def test_a_declared_actor_is_kept_and_an_unusable_one_falls_back_to_the_channel(
     assert [(p["by"], p["channel"]) for p in approved_events(env, run_id)] == [("person:ana", "api")]
 
 
-def test_the_command_line_approval_through_the_token_route_records_the_gui_actor(env, monkeypatch, capsys):
+def test_the_command_line_no_longer_approves_through_the_token_route(env, monkeypatch, capsys):
+    """SEC-T06: the command line never reads the GUI token nor calls its route; it says to approve in the GUI."""
+    import multiagent.gui.token as token_module
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("the command line read the GUI token")
+
     run_id = review_run(env)
     monkeypatch.setattr(cli, "api_client", lambda: contextlib.nullcontext(env.client))
     monkeypatch.setattr(cli, "get_settings", lambda: env.services.settings)
-    cli._approve_with_token(run_id)
-    (payload,) = approved_events(env, run_id)
-    assert (payload["by"], payload["channel"]) == (EXTERNAL_ACTOR, "gui")
+    monkeypatch.setattr(token_module, "read_token", refuse)
+    with pytest.raises(RuntimeError, match="user_click_required: approve it in the GUI, on the run's card"):
+        cli._approve_with_token(run_id)
+    assert approved_events(env, run_id) == []
+    assert env.services.runs.get(run_id)["status"] == "waiting_human"
 
 
 def test_the_command_line_approval_through_the_api_records_the_api_channel(env, monkeypatch, capsys):

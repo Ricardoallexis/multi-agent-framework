@@ -191,18 +191,20 @@ class RunService:
 
         ``recorded_only`` is for a caller nobody authenticated (the local HTTP API, which has no token): it cannot approve
         a spend, so a run held by the budget guard answers ``PersonRequired`` and stays as it was (USO-T04). Every other
-        wait behaves as before. The token route of the GUI and the CLI do not pass it.
+        wait behaves as before. The GUI passes it too for the waits its token alone approves (SEC-T06), so a run that has
+        just moved to one of the waits below is not approved there.
 
         ``person`` says an authenticated person is behind this call. A tool approval (``tool_approval``) is approved only
         with ``person=True``; without it the answer is ``PersonRequired``, as with ``recorded_only`` (CAP-T15, B1). Only
-        the token route of the GUI (which the command line goes through) passes it. The review before a function step
-        (``function_review``) follows the same rule: without ``person=True`` the function is never released."""
+        the GUI passes it, after spending the person's click on the run's card (SEC-T06, ``gui.run_click``); the token
+        alone and the command line never do. The review before a function step (``function_review``) follows the same
+        rule: without ``person=True`` the function is never released."""
         run = self.store.get_run(run_id)
         if (run["status"] == RunStatus.WAITING_HUMAN.value
                 and run.get("waiting_reason") == WaitingReason.FUNCTION_REVIEW.value):
             if recorded_only or not person:
-                raise PersonRequired("A person must approve the inputs before this function step runs: use the GUI "
-                                     "(it carries the token) or the command line. Rejecting works here.")
+                raise PersonRequired("A person must approve the inputs before this function step runs: approve it "
+                                     "with a click on the run's card in the GUI. Rejecting works here.")
             payload = {"step_id": run["waiting_step"], "attempt": run["waiting_attempt"],
                        "by": by, "channel": channel}
             self._finish_function_wait(run, current_step=run["current_step"],
@@ -217,8 +219,8 @@ class RunService:
                                        code="permission_request_mismatch")
         if (recorded_only and self._awaits_budget_cut(run)) or (
                 self._awaits_tool_approval(run) and (recorded_only or not person)):
-            raise PersonRequired("This held call requires a person: use the GUI (it carries the token) or the "
-                                 "command line; this route is not authenticated. Rejecting works here.")
+            raise PersonRequired("This held call requires a person: approve it with a click on the run's card in "
+                                 "the GUI; this route does not approve it. Rejecting works here.")
         if self._awaits_escalation(run):
             # Approving an escalation resumes the same step with the stronger model; no artifact is under review.
             self.store.finish_escalation(run, approve=True)

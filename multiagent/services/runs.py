@@ -487,14 +487,14 @@ class RunServices:
 
         ``recorded_only`` is for a caller nobody authenticated (``/api/v1``, which has no token): it cannot approve a
         budget cut, because that spends money. The error is ``invalid_state`` with ``details.reason`` ``person_required``
-        and the run stays waiting; the token route of the GUI and the command line approve it. Rejecting needs no such
-        flag: a refusal spends nothing.
+        and the run stays waiting; only the person's click on the run's card in the GUI approves it (SEC-T06). Rejecting
+        needs no such flag: a refusal spends nothing.
 
         A run waiting for a tool approval (``tool_approval``, CAP-T14) is approved only by naming the
         ``permission_request_id`` the person was shown (``get`` returns it as ``tool_approval``); a missing, old or
         other id is ``invalid_state`` with ``code`` ``permission_request_mismatch`` and nothing is approved. A caller
         nobody authenticated (``recorded_only``), or one that does not pass ``person=True``, never approves it
-        (``PersonRequired``, CAP-T15 B1); only the token route of the GUI passes it.
+        (``PersonRequired``, CAP-T15 B1); only the GUI passes it, after spending the person's click (SEC-T06).
 
         Every approval records ``by`` and ``channel`` on its event (``human_approved``, ``tool_approval_approved``, the
         content and budget resolutions), as ``request_changes`` already did: ``by`` is what the caller declared, or the

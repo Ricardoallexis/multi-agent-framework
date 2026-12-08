@@ -110,11 +110,15 @@ request. The events are listed in [Telemetry](../TELEMETRY.md#secret-gate-events
 
 On a PC where the agents run as the same Windows user as you, the approval is a strong guard against
 mistakes and against a program that calls the framework, but not a barrier against a determined program.
-A process of the same user can read the GUI token file, read the browser's memory or cookies, send input
-to the browser window, or drive the browser itself. The cookie, the one-use challenge and the startup code
-make that harder and make a careless automatic approval impossible, but they do not stop a program that
-is built to impersonate your click. If you do not trust a program that runs as you, do not leave it running
-while you use the GUI, and reject an approval you did not expect.
+A process of the same user can decrypt the GUI token file (on Windows it is encrypted with DPAPI for your
+user, which keeps it from other accounts, other computers and backups, but not from a program that runs as
+you), read the browser's memory or cookies, send input to the browser window, or drive the browser itself.
+The cookie, the one-use challenge and the startup code make that harder and make a careless automatic
+approval impossible, but they do not stop a program that is built to impersonate your click. The token,
+decrypted or not, approves nothing that needs that click: a run's tool call, its review before a function
+step, a budget cut and an egress review need it too, so a program that only has the token cannot approve
+them, while one that drives the browser can. If you do not trust a program that runs as you, do not leave
+it running while you use the GUI, and reject an approval you did not expect.
 
 A real boundary against automation would need a check that a program of the same user cannot answer, such
 as Windows Hello through WebAuthn. That needs the server to verify signatures, which means a new
