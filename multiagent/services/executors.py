@@ -1938,10 +1938,11 @@ class ExecutorServices:
         """``None`` when nothing the framework sends holds a secret or a person approved this exact text; else the attempt
         that does not launch.
 
-        It reads what the executor would receive: the prompt (``render_prompt``) and the envelope (objective, constraints
-        and context references). The digest covers the envelope without what changes between attempts, so an approval
-        holds for the same text and not for another one. A person's click only approves; this check spends the approval
-        (``consume``) and lets the launch go once. Only the types, a masked sample and the digest are kept anywhere.
+        It reads what the executor would receive: the prompt (``render_prompt``) and the envelope (objective, constraints,
+        context references and the review feedback of a retry, ORQ-T68). The digest covers the envelope without what
+        changes between attempts, so an approval holds for the same text and not for another one. A person's click only
+        approves; this check spends the approval (``consume``) and lets the launch go once. Only the types, a masked
+        sample and the digest are kept anywhere.
         """
         envelope = dict(request.task_envelope or {})
         stable = {key: value for key, value in envelope.items() if key not in _SECRET_VOLATILE}
@@ -1956,10 +1957,15 @@ class ExecutorServices:
         ours |= {str(request.session_id or ""), str(request.workdir)}
         ours |= {str(item.get("task_id") or "") for item in envelope.get("depends_on") or () if isinstance(item, Mapping)}
         ours |= {str(item) for key in ("artifact_refs",) for item in envelope.get(key) or ()}
+        feedback = envelope.get("review_feedback")
+        feedback = feedback if isinstance(feedback, Mapping) else {}
+        ours |= {str(item.get("task_id") or "") for item in feedback.get("result_refs") or () if isinstance(item, Mapping)}
         for value in sorted((item for item in ours if len(item) >= 8), key=len, reverse=True):
             prompt = prompt.replace(value, "·")
-        content = json.dumps({key: stable.get(key) for key in ("objective", "constraints", "context_refs", "file_scope")},
-                             ensure_ascii=False, default=str)
+        scanned = {key: stable.get(key) for key in ("objective", "constraints", "context_refs", "file_scope")}
+        # Of the review feedback, the texts a person wrote; its result references only hold the ids above.
+        scanned["review_feedback"] = {key: feedback.get(key) for key in ("comment", "cause")} if feedback else None
+        content = json.dumps(scanned, ensure_ascii=False, default=str)
         found = [(text, _scan_secrets(text)) for text in (prompt, content)]
         found = [(text, matches) for text, matches in found if matches]
         if not found:

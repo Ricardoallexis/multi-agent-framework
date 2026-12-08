@@ -47,13 +47,13 @@ import hashlib
 import json
 import uuid
 from datetime import datetime, timezone
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..db.task_store import StaleRevision, TaskStore
 from ..tasks import graph, labels, release as release_policy
 from ..tasks.envelopes import (EnvelopeError, MAX_CONTEXT_REFS, MAX_CONSTRAINTS, MAX_CONSTRAINT_CHARS,
-                               parse_reference, validate_reference)
+                               MAX_REVIEW_RESULT_REFS, parse_reference, validate_reference)
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError, service_errors
 from .hold import continuity_of, merge_continuity
 
@@ -1503,9 +1503,12 @@ class TaskServices:
             return self._list_views(conn, group_id=group_id, status=status, assignee=assignee)
 
     def _list_views(self, conn: sqlite3.Connection, *, group_id: str | None = None, status: str | None = None,
-                    assignee: str | None = None, authorized_only: bool = False) -> list[dict[str, Any]]:
-        """Views of the tasks that pass the filters, in creation order: one read, one query for the provenance."""
-        read = self._read(conn)
+                    assignee: str | None = None, authorized_only: bool = False,
+                    group_ids: Collection[str] | None = None, read: _Read | None = None) -> list[dict[str, Any]]:
+        """Views of the tasks that pass the filters, in creation order: one read, one query for the provenance.
+
+        ``group_ids`` keeps the tasks of those groups; ``read`` is a read of the graph the caller already made."""
+        read = read if read is not None else self._read(conn)
         index = read.deps.index
         provenance = self.store.snapshot_provenance_of_type("task", conn=conn)
         authorized = ({group["id"] for group in read.context["groups"].values() if group["authorized"]}
@@ -1513,6 +1516,7 @@ class TaskServices:
         views = []
         for task_id, task in read.tasks.items():
             if (group_id is not None and task["group_id"] != group_id
+                    or group_ids is not None and task["group_id"] not in group_ids
                     or assignee is not None and task["assignee"] != assignee
                     or authorized is not None and (task["group_id"] not in authorized
                                                    or task.get("kind", "task") == "activity")):
@@ -2164,3 +2168,172 @@ class TaskServices:
         if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= 1000:
             raise _invalid("limit", "limit must be an integer between 1 and 1000", limit=repr(limit))
         return self.store.events(after=after, group_id=group_id, task_id=task_id, limit=limit, project_id=project_id)
+
+
+# -------- the GUI's task views and the person's review (ORQ-T68) --------
+# Module functions, not ``TaskServices`` methods: every public method there is part of the /api/v1 and CLI parity
+# contract (test_task_parity), and these serve the token-protected ``/gui/api`` routes of ``gui/tasks_api.py`` only.
+MAX_FILTER_CHARS = 128
+MAX_REVIEW_HISTORY = 100
+REVIEW_EVENT_TYPES = ("review.approved", "review.rejected", "task.accepted", "task.changes_requested")
+
+
+def _filter_text(field: str, value: Any) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str) or not 1 <= len(value) <= MAX_FILTER_CHARS:
+        raise _invalid(field, f"{field} must have 1 to {MAX_FILTER_CHARS} characters")
+    return value
+
+
+def _in_folder(task: Mapping[str, Any], folder_id: str) -> bool:
+    """Whether a launch in that registered folder left its id on the task (as ``sessions._runs_for_folder``)."""
+    execution = task.get("execution")
+    if not isinstance(execution, Mapping):
+        return False
+    continuity = execution.get("continuity")
+    linked = continuity.get("folder_id") if isinstance(continuity, Mapping) else None
+    return linked == folder_id or execution.get("folder_id") == folder_id
+
+
+def _group_ids(read: _Read, groups: Iterable[Mapping[str, Any]], *, group_id: str | None, folder_id: str | None,
+               project_id: str | None) -> set[str]:
+    """The groups that pass every filter given: that group, the groups of that project, the groups with a task
+    linked to that folder."""
+    groups = list(groups)
+    ids = {group["id"] for group in groups}
+    if group_id is not None:
+        ids &= {group_id}
+    if project_id is not None:
+        ids &= {group["id"] for group in groups if group.get("project_id") == project_id}
+    if folder_id is not None:
+        ids &= {task["group_id"] for task in read.tasks.values() if _in_folder(task, folder_id)}
+    return ids
+
+
+@service_errors
+def list_task_groups(tasks: TaskServices, *, folder_id: str | None = None,
+                     project_id: str | None = None) -> list[dict[str, Any]]:
+    """Groups with ``counts`` and ``label`` (as ``get_group``) plus ``last_activity_seq`` and ``last_activity_at``,
+    the latest team event of the group (``0`` and ``None`` without one), most recent first.
+
+    ``folder_id`` keeps the groups with a task launched in that registered folder, ``project_id`` the stages of that
+    project; without filters every group is listed, those of no project included. Errors: ``invalid_request``.
+    """
+    folder_id = _filter_text("folder_id", folder_id)
+    project_id = _filter_text("project_id", project_id)
+    with tasks.store.db.connect() as conn:
+        read = tasks._read(conn)
+        groups = tasks.store.list_groups(conn=conn)
+        wanted = _group_ids(read, groups, group_id=None, folder_id=folder_id, project_id=project_id)
+        latest = {row["group_id"]: (row["seq"], row["created_at"]) for row in conn.execute(
+            "SELECT group_id, MAX(seq) AS seq, created_at FROM team_events WHERE group_id<>'' GROUP BY group_id")}
+        views = []
+        for group in groups:
+            if group["id"] in wanted:
+                seq, at = latest.get(group["id"], (0, None))
+                views.append({**tasks._group_view(group, conn, read), "last_activity_seq": seq, "last_activity_at": at})
+    return sorted(views, key=lambda view: view["last_activity_seq"], reverse=True)
+
+
+@service_errors
+def list_task_views(tasks: TaskServices, *, group_id: str | None = None, folder_id: str | None = None,
+                    project_id: str | None = None) -> list[dict[str, Any]]:
+    """Task views (as ``list_tasks``) of the groups that pass every filter given, in creation order.
+
+    ``folder_id`` keeps the whole group of a task launched in that folder. Errors: ``invalid_request``.
+    """
+    group_id = _filter_text("group_id", group_id)
+    folder_id = _filter_text("folder_id", folder_id)
+    project_id = _filter_text("project_id", project_id)
+    with tasks.store.db.connect() as conn:
+        read = tasks._read(conn)
+        wanted = _group_ids(read, tasks.store.list_groups(conn=conn), group_id=group_id, folder_id=folder_id,
+                            project_id=project_id)
+        return tasks._list_views(conn, group_ids=wanted, read=read) if wanted else []
+
+
+@service_errors
+def review_history(tasks: TaskServices, task_id: str) -> list[dict[str, Any]]:
+    """The reviews of a task and the transitions they led to, oldest first (the latest ``MAX_REVIEW_HISTORY``).
+
+    Each item: ``seq``, ``type`` (``REVIEW_EVENT_TYPES``), ``actor``, ``cause`` and ``created_at``; a review adds the
+    ``attempt`` it judged and its ``comment``, and ``result_refs`` when it attached some. Errors: ``not_found``.
+    """
+    with tasks.store.db.connect() as conn:
+        if not isinstance(task_id, str) or tasks.store.get_task(task_id, conn=conn) is None:
+            raise _missing("Task", str(task_id))
+        rows = conn.execute(
+            f"SELECT seq, type, actor, cause, payload_json, created_at FROM team_events WHERE task_id=? AND type IN "
+            f"({','.join('?' * len(REVIEW_EVENT_TYPES))}) ORDER BY seq DESC LIMIT ?",
+            (task_id, *REVIEW_EVENT_TYPES, MAX_REVIEW_HISTORY)).fetchall()
+    history = []
+    for row in reversed(rows):
+        item = {"seq": row["seq"], "type": row["type"], "actor": row["actor"], "cause": row["cause"] or "",
+                "created_at": row["created_at"]}
+        if row["type"].startswith("review."):
+            payload = json.loads(row["payload_json"] or "{}")
+            item.update(attempt=payload.get("attempt"), comment=payload.get("comment") or "")
+            if payload.get("result_refs"):
+                item["result_refs"] = list(payload["result_refs"])
+        history.append(item)
+    return history
+
+
+def _review_refs(value: Any) -> list[str]:
+    if isinstance(value, (str, bytes, Mapping)) or not isinstance(value, Iterable):
+        raise _invalid("result_refs", "result_refs must be a list")
+    items = list(value)
+    if len(items) > MAX_REVIEW_RESULT_REFS:
+        raise _invalid("result_refs", f"result_refs has more than {MAX_REVIEW_RESULT_REFS} items")
+    refs: list[str] = []
+    for raw in items:
+        try:
+            ref = validate_reference(raw, field="result_refs", schemes=("result",))
+        except EnvelopeError as error:
+            raise _invalid("result_refs", str(error)) from None
+        if ref not in refs:
+            refs.append(ref)
+    return refs
+
+
+@service_errors
+def review_task(tasks: TaskServices, task_id: str, action: str, *, actor: str, cause: str = "",
+                expected_revision: int, result_refs: Iterable[str] = ()) -> dict[str, Any]:
+    """The person's review of a submitted task, of any group (with a project or not), in one operation.
+
+    Records the review (``review.approved`` or ``review.rejected``, with the ``attempt`` it judged and, to ask for
+    changes, the ``result_refs`` of results the next attempt must read) and applies the transition (``accept`` or
+    ``request_changes``, ``cause`` required for the latter) in one transaction: both are written or neither is. The
+    next attempt receives the cause and the references in its envelope (``review_feedback``). As ``transition``, a
+    task with a gate is accepted by its gate, never here. Errors: ``not_found``, ``invalid_request`` (``action``,
+    ``cause``, ``expected_revision``, ``result_refs``: at most 10 ``result://`` references to stored results, and only
+    with ``request_changes``), ``invalid_state`` (status, gate or a stale ``expected_revision``).
+    """
+    if action not in ("accept", "request_changes"):
+        raise _invalid("action", "action must be accept or request_changes")
+    actor = _text("actor", actor, maximum=100)
+    cause = _text("cause", cause, maximum=500, required=action == "request_changes")
+    if isinstance(expected_revision, bool) or not isinstance(expected_revision, int) or expected_revision < 1:
+        raise _invalid("expected_revision", "expected_revision must be an integer >= 1")
+    refs = _review_refs(result_refs)
+    if refs and action != "request_changes":
+        raise _invalid("result_refs", "result_refs go with request_changes only")
+    with tasks.store.transaction() as conn:
+        task = tasks.store.get_task(task_id, conn=conn) if isinstance(task_id, str) else None
+        if task is None:
+            raise _missing("Task", str(task_id))
+        for ref in refs:
+            found = parse_reference(ref, field="result_refs")
+            if conn.execute("SELECT 1 FROM task_results WHERE task_id=? AND attempt=?",
+                            (found.task_id, found.attempt)).fetchone() is None:
+                raise _invalid("result_refs", f"No stored result for {ref}", ref=ref)
+        tasks.store.append_event(conn, "review.approved" if action == "accept" else "review.rejected", actor=actor,
+                                 group_id=task["group_id"], task_id=task_id,
+                                 payload={"attempt": task["attempt"], "comment": "",
+                                          **({"result_refs": refs} if refs else {})})
+        view = tasks._apply(conn, task_id, action, actor=actor, cause=cause, expected_revision=expected_revision)
+    if action == "accept":
+        from .plan_autoadvance import notify_task_accepted   # after the commit, as ``transition``
+        notify_task_accepted(tasks._services, task_id)
+    return view

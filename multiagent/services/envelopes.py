@@ -102,6 +102,8 @@ from ..tasks.envelopes import (
     MAX_PATH_CHARS,
     MAX_REFERENCE_CHARS,
     MAX_RESULT_BYTES,
+    MAX_REVIEW_FEEDBACK_CHARS,
+    MAX_REVIEW_RESULT_REFS,
     REFERENCE_SCHEMES,
     RESOLVABLE_SCHEMES,
     TASK_ENVELOPE_SCHEMA,
@@ -180,6 +182,15 @@ def _missing(kind: str, identifier: str) -> ServiceError:
 
 def _from_envelope_error(error: EnvelopeError) -> ServiceError:
     return _invalid(error.field, str(error))
+
+
+def _event_payload(text: Any) -> dict[str, Any]:
+    """The payload of a stored team event, or ``{}`` when it is not a JSON object."""
+    try:
+        payload = json.loads(text or "{}")
+    except (TypeError, ValueError):
+        return {}
+    return payload if isinstance(payload, dict) else {}
 
 
 def _integer(field: str, value: Any, *, minimum: int, maximum: int | None = None) -> int:
@@ -543,6 +554,9 @@ class EnvelopeServices:
         after it with a cursor (``read_events``), not through the hash.
         ``data_class`` (MOD-T04) is only passed through by a caller that resolved it from a trusted source; the envelope
         carries it when given and is otherwise as before.
+        ``review_feedback`` (ORQ-T68) is added only on an attempt whose previous attempt a review sent back: the
+        reviewer's comment, the cause of the change request and the reviewers' result references (see
+        ``_review_feedback``). A first attempt, or a restart no review asked for, keeps its envelope byte for byte.
         Errors: ``not_found``, ``invalid_request`` (``known_hash``).
         """
         if known_hash is not None and not (isinstance(known_hash, str) and _SHA256.fullmatch(known_hash)):
@@ -577,6 +591,7 @@ class EnvelopeServices:
                 depends_on.append(item)
             context = self.store.task_context(task_id, conn=conn) or {}
             gate = task["gate"] or self._tasks._group_or_missing(task["group_id"], conn).get("default_gate", [])
+            feedback = self._review_feedback(conn, task_id, task["attempt"], deps)
         try:
             envelope = build_task_envelope(
                 task_id=task_id, group_id=task["group_id"], revision=task["revision"], attempt=task["attempt"],
@@ -584,12 +599,76 @@ class EnvelopeServices:
                 objective=task["objective"] or task["title"], depends_on=depends_on, artifact_refs=artifacts,
                 context_refs=context.get("context_refs", []), file_scope=task["file_scope"],
                 constraints=context.get("constraints", []), gate=gate,
-                base_commit=context.get("base_commit", ""), events_after=head, data_class=data_class)
+                base_commit=context.get("base_commit", ""), events_after=head, data_class=data_class,
+                review_feedback=feedback)
         except EnvelopeError as error:
             raise _from_envelope_error(error) from None
         if known_hash is not None and known_hash == task_envelope_sha256(envelope):
             return unchanged_envelope(envelope)
         return envelope
+
+    def _review_feedback(self, conn: sqlite3.Connection, task_id: str, attempt: int,
+                         deps: Iterable[Mapping[str, Any]]) -> dict[str, Any] | None:
+        """What sent the previous attempt back (ORQ-T68, friction 4), for the envelope of the current one; or ``None``.
+
+        The previous attempt runs from its start to the start of the current one (``task.started``, or a
+        ``task.resumed`` that began a new epoch). In that window: the latest ``review.rejected`` comment of that
+        attempt, the latest ``task.changes_requested`` cause, the result references attached to a rejection
+        (``POST /gui/api/tasks/{id}/review``) and the latest result each reviewer submitted (a reviewer is a task that
+        depends on this one). Without a rejection or a change request in it there is nothing to say.
+        """
+        previous = attempt - 1
+        if previous < 1:
+            return None
+        rows = conn.execute(
+            "SELECT seq, type, cause, payload_json FROM team_events WHERE task_id=? AND type IN "
+            "('task.started','task.resumed','review.rejected','task.changes_requested') ORDER BY seq",
+            (task_id,)).fetchall()
+        events = [(row["seq"], row["type"], row["cause"] or "", _event_payload(row["payload_json"])) for row in rows]
+        starts = [seq for seq, kind, _, payload in events
+                  if kind == "task.started" or (kind == "task.resumed" and payload.get("epoch_start") is True)]
+        if not starts:
+            return None
+        low, high = (starts[-2] if len(starts) > 1 else 0), starts[-1]
+        comment = cause = ""
+        attached: list[str] = []
+        sent_back = False
+        for seq, kind, text, payload in events:
+            if not low < seq < high:
+                continue
+            if kind == "task.changes_requested":
+                sent_back = True
+                cause = text.strip() or cause
+            elif kind == "review.rejected":
+                reviewed = payload.get("attempt")
+                if isinstance(reviewed, int) and not isinstance(reviewed, bool) and reviewed != previous:
+                    continue
+                sent_back = True
+                note = payload.get("comment")
+                comment = (note.strip() if isinstance(note, str) else "") or comment
+                refs = payload.get("result_refs")
+                attached += [ref for ref in refs if isinstance(ref, str)] if isinstance(refs, list) else []
+        if not sent_back:
+            return None
+        submitted: list[str] = []
+        for reviewer in dict.fromkeys(dep["task_id"] for dep in deps if dep["depends_on_id"] == task_id):
+            row = conn.execute(
+                "SELECT ref FROM team_events WHERE task_id=? AND type='result.submitted' AND seq>? AND seq<? "
+                "ORDER BY seq DESC LIMIT 1", (reviewer, low, high)).fetchone()
+            if row is not None and row["ref"]:
+                submitted.append(row["ref"])
+        result_refs: list[dict[str, Any]] = []
+        for text in dict.fromkeys([*attached, *submitted]):
+            try:
+                ref = parse_reference(text, field="review_feedback.result_refs.result_ref")
+            except EnvelopeError:
+                continue
+            if ref.scheme == "result" and len(result_refs) < MAX_REVIEW_RESULT_REFS:
+                result_refs.append({"task_id": ref.task_id, "attempt": ref.attempt, "result_ref": ref.text})
+        comment, cause = comment[:MAX_REVIEW_FEEDBACK_CHARS].rstrip(), cause[:MAX_REVIEW_FEEDBACK_CHARS].rstrip()
+        if not comment and not cause and not result_refs:
+            return None
+        return {"comment": comment, "cause": cause, "result_refs": result_refs}
 
     @service_errors
     def get_context_v2(self, task_id: str, *, known_fingerprint: str | None = None,

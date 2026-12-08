@@ -17,6 +17,7 @@ follow; ``&only=children`` for the subagents panel) serve the session viewer; se
 ``/gui/api/extensions`` lists the folders of ``static/extensions/`` that views, panel slots and help texts are added
 from without editing shared files; see ``extensions``.
 ``/gui/api/document-alerts`` lists the quarantines and content reviews of runs for the ``document_alerts`` extension (BDI-T05, read only); see ``document_alerts_api``.
+``/gui/api/task-groups``, ``/gui/api/tasks`` and ``/gui/api/tasks/{id}/review`` serve the groups and tasks of any group, with or without a project, and the person's review (ORQ-T68); see ``tasks_api``.
 """
 from __future__ import annotations
 
@@ -56,6 +57,7 @@ from .sessions_api import add_session_routes
 from .settings_api import add_settings_routes
 from .start_api import add_start_routes
 from .setup_api import add_setup_routes
+from .tasks_api import add_task_routes
 from .teams_api import add_teams_routes
 from .threads_api import add_thread_routes
 from .usage_api import add_usage_routes
@@ -155,6 +157,7 @@ def mount_gui(app: FastAPI) -> None:
     add_setup_routes(api, services)  # /gui/api/setup/* (INS-T05)
     add_project_routes(api, services)  # /gui/api/projects (PRY-T03)
     add_project_folder_routes(api, services)  # /gui/api/project-folders (CAR-T01)
+    add_task_routes(api, services)  # /gui/api/task-groups and /gui/api/tasks (ORQ-T68)
     add_document_alerts_routes(api, services)
     add_continuity_routes(api, services)  # /gui/api/continuity/* (CNT-T06)
     add_evaluation_routes(api, services)  # /gui/api/evaluations/* (EVA-T03, read only)

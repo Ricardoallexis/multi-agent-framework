@@ -531,6 +531,94 @@ def test_resume_after_the_gate_asks_for_changes_starts_a_new_attempt_in_the_same
     assert services.tasks.get_task("T1")["state"] == "submitted"
 
 
+# --------------------------------------------------------------------------- review feedback on a retry (ORQ-T68)
+
+REVIEW_COMMENT = ("Rename the helper and keep the public API. " * 9)[:349] + "!"      # 350 characters
+REVIEW_CAUSE = ("Fix what the review found before the next delivery. " * 7)[:319] + "."  # 320 characters
+
+
+def launch_requests(services, monkeypatch) -> list:
+    """``(adapter, ExecutorLaunchRequest)`` of every adapter call from now on, recorded before the real call."""
+    seen = []
+    real = services.executors._call_adapter
+
+    def record(adapter, request, resume_session):
+        seen.append((adapter, request))
+        return real(adapter, request, resume_session)
+
+    monkeypatch.setattr(services.executors, "_call_adapter", record)
+    return seen
+
+
+def test_a_retry_sends_the_whole_review_comment_and_cause_to_the_adapter(world, monkeypatch):
+    from multiagent.tasks.envelopes import MAX_CONSTRAINT_CHARS
+    services = world.services
+    assert services.executors.run_task("T1", "claude_cli")["outcome"] == "submitted"
+    services.gates.review("T1", actor="reviewer", approved=False, comment=REVIEW_COMMENT)
+    services.tasks.transition("T1", "request_changes", actor="user", cause=REVIEW_CAUSE)
+    seen = launch_requests(services, monkeypatch)
+
+    again = services.executors.run_task("T1", "claude_cli")
+
+    assert again["outcome"] == "submitted" and again["attempt"] == 2
+    ((adapter, request),) = seen
+    assert len(REVIEW_COMMENT) > MAX_CONSTRAINT_CHARS and len(REVIEW_CAUSE) > MAX_CONSTRAINT_CHARS
+    assert request.task_envelope["attempt"] == 2
+    assert request.task_envelope["review_feedback"] == {"comment": REVIEW_COMMENT, "cause": REVIEW_CAUSE,
+                                                        "result_refs": []}
+    prompt = adapter.render_prompt(request)
+    assert REVIEW_COMMENT in prompt and REVIEW_CAUSE in prompt
+    second = world.fake.calls("claude")[1]                       # what the program read on stdin
+    assert REVIEW_COMMENT in second["stdin"] and REVIEW_CAUSE in second["stdin"]
+
+
+def test_a_retry_sends_the_result_of_the_reviewer_task_to_the_adapter(world, monkeypatch):
+    services = world.services
+    services.tasks.create_task("ORQ", "T1R", "Review T1", actor="user",
+                               depends_on=[{"task_id": "T1", "requires": "submitted"}])
+    services.executors.run_task("T1", "claude_cli")
+    for action in ("claim", "start"):
+        services.tasks.transition("T1R", action, actor="agent:reviewer")
+    services.envelopes.submit_result("T1R", {"summary": "T1 leaves out the module's tests.",
+                                             "verdict": "needs_changes"}, actor="agent:reviewer")
+    services.tasks.transition("T1", "request_changes", actor="user")      # the reviewer's result says what to change
+    seen = launch_requests(services, monkeypatch)
+
+    services.executors.run_task("T1", "claude_cli")
+
+    ((adapter, request),) = seen
+    assert request.task_envelope["review_feedback"]["result_refs"] == [
+        {"task_id": "T1R", "attempt": 1, "result_ref": "result://T1R/1"}]
+    assert "result://T1R/1" in adapter.render_prompt(request)
+    assert "result://T1R/1" in world.fake.calls("claude")[1]["stdin"]
+
+
+def test_the_secret_gate_reads_the_review_feedback(world, tmp_path):
+    secret = "sk-FAKEsynthetic0123456789ABCDEFGH"
+
+    class NoPrompt:
+        adapter_id = "claude_cli"
+
+        def render_prompt(self, request):
+            raise ValueError("no prompt here: only the envelope is read")
+
+    def request(feedback) -> ExecutorLaunchRequest:
+        envelope = build_task_envelope(task_id="T1", group_id="ORQ", revision=3, attempt=2, assignee=None,
+                                       status="running", objective="Summarize the module.", review_feedback=feedback)
+        return ExecutorLaunchRequest(task_id="T1", task_envelope=envelope, workdir=tmp_path)
+
+    gate = world.services.executors._secret_gate
+    assert gate(NoPrompt(), request({"comment": "Rename the helper."})) is None
+    blocked = gate(NoPrompt(), request({"comment": f"Use the key {secret} in the test."}))
+    assert blocked is not None and blocked.status == "secret_review_required"
+    assert blocked.secret_review["secret_types"] == ["secret_key"]
+    assert gate(NoPrompt(), request({"cause": f"Use the key {secret} here."})).status == "secret_review_required"
+    # The result references hold the framework's ids, long and random-looking like a launch from the GUI: no secret.
+    reviewer = "gui-executor-0f3a9c2e7b1d4856a0c9e3f7b2d6a8c1"
+    refs = [{"task_id": reviewer, "attempt": 1, "result_ref": f"result://{reviewer}/1"}]
+    assert gate(NoPrompt(), request({"cause": "See the reviewer's notes.", "result_refs": refs})) is None
+
+
 def test_only_sessions_the_framework_created_are_resumed(world):
     services = world.services
     services.tasks.transition("T3", "claim", actor="executor:claude_cli")

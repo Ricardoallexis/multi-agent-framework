@@ -141,7 +141,7 @@ def test_task_envelope_has_exactly_the_contract_fields_in_order():
 
 def test_task_envelope_data_class_is_optional_and_leaves_a_legacy_envelope_untouched():
     legacy = envelope()
-    assert "data_class" not in legacy and OPTIONAL_TASK_ENVELOPE_FIELDS == ("data_class",)
+    assert "data_class" not in legacy and OPTIONAL_TASK_ENVELOPE_FIELDS == ("data_class", "review_feedback")
     classified = envelope(data_class="restricted")
     assert tuple(classified) == (*TASK_ENVELOPE_FIELDS, "data_class") and classified["data_class"] == "restricted"
     # A legacy envelope keeps its hash; a classified one reads back as it was written; the scope hash ignores the class.
@@ -152,6 +152,73 @@ def test_task_envelope_data_class_is_optional_and_leaves_a_legacy_envelope_untou
         with pytest.raises(EnvelopeError) as raised:
             validate_task_envelope(dict(legacy, data_class=bad))
         assert raised.value.field == "data_class"
+
+
+def feedback(**changes):
+    data = {"comment": "Rename the helper.", "cause": "Keep the public API.",
+            "result_refs": [{"task_id": "G5-T03", "attempt": 1, "result_ref": "result://G5-T03/1"}]}
+    data.update(changes)
+    return data
+
+
+def test_review_feedback_is_optional_and_a_first_attempt_keeps_its_bytes():
+    legacy = envelope()
+    assert "review_feedback" not in legacy and b"review_feedback" not in canonical_json(legacy)
+    assert envelope(review_feedback=None) == legacy
+    assert canonical_json(envelope(review_feedback=None)) == canonical_json(legacy)
+    retried = envelope(attempt=2, review_feedback=feedback())
+    assert tuple(retried) == (*TASK_ENVELOPE_FIELDS, "review_feedback")
+    assert retried["review_feedback"] == feedback()
+    assert validate_task_envelope(retried) == retried                      # reads back as it was written
+    both = envelope(attempt=2, data_class="restricted", review_feedback=feedback())
+    assert tuple(both) == (*TASK_ENVELOPE_FIELDS, "data_class", "review_feedback")
+    # The feedback is part of what the task says: it moves the envelope hash and the hash a classification is scoped to.
+    assert task_envelope_sha256(retried) != task_envelope_sha256(envelope(attempt=2))
+    assert classification_envelope_sha256(both) == envelope_sha256(retried)
+
+
+def test_review_feedback_keeps_long_texts_whole_and_normalizes_its_shape():
+    comment, cause = "c" * 500, "d" * 320
+    shaped = envelope(attempt=2, review_feedback={"comment": f" {comment} ", "cause": cause, "extra": "dropped"})
+    assert shaped["review_feedback"] == {"comment": comment, "cause": cause, "result_refs": []}
+    only_refs = envelope(attempt=2, review_feedback={"result_refs": feedback()["result_refs"] * 2})
+    assert only_refs["review_feedback"] == {"comment": "", "cause": "", "result_refs": feedback()["result_refs"]}
+
+
+def test_review_feedback_takes_at_most_ten_result_references_of_their_own_task_and_attempt():
+    ten = [{"task_id": f"R{i}", "attempt": i + 1, "result_ref": f"result://R{i}/{i + 1}"} for i in range(10)]
+    assert envelope(attempt=2, review_feedback={"result_refs": ten})["review_feedback"]["result_refs"] == ten
+    eleven = ten + [{"task_id": "R10", "attempt": 1, "result_ref": "result://R10/1"}]
+    for refs in (eleven,
+                 [{"task_id": "R1", "attempt": 1, "result_ref": "result://R2/1"}],       # another task
+                 [{"task_id": "R1", "attempt": 1, "result_ref": "result://R1/2"}]):      # another attempt
+        with pytest.raises(EnvelopeError) as raised:
+            envelope(attempt=2, review_feedback={"result_refs": refs})
+        assert raised.value.field.startswith("review_feedback.result_refs")
+
+
+@pytest.mark.parametrize(("value", "field"), [
+    ("Rename it", "review_feedback"),
+    ({}, "review_feedback"),
+    ({"comment": " ", "cause": "", "result_refs": []}, "review_feedback"),
+    ({"comment": "x" * 501}, "review_feedback.comment"),
+    ({"cause": "x" * 501}, "review_feedback.cause"),
+    ({"comment": 5}, "review_feedback.comment"),
+    ({"result_refs": "result://R1/1"}, "review_feedback.result_refs"),
+    ({"result_refs": ["result://R1/1"]}, "review_feedback.result_refs"),
+    ({"result_refs": [{"task_id": "R1", "attempt": 1, "result_ref": "doc://README.md"}]},
+     "review_feedback.result_refs.result_ref"),
+    ({"result_refs": [{"task_id": "R1", "attempt": 1, "result_ref": "blob:sha256:" + SHA}]},
+     "review_feedback.result_refs.result_ref"),
+    ({"result_refs": [{"task_id": "R1", "attempt": 0, "result_ref": "result://R1/1"}]},
+     "review_feedback.result_refs.attempt"),
+    ({"result_refs": [{"task_id": "bad id", "attempt": 1, "result_ref": "result://R1/1"}]},
+     "review_feedback.result_refs.task_id"),
+])
+def test_review_feedback_rejects_invalid_values(value, field):
+    with pytest.raises(EnvelopeError) as raised:
+        envelope(attempt=2, review_feedback=value)
+    assert raised.value.field == field
 
 
 def test_task_envelope_defaults_and_deduplication():

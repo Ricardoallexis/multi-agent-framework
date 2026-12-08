@@ -476,7 +476,8 @@ def test_a_task_of_another_project_is_not_found_through_this_one(env):
 def test_only_the_routes_of_the_view_exist(env):
     make_project(env)
     task = env.services.tasks.get_task("snt-INV-T01")
-    for method, path in (("get", "/gui/api/tasks/snt-INV-T01"), ("post", "/gui/api/tasks/snt-INV-T01/transition"),
+    # GET /gui/api/tasks/{id} is served by tasks_api (ORQ-T68, read only); no generic transition route exists.
+    for method, path in (("post", "/gui/api/tasks/snt-INV-T01/transition"),
                          ("post", "/gui/api/projects/snt/tasks/snt-INV-T01/transition"), ("get", "/gui/api/projects/snt/map")):
         kwargs = {"json": {"action": "cancel", "expected_revision": task["revision"]}} if method == "post" else {}
         assert getattr(env.client, method)(path, headers=auth(env), **kwargs).status_code in (404, 405), path

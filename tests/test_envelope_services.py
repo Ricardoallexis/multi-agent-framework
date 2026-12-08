@@ -15,7 +15,7 @@ import pytest
 from multiagent.config import Settings
 from multiagent.services import ApplicationServices, EnvelopeServices, ServiceError
 from multiagent.services import envelopes as envelope_module
-from multiagent.tasks.envelopes import TASK_ENVELOPE_FIELDS, TASK_RESULT_FIELDS, task_envelope_sha256
+from multiagent.tasks.envelopes import TASK_ENVELOPE_FIELDS, TASK_RESULT_FIELDS, canonical_json, task_envelope_sha256
 
 PATCH = b"diff --git a/src/a.py b/src/a.py\n+print('a')\n"
 
@@ -189,6 +189,75 @@ def test_envelope_errors(services):
     assert (caught.code, caught.details["field"]) == ("invalid_request", "task_id")
     caught = error(lambda: env.get_envelope("A", known_hash="abc"))
     assert (caught.code, caught.details["field"]) == ("invalid_request", "known_hash")
+
+
+# -------- review feedback on a retry (ORQ-T68, friction 4) --------
+COMMENT = ("Rename the helper and keep the public API. " * 9)[:349] + "!"      # 350 characters, more than a constraint
+CAUSE = ("Fix what the review found before the next delivery. " * 7)[:319] + "."  # 320 characters
+
+
+def test_a_retry_after_a_rejection_carries_the_review_comment_and_cause_whole(services):
+    env, tasks = services.envelopes, services.tasks
+    start(services)
+    env.submit_result("A", {"summary": "Built A."}, actor="agent:a")
+    services.gates.review("A", actor="reviewer", approved=False, comment=COMMENT)
+    tasks.transition("A", "request_changes", actor="user", cause=CAUSE)
+    assert "review_feedback" not in env.get_envelope("A")          # still attempt 1: the next attempt gets it
+    tasks.transition("A", "start", actor="agent:a")
+
+    envelope = env.get_envelope("A")
+
+    assert envelope["attempt"] == 2 and len(COMMENT) == 350 and len(CAUSE) == 320
+    assert envelope["review_feedback"] == {"comment": COMMENT, "cause": CAUSE, "result_refs": []}
+    assert tuple(envelope) == (*TASK_ENVELOPE_FIELDS, "review_feedback")
+    env.submit_result("A", {"summary": "Renamed."}, actor="agent:a")
+    assert env.get_envelope("A")["review_feedback"]["comment"] == COMMENT   # attempt 2 keeps what it was asked
+    # Attempt 3 reads what sent attempt 2 back, not the older review.
+    tasks.transition("A", "request_changes", actor="user", cause="Add the missing test.")
+    tasks.transition("A", "start", actor="agent:a")
+    assert env.get_envelope("A")["review_feedback"] == {"comment": "", "cause": "Add the missing test.",
+                                                        "result_refs": []}
+
+
+def test_a_retry_carries_the_result_of_the_reviewer_task_and_a_reviewer_reads_the_new_attempt(services):
+    env, tasks = services.envelopes, services.tasks
+    tasks.create_task("G", "R", "Review A", actor="user", depends_on=[{"task_id": "A", "requires": "submitted"}])
+    start(services)
+    env.submit_result("A", {"summary": "Built A."}, actor="agent:a")
+    start(services, "R", "agent:r")
+    env.submit_result("R", {"summary": "A needs a rename.", "verdict": "needs_changes"}, actor="agent:r")
+    tasks.transition("A", "request_changes", actor="user")              # no comment and no cause: the result says it
+    tasks.transition("A", "start", actor="agent:a")
+
+    feedback = env.get_envelope("A")["review_feedback"]
+
+    assert feedback == {"comment": "", "cause": "",
+                        "result_refs": [{"task_id": "R", "attempt": 1, "result_ref": "result://R/1"}]}
+    # The reviewer that checks the new attempt still reads it through its own dependency.
+    env.submit_result("A", {"summary": "Renamed."}, actor="agent:a")
+    tasks.transition("R", "request_changes", actor="user", cause="Check attempt 2 of A.")
+    tasks.transition("R", "start", actor="agent:r")
+    reviewer = env.get_envelope("R")
+    assert reviewer["depends_on"] == [{"task_id": "A", "requires": "submitted", "status": "submitted",
+                                       "result_ref": "result://A/2"}]
+    assert reviewer["review_feedback"] == {"comment": "", "cause": "Check attempt 2 of A.", "result_refs": []}
+
+
+def test_a_first_attempt_or_a_retry_no_review_sent_back_has_no_review_feedback(services):
+    env, tasks = services.envelopes, services.tasks
+    start(services)
+    first = env.get_envelope("A")
+    assert tuple(first) == TASK_ENVELOPE_FIELDS and b"review_feedback" not in canonical_json(first)
+    env.submit_result("A", {"summary": "Built A."}, actor="agent:a")
+    services.gates.review("A", actor="reviewer", approved=False, comment="Rename it.")
+    assert tuple(env.get_envelope("A")) == TASK_ENVELOPE_FIELDS     # a rejection of the current attempt changes nothing
+    # A second attempt that no review sent back (paused, handed on and started again) has none either.
+    tasks.create_task("G", "C", "Task C", actor="user")
+    start(services, "C", "agent:c")
+    for action, actor in (("pause", "agent:c"), ("unclaim", "user"), ("claim", "agent:d"), ("start", "agent:d")):
+        tasks.transition("C", action, actor=actor)
+    retried = env.get_envelope("C")
+    assert retried["attempt"] == 2 and tuple(retried) == TASK_ENVELOPE_FIELDS
 
 
 # -------- blobs and artifacts --------

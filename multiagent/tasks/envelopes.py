@@ -79,6 +79,8 @@ MAX_USAGE_KEYS = 16
 MAX_USAGE_KEY_CHARS = 64
 MAX_USAGE_TEXT_CHARS = 200
 MAX_RESULT_PATHS = 64
+MAX_REVIEW_FEEDBACK_CHARS = 500
+MAX_REVIEW_RESULT_REFS = 10
 RESULT_VERDICTS = ("ready", "needs_changes", "blocked", "failed")
 
 # Stored states (ORQ-1) plus the two computed ones of an open task.
@@ -90,7 +92,10 @@ TASK_ENVELOPE_FIELDS = ("schema", "task_id", "group_id", "revision", "attempt", 
 # MOD-T04: optional, emitted only when a trusted source resolved it (never inferred from the text of the task), so an
 # envelope without it keeps its fields, its order and its hash. A classification scoped to ``envelope:<hash>`` is
 # resolved against the hash taken without it (``classification_envelope_sha256``), or the scope would be circular.
-OPTIONAL_TASK_ENVELOPE_FIELDS = ("data_class",)
+# ORQ-T68: ``review_feedback`` is optional too, emitted only on an attempt that follows a review that sent the task
+# back (the reviewer's comment, the cause and the reviewer's result references), so a first attempt keeps its bytes.
+OPTIONAL_TASK_ENVELOPE_FIELDS = ("data_class", "review_feedback")
+_CLASSIFICATION_EXCLUDED_FIELDS = ("data_class",)
 _DATA_CLASS = re.compile(r"[a-z][a-z0-9_]{0,39}")
 TASK_RESULT_FIELDS = ("schema", "task_id", "attempt", "agent", "base_commit", "patch", "summary",
                       "decisions", "contract_changes", "tests_not_run", "requests")
@@ -158,7 +163,8 @@ HASH_EXCLUDED_FIELDS = ("events_after",)
 
 def classification_envelope_sha256(envelope: Mapping[str, Any]) -> str:
     """``envelope_sha256`` of an envelope without its optional ``data_class``: what an ``envelope:<hash>`` scope names."""
-    return envelope_sha256({key: value for key, value in envelope.items() if key not in OPTIONAL_TASK_ENVELOPE_FIELDS})
+    return envelope_sha256({key: value for key, value in envelope.items()
+                            if key not in _CLASSIFICATION_EXCLUDED_FIELDS})
 
 
 def task_envelope_sha256(envelope: Mapping[str, Any]) -> str:
@@ -342,6 +348,34 @@ def _dependency(raw: Any) -> dict[str, Any]:
     return dep
 
 
+def _review_result_ref(raw: Any) -> dict[str, Any]:
+    field = "review_feedback.result_refs"
+    if not isinstance(raw, Mapping):
+        raise EnvelopeError(field, "every review result reference must be an object")
+    task_id = _identifier(f"{field}.task_id", raw.get("task_id"), _TASK_ID)
+    attempt = _integer(f"{field}.attempt", raw.get("attempt"), minimum=1)
+    ref = parse_reference(raw.get("result_ref"), field=f"{field}.result_ref")
+    if ref.scheme != "result" or ref.task_id != task_id or ref.attempt != attempt:
+        raise EnvelopeError(f"{field}.result_ref", "result_ref must be the result reference of that task and attempt")
+    return {"task_id": task_id, "attempt": attempt, "result_ref": ref.text}
+
+
+def _review_feedback(raw: Any) -> dict[str, Any]:
+    """What a review that sent the task back says to its next attempt: texts kept whole up to the limit."""
+    if not isinstance(raw, Mapping):
+        raise EnvelopeError("review_feedback", "review_feedback must be an object")
+    texts = {field: _text(f"review_feedback.{field}", "" if raw.get(field) is None else raw.get(field),
+                          maximum=MAX_REVIEW_FEEDBACK_CHARS, required=False) for field in ("comment", "cause")}
+    refs: list[dict[str, Any]] = []
+    for item in _list("review_feedback.result_refs", raw.get("result_refs"), maximum=MAX_REVIEW_RESULT_REFS):
+        ref = _review_result_ref(item)
+        if ref not in refs:
+            refs.append(ref)
+    if not texts["comment"] and not texts["cause"] and not refs:
+        raise EnvelopeError("review_feedback", "review_feedback needs a comment, a cause or a result reference")
+    return {**texts, "result_refs": refs}
+
+
 def _schema(data: Mapping[str, Any], expected: str) -> None:
     schema = data.get("schema", expected)
     if schema != expected:
@@ -354,10 +388,11 @@ def build_task_envelope(*, task_id: str, group_id: str, revision: int, attempt: 
                         artifact_refs: Iterable[str] = (), context_refs: Iterable[str] = (),
                         file_scope: Iterable[str] = (), constraints: Iterable[str] = (),
                         gate: Iterable[str] = (), base_commit: str = "", events_after: int = 0,
-                        data_class: str | None = None) -> dict[str, Any]:
+                        data_class: str | None = None,
+                        review_feedback: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """Build and validate a task envelope v1 with exactly the fields of the contract, in its order.
 
-    ``data_class`` (optional) is added after them only when given."""
+    ``data_class`` and ``review_feedback`` (optional) are added after them, in that order, only when given."""
     return validate_task_envelope({
         "schema": TASK_ENVELOPE_SCHEMA, "task_id": task_id, "group_id": group_id, "revision": revision,
         "attempt": attempt, "assignee": assignee, "status": status, "objective": objective,
@@ -365,6 +400,7 @@ def build_task_envelope(*, task_id: str, group_id: str, revision: int, attempt: 
         "file_scope": list(file_scope), "constraints": list(constraints), "gate": list(gate),
         "base_commit": base_commit, "events_after": events_after,
         **({"data_class": data_class} if data_class is not None else {}),
+        **({"review_feedback": review_feedback} if review_feedback is not None else {}),
     })
 
 
@@ -387,6 +423,9 @@ def validate_task_envelope(data: Any) -> dict[str, Any]:
     data_class = data.get("data_class")
     if data_class is not None:
         data_class = _identifier("data_class", data_class, _DATA_CLASS)
+    feedback = data.get("review_feedback")
+    if feedback is not None:
+        feedback = _review_feedback(feedback)
     return {
         "schema": TASK_ENVELOPE_SCHEMA,
         "task_id": _identifier("task_id", data.get("task_id"), _TASK_ID),
@@ -407,6 +446,7 @@ def validate_task_envelope(data: Any) -> dict[str, Any]:
         "base_commit": _commit("base_commit", data.get("base_commit")),
         "events_after": _integer("events_after", data.get("events_after", 0), minimum=0),
         **({"data_class": data_class} if data_class is not None else {}),
+        **({"review_feedback": feedback} if feedback is not None else {}),
     }
 
 

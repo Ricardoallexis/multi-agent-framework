@@ -631,7 +631,9 @@ def test_at_the_threshold_the_old_context_becomes_a_validated_snapshot_linked_to
     assert context["context_refs"] == [*before_context["context_refs"], ref] and context["constraints"] == before_context["constraints"]
     assert world.services.tasks.get_task("A")["revision"] == revision + 1
     envelope = world.env.get_envelope("A")
-    assert tuple(envelope) == TASK_ENVELOPE_FIELDS and ref in envelope["context_refs"]
+    assert tuple(envelope) == (*TASK_ENVELOPE_FIELDS, "review_feedback") and ref in envelope["context_refs"]
+    # attempt 3 follows the change request on attempt 2, so it reads its cause (ORQ-T68, friction 4)
+    assert envelope["review_feedback"] == {"comment": "", "cause": "Add a test", "result_refs": []}
 
     # the events: warning with compaction pending, then compacted, both by the context actor and within a row
     kinds = [event["type"] for event in world.context_events()]

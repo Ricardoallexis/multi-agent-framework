@@ -6,6 +6,7 @@ import pytest
 
 from multiagent.config import Settings
 from multiagent.services import ApplicationServices, ServiceError
+from multiagent.services import tasks as task_module
 
 
 @pytest.fixture
@@ -301,3 +302,144 @@ def test_invalid_create_context_ref_does_not_reopen_group_or_write(tasks):
         assert tasks.get_group("G")["revision"] == closed["revision"]
         assert [task["id"] for task in tasks.list_tasks(group_id="G")] == ["T"]
         assert tasks.events(group_id="G") == events
+
+
+# -------- the GUI's task views and the person's review (ORQ-T68) --------
+FOLDER = "fld-0123456789ab"
+PERSON = "user:operator"
+PLAN = {
+    "schema": "maf.project-template/1", "id": "synthetic-plan", "title": "Synthetic plan",
+    "stages": [{"code": "INV", "title": "Research", "tasks": [{"id": "T01", "title": "Audience study"}]}],
+}
+
+
+@pytest.fixture
+def services(tmp_path: Path):
+    settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False,
+                        gemini_api_key="", openai_api_key="", openai_enabled=False)
+    found = ApplicationServices.create(settings, dry_run=True)
+    yield found
+    found.runs.close()
+
+
+def delivered(services, task_id: str = "T", group: str = "G") -> dict:
+    """A task of a group without a project, delivered with a result (attempt 1) and waiting for its review."""
+    tasks = services.tasks
+    if tasks.store.get_group(group) is None:
+        tasks.create_group(group, "Group", actor="user", authorized=True)
+    tasks.create_task(group, task_id, "Task", actor="user")
+    tasks.transition(task_id, "claim", actor="agent:a")
+    tasks.transition(task_id, "start", actor="agent:a")
+    services.envelopes.submit_result(task_id, {"summary": "Done."}, actor="agent:a")
+    return tasks.get_task(task_id)
+
+
+def refusal(call) -> ServiceError:
+    with pytest.raises(ServiceError) as caught:
+        call()
+    return caught.value
+
+
+def test_task_groups_and_tasks_filter_by_folder_project_and_group_most_recent_first(services):
+    tasks = services.tasks
+    tasks.create_group("CLI", "Launched from the executor view", actor="user", authorized=True)
+    tasks.create_task("CLI", "CLI-1", "Change the page", actor="user")
+    tasks.create_task("CLI", "CLI-2", "Review the page", actor="user", depends_on=["CLI-1"])
+    tasks._edit_continuity("CLI-1", {"folder_id": FOLDER}, actor="user")      # as a launch in that folder leaves it
+    plan = services.projects.plan(PLAN, key="mkt")
+    project = services.projects.create(PLAN, key="mkt", plan_sha256=plan["plan_sha256"], actor="user:ana")
+    tasks.create_group("OTHER", "Other work", actor="user", authorized=True)
+    tasks.create_task("OTHER", "OTHER-1", "Other", actor="user")
+    tasks.transition("CLI-1", "claim", actor="agent:a")                            # the latest activity
+
+    groups = task_module.list_task_groups(tasks)
+
+    staged = {group["id"] for group in tasks.list_groups() if group.get("project_id") == project["id"]}
+    assert staged and [group["id"] for group in groups][:2] == ["CLI", "OTHER"]
+    assert {group["id"] for group in groups} == {"CLI", "OTHER", *staged}
+    assert [group["last_activity_seq"] for group in groups] == sorted(
+        (group["last_activity_seq"] for group in groups), reverse=True)
+    by_folder = task_module.list_task_groups(tasks, folder_id=FOLDER)
+    assert [group["id"] for group in by_folder] == ["CLI"] and by_folder[0]["project_id"] is None
+    assert by_folder[0]["counts"] == {"claimed": 1, "blocked": 1} and by_folder[0]["label"]["text"]
+    assert {group["id"] for group in task_module.list_task_groups(tasks, project_id=project["id"])} == staged
+    # Tasks: the whole group of a folder, a group, a project; filters combine; an unknown folder has none.
+    assert [task["id"] for task in task_module.list_task_views(tasks, folder_id=FOLDER)] == ["CLI-1", "CLI-2"]
+    assert [task["id"] for task in task_module.list_task_views(tasks, group_id="OTHER")] == ["OTHER-1"]
+    assert {task["group_id"] for task in task_module.list_task_views(tasks, project_id=project["id"])} <= staged
+    assert task_module.list_task_views(tasks, folder_id=FOLDER, group_id="OTHER") == []
+    assert task_module.list_task_views(tasks, folder_id="fld-unknown") == []
+    assert task_module.list_task_groups(tasks, folder_id="fld-unknown") == []
+    for bad in ("", "x" * 129, 5):
+        caught = refusal(lambda: task_module.list_task_groups(tasks, folder_id=bad))
+        assert (caught.code, caught.details["field"]) == ("invalid_request", "folder_id")
+
+
+def test_the_person_reviews_a_task_without_a_project_in_one_operation(services):
+    task = delivered(services)
+
+    changed = task_module.review_task(services.tasks, "T", "request_changes", actor=PERSON, cause=" Rename it. ",
+                                      expected_revision=task["revision"])
+
+    assert changed["state"] == "needs_changes"
+    rejected, sent_back = [event for event in services.tasks.events(task_id="T")
+                           if event["type"] in ("review.rejected", "task.changes_requested")]
+    assert (rejected["actor"], rejected["payload"]) == (PERSON, {"attempt": 1, "comment": ""})
+    assert (sent_back["actor"], sent_back["cause"]) == (PERSON, "Rename it.")
+    services.tasks.transition("T", "start", actor="agent:a")
+    services.envelopes.submit_result("T", {"summary": "Renamed."}, actor="agent:a")
+    accepted = task_module.review_task(services.tasks, "T", "accept", actor=PERSON,
+                                       expected_revision=services.tasks.get_task("T")["revision"])
+    assert accepted["state"] == "accepted"
+    history = task_module.review_history(services.tasks, "T")
+    assert [(item["type"], item["actor"], item.get("attempt")) for item in history] == [
+        ("review.rejected", PERSON, 1), ("task.changes_requested", PERSON, None),
+        ("review.approved", PERSON, 2), ("task.accepted", PERSON, None)]
+    assert history[1]["cause"] == "Rename it."
+
+
+def test_result_references_of_a_review_reach_the_next_attempt(services):
+    task = delivered(services)
+    delivered(services, "R")                                            # another task's result, e.g. a reviewer's notes
+
+    task_module.review_task(services.tasks, "T", "request_changes", actor=PERSON, cause="See the notes.",
+                            expected_revision=task["revision"], result_refs=["result://R/1", "result://R/1"])
+    services.tasks.transition("T", "start", actor="agent:a")
+
+    assert services.envelopes.get_envelope("T")["review_feedback"] == {
+        "comment": "", "cause": "See the notes.",
+        "result_refs": [{"task_id": "R", "attempt": 1, "result_ref": "result://R/1"}]}
+    assert task_module.review_history(services.tasks, "T")[0]["result_refs"] == ["result://R/1"]
+
+
+def test_a_refused_review_writes_nothing(services):
+    task = delivered(services)
+    revision = task["revision"]
+    head = services.tasks.events()[-1]["seq"]
+    review = task_module.review_task
+    for call, code, field in [
+        (lambda: review(services.tasks, "T", "accept", actor=PERSON, expected_revision=revision - 1), "invalid_state", None),
+        (lambda: review(services.tasks, "T", "request_changes", actor=PERSON, cause=" ", expected_revision=revision),
+         "invalid_request", "cause"),
+        (lambda: review(services.tasks, "T", "reopen", actor=PERSON, cause="x", expected_revision=revision),
+         "invalid_request", "action"),
+        (lambda: review(services.tasks, "T", "accept", actor=PERSON, expected_revision=True), "invalid_request",
+         "expected_revision"),
+        (lambda: review(services.tasks, "T", "accept", actor=PERSON, expected_revision=revision,
+                        result_refs=["result://T/1"]), "invalid_request", "result_refs"),
+        (lambda: review(services.tasks, "T", "request_changes", actor=PERSON, cause="x", expected_revision=revision,
+                        result_refs=["result://T/9"]), "invalid_request", "result_refs"),
+        (lambda: review(services.tasks, "T", "request_changes", actor=PERSON, cause="x", expected_revision=revision,
+                        result_refs=["doc://README.md"]), "invalid_request", "result_refs"),
+        (lambda: review(services.tasks, "T", "request_changes", actor=PERSON, cause="x", expected_revision=revision,
+                        result_refs=[f"result://T/{i}" for i in range(1, 12)]), "invalid_request", "result_refs"),
+        (lambda: review(services.tasks, "NOPE", "accept", actor=PERSON, expected_revision=1), "not_found", None),
+    ]:
+        caught = refusal(call)
+        assert caught.code == code and (field is None or caught.details["field"] == field), caught
+    assert services.tasks.events(after=head) == [] and services.tasks.get_task("T")["revision"] == revision
+    services.gates.set_task_gate("T", ["review"], actor="user")         # with a gate, accepting is the gate's job
+    head = services.tasks.events()[-1]["seq"]
+    assert refusal(lambda: review(services.tasks, "T", "accept", actor=PERSON,
+                                  expected_revision=services.tasks.get_task("T")["revision"])).code == "invalid_state"
+    assert services.tasks.events(after=head) == [] and services.tasks.get_task("T")["state"] == "submitted"
