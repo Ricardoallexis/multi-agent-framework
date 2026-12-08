@@ -1,12 +1,15 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Desktop native folder picker abstraction (CAR-T01).
+"""Desktop native folder picker abstraction (CAR-T01), and its file twin (EXA-T17).
 
 In browser mode on Windows, opens the native OS folder dialog via COM
 ``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` using standard-library ``ctypes``
 (zero external dependencies). Tests inject a fake ``folder_picker``; future
 desktop wrappers (``APP-T01``) can register a backend via
 :func:`set_folder_backend`.
+
+:func:`pick_file` is the same dialog without ``FOS_PICKFOLDERS`` (a file that must exist, with an optional filter of
+file names). Both share one lock, so only one native dialog is open at a time.
 """
 from __future__ import annotations
 
@@ -16,7 +19,7 @@ import inspect
 import os
 import threading
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from ctypes import wintypes
 from pathlib import Path
 
@@ -41,19 +44,38 @@ FOS_NOCHANGEDIR = 0x00000008
 FOS_PICKFOLDERS = 0x00000020
 FOS_FORCEFILESYSTEM = 0x00000040
 FOS_PATHMUSTEXIST = 0x00000800
+FOS_FILEMUSTEXIST = 0x00001000
 _SIGDN_FILESYSPATH = 0x80058000
+_SLOT_SET_FILE_TYPES = 4
 
 _CLSID_FILE_OPEN_DIALOG = "{DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7}"
 _IID_IFILE_OPEN_DIALOG = "{D57C7288-D4AD-4768-BE02-9D969532D960}"
 
 _DIALOG_LOCK = threading.Lock()
 _CUSTOM_FOLDER_BACKEND: Callable[..., str | Path | None] | None = None
+_CUSTOM_FILE_BACKEND: Callable[..., str | Path | None] | None = None
+DEFAULT_FILE_TITLE = "Select a program"
 
 
-def _already_open() -> ServiceError:
+class _FilterSpec(ctypes.Structure):
+    """``COMDLG_FILTERSPEC``: the name shown in the dialog and its ``;``-separated file name patterns."""
+    _fields_ = [("pszName", wintypes.LPCWSTR), ("pszSpec", wintypes.LPCWSTR)]
+
+
+def folder_dialog_options(current: int) -> int:
+    """The options of the folder dialog: folders only, real file-system paths that exist, the working folder untouched."""
+    return current | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR
+
+
+def file_dialog_options(current: int) -> int:
+    """The options of the file dialog: the folder dialog's, but a file that must exist instead of a folder."""
+    return (current & ~FOS_PICKFOLDERS) | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_FILEMUSTEXIST | FOS_NOCHANGEDIR
+
+
+def _already_open(message: str = "A folder selection dialog is already open") -> ServiceError:
     return ServiceError(
         INVALID_STATE,
-        "A folder selection dialog is already open",
+        message,
         status=409,
         details={"reason": "dialog_already_open"},
     )
@@ -214,6 +236,17 @@ def _foreground_owner():
 def _open_windows_folder_dialog_sta(title: str) -> str | None:
     """Create and run COM ``IFileOpenDialog`` with ``FOS_PICKFOLDERS`` on the current STA thread, owned by a hidden
     topmost window so it opens in front of the browser."""
+    return _open_windows_dialog_sta(title, pick_folders=True)
+
+
+def _open_windows_file_dialog_sta(title: str, filters: Sequence[tuple[str, str]] = ()) -> str | None:
+    """The same COM dialog for one existing file (EXA-T17), with ``filters`` as its file types when there are any."""
+    return _open_windows_dialog_sta(title, pick_folders=False, filters=filters)
+
+
+def _open_windows_dialog_sta(title: str, *, pick_folders: bool,
+                             filters: Sequence[tuple[str, str]] = ()) -> str | None:
+    """Run COM ``IFileOpenDialog`` on the current STA thread for a folder or for a file; ``None`` when cancelled."""
     ole32 = _ole32()
 
     init_hr = ole32.CoInitializeEx(None, _COINIT_APARTMENTTHREADED | _COINIT_DISABLE_OLE1DDE) & 0xFFFFFFFF
@@ -239,6 +272,8 @@ def _open_windows_folder_dialog_sta(title: str) -> str | None:
         vtbl = _vtbl(dialog)
         release_dialog = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p)(vtbl[2])
         show_dialog = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.HWND)(vtbl[3])
+        set_file_types = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.UINT,
+                                            ctypes.POINTER(_FilterSpec))(vtbl[_SLOT_SET_FILE_TYPES])
         set_options = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.DWORD)(vtbl[9])
         get_options = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, ctypes.POINTER(wintypes.DWORD))(vtbl[10])
         set_title = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, wintypes.LPCWSTR)(vtbl[17])
@@ -248,9 +283,12 @@ def _open_windows_folder_dialog_sta(title: str) -> str | None:
             opts = wintypes.DWORD()
             if get_options(dialog, ctypes.byref(opts)) != 0:
                 raise _unavailable()
-            wanted_opts = opts.value | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_PATHMUSTEXIST | FOS_NOCHANGEDIR
+            wanted_opts = folder_dialog_options(opts.value) if pick_folders else file_dialog_options(opts.value)
             if set_options(dialog, wanted_opts) != 0:
                 raise _unavailable()
+            if filters and not pick_folders:
+                specs = (_FilterSpec * len(filters))(*(_FilterSpec(name, spec) for name, spec in filters))
+                set_file_types(dialog, len(filters), specs)     # best effort: without it every file is listed
             if title:
                 set_title(dialog, title)
             with _foreground_owner() as owner:
@@ -284,23 +322,33 @@ def _open_windows_folder_dialog_sta(title: str) -> str | None:
             ole32.CoUninitialize()
 
 
-def _open_windows_folder_dialog(title: str = "Select project folder") -> str | None:
-    """Run the COM dialog on a dedicated STA thread so FastAPI worker threads keep clean COM state."""
+def _on_sta_thread(work: Callable[[], str | None], name: str) -> str | None:
+    """Run a COM dialog on a dedicated STA thread so FastAPI worker threads keep clean COM state."""
     outcome: dict[str, object] = {}
 
     def runner() -> None:
         try:
-            outcome["path"] = _open_windows_folder_dialog_sta(title)
+            outcome["path"] = work()
         except BaseException as exc:  # noqa: BLE001 - re-raised on calling thread
             outcome["error"] = exc
 
-    thread = threading.Thread(target=runner, name="win32-folder-picker", daemon=True)
+    thread = threading.Thread(target=runner, name=name, daemon=True)
     thread.start()
     thread.join()
     if "error" in outcome:
         raise outcome["error"]  # type: ignore[misc]
     result = outcome.get("path")
     return str(result) if result else None
+
+
+def _open_windows_folder_dialog(title: str = "Select project folder") -> str | None:
+    """Run the folder dialog on a dedicated STA thread so FastAPI worker threads keep clean COM state."""
+    return _on_sta_thread(lambda: _open_windows_folder_dialog_sta(title), "win32-folder-picker")
+
+
+def _open_windows_file_dialog(title: str = DEFAULT_FILE_TITLE, filters: Sequence[tuple[str, str]] = ()) -> str | None:
+    """Run the file dialog on its own STA thread, as the folder dialog does."""
+    return _on_sta_thread(lambda: _open_windows_file_dialog_sta(title, filters), "win32-file-picker")
 
 
 def folder_picker(*, title: str = "Select project folder") -> str | None:
@@ -310,21 +358,41 @@ def folder_picker(*, title: str = "Select project folder") -> str | None:
     return _open_windows_folder_dialog(title=title)
 
 
+def file_picker(*, title: str = DEFAULT_FILE_TITLE, filters: Sequence[tuple[str, str]] = ()) -> str | None:
+    """Open the native OS file dialog and return the chosen file path, or ``None`` if cancelled (EXA-T17)."""
+    if not _is_interactive_desktop():
+        raise _unavailable("No interactive desktop file dialog is available")
+    return _open_windows_file_dialog(title, filters)
+
+
 def set_folder_backend(backend: Callable[..., str | Path | None] | None) -> None:
     """Register or clear the desktop window folder backend (reserved for ``APP-T01``)."""
     global _CUSTOM_FOLDER_BACKEND
     _CUSTOM_FOLDER_BACKEND = backend
 
 
-def _invoke_picker(target: Callable[..., str | Path | None], *, title: str) -> str | Path | None:
+def set_file_backend(backend: Callable[..., str | Path | None] | None) -> None:
+    """Register or clear the desktop window file backend (the twin of :func:`set_folder_backend`)."""
+    global _CUSTOM_FILE_BACKEND
+    _CUSTOM_FILE_BACKEND = backend
+
+
+def _accepted(target: Callable[..., object]) -> set[str] | None:
+    """The keyword names ``target`` takes, or ``None`` when it takes any (``**kwargs``) or cannot be inspected."""
     try:
-        sig = inspect.signature(target)
-        accepts_title = "title" in sig.parameters or any(
-            p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
-        )
+        parameters = inspect.signature(target).parameters.values()
     except (TypeError, ValueError):
-        accepts_title = False
-    return target(title=title) if accepts_title else target()
+        return set()
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in parameters):
+        return None
+    return {p.name for p in parameters}
+
+
+def _invoke_picker(target: Callable[..., str | Path | None], *, title: str, **extra: object) -> str | Path | None:
+    """Call ``target`` with ``title`` (and ``extra``) when it takes them: a double may take nothing."""
+    accepted = _accepted(target)
+    given = {"title": title, **extra}
+    return target(**{key: value for key, value in given.items() if accepted is None or key in accepted})
 
 
 def pick_folder(
@@ -340,6 +408,28 @@ def pick_folder(
             _CUSTOM_FOLDER_BACKEND if _CUSTOM_FOLDER_BACKEND is not None else folder_picker
         )
         selected = _invoke_picker(target, title=title)
+        if selected is None:
+            return None
+        return str(os.fspath(selected))
+    finally:
+        _DIALOG_LOCK.release()
+
+
+def pick_file(
+    picker: Callable[..., str | Path | None] | None = None,
+    *,
+    title: str = DEFAULT_FILE_TITLE,
+    filters: Sequence[tuple[str, str]] = (),
+) -> str | None:
+    """Obtain one file path from the native file dialog (or an injected double), under the lock of the folder dialog."""
+    if not _DIALOG_LOCK.acquire(blocking=False):
+        raise _already_open("A file or folder selection dialog is already open")
+    try:
+        target = picker if picker is not None else (
+            _CUSTOM_FILE_BACKEND if _CUSTOM_FILE_BACKEND is not None else file_picker
+        )
+        wanted = tuple((str(name), str(spec)) for name, spec in filters)
+        selected = _invoke_picker(target, title=title, filters=wanted)
         if selected is None:
             return None
         return str(os.fspath(selected))

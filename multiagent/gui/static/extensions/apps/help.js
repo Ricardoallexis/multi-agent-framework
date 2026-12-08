@@ -162,6 +162,23 @@ export const HELP = {
       "The rows go back to “Not searched yet” until you allow the search again."
     ]
   },
+  "apps.choose_file": {
+    "title": "Choose file",
+    "hint": "Choose the program of this app yourself when it is installed outside the usual places.",
+    "more": [
+      "The file window of this computer opens. Only a file with the exact program name works, outside the working folder and this app's folders.",
+      "It is checked with “--version” before it is saved. If it does not answer, nothing is saved.",
+      "The path is saved for this installation only. If the executor was active, it is paused until you activate it again."
+    ]
+  },
+  "apps.clear_file": {
+    "title": "Remove chosen path",
+    "hint": "Forget the program you chose and look for it in the usual places again.",
+    "more": [
+      "No file on this computer is deleted: only the saved path is removed.",
+      "If the executor was active, it is paused until you activate it again."
+    ]
+  },
   "apps.acp_install": {
     "title": "Install the adapter",
     "hint": "See the exact command, its version and its license.",

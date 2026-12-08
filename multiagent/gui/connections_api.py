@@ -1,11 +1,11 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Token-protected, read-only connection checks."""
+"""Token-protected connection checks, and the program file the person chooses for a CLI (EXA-T17)."""
 from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..services.connections import ConnectionServices
@@ -55,6 +55,11 @@ class AcpAgentEditBody(BaseModel):
 
 
 class EmptyAgentBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class EmptyExecutableBody(BaseModel):
+    """EXA-T17: nothing. The program file comes only from the native dialog the person answers, never from a request."""
     model_config = ConfigDict(extra="forbid")
 
 
@@ -117,6 +122,16 @@ def add_connection_routes(api: APIRouter, services) -> None:
     @api.post("/acp-agents/{agent_id}/probe")
     def probe_acp_agent(agent_id: str, body: EmptyAgentBody):    # the person's click; never on its own
         return connections.probe_acp_agent(agent_id, actor="user:gui")
+
+    # EXA-T17: the program file of a CLI, chosen by the person in the native dialog. Browser only: no /api/v1, CLI or MCP.
+    @api.post("/connections/{connection_id}/executable/pick")
+    def pick_executable(connection_id: str, body: EmptyExecutableBody, request: Request):
+        picker = getattr(request.app.state, "file_picker", None)
+        return connections.pick_executable(connection_id, picker=picker, actor="user:gui")
+
+    @api.post("/connections/{connection_id}/executable/clear")
+    def clear_executable(connection_id: str, body: EmptyExecutableBody):
+        return connections.clear_executable(connection_id, actor="user:gui")
 
     @api.post("/connections/{connection_id}/tls-trust")
     def set_tls_trust(connection_id: str, body: TlsTrustBody):

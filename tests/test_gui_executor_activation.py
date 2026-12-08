@@ -7,14 +7,26 @@ button of the note, starts a GUI or a browser, or calls a real CLI: ``activateEx
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
+from multiagent.api import create_app
+from multiagent.config import Settings
+from multiagent.executors import process
 from multiagent.gui import STATIC_DIR
+from multiagent.gui.token import ensure_token
+from multiagent.services import ApplicationServices
 from multiagent.services.executor_activations import STATES as SERVER_STATES
+from test_executor_activations import FakeDetector, activate
+from test_executor_services import never_a_real_cli, refused  # noqa: F401  (the fixture is autouse: no real CLI)
 from tests.gui_text import ui_text
 
 APPS = STATIC_DIR / "extensions" / "apps"
@@ -294,3 +306,93 @@ def test_no_route_that_activates_outside_the_gui():
     """Rule 1: nothing but the browser routes can activate. The extension only calls ``/gui/api``."""
     flow = ui_text(APPS / "activation.js")
     assert "/api/v1" not in flow and "const GUI = \"/gui/api\"" in flow
+
+
+# --------------------------------------------------------------------------- EXA-T17: a program file the person chose
+# The services of ``test_executor_activations`` (a fake detector), a fake file dialog and a ``--version`` double: nothing
+# real starts, no dialog opens and nobody but the test's own approval double activates anything.
+
+def _program(folder: Path, name: str) -> Path:
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / name
+    path.write_bytes(b"")
+    path.chmod(0o755)
+    return path
+
+
+def program_file(name: str, *, shim: bool = False) -> str:
+    """The file name a CLI has on this platform: ``name.exe`` (or the ``name.cmd`` shim) on Windows, the bare name
+    elsewhere (where ``connections.program_file_names`` accepts only that one)."""
+    if sys.platform != "win32":
+        return name
+    return name + (".cmd" if shim else ".exe")
+
+
+@pytest.fixture
+def chosen(tmp_path, monkeypatch):
+    settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False, mock_mode=True,
+                        gemini_api_key="", openai_api_key="", openai_enabled=False,
+                        gui_token_file=tmp_path / "token" / "gui-token")
+    services = ApplicationServices.create(settings, dry_run=True)
+    services.executor_activations.detector = FakeDetector()
+    monkeypatch.setattr(process, "run", lambda argv, **kwargs: SimpleNamespace(
+        exit_code=0, stdout_tail="2.1.0", stderr_tail="", timed_out=False, cancelled=False,
+        stdout_truncated=False, stderr_truncated=False))
+    token = ensure_token(settings.gui_token_file)
+    app = create_app(services=services)
+    dialog = {"answer": None}
+    app.state.file_picker = lambda **kwargs: dialog["answer"]
+    with TestClient(app, base_url="http://localhost") as client:
+        yield SimpleNamespace(services=services, activations=services.executor_activations, client=client, dialog=dialog,
+                              tmp=tmp_path, headers={"Authorization": f"Bearer {token}"})
+    services.runs.close()
+
+
+def _executable(env, connection_id: str, action: str):
+    answer = env.client.post(f"/gui/api/connections/{connection_id}/executable/{action}", headers=env.headers, json={})
+    assert answer.status_code == 200, answer.text
+    return answer.json()
+
+
+def test_a_new_program_file_pauses_an_active_cli_until_the_person_activates_it_again(chosen):
+    activate(chosen, "claude_cli")
+    assert chosen.activations.active_ids() == ["claude_cli"]
+    program = _program(chosen.tmp / "tools", program_file("claude"))
+    chosen.dialog["answer"] = str(program)
+    assert _executable(chosen, "claude_cli", "pick")["activation_paused"] is True
+    assert chosen.activations.active_ids() == []                    # paused at once, before a launch looks again
+    error = refused(lambda: chosen.activations.check_launch("claude_cli"), reason="executor_paused_changed")
+    assert [change["field"] for change in error.details["changes"]] == ["path"]
+    row = next(item for item in chosen.activations.status() if item["id"] == "claude_cli")
+    assert row["state"] == "paused" and [change["field"] for change in row["changes"]] == ["path"]
+
+    activate(chosen, "claude_cli")                                  # only the person's «Activar» turns it on again
+    assert chosen.activations.fingerprint("claude_cli")["path"] == os.path.normcase(os.path.realpath(program))
+    chosen.activations.check_launch("claude_cli")                   # the note names the chosen file: no change
+    assert chosen.activations.active_ids() == ["claude_cli"]
+
+    assert _executable(chosen, "claude_cli", "clear")["activation_paused"] is True
+    assert chosen.activations.active_ids() == []
+
+
+def test_choosing_a_program_never_activates_an_executor(chosen):
+    chosen.dialog["answer"] = str(_program(chosen.tmp / "tools", program_file("codex")))
+    answer = _executable(chosen, "codex_cli", "pick")
+    assert answer["cancelled"] is False and answer["activation_paused"] is False
+    assert chosen.activations.active_ids() == [] and chosen.activations._read() == {}
+
+
+def test_the_executors_launch_the_chosen_programs_and_the_usual_names_otherwise(chosen):
+    executors = chosen.services.executors
+    built = {adapter.adapter_id: adapter for adapter in executors.build_adapters()}
+    assert built["claude_cli"].command == ("claude",) and built["codex_cli"].command == ("codex",)
+    assert built["copilot_cli"]._program == ["copilot"] and built["antigravity_cli"]._program == ["agy"]
+    programs = {identifier: _program(chosen.tmp / identifier, program_file(name)) for identifier, name in
+                (("claude_cli", "claude"), ("codex_cli", "codex"), ("copilot_cli", "copilot"), ("antigravity_cli", "agy"))}
+    for identifier, program in programs.items():
+        chosen.services.connections.pick_executable(identifier, picker=lambda **kwargs: str(program))
+    built = {adapter.adapter_id: adapter for adapter in executors.build_adapters()}
+    assert built["claude_cli"].command == (str(programs["claude_cli"]),)
+    assert built["codex_cli"].command == (str(programs["codex_cli"]),)
+    assert built["copilot_cli"]._program == [str(programs["copilot_cli"])]
+    assert built["antigravity_cli"]._program == [str(programs["antigravity_cli"])]

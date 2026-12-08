@@ -12,7 +12,7 @@ import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, groupModelsByType, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, executableErrorText, executableOutcome, groupModelsByType, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel } from "./acp.js";   // ACP-T04
@@ -353,7 +353,7 @@ function StopAll({ token, onChanged }) {
   </div>`;
 }
 
-function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, busyAny, onBusyChange }) {
+function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange }) {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState(null);
   const [open, setOpen] = useState(Boolean(item.defaultOpen));
@@ -426,6 +426,8 @@ function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, on
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
         ${item.acp && html`<${AcpPanel} item=${item} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} />`}
+        ${item.executable && html`<${ExecutableChoice} item=${item} token=${token} onRowUpdated=${onRowUpdated}
+          onActivationsChanged=${onActivationsChanged || (() => onActivationChanged(item.id))} />`}
         ${(item.tlsFix || item.tlsRevert) && html`<div class="apps-step apps-tls">
           <p class="apps-step-text">${item.tlsFix
             ? t("ext.apps.tls.system_store")
@@ -450,6 +452,48 @@ function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, on
       </div>
     </details>
   </li>`;
+}
+
+// EXA-T17: «Choose file…» and «Remove chosen path» of one CLI card. The server opens the native file dialog the person answers
+// and checks the file with «--version» before saving it; the body sent is always empty, so no path ever leaves this page.
+function ExecutableChoice({ item, token, onRowUpdated, onActivationsChanged }) {
+  const [phase, setPhase] = useState("idle"); // idle | choosing | clearing
+  const [message, setMessage] = useState(null); // {ok, text}
+  const view = item.executable;
+  const scope = item.id;
+
+  async function run(action) {
+    if (phase !== "idle") return;
+    setPhase(action === "pick" ? "choosing" : "clearing");
+    setMessage(null);
+    try {
+      const answer = action === "pick"
+        ? await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/executable/pick`, token, {})
+        : await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/executable/clear`, token, {});
+      if (answer && answer.connection) onRowUpdated(answer.connection);
+      if (answer && answer.activation_paused === true) onActivationsChanged();
+      setMessage(executableOutcome(answer, item.label));
+    } catch (failure) {
+      const error = asError(failure);
+      setMessage({ ok: false, text: executableErrorText(error, item.label) || errorText(error) });
+    } finally {
+      setPhase("idle");
+    }
+  }
+
+  const busy = phase !== "idle";
+  return html`<div class="apps-step apps-executable">
+    <p class="apps-step-text">${view.line}</p>
+    <div class="apps-actions">
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.choose_file", { scope })}
+        onClick=${() => run("pick")}>${phase === "choosing" ? t("ext.apps.executable.choosing") : view.buttons[0].label}</button>
+      <${Help} topic="apps.choose_file" compact=${true} scope=${scope} />
+      ${view.buttons.length > 1 && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.clear_file", { scope })}
+        onClick=${() => run("clear")}>${phase === "clearing" ? t("ext.apps.executable.clearing") : view.buttons[1].label}</button>
+      <${Help} topic="apps.clear_file" compact=${true} scope=${scope} />`}
+    </div>
+    ${message && html`<p class=${"message apps-status-line " + (message.ok ? "ok" : "error")} role=${message.ok ? "status" : "alert"}>${message.text}</p>`}
+  </div>`;
 }
 
 const foldedCard = (item) => ({ ...item, defaultOpen: Boolean(item.defaultOpen) });
@@ -539,6 +583,11 @@ export function AppsView({ token }) {
     } catch (_) { /* the card keeps its last row */ }
   }
 
+  // EXA-T17: a new program file pauses an active executor; only the states are read again (the card already has its row).
+  function reloadActivations() {
+    apiGet("/gui/api/executors/activations", token).then(setActivations).catch(() => {});
+  }
+
   const view = buildAppsView(connections, setupStatus, currentMode(), activations);
   const mode = currentMode();
   const modelGroups = groupModelsByType(view.models, composerOptions);
@@ -584,7 +633,8 @@ export function AppsView({ token }) {
           ${items.length > 0 ? html`<ul class="apps-grid">
             ${items.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)}
               allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token}
-              onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}
+              onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
+              busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}
           </ul>` : html`<p class="muted">${t("ext.apps.empty_group")}</p>`}
           ${tab === "apps" && html`<${AgentsSection} mode=${mode} token=${token} />`}
         </section>

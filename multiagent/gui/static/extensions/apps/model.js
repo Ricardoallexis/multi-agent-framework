@@ -367,6 +367,60 @@ export function groupModelsByType(models, composerOptionsPayload = null) {
   };
 }
 
+// EXA-T17: «Choose file…» on the five CLI cards. The person picks the program in the native dialog of the server; the page
+// never sends a path. The chosen path comes back from the server and is drawn as text.
+export function executableView(row) {
+  if (!row || !EXECUTOR_IDS.includes(row.id)) return null;
+  const saved = row.chosen_executable;
+  const chosen = saved && typeof saved === "object" && typeof saved.path === "string" && saved.path ? saved : null;
+  const version = chosen && typeof chosen.version === "string" && chosen.version ? chosen.version : null;
+  const line = !chosen ? t("ext.apps.executable.auto")
+    : version ? t("ext.apps.executable.chosen_version", { path: chosen.path, version })
+      : t("ext.apps.executable.chosen", { path: chosen.path });
+  const buttons = [{ id: "choose", label: t("ext.apps.executable.choose") }];
+  if (chosen) buttons.push({ id: "clear", label: t("ext.apps.executable.clear") });
+  return { chosen: Boolean(chosen), path: chosen ? chosen.path : null, version, line, buttons };
+}
+
+const EXECUTABLE_ERRORS = {
+  version_check_failed: "ext.apps.executable.error.version_check_failed",
+  executable_name_mismatch: "ext.apps.executable.error.executable_name_mismatch",
+  executable_in_forbidden_folder: "ext.apps.executable.error.executable_in_forbidden_folder",
+  executable_not_absolute: "ext.apps.executable.error.executable_not_absolute",
+  executable_not_found: "ext.apps.executable.error.executable_not_found",
+  dialog_already_open: "ext.apps.executable.error.dialog_already_open",
+  desktop_dialog_unavailable: "ext.apps.executable.error.desktop_dialog_unavailable",
+  person_required: "ext.apps.executable.error.person_required",
+};
+
+// «a, b or c» in the language of the page.
+function namesText(names) {
+  const list = names.filter((name) => typeof name === "string" && name);
+  if (list.length < 2) return list.join("");
+  return `${list.slice(0, -1).join(", ")} ${t("ext.apps.executable.or")} ${list[list.length - 1]}`;
+}
+
+// A refusal of «Choose file…» in plain words, or null for a reason this module does not know (the caller shows the generic text).
+export function executableErrorText(error, label) {
+  const details = error && typeof error === "object" && error.details && typeof error.details === "object" ? error.details : {};
+  const key = typeof details.reason === "string" ? EXECUTABLE_ERRORS[details.reason] : null;
+  if (!key) return null;
+  return t(key, { name: label, files: namesText(Array.isArray(details.expected) ? details.expected : []) });
+}
+
+// The answer of «Choose file…» or «Remove chosen path» as one line: {ok, text}.
+export function executableOutcome(answer, label) {
+  if (!answer || typeof answer !== "object") return null;
+  if (answer.cancelled === true) return { ok: true, text: t("ext.apps.executable.cancelled") };
+  const paused = answer.activation_paused === true ? " " + t("ext.apps.executable.paused") : "";
+  if (answer.executable && typeof answer.executable === "object") {
+    return { ok: true, text: t("ext.apps.executable.saved", { name: label, version: answer.executable.version || "" }) + paused };
+  }
+  if (answer.cleared === true) return { ok: true, text: t("ext.apps.executable.cleared", { name: label }) + paused };
+  if (answer.cleared === false) return { ok: true, text: t("ext.apps.executable.nothing_to_clear") };
+  return null;
+}
+
 // ARR3-T07: the server decides when a card may offer the certificate button; here it is only read.
 function tlsButton(button) {
   if (!button || typeof button.trust !== "string" || typeof button.label !== "string" || !button.label) return null;
@@ -420,6 +474,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
     activation: view,
     tlsFix: tlsButton(row.tls_fix),
     tlsRevert: tlsButton(row.tls_revert),
+    executable: kind === "executor" ? executableView(row) : null,   // EXA-T17
     reasonText,
     checkedAt: row.detection_observed_at || row.checked_at || null,
     action,

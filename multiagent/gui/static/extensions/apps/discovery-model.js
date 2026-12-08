@@ -76,6 +76,8 @@ export function discoveryView(discovery, mode = "advanced") {
     answer,
     title: t("ext.apps.discovery.title"),
     summary,
+    // EXA-T17: the five CLIs it looks for, in fixed places only (never the whole disk), and the way out: «Choose file…».
+    scope: t(advanced ? "ext.apps.discovery.scope_places" : "ext.apps.discovery.scope"),
     lines,
     note: t("ext.apps.discovery.note"),                       // fixed: what the consent never releases
     answered: answer && when ? t(answer === "accepted" ? "ext.apps.discovery.accepted_at" : "ext.apps.discovery.declined_at", { when }) : null,

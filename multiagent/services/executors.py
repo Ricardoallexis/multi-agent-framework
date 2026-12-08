@@ -733,13 +733,18 @@ class ExecutorServices:
 
     def build_adapters(self) -> list:
         """The adapters that ship with the framework, with this service's session guard and settings (see
-        ``default_adapters``)."""
+        ``default_adapters``), and the program file the person chose for each CLI (EXA-T17)."""
         from ..executors.defaults import default_adapters
 
         activations = getattr(self._services, "executor_activations", None)    # EJE-T01: the notice accepted in "Activate"
         notice = activations.notice_accepted("antigravity_cli") if activations is not None else None
+        connections = getattr(self._services, "connections", None)
+        try:
+            chosen = connections.chosen_executables() if connections is not None else {}
+        except Exception:  # noqa: BLE001 - a choice that cannot be read means the default program names
+            chosen = {}
         adapters = default_adapters(session_guard=self.session_guard, settings=getattr(self._services, "settings", None),
-                                    antigravity_notice=notice)
+                                    antigravity_notice=notice, executables=chosen)
         for adapter in adapters:
             if hasattr(adapter, "slot_policy"):
                 adapter.slot_policy = self._mode_saved          # PAR-T03: agy runs in slots only under a saved mode

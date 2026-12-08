@@ -170,6 +170,18 @@ class ExecutorActivationServices:
         """EXA-T05: the one guard of this service. The detector runs only when the person accepted "Search for apps"."""
         return self._services.connections.discovery_allowed(self.detector)
 
+    def _chosen(self) -> dict[str, str]:
+        """EXA-T17: the program files the person chose, by app name (none when they cannot be read)."""
+        try:
+            return dict(self._services.connections.configured_paths())
+        except Exception:  # noqa: BLE001 - no choice read means the usual places, as before
+            return {}
+
+    def _detect(self, chosen: Mapping[str, str]) -> dict:
+        """The detector, told of the chosen files only when there are some (so it is called as before otherwise)."""
+        extra = {"configured_paths": dict(chosen)} if chosen else {}
+        return self.detector(cwd=Path.cwd(), context="packaged_process", include_antigravity=True, **extra)
+
     @property
     def _dir(self) -> Path:
         return Path(self._services.settings.local_dir)
@@ -296,9 +308,9 @@ class ExecutorActivationServices:
         app = _APPS[executor_id]
         if not self._discovery_allowed():     # before any read: nothing is measured without the person's answer
             raise _conflict("consent_required", "Search for apps on this computer first", executor_id=executor_id)
+        chosen = self._chosen()
         try:
-            observed = report if report is not None else self.detector(
-                cwd=Path.cwd(), context="packaged_process", include_antigravity=True)
+            observed = report if report is not None else self._detect(chosen)
             apps = observed["contexts"]["packaged_process"].get("apps", [])
             fact = next((item for item in apps if item.get("app") == app), {})
         except Exception:  # noqa: BLE001 - nothing about the failure leaves this method
@@ -306,7 +318,8 @@ class ExecutorActivationServices:
         installed = fact.get("detection") == "detected"
         path = account = major = None
         if installed:
-            found = fact.get("path") if isinstance(fact.get("path"), str) else shutil.which(app)
+            # EXA-T17: the file the person chose is the program; otherwise the one the detector found, or the PATH one
+            found = chosen.get(app) or (fact.get("path") if isinstance(fact.get("path"), str) else shutil.which(app))
             path = _same_path(found)
             major = _major(fact.get("version"))
             reported = fact.get("account")
@@ -370,7 +383,7 @@ class ExecutorActivationServices:
         searched = self._discovery_allowed()
         if searched and any(executor_id not in entries for executor_id in _APPS):
             try:
-                report = self.detector(cwd=Path.cwd(), context="packaged_process", include_antigravity=True)
+                report = self._detect(self._chosen())
             except Exception:  # noqa: BLE001
                 report = {}
         foreign = self._kill_state() == "foreign"
@@ -522,6 +535,22 @@ class ExecutorActivationServices:
         self._changed()
         if not same:
             self._event(DEACTIVATED_EVENT, executor_id, entry["fingerprint"], actor=USER_ACTOR, reason="edited")
+
+    def pause_for_new_path(self, executor_id: str, path: str | None) -> bool:
+        """EXA-T17: the person chose (or removed) the program file of an executor. Its activation, if any, pauses with a
+        ``path`` change until the person activates it again; it is never turned on here.
+
+        True when an activation of it is paused now."""
+        with self._lock:
+            entry = self._read().get(executor_id)
+        if entry is None:
+            return False
+        before = entry["fingerprint"].get("path")
+        after = _same_path(path)
+        if after is not None and after == before:
+            return entry["paused"] is not None   # the file that was activated: nothing new, and a paused one stays paused
+        self.pause_agent(executor_id, [{"field": "path", "from": before, "to": after}])
+        return True
 
     def forget_agent(self, executor_id: str) -> None:
         """EXA-T06: removing an own agent deletes its activation, so a later agent with the same id starts disabled."""

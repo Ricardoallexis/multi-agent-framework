@@ -34,6 +34,7 @@ export function DiscoveryCard({ discovery, mode, token, onAnswered }) {
   return html`<section class=${"apps-step apps-discovery apps-discovery-" + view.state} aria-label=${view.title}>
     <p class="apps-step-title">${view.title}<${Help} topic="apps.discovery" compact=${true} /></p>
     <p class="apps-step-text">${view.summary}</p>
+    <p class="apps-step-text muted">${view.scope}</p>
     ${view.lines.map((line, index) => line.kind === "reads"
       ? html`<div key=${"r" + index} class="apps-discovery-reads">
           <p class="apps-step-text">${line.title}</p>

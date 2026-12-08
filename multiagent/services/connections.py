@@ -1,22 +1,32 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only, cached connection facts for model providers and executor apps."""
+"""Cached connection facts for model providers and executor apps, and the program file the person chose for a CLI.
+
+EXA-T17: the one thing written here besides settings is the program file the person chose for a CLI in the native file
+dialog (``<LOCAL_DIR>/cli-rutas.json``). It is checked with ``--version`` before it is saved, detection and the executors
+use it, and a change of it pauses an active executor until the person activates it again.
+"""
 from __future__ import annotations
 
+import json
 import os
 import sys
+import tempfile
+import threading
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Mapping
 
 from ..adapters.tls import effective_tls_trust, is_tls_failure, provider_ssl_context
+from ..executors import acp_probe, process
 from ..executors.antigravity import LAUNCH_FLOOR_PERCENT, NOTICE_ID, PAUSE_FLOOR_PERCENT
 from ..executors.acp_probe import probe_codex_acp, resolve_codex_acp
 from ..routing.executor_capabilities import CapabilityEvidence, SupportState, validate_executor_descriptor
+from ..setup import detect as detect_module
 from ..setup import guided
 from ..setup.detect import COMMANDS, CONTRACT_DATE, detect
-from .errors import NOT_FOUND, ServiceError
+from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 from .acp_agents import USER_ACTOR
 from .acp_history import should_keep_history
 from .limits import LIMIT_REASONS, limit_notice
@@ -48,6 +58,12 @@ CONSENT_REQUIRED = "consent_required"
 DISCOVERY_RELEASES = ("version", "session_state")
 DISCOVERY_NOT_RELEASED = ("install", "sign_in", "activate", "credentials", "quota")
 DISCOVERY_PRESETS = ("claude", "codex", "copilot")
+# EXA-T17: the program file the person chose for each of the five CLIs, saved per installation (``LOCAL_DIR``).
+CLI_PATHS_FILE = "cli-rutas.json"
+CLI_PATHS_SCHEMA = "maf.cli-paths/1"
+CLI_PROGRAMS = {**APPS, ACP_CONNECTION_ID: acp_probe.CODEX_ACP_EXECUTABLE}
+CLI_CHOSEN_EVENT = "connection.executable_chosen"
+CLI_CLEARED_EVENT = "connection.executable_cleared"
 
 
 def settings_notice(settings: Any) -> bool:
@@ -60,6 +76,18 @@ def _is_windows() -> bool:
 
 def _tls_failure(error: Any) -> bool:
     return is_tls_failure(error)
+
+
+def program_file_names(program: str) -> tuple[str, ...]:
+    """The file names a chosen program may have: ``name.exe``, ``name.cmd`` or ``name.bat`` on Windows, the bare name
+    elsewhere (lower case, as compared)."""
+    if _is_windows():
+        return tuple(program + suffix for suffix in (".exe", *process.SHIM_SUFFIXES))
+    return (program,)
+
+
+def _reject(reason: str, message: str, *, status: int = 422, code: str = INVALID_REQUEST, **details: Any) -> ServiceError:
+    return ServiceError(code, message, status=status, details={"reason": reason, **details})
 
 
 class ConnectionServices:
@@ -76,7 +104,15 @@ class ConnectionServices:
         # guard itself sets ``True``, which guards any detector.
         self.require_discovery_consent = require_discovery_consent
         self.clock = clock or (lambda: datetime.now(timezone.utc))
-        self._acp_resolver = acp_resolver
+        # EXA-T17: the resolver hears the program file the person chose for codex-acp; without one it is called as before.
+        self._acp_base_resolver = acp_resolver
+        self._acp_resolver = self._resolve_acp
+        # ``(executable, cwd) -> (version or None, result)``: the ``--version`` check of a chosen file (a double in tests).
+        self.version_check: Callable[[str, Path], tuple[str | None, str]] = (
+            lambda executable, cwd: detect_module._version(executable, cwd))
+        self._paths_lock = threading.Lock()
+        # ``(stamp of cli-rutas.json, checked choices)``: see ``cli_paths``.
+        self._paths_cache: tuple[tuple[Any, ...], dict[str, dict[str, Any]]] | None = None
         self._acp_probe = acp_probe
         self._last: dict[str, dict[str, Any]] = {}
         self._batch_detection: dict[str, Any] | None = None
@@ -143,7 +179,7 @@ class ConnectionServices:
             try:
                 self._batch_detection = self.detector(cwd=Path.cwd(), context="packaged_process",
                                                       include_antigravity=True, parallel_apps=True,
-                                                      include_requirements=False)
+                                                      include_requirements=False, **self._declared())
             except Exception:
                 self._batch_detection = {}
         try:
@@ -182,6 +218,7 @@ class ConnectionServices:
                                "checked_at": now}
         if identifier in APPS or identifier == ACP_CONNECTION_ID:
             self._executor(row)
+            row["chosen_executable"] = self._chosen_row(identifier)
         else:
             self._model(row)
             self._tls_fields(row)
@@ -203,6 +240,200 @@ class ConnectionServices:
         current = self._acp_resolver(Path.cwd())
         fresh = self._acp_probe_path == current
         return current, fresh, (dict(self._acp_probe_result or {}) if fresh else {})
+
+    # -------- EXA-T17: the program file the person chose for a CLI --------
+    def _resolve_acp(self, cwd: Path) -> str | None:
+        """The codex-acp program: the person's chosen file when there is one (an invalid one is not replaced), else the
+        usual search of the resolver."""
+        chosen = self.configured_paths().get(acp_probe.CODEX_ACP_EXECUTABLE)
+        if chosen:
+            return self._acp_base_resolver(cwd, configured_paths={acp_probe.CODEX_ACP_EXECUTABLE: chosen})
+        return self._acp_base_resolver(cwd)
+
+    def _declared(self) -> dict[str, Any]:
+        """``{"configured_paths": ...}`` for the detector when the person chose a file, else nothing (as before)."""
+        paths = self.configured_paths()
+        return {"configured_paths": paths} if paths else {}
+
+    @property
+    def _paths_file(self) -> Path:
+        local_dir = getattr(getattr(self._services, "settings", None), "local_dir", None)
+        if not local_dir:
+            raise _reject("local_dir_missing", "This installation has no local folder to save the choice in",
+                          status=409, code=INVALID_STATE)
+        return Path(local_dir) / CLI_PATHS_FILE
+
+    def _read_paths(self) -> dict[str, Any]:
+        """The raw entries of ``cli-rutas.json``; a missing or broken file (or no local folder) reads as none."""
+        try:
+            raw = json.loads(self._paths_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError, ServiceError):
+            return {}
+        paths = raw.get("paths") if isinstance(raw, dict) and raw.get("schema") == CLI_PATHS_SCHEMA else None
+        return {key: value for key, value in paths.items() if isinstance(value, dict)} if isinstance(paths, dict) else {}
+
+    def _write_paths(self, entries: Mapping[str, Any]) -> None:
+        """Atomic: a temporary file in the same folder, then ``os.replace``. No ``.tmp`` is left behind."""
+        folder = self._paths_file.parent
+        folder.mkdir(parents=True, exist_ok=True)
+        handle, name = tempfile.mkstemp(prefix=CLI_PATHS_FILE + ".", suffix=".tmp", dir=folder)
+        try:
+            with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                json.dump({"schema": CLI_PATHS_SCHEMA, "paths": dict(entries)}, stream, indent=2, sort_keys=True)
+                stream.write("\n")
+            os.replace(name, self._paths_file)
+            self._paths_cache = None
+        except BaseException:
+            try:
+                os.unlink(name)
+            except OSError:
+                pass
+            raise
+
+    def _forbidden_folders(self) -> list[Path]:
+        """Where a chosen program may never sit: the working folder and every folder of the framework (its checkout,
+        sibling worktrees, the token folder and the data folders), as the project folders see them."""
+        folders = [Path.cwd()]
+        project_folders = getattr(self._services, "project_folders", None)
+        try:
+            folders.extend(project_folders._framework_roots() if project_folders is not None else [])
+        except Exception:  # noqa: BLE001 - the checkout below is always refused
+            pass
+        folders.append(Path(acp_probe.__file__).resolve().parents[2])
+        return folders
+
+    def _refusal(self, identifier: str, path: Any) -> ServiceError | None:
+        """Why ``path`` cannot be the program of ``identifier`` (before anything runs), or ``None``."""
+        program = CLI_PROGRAMS[identifier]
+        if not isinstance(path, str) or not path.strip() or not Path(path).is_absolute() or (
+                _is_windows() and not os.path.splitdrive(path)[0]):
+            return _reject("executable_not_absolute", "The program must be an absolute path")
+        names = program_file_names(program)
+        if Path(path).name.lower() not in names:
+            return _reject("executable_name_mismatch", f"That file is not the {program} program",
+                           program=program, expected=list(names))
+        for folder in self._forbidden_folders():
+            try:
+                inside = process.is_within(path, folder)
+            except (OSError, ValueError):
+                inside = False
+            if inside:
+                return _reject("executable_in_forbidden_folder",
+                               "The program cannot sit in the working folder, a worktree or the framework's folders",
+                               program=program)
+        return None
+
+    def _paths_stamp(self) -> tuple[Any, ...] | None:
+        """The identity, size and date of ``cli-rutas.json`` and the working folder, or ``None`` without the file."""
+        try:
+            stat = self._paths_file.stat()
+        except (OSError, ServiceError):
+            return None
+        return stat.st_ino, stat.st_size, stat.st_mtime_ns, str(Path.cwd())
+
+    def cli_paths(self) -> dict[str, dict[str, Any]]:
+        """The well-formed saved choices by connection id: ``{path, version, at, by}``. Anything else is ignored.
+
+        The answer is kept until the file or the working folder changes: each choice is checked against every folder of
+        the framework (each one resolved), which is slow in a checkout with many worktrees, and a list reads it often.
+        """
+        stamp = self._paths_stamp()          # before the read: a file replaced meanwhile is read again next time
+        cached = self._paths_cache
+        if stamp is not None and cached is not None and cached[0] == stamp:
+            return {identifier: dict(entry) for identifier, entry in cached[1].items()}
+        chosen = {}
+        for identifier, entry in self._read_paths().items():
+            if identifier in CLI_PROGRAMS and self._refusal(identifier, entry.get("path")) is None:
+                chosen[identifier] = {"path": entry["path"],
+                                      "version": entry.get("version") if isinstance(entry.get("version"), str) else None,
+                                      "at": entry.get("at") if isinstance(entry.get("at"), str) else None,
+                                      "by": entry.get("by") if isinstance(entry.get("by"), str) else None}
+        if stamp is not None:
+            self._paths_cache = (stamp, chosen)
+        return {identifier: dict(entry) for identifier, entry in chosen.items()}
+
+    def configured_paths(self) -> dict[str, str]:
+        """The chosen programs by app name (``claude``, ``codex``, ``copilot``, ``agy``, ``codex-acp``), for the detector."""
+        return {CLI_PROGRAMS[identifier]: entry["path"] for identifier, entry in self.cli_paths().items()}
+
+    def chosen_executables(self) -> dict[str, str]:
+        """The chosen programs of the four executor CLIs by executor id, for the adapters."""
+        return {identifier: entry["path"] for identifier, entry in self.cli_paths().items() if identifier in APPS}
+
+    def _chosen_row(self, identifier: str) -> dict[str, Any] | None:
+        entry = self.cli_paths().get(identifier)
+        return {"path": entry["path"], "version": entry["version"], "at": entry["at"]} if entry else None
+
+    def _program_of(self, identifier: str, actor: str) -> str:
+        if identifier not in CLI_PROGRAMS:
+            raise ServiceError(NOT_FOUND, "Connection not found", status=404, details={"id": identifier})
+        if actor != USER_ACTOR:
+            raise _reject("person_required", "Only the person chooses a program file, in the GUI", status=409,
+                          code=INVALID_STATE)
+        return CLI_PROGRAMS[identifier]
+
+    def _after_change(self, identifier: str, program: str, event: str, path: str | None, actor: str,
+                      version: str | None = None) -> bool:
+        """Record the change, measure again, rebuild the adapters on next use and pause an activation of it."""
+        store = self._services.tasks.store
+        with store.transaction() as conn:
+            store.append_event(conn, event, actor=actor, ref=identifier, cause=f"{identifier}: {program}",
+                               payload={"connection_id": identifier, "program": program, "version": version})
+        self._last.pop(identifier, None)
+        assignment = getattr(self._services, "assignment", None)
+        if assignment is not None and hasattr(assignment, "reset_registry"):
+            assignment.reset_registry()
+        activations = getattr(self._services, "executor_activations", None)
+        return bool(activations.pause_for_new_path(identifier, path)) if activations is not None else False
+
+    def pick_executable(self, identifier: str, *, picker: Callable[..., Any] | None = None,
+                        actor: str = USER_ACTOR) -> dict[str, Any]:
+        """The person chooses the program of a CLI in the native file dialog; it is saved only if it answers ``--version``.
+
+        No path comes from a request: only the dialog the person answers gives one. Nothing is activated.
+        """
+        from ..gui import desktop_picker      # here, not at the top: the GUI package imports this module
+
+        program = self._program_of(identifier, actor)
+        names = program_file_names(program)
+        selected = desktop_picker.pick_file(picker, title=f"Select the {program} program",
+                                            filters=[(program, ";".join(names))])
+        if selected is None:
+            return {"cancelled": True}
+        refusal = self._refusal(identifier, selected)
+        if refusal is not None:
+            raise refusal
+        cwd = Path.cwd()
+        try:
+            found = acp_probe.configured_executable(program, selected, cwd)
+        except (process.ProcessLaunchError, OSError, ValueError):
+            raise _reject("executable_not_found", "That file cannot be run as a program", program=program) from None
+        refusal = self._refusal(identifier, found)
+        if refusal is not None:
+            raise refusal
+        version, result = self.version_check(found, cwd)
+        if not version:
+            raise _reject("version_check_failed", f"The file did not answer --version as {program}; nothing was saved",
+                          program=program, version_result=result)
+        at = self.clock().astimezone(timezone.utc).isoformat()
+        with self._paths_lock:
+            entries = self._read_paths()
+            entries[identifier] = {"path": found, "version": version, "at": at, "by": actor}
+            self._write_paths(entries)
+        paused = self._after_change(identifier, program, CLI_CHOSEN_EVENT, found, actor, version)
+        return {"cancelled": False, "executable": {"path": found, "version": version, "at": at},
+                "activation_paused": paused, "connection": self.check(identifier)}
+
+    def clear_executable(self, identifier: str, *, actor: str = USER_ACTOR) -> dict[str, Any]:
+        """Forget the chosen program: detection goes back to the usual places. An activation of it pauses."""
+        program = self._program_of(identifier, actor)
+        with self._paths_lock:
+            entries = self._read_paths()
+            cleared = entries.pop(identifier, None) is not None
+            if cleared:
+                self._write_paths(entries)
+        paused = self._after_change(identifier, program, CLI_CLEARED_EVENT, None, actor) if cleared else False
+        return {"cleared": cleared, "activation_paused": paused, "connection": self.check(identifier)}
 
     # -------- EXA-T06: the probe of each own ACP agent --------
     def _agent_key(self, agent_id: str) -> tuple[str | None, tuple[str, ...]]:
@@ -280,7 +511,7 @@ class ConnectionServices:
             return
         try:
             observed = self._batch_detection if self._batch_detection is not None else self.detector(
-                cwd=Path.cwd(), context="packaged_process", include_antigravity=True, app=app)
+                cwd=Path.cwd(), context="packaged_process", include_antigravity=True, app=app, **self._declared())
             apps = observed["contexts"]["packaged_process"].get("apps", [])
             fact = next((item for item in apps if item.get("app") == app), {})
         except Exception:
