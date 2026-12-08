@@ -220,7 +220,7 @@ def _api_response(method: str, path: str, *, json_body=None, params=None, timeou
         with api_client() as client:
             response = client.request(method, path, json=json_body, params=params, **options)
     except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
-        raise RuntimeError("Backend unavailable at 127.0.0.1:8000. Start .\\run_backend.bat") from exc
+        raise RuntimeError(f"Backend unavailable at {get_settings().api_base_url}. Start .\\run_backend.bat") from exc
     except httpx.HTTPError as exc:
         raise RuntimeError(f"Backend communication error: {exc}") from exc
     return response
@@ -2158,7 +2158,21 @@ def cmd_watcher(args) -> None:
         services.runs.close()
 
 
+def _write_utf8() -> None:
+    """Write standard output and error as UTF-8, also when redirected on Windows (ARR3-T08).
+
+    A missing stream (``pythonw.exe`` has none) or a stand-in without ``reconfigure`` is left as it is.
+    """
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure") and isinstance(getattr(stream, "encoding", None), str):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError):   # io.UnsupportedOperation is both
+                pass
+
+
 def main(argv=None) -> None:
+    _write_utf8()
     parser = build_parser(); args = parser.parse_args(argv)
     try:
         args.func(args)

@@ -29,9 +29,9 @@ from multiagent.gui import open_in_app
 from multiagent.routing import SupportState, validate_executor_config
 from multiagent.sessions.models import OpenInApp
 from multiagent.tasks.envelopes import (
-    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
-    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, EnvelopeError, build_task_envelope, canonical_json,
-    validate_task_result,
+    MAX_DECISION_CHARS, MAX_DECISIONS, MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS,
+    MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS, MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, EnvelopeError,
+    build_task_envelope, canonical_json, validate_task_result,
 )
 
 SID = "11111111-2222-4333-8444-555555555555"
@@ -259,6 +259,16 @@ def test_prompt_explains_optional_result_fields_without_requiring_them(workdir):
                     paths=["report://summary", "src/app.py"])
     enriched = validate_task_result(skeleton, task_id="ORQ-T49", attempt=1, agent="claude_cli")
     assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
+
+
+def test_prompt_states_the_exact_limits_of_decisions(workdir):
+    # ARR3-T08: one decision over the character limit made the framework refuse a whole review.
+    assert (MAX_DECISIONS, MAX_DECISION_CHARS) == (20, 300)
+    prompt = ClaudeAdapter().render_prompt(make_request(workdir))
+    rule = f'"decisions" holds at most {MAX_DECISIONS} strings of at most {MAX_DECISION_CHARS} characters each'
+    assert rule in claude.PROMPT_FOOTER and rule in prompt                      # in the prose, not only the example
+    example = json.loads(prompt.splitlines()[-1])
+    assert example["decisions"] == [f"<a decision you took, at most {MAX_DECISION_CHARS} characters>"]
 
 
 def test_prompt_carries_only_the_fields_of_the_envelope_v1(workdir):

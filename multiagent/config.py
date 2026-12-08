@@ -77,6 +77,16 @@ def _percents(value: Any) -> tuple[float, ...]:
     return tuple(sorted(found))
 
 
+def _local_api_url(host: str, port: int) -> str:
+    """The address a client on this machine uses for a server started on ``host:port`` (ARR3-T08).
+
+    A wildcard or empty host is reached on loopback, and an IPv6 address goes in brackets.
+    """
+    name = host.strip().strip("[]")
+    name = {"": "127.0.0.1", "0.0.0.0": "127.0.0.1", "::": "::1"}.get(name, name)
+    return f"http://[{name}]:{port}" if ":" in name else f"http://{name}:{port}"
+
+
 class UsageBudget(BaseModel):
     """One spending budget (USO-T03), compared with the estimated cost of the framework's provider calls.
 
@@ -178,6 +188,7 @@ class Settings(BaseSettings):
     app_host: str = "127.0.0.1"
     app_port: int = 8000
     api_allowed_hosts: list[str] = Field(default_factory=lambda: ["127.0.0.1", "localhost"])
+    # The server the CLI talks to. Unset or empty follows APP_HOST and APP_PORT (ARR3-T08); a set value always wins.
     api_base_url: str = "http://127.0.0.1:8000"
 
     local_dir: Path = LOCAL_ROOT
@@ -528,6 +539,12 @@ class Settings(BaseSettings):
                                             or self.data_dir / "antigravity-off").expanduser().resolve()
         self.antigravity_lock_file = Path(self.antigravity_lock_file
                                           or self.data_dir / "antigravity-run.lock").expanduser().resolve()
+        return self
+
+    @model_validator(mode="after")
+    def _api_base_url_follows_the_app_address(self):
+        if "api_base_url" not in self.model_fields_set or not self.api_base_url.strip():
+            self.api_base_url = _local_api_url(self.app_host, self.app_port)
         return self
 
     @property

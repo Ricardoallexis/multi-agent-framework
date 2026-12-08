@@ -55,7 +55,9 @@ from ..routing.executor_capabilities import (
     CapabilityEvidence, ExecutorDescriptor, descriptor_from_declaration, validate_executor_descriptor,
 )
 from ..sessions.models import is_uuid
-from ..tasks.envelopes import TASK_RESULT_SCHEMA, EnvelopeError, canonical_json, validate_task_envelope
+from ..tasks.envelopes import (
+    MAX_DECISION_CHARS, MAX_DECISIONS, TASK_RESULT_SCHEMA, EnvelopeError, canonical_json, validate_task_envelope,
+)
 from . import limits, process
 from .contract import (
     UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
@@ -101,6 +103,7 @@ PROMPT_FOOTER = (
     "When you are done, answer with ONE JSON object and nothing else: a task result v1 envelope shaped like this "
     "(replace the example values; use [] or \"\" where there is nothing to say; never add task_id, attempt or agent, "
     "the framework fills them in; patch is always null because the framework collects your changes itself).\n"
+    f"\"decisions\" holds at most {MAX_DECISIONS} strings of at most {MAX_DECISION_CHARS} characters each.\n"
     "Optional result fields (add only when relevant; omit otherwise): \"verdict\" is one of \"ready\", "
     "\"needs_changes\", \"blocked\" or \"failed\"; \"risks\" holds up to 16 non-empty texts of at most "
     "300 characters each; \"usage\" is a flat map of up to 16 non-empty keys of at most 64 characters each "
@@ -505,7 +508,7 @@ class ClaudeAdapter:
         example = {
             "schema": TASK_RESULT_SCHEMA, "base_commit": envelope["base_commit"], "patch": None,
             "summary": "<what you did and found, at most 1500 characters>",
-            "decisions": ["<a decision you took, at most 300 characters>"], "contract_changes": "",
+            "decisions": [f"<a decision you took, at most {MAX_DECISION_CHARS} characters>"], "contract_changes": "",
             "tests_not_run": ["<a test you did not run>"],
             "requests": [{"to": "<agent or role>", "what": "<what you need, at most 200 characters>"}],
         }

@@ -68,7 +68,9 @@ from .privacy import decide_privacy
 from ..routing.executor_capabilities import (
     CapabilityEvidence, ExecutorDescriptor, SupportState, descriptor_from_declaration, validate_executor_descriptor,
 )
-from ..tasks.envelopes import TASK_ENVELOPE_SCHEMA, TASK_RESULT_SCHEMA, canonical_json, validate_task_envelope
+from ..tasks.envelopes import (
+    MAX_DECISION_CHARS, MAX_DECISIONS, TASK_ENVELOPE_SCHEMA, TASK_RESULT_SCHEMA, canonical_json, validate_task_envelope,
+)
 from . import limits, process
 from .contract import (
     UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
@@ -285,7 +287,8 @@ def _render(request: ExecutorLaunchRequest) -> str:
         "```",
         "",
         "Fill it in like this: \"summary\" is plain text of at most 1500 characters saying what you did and found; "
-        "\"decisions\" holds at most 20 short strings; \"contract_changes\" is empty unless you changed a contract; "
+        f"\"decisions\" holds at most {MAX_DECISIONS} strings of at most {MAX_DECISION_CHARS} characters each; "
+        "\"contract_changes\" is empty unless you changed a contract; "
         "\"tests_not_run\" lists the checks you did not run; \"requests\" is a list of {\"to\": ..., \"what\": ...} "
         "asks for other agents. Keep \"task_id\", \"attempt\" and \"base_commit\" as given, do not add an \"agent\" "
         "field, and keep \"patch\" null: the framework collects your changes from the working folder.",

@@ -276,6 +276,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- CLI: when `API_BASE_URL` is not set (or empty) the CLI talks to the server at `APP_HOST`/`APP_PORT` and names that address when it cannot be reached; `.env.example` leaves `API_BASE_URL` commented out so a copied `.local/.env` follows the port too. Output is UTF-8 also when redirected on Windows, and the Claude, Copilot and Antigravity adapters now tell the agent the exact limit of `decisions` (20 items of at most 300 characters each), as Codex already did, so a long decision no longer gets a whole result rejected.
 - GUI: at tablet widths (600 to 899 px) the top bar keeps the Menu and Context buttons apart from their "?" so the touch targets no longer overlap; inert phone resets left in the stylesheet are gone, with no change on phones or desktop.
 - GUI: in simple mode, "Open run" in Document alerts and a framework run step in the Context panel's Subagents list now open the run's chat thread (`#new/run/<id>`) instead of `#runs`, which simple mode shows only as "This view is for advanced mode"; advanced mode keeps `#runs/<id>`, and a subagent with its own conversation still opens it.
 - GUI: focusing a text box (the message box, a text field or an editable area) no longer opens its floating hint over the buttons next to it, whether by click, touch or the automatic focus of `#new`; the hint still opens on mouse hover and on a 500 ms long press, and other controls keep it on keyboard focus.

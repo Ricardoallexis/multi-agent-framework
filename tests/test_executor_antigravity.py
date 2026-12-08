@@ -44,8 +44,9 @@ from multiagent.services.assignment import AssignmentServices
 from multiagent.services.errors import ServiceError
 from multiagent.sessions.usage_sources import parse_agy_usage
 from multiagent.tasks.envelopes import (
-    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
-    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, build_task_envelope, validate_task_result,
+    MAX_DECISION_CHARS, MAX_DECISIONS, MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS,
+    MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS, MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, build_task_envelope,
+    validate_task_result,
 )
 
 from test_executor_services import RESULT, attempt_events, make_services, refused, routing_config
@@ -345,6 +346,14 @@ def test_the_prompt_explains_optional_result_fields_without_requiring_them(adapt
                     paths=["report://summary", "src/app.py"])
     enriched = validate_task_result(skeleton, task_id="GEM-T99", attempt=1, agent="antigravity_cli")
     assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
+
+
+def test_the_prompt_states_the_exact_limits_of_decisions(adapter, workdir):
+    # ARR3-T08: one decision over the character limit made the framework refuse a whole review.
+    assert (MAX_DECISIONS, MAX_DECISION_CHARS) == (20, 300)
+    for request in (make_request(workdir), make_request(workdir, write=True)):
+        assert (f'"decisions" holds at most {MAX_DECISIONS} strings of at most {MAX_DECISION_CHARS} characters each'
+                in adapter.render_prompt(request))
 
 
 # --------------------------------------------------------------------------- a run

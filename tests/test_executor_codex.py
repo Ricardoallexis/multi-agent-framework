@@ -30,9 +30,9 @@ from multiagent.executors.contract import (
 from multiagent.executors.registry import ExecutorRegistry
 from multiagent.routing import SupportState, validate_executor_config
 from multiagent.tasks.envelopes import (
-    MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS,
-    MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, build_task_envelope, canonical_json,
-    validate_task_result,
+    MAX_DECISION_CHARS, MAX_DECISIONS, MAX_PATH_CHARS, MAX_RESULT_BYTES, MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS,
+    MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS, MAX_USAGE_TEXT_CHARS, RESULT_VERDICTS, TASK_RESULT_SCHEMA, build_task_envelope,
+    canonical_json, validate_task_result,
 )
 
 THREAD = "0199a213-81c0-7800-8aa1-bbab2a035a53"
@@ -366,6 +366,14 @@ def test_prompt_explains_optional_result_fields_without_requiring_them(pure, wor
                     paths=["report://summary", "src/app.py"])
     enriched = validate_task_result(skeleton, task_id="ORQ-T48", attempt=1, agent="codex_cli")
     assert enriched["verdict"] == "ready" and enriched["paths"] == skeleton["paths"]
+
+
+def test_prompt_states_the_exact_limits_of_decisions(pure, workdir):
+    # ARR3-T08: the four CLI adapters give the same limit, so one long decision does not cost a whole review.
+    assert (MAX_DECISIONS, MAX_DECISION_CHARS) == (20, 300)
+    for permission in (Permission.READ, Permission.WRITE):
+        prompt = pure.render_prompt(make_request(workdir, permission=permission))
+        assert f"- decisions: at most {MAX_DECISIONS} texts of at most {MAX_DECISION_CHARS} characters." in prompt
 
 
 def test_prompt_write_permission_and_agent_label(pure, workdir):
