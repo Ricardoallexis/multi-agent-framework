@@ -66,16 +66,16 @@ Work in different lanes does not block each other. Inside a lane, follow the dep
 
 | Lane | Stages | Can start now |
 | --- | --- | --- |
-| Runtime | S4 → S8 | S4.A |
-| Contracts and teams | S5 → S6 → S7 | S5.A |
-| Interoperability | S9 | S9.A (MCP server only needs S1) |
-| Observability and routing | S10, S11 | S10.A, S11.A |
-| Human control | S13 | S13.A, S13.B |
-| Examples and catalog | S16 | S16.F (reference stacks), S16.G1 (software development example) |
-| Cross-cutting | S17 | all tasks |
+| Runtime | S4 → S8 | S4.C1 (the optional MAF backend), S4.D2 (CPU, RAM, and GPU in the scheduler), S8.D3, S8.E1, S8.E2 |
+| Contracts and teams | S5 → S6 → S7 | S6.D1 to S6.D3, S7.B3, S7.C2, S7.C3, S7.D2 |
+| Interoperability | S9 | S9.B1, S9.C2 |
+| Observability and routing | S10, S11 | S11.A2, S11.C1 to S11.C4, S11.D1, S11.E3 |
+| Human control | S13 | S13.B1, S13.D1 |
+| Examples and catalog | S16 | S16.A4, S16.F1, S16.G2, S16.G3 |
+| Cross-cutting | S17 | S17.2 and the open parts of the other S17 rows |
 | Later | S12, S14, S15, S18 | after their dependencies |
 
-**Suggested next wave, in parallel:** S4.A, S5.A, S9.A, S10.A, S13.A, S16.G1, and one S17 task.
+**Suggested next wave:** the next wave comes from the project's current scope, and each candidate is searched for in `multiagent/` first, because the roadmap marks can lag the code.
 
 ---
 
@@ -123,7 +123,7 @@ Provider-reported token usage per run, agent, step, and attempt, with duration a
 | S4.D2 | A resource-aware scheduler (CPU, RAM, GPU/VRAM, provider limits) that works with any backend. | S4.D1 |
 
 **Parallel:** S4.A2 and S4.A3; S4.C and S4.D after S4.B2.
-**Delivered in part:** the interface, the native and Mock backends and the conformance suite (S4.A and S4.B). Runs of a registered bundle still build the native engine directly. Several workers with controlled concurrency (S4.D1) are done. The optional Microsoft Agent Framework backend (S4.C) and the resource-aware scheduler (S4.D2) remain planned.
+**Delivered in part:** the interface, the native and Mock backends and the conformance suite (S4.A and S4.B). Runs of a registered bundle still build the native engine directly. Several workers with controlled concurrency (S4.D1) are done. S4.D2 is partly done: the provider limits and the concurrency modes (eco, normal, performance, maximum) live in `multiagent/services/concurrency.py` and the worker applies them; CPU, RAM, and GPU are not read. The optional Microsoft Agent Framework backend (S4.C) remains planned.
 **Acceptance:** every existing workflow runs unchanged on the native backend; the conformance suite passes for native and Mock; the optional backend installs as an extra and passes the same suite.
 **Example:** `multiagent run --backend native` and, with the extra installed, `--backend maf` produce the same run record.
 
@@ -356,7 +356,7 @@ discovery, local model expansion, and the other planned items remain open. See
 | Task | Description | Depends on |
 | --- | --- | --- |
 | **S12.A — Scope** | | |
-| S12.A1 | ◐ Done: project memory entries (facts, decisions, conventions) with author provenance, computed trust and confidence, stored in SQLite (migration 014) and managed by CLI and API (`multiagent memory`, `/api/v1/projects/{project}/memory`); a workflow or step that sets `project_memory` receives them quoted as data under a size cap, off by default. A `user:` author is only a claim: such an entry is stored untrusted until a person confirms it in «Pendientes», and a deletion asked by `user:` waits for the same confirmation (one-use code, bound to the entry and its content). An untrusted entry that contradicts a confirmed one (same project, kind and normalized title) is never quoted in its place, and «Pendientes» shows the pair as text. No structured project context beyond these entries, no embeddings or search (S12.C1). | — |
+| S12.A1 | ◐ Done: project memory entries (facts, decisions, conventions) with author provenance, computed trust and confidence, stored in SQLite (migration 014) and managed by CLI and API (`multiagent memory`, `/api/v1/projects/{project}/memory`); a workflow or step that sets `project_memory` receives them quoted as data under a size cap, off by default. A `user:` author is only a claim: such an entry is stored untrusted until a person confirms it in «Pendientes», and a deletion asked by `user:` waits for the same confirmation (one-use code, bound to the entry and its content). An untrusted entry that contradicts a confirmed one (same project, kind and normalized title) is never quoted in its place, and «Pendientes» shows the pair as text. Still open: structured project context beyond these entries, and embeddings or search (S12.C1). | — |
 | S12.A2 | ◐ Done: provenance and trust levels for content, summaries verified when read, task packages invalidated by a fingerprint. | S12.A1 |
 | **S12.B — Propagation** | | |
 | S12.B1 | ◐ Done: older step outputs are replaced by a validated summary when a context profile is enabled; the five policies per step are not offered. | S12.A1 |

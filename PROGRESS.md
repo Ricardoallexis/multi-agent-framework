@@ -16,20 +16,20 @@ Percentages are **counted, not estimated**: each checkbox in the roadmap weighs 
 | Research and knowledge workflows | `█░░░░░░░░░` 14% | 1 of 7 |
 | Content, branding, and production | `░░░░░░░░░░` 0% | 0 of 8 |
 | Human-in-the-loop | `███████░░░` 73% | 8 of 11 |
-| Collaborative agent teams | `████░░░░░░` 42% | 11 of 26 |
+| Collaborative agent teams | `█████░░░░░` 46% | 12 of 26 |
 | Planning, delegation, and team orchestration | `█████░░░░░` 45% | 10 of 22 |
-| Team design from a prompt | `████░░░░░░` 40% | 4 of 10 |
+| Team design from a prompt | `█████░░░░░` 50% | 5 of 10 |
 | Preset sharing and community catalog | `███░░░░░░░` 30% | 3 of 10 |
 | Reference tool stacks for team presets | `░░░░░░░░░░` 0% | 0 of 5 |
-| Frontend / UI | `████░░░░░░` 38% | 10 of 26 |
+| Frontend / UI | `████░░░░░░` 42% | 11 of 26 |
 | Advanced operator interface | `░░░░░░░░░░` 0% | 0 of 15 |
-| Memory, context, and project knowledge | `██░░░░░░░░` 25% | 2 of 8 |
-| Tools, interoperability, and external applications | `██░░░░░░░░` 15% | 2 of 13 |
+| Memory, context, and project knowledge | `████░░░░░░` 38% | 3 of 8 |
+| Tools, interoperability, and external applications | `███░░░░░░░` 31% | 4 of 13 |
 | Observability, quality, and evaluation | `█████░░░░░` 50% | 4 of 8 |
-| Security and privacy | `████░░░░░░` 40% | 4 of 10 |
+| Security and privacy | `█████░░░░░` 50% | 5 of 10 |
 | Developer experience and distribution | `░░░░░░░░░░` 0% | 0 of 9 |
 | Open source, licensing, and sustainability | `███░░░░░░░` 33% | 2 of 6 |
-| **All roadmap items** | **36%** | **88 of 246** |
+| **All roadmap items** | **39%** | **95 of 246** |
 <!-- progress:table:end -->
 
 ## MVP 1.0 — released in `M1-B03-F01` (package `1.0.0`)

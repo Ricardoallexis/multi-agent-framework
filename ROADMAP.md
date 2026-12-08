@@ -21,13 +21,13 @@ The declarative structure stays, but it defines limits and relationships instead
 The order follows technical dependencies and changes as the project learns (see the changelog). The [stage plan](docs/ROADMAP_STAGES.md) breaks each stage into sub-stages and tasks with their dependencies, and shows which work can run in parallel.
 
 1. **S0–S3 ✅** Stable core; application services and HTTP parity; operator UI stage 0; local usage telemetry.
-2. **S4** Execution backend abstraction (native, mock, and optional Microsoft Agent Framework), in parallel with **S5** tool and capability contracts.
-3. **S6** Team definitions and team design from a prompt, then **S7** collaborative team primitives.
-4. **S8** Planning and delegation: manual first, then semi-automatic and automatic.
-5. **S9** Interoperability. The MCP server can start at any time; channels and clients follow the tool contracts.
+2. **S4** Execution backend abstraction (native, mock, and optional Microsoft Agent Framework), in parallel with **S5** tool and capability contracts. Delivered: the backend interface, the native and Mock backends with a conformance suite, provider-level concurrency limits, and the S5 contracts, registry, permissions, and capability ids. Still open: the optional Microsoft Agent Framework backend and the CPU, RAM, and GPU part of the scheduler.
+3. **S6** Team definitions and team design from a prompt, then **S7** collaborative team primitives. Delivered: team definitions, validation, the organization chart, role-bound steps, and the supervised and autonomous modes. Still open: generating a team from a prompt and most of the S7 primitives (change-proposal queue, result visibility, workspace sync, per-member budgets).
+4. **S8** Planning and delegation: manual first, then semi-automatic and automatic. Delivered: plans as data on the existing engine, named pluggable planners, and saved proposals that wait for a person's decision. Still open: automatic planning, replanning, temporary teams, and the full plan schema.
+5. **S9** Interoperability. The MCP server can start at any time; channels and clients follow the tool contracts. Delivered in part: the MCP server, a Python-only MCP client, confirmation-gated open-in-app actions, and the four executor adapters plus ACP. Still open: the shared-folder channel, A2A, and a client that is configurable from settings.
 6. **S10–S13** Observability and evaluation, routing and local AI, memory and context, and human-in-the-loop improvements. They advance in parallel lanes when their dependencies are met.
-   The disabled-by-default economic routing profile uses classified model levels and current price evidence, with bounded quality-failure escalation and cost telemetry. Claude, Codex, Copilot, and supervised Antigravity (`agy`) executor adapters and their task launch path are implemented but disabled by default (`antigravity_cli` also requires accepting a third-party notice and applies `/usage` quota floors before launch: under 15 % a person can accept the warning for one launch, and 0 % always stops it); their CI coverage uses synthetic executables, and real CLI behavior has not been verified. Real adoption measurements require user authorization and budget.
-7. **S14–S15** S14 includes the three-zone operator GUI at `/gui/` (the one local interface for 1.0), the guided workflow chat, session panels and agent tree, the usage view, and a project work map. It remains a partial delivery: the remaining UI stages continue in S14. The advanced operator interface follows once OpenTelemetry, MCP, and concurrent planning exist.
+   The disabled-by-default economic routing profile uses classified model levels and current price evidence, with bounded quality-failure escalation and cost telemetry. Claude, Codex, Copilot, and supervised Antigravity (`agy`) executor adapters and their task launch path are implemented but disabled by default (`antigravity_cli` also requires accepting a third-party notice and applies `/usage` quota floors before launch: under 15 % a person can accept the warning for one launch, and 0 % always stops it); their CI coverage uses synthetic executables. The real test of 2026-11-24 ran a local Ollama model and Copilot from the GUI; the other executors still have no real measurement. Real adoption measurements require user authorization and budget.
+7. **S14–S15** S14 includes the three-zone operator GUI at `/gui/` (the one local interface for 1.0), the guided workflow chat, session panels and agent tree, the usage view, and a project work map. It also ships work that has no checkbox of its own: the office layer (installable, exportable offices with per-area privacy), ACP conversations with executors, project folders registered from the native dialog, an optional desktop window, the Tasks view, and the GUI in English and Spanish. It remains a partial delivery: the remaining UI stages continue in S14. The advanced operator interface follows once OpenTelemetry, MCP, and concurrent planning exist.
 8. **S16** Presets, examples, and catalog, including reference tool stacks. The research and examples can start early because they do not block the core.
 9. **S17** Security, developer experience, and releases, continuously; **S18** a future M2 generation only if compatibility cannot be kept.
 
@@ -156,7 +156,7 @@ Human control is intended to remain a first-class part of the architecture rathe
 
 ## Collaborative agent teams
 
-**Progress:** `████░░░░░░` 11/26 · 42% <!-- progress -->
+**Progress:** `█████░░░░░` 12/26 · 46% <!-- progress -->
 
 A domain-neutral core for coordinating two or more agents, and the humans who supervise them, on shared work. Software development is one application; the same primitives should serve design, finance, research, operations, or any other domain. Domain-specific behavior lives in team presets and examples that users can extend, and agents can help a user design their own team setup. The protocol is the framework's own and runs on its runs, events, and Human Bridge; A2A or Microsoft Agent Framework may carry messages, but they do not define it.
 
@@ -178,7 +178,7 @@ A domain-neutral core for coordinating two or more agents, and the humans who su
   - [x] Accept a submitted task only after an ordered list of checks passes, including a review by an actor other than its assignee, and close a project stage only when its tasks are delivered.
 - [ ] Check results with visibility rules: a member's own checks stay private to it, shared checks are visible to the team, and one designated reader summarizes each report.
 - [ ] Workspace synchronization after each approved stage, only with each member's confirmation and without losing unfinished work.
-- [ ] Operating modes: supervised (a human approves applying, checking, approving, and publishing; members act only when asked) and autonomous (policy-driven gates, budgets, and sandboxing, escalating to a human on failures, shared resources, or external actions).
+- [x] Operating modes: supervised (a human approves applying, checking, approving, and publishing; members act only when asked) and autonomous (policy-driven gates, budgets, and sandboxing, escalating to a human on failures, shared resources, or external actions).
   - [x] Optional `supervised` and `autonomous` modes (`S7.D1`) on approved teams (`team.yaml` `mode`) and runs (`operating_mode` across Python, HTTP, CLI, and the operator GUI, bound at creation in `operating_mode_set`), pausing supervised role handoffs and write calls while letting autonomous runs run role-permitted ordinary writes (`approval_cause: autonomous`); destructive and external calls and plan approval still wait for a person, and `S7.C1` remains partial (see [`docs/PERMISSIONS.md`](docs/PERMISSIONS.md#run-operating-modes)).
 - [ ] Per-member token and cost budgets and minimal-reading rules.
 - [ ] A resumable status snapshot (stage, milestones, and next action for each member) and human-readable views of communication, progress, and pending decisions.
@@ -220,13 +220,13 @@ Turn a high-level objective into an executable plan for a team the user has defi
 
 ## Team design from a prompt
 
-**Progress:** `████░░░░░░` 4/10 · 40% <!-- progress -->
+**Progress:** `█████░░░░░` 5/10 · 50% <!-- progress -->
 
 Describe what you need in one prompt and get a working team: the agents it recommends, their instructions and responsibilities, and an organization chart. If the prompt already defines the team, the generator formalizes it instead of redesigning it. The result is data — a team definition that is validated, reviewed by a human, and versioned like any bundle or preset — never code in the core.
 
 Roles are not tied to models. A **role** holds rules, skills, contracts, capabilities, and permissions. A **member** is whoever executes: a model, a provider's agent, an external agent, or a human. An **assignment** links them. Recommended bindings (for example a designer on one provider, a researcher on another) are only suggestions from the capability catalog. A single model can play several roles and switch between them, loading each role's rules when a step needs that role.
 
-- [ ] Define the team definition as data: roles (purpose, rules, skills, contracts, capabilities, permissions), members, assignments, relationships (the organization chart), and working rules, reusing the relationship model of the planning area.
+- [x] Define the team definition as data: roles (purpose, rules, skills, contracts, capabilities, permissions), members, assignments, relationships (the organization chart), and working rules, reusing the relationship model of the planning area.
 - [ ] Generate a team definition from a prompt with a meta-workflow that runs on the existing engine: (a) from an objective alone, recommending roles with a short rationale; (b) from a team the user already described, formalizing it and asking about gaps instead of redesigning it.
 - [ ] Validate generated teams with the same rules as bundles (references, contracts, capabilities, least-privilege permissions) and require human approval before any team is created or changed, reusing the human-in-the-loop.
 - [ ] Recommend model or provider bindings per role from the capability catalog and the model router, as editable suggestions; never hard-code vendors in the core, and allow any available member, or a human, to take any role.
@@ -268,7 +268,7 @@ Research which well-known open-source tools make good examples for the most comm
 
 ## Frontend / UI
 
-**Progress:** `████░░░░░░` 10/26 · 38% <!-- progress -->
+**Progress:** `████░░░░░░` 11/26 · 42% <!-- progress -->
 
 `F00` shipped without a graphical interface. The local operator GUI is now available as a local interface, not the final
 product. The Stage 0 run-console prototype has been removed. See
@@ -281,7 +281,7 @@ product. The Stage 0 run-console prototype has been removed. See
 - [x] «Nueva sesión» asks for the mode in the operator GUI: «Orquestador» keeps the guided flow, and «Sesión única» runs one task with a model of the general bundle's catalog or launches it with a connected executor. A picker lists the connected models and executors from a cached status that spends no model, with the check time, quota and the step each one is missing, «Sin comprobar» for a Gemini key not yet used and «Límite alcanzado · vuelve a las HH:MM» (or «sin hora conocida») for a tool at its limit; the executor launch shows its executor, model, effort, quota and agy's notice and waits for «Aprobar y lanzar». Gemini is offered, and Copilot when its local quota cache of the month is valid; enabling an executor stays the person's step.
 - [ ] Stage 1: agent and workflow configuration, once agent, tool, and capability contracts are stable.
   - [x] Choose a workflow and its declared inputs, and set routing preferences with a no-dispatch preview, when creating a run in the operator GUI.
-- [ ] Stage 2: teams, plans, and tasks, to inspect and approve generated plans and follow task execution.
+- [x] Stage 2: teams, plans, and tasks, to inspect and approve generated plans and follow task execution.
 - [ ] Stage 3: tools and interoperability, including pending permissions, channels, MCP, and artifacts.
 - [ ] Stage 4: a more complete experience, including live topology over domain events (see [Advanced operator interface](#advanced-operator-interface)).
 - [ ] Define the frontend architecture and stable API boundary.
@@ -327,9 +327,9 @@ It depends on OpenTelemetry events, MCP tool access, and planning with concurren
 
 ## Memory, context, and project knowledge
 
-**Progress:** `██░░░░░░░░` 2/8 · 25% <!-- progress -->
+**Progress:** `████░░░░░░` 3/8 · 38% <!-- progress -->
 
-- [ ] Add explicit project-scoped memory/context that does not depend on hidden model memory.
+- [x] Add explicit project-scoped memory/context that does not depend on hidden model memory.
 - [ ] Support reusable knowledge packs and structured project context.
 - [ ] Add retrieval and summarization strategies for large project histories.
   - [x] *(CMP)* Estimate context against evidenced model windows, warn before overflow, and compact eligible workflow and task history with validated summaries while retaining originals.
@@ -340,16 +340,16 @@ It depends on OpenTelemetry events, MCP tool access, and planning with concurren
 
 ## Tools, interoperability, and external applications
 
-**Progress:** `██░░░░░░░░` 2/13 · 15% <!-- progress -->
+**Progress:** `███░░░░░░░` 4/13 · 31% <!-- progress -->
 
 **Implemented in part:** versioned tool contracts, a tool registry, namespaced capabilities with configuration-based tool selection, built-in file tools for one declared folder without Git, a local stdio MCP server, and an MCP client that registers operator-configured servers' tools exist (see S5 and S9 in [the stage roadmap](docs/ROADMAP_STAGES.md)). Model-provider adapters do not map their own tool calls yet, agents are not selected by capability, the MCP server does not answer human steps, and the MCP client is not configurable outside Python, so those items stay open.
 
 The core works with generic concepts (tool, capability, provider, channel, permission, external application, request, result, and artifact); anything specific to a model, protocol, or application lives in adapters, plugins, bridges, or providers.
 
-- [ ] Define generic tool contracts (tool request, result, error, and permission request) separate from model-provider adapters; adapters translate into them.
+- [x] Define generic tool contracts (tool request, result, error, and permission request) separate from model-provider adapters; adapters translate into them.
 - [x] Classify tool actions by impact (read, write, destructive, and external side effect) and route approvals through the existing human-in-the-loop mechanism.
 - [ ] Select tools and agents by namespaced capabilities (for example `file.read`, `image.edit`, or `planning.decompose`), starting with deterministic, configuration-based selection.
-- [ ] Allow agents to call approved deterministic tools and external services through controlled contracts.
+- [x] Allow agents to call approved deterministic tools and external services through controlled contracts.
 - [ ] Expose the framework as an MCP server through the same application services as the API (list agents and workflows, create and inspect runs, handle pending human steps, and read artifacts) without exposing internals.
 - [ ] Connect MCP tools as a client, through Microsoft Agent Framework's MCP support or the official MCP SDK, behind the framework's tool abstraction; do not implement a custom MCP protocol.
 - [ ] Add a shared-folder channel: structured requests, responses, and artifacts exchanged through files, with correlation to runs and steps, atomic writes, timeouts, duplicate handling, permissions, and an audit trail, for applications that cannot or should not be automated otherwise. Its request/response envelope can follow the external-delivery importer's pattern (`tools/seguimiento/importar-paquete-nube.ps1`): a structured manifest, integrity hashes, file and path limits, deduplication, and an auditable receipt.
@@ -375,9 +375,9 @@ The core works with generic concepts (tool, capability, provider, channel, permi
 
 ## Security and privacy
 
-**Progress:** `████░░░░░░` 4/10 · 40% <!-- progress -->
+**Progress:** `█████░░░░░` 5/10 · 50% <!-- progress -->
 
-- [ ] Continue enforcing the separation between public source code and private runtime data.
+- [x] Continue enforcing the separation between public source code and private runtime data.
 - [ ] Improve secret-management options beyond local `.env` files.
 - [ ] Add configurable policies for sensitive workloads and local-only execution.
   - [x] Keep sensitive runs off cloud candidates unless a profile and an explicit, verified grant allow the data class (opt-in profiles).
