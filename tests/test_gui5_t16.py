@@ -91,7 +91,10 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
 
 
 # Opens headless Edge with the GUI style sheets (arguments: app.css, new-session.css, Edge, a profile folder) and hands the
-# body `send` and `evaluate` (DevTools protocol) and an empty `cases` list; the end prints `cases` as JSON.
+# body `send` and `evaluate` (DevTools protocol), `resize`, `load` and an empty `cases` list; the end prints `cases` as JSON.
+# `resize(width, height)` sets the viewport; its first call opens the one page that holds the style sheets, since parsing
+# them again for a new page took about 0.3 s per case. `load(markup, selector)` gives each case a new <body> with its markup,
+# so nothing of the case before stays on the page, and its text keeps its accents and symbols.
 EDGE_BOOT = r"""
       import { spawn } from "node:child_process";
       import { readFileSync } from "node:fs";
@@ -137,8 +140,22 @@ EDGE_BOOT = r"""
         // The same structure as help.js.
         const help = '<div class="help-block compact"><div class="hint-row"><span class="hint-text" hidden>Short hint.</span><button type="button" class="help-toggle">?</button></div><div class="help-more" hidden>More.</div></div>';
         const cases = [];
-        const load = async (page, selector) => {
+        let opened = false;
+        const resize = async (width, height) => {
+          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          if (opened) return;
+          const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><title>styles</title><style>${css}</style>`;
           await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
+          for (let i = 0; i < 200; i++) {
+            opened = await evaluate(`document.title === "styles" && document.readyState !== "loading"`);
+            if (opened) return;
+            await new Promise(resolve => setTimeout(resolve, 25));
+          }
+          throw new Error("Edge did not open the page with the style sheets");
+        };
+        const load = async (markup, selector) => {
+          await evaluate(`(() => { const body = document.createElement("body"); body.innerHTML = ${JSON.stringify(markup)};
+            document.body.replaceWith(body); })()`);
           for (let i = 0; i < 20; i++) {
             if (await evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`)) break;
             await new Promise(resolve => setTimeout(resolve, 25));
@@ -168,7 +185,7 @@ def test_composer_control_widths_in_edge(tmp_path):
     # The same structure as ModelPicker's no-model chip and ComposerSendButton.
     body = r"""
         for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
-          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          await resize(width, height);
           for (const lang of ["en", "es"]) for (const office of [false,true]) for (const helpOn of [false,true]) {
             const mode = lang === "es" ? "Sesión única" : "Single session";
             const model = lang === "es" ? "Modelos sin comprobar" : "Models not checked";
@@ -181,12 +198,7 @@ def test_composer_control_widths_in_edge(tmp_path):
             const controls = `<div class="ns-box-controls">${plus}${picker}${sendButton}</div>`;
             const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}</form>`;
             const composer = `<div class="ns-composer-shell">${context}${form}</div>`;
-            const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns">${composer}</div></main>`;
-            await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
-            for (let i = 0; i < 20; i++) {
-              if (await evaluate("Boolean(document.querySelector('.ns-box-controls'))")) break;
-              await new Promise(resolve => setTimeout(resolve, 25));
-            }
+            await load(`<main class="content"><div class="ns">${composer}</div></main>`, ".ns-box-controls");
             const result = await evaluate(`(() => {
               document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};
               const bar = document.querySelector('.ns-box-controls');
@@ -277,12 +289,12 @@ def test_folder_row_stays_on_one_row_above_the_context_in_edge(tmp_path):
           return `<div class="ns-folder"><div class="ns-folder-bar"><div class="ns-folder-wrap"><button type="button" class="ns-folder-btn" aria-expanded="false"><span class="ns-folder-btn-label">${label}</span>${pathText}<span class="ns-folder-chevron" aria-hidden="true"></span></button></div>${pill}${help}</div></div>`;
         };
         for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
-          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          await resize(width, height);
           for (const lang of ["en", "es"]) for (const kind of ["none", "short", "long", "gone"]) for (const helpOn of [false, true]) {
             const text = texts[lang];
             const context = `<div class="ns-composer-context"><div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>Example Café</option></select>${help}</div><div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">Mode</label><select id="ns-mode-select"><option>${text.mode}</option></select>${help}</div></div>`;
             const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea></form>`;
-            const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns"><div class="ns-composer-shell">${folderRow(text, kind)}${context}${form}</div></div></main>`;
+            const page = `<main class="content"><div class="ns"><div class="ns-composer-shell">${folderRow(text, kind)}${context}${form}</div></div></main>`;
             await load(page, ".ns-folder-bar");
             const result = await evaluate(`(() => {
               document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};
@@ -389,7 +401,7 @@ def test_coordinator_single_and_executor_keep_one_bar_row_and_the_box_in_place_i
             + `<div class="ns-picker-details">${connect(x)}</div>`};
         const slot = (kind, inner) => `<div class="ns-control-slot ${kind}">${inner}<div class="ns-control-help">${help}</div></div>`;
         for (const [width, height] of [[375,812],[390,844],[1280,800]]) {
-          await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
+          await resize(width, height);
           for (const lang of ["en", "es"]) for (const helpOn of [false, true]) for (const kind of ["coordinator", "single", "executor"]) {
             const x = texts[lang];
             const heading = kind === "coordinator" ? `<h1 class="ns-title">${x.title[kind]}</h1>` : `<h2 class="ns-title">${x.title[kind]}</h2><p class="sr-only">Lead.</p>`;
@@ -405,7 +417,7 @@ def test_coordinator_single_and_executor_keep_one_bar_row_and_the_box_in_place_i
             const controls = `<div class="ns-box-controls">${slot("ns-plus-slot", plus)}${slot("ns-model-slot", picker)}${slot("ns-send-slot", sendButton)}</div>`;
             const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}</form>`;
             const where = `<div class="ns-where" role="status"><span><strong>${x.where}</strong> ${x.none}</span></div>`;
-            const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}</style><main class="content"><div class="ns ns-welcome">${intro}<div class="ns-composer-shell">${folder}${context}${form}</div>${where}</div></main>`;
+            const page = `<main class="content"><div class="ns ns-welcome">${intro}<div class="ns-composer-shell">${folder}${context}${form}</div>${where}</div></main>`;
             await load(page, ".ns-box-controls");
             const result = await evaluate(`(() => {
               document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};

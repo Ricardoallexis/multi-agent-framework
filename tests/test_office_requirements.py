@@ -155,15 +155,35 @@ def _install_demo(services, tmp_path, *, areas=("reception", "proposal"), overri
     return services.offices.import_folder(folder, actor="user:local")
 
 
-def test_requirements_route(tmp_path):
-    from fastapi.testclient import TestClient
+class NoOllama:
+    """A local Ollama that is running on this machine must not add its models to the candidates."""
+
+    def health(self):
+        return {"available": False}
+
+
+def _services_without_this_computer(tmp_path):
+    """Mock services that read nothing of the machine running the tests: no app detection, no local Ollama, and empty
+    app folders instead of ~/.claude, ~/.codex, ~/.copilot and the agy folder (the quota check reads their files)."""
     from test_offices_install import make_settings
-    from multiagent.api import create_app
     from multiagent.services import ApplicationServices
 
-    services = ApplicationServices.create(make_settings(tmp_path / "local"), dry_run=True)
+    settings = make_settings(tmp_path / "local")
+    homes = tmp_path / "homes"
+    settings.gui_claude_home, settings.gui_codex_home = homes / "claude", homes / "codex"
+    settings.gui_copilot_home, settings.gui_antigravity_home = homes / "copilot", homes / "agy"
+    services = ApplicationServices.create(settings, dry_run=True)
+    services.connections.detector = lambda **kw: {}
+    services.system.adapters["ollama"] = NoOllama()
+    return services
+
+
+def test_requirements_route(tmp_path):
+    from fastapi.testclient import TestClient
+    from multiagent.api import create_app
+
+    services = _services_without_this_computer(tmp_path)
     try:
-        services.connections.detector = lambda **kw: {}
         calls: list[str] = []
 
         class CountingAdapter:
@@ -195,19 +215,8 @@ def test_requirements_route(tmp_path):
 
 
 def test_service_candidates_in_mock_cover_model_requirements_only(tmp_path):
-    from test_offices_install import make_settings
-    from multiagent.services import ApplicationServices
-
-    class NoOllama:
-        """A local Ollama that is running on this machine must not add its models to the candidates."""
-
-        def health(self):
-            return {"available": False}
-
-    services = ApplicationServices.create(make_settings(tmp_path / "local"), dry_run=True)
+    services = _services_without_this_computer(tmp_path)
     try:
-        services.connections.detector = lambda **kw: {}
-        services.system.adapters["ollama"] = NoOllama()
         found = {c["id"]: c for c in services.offices.requirements_candidates()}
         assert found["mock"]["local"] is True and found["mock"]["label"] == "Mock (example)"
         assert not any(c["kind"] == "executor" for c in found.values())

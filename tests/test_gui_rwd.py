@@ -506,7 +506,8 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
           const rel = urlPath.slice("/gui/static/".length);
           const full = resolve(staticDir, rel);
           if (full.startsWith(staticDir) && existsSync(full)) {
-            res.writeHead(200, { "Content-Type": MIME[extname(full)] || "application/octet-stream" });
+            // The files do not change during the run: Edge keeps them between cases, and each case still opens a new page.
+            res.writeHead(200, { "Content-Type": MIME[extname(full)] || "application/octet-stream", "Cache-Control": "max-age=3600" });
             res.end(readFileSync(full));
             return;
           }
