@@ -56,4 +56,4 @@ Run a private pilot's real work through the framework from the GUI: read-only re
 - At most 1 review round and 2 delegations per task. Non-blocking findings go straight to the Icebox (§6); opening new cards derived from reviews is forbidden.
 
 ## 6. Icebox (frozen until the user takes it out)
-Holds all the proposals in `PROPUESTAS.md`, `ideas\prompts.json`, `ORQ-T56`, `CAP Wave 3` and non-critical improvements.
+Holds all the proposals in `PROPUESTAS.md`, `ideas\prompts.json`, `CAP Wave 3` and non-critical improvements.

@@ -123,7 +123,7 @@ Provider-reported token usage per run, agent, step, and attempt, with duration a
 | S4.D2 | A resource-aware scheduler (CPU, RAM, GPU/VRAM, provider limits) that works with any backend. | S4.D1 |
 
 **Parallel:** S4.A2 and S4.A3; S4.C and S4.D after S4.B2.
-**Delivered in part:** the interface, the native and Mock backends and the conformance suite (S4.A and S4.B). Runs of a registered bundle still build the native engine directly. Several workers with controlled concurrency (S4.D1) are done. S4.D2 is partly done: the provider limits and the concurrency modes (eco, normal, performance, maximum) live in `multiagent/services/concurrency.py` and the worker applies them; CPU, RAM, and GPU are not read. The optional Microsoft Agent Framework backend (S4.C) remains planned.
+**Delivered in part:** the interface, the native and Mock backends and the conformance suite (S4.A and S4.B). Runs of a registered bundle still build the native engine directly. Several workers with controlled concurrency (S4.D1) are done. S4.D2 is partly done: the provider limits and the concurrency modes (eco, normal, performance, maximum) live in `multiagent/services/concurrency.py` and the worker applies them; only the CPU count is read, and CPU, RAM, and GPU load are not measured. The optional Microsoft Agent Framework backend (S4.C) remains planned.
 **Acceptance:** every existing workflow runs unchanged on the native backend; the conformance suite passes for native and Mock; the optional backend installs as an extra and passes the same suite.
 **Example:** `multiagent run --backend native` and, with the extra installed, `--backend maf` produce the same run record.
 

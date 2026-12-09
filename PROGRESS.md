@@ -16,7 +16,7 @@ Percentages are **counted, not estimated**: each checkbox in the roadmap weighs 
 | Research and knowledge workflows | `█░░░░░░░░░` 14% | 1 of 7 |
 | Content, branding, and production | `░░░░░░░░░░` 0% | 0 of 8 |
 | Human-in-the-loop | `███████░░░` 73% | 8 of 11 |
-| Collaborative agent teams | `█████░░░░░` 46% | 12 of 26 |
+| Collaborative agent teams | `████░░░░░░` 42% | 11 of 26 |
 | Planning, delegation, and team orchestration | `█████░░░░░` 45% | 10 of 22 |
 | Team design from a prompt | `█████░░░░░` 50% | 5 of 10 |
 | Preset sharing and community catalog | `███░░░░░░░` 30% | 3 of 10 |
@@ -29,7 +29,7 @@ Percentages are **counted, not estimated**: each checkbox in the roadmap weighs 
 | Security and privacy | `█████░░░░░` 50% | 5 of 10 |
 | Developer experience and distribution | `░░░░░░░░░░` 0% | 0 of 9 |
 | Open source, licensing, and sustainability | `███░░░░░░░` 33% | 2 of 6 |
-| **All roadmap items** | **39%** | **95 of 246** |
+| **All roadmap items** | **38%** | **94 of 246** |
 <!-- progress:table:end -->
 
 ## MVP 1.0 — released in `M1-B03-F01` (package `1.0.0`)
