@@ -54,8 +54,8 @@ HARNESS = """
       const { typeAttr, ...rest } = props;
       const el = {
         isConnected: true,
-        getAttribute: (n) => (n === "aria-describedby" ? "help-x-hint" : n === "type" && typeAttr !== undefined ? typeAttr : null),
-        closest() { return el; },
+        getAttribute: (n) => (n === "aria-describedby" ? "help-x-hint" : n === "type" && typeAttr !== undefined ? typeAttr : n === "title" ? (rest.title || null) : null),
+        closest(selector) { return String(selector).includes("aria-describedby") || el.inPopup ? el : null; },
         contains: (n) => n === el,
         matches: (sel) => sel === ":focus-visible" ? focusVisible : true,
         getBoundingClientRect: () => ({ left: 100, right: 130, top: 10, bottom: 40 }),
@@ -226,7 +226,7 @@ def test_installing_twice_on_the_same_document_adds_no_second_set_of_listeners()
 
 
 @needs_node
-def test_focusin_skips_text_inputs_while_hover_and_long_press_and_non_text_focus_still_work():
+def test_text_inputs_open_no_hint_by_focus_hover_or_long_press_and_non_text_focus_still_works():
     out = scenario("""
       const textSpecs = [
         ["textarea", { localName: "textarea" }],
@@ -292,8 +292,9 @@ def test_focusin_skips_text_inputs_while_hover_and_long_press_and_non_text_focus
       console.log(JSON.stringify({ focusBlocked, hoverAndTouch, nonTextShown }));
     """)
     assert all(out["focusBlocked"].values()), out["focusBlocked"]
+    # GUI5-T37: the hint over a text box covers what is typed, so hover and long press no longer open it either.
     for name, states in out["hoverAndTouch"].items():
-        assert states == {"hoverOpen": True, "hoverClosed": True, "touchOpen": True, "touchClosed": True}, (name, states)
+        assert states["hoverOpen"] is False and states["touchOpen"] is False, (name, states)
     assert all(out["nonTextShown"].values()), out["nonTextShown"]
 
 

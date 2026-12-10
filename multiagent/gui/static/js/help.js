@@ -61,8 +61,9 @@ const HOLD_DELAY = 500;
 const GAP = 8;
 const TEXT_INPUT_TYPES = new Set(["", "text", "search", "email", "url", "tel", "password", "number"]);
 
-// Editable text controls match :focus-visible on every focus (including touch, click, and programmatic focus), so focusin
-// must not pop the hint over adjacent buttons; mouse hover and touch long-press still open it.
+// Editable text controls match :focus-visible on every focus (including touch, click, and programmatic focus), and a hint over
+// the box covers what the person is typing, so none of the pointer, touch or focus paths opens it there; the help of a text box
+// stays on its compact «?» and in aria-describedby.
 export function isTextInput(control) {
   if (!control) return false;
   if (control.isContentEditable === true) return true;
@@ -85,12 +86,20 @@ export function hintSourceFor(control, doc = document) {
 }
 
 // Pure placement: where a pop of size {width,height} goes next to the control rect, inside the viewport {width,height}.
-export function placeHint(rect, size, viewport, gap = GAP) {
+// Inside a popup (a menu, a popover, a dialog) the pop never goes above or below the control, because it would cover the next
+// option: it goes right, then left, and if neither fits the side is "none" and no hint shows.
+export const POPUP_SELECTOR = ".ns-plus-menu, .ns-auto-popover, .ns-folder-menu, [role=dialog], [role=menu], [role=listbox]";
+export function placeHint(rect, size, viewport, gap = GAP, inPopup = false) {
   const fitsBelow = rect.bottom + gap + size.height <= viewport.height;
   const fitsAbove = rect.top - gap - size.height >= 0;
   const fitsRight = rect.right + gap + size.width <= viewport.width;
   const fitsLeft = rect.left - gap - size.width >= 0;
-  const side = fitsBelow ? "bottom" : fitsAbove ? "top" : fitsRight ? "right" : fitsLeft ? "left" : "bottom";
+  if (inPopup) {
+    const popupSide = fitsRight ? "right" : fitsLeft ? "left" : "none";
+    if (popupSide === "none") return { side: "none", left: 0, top: 0 };
+  }
+  const side = inPopup ? (fitsRight ? "right" : "left")
+    : fitsBelow ? "bottom" : fitsAbove ? "top" : fitsRight ? "right" : fitsLeft ? "left" : "bottom";
   const clamp = (value, max) => Math.max(0, Math.min(value, Math.max(0, max)));
   let left;
   let top;
@@ -102,6 +111,10 @@ export function placeHint(rect, size, viewport, gap = GAP) {
     top = clamp(rect.top + (rect.bottom - rect.top) / 2 - size.height / 2, viewport.height - size.height);
   }
   return { side, left: Math.round(left), top: Math.round(top) };
+}
+
+function hasOwnTitle(control) {
+  return typeof control.getAttribute === "function" && Boolean(String(control.getAttribute("title") || "").trim());
 }
 
 export function installHoverHint(doc = document) {
@@ -175,7 +188,9 @@ export function installHoverHint(doc = document) {
     }
     const rect = control.getBoundingClientRect();
     const box = el.getBoundingClientRect();
-    const where = placeHint(rect, { width: box.width, height: box.height }, { width: win.innerWidth, height: win.innerHeight });
+    const inPopup = typeof control.closest === "function" && Boolean(control.closest(POPUP_SELECTOR));
+    const where = placeHint(rect, { width: box.width, height: box.height }, { width: win.innerWidth, height: win.innerHeight }, GAP, inPopup);
+    if (where.side === "none") { hide(); return; }
     el.classList.remove("hint-top", "hint-bottom", "hint-left", "hint-right");
     el.classList.add("hint-" + where.side);
     el.style.setProperty("left", where.left + "px");
@@ -190,8 +205,10 @@ export function installHoverHint(doc = document) {
   doc.addEventListener("pointerover", (event) => {
     if (event.pointerType === "touch") return;
     const control = controlOf(event.target);
-    if (!control) return;
+    if (!control || isTextInput(control)) return;
     if (control === current) { win.clearTimeout(hideTimer); return; }
+    // A control with its own `title` already shows the browser's tooltip on hover: no second hint (the keyboard focus still opens it).
+    if (hasOwnTitle(control)) return;
     win.clearTimeout(showTimer);
     showTimer = win.setTimeout(() => show(control), HOVER_DELAY);
   });
@@ -218,7 +235,7 @@ export function installHoverHint(doc = document) {
     }
     if (event.pointerType !== "touch") return;
     const control = controlOf(event.target);
-    if (!control) return;
+    if (!control || isTextInput(control)) return;
     win.clearTimeout(holdTimer);
     holdTimer = win.setTimeout(() => show(control), HOLD_DELAY);
   });

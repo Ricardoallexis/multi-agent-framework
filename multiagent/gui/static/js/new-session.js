@@ -612,11 +612,23 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   const onSubmit = folderBlocked ? () => {} : submitTask;
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
+  const menuBox = useRef(null);
   const lastResetKey = useRef(resetKey);
   const projectAvailable = showProject && projects.length > 0;
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
   const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable;
   useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
+  // GUI5-T37: the open «＋» menu also closes with a press outside it and its button (the same pattern as SinglePicker).
+  useEffect(() => {
+    if (!menuOpen || typeof document === "undefined" || typeof document.addEventListener !== "function") return undefined;
+    const outside = (event) => {
+      const target = event.target;
+      if (menuButton.current?.contains?.(target) || menuBox.current?.contains?.(target)) return;
+      setMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [menuOpen]);
   useEffect(() => {
     if (lastResetKey.current === resetKey) return;
     lastResetKey.current = resetKey;
@@ -634,7 +646,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label><${Help} topic="chat.composer" compact=${true} /></div>
     <textarea id="ns-composer-input" ref=${inputRef} rows=${rows} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
       aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
-      onInput=${(event) => onTask(event.target.value)} onKeyDown=${(event) => {
+      onInput=${(event) => { setMenuOpen(false); onTask(event.target.value); }} onKeyDown=${(event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
           event.preventDefault(); if (!event.repeat) onSubmit(event.currentTarget.value);
         }
@@ -645,12 +657,16 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
         // Esc on the help beside «＋» closes the open menu too (an open help text closes first and prevents the default).
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}>
-        <div class="ns-plus-wrap" hidden=${!menuAvailable} onKeyDown=${(event) => {
+        <div class="ns-plus-wrap" hidden=${!menuAvailable} onfocusout=${(event) => {
+        // Focus moving to something outside «＋» and its menu closes the menu (a null target, as on a window blur, does not).
+        const next = event.relatedTarget;
+        if (menuOpen && next && !event.currentTarget.contains?.(next)) setMenuOpen(false);
+      }} onKeyDown=${(event) => {
         // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋».
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
         ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}>＋</button>
-        ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" role="group" aria-label=${t("new_session.more_options")}>
+        ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" ref=${menuBox} role="group" aria-label=${t("new_session.more_options")}>
           ${allowExecutor && html`<button type="button" disabled=${executorActive} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${t("new_session.use_executor")}</button>
           <${Help} topic="chat.executor_launch" compact=${true} />`}
