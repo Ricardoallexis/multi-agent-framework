@@ -178,9 +178,14 @@ class ExecutorActivationServices:
             return {}
 
     def _detect(self, chosen: Mapping[str, str]) -> dict:
-        """The detector, told of the chosen files only when there are some (so it is called as before otherwise)."""
+        """The detector, told of the chosen files only when there are some (so it is called as before otherwise).
+
+        GUI5-T35: the four apps are measured together and without the machine requirements. The fingerprint reads only the
+        facts of each app (file, version, account, session), so it sees the same changes as before.
+        """
         extra = {"configured_paths": dict(chosen)} if chosen else {}
-        return self.detector(cwd=Path.cwd(), context="packaged_process", include_antigravity=True, **extra)
+        return self.detector(cwd=Path.cwd(), context="packaged_process", include_antigravity=True,
+                             parallel_apps=True, include_requirements=False, **extra)
 
     @property
     def _dir(self) -> Path:
@@ -367,25 +372,26 @@ class ExecutorActivationServices:
 
     def status(self) -> list[dict[str, Any]]:
         entries = self._read()
+        searched = self._discovery_allowed()
+        # GUI5-T35: one detection serves every check below (before, each active app and the missing ones measured again).
+        report: Mapping[str, Any] | None = None
+        if searched and any(executor_id not in entries or entries[executor_id]["paused"] is None for executor_id in _APPS):
+            try:
+                report = self._detect(self._chosen())
+            except Exception:  # noqa: BLE001
+                report = {}
         # A status refresh must expose drift even when no new launch was attempted.
         for executor_id, entry in entries.items():
             if entry["paused"] is None:
                 if executor_id == "codex_acp" and self._acp_probe_required(executor_id):
                     continue  # evidence is process-local; a restart requires a new probe, not a new activation
                 try:
-                    self.check_launch(executor_id)
+                    self.check_launch(executor_id, report)
                 except ServiceError as exc:
                     if exc.details.get("reason") not in {"executor_paused_changed", "executor_stopped_by_person",
                                                          "acp_probe_required"}:
                         raise
         entries = self._read()
-        report: Mapping[str, Any] | None = None
-        searched = self._discovery_allowed()
-        if searched and any(executor_id not in entries for executor_id in _APPS):
-            try:
-                report = self._detect(self._chosen())
-            except Exception:  # noqa: BLE001
-                report = {}
         foreign = self._kill_state() == "foreign"
         rows = []
         for executor_id in EXECUTOR_IDS:
@@ -629,8 +635,11 @@ class ExecutorActivationServices:
         return {"probe_required": bool(seen["installed"] and seen.get("probed") is False)}
 
     # -------- every launch (rule 5) --------
-    def check_launch(self, executor_id: str) -> None:
-        """Called before a launch. An executor the person did not activate here is not this service's business."""
+    def check_launch(self, executor_id: str, report: Mapping[str, Any] | None = None) -> None:
+        """Called before a launch. An executor the person did not activate here is not this service's business.
+
+        ``report`` is a detection the caller just made for every app (``status`` shares one); without it the app is measured.
+        """
         with self._lock:
             entry = self._read().get(executor_id)
         if entry is None:
@@ -649,11 +658,12 @@ class ExecutorActivationServices:
         if executor_id in _APPS and not self._discovery_allowed():
             # EXA-T05: without the person's answer nothing is measured, so no change can be seen: the activation stays as it is.
             return
-        self._pause_if_changed(executor_id, entry)
+        self._pause_if_changed(executor_id, entry, report)
 
-    def _pause_if_changed(self, executor_id: str, entry: Mapping[str, Any]) -> None:
+    def _pause_if_changed(self, executor_id: str, entry: Mapping[str, Any],
+                          report: Mapping[str, Any] | None = None) -> None:
         """Compare the activated fingerprint with today's; a change pauses the activation and raises."""
-        current = self.fingerprint(executor_id)
+        current = self._observe(self._check(executor_id), report)["fingerprint"]
         changes = compare(entry["fingerprint"], current)
         if not changes:
             return

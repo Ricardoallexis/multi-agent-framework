@@ -427,12 +427,62 @@ function tlsButton(button) {
   return { trust: button.trust, label: button.label };
 }
 
+// GUI5-T35: which rows the page measures after painting the snapshot: the ones nobody measured (`measured: false`) and the ones
+// measured before the page opened (`checked_at` older than `openedAt`). Same order as the payload.
+export function rowsToCheck(payload, openedAt) {
+  const rows = Array.isArray(payload?.connections) ? payload.connections : [];
+  const opened = Date.parse(openedAt);
+  return rows.filter((row) => row && (EXECUTOR_IDS.includes(row.id) || MODEL_IDS.includes(row.id))).filter((row) => {
+    if (row.measured === false) return true;
+    const checked = Date.parse(row.checked_at);
+    return Number.isNaN(checked) || Number.isNaN(opened) || checked < opened;
+  }).map((row) => row.id);
+}
+
+// Runs `checkOne(id)` for every id, at most `limit` at a time (the server answers each one on its own thread). Each row leaves the
+// «checking» state by itself: `onDone(row, id)` when it answers, `onFail(id, error)` when it does not. Resolves with the counts.
+export async function runRowChecks(ids, checkOne, { limit = 4, onDone = () => {}, onFail = () => {} } = {}) {
+  const queue = [...ids];
+  const counts = { ok: 0, failed: 0 };
+  async function worker() {
+    while (queue.length > 0) {
+      const id = queue.shift();
+      try {
+        const row = await checkOne(id);
+        counts.ok += 1;
+        onDone(row, id);
+      } catch (failure) {
+        counts.failed += 1;
+        onFail(id, failure);
+      }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, worker));
+  return counts;
+}
+
+// Marks the rows `ids` of a payload as being measured (`"checking"`) or as not measurable (`"failed"`) with `ui_state`; `null` clears
+// the mark. The answer of the server replaces the whole row, so a row that was checked never keeps its mark.
+export function markRows(payload, ids, state) {
+  if (!payload || !Array.isArray(payload.connections)) return payload;
+  const wanted = new Set(ids);
+  return { ...payload, connections: payload.connections.map((row) => {
+    if (!wanted.has(row.id)) return row;
+    const { ui_state: _old, ...rest } = row;
+    return state ? { ...rest, ui_state: state } : rest;
+  }) };
+}
+
 function buildEntry(row, kind, setupStatus, mode, activation = null) {
+  const checking = row.ui_state === "checking";
+  const checkFailed = row.ui_state === "failed";
+  const blank = row.measured === false;   // GUI5-T35: nothing is known about this row yet, so nothing of it is drawn
+  const blankText = () => (checking ? t("ext.apps.checking") : t("ext.apps.unknown"));
   const perm = setupStatus?.permissions?.[row.id] || null;
   const activationRow = kind === "executor" ? activation : null;
   const unsearched = isUnsearched(row);   // EXA-T05: «Not searched yet» says nothing about the app: no activation state is drawn
   const notMeasured = wasNotMeasured(row) && kind === "executor";
-  const activationViewModel = kind === "executor" && !unsearched ? activationView(row, activationRow) : null;
+  const activationViewModel = kind === "executor" && !unsearched && !blank ? activationView(row, activationRow) : null;
   const conflict = activationViewModel?.state === "ready" &&
     (row.installed === false || ["probe_failed", "timed_out", "uninterpretable"].includes(row.version_result));
   const view = conflict
@@ -441,16 +491,22 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
   // Without the answer of the server the chip stays what it was: an executor enabled by hand is «Listo», not «Listo para activar».
   // ACP-T04: an adapter that is installed but not probed is waiting for «Comprobar», not «Listo para activar».
   const acpProbing = row.id === ACP_ID && view?.state === "ready" && (row.missing_step === "probe" || activationRow?.probe_required === true);
-  const chip = statusChipFor(row, activationRow && !acpProbing ? view : null);
+  const chip = checking
+    ? (blank ? { status: "checking", label: t("ext.apps.checking") } : { status: "updating", label: t("ext.apps.updating") })
+    : checkFailed && blank
+      ? { status: "unknown", label: t("ext.apps.status.unknown") }
+      : statusChipFor(row, activationRow && !acpProbing ? view : null);
   const limited = row.available !== true && (Boolean(row.limit) || row.reason === "limit_reached" || row.reason === "quota_paused");
-  const reasonText = row.available || unsearched
+  const reasonText = row.available || unsearched || blank
     ? null
     : limited
       ? limitReachedText(row.limit || row.resets_at || row.paused_until)
       : (REASONS[row.reason] ? t(REASONS[row.reason]) : row.reason || t("ext.apps.reason.unavailable") + ".");
-  const action = unsearched ? null : missingAction(row, kind, setupStatus, mode);
+  const action = unsearched || blank ? null : missingAction(row, kind, setupStatus, mode);
   return {
     unsearched,
+    checking,
+    checkFailed,
     id: row.id,
     kind,
     label: LABELS[row.id] || row.id,
@@ -458,23 +514,23 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
     defaultOpen: isPendingStep(row),
     missingLine: missingSummaryLine(row, action, chip, reasonText),
     chip,
-    installed: notMeasured ? t("ext.apps.discovery.unsearched") : installedLabel(row, kind),
-    version: notMeasured ? t("ext.apps.discovery.unsearched") : row.version || (kind === "model" && row.id !== "ollama"
+    installed: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : installedLabel(row, kind),
+    version: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : row.version || (kind === "model" && row.id !== "ollama"
       ? t("ext.apps.not_applicable")
       : ["probe_failed", "timed_out", "uninterpretable"].includes(row.version_result)
         ? t("ext.apps.version_unchecked", { reason: t(VERSION_FAILURES[row.version_result]) })
         : t("ext.apps.version.no_data")),
-    session: notMeasured ? t("ext.apps.discovery.unsearched") : sessionLabel(row, kind),
-    enabled: enabledLabel(row),
+    session: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : sessionLabel(row, kind),
+    enabled: blank ? blankText() : enabledLabel(row),
     permissions: permissionSummary(row.id, perm, kind),
     quota: row.id === "gemini" ? [t("ext.apps.gemini.no_quota")] : quotaLines(row.quota),
     warning: quotaWarningText(row.warning),
     canProbe: kind === "model",
-    acp: row.id === ACP_ID ? acpView(row, activationRow) : null,
+    acp: row.id === ACP_ID && !blank ? acpView(row, activationRow) : null,
     activation: view,
     tlsFix: tlsButton(row.tls_fix),
     tlsRevert: tlsButton(row.tls_revert),
-    executable: kind === "executor" ? executableView(row) : null,   // EXA-T17
+    executable: kind === "executor" && !blank ? executableView(row) : null,   // EXA-T17
     reasonText,
     checkedAt: row.detection_observed_at || row.checked_at || null,
     action,

@@ -525,9 +525,17 @@ approval is a person's click.
 **Apps y agentes** (`#apps`, the extension `multiagent/gui/static/extensions/apps/`) shows
 the same connection status as the picker, in full, and only the step each tool is
 missing. The executors (Claude Code, Codex CLI, GitHub Copilot CLI, Antigravity) come
-first and the models (Gemini, OpenAI, Ollama) after them. **Actualizar** reads the lists
-again from `GET /gui/api/connections` and `GET /gui/api/setup/status`; it spends no model
-and opens nothing.
+first and the models (Gemini, OpenAI, Ollama) after them. The screen paints at once from
+`GET /gui/api/connections?cached=1`, which answers what the server already knows without
+detecting any app or reading any quota (a row nobody measured comes as `measured: false`
+with its name). The guide, the activations and the composer options load apart and each one
+paints when its answer arrives, with its own notice if it fails. Every row that was not
+measured, or was measured before the page opened, says **Checking…** (**Updating…** when it
+had data) and asks for its own `POST /gui/api/connections/{id}/check`, four at a time; the
+row updates by itself, or says "Could not check this app. Try again." and keeps **Volver a
+comprobar**. **Actualizar** does the same for every row. The server measures one `list()` at
+a time, reads the plan quotas once per `list()`, and does not make the checks of different
+rows wait for each other. It spends no model and opens nothing.
 
 **Search for apps on this computer.** Until the person answers **Search once** in the card
 at the top, the screen starts nothing when it opens: every app row says "Not searched yet"
@@ -983,7 +991,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/inbox/policy` | Whether the availability policy is on and, when it is not, the reason (read only). |
 | `GET /gui/api/pending/background` | Runs that are `running` or `queued`, for «En fondo» in «Pendientes» (read only). |
 | `GET /gui/api/runs/{id}/tool-approval/preview?permission_request_id=` | Content and diff of a pending `file.write` approval, only when the rebuilt arguments match its fingerprint; writes nothing. |
-| `GET /gui/api/connections`, `POST /gui/api/connections/{id}/check` | Cached connection facts for the seven model providers and executor apps, or a fresh check of one; no model is called and no key value is returned. |
+| `GET /gui/api/connections`, `POST /gui/api/connections/{id}/check` | Connection facts for the seven model providers and executor apps (`?cached=1` returns only what is known, without measuring), or a fresh check of one; no model is called and no key value is returned. |
 | `GET /gui/api/connections/discovery`, `PUT /gui/api/connections/discovery` | The person's answer to **Search for apps on this computer** (`{answer, at, by}`, read only), or saving it (`{"answer"}`, `accepted` or `declined`, GUI token only); saving `accepted` makes the first measurement and answers it with the connections. No `/api/v1` route or CLI command writes it. |
 | `GET /gui/api/setup/status` | For «Apps y agentes»: whether launching is allowed (`gui_allow_launch`) and the console is supported, the read-only presence of each permission template, and the fixed, dated install and sign-in plans (read only; no template file is read, only checked for presence). |
 | `POST /gui/api/setup/console` | Open the visible Windows console for a fixed `install` or `login` step of a tool; the body is only `{"id", "step"}` (any other field is 422, an unsupported step 400). It answers `202` with a `console_id` as soon as the console starts, without waiting for it to close (`200` when the step has nothing to open). It answers `403 launch_disabled` when `gui_allow_launch` is off, `409 console_already_open` while another console is open and `409 launch_unsupported` outside Windows. |

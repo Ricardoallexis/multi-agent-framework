@@ -35,6 +35,11 @@ IDS = ("gemini", "openai", "ollama", "claude_cli", "codex_cli", "codex_acp", "co
 APPS = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot", "antigravity_cli": "agy"}
 ACP_CONNECTION_ID = "codex_acp"
 ACP_EXECUTOR_ID = "codex_cli"
+# GUI5-T35: the name of each row in the snapshot of rows nobody measured yet (the page draws it while the row is checked).
+LABELS = {"gemini": "Gemini", "openai": "OpenAI", "ollama": "Ollama", "claude_cli": "Claude Code", "codex_cli": "Codex CLI",
+          "codex_acp": "Codex ACP", "copilot_cli": "GitHub Copilot CLI", "antigravity_cli": "Antigravity (agy)"}
+# GUI5-T35: how old a measured row may be for the composer options to use the snapshot instead of measuring again.
+SNAPSHOT_MAX_AGE_SECONDS = 30.0
 # How a person installs the Codex ACP adapter. It is shown as read-only data (row ``install``); the product never runs it.
 # Revalidated by the orchestrator on 2026-11-26 against registry.npmjs.org: 2.12.0 exists and is Apache-2.0;
 # 2.12.1, published the same day, is not adopted yet.
@@ -115,7 +120,11 @@ class ConnectionServices:
         self._paths_cache: tuple[tuple[Any, ...], dict[str, dict[str, Any]]] | None = None
         self._acp_probe = acp_probe
         self._last: dict[str, dict[str, Any]] = {}
-        self._batch_detection: dict[str, Any] | None = None
+        # GUI5-T35: one ``list()`` at a time (two at once measured the same apps twice), and one ``check()`` per row at a
+        # time. Checks of different rows run together: the page asks for them in parallel.
+        self._list_lock = threading.Lock()
+        self._row_locks: dict[str, threading.RLock] = {}
+        self._row_locks_guard = threading.Lock()
         self._probed: dict[str, str] = {}      # the outcome of the last "Test connection" of each provider
         self._acp_probe_result: dict[str, Any] | None = None
         self._acp_probe_path: str | None = None
@@ -164,7 +173,6 @@ class ConnectionServices:
         self._services.gui_settings.set_app_discovery(answer, actor=actor, channel=channel)
         for identifier in APPS:
             self._last.pop(identifier, None)       # the next list() measures again, or says "not searched yet"
-        self._batch_detection = None
         return {"discovery": self.discovery(), **self.list()}
 
     def _app_unmeasured(self, identifier: str) -> bool:
@@ -173,41 +181,94 @@ class ConnectionServices:
             return True
         return (row.get("discovery") == CONSENT_REQUIRED) == self.discovery_allowed()
 
-    def list(self) -> dict[str, Any]:
-        allowed = self.discovery_allowed()
-        if allowed and any(self._app_unmeasured(identifier) for identifier in APPS):
+    def _detection_observed_at(self) -> str | None:
+        return max(
+            (self._last[identifier].get("detection_observed_at") for identifier in APPS
+             if identifier in self._last and self._last[identifier].get("detection_observed_at")),
+            default=None,
+        )
+
+    def snapshot(self) -> dict[str, Any]:
+        """GUI5-T35: what is known now, at once. It detects nothing and reads no quota, with or without the consent.
+
+        A row nobody measured yet comes as ``{id, kind, label, measured: false}``; a measured one as it was, plus
+        ``measured: true``. It never waits for ``list()`` or ``check()``: it copies ``_last``.
+        """
+        known = dict(self._last)
+        rows = []
+        for identifier in IDS:
+            row = known.get(identifier)
+            if row is None:
+                kind = "executor" if identifier in APPS or identifier == ACP_CONNECTION_ID else "model"
+                rows.append({"id": identifier, "kind": kind, "label": LABELS[identifier], "measured": False})
+            else:
+                rows.append({**row, "measured": True})
+        return {"connections": rows, "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
+
+    def fresh_snapshot(self, max_age: float = SNAPSHOT_MAX_AGE_SECONDS) -> dict[str, Any] | None:
+        """The snapshot when every row is measured (the apps as the consent says) and none is older than ``max_age`` seconds,
+        else ``None`` and the caller uses ``list()``."""
+        known = dict(self._last)
+        now = self.clock().astimezone(timezone.utc)
+        for identifier in IDS:
+            row = known.get(identifier)
+            if row is None or identifier in APPS and self._app_unmeasured(identifier):
+                return None
             try:
-                self._batch_detection = self.detector(cwd=Path.cwd(), context="packaged_process",
-                                                      include_antigravity=True, parallel_apps=True,
-                                                      include_requirements=False, **self._declared())
-            except Exception:
-                self._batch_detection = {}
+                age = (now - datetime.fromisoformat(row["checked_at"])).total_seconds()
+            except (KeyError, TypeError, ValueError):
+                return None
+            if age > max_age:
+                return None
+        return self.snapshot()
+
+    def _read_plans(self) -> dict[str, Any]:
+        """The plan usage of every app, read once; a failed read is an empty one (a row then shows no quota)."""
         try:
+            return self._services.usage.plans()
+        except Exception:
+            return {"apps": []}
+
+    def _row_lock(self, identifier: str) -> threading.RLock:
+        with self._row_locks_guard:
+            return self._row_locks.setdefault(identifier, threading.RLock())
+
+    def list(self) -> dict[str, Any]:
+        with self._list_lock:
+            allowed = self.discovery_allowed()
+            batch = plans = None
+            if allowed and any(self._app_unmeasured(identifier) for identifier in APPS):
+                try:
+                    batch = self.detector(cwd=Path.cwd(), context="packaged_process",
+                                          include_antigravity=True, parallel_apps=True,
+                                          include_requirements=False, **self._declared())
+                except Exception:
+                    batch = {}
+                plans = self._read_plans()      # once for every row, not once per app
             for identifier in IDS:
                 if identifier in {"gemini", ACP_CONNECTION_ID} or identifier not in self._last or (
                         identifier in APPS and self._app_unmeasured(identifier)):
-                    self.check(identifier)
-        finally:
-            self._batch_detection = None
-        # A complete snapshot gives every limited row the same eligible alternatives.
-        for identifier in IDS:
-            row = self._last[identifier]
-            if row.get("limit") or row.get("reason") in LIMIT_REASONS or any(
-                window.get("used_percent") is not None and window["used_percent"] >= 100
-                for window in (row.get("quota") or {}).get("windows") or []
-            ):
-                row["limit"] = limit_notice(self._services, identifier, rows=self._last.values())
-        observed_at = max(
-            (self._last[identifier].get("detection_observed_at") for identifier in APPS
-             if self._last[identifier].get("detection_observed_at")),
-            default=None,
-        )
-        return {"connections": [dict(self._last[identifier]) for identifier in IDS],
-                "detection_cache": {"scope": "service_memory", "observed_at": observed_at}}
+                    self.check(identifier, batch=batch, plans=plans)
+            # A complete snapshot gives every limited row the same eligible alternatives.
+            for identifier in IDS:
+                row = self._last[identifier]
+                if row.get("limit") or row.get("reason") in LIMIT_REASONS or any(
+                    window.get("used_percent") is not None and window["used_percent"] >= 100
+                    for window in (row.get("quota") or {}).get("windows") or []
+                ):
+                    row["limit"] = limit_notice(self._services, identifier, rows=self._last.values())
+            return {"connections": [dict(self._last[identifier]) for identifier in IDS],
+                    "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
-    def check(self, identifier: str) -> dict[str, Any]:
+    def check(self, identifier: str, *, batch: dict[str, Any] | None = None,
+              plans: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Measure one row. ``batch`` and ``plans`` are what ``list()`` already measured and read for every row."""
         if identifier not in IDS:
             raise ServiceError(NOT_FOUND, "Connection not found", status=404, details={"id": identifier})
+        with self._row_lock(identifier):
+            return self._check(identifier, batch, plans)
+
+    def _check(self, identifier: str, batch: dict[str, Any] | None, plans: dict[str, Any] | None) -> dict[str, Any]:
         now = self.clock().astimezone(timezone.utc).isoformat()
         row: dict[str, Any] = {"id": identifier,
                                "kind": "executor" if identifier in APPS or identifier == ACP_CONNECTION_ID else "model",
@@ -217,7 +278,7 @@ class ConnectionServices:
                                "available": False, "reason": None, "missing_step": None,
                                "checked_at": now}
         if identifier in APPS or identifier == ACP_CONNECTION_ID:
-            self._executor(row)
+            self._executor(row, batch, plans)
             row["chosen_executable"] = self._chosen_row(identifier)
         else:
             self._model(row)
@@ -481,7 +542,8 @@ class ConnectionServices:
                                         "at": self.clock().astimezone(timezone.utc).isoformat()}
         return agents.row(record)
 
-    def _executor(self, row: dict[str, Any]) -> None:
+    def _executor(self, row: dict[str, Any], batch: dict[str, Any] | None = None,
+                  plans: dict[str, Any] | None = None) -> None:
         identifier = row["id"]
         if identifier == ACP_CONNECTION_ID:
             current, fresh, probe = self.acp_probe_state()
@@ -510,8 +572,9 @@ class ConnectionServices:
             self._unsearched(row, app)
             return
         try:
-            observed = self._batch_detection if self._batch_detection is not None else self.detector(
-                cwd=Path.cwd(), context="packaged_process", include_antigravity=True, app=app, **self._declared())
+            observed = batch if batch is not None else self.detector(
+                cwd=Path.cwd(), context="packaged_process", include_antigravity=True, app=app,
+                include_requirements=False, **self._declared())
             apps = observed["contexts"]["packaged_process"].get("apps", [])
             fact = next((item for item in apps if item.get("app") == app), {})
         except Exception:
@@ -558,7 +621,7 @@ class ConnectionServices:
             row["paused_until"] = state.get("paused_until")
         if row["reason"] is None and row["version_result"] in {"probe_failed", "timed_out", "uninterpretable"}:
             row["reason"] = "version_check_failed"
-        self._quota(row, app)
+        self._quota(row, app, plans)
 
     def _unsearched(self, row: dict[str, Any], app: str) -> None:
         """The row of an app nobody looked for yet: nothing was measured, and nothing is claimed.
@@ -580,9 +643,9 @@ class ConnectionServices:
         if not activated:
             row["reason"] = CONSENT_REQUIRED
 
-    def _quota(self, row: dict[str, Any], app: str) -> None:
+    def _quota(self, row: dict[str, Any], app: str, plans: dict[str, Any] | None = None) -> None:
         try:
-            entry = next((item for item in self._services.usage.plans()["apps"]
+            entry = next((item for item in (plans if plans is not None else self._services.usage.plans())["apps"]
                           if item["app"] == ("antigravity" if app == "agy" else app)), None)
         except Exception:
             entry = None

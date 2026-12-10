@@ -66,8 +66,9 @@ class EmptyExecutableBody(BaseModel):
 def add_connection_routes(api: APIRouter, services) -> None:
     connections = getattr(services, "connections", None) or ConnectionServices(services)
     @api.get("/connections")
-    def list_connections():
-        return connections.list()
+    def list_connections(cached: int = Query(0, ge=0, le=1)):
+        # GUI5-T35: ``cached=1`` is what is known now (no detection, no quota read); the page then checks each row itself.
+        return connections.snapshot() if cached else connections.list()
 
     @api.get("/connections/discovery")
     def get_discovery():

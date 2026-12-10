@@ -205,6 +205,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 - The GUI's Nueva sesión chat reads free text with the configured provider (`services.new_session`, `POST /gui/api/new-session/interpret`): a model proposes a workflow and its inputs as JSON, checked against the declared workflows and inputs, and the operator still confirms with Lanzar. `/workflow <text>` is read the same way, answers the model filled are not asked again, and Editar or Atrás still walk through every question. The text enters the prompt as untrusted data and the egress policy applies. With Mock the proposal is deterministic; with no model, an error or an invalid answer the chat compares words as before and says which one it used. Settings `GUI_NEW_SESSION_INTERPRET` (turn it off) and `GUI_NEW_SESSION_MODEL`.
 
 ### Changed
+- Apps and agents now paints at once from the known state and checks each row on its own, saying "Checking..." while it is measured; the server measures one list at a time and reads quotas once.
 
 - Sessions get a short human title: a framework task's own text (60 characters at most), never the prompt the framework wrote for an app; in simple mode a session opens as the conversation only, with a closed line counting the hidden technical records.
 - Simple mode no longer shows internal model ids, office ids, task ids, folder paths or budget ids in offices, the floor plan, projects, the ACP start, the context panel and the budget list.

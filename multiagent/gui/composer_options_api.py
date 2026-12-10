@@ -13,7 +13,10 @@ _PICKER_EXECUTOR_IDS = {"claude_cli", "codex_cli", "copilot_cli", "antigravity_c
 def composer_options(services, *, local_only: bool = False, connections=None) -> dict:
     """Join existing snapshots without probing a provider or launching an app."""
     connection_service = connections or getattr(services, "connections", None) or ConnectionServices(services)
-    rows = connection_service.list().get("connections", [])
+    # GUI5-T35: a complete and recent snapshot is enough; only a missing or old row makes it measure again.
+    fresh = getattr(connection_service, "fresh_snapshot", None)
+    snapshot = fresh() if callable(fresh) else None
+    rows = (snapshot if snapshot is not None else connection_service.list()).get("connections", [])
     executors = getattr(services, "executors", None)
     by_id = {row["executor_id"]: row for row in
              (executors._composer_options().get("executors", []) if executors is not None else [])}

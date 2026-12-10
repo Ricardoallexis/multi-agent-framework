@@ -12,7 +12,7 @@ import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, executableErrorText, executableOutcome, groupModelsByType, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, executableErrorText, executableOutcome, groupModelsByType, markRows, rowsToCheck, runRowChecks, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel } from "./acp.js";   // ACP-T04
@@ -31,6 +31,9 @@ const chipLabels = () => ({
     explanation: t("ext.apps.chip.conflict") },
   unverified: { text: t("ext.apps.status.unverified"), tone: "neutral", shape: "ring", explanation: t("ext.apps.chip.unverified") },
   unsearched: { text: t("ext.apps.discovery.chip"), tone: "neutral", shape: "ring", explanation: t("ext.apps.chip.unsearched") },   // EXA-T05
+  // GUI5-T35: a row nobody measured yet says «Checking…»; a row measured before the page opened says «Updating…».
+  checking: { text: t("ext.apps.checking"), tone: "neutral", shape: "ring", pulse: true, explanation: t("ext.apps.chip.checking") },
+  updating: { text: t("ext.apps.updating"), tone: "neutral", shape: "ring", pulse: true, explanation: t("ext.apps.chip.updating") },
   connected: { text: t("ext.apps.status.connected"), tone: "success", shape: "disc", explanation: t("ext.apps.chip.connected") },
   key_invalid: { text: t("ext.apps.status.key_invalid"), tone: "danger", shape: "square", explanation: t("ext.apps.chip.key_invalid") },
   no_access: { text: t("ext.apps.status.no_access"), tone: "danger", shape: "square", explanation: t("ext.apps.chip.no_access") },
@@ -441,11 +444,12 @@ function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, on
           </div>
         </div>`}
         ${checkError && html`<p class="message error apps-status-line" role="alert">${errorText(checkError)}</p>`}
+        ${item.checkFailed && !checkError && html`<p class="message error apps-status-line" role="alert">${t("ext.apps.check_failed")}</p>`}
         <div class="apps-card-foot">
-          <button type="button" class="btn secondary" disabled=${checking} ...${helpFor("apps.recheck", { scope: item.id })}
-            onClick=${recheck}>${checking ? t("ext.apps.checking") : t("ext.apps.recheck")}</button>
+          <button type="button" class="btn secondary" disabled=${checking || item.checking} ...${helpFor("apps.recheck", { scope: item.id })}
+            onClick=${recheck}>${checking || item.checking ? t("ext.apps.checking") : t("ext.apps.recheck")}</button>
           <${Help} topic="apps.recheck" compact=${true} scope=${item.id} />
-          ${item.canProbe && html`<button type="button" class="btn secondary" disabled=${checking} ...${helpFor("apps.probe", { scope: item.id })}
+          ${item.canProbe && html`<button type="button" class="btn secondary" disabled=${checking || item.checking} ...${helpFor("apps.probe", { scope: item.id })}
             onClick=${probe}>${checking ? t("ext.apps.probing") : t("ext.apps.probe")}</button>
           <${Help} topic="apps.probe" compact=${true} scope=${item.id} />`}
         </div>
@@ -510,36 +514,55 @@ export function AppsView({ token }) {
   const [optionsWarning, setOptionsWarning] = useState(null);
   const [tab, setTab] = useState("apps");
   const [discovery, setDiscovery] = useState(null);   // EXA-T05
+  const generation = useRef(0);
 
+  const readOptions = () => apiGet("/gui/api/composer/options", token).then((value) => {
+    setComposerOptions(value);
+    setOptionsWarning(null);
+  }).catch((failure) => {
+    setComposerOptions(null);
+    setOptionsWarning(asError(failure));
+  });
+
+  // GUI5-T35: the page paints what the server already knows, then every row that was not measured (or was measured before the page
+  // opened) says «Checking…» and asks for its own check, four at a time. A row updates by itself when its answer arrives.
   async function loadAll() {
+    const mine = ++generation.current;
+    const openedAt = new Date().toISOString();
     setLoading(true);
     setError(null);
     setSetupWarning(null);
     setOptionsWarning(null);
-    const [connRes, setupRes, activationRes, optionsRes, discoveryRes] = await Promise.allSettled([
-      apiGet("/gui/api/connections", token),
-      apiGet("/gui/api/setup/status", token),
-      apiGet("/gui/api/executors/activations", token),   // EJE-T02
-      apiGet("/gui/api/composer/options", token),
-      apiGet(DISCOVERY_PATH, token),   // EXA-T05: reading the answer measures nothing
-    ]);
-    setDiscovery(discoveryRes.status === "fulfilled" ? discoveryRes.value : null);
-    setActivations(activationRes.status === "fulfilled" ? activationRes.value : null);
-    setComposerOptions(optionsRes.status === "fulfilled" ? optionsRes.value : null);
-    if (connRes.status === "fulfilled") {
-      setConnections(connRes.value);
-    } else {
-      setError(asError(connRes.reason));
+    // Each block paints when its own answer arrives and fails with its own notice.
+    apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch((failure) => setSetupWarning(asError(failure)));
+    apiGet("/gui/api/executors/activations", token).then(setActivations).catch(() => setActivations(null));   // EJE-T02
+    apiGet(DISCOVERY_PATH, token).then(setDiscovery).catch(() => setDiscovery(null));   // EXA-T05: reading the answer measures nothing
+    let snapshot = null;
+    try {
+      snapshot = await apiGet("/gui/api/connections?cached=1", token);   // no detection and no quota read on the server
+    } catch (failure) {
+      setError(asError(failure));
     }
-    if (setupRes.status === "fulfilled") {
-      setSetupStatus(setupRes.value);
-    } else {
-      setSetupWarning(asError(setupRes.reason));
-    }
-    if (optionsRes.status === "rejected") {
-      setOptionsWarning(asError(optionsRes.reason));
-    }
+    if (mine !== generation.current) return;
+    const ids = snapshot ? rowsToCheck(snapshot, openedAt) : [];
+    if (snapshot) setConnections(markRows(snapshot, ids, "checking"));   // each of these rows says «Checking…» until its answer
     setLoading(false);
+    if (ids.length === 0) {
+      readOptions();
+      return;
+    }
+    await runRowChecks(ids, (id) => apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check`, token, {}), {
+      limit: 4,
+      onDone: (row) => {
+        if (mine === generation.current) mergeRow(row);
+      },
+      onFail: (id) => {
+        if (mine === generation.current) setConnections((current) => markRows(current, [id], "failed"));
+      },
+    });
+    if (mine !== generation.current) return;
+    apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch(() => {});
+    readOptions();   // after the checks, so the server answers from the rows it just measured
   }
 
   useEffect(() => { loadAll(); }, [token]);
@@ -558,7 +581,7 @@ export function AppsView({ token }) {
     if (optionsRes.status === "fulfilled") setComposerOptions(optionsRes.value);
   }
 
-  function handleRowUpdated(updated) {
+  function mergeRow(updated) {
     if (!updated || !updated.id) return;
     setConnections((current) => {
       const prev = Array.isArray(current?.connections) ? current.connections : [];
@@ -566,6 +589,11 @@ export function AppsView({ token }) {
       const next = exists ? prev.map((row) => (row.id === updated.id ? updated : row)) : [...prev, updated];
       return { connections: next };
     });
+  }
+
+  function handleRowUpdated(updated) {
+    if (!updated || !updated.id) return;
+    mergeRow(updated);
     apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch(() => {});
   }
 
@@ -589,6 +617,7 @@ export function AppsView({ token }) {
   }
 
   const view = buildAppsView(connections, setupStatus, currentMode(), activations);
+  const busy = loading || (Array.isArray(connections?.connections) && connections.connections.some((row) => row.ui_state === "checking"));
   const mode = currentMode();
   const modelGroups = groupModelsByType(view.models, composerOptions);
   const tabs = mode === "simple"
@@ -605,11 +634,11 @@ export function AppsView({ token }) {
   const selectedTab = tabs.find((item) => item.id === tab) || tabs[0];
   const items = tab === "apps" ? view.executors : tab === "local" ? modelGroups.localModels : modelGroups.cloudModels;
 
-  return html`<section class="apps-view" aria-label=${t("ext.apps.view")} aria-busy=${loading ? "true" : "false"}>
+  return html`<section class="apps-view" aria-label=${t("ext.apps.view")} aria-busy=${busy ? "true" : "false"}>
     <div class="apps-head">
       <div class="apps-toolbar">
-        <button type="button" class="btn secondary" disabled=${loading} ...${helpFor("apps.refresh")} onClick=${loadAll}>
-          ${loading ? t("ext.apps.refreshing") : t("ext.apps.refresh")}
+        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.refresh")} onClick=${loadAll}>
+          ${busy ? t("ext.apps.refreshing") : t("ext.apps.refresh")}
         </button>
         <${Help} topic="apps.refresh" compact=${true} />
         <a class="btn secondary" href="#concurrency" ...${helpFor("concurrency.view", { scope: "apps-link" })}>${t("ext.concurrency.link")}</a>
