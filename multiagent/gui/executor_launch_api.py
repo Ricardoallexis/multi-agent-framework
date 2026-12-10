@@ -27,7 +27,7 @@ class ExecutorLaunchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     task: str = Field(min_length=1, max_length=4000)
-    executor_id: str = Field(min_length=1, max_length=64)
+    executor_id: str = Field(min_length=0, max_length=64)
     model: str | None = Field(default=None, max_length=128)
     effort: str | None = Field(default=None, max_length=32)
     confirmed: StrictBool = False
@@ -37,6 +37,8 @@ class ExecutorLaunchBody(BaseModel):
     # GUI5-T39a: the name the page gives this launch (32 lowercase hex), so it can read the task while this POST is still
     # open. Only a name: it grants nothing, and a name already used is refused before anything is made.
     launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    follow_up_of: str | None = Field(default=None, pattern=r"^gui-executor-[0-9a-f]{32}$")
+    follow_up_mode: str = Field(default="resume", pattern=r"^(resume|new_session)$")
 
 
 def _launch_ref_used() -> ServiceError:
@@ -55,9 +57,16 @@ def _task_exists(services, task_id: str) -> bool:
 
 
 def add_executor_launch_routes(api: APIRouter, services) -> None:
+    def _changes(task_id: str) -> list[dict]:
+        with services.tasks.store.db.connect() as conn:
+            return [dict(row) for row in conn.execute(
+                "SELECT seq, cause, created_at FROM team_events WHERE task_id=? AND type=? ORDER BY seq",
+                (task_id, "task.changes_requested"))]
+
     def launch_status(task_id: str):
         status = services.executors.status(task_id)
-        results = services.envelopes.list_results(task_id, latest_only=True)
+        all_results = services.envelopes.list_results(task_id, latest_only=False)
+        results = all_results[:1]
         latest = results[0] if results else None
         if latest is None:
             status["latest_result"] = None
@@ -88,16 +97,122 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         status["request"] = {"title": task_title(task), "objective": task.get("objective") or "",
                              "executor_id": routing.get("executor_id"), "model": routing.get("model"),
                              "effort": routing.get("effort"), "folder_id": continuity.get("folder_id")}
+        changes = _changes(task_id)
+        turns = [{"by": "person", "text": task.get("objective") or "", "at": task["created_at"]}]
+        attempts = {item.get("attempt"): item for item in status["task"]["attempts"]}
+        # Results come newest first. A change belongs before the following attempt.
+        for result in reversed(all_results):
+            if result["attempt"] > 1 and changes:
+                change = changes.pop(0)
+                turns.append({"by": "person", "text": change["cause"], "at": change["created_at"]})
+            turns.append({"by": "app", "attempt": result["attempt"],
+                          "outcome": attempts.get(result["attempt"], {}).get("outcome") or "submitted",
+                          "summary": result["summary"], "at": result["created_at"]})
+        turns.extend({"by": "person", "text": change["cause"], "at": change["created_at"]}
+                     for change in changes)
+        status["turns"] = turns
         return status
+
+    async def _folder_scope(executor_id: str, folder_id: str | None) -> list[str]:
+        if folder_id is None:
+            return []
+        # A registered folder is checked live before every launch or follow-up. Only the person can set write access.
+        folder = await anyio.to_thread.run_sync(
+            lambda: services.executors.project_folder_workdir(executor_id, folder_id))
+        return ["."] if folder.get("permission") == "write" else []
+
+    async def _follow_up(body: ExecutorLaunchBody, task: str, response: Response):
+        task_id = body.follow_up_of
+        if len(task) > 500:
+            raise ServiceError("follow_up_too_long", "A follow-up is limited to 500 characters.",
+                               status=422, details={"limit": 500})
+        if body.launch_ref is not None or body.folder_id is not None:
+            raise ServiceError(INVALID_REQUEST, "A follow-up cannot change its launch or folder.",
+                               status=422, details={"field": "launch_ref" if body.launch_ref else "folder_id"})
+        try:
+            current = services.tasks.get_task(task_id)
+        except ServiceError as exc:
+            if exc.status == 404:
+                raise ServiceError("not_found", "Launch not found.", status=404) from exc
+            raise
+        if current["group_id"] != LAUNCH_GROUP_PREFIX + task_id.removeprefix("gui-executor-"):
+            raise ServiceError("not_found", "Launch not found.", status=404)
+        state = current["state"]
+        if body.follow_up_mode == "new_session":
+            if state != "needs_changes":
+                raise ServiceError("follow_up_not_ready", "No follow-up awaits a new session.",
+                                   status=409, details={"status": current["status"]})
+            changes = _changes(task_id)
+            if not changes or changes[-1]["cause"] != task:
+                raise ServiceError("follow_up_not_ready", "The pending follow-up text differs.",
+                                   status=409, details={"status": current["status"]})
+        elif state != "submitted":
+            code = "follow_up_busy" if state in {"needs_changes", "running"} else "follow_up_not_ready"
+            raise ServiceError(code, "This launch cannot take a follow-up now.",
+                               status=409, details={"status": current["status"]})
+        route_status = services.executors.status(task_id)["task"]
+        routes = route_status.get("routings") or []
+        if not routes:
+            raise ServiceError("follow_up_not_ready", "This launch has no previous routing.",
+                               status=409, details={"status": current["status"]})
+        route = routes[-1]
+        executor_id, model, effort = (route.get(key) for key in ("executor_id", "model", "effort"))
+        for field, supplied, previous in (("executor_id", body.executor_id, executor_id),
+                                          ("model", body.model, model), ("effort", body.effort, effort)):
+            if supplied and supplied.strip() != (previous or ""):
+                raise ServiceError(INVALID_REQUEST, "A follow-up cannot change its routing.",
+                                   status=422, details={"field": field})
+        await _folder_scope(executor_id, (current.get("continuity") or {}).get("folder_id"))
+        if body.follow_up_mode == "resume":
+            try:
+                services.tasks.transition(task_id, "request_changes", actor="user:operator", cause=task)
+            except ServiceError as exc:
+                if exc.status == 409 and services.tasks.get_task(task_id)["state"] in {"needs_changes", "running"}:
+                    raise ServiceError("follow_up_busy", "This launch already has a follow-up.",
+                                       status=409) from exc
+                raise
+        try:
+            if body.follow_up_mode == "resume":
+                result = await anyio.to_thread.run_sync(
+                    lambda: services.executors.resume_task(task_id, actor="user:operator"))
+            else:
+                result = await anyio.to_thread.run_sync(
+                    lambda: services.executors.run_task(
+                        task_id, executor_id, model, effort, actor="user:operator",
+                        accept_quota_warning=body.accept_quota_warning))
+        except ServiceError as exc:
+            if body.follow_up_mode == "resume" and exc.code in {
+                    "no_stored_session", "session_retired", "session_open_in_app"}:
+                raise ServiceError("resume_unavailable", "This session cannot be resumed.",
+                                   status=409, details={"reason": exc.code}) from exc
+            if body.follow_up_mode == "new_session" and exc.status == 409:
+                if services.tasks.get_task(task_id)["state"] == "running":
+                    raise ServiceError("follow_up_busy", "This launch already has a follow-up.",
+                                       status=409) from exc
+            raise
+        if isinstance(result, dict) and result.get("outcome") == "running":
+            response.status_code = 202
+        return {"task_id": task_id, "launch": result, "status": launch_status(task_id),
+                "limit": (limit_notice(services, executor_id,
+                                       retry_at=(result.get("hold") or {}).get("reset_at"))
+                          if isinstance(result, dict) and result.get("outcome") == "quota_exhausted" else None)}
 
     @api.post("/executors/launch")
     async def launch(body: ExecutorLaunchBody, response: Response):
         task = body.task.strip()
         if not task:
             raise ServiceError(INVALID_REQUEST, "task must not be empty", status=422, details={"field": "task"})
+        if body.follow_up_of is None and not body.executor_id:
+            raise ServiceError(INVALID_REQUEST, "executor_id must not be empty", status=422,
+                               details={"field": "executor_id"})
         if body.confirmed is not True:
             raise ServiceError("confirmation_required", "Confirm the executor, model and quota before launching.",
                                status=409, details={"field": "confirmed"})
+        if body.follow_up_of is not None:
+            return await _follow_up(body, task, response)
+        if body.follow_up_mode != "resume":
+            raise ServiceError(INVALID_REQUEST, "follow_up_mode requires follow_up_of", status=422,
+                               details={"field": "follow_up_mode"})
         if body.executor_id not in _EXECUTORS:
             raise ServiceError(INVALID_REQUEST, "Unknown executor", status=422,
                                details={"field": "executor_id", "executor_id": body.executor_id})
@@ -114,14 +229,8 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         continuity: dict[str, str] = {"mode": "manual"}
         file_scope: list[str] = []
         if body.folder_id is not None:
-            # GUI5-T26: the folder must exist, be reachable and not be a link now, and a catalog work folder that names
-            # another folder is refused (workdir_conflict): nothing is created or started. The services check it again
-            # before every launch and resume. Write permission (set only by the person) gives the whole folder. A drive
-            # that does not answer must not hold the page's other requests, so the check runs off the event loop.
-            folder = await anyio.to_thread.run_sync(lambda: services.executors.project_folder_workdir(
-                body.executor_id, body.folder_id))
+            file_scope = await _folder_scope(body.executor_id, body.folder_id)
             continuity["folder_id"] = body.folder_id
-            file_scope = ["."] if folder.get("permission") == "write" else []
 
         identity = body.launch_ref or uuid4().hex   # GUI5-T39a: the page's name for this launch, else a random one
         group_id = "GuiExec-" + identity
