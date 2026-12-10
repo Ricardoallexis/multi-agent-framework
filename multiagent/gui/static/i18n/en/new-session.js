@@ -395,4 +395,7 @@ export default {
   "new_session.track_clock_seconds": "{seconds} s",
   "new_session.track_clock_minutes": "{minutes} min {seconds} s",
   "new_session.track_clock_hours": "{hours} h {minutes} min",
+  "new_session.exec_loading": "Opening this chat…",
+  "new_session.exec_not_found": "This chat was not found.",
+  "new_session.exec_new_session": "Start a new session",
 };

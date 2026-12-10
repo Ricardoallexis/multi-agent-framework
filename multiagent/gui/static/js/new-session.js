@@ -38,7 +38,10 @@ import {
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
-import { navigate, officeHref, parseRoute, routeHref, threadHref, useRoute } from "./route.js";
+import {
+  NEW_SECTION, execThreadHref, navigate, officeHref, parseRoute, replaceAddress, routeHref, threadHref, useRoute,
+} from "./route.js";
+import { appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
 import { readNewSessionFolder, readNewSessionMode, writeNewSessionFolder, writeNewSessionMode } from "./shell-state.js";
 import { statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
@@ -51,6 +54,8 @@ const SINGLE_PREVIEW_PATH = "/gui/api/runs/preview";
 const SINGLE_RUN_PATH = "/gui/api/runs";
 const EXECUTOR_LAUNCH_PATH = "/gui/api/executors/launch";
 const EXECUTOR_STATUS_PATH = "/gui/api/executors/launch/";
+const EXECUTOR_TASK_PREFIX = launchTaskId("");   // GUI5-T39b: only a launch's task («gui-executor-…») opens as its chat
+const NEW_ADDRESS = routeHref(NEW_SECTION);
 const OFFICE_LIST_PATH = "/gui/api/offices";
 const newKey = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 const asError = (failure) => (failure instanceof ApiError ? failure : new ApiError({ message: String(failure) }));
@@ -1203,12 +1208,13 @@ function SingleExecutorSession({
   initialExecutorId = "", onSwitchModel = null, officeControl = null, folder = null, folderControl = null,
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
   notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
+  reopenId = "",   // GUI5-T39b: the task of a launch whose chat is opened again from its address; it only reads
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(initialExecutorId);
   const [model, setModel] = useState("");
   const [effort, setEffort] = useState("");
-  const [composer, setComposer] = useState({ options: [], loading: true, error: null });
+  const [composer, setComposer] = useState({ options: [], loading: !reopenId, error: null });
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [launchError, setLaunchError] = useState(null);
@@ -1219,9 +1225,13 @@ function SingleExecutorSession({
   const [sentTask, setSentTask] = useState("");   // GUI5-T38: the text in the person's bubble (last, for the same reason)
   // GUI5-T39a: the launch the chat follows ({ref, clickedAt}) and the bubble's clock (after sentTask, for the same reason).
   const [run, setRun] = useState(null);
+  // GUI5-T39b: a reopened chat is «loading», «open», «missing» or «failed» (with its error); last, for the same reason.
+  const [reopened, setReopened] = useState(reopenId ? { phase: "loading", error: null } : null);
   const posting = useRef(false);                   // GUI5-T38: one launch POST at a time (two clicks, a repeated Enter)
+  const ownAddress = useRef("");                   // GUI5-T39b: the chat's address this screen put in the bar
 
   useEffect(() => {
+    if (reopenId) return undefined;                // GUI5-T39b: a reopened chat chooses nothing
     let active = true;
     setComposer({ options: [], loading: true, error: null });
     apiGet("/gui/api/composer/executors", token).then(
@@ -1229,7 +1239,7 @@ function SingleExecutorSession({
       (failure) => { if (active) setComposer({ options: [], loading: false, error: asError(failure) }); },
     );
     return () => { active = false; };
-  }, [token]);
+  }, [token, reopenId]);
 
   useEffect(() => {
     if (!executorId || model) return;
@@ -1256,6 +1266,72 @@ function SingleExecutorSession({
     const timer = setInterval(refresh, TRACK_POLL_MS);   // as the run thread: the GUI never polls every 2 s or faster
     return () => { active = false; clearInterval(timer); };
   }, [followId, answered, token, taskState]);
+
+  // GUI5-T39b: the chat of a launch opened again from its address («#new/exec/<task id>»: a reload, Back, the history). It
+  // reads the launch once and then is the same chat as after a launch: the follow above reads it every 4 s until it ends,
+  // and the bubbles, the answer and the card below are the same code. Only a launch's task is read; anything else, or a
+  // task that does not exist, is «not found».
+  useEffect(() => {
+    if (!reopenId) return undefined;
+    if (!reopenId.startsWith(EXECUTOR_TASK_PREFIX) || reopenId === EXECUTOR_TASK_PREFIX) {
+      setReopened({ phase: "missing", error: null });
+      return undefined;
+    }
+    let active = true;
+    apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(reopenId), token).then(
+      (data) => {
+        if (!active) return;
+        setTracking({ data, error: null });
+        setSentTask(typeof data?.request?.objective === "string" ? data.request.objective : "");
+        setLaunched({ task_id: reopenId, launch: null });
+        setReopened({ phase: "open", error: null });
+      },
+      (failure) => {
+        if (!active) return;
+        const error = asError(failure);
+        setReopened([404, 422].includes(error.status) ? { phase: "missing", error: null } : { phase: "failed", error });
+      },
+    );
+    return () => { active = false; };
+  }, [reopenId, token]);
+
+  // GUI5-T39b: from the click the address is this chat's own («#new/exec/<task id>»), put there without "hashchange", so
+  // nothing on the screen moves and a reload opens this same chat. «Start over», a refused launch and leaving this screen
+  // for another one at the same address give «#new» back. Once the person goes to another address, the address is theirs.
+  useEffect(() => {
+    if (reopenId) return;
+    if (followId) {
+      ownAddress.current = execThreadHref(followId);
+      replaceAddress(ownAddress.current);
+    } else if (ownAddress.current) {
+      if (location.hash === ownAddress.current) replaceAddress(NEW_ADDRESS);
+      ownAddress.current = "";
+    }
+  }, [followId, reopenId]);
+  useEffect(() => {
+    if (reopenId || typeof window === "undefined" || typeof window.addEventListener !== "function") return undefined;
+    const forget = () => { ownAddress.current = ""; };
+    window.addEventListener("hashchange", forget);
+    return () => {
+      window.removeEventListener("hashchange", forget);
+      if (ownAddress.current && location.hash === ownAddress.current) replaceAddress(NEW_ADDRESS);
+    };
+  }, [reopenId]);
+
+  // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
+  if (reopened && reopened.phase !== "open") {
+    const heading = t("new_session.single_executor_session");
+    return html`<div class="ns ns-single">
+      <div class="ns-intro">${currentMode() === "simple"
+        ? html`<h2 class="ns-title">${heading}</h2>` : html`<h3 class="ns-title">${heading}</h3>`}</div>
+      ${reopened.phase === "loading"
+        ? html`<p class="muted small" role="status">${t("new_session.exec_loading")}</p>`
+        : html`<div class="ns-msg ns-bot notice ns-exec-missing" role=${reopened.phase === "missing" ? "status" : "alert"}>
+          <p>${reopened.phase === "missing" ? t("new_session.exec_not_found") : errorText(reopened.error)}</p>
+          <p><a href=${NEW_ADDRESS}>${t("new_session.exec_new_session")}</a></p>
+        </div>`}
+    </div>`;
+  }
 
   const picker = buildModelPicker(connections);
   const choices = picker.executors.concat(picker.disconnected.filter((item) => item.kind === "executor"));
@@ -1370,6 +1446,7 @@ function SingleExecutorSession({
   }
 
   function startOver() {   // GUI5-T30: after a launch, a clean screen with the same executor, model and effort
+    if (reopenId) { navigate(NEW_SECTION); return; }   // GUI5-T39b: a reopened chat goes back to «#new»
     setLaunched(null);
     setRun(null);
     setTracking({ data: null, error: null });
@@ -1397,7 +1474,7 @@ function SingleExecutorSession({
   };
   const activeLimit = limitNotice || (selectedConnection?.limit ? buildLimitNotice(selectedConnection.limit, connections) : null);
   const simple = currentMode() === "simple";
-  const welcome = !ready && !launched && !busy;
+  const welcome = !reopenId && !ready && !launched && !busy;
   const executorName = selected?.label || executorLabels[executorId] || executorId;
   const reasonLines = launchConfirmLines(confirmReasons, { folder, connection: selectedConnection, app: executorName });
   // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
@@ -1417,13 +1494,19 @@ function SingleExecutorSession({
       quotaLines: quotaRemainingLines(connection?.quota), panel: executorPanel(context),
       pick: (kind, value) => pickExecutorChoice(context, kind, value) };
   });
-  const choiceParts = executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))] : [];
-  const pillText = executorId ? choiceParts.join(" · ") : t("new_session.choose_executor");
+  // GUI5-T39b: a reopened chat shows the app, model and effort its launch used, as the server read them; it chooses nothing.
+  const request = tracking.data?.request || null;
+  const reopenedParts = request?.executor_id ? [executorLabels[request.executor_id] || appName(request.executor_id),
+    ...(request.model ? [displayKnownModel(request.model)] : []), ...(request.effort ? [effortLabel(request.effort)] : [])] : [];
+  const choiceParts = reopenId ? reopenedParts
+    : executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))] : [];
+  const pillText = choiceParts.length ? choiceParts.join(" · ") : t("new_session.choose_executor");
   // GUI5-T38: «Where» names what a send approves; the quota only with a real figure («X % used (Y % left)»), never «0 %».
-  const whereSummary = [...choiceParts, executorQuotaShort(selectedConnection)?.text,
+  // GUI5-T39b: a reopened chat approves nothing: «Where» names only what its launch used, with no quota.
+  const whereSummary = reopenId ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
     folder ? folderExecutorWhereText(folder) : t("new_session.where_folder_none")].filter(Boolean).join(" · ");
   const executorControl = html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
-    label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched)} ownFocus=${true}
+    label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched || reopenId)} ownFocus=${true}
     onOpen=${() => setMenuSeq((value) => value + 1)} content=${(close, open) => html`<${ExecutorMenu} key=${menuSeq}
       rows=${menuRows} selectedId=${executorId} busy=${busy} active=${open} close=${close}
       onChoose=${(id, result) => chooseExecutor(id, result.model, result.effort)}
@@ -1467,9 +1550,13 @@ function SingleExecutorSession({
       <${ReportCard} key=${answer.ref} result=${answer} token=${token} />` });
   }
 
+  // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
+  const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class="ns-intro">
-      ${simple
+      ${chatTitle
+        ? simple ? html`<h2 class="ns-title" title=${chatTitle}>${chatTitle}</h2>` : html`<h3 class="ns-title" title=${chatTitle}>${chatTitle}</h3>`
+        : simple
         ? html`<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>`
         : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
       ${welcome && html`<${HomeMark} />`}
@@ -1535,10 +1622,10 @@ function SingleExecutorSession({
       onSubmit=${send} disabled=${ready || busy || Boolean(launched)}
       label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
       mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
-      officeControl=${officeControl} modelControl=${executorControl}
+      officeControl=${officeControl} modelControl=${reopenId && !choiceParts.length ? null : executorControl}
       modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
       project=${project} projects=${projects} onProject=${onProject}
-      showProject=${false} onExecutor=${() => {}} onForm=${onForm}
+      showProject=${false} onExecutor=${() => {}} onForm=${onForm} allowExecutor=${!reopenId} allowForm=${!reopenId}
       sendControl=${html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
         label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
@@ -1555,6 +1642,12 @@ function SingleExecutorSession({
 
 export function NewSession({ token, mock }) {
   const route = useRoute();
+  // GUI5-T39b: every address change is a new route object. The live chat of a launch keeps its own address without
+  // «hashchange», so going to «#new» (the sidebar's «New session», a link, Back) must give a fresh, empty screen: the
+  // session is keyed by this count. A run that goes on stays on the server; only the view starts again.
+  const lastRoute = useRef(route);
+  const routeChanges = useRef(0);
+  if (lastRoute.current !== route) { lastRoute.current = route; routeChanges.current += 1; }
   const officeId = route.kind === "office" ? route.office : "";
   const officeArea = route.kind === "office" ? route.area : null;
   const runId = route.section === "new" ? route.id : null;
@@ -2642,6 +2735,12 @@ export function NewSession({ token, mock }) {
 
   if (runId && route.kind === "acp-new") return html`<${AcpStart} key=${runId} token=${token} bundle=${runId} agent=${route.agent || ""} />`;
   if (runId && route.kind === "acp") return html`<${AcpThread} key=${runId} token=${token} threadId=${runId} agent=${route.agent || ""} />`;
+  // GUI5-T39b: the chat of a launch of the single session with an executor, opened again from its address. It only reads
+  // the launch; «Start over» and another mode go back to «#new».
+  if (runId && route.kind === "exec") return html`<${SingleExecutorSession} key=${runId} token=${token} mock=${mock} reopenId=${runId}
+    connections=${null} connectionLoading=${false} connectionError=${null} onRetry=${refreshConnections}
+    task="" onTaskChange=${() => {}} project="" projects=${[]} onProject=${() => {}}
+    onMode=${(value) => { chooseMode(value); navigate(NEW_SECTION); }} onForm=${() => {}} />`;
   if (runId) return html`<${RunThread} key=${runId} token=${token} runId=${runId} />`;
 
   if (view === "form") {
@@ -2682,7 +2781,7 @@ export function NewSession({ token, mock }) {
     notices=${html`${officeListNotice}
       ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}`}
     start=${singleStart} followUp=${singleFollowUp} />`;
-  if (sessionKind === "single-executor" && !officeId) return html`<${SingleExecutorSession} token=${token} mock=${mock}
+  if (sessionKind === "single-executor" && !officeId) return html`<${SingleExecutorSession} key=${"live" + routeChanges.current} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}

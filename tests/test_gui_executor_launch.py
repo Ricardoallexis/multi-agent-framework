@@ -482,3 +482,52 @@ def test_the_named_task_can_be_read_while_its_launch_post_is_still_open(world):
         assert finished.status_code == 200, finished.text
     after = world.client.get(url, headers=world.auth).json()["task"]
     assert after["state"] != "running" and after["attempts"][-1]["created_at"] >= task["routings"][-1]["created_at"]
+
+
+
+# -------- GUI5-T39b: the launch's status brings what the person asked for, so its chat can be opened again --------
+
+def _event_count(world) -> int:
+    return len(world.services.tasks.events(after=0, limit=1000))
+
+
+def test_the_launch_status_brings_the_title_text_app_model_effort_and_folder_of_the_request(world, tmp_path):
+    # Criterion 1: what the reopened chat draws (the person's text, its title, the read-only pill) comes from the status.
+    world.configure({"codex_cli"})
+    folder_id = register_folder(world, tmp_path / "site")
+    text = "Revisa el formulario de contacto\nY luego el pie de la página."
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body(
+        "codex_cli", task=text, model="gpt-6.1-sol", effort="high", folder_id=folder_id, launch_ref=REF))
+    assert response.status_code == 200, response.text
+    task_id = "gui-executor-" + REF
+    posted = response.json()["status"]["request"]
+    before = _event_count(world)
+    status = world.client.get(GUI_LAUNCH + "/" + task_id, headers=world.auth)
+    assert status.status_code == 200, status.text
+    request = status.json()["request"]
+    assert request == {"title": "Revisa el formulario de contacto", "objective": text, "executor_id": "codex_cli",
+                       "model": "gpt-6.1-sol", "effort": "high", "folder_id": folder_id}
+    assert posted == request                                                   # the POST's answer brings the same
+    routing = status.json()["task"]["routings"][-1]                            # read from the attempt's routing
+    assert (routing["executor_id"], routing["model"], routing["effort"]) == ("codex_cli", "gpt-6.1-sol", "high")
+    # Read only: reading the status writes no event, so the person's text is never copied into a new one.
+    assert _event_count(world) == before
+    assert world.client.get(GUI_LAUNCH + "/" + task_id).status_code == 401  # the same token as before
+
+
+def test_a_launch_with_the_old_fixed_title_gets_a_short_title_from_its_text_and_no_invented_choice(world):
+    # Criterion 2: a launch made before GUI5-T31a kept the fixed title; its chat is named by the person's own words.
+    ref = "ab" * 16
+    group_id, task_id = "GuiExec-" + ref, "gui-executor-" + ref
+    world.services.tasks.create_group(group_id, "Single session with executor", actor="user:operator", authorized=True)
+    world.services.tasks.create_task(group_id, task_id, "Single session with executor", actor="user:operator",
+                                     objective="Revisa el formulario de contacto", continuity={"mode": "manual"})
+    before = _event_count(world)
+    status = world.client.get(GUI_LAUNCH + "/" + task_id, headers=world.auth)
+    assert status.status_code == 200, status.text
+    assert status.json()["request"] == {"title": "Revisa el formulario de contacto",
+                                        "objective": "Revisa el formulario de contacto",
+                                        "executor_id": None, "model": None, "effort": None, "folder_id": None}
+    assert _event_count(world) == before
+    missing = world.client.get(GUI_LAUNCH + "/gui-executor-" + "cd" * 16, headers=world.auth)
+    assert missing.status_code == 404                                          # the reopened chat says «not found»

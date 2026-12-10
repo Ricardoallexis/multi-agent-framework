@@ -1,7 +1,8 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Tiny hash router: "#sessions", "#sessions/<id>", "#tree/<session id>", "#runs", "#runs/<run id>", "#evaluation/<set name>", "#teams/<bundle>", "#plans/<id>" and "#new" (a new session:
-// the guided chat of GUI2-T03, which can fall back to the create-run form). The id is URL-encoded.
+// the guided chat of GUI2-T03, which can fall back to the create-run form). The id is URL-encoded. "#new/exec/<task id>" is the
+// chat of an executor launch (GUI5-T39b), which takes that address with replaceAddress when it starts.
 // "#run=<id>" is what the API gives as the link of a framework session; it opens that run in "Ejecuciones".
 // The screens that extensions register (extensions.js, FLU-T04) route the same way: "#<id>" and "#<id>/<item>".
 // The local token travels in "#token=" only until main.js reads it and removes it from the address.
@@ -38,6 +39,9 @@ export function parseRoute(hash) {
   if (newAcpStart) return { section: NEW_SECTION, id: safeDecode(newAcpStart[1]), kind: "acp-new", agent: newAcpStart[2] ? safeDecode(newAcpStart[2]) : null };
   const newAcp = /^new\/acp\/(.+?)(?:\/agent\/(.*))?$/.exec(text);
   if (newAcp) return { section: NEW_SECTION, id: safeDecode(newAcp[1]), kind: "acp", agent: newAcp[2] ? safeDecode(newAcp[2]) : null };
+  // GUI5-T39b: "#new/exec/<task id>" is the chat of a launch of the single session with an executor; new-session.js draws it.
+  const newExec = /^new\/exec\/(.+)$/.exec(text);
+  if (newExec) return { section: NEW_SECTION, id: safeDecode(newExec[1]), kind: "exec" };
   const newRun = /^new\/run\/(.+)$/.exec(text);
   if (newRun) return { section: NEW_SECTION, id: safeDecode(newRun[1]) };
   const legacy = /^run=(.+)$/.exec(text);
@@ -58,6 +62,7 @@ export function routeHref(section, id) {
 }
 
 export const threadHref = (runId) => "#new/run/" + encodeURIComponent(runId);
+export const execThreadHref = (taskId) => "#new/exec/" + encodeURIComponent(taskId);   // GUI5-T39b
 const agentSuffix = (agent) => (agent ? "/agent/" + encodeURIComponent(agent) : "");   // EXA-T06
 export const acpStartHref = (bundle, agent = "") => "#new/acp-new/" + encodeURIComponent(bundle) + agentSuffix(agent);   // ACP-T04
 export const acpThreadHref = (sessionId, agent = "") => "#new/acp/" + encodeURIComponent(sessionId) + agentSuffix(agent);   // ACP-T04
@@ -73,14 +78,25 @@ export function navigate(section, id) {
   location.hash = next;
 }
 
+// GUI5-T39b: puts another address in the bar without "hashchange": the screen stays as it is (nothing is drawn again) and
+// a reload, or Back to this entry later, opens the new address. True when the address changed.
+export function replaceAddress(href) {
+  if (typeof history === "undefined" || typeof history.replaceState !== "function" || location.hash === href) return false;
+  try { history.replaceState(history.state ?? null, "", href); } catch (_) { return false; }
+  return true;
+}
+
 export function useRoute() {
   const [route, setRoute] = useState(() => parseRoute(location.hash));
   useEffect(() => {
-    const update = () => setRoute(parseRoute(location.hash));
+    // The address this route was read from. replaceAddress changes the bar without "hashchange", so the screen keeps the
+    // route of the last address it was opened at; the address in the bar only counts after a reload or a "hashchange".
+    let address = location.hash;
+    const update = () => { address = location.hash; setRoute(parseRoute(address)); };
     window.addEventListener("hashchange", update);
     // An extension that registers its screen after the first render (it was slow) makes the address mean something new.
     const reparse = () => setRoute((previous) => {
-      const next = parseRoute(location.hash);
+      const next = parseRoute(address);
       return next.section === previous.section && next.id === previous.id ? previous : next;
     });
     const off = subscribeRegistry(reparse);

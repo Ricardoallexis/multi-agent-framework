@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.limits import LIMIT_REASONS, limit_notice
-from ..services.session_titles import short_title
+from ..services.session_titles import short_title, task_title
 
 _EXECUTORS = frozenset({"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"})
 _SESSION_SOURCES = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot",
@@ -73,6 +73,16 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                     pass
                 else:
                     session["readable"] = True
+        # GUI5-T39b: what the person asked for, so the chat of this launch can be opened again from its address: the title
+        # (a short one from the text when the task kept the old fixed title), the text, and the app, model and effort of
+        # the last attempt's routing. Read only: nothing is written, and the text goes into no event.
+        task = services.tasks.get_task(status["task"]["task_id"])
+        routings = status["task"].get("routings") or []
+        routing = routings[-1] if routings else {}
+        continuity = status["task"].get("continuity") or {}
+        status["request"] = {"title": task_title(task), "objective": task.get("objective") or "",
+                             "executor_id": routing.get("executor_id"), "model": routing.get("model"),
+                             "effort": routing.get("effort"), "folder_id": continuity.get("folder_id")}
         return status
 
     @api.post("/executors/launch")

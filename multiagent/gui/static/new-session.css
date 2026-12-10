@@ -388,6 +388,8 @@
 /* GUI5-T14: in simple mode the sub-views and the form opened from #new title with an h2 and their panels with an h3;
    they keep the look of the old h3 and h4. */
 .content h2.ns-title { font-size: 1.75rem; line-height: 1.25; }
+/* GUI5-T39b: the chat of a launch is titled by the person's text; a long word wraps instead of leaving the page. */
+.ns-single .ns-title { overflow-wrap: anywhere; }
 .create-run > .row > h2 { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
 .panel > h3.ns-panel-title { margin: 0 0 8px; font-size: 1em; }
 .ns-lead { max-width: 48rem; font-size: .9375rem; }
