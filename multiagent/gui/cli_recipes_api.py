@@ -43,36 +43,37 @@ class DraftBody(ClosedBody):
 
 
 def add_cli_recipe_routes(api: APIRouter, services) -> None:
-    recipes = services.cli_recipes
+    # The service is read per request, like the other routes: an app built from a partial services object still starts.
 
     @api.get("/cli-recipes")
     def list_recipes():
-        return recipes.list()
+        return services.cli_recipes.list()
 
     @api.post("/cli-recipes")
     def add_recipe(body: NameBody):
-        return recipes.add(body.name, actor="user:gui")
+        return services.cli_recipes.add(body.name, actor="user:gui")
 
     @api.put("/cli-recipes/{identifier}")
     def edit_recipe(identifier: str, body: EditBody):
-        return recipes.edit(identifier, body.model_dump(exclude_unset=True), actor="user:gui")
+        return services.cli_recipes.edit(identifier, body.model_dump(exclude_unset=True), actor="user:gui")
 
     @api.post("/cli-recipes/{identifier}/remove")
     def remove_recipe(identifier: str, body: ClosedBody):
-        return recipes.remove(identifier, actor="user:gui")
+        return services.cli_recipes.remove(identifier, actor="user:gui")
 
     @api.post("/cli-recipes/{identifier}/program/pick")
     def pick_program(identifier: str, body: ClosedBody, request: Request):
-        return recipes.pick(identifier, picker=getattr(request.app.state, "file_picker", None), actor="user:gui")
+        picker = getattr(request.app.state, "file_picker", None)
+        return services.cli_recipes.pick(identifier, picker=picker, actor="user:gui")
 
     @api.post("/cli-recipes/{identifier}/help")
     def read_help(identifier: str, body: HelpBody):
-        return recipes.read_help(identifier, args=body.args, subcommand=body.subcommand, actor="user:gui")
+        return services.cli_recipes.read_help(identifier, args=body.args, subcommand=body.subcommand, actor="user:gui")
 
     @api.post("/cli-recipes/{identifier}/check")
     def check_recipe(identifier: str, body: ClosedBody):
-        return recipes.check(identifier, actor="user:gui")
+        return services.cli_recipes.check(identifier, actor="user:gui")
 
     @api.post("/cli-recipes/{identifier}/draft")
     def draft_recipe(identifier: str, body: DraftBody):
-        return recipes.draft(identifier, **body.model_dump(), actor="user:gui")
+        return services.cli_recipes.draft(identifier, **body.model_dump(), actor="user:gui")
