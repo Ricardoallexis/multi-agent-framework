@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- Added human-reviewed CLI recipes for unknown command-line apps, with guarded help reading, optional AI drafts and one-use activation.
 - Models the catalog does not list (EXA-T20d, server): a person can name one (an actor that is not `system:`, `executor:` or `agent:`, with a valid model shape) and it is offered as unverified; real runs record `executor.model_observed` (typed, accepted or refused for that app version); the launch route checks the model's shape before creating anything (422); the composer options carry `model_states` and `model_refused`. The profile and the hand-off still choose only catalog models.
 - The page of a project folder (`#folder/<id>`, opened from the group name in Projects): its chats, «New chat here», and «Progress» and «Tasks» tabs that show only when there is data; a board is linked or unlinked from a «⋯» menu with the existing folder PATCH.
 - «Check efforts» backend (EXA-T20c): a person-approved, one-use run that checks the unverified effort levels of one active app and model, one short read-only run per level, stopping at the first quota limit; results come from the EXA-T20b ledger.

@@ -105,6 +105,38 @@ def activate(env, executor_id):
     return env.activations.activate(executor_id, approved(env, executor_id)["approval_id"])
 
 
+def test_cli_recipe_file_and_json_changes_pause_without_running_program(env, tmp_path, monkeypatch):
+    from multiagent.executors import process
+
+    program = tmp_path / "tools" / "examplecli.exe"
+    program.parent.mkdir()
+    program.write_bytes(b"fake")
+    monkeypatch.setattr(process, "run", lambda *args, **kwargs: SimpleNamespace(
+        exit_code=0, stdout_tail="run --model MODEL", stderr_tail="", timed_out=False,
+        stdout_truncated=False, stderr_truncated=False))
+    recipes = env.services.cli_recipes
+    identifier = recipes.add("Example CLI")["id"]
+    recipes.pick(identifier, picker=lambda **kwargs: str(program))
+    recipes.read_help(identifier)
+    recipes.edit(identifier, {"name": "Example CLI", "argv": ["run", {"if": "model", "args": ["--model", "{model}"]}],
+                              "prompt": "stdin", "permission_args": {"read": [], "write": []},
+                              "models": {"values": ["example-model"]}})
+    assert activate(env, identifier)["state"] == "active"
+    assert env.activations.active_recipe_ids() == [identifier]
+    program.write_bytes(b"fake changed")
+    with pytest.raises(ServiceError) as changed:
+        env.activations.check_launch(identifier)
+    assert [item["field"] for item in changed.value.details["changes"]] == ["file"]
+    assert env.activations.active_recipe_ids() == []
+    assert activate(env, identifier)["state"] == "active"
+    document = json.loads(recipes._file.read_text(encoding="utf-8"))
+    document["recipes"][identifier]["argv"][0] = "different"
+    recipes._file.write_text(json.dumps(document), encoding="utf-8")
+    with pytest.raises(ServiceError) as changed:
+        env.activations.check_launch(identifier)
+    assert "recipe" in [item["field"] for item in changed.value.details["changes"]]
+
+
 def team_events(services, *types):
     return [event for event in services.tasks.events() if event["type"] in types]
 

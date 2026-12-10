@@ -698,6 +698,8 @@ app only, never workflow steps. A saved conversation of your own agent is listed
 that agent's name, or as a generic agent if it was removed; conversations saved before this change still open as Codex
 ACP until they expire.
 
+*Command-line recipes.* In Apps and models, advanced mode offers Add a command-line app below Add an agent. The person names the recipe, chooses the program through the native file dialog, explicitly reads its help, optionally requests an AI draft, reviews arguments, models, effort levels and each flag's help line, saves, then activates with a one-use approval note. Help stays in memory; changing the recipe or program pauses activation.
+
 *Probar conexión and the provider certificates.* A model card has **Probar conexión**
 (`POST /gui/api/connections/{id}/probe`). It makes one request that generates no text:
 the model list of Gemini or OpenAI, or Ollama's health. It runs only when the person

@@ -33,6 +33,7 @@ from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any, Mapping
 
 from .acp_agents import AcpAgentServices
+from .cli_recipes import CliRecipeServices
 from .activities import ActivityServices
 from .assignment import AssignmentServices
 from .bundle_scans import BundleScanServices
@@ -160,6 +161,7 @@ class ApplicationServices:
         self.gui_settings = GuiSettingsServices(self)
         self.concurrency = ConcurrencyServices(self)
         self.acp_agents = AcpAgentServices(self)
+        self.cli_recipes = CliRecipeServices(self)
         self.executor_activations = ExecutorActivationServices(self)
         self.first_run = FirstRunServices(self)
         # The engine of the system reads the availability policy from the inbox, the same place that accepts the messages.

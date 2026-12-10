@@ -218,6 +218,10 @@ class AcpAgentServices:
         folders.extend(self._services._bundles.values())
         return folders
 
+    def forbidden_folders(self) -> list[Path]:
+        """The same protected folders used for a person's own ACP agent."""
+        return self._forbidden_folders()
+
     def validate_executable(self, value: Any) -> str:
         """The executable as it will be launched: absolute, a real file, no shell, no wildcard, outside the writable folders."""
         if not isinstance(value, str) or not value.strip() or len(value) > 1024:

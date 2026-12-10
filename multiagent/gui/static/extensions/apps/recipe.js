@@ -1,0 +1,135 @@
+// Copyright 2026 contributors
+// SPDX-License-Identifier: Apache-2.0
+// Every program launch here follows an explicit button press. Server text is rendered as text.
+import "./i18n.js";
+import { html, useEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
+import { apiGet, apiPost, apiPut } from "../../js/api.js";
+import { t } from "../../js/i18n.js";
+import { activateExecutor, deactivateExecutor, requestActivation } from "./activation.js";
+import { PATH, recipePath, fromRecipe, saveBody, reasonText, reviews, stateText, proposedEfforts } from "./recipe-model.js";
+
+const post = (token) => (path, body) => apiPost(path, token, body);
+
+function RecipeCard({ row, token, refresh }) {
+  const [form, setForm] = useState(() => fromRecipe(row));
+  const [help, setHelp] = useState(null);
+  const [draft, setDraft] = useState(null);
+  const [saved, setSaved] = useState(null);
+  const [note, setNote] = useState(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [cloud, setCloud] = useState(false);
+  const [cloudModel, setCloudModel] = useState(null);
+  const [cloudNeeded, setCloudNeeded] = useState(false);
+  const [correction, setCorrection] = useState("");
+  const [approvalId, setApprovalId] = useState(null);
+  const field = (name) => (event) => setForm((value) => ({ ...value, [name]: event.target.value }));
+  const action = async (name, call) => {
+    setBusy(name); setError("");
+    try { await call(); refresh(); }
+    catch (failure) { setError(failure?.details?.reason ? reasonText(failure.details.reason) : failure.message); }
+    finally { setBusy(""); }
+  };
+  const path = (suffix) => recipePath(row.id, suffix);
+  return html`<li class="apps-agent-card">
+    <h4>${row.name} · ${stateText(row)}</h4>
+    ${row.reason && html`<p>${reasonText(row.reason)}</p>`}
+    ${row.changes?.map((change) => html`<p key=${change.field}>${t("ext.apps.recipe.change")}: ${change.field}</p>`)}
+    <p>${row.program || t("ext.apps.recipe.no_program")}</p>
+    <button type="button" disabled=${!!busy} onClick=${() => action("pick", async () => {
+      await apiPost(path("program/pick"), token, {}); setHelp(null);
+    })}>${t("ext.apps.recipe.pick")}</button>
+    <p>${t("ext.apps.recipe.help_note")}</p>
+    <button type="button" disabled=${!!busy || !row.program} onClick=${() => action("help", async () => {
+      const result = await apiPost(path("help"), token, { args: "--help" });
+      setHelp(result);
+      setForm((value) => ({ ...value, efforts: value.efforts || proposedEfforts(result, value.argv).join("\n") }));
+    })}>${t("ext.apps.recipe.help")}</button>
+    <button type="button" disabled=${!!busy || !row.program} onClick=${() => action("check", async () => {
+      const result = await apiPost(path("check"), token, {});
+      setHelp(result);
+      setForm((value) => ({ ...value, efforts: value.efforts || proposedEfforts(result, value.argv).join("\n") }));
+    })}>${t("ext.apps.recipe.check")}</button>
+    ${help && html`<p>${t("ext.apps.recipe.help_read", { bytes: help.bytes })}: ${help.flags.join(", ")}</p>`}
+    ${help && proposedEfforts(help, form.argv).length > 0 && html`<p>${t("ext.apps.recipe.efforts_found")}: ${proposedEfforts(help, form.argv).join(", ")}</p>`}
+    <button type="button" disabled=${!!busy || !help} onClick=${() => action("draft", async () => {
+      const result = await apiPost(path("draft"), token,
+        { previous: draft, correction, confirm_cloud: cloud, cloud_model: cloud ? cloudModel : null,
+          approval_id: approvalId });
+      if (result.reason === "cloud_confirmation_required") {
+        setCloudNeeded(true); setCloud(false); setCloudModel(result.model); setError(t("ext.apps.recipe.cloud_confirm")); return;
+      }
+      if (result.reason === "secret_review_required") {
+        setApprovalId(result.approval_id); setError(reasonText(result.reason)); return;
+      }
+      if (result.reason) { setError(reasonText(result.reason)); return; }
+      setDraft(result.draft);
+      setForm((value) => ({ ...value, argv: result.draft.argv.map((item) => typeof item === "string" ? item : JSON.stringify(item)).join("\n"),
+        prompt: result.draft.prompt, read: result.draft.permission_args.read.join("\n"),
+        write: result.draft.permission_args.write.join("\n"),
+        success: JSON.stringify(result.draft.success || { exit_codes: [0] }),
+        output: JSON.stringify(result.draft.output || { format: "text" }),
+        usage: result.draft.usage ? JSON.stringify(result.draft.usage) : "" }));
+    })}>${t("ext.apps.recipe.draft")}</button>
+    ${cloudNeeded && html`<label><input type="checkbox" checked=${cloud} onChange=${(event) => setCloud(event.target.checked)} />${t("ext.apps.recipe.cloud_confirm")}</label>`}
+    <label>${t("ext.apps.recipe.correction")}<input value=${correction} onInput=${(event) => setCorrection(event.target.value)} /></label>
+    <label>${t("ext.apps.recipe.name")}<input value=${form.name} onInput=${field("name")} /></label>
+    <label>${t("ext.apps.recipe.argv")}<textarea rows="5" value=${form.argv} onInput=${field("argv")}></textarea></label>
+    <label>${t("ext.apps.recipe.models")}<textarea rows="2" value=${form.models} onInput=${field("models")}></textarea></label>
+    <label>${t("ext.apps.recipe.efforts")}<textarea rows="2" value=${form.efforts} onInput=${field("efforts")}></textarea></label>
+    <label>${t("ext.apps.recipe.prompt")}<select value=${form.prompt} onChange=${field("prompt")}>
+      <option value="stdin">stdin</option><option value="file">file</option></select></label>
+    <label>${t("ext.apps.recipe.read")}<textarea rows="2" value=${form.read} onInput=${field("read")}></textarea></label>
+    <label>${t("ext.apps.recipe.write")}<textarea rows="2" value=${form.write} onInput=${field("write")}></textarea></label>
+    <label>${t("ext.apps.recipe.success")}<input value=${form.success} onInput=${field("success")} /></label>
+    <label>${t("ext.apps.recipe.output")}<input value=${form.output} onInput=${field("output")} /></label>
+    <label>${t("ext.apps.recipe.usage")}<input value=${form.usage} onInput=${field("usage")} /></label>
+    <button type="button" disabled=${!!busy || !help} onClick=${() => action("save", async () => {
+      setSaved(await apiPut(path(), token, saveBody(form)));
+    })}>${t("ext.apps.recipe.save")}</button>
+    ${saved && reviews(saved).map((item) => html`<p key=${item.flag}>${item.flag}: ${item.help_line} ${item.warning}</p>`)}
+    ${row.valid && row.state !== "active" && html`<button type="button" disabled=${!!busy} onClick=${() => action("request", async () => {
+      const result = await requestActivation({ executorId: row.id, post: post(token) });
+      if (result.ok) setNote(result.request); else setError(result.message);
+    })}>${t("ext.apps.recipe.activate")}</button>`}
+    ${note && html`<div><p>${note.note}</p><button type="button" disabled=${!!busy} onClick=${() => action("activate", async () => {
+      const result = await activateExecutor({ token, executorId: row.id, post: post(token), request: note });
+      if (!result.ok) throw Error(result.message);
+      setNote(null);
+    })}>${t("ext.apps.recipe.confirm_activate")}</button></div>`}
+    ${row.state === "active" && html`<button type="button" disabled=${!!busy} onClick=${() => action("deactivate", async () => {
+      await deactivateExecutor({ token, executorId: row.id, post: post(token) });
+    })}>${t("ext.apps.recipe.deactivate")}</button>`}
+    <button type="button" disabled=${!!busy} onClick=${() => {
+      if (window.confirm(t("ext.apps.recipe.remove_confirm"))) action("remove", () => apiPost(path("remove"), token, {}));
+    }}>${t("ext.apps.recipe.remove")}</button>
+    ${error && html`<p role="alert" class="message error">${error}</p>`}
+  </li>`;
+}
+
+export function RecipeSection({ mode, token }) {
+  const [name, setName] = useState("");
+  const [rows, setRows] = useState([]);
+  const [round, setRound] = useState(0);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    if (mode !== "advanced") return;
+    let live = true;
+    apiGet(PATH, token).then((value) => { if (live) setRows(value.recipes || []); },
+      (failure) => { if (live) setError(failure.message); });
+    return () => { live = false; };
+  }, [mode, token, round]);
+  if (mode !== "advanced") return null;
+  const refresh = () => setRound((value) => value + 1);
+  return html`<section class="apps-agent-section" aria-label=${t("ext.apps.recipe.title")}>
+    <h3>${t("ext.apps.recipe.title")}</h3>
+    <p>${t("ext.apps.recipe.intro")}</p>
+    <label>${t("ext.apps.recipe.name")}<input value=${name} onInput=${(event) => setName(event.target.value)} /></label>
+    <button type="button" disabled=${!name.trim()} onClick=${async () => {
+      try { await apiPost(PATH, token, { name: name.trim() }); setName(""); refresh(); }
+      catch (failure) { setError(failure.message); }
+    }}>${t("ext.apps.recipe.add")}</button>
+    <ul>${rows.map((row) => html`<${RecipeCard} key=${row.id} row=${row} token=${token} refresh=${refresh} />`)}</ul>
+    ${error && html`<p role="alert" class="message error">${error}</p>`}
+  </section>`;
+}

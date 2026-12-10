@@ -262,7 +262,9 @@ def test_apps_only_navigates_to_the_start_and_never_posts_or_switches_transport(
 def test_the_apps_extension_has_no_input_or_textarea_at_all():
     for path in APPS.glob("*.js"):
         text = path.read_text(encoding="utf-8")
-        if path.name != "add-agent.js":   # EXA-T06: the form of «Add an agent» is the one place that asks for text
+        # EXA-T06: the form of «Add an agent» asks for text; EXA-T21b: so does the recipe draft a person edits (name,
+        # command, models), whose secrets the server holds back for review. No other Apps file takes typed text.
+        if path.name not in ("add-agent.js", "recipe.js"):
             assert "<input" not in text and "<textarea" not in text, path.name
 
 

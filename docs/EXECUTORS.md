@@ -246,6 +246,27 @@ conversations and deletes its activation; its saved history stays until the pers
 conversations only, never workflow steps, batches or scheduled resumes. ACP is a protocol, not isolation: whoever
 wrote the program decides what it does.
 
+### CLI recipes
+
+In advanced mode, a person can add a command-line app that has no ACP support. A recipe records the program selected
+through the native file dialog, its argument template, task input, permission flags, output rules, models and optional
+effort levels. The person reads the program's help with a separate click. This runs `--help` with their permissions in
+an empty framework folder, with an eight-second limit and 64 KB output cap. The text stays in memory for 30 minutes;
+only its SHA-256 digest is stored in `<local_dir>/cli-recetas.json`.
+
+The recipe must pass the deterministic shape, placeholder, help and permission gates before saving. The program must
+be an absolute executable outside the working folder, framework and other writable folders. A model can propose
+recipe fields through the guarded New session call, with cloud confirmation and secret review, but its draft is never
+saved automatically. The person supplies the models, reviews each option against its clipped help line and activates
+the recipe with the same one-use approval note as other executors. A warning marks options whose help may imply
+skipped confirmations. The warning is advisory.
+
+A changed recipe, program path or program file pauses activation. Checking the help is another explicit click; a
+changed help digest also pauses activation. Removing the recipe forgets its activation. An unknown program runs with
+the person's user permissions and the quota of its own account. Read-only access cannot be enforced by the framework:
+it asks in the task prompt and adds the recipe's read flags. This card only covers creation and activation; launching
+a recipe from New session is handled separately.
+
 ### Turning an executor on by hand
 
 The manual way stays in the advanced mode, for another system or when the GUI is not at hand. It is the person's step,

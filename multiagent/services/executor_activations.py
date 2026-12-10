@@ -92,6 +92,8 @@ def compare(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, An
         changes.append({"field": "path", "from": old.get("path"), "to": new.get("path")})
     if old.get("args") != new.get("args"):       # own ACP agents only (EXA-T06): the other fingerprints have none
         changes.append({"field": "args", "from": old.get("args"), "to": new.get("args")})
+    if old.get("recipe_sha256") != new.get("recipe_sha256"):
+        changes.append({"field": "recipe", "from": old.get("recipe_sha256"), "to": new.get("recipe_sha256")})
     old_file, new_file = (old.get("size"), old.get("mtime_ns")), (new.get("size"), new.get("mtime_ns"))
     if None not in (*old_file, *new_file) and old_file != new_file:     # own ACP agents only: the file itself was replaced
         changes.append({"field": "file", "from": {"size": old_file[0], "mtime_ns": old_file[1]},
@@ -105,6 +107,18 @@ def compare(old: Mapping[str, Any], new: Mapping[str, Any]) -> list[dict[str, An
 
 def note_text(executor_id: str, fingerprint: Mapping[str, Any], name: str | None = None) -> str:
     """The fixed note the person reads before "Activate" (rule 3). Only the application and the account vary."""
+    if executor_id.startswith("recipe_"):
+        arguments = " ".join(json.dumps(item, ensure_ascii=False) if isinstance(item, dict) else str(item)
+                             for item in fingerprint.get("argv", []))
+        return (f"You are about to activate the CLI recipe {name or executor_id} at {fingerprint.get('path')} "
+                f"with argv: {arguments}.\n"
+                "You chose this program and wrote the recipe. The framework did not write the program and cannot "
+                "vouch for it. It runs with your user permissions in each task's working directory.\n"
+                "Read-only cannot be enforced for an unknown program: the framework asks in the prompt and adds "
+                "the recipe's read flags. Each launch uses the program's own account and quota.\n"
+                "If the program file or recipe changes, activation pauses and you are asked again. A launcher may "
+                "hide a changed package; use Check to read its help again. You can deactivate at any time or "
+                "turn off all executors at once.")
     if name is not None:      # EXA-T06: an ACP agent the person declared
         arguments = " ".join(fingerprint.get("args") or []) or "none"
         return (f"You are about to activate the ACP agent {name} at {fingerprint.get('path') or 'your computer'} "
@@ -207,11 +221,21 @@ class ExecutorActivationServices:
         except Exception:  # noqa: BLE001 - an unreadable declaration reads as no agents
             return []
 
+    def _recipe_ids(self) -> list[str]:
+        recipes = getattr(self._services, "cli_recipes", None)
+        try:
+            return recipes.ids() if recipes is not None else []
+        except Exception:
+            return []
+
     def _ids(self) -> list[str]:
-        return [*EXECUTOR_IDS, *self._agent_ids()]
+        return [*EXECUTOR_IDS, *self._agent_ids(), *self._recipe_ids()]
 
     def _is_agent(self, executor_id: str) -> bool:
         return executor_id not in EXECUTOR_IDS and executor_id in self._agent_ids()
+
+    def _is_recipe(self, executor_id: str) -> bool:
+        return executor_id in self._recipe_ids()
 
     def _is_acp(self, executor_id: str) -> bool:
         """Codex ACP or an own ACP agent: both are probed by the person and open GUI conversations only."""
@@ -220,11 +244,13 @@ class ExecutorActivationServices:
     def _label(self, executor_id: str) -> str:
         if executor_id in _LABELS:
             return _LABELS[executor_id]
+        if self._is_recipe(executor_id):
+            return self._services.cli_recipes.name_of(executor_id)
         agents = getattr(self._services, "acp_agents", None)
         return agents.name_of(executor_id) if agents is not None else executor_id
 
     def _check(self, executor_id: str) -> str:
-        if executor_id not in EXECUTOR_IDS and not self._is_agent(executor_id):
+        if executor_id not in EXECUTOR_IDS and not self._is_agent(executor_id) and not self._is_recipe(executor_id):
             raise _unknown(executor_id)
         return executor_id
 
@@ -281,6 +307,21 @@ class ExecutorActivationServices:
     # -------- the fingerprint --------
     def _observe(self, executor_id: str, report: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """``{fingerprint, installed, session}`` from the detector. A detector that fails reads as not installed."""
+        if self._is_recipe(executor_id):
+            row = self._services.cli_recipes.get(executor_id)
+            path = row.get("program")
+            size = mtime_ns = None
+            try:
+                stat = os.stat(path)
+                size, mtime_ns = stat.st_size, stat.st_mtime_ns
+            except (OSError, TypeError, ValueError):
+                pass
+            digest = row.get("recipe_sha256")
+            body = json.dumps([path, size, mtime_ns, digest], sort_keys=True).encode("utf-8")
+            fingerprint = {"path": path, "size": size, "mtime_ns": mtime_ns,
+                           "recipe_sha256": digest, "major": None, "account": None, "version": None,
+                           "argv": row.get("argv", []), "sha256": hashlib.sha256(body).hexdigest()}
+            return {"fingerprint": fingerprint, "installed": size is not None, "session": "unknown"}
         if self._is_agent(executor_id):
             # The path and the arguments are the person's declaration, read without a process. Only a fresh compatible
             # probe adds the protocol version and the version the agent announced (both ignored by ``compare`` without them).
@@ -434,6 +475,14 @@ class ExecutorActivationServices:
         return [agent_id for agent_id in self._agent_ids() if agent_id in entries and not entries[agent_id]["paused"]
                 and agents is not None and agents.is_valid(agent_id)]
 
+    def active_recipe_ids(self) -> list[str]:
+        """Valid CLI recipes activated by the person and not paused."""
+        entries = self._read()
+        recipes = getattr(self._services, "cli_recipes", None)
+        return [identifier for identifier in self._recipe_ids()
+                if identifier in entries and not entries[identifier]["paused"]
+                and recipes is not None and recipes.is_valid(identifier)]
+
     def notice_accepted(self, executor_id: str) -> str | None:
         """The notice the person accepted in "Activate" (agy), only while the executor is active."""
         if executor_id in self.active_ids():
@@ -458,6 +507,8 @@ class ExecutorActivationServices:
         self._check(executor_id)
         if self._is_agent(executor_id):
             self._services.acp_agents.require_valid(executor_id)      # a declaration the rules refuse today is not activated
+        if self._is_recipe(executor_id):
+            self._services.cli_recipes.require_valid(executor_id)
         seen = self._observe(executor_id)
         if not seen["installed"]:
             raise _conflict("not_installed", f"{self._label(executor_id)} is not installed", executor_id=executor_id)
@@ -476,7 +527,9 @@ class ExecutorActivationServices:
                                           location={"source": "executor_activation", "executor": executor_id},
                                           sha256=fingerprint["sha256"])
         return {"approval_id": found["id"], "sha256": fingerprint["sha256"], "note_id": NOTE_ID,
-                "note": note_text(executor_id, fingerprint, self._label(executor_id) if self._is_agent(executor_id) else None),
+                "note": note_text(executor_id, fingerprint,
+                                  self._label(executor_id) if self._is_agent(executor_id) or self._is_recipe(executor_id)
+                                  else None),
                 "fingerprint": {key: fingerprint[key] for key in ("path", "major", "account", "args", "version")
                                 if key in fingerprint}}
 
@@ -485,6 +538,8 @@ class ExecutorActivationServices:
         self._check(executor_id)
         if self._is_agent(executor_id):
             self._services.acp_agents.require_valid(executor_id)
+        if self._is_recipe(executor_id):
+            self._services.cli_recipes.require_valid(executor_id)
         approvals = self._services.user_approvals
         destination = {"executor": executor_id}
         item = approvals.peek(approval_id) if isinstance(approval_id, str) and approval_id else None
@@ -644,7 +699,7 @@ class ExecutorActivationServices:
             entry = self._read().get(executor_id)
         if entry is None:
             return
-        if self._is_agent(executor_id) and entry["paused"] is None:
+        if (self._is_agent(executor_id) or self._is_recipe(executor_id)) and entry["paused"] is None:
             # what the person declared and the file itself are read without a process: drift shows even with no probe
             self._pause_if_changed(executor_id, entry)
         if self._is_acp(executor_id) and self._acp_probe_required(executor_id):

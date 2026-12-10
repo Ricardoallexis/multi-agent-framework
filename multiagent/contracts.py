@@ -419,6 +419,17 @@ class ProjectDraftProposal(StrictModel):
     stages: list[ProjectDraftStage] = Field(min_length=1, max_length=12)
 
 
+class CliRecipeProposal(StrictModel):
+    """An advisory CLI recipe draft; identity, program and evidence belong to the person."""
+
+    argv: list[str | dict[str, object]]
+    prompt: str
+    permission_args: dict[str, list[str]]
+    success: dict[str, object] | None = None
+    output: dict[str, object] | None = None
+    usage: dict[str, object] | None = None
+
+
 class OfficeExportProposal(StrictModel):
     """A model's advisory export summary; the server chooses package contents."""
 

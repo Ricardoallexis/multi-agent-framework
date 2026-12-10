@@ -18,6 +18,7 @@ import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecuto
 import { AcpPanel } from "./acp.js";   // ACP-T04
 import { DiscoveryCard } from "./discovery.js";   // EXA-T05
 import { AgentsSection } from "./add-agent.js";   // EXA-T06
+import { RecipeSection } from "./recipe.js";
 import { DISCOVERY_PATH } from "./discovery-model.js";
 
 registerHelp(HELP, "apps");
@@ -502,6 +503,10 @@ function ExecutableChoice({ item, token, onRowUpdated, onActivationsChanged }) {
 
 const foldedCard = (item) => ({ ...item, defaultOpen: Boolean(item.defaultOpen) });
 
+function RecipeSectionSlot({ mode, token }) {
+  return html`<${RecipeSection} mode=${mode} token=${token} />`;
+}
+
 export function AppsView({ token }) {
   const [connections, setConnections] = useState(null);
   const [setupStatus, setSetupStatus] = useState(null);
@@ -666,6 +671,7 @@ export function AppsView({ token }) {
               busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}
           </ul>` : html`<p class="muted">${t("ext.apps.empty_group")}</p>`}
           ${tab === "apps" && html`<${AgentsSection} mode=${mode} token=${token} />`}
+          ${tab === "apps" && html`<${RecipeSectionSlot} mode=${mode} token=${token} />`}
         </section>
       <//>`}
   </section>`;
