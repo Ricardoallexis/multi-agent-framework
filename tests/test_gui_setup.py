@@ -255,6 +255,7 @@ def test_apps_extension_is_discovered_and_served_on_real_app(tmp_path):
         system=SimpleNamespace(settings=settings, worker=Mock(), store=Store(database)),
         runs=Mock(),
         definitions=Mock(),
+        cli_recipes=Mock(),
     )
     with TestClient(create_app(services=services), base_url="http://localhost") as client:
         auth = {"Authorization": f"Bearer {token}"}
@@ -402,13 +403,19 @@ def test_apps_pure_model_handles_agy_uninstalled_and_ollama_tls():
 
 def test_apps_extension_has_no_key_input_and_meets_rwd_rules():
     # «Conectar otro» lives in the core picker (new-session.js): shared code may not import an extension.
-    # The extension's only form is «Add an agent» (EXA-T06): a name, a program path and its arguments, all plain text.
-    # It never asks for a key, and no other file of the extension renders a field.
+    # The extension's forms are «Add an agent» (EXA-T06): a name, a program path and its arguments, all plain text,
+    # and the command-line recipe card (EXA-T21b): the recipe draft a person edits is also plain text, and the
+    # server holds back anything that looks like a secret for review.
+    # Neither asks for a key, and no other file of the extension renders a field.
     for js_file in EXT_APPS.glob("*.js"):
         src = js_file.read_text(encoding="utf-8")
         fields = re.findall(r"<(?:input|textarea)\b[^>]*", src)
         if js_file.name == "add-agent.js":
             assert [re.search(r'id=\$\{id \+ "-(\w+)"\}', field).group(1) for field in fields] == ["name", "program", "args"]
+            assert not any('type="password"' in field for field in fields)
+            assert not re.search(r"(?i)api[ _-]?key|token|secret|password", " ".join(fields))
+        elif js_file.name == "recipe.js":
+            assert fields
             assert not any('type="password"' in field for field in fields)
             assert not re.search(r"(?i)api[ _-]?key|token|secret|password", " ".join(fields))
         else:

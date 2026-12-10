@@ -420,5 +420,72 @@ export const HELP = {
     "title": "Stop checking",
     "hint": "Stop between levels; the level already running will finish.",
     "more": ["No further level starts after the current one finishes.", "The result of each level that ran stays in the panel."]
+  },
+  "apps.recipe_add": {
+    "title": "Add a command-line app",
+    "hint": "Give the new app a name; it starts empty and switched off.",
+    "more": [
+      "Add only creates an empty recipe card with that name.",
+      "Nothing is run, and no program is chosen for you."
+    ]
+  },
+  "apps.recipe_program": {
+    "title": "Choose program",
+    "hint": "Pick the program file on this computer that the app will run.",
+    "more": [
+      "Your click opens a file picker and only saves the path you choose.",
+      "The program is not started by choosing it."
+    ]
+  },
+  "apps.recipe_help": {
+    "title": "Read help and check again",
+    "hint": "Ask the program for its own help text, only after you click.",
+    "more": [
+      "Only your click runs the program, and only with the help flag.",
+      "The flags it lists help fill in the recipe. Check again reads them once more."
+    ]
+  },
+  "apps.recipe_draft": {
+    "title": "Draft with AI",
+    "hint": "Ask an assistant to propose the recipe from the help text.",
+    "more": [
+      "The draft is only a proposal that you can read and correct before saving.",
+      "Anything that looks like a secret is held back for your review.",
+      "A cloud model is used only if you tick the box that confirms it."
+    ]
+  },
+  "apps.recipe_fields": {
+    "title": "Recipe fields",
+    "hint": "The plain text that describes how this app is called.",
+    "more": [
+      "Each field is plain text that you can edit before saving.",
+      "Never put keys or passwords in these fields.",
+      "Nothing here runs until you save and activate the recipe."
+    ]
+  },
+  "apps.recipe_save": {
+    "title": "Save the recipe",
+    "hint": "Save the recipe and show what each flag allows.",
+    "more": [
+      "Saving checks the recipe and lists each flag with a short warning.",
+      "It does not start the program or activate the app."
+    ]
+  },
+  "apps.recipe_activate": {
+    "title": "Activate or deactivate",
+    "hint": "Switch the app on or off, with a one-use approval.",
+    "more": [
+      "Activation asks for a one-use approval that only your click can give.",
+      "Deactivate switches the app off again.",
+      "No agent can turn an app on for you."
+    ]
+  },
+  "apps.recipe_remove": {
+    "title": "Remove the recipe",
+    "hint": "Delete this recipe after you confirm.",
+    "more": [
+      "You are asked to confirm before anything is removed.",
+      "The program file on your computer is never deleted."
+    ]
   }
 };

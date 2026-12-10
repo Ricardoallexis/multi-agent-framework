@@ -4,6 +4,7 @@
 import "./i18n.js";
 import { html, useEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost, apiPut } from "../../js/api.js";
+import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
 import { activateExecutor, deactivateExecutor, requestActivation } from "./activation.js";
 import { PATH, recipePath, fromRecipe, saveBody, reasonText, reviews, stateText, proposedEfforts } from "./recipe-model.js";
@@ -31,28 +32,31 @@ function RecipeCard({ row, token, refresh }) {
     finally { setBusy(""); }
   };
   const path = (suffix) => recipePath(row.id, suffix);
+  const scope = row.id;
   return html`<li class="apps-agent-card">
     <h4>${row.name} · ${stateText(row)}</h4>
     ${row.reason && html`<p>${reasonText(row.reason)}</p>`}
     ${row.changes?.map((change) => html`<p key=${change.field}>${t("ext.apps.recipe.change")}: ${change.field}</p>`)}
     <p>${row.program || t("ext.apps.recipe.no_program")}</p>
-    <button type="button" disabled=${!!busy} onClick=${() => action("pick", async () => {
+    <button type="button" disabled=${!!busy} ...${helpFor("apps.recipe_program", { scope })} onClick=${() => action("pick", async () => {
       await apiPost(path("program/pick"), token, {}); setHelp(null);
     })}>${t("ext.apps.recipe.pick")}</button>
+    <${Help} topic="apps.recipe_program" compact=${true} scope=${scope} />
     <p>${t("ext.apps.recipe.help_note")}</p>
-    <button type="button" disabled=${!!busy || !row.program} onClick=${() => action("help", async () => {
+    <button type="button" disabled=${!!busy || !row.program} ...${helpFor("apps.recipe_help", { scope })} onClick=${() => action("help", async () => {
       const result = await apiPost(path("help"), token, { args: "--help" });
       setHelp(result);
       setForm((value) => ({ ...value, efforts: value.efforts || proposedEfforts(result, value.argv).join("\n") }));
     })}>${t("ext.apps.recipe.help")}</button>
-    <button type="button" disabled=${!!busy || !row.program} onClick=${() => action("check", async () => {
+    <button type="button" disabled=${!!busy || !row.program} ...${helpFor("apps.recipe_help", { scope })} onClick=${() => action("check", async () => {
       const result = await apiPost(path("check"), token, {});
       setHelp(result);
       setForm((value) => ({ ...value, efforts: value.efforts || proposedEfforts(result, value.argv).join("\n") }));
     })}>${t("ext.apps.recipe.check")}</button>
+    <${Help} topic="apps.recipe_help" compact=${true} scope=${scope} />
     ${help && html`<p>${t("ext.apps.recipe.help_read", { bytes: help.bytes })}: ${help.flags.join(", ")}</p>`}
     ${help && proposedEfforts(help, form.argv).length > 0 && html`<p>${t("ext.apps.recipe.efforts_found")}: ${proposedEfforts(help, form.argv).join(", ")}</p>`}
-    <button type="button" disabled=${!!busy || !help} onClick=${() => action("draft", async () => {
+    <button type="button" disabled=${!!busy || !help} ...${helpFor("apps.recipe_draft", { scope })} onClick=${() => action("draft", async () => {
       const result = await apiPost(path("draft"), token,
         { previous: draft, correction, confirm_cloud: cloud, cloud_model: cloud ? cloudModel : null,
           approval_id: approvalId });
@@ -71,38 +75,44 @@ function RecipeCard({ row, token, refresh }) {
         output: JSON.stringify(result.draft.output || { format: "text" }),
         usage: result.draft.usage ? JSON.stringify(result.draft.usage) : "" }));
     })}>${t("ext.apps.recipe.draft")}</button>
-    ${cloudNeeded && html`<label><input type="checkbox" checked=${cloud} onChange=${(event) => setCloud(event.target.checked)} />${t("ext.apps.recipe.cloud_confirm")}</label>`}
-    <label>${t("ext.apps.recipe.correction")}<input value=${correction} onInput=${(event) => setCorrection(event.target.value)} /></label>
-    <label>${t("ext.apps.recipe.name")}<input value=${form.name} onInput=${field("name")} /></label>
-    <label>${t("ext.apps.recipe.argv")}<textarea rows="5" value=${form.argv} onInput=${field("argv")}></textarea></label>
-    <label>${t("ext.apps.recipe.models")}<textarea rows="2" value=${form.models} onInput=${field("models")}></textarea></label>
-    <label>${t("ext.apps.recipe.efforts")}<textarea rows="2" value=${form.efforts} onInput=${field("efforts")}></textarea></label>
-    <label>${t("ext.apps.recipe.prompt")}<select value=${form.prompt} onChange=${field("prompt")}>
+    <${Help} topic="apps.recipe_draft" compact=${true} scope=${scope} />
+    ${cloudNeeded && html`<label><input type="checkbox" ...${helpFor("apps.recipe_draft", { scope })} checked=${cloud} onChange=${(event) => setCloud(event.target.checked)} />${t("ext.apps.recipe.cloud_confirm")}</label>`}
+    <label>${t("ext.apps.recipe.correction")}<input ...${helpFor("apps.recipe_draft", { scope })} value=${correction} onInput=${(event) => setCorrection(event.target.value)} /></label>
+    <label>${t("ext.apps.recipe.name")}<input ...${helpFor("apps.recipe_fields", { scope })} value=${form.name} onInput=${field("name")} /></label>
+    <${Help} topic="apps.recipe_fields" compact=${true} scope=${scope} />
+    <label>${t("ext.apps.recipe.argv")}<textarea rows="5" ...${helpFor("apps.recipe_fields", { scope })} value=${form.argv} onInput=${field("argv")}></textarea></label>
+    <label>${t("ext.apps.recipe.models")}<textarea rows="2" ...${helpFor("apps.recipe_fields", { scope })} value=${form.models} onInput=${field("models")}></textarea></label>
+    <label>${t("ext.apps.recipe.efforts")}<textarea rows="2" ...${helpFor("apps.recipe_fields", { scope })} value=${form.efforts} onInput=${field("efforts")}></textarea></label>
+    <label>${t("ext.apps.recipe.prompt")}<select ...${helpFor("apps.recipe_fields", { scope })} value=${form.prompt} onChange=${field("prompt")}>
       <option value="stdin">stdin</option><option value="file">file</option></select></label>
-    <label>${t("ext.apps.recipe.read")}<textarea rows="2" value=${form.read} onInput=${field("read")}></textarea></label>
-    <label>${t("ext.apps.recipe.write")}<textarea rows="2" value=${form.write} onInput=${field("write")}></textarea></label>
-    <label>${t("ext.apps.recipe.success")}<input value=${form.success} onInput=${field("success")} /></label>
-    <label>${t("ext.apps.recipe.output")}<input value=${form.output} onInput=${field("output")} /></label>
-    <label>${t("ext.apps.recipe.usage")}<input value=${form.usage} onInput=${field("usage")} /></label>
-    <button type="button" disabled=${!!busy || !help} onClick=${() => action("save", async () => {
+    <label>${t("ext.apps.recipe.read")}<textarea rows="2" ...${helpFor("apps.recipe_fields", { scope })} value=${form.read} onInput=${field("read")}></textarea></label>
+    <label>${t("ext.apps.recipe.write")}<textarea rows="2" ...${helpFor("apps.recipe_fields", { scope })} value=${form.write} onInput=${field("write")}></textarea></label>
+    <label>${t("ext.apps.recipe.success")}<input ...${helpFor("apps.recipe_fields", { scope })} value=${form.success} onInput=${field("success")} /></label>
+    <label>${t("ext.apps.recipe.output")}<input ...${helpFor("apps.recipe_fields", { scope })} value=${form.output} onInput=${field("output")} /></label>
+    <label>${t("ext.apps.recipe.usage")}<input ...${helpFor("apps.recipe_fields", { scope })} value=${form.usage} onInput=${field("usage")} /></label>
+    <button type="button" disabled=${!!busy || !help} ...${helpFor("apps.recipe_save", { scope })} onClick=${() => action("save", async () => {
       setSaved(await apiPut(path(), token, saveBody(form)));
     })}>${t("ext.apps.recipe.save")}</button>
+    <${Help} topic="apps.recipe_save" compact=${true} scope=${scope} />
     ${saved && reviews(saved).map((item) => html`<p key=${item.flag}>${item.flag}: ${item.help_line} ${item.warning}</p>`)}
-    ${row.valid && row.state !== "active" && html`<button type="button" disabled=${!!busy} onClick=${() => action("request", async () => {
+    ${row.valid && row.state !== "active" && html`<button type="button" disabled=${!!busy} ...${helpFor("apps.recipe_activate", { scope })} onClick=${() => action("request", async () => {
       const result = await requestActivation({ executorId: row.id, post: post(token) });
       if (result.ok) setNote(result.request); else setError(result.message);
-    })}>${t("ext.apps.recipe.activate")}</button>`}
-    ${note && html`<div><p>${note.note}</p><button type="button" disabled=${!!busy} onClick=${() => action("activate", async () => {
+    })}>${t("ext.apps.recipe.activate")}</button>
+      <${Help} topic="apps.recipe_activate" compact=${true} scope=${scope} />`}
+    ${note && html`<div><p>${note.note}</p><button type="button" disabled=${!!busy} ...${helpFor("apps.recipe_activate", { scope })} onClick=${() => action("activate", async () => {
       const result = await activateExecutor({ token, executorId: row.id, post: post(token), request: note });
       if (!result.ok) throw Error(result.message);
       setNote(null);
     })}>${t("ext.apps.recipe.confirm_activate")}</button></div>`}
-    ${row.state === "active" && html`<button type="button" disabled=${!!busy} onClick=${() => action("deactivate", async () => {
+    ${row.state === "active" && html`<button type="button" disabled=${!!busy} ...${helpFor("apps.recipe_activate", { scope })} onClick=${() => action("deactivate", async () => {
       await deactivateExecutor({ token, executorId: row.id, post: post(token) });
-    })}>${t("ext.apps.recipe.deactivate")}</button>`}
-    <button type="button" disabled=${!!busy} onClick=${() => {
+    })}>${t("ext.apps.recipe.deactivate")}</button>
+      <${Help} topic="apps.recipe_activate" compact=${true} scope=${scope} />`}
+    <button type="button" disabled=${!!busy} ...${helpFor("apps.recipe_remove", { scope })} onClick=${() => {
       if (window.confirm(t("ext.apps.recipe.remove_confirm"))) action("remove", () => apiPost(path("remove"), token, {}));
     }}>${t("ext.apps.recipe.remove")}</button>
+    <${Help} topic="apps.recipe_remove" compact=${true} scope=${scope} />
     ${error && html`<p role="alert" class="message error">${error}</p>`}
   </li>`;
 }
@@ -124,11 +134,12 @@ export function RecipeSection({ mode, token }) {
   return html`<section class="apps-agent-section" aria-label=${t("ext.apps.recipe.title")}>
     <h3>${t("ext.apps.recipe.title")}</h3>
     <p>${t("ext.apps.recipe.intro")}</p>
-    <label>${t("ext.apps.recipe.name")}<input value=${name} onInput=${(event) => setName(event.target.value)} /></label>
-    <button type="button" disabled=${!name.trim()} onClick=${async () => {
+    <label>${t("ext.apps.recipe.name")}<input ...${helpFor("apps.recipe_add", { scope: "section" })} value=${name} onInput=${(event) => setName(event.target.value)} /></label>
+    <button type="button" disabled=${!name.trim()} ...${helpFor("apps.recipe_add", { scope: "section" })} onClick=${async () => {
       try { await apiPost(PATH, token, { name: name.trim() }); setName(""); refresh(); }
       catch (failure) { setError(failure.message); }
     }}>${t("ext.apps.recipe.add")}</button>
+    <${Help} topic="apps.recipe_add" compact=${true} scope="section" />
     <ul>${rows.map((row) => html`<${RecipeCard} key=${row.id} row=${row} token=${token} refresh=${refresh} />`)}</ul>
     ${error && html`<p role="alert" class="message error">${error}</p>`}
   </section>`;

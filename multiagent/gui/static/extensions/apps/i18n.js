@@ -1489,6 +1489,73 @@ Object.assign(es, {
     "hint": "Se detiene entre niveles; el que ya corre terminará.",
     "more": ["Después del nivel actual no empieza otro.", "El resultado de cada nivel que corrió queda en el panel."]
   },
+  "help.apps.recipe_add": {
+    "title": "Añadir una app de línea de comandos",
+    "hint": "Dale un nombre a la app nueva; empieza vacía y apagada.",
+    "more": [
+      "Añadir solo crea una ficha de receta vacía con ese nombre.",
+      "No se ejecuta nada ni se elige un programa por ti."
+    ]
+  },
+  "help.apps.recipe_program": {
+    "title": "Elegir programa",
+    "hint": "Elige el archivo del programa de este equipo que ejecutará la app.",
+    "more": [
+      "Tu clic abre un selector de archivos y solo guarda la ruta que elijas.",
+      "Elegir el programa no lo inicia."
+    ]
+  },
+  "help.apps.recipe_help": {
+    "title": "Leer la ayuda y comprobar de nuevo",
+    "hint": "Pide al programa su propio texto de ayuda, solo tras tu clic.",
+    "more": [
+      "Solo tu clic ejecuta el programa, y solo con la opción de ayuda.",
+      "Las opciones que lista ayudan a rellenar la receta. Comprobar de nuevo las lee otra vez."
+    ]
+  },
+  "help.apps.recipe_draft": {
+    "title": "Redactar con IA",
+    "hint": "Pide a un asistente que proponga la receta a partir de la ayuda.",
+    "more": [
+      "El borrador es solo una propuesta que puedes leer y corregir antes de guardar.",
+      "Lo que parezca un secreto se retiene para tu revisión.",
+      "Solo se usa un modelo en la nube si marcas la casilla que lo confirma."
+    ]
+  },
+  "help.apps.recipe_fields": {
+    "title": "Campos de la receta",
+    "hint": "El texto sencillo que describe cómo se llama a esta app.",
+    "more": [
+      "Cada campo es texto sencillo que puedes editar antes de guardar.",
+      "Nunca pongas claves ni contraseñas en estos campos.",
+      "Nada de esto se ejecuta hasta que guardes y actives la receta."
+    ]
+  },
+  "help.apps.recipe_save": {
+    "title": "Guardar la receta",
+    "hint": "Guarda la receta y muestra qué permite cada opción.",
+    "more": [
+      "Guardar comprueba la receta y lista cada opción con un aviso breve.",
+      "No inicia el programa ni activa la app."
+    ]
+  },
+  "help.apps.recipe_activate": {
+    "title": "Activar o desactivar",
+    "hint": "Enciende o apaga la app, con una aprobación de un solo uso.",
+    "more": [
+      "Activar pide una aprobación de un solo uso que solo tu clic puede dar.",
+      "Desactivar vuelve a apagar la app.",
+      "Ningún agente puede encender una app por ti."
+    ]
+  },
+  "help.apps.recipe_remove": {
+    "title": "Quitar la receta",
+    "hint": "Borra esta receta tras tu confirmación.",
+    "more": [
+      "Se te pide confirmar antes de quitar nada.",
+      "El archivo del programa en tu equipo nunca se borra."
+    ]
+  },
 });
 export default { en, es };
 registerTranslations("en", en);

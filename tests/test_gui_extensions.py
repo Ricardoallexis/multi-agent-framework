@@ -152,7 +152,7 @@ def client_for(tmp_path, monkeypatch):
     database.migrate()
     token = ensure_token(settings.gui_token_file)
     services = SimpleNamespace(system=SimpleNamespace(settings=settings, worker=Mock(), store=Store(database)),
-                               runs=Mock(), definitions=Mock())
+                               runs=Mock(), definitions=Mock(), cli_recipes=Mock())
     clients = []
 
     def build(static_dir: Path):
