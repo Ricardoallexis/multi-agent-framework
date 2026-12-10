@@ -328,6 +328,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- In simple mode, a model that is not available (no key, or a local service that is stopped) now says "Not available" with a "See what is missing" step that opens its Details, instead of "Sign in needed"; the recipe reason text names "New chat".
 - The project page of a folder explains its tabs and buttons like every other screen; the board link buttons no longer claim to be plain navigation.
 - The secret gate no longer asks to approve the framework's own `result://` references of a task, its dependencies or its review, while typed keys used as ids are still stopped.
 - The help hint no longer opens over text boxes or on a control that has its own `title`, opens beside the option (never above or below) inside menus and dialogs, and the «＋» menu now closes on a press outside, on typing and when focus leaves it.

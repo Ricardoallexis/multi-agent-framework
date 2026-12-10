@@ -118,6 +118,7 @@ def test_sign_in_and_probe_states_show_their_step_on_the_closed_card(tmp_path):
         signin: [{{id: 'codex_cli', kind: 'executor', installed: true, session: 'signed_out', available: false}}, {{executors: [{{id: 'codex_cli', state: 'no_session'}}]}}],
         probe: [{{id: 'codex_acp', kind: 'executor', installed: true, available: false, missing_step: 'probe'}}, {{executors: [{{id: 'codex_acp', state: 'ready', probe_required: true}}]}}],
         nokey: [{{id: 'openai', kind: 'model', available: false}}, null],
+        stopped: [{{id: 'ollama', kind: 'model', enabled: true, available: false}}, null],
       }};
       const out = {{}};
       for (const [name, [row, activation]] of Object.entries(cases)) {{
@@ -140,7 +141,10 @@ def test_sign_in_and_probe_states_show_their_step_on_the_closed_card(tmp_path):
                                 "probeButton": 0, "panelProbeOutside": []}
     assert result["probe"] == {"state": "Test first", "step": "probe", "secondary": True, "buttons": 0,
                                "probeButton": 1, "panelProbeOutside": [True]}
-    assert result["nokey"]["state"] == "Sign in needed"
+    # A model has no session: a missing key or a stopped local service says "Not available" and opens Details.
+    for name in ("nokey", "stopped"):
+        assert result[name] == {"state": "Not available", "step": "check", "secondary": True, "buttons": 1,
+                                "probeButton": 0, "panelProbeOutside": []}, name
 
 
 @needs_node

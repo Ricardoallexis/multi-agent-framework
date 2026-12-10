@@ -106,7 +106,8 @@ function simpleKind(row, activation, limited, acpProbing) {
   if (acpProbing) return "probe";
   if (activation?.state === "no_session") return "signin";
   if (activation?.state === "ready") return "activate";
-  if (row.available === false) return "signin";
+  // A model (local or cloud) that is not available has no session to sign in to: its Details say what is missing.
+  if (row.available === false) return row.kind === "model" ? "check" : "signin";
   return "ready";
 }
 
@@ -118,7 +119,7 @@ export function simpleStep(row, activation, limited, acpProbing = false) {
   const kind = simpleKind(row, activation, limited, acpProbing);
   if (kind === "paused") return activation.actions?.includes("review") ? "resume" : "";
   if (kind === "activate") return activation.actions?.includes("activate") ? "activate" : "";
-  return ["install", "probe", "signin"].includes(kind) ? kind : "";
+  return ["install", "probe", "signin", "check"].includes(kind) ? kind : "";
 }
 
 export function defaultModelEffort(item, payload) {

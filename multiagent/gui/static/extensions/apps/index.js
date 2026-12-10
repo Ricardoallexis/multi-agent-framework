@@ -523,6 +523,9 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
       ${item.simpleStep === "signin" && html`<button type="button" class="btn secondary" ...${helpFor("apps.signin_step", { scope: item.id })}
         onClick=${() => setOpen(true)}>${t("ext.apps.step.signin")}</button>`}
       ${item.simpleStep === "signin" && html`<${Help} topic="apps.signin_step" compact=${true} scope=${item.id} />`}
+      ${item.simpleStep === "check" && html`<button type="button" class="btn secondary" ...${helpFor("apps.details", { scope: item.id + "-step" })}
+        onClick=${() => setOpen(true)}>${t("ext.apps.step.check")}</button>`}
+      ${item.simpleStep === "check" && html`<${Help} topic="apps.details" compact=${true} scope=${item.id + "-step"} />`}
       ${item.simpleStep === "probe" && item.acp && html`<${AcpProbeButton} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} />`}
       ${["activate", "resume"].includes(item.simpleStep) && item.activation && html`<${ActivationPanel} item=${item}
         token=${token} onChanged=${onActivationChanged} simple=${true} />`}
