@@ -49,6 +49,9 @@ Such an option (its name has approv, permission, sandbox, confirm or trust, or a
 accept or safe) outside ``permission_args`` is ``permission_flag_misplaced``. The gate is a fixed pattern list, not a
 proof: an option whose name and help line say nothing of what it does can still pass. That is why a recipe an AI drafts
 is always reviewed by the person before it is saved (EXA-T21b), and the prompt keeps the framework's permission rules.
+
+``flag_reviews`` reports each literal option's help entry and warns when a fixed name or English help phrase may
+skip confirmations or grant broad tool access. It is advisory, not a gate: it never changes ``validate_recipe``.
 """
 from __future__ import annotations
 
@@ -126,6 +129,20 @@ OFF_VALUES = frozenset({"never", "off", "none", "no", "false", "0", "disable", "
                         "always", "yes", "true", "1", "everything", "permissive", "open", "*"})
 OFF_VALUE_PREFIXES = ("auto", "accept", "allow", "trust", "full", "never", "dont", "don-t", "no-", "unrestrict",
                       "permissive", "disable", "ignore", "skip")
+
+# Advisory review only. Keep this list separate from the permission gate so existing validation is unchanged.
+_REVIEW_NAME_FLAGS = frozenset({"-y", "--force", "--noninteractive", "--unattended", "--auto", "--headless",
+                                "--ci", "--batch"})
+_REVIEW_NAME_VALUES = frozenset({("--tools", "all"), ("--policy", "permissive"),
+                                 ("--allow-tool", "shell")})
+_REVIEW_HELP_PHRASES = (
+    "without asking", "without confirmation", "without prompting", "without approval", "do not ask",
+    "don't ask", "never ask", "no confirmation", "skip confirmation", "skips approval", "auto-approve",
+    "automatically approve", "approve all", "accept all", "assume yes", "answer yes", "non-interactive",
+    "unattended", "bypass", "all tools", "any tool", "any command", "shell commands", "run commands",
+    "execute commands", "shell access", "full access", "unrestricted", "auto approve", "auto-accept",
+    "auto accept", "automatically accept", "approves all", "accepts all",
+)
 
 _REQUIRED_KEYS = frozenset({"id", "name", "program", "argv", "prompt", "permission_args", "help_sha256"})
 _OPTIONAL_KEYS = frozenset({"schema", "models", "efforts", "success", "output", "usage"})
@@ -223,6 +240,15 @@ class UsageRule:
 
 
 @dataclass(frozen=True)
+class FlagReview:
+    """An advisory review of one literal option occurrence in a recipe."""
+    flag: str
+    help_line: str
+    may_skip_confirmations: bool
+    why: tuple[str, ...]
+
+
+@dataclass(frozen=True)
 class CliRecipe:
     """A recipe that passed every gate of ``validate_recipe``. Build it only through that function."""
     id: str
@@ -277,6 +303,36 @@ def recipe_sha256(recipe: CliRecipe) -> str:
         raise TypeError("recipe_sha256 takes a validated CliRecipe")
     body = json.dumps(recipe.to_dict(), sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
     return hashlib.sha256(body.encode("utf-8")).hexdigest()
+
+
+def flag_reviews(recipe: CliRecipe, help_text: str) -> tuple[FlagReview, ...]:
+    """Review every literal option in argv, optional groups and permission_args, without changing any gate.
+
+    The help text is read only in memory. A warning is a prompt for human review, not proof of an unsafe option.
+    """
+    if not isinstance(recipe, CliRecipe):
+        raise TypeError("flag_reviews takes a validated CliRecipe")
+    if not isinstance(help_text, str):
+        raise TypeError("help_text must be text")
+    help_entries = _review_help_entries(help_text)
+    reviews: list[FlagReview] = []
+    for run, _declared in _sequences(recipe.argv, recipe.read_args, recipe.write_args):
+        for index, (item, _where) in enumerate(run):
+            if item is None or not item.startswith("-"):
+                continue
+            flag, has_value, value = item.partition("=")
+            if not has_value and index + 1 < len(run):
+                following = run[index + 1][0]
+                value = following if following and not following.startswith("-") else ""
+            help_line, aliases, description = help_entries.get(flag, ("", frozenset({flag}), ""))
+            names = {_plain(name) for name in aliases}
+            by_name = bool(names & _REVIEW_NAME_FLAGS or
+                           any((name, _plain(value)) in _REVIEW_NAME_VALUES for name in names))
+            normalized_help = _clean_review_text(description).lower()
+            by_help = any(phrase in normalized_help for phrase in _REVIEW_HELP_PHRASES)
+            why = tuple(reason for reason, matched in (("name", by_name), ("help_line", by_help)) if matched)
+            reviews.append(FlagReview(item, _safe_review_line(help_line), bool(why), why))
+    return tuple(reviews)
 
 
 def effort_flags(recipe: CliRecipe) -> tuple[str, ...]:
@@ -638,6 +694,49 @@ def _decides_permissions(flag: str) -> bool:
 def _turns_off(value: str) -> bool:
     text = _plain(value)
     return text in OFF_VALUES or text.startswith(OFF_VALUE_PREFIXES)
+
+
+def _clean_review_text(line: str) -> str:
+    return " ".join("".join(char if char.isprintable() else " " for char in line).split())
+
+
+def _safe_review_line(line: str) -> str:
+    """A single text line for the UI, without control characters, clipped to 160 characters."""
+    return _clean_review_text(line)[:160]
+
+
+def _review_help_entries(help_text: str) -> dict[str, tuple[str, frozenset[str], str]]:
+    """Map each option name to its help entry, including indented description continuations."""
+    entries: dict[str, tuple[str, frozenset[str], str]] = {}
+    names: frozenset[str] = frozenset()
+    parts: list[str] = []
+    descriptions: list[str] = []
+
+    def finish() -> None:
+        if names:
+            line = " ".join(parts)
+            description = " ".join(descriptions)
+            for name in names:
+                entries.setdefault(name, (line, names, description))
+
+    for line in _normal_help(help_text).split("\n"):
+        stripped = line.strip()
+        if stripped.startswith("-"):
+            finish()
+            columns = re.split(r"\s{2,}|\t", stripped, maxsplit=1)
+            names = frozenset(_OPTION.findall(columns[0]))
+            parts = [stripped] if names else []
+            descriptions = [columns[1] if len(columns) > 1 else stripped] if names else []
+        elif names and stripped and line[:1].isspace():
+            parts.append(stripped)
+            descriptions.append(stripped)
+        else:
+            finish()
+            names = frozenset()
+            parts = []
+            descriptions = []
+    finish()
+    return entries
 
 
 def _help_aliases(help_text: str) -> list[frozenset[str]]:
