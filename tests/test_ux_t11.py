@@ -250,13 +250,13 @@ def test_simple_mode_marks_the_open_chat_and_a_launch_of_an_unregistered_folder_
 
 
 @needs_node
-def test_a_group_name_opens_new_chat_and_the_title_lists_its_folder():
+def test_a_group_name_opens_its_folder_page_and_the_title_lists_its_folder():
     out = run_scene(r"""
   await settle();
   const name = one("side-group-name");
   console.log(JSON.stringify({ href: name.getAttribute("href"), title: name.getAttribute("title"), tag: name.localName }));
 """, data=BASIC)
-    assert out == {"href": "#new", "title": "D:/work/beta", "tag": "a"}
+    assert out == {"href": "#folder/f-beta", "title": "D:/work/beta", "tag": "a"}   # UX-T12: it opened plain «New chat» before
 
 
 # --- criterion 8: the drawer at 390 px, in Edge ------------------------------------------------------------------------------

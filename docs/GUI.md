@@ -1012,6 +1012,19 @@ the same id already exists, nothing is added and the card shows the problem;
 use **Change something** to fix it. A run thread has no **Add a stage** of its
 own; its **Project** link leads to the project view.
 
+**Project page of a folder** (UX-T12, simple mode). The name of a group in **Proyectos** opens
+`#folder/<folder id>`; a group with no registered folder still opens **Nuevo chat**. The header has the folder's
+name, whether agents may only read or may edit there, **+ Nuevo chat aquí** (it opens `#new` with that folder
+chosen, and is the one main button) and a **⋯** menu. **Chats** is always there and lists the folder's chats with the
+same rows and routes as the sidebar. **Avance** shows only when the folder's project name is the key of a board that
+has at least one stage; it draws the board's own view without its project selector. **Tareas** shows only when the
+folder has at least one task group; it draws the tasks view, and **Aprobar** and **Pedir cambios** work as they do
+at `#tasks`. **Vincular un tablero**, in the **⋯** menu, saves the board's key as the folder's project name with the
+same `PATCH /gui/api/project-folders/{id}` that saves its office and area, and **Quitar el vínculo** saves none. It is
+the person's click and no agent changes it. A Coordinator chat started in the folder uses that name as its project
+name too. An unknown folder shows «No se encontró esta carpeta» and a link to **Nuevo chat**. `#project/<id>` and
+`#tasks/<folder id>` open as before.
+
 The token-protected GUI routes these views use:
 
 | Route | Purpose |

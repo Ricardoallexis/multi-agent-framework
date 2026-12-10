@@ -10,7 +10,7 @@ import { apiGet } from "./api.js";
 import { debounce, EXECUTOR_LAUNCH_EVENT, subscribe } from "./bus.js";
 import { Help, helpFor } from "./help.js";
 import { requestQuickGuide } from "./quick-guide-model.js";   // GUI4-T06
-import { navigate, officeHref, parseRoute, routeHref, NEW_SECTION } from "./route.js";
+import { navigate, officeHref, parseRoute, routeHref, FOLDER_SECTION, NEW_SECTION } from "./route.js";
 import { CommandPalette } from "./command-palette.js";
 import { helpEntries, isPaletteKey, itemEntries, sectionEntries } from "./command-palette-model.js";
 import { isRegisteredView, registeredViews } from "./extensions.js";
@@ -23,6 +23,7 @@ import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeSectionOpen } from "./shell-state.js";
 import { PendingLink } from "./pending.js";
+import { folderIdOfGroup } from "./project-page.js";   // UX-T12
 import { Icon } from "./ui/icon.js";
 import { StatusChip } from "./ui/status-chip.js";
 import { t } from "./i18n.js";
@@ -398,7 +399,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
           aria-expanded=${recentExpanded ? "true" : "false"} onClick=${() => setRecentExpanded((value) => !value)}>${recentExpanded ? t("shell.show_fewer") : t("shell.show_more", { count: recent.hidden })}</button>`}
       </${SideSection}>`}
       ${simple && html`<${SimpleHistory} groups=${groups} data=${data} mode=${mode} route=${route} fresh=${fresh} now=${now}
-        boards=${isRegisteredView("project") ? lists.projects : []} />`}
+        boards=${isRegisteredView("project") ? lists.projects : []} registered=${lists.folders} />`}
     </div>
     <${CommandPalette} open=${paletteOpen} entries=${paletteEntries} areaStatus=${paletteAreaData.status} onClose=${() => setPaletteOpen(false)}
       onGo=${(target) => navigate(target[0], target[1])} />
@@ -410,12 +411,13 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
 // that opens «New chat» on the folder button. «Recientes»: the chats that sit in no folder, with «Ver todo» at the end. «Tableros»
 // (the boards of services/projects.py) is folded at the bottom and only there when there is a board. No «Sesiones» header, no
 // «Actividades» switch and no summary line here: the lists speak for themselves.
-function ProjectGroup({ group, current, now }) {
+function ProjectGroup({ group, current, now, folders = [] }) {
+  const folderId = folderIdOfGroup(group, folders);   // UX-T12: the name opens the folder's page; a group with no registered folder keeps «New chat»
   const [expanded, setExpanded] = useState(false);
   const hidden = Math.max(0, group.items.length - GROUP_LIMIT);
   const rows = expanded ? group.items : group.items.slice(0, GROUP_LIMIT);
   return html`<div class="side-group" data-group=${group.key}>
-    <a class="side-group-name" href=${routeHref(NEW_SECTION)} title=${group.folders.join("\n") || group.name}>${group.name}</a>
+    <a class="side-group-name" href=${folderId ? routeHref(FOLDER_SECTION, folderId) : routeHref(NEW_SECTION)} title=${group.folders.join("\n") || group.name}>${group.name}</a>
     <ul class="group-items">
       ${rows.map((item) => html`<${Item} key=${item.key} item=${item} chat=${true} current=${current(item)} now=${now} />`)}
     </ul>
@@ -424,7 +426,7 @@ function ProjectGroup({ group, current, now }) {
   </div>`;
 }
 
-function SimpleHistory({ groups, data, mode, route, fresh, now, boards }) {
+function SimpleHistory({ groups, data, mode, route, fresh, now, boards, registered = [] }) {
   const { folders, recent } = splitHistory(groups);
   const [expanded, setExpanded] = useState(false);
   const rows = limitRows(recent, expanded);
@@ -432,7 +434,7 @@ function SimpleHistory({ groups, data, mode, route, fresh, now, boards }) {
   return html`<${SideSection} id="folders" title=${t("shell.projects_folders")} count=${folders.length}
       addLabel=${t("shell.add_folder")} onAdd=${() => { navigate(NEW_SECTION); focusFolderChip(); }}>
     <div class="side-groups">
-      ${folders.map((group) => html`<${ProjectGroup} key=${group.key} group=${group} current=${current} now=${now} />`)}
+      ${folders.map((group) => html`<${ProjectGroup} key=${group.key} group=${group} current=${current} now=${now} folders=${registered} />`)}
     </div>
   </${SideSection}>
   <${SideSection} id="recent" title=${t("shell.recent_chats")} count=${recent.length}>

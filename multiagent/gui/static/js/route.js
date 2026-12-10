@@ -10,8 +10,10 @@ import { useState, useEffect } from "../vendor/htm-preact-standalone.module.js";
 import { isRegisteredView, subscribeRegistry } from "./extensions.js";
 
 export const DEFAULT_SECTION = "sessions";
-const SECTION_IDS = ["sessions", "runs", "usage", "evaluation", "teams", "plans", "tree", "map", "pending", "customize", "packages", "start"];   // extensions.js keeps RESERVED_SECTIONS equal to this plus "new"
+const SECTION_IDS = ["sessions", "runs", "usage", "evaluation", "teams", "plans", "tree", "map", "pending", "customize", "packages", "start", "folder"];   // extensions.js keeps RESERVED_SECTIONS equal to this plus "new"
 export const NEW_SECTION = "new";
+// UX-T12: "#folder/<folder id>" is the page of a registered folder (project-page.js); the group names of «Proyectos» link to it.
+export const FOLDER_SECTION = "folder";
 
 // UX-T06: simple mode always opens «New session»; the «First steps» card there shows the steps that are still missing.
 // `startPending` is accepted for the callers that pass it, and no longer changes the answer.

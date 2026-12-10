@@ -222,9 +222,11 @@ function GroupCard({ group, index, open, entry, filter, simple, selectedId, onTo
   </li>`;
 }
 
-export function TasksView({ token, route }) {
+// UX-T12: `embedded` is a folder id, fixed: the project page of that folder draws the view as its «Tasks» tab, without the
+// header of its own (scope, «All tasks», «Refresh»). The groups, the tasks and «Approve» / «Ask for changes» are the same.
+export function TasksView({ token, route, embedded = "" }) {
   const simple = useMode() === "simple";
-  const filter = routeFilter(route?.id);
+  const filter = routeFilter(embedded || route?.id);
   const filterKey = filter.kind + ":" + filter.id;
   const [groups, setGroups] = useState(null);           // null while the groups are read
   const [groupsError, setGroupsError] = useState("");
@@ -373,7 +375,7 @@ export function TasksView({ token, route }) {
   };
 
   return html`<section class="tasks-view" aria-label=${t("ext.tasks.title")}>
-    <div class="tasks-scope">
+    ${embedded ? null : html`<div class="tasks-scope">
       <p class="tasks-scope-text">${scopeText(filter, scopeName, simple)}</p>
       <span class="tasks-actions">
         ${filter.kind !== "all" ? html`<a class="btn secondary small tasks-all" href=${filterHref({ kind: "all" })}
@@ -383,7 +385,7 @@ export function TasksView({ token, route }) {
           ...${helpFor("tasks.refresh")}>${t("ext.tasks.refresh")}</button>
         <${Help} topic="tasks.refresh" compact=${true} />
       </span>
-    </div>
+    </div>`}
     ${groupsError ? html`<p class="tasks-error" role="alert">${groupsError}</p>` : null}
     <div class=${"tasks-split" + (taskId ? " tasks-has-detail" : "")}>
       <div class="tasks-groups">

@@ -9,9 +9,10 @@ import { html, render, useState, useEffect, useRef } from "../vendor/htm-preact-
 import { loadToken, clearToken, getJSON } from "./auth.js";
 import { startStream } from "./stream.js";
 import { publishEvent } from "./bus.js";
-import { initialSection, navigate, useRoute, NEW_SECTION } from "./route.js";
+import { FOLDER_SECTION, initialSection, navigate, useRoute, NEW_SECTION } from "./route.js";
 import { Help, helpFor } from "./help.js";
 import { NewSession } from "./new-session.js";
+import { ProjectPage } from "./project-page.js";   // UX-T12
 import { TeamThread } from "./team-thread.js";   // CHT-T05
 import { PlanThread } from "./plan-thread.js";   // CHT-T06
 import { RightPanel } from "./right-panel.js";
@@ -135,6 +136,7 @@ function App({ token }) {
   const section = route.section;
   useEffect(() => { window.scrollTo(0, 0); }, [section]);   // a new screen starts at its top, not at the old one's scroll
   const creating = section === NEW_SECTION;
+  const folderPage = section === FOLDER_SECTION;   // UX-T12: the page of a folder, in both modes
   const showHeading = !(creating && mode === "simple");   // every simple #new screen draws its own title
   const tree = section === TREE_SECTION;
   const sections = allSections(mode);
@@ -143,7 +145,7 @@ function App({ token }) {
   const pendingViews = views.filter((view) => view.group === "pending");
   const inPending = section === "pending" || pendingViews.some((view) => view.id === section);   // GUI3-T05: one screen, a tab per view
   const entry = !creating && !tree && !inPending ? views.find((view) => view.id === section) : null;
-  const blocked = modeKnown && !creating && !inPending && !visibleIn(tree ? { mode: "advanced" } : current, mode);   // SIM-T02
+  const blocked = modeKnown && !creating && !inPending && !visibleIn(tree ? { mode: "advanced" } : current, mode) && !folderPage;   // SIM-T02; UX-T12: the page of a folder shows in both modes
   // The sidebar and the right panel treat the tree of a session as the session itself (it stays marked, its panel stays).
   const context = tree ? { section: "sessions", id: route.id } : route;
   const sidebar = html`<${Sidebar} token=${token} status=${status} route=${context} sections=${sections} mode=${mode} />`;
@@ -151,10 +153,11 @@ function App({ token }) {
   const hasSubject = Boolean(subjectOf(context, context.section === "sessions" ? context.id : null));   // a session or a run is open
   return html`<${Shell} status=${status} statusText=${STATUS_TEXT[status]} mock=${mock} sidebar=${sidebar} panel=${panel}
     hasSubject=${hasSubject} contextDot=${contextDot}>
-    ${!showHeading ? null : section === "usage" ? html`<h2 id="usage-title">${t("main.usage")}</h2>` : html`<h2>${creating ? t("main.new_session") : tree ? t("main.agent_tree") : inPending ? t("main.pending") : current?.label}</h2>`}
+    ${!showHeading ? null : section === "usage" ? html`<h2 id="usage-title">${t("main.usage")}</h2>` : html`<h2>${creating ? t("main.new_session") : tree ? t("main.agent_tree") : inPending ? t("main.pending") : folderPage ? t("shell.folder_page") : current?.label}</h2>`}
     ${blocked && html`<${AdvancedOnly} token=${token} />`}
     ${!blocked && entry?.topic && html`<${Help} key=${entry.id} topic=${entry.topic} />`}
     <${Sessions} token=${token} route=${route} active=${section === "sessions" && !blocked} mode=${mode} />
+    ${folderPage && html`<${ProjectPage} key=${route.id || ""} token=${token} folderId=${route.id} />`}
     ${!blocked && tree && html`<${AgentTree} key=${route.id || ""} token=${token} sessionId=${route.id} />`}
     ${creating && route.kind === "team" && html`<${TeamThread} key=${route.id} token=${token} versionId=${route.id} />`}
     ${creating && route.kind === "plan" && html`<${PlanThread} key=${route.id} token=${token} proposalId=${route.id} />`}

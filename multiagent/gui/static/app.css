@@ -1102,3 +1102,24 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
   .thread-segbar > [data-state="todo"], .thread-segbar > [data-state="ready"], .thread-segbar > [data-state="pending"],
   .thread-segbar > [data-state="queued"], .thread-segbar > [data-state="not_run"], .thread-segbar > [data-state="will_skip"] { background: Canvas; }
 }
+
+/* UX-T12: the page of a folder (#folder/<id>): its name, «+ New chat here», a «⋯» menu, and the tabs «Chats», «Progress», «Tasks». */
+.project-page { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.project-page-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.project-page-id { flex: 1 1 12rem; min-width: 0; }
+.project-page-title { margin: 0; overflow-wrap: anywhere; }
+.project-page-meta { margin: 2px 0 0; }
+.project-page-new, .project-page-more-btn { min-height: var(--target); }
+.project-page-more-btn { min-width: var(--target); }
+.project-page-more { display: contents; }
+.project-page-menu { flex: 1 1 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; padding: 8px 12px;
+  border: 1px solid var(--line); border-radius: 8px; }
+.project-page-menu p { margin: 0; overflow-wrap: anywhere; }
+.project-page-boards { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; min-width: 0; }
+.project-page-board { max-width: 100%; overflow-wrap: anywhere; }
+.project-page-board[aria-pressed="true"] { font-weight: 600; box-shadow: inset 0 -3px 0 var(--accent); }
+.project-page-chats { margin: 0; padding: 0; list-style: none; min-width: 0; }
+.project-page-chat { min-width: 0; }
+.project-page-chat .side-text { min-width: 0; overflow-wrap: anywhere; }
+.project-page-empty, .project-page-missing { overflow-wrap: anywhere; }
+.project-page .tab-panel, .project-page .project-view, .project-page .tasks-view { min-width: 0; max-width: 100%; }

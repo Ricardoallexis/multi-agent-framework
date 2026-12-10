@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- The page of a project folder (`#folder/<id>`, opened from the group name in Projects): its chats, «New chat here», and «Progress» and «Tasks» tabs that show only when there is data; a board is linked or unlinked from a «⋯» menu with the existing folder PATCH.
 - «Check efforts» backend (EXA-T20c): a person-approved, one-use run that checks the unverified effort levels of one active app and model, one short read-only run per level, stopping at the first quota limit; results come from the EXA-T20b ledger.
 - Executors learn effort levels from real runs: levels the app's help lists can be used (marked unverified), each attempt that carried a level records `executor.effort_observed` (accepted, or refused for that model and app version), and the composer options carry `effort_states` and `effort_refused`.
 - Recipes: `flag_reviews` reads each option's help line (including indented continuation lines and short-name aliases) and flags options that may skip confirmations, by name or by help phrase; advisory only, `validate_recipe` is unchanged.

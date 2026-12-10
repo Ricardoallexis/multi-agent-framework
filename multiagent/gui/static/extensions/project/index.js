@@ -150,14 +150,16 @@ function failure(error, fallbackKey) {
   return (error && error.message) || t(fallbackKey);
 }
 
-export function ProjectView({ token, route }) {
+// UX-T12: `embedded` is the id of one board, fixed: the project page of a folder draws the view as one of its tabs. It then has
+// no selector and no «New project» (the page names the board); «Add a stage» and the tabs of the board stay.
+export function ProjectView({ token, route, embedded = "" }) {
   const tabs = [
     { id: "overview", label: t("ext.project.tab.overview") },
     { id: "stages", label: t("ext.project.tab.stages") },
     { id: "list", label: t("ext.project.tab.list") },
   ];
-  const [projects, setProjects] = useState(null);       // null while the list loads
-  const [selected, setSelected] = useState(route?.id || "");
+  const [projects, setProjects] = useState(embedded ? [{ id: embedded }] : null);       // null while the list loads
+  const [selected, setSelected] = useState(embedded || route?.id || "");
   const [project, setProject] = useState(null);
   const [costs, setCosts] = useState(null);             // PRY-T07: tokens and API cost; null until read or when they cannot be
   const [loading, setLoading] = useState(false);
@@ -250,7 +252,7 @@ export function ProjectView({ token, route }) {
     }
   };
 
-  useEffect(() => { loadProjects(); }, [token]);
+  useEffect(() => { if (!embedded) loadProjects(); }, [token]);
   useEffect(() => { if (selected) loadProject(selected); }, [selected, token]);
   useEffect(() => {
     if (!selected || project?.id !== selected) return;
@@ -273,7 +275,8 @@ export function ProjectView({ token, route }) {
     };
   }, [selected, project?.id, token]);
   // «#project/<id>» from a link or the Back button.
-  useEffect(() => { if (route?.id && route.id !== selected) selectProject(route.id); }, [route?.id]);
+  useEffect(() => { if (!embedded && route?.id && route.id !== selected) selectProject(route.id); }, [route?.id]);
+  useEffect(() => { if (embedded && embedded !== selected) selectProject(embedded); }, [embedded]);
   // After a task opens from a row, the detail takes the focus (on a phone it is below the list).
   useEffect(() => {
     if (!task || !focusTask.current) return;
@@ -333,9 +336,9 @@ export function ProjectView({ token, route }) {
         review=${review} headingRef=${heading} onReview=${sendReview} onFeedback=${patchReview} />` : null}
     </div>` : null;
 
-  return html`<section class="project-view" aria-label=${t("ext.project.title")}>
+  return html`<section class=${"project-view" + (embedded ? " project-embedded" : "")} aria-label=${t("ext.project.title")}>
     <div class="project-head">
-      <div class="project-picker">
+      ${embedded ? null : html`<div class="project-picker">
         <label for="project-select">${t("ext.project.project")}</label>
         <div class="project-picker-row">
           <select id="project-select" value=${selected} disabled=${!projects || !projects.length}
@@ -350,7 +353,7 @@ export function ProjectView({ token, route }) {
       <div class="project-new-entry">
         <button type="button" class="btn" disabled=${creating} onClick=${() => setCreating(true)} ...${helpFor("project.new")}>${t("ext.project.draft.new")}</button>
         <${Help} topic="project.new" compact=${true} />
-      </div>
+      </div>`}
       ${project && !project.archived ? html`<div class="project-stage-entry">
         <button type="button" class="btn" disabled=${creating || stageFor === project.id} onClick=${() => setStageFor(project.id)} ...${helpFor("project.stage_add")}>${t("ext.project.stage.add")}</button>
         <${Help} topic="project.stage_add" compact=${true} />
