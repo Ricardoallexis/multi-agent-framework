@@ -113,7 +113,9 @@ def test_sessions_component_renders_search_filters_mode_labels_and_folder_fallba
       const simpleTitle = allElements(root).find((node) => node.id === "sessions-title").textContent;
       const simpleDateHeading = allElements(root).find((node) => node.localName === "h4")?.textContent;
       const simpleLink = allElements(root).find((node) => node.getAttribute("data-sid") === "framework:run-1");
-      const cwdInSimpleRow = simpleLink.textContent.includes("/workspace/run");
+      const folderNameInSimpleRow = !simpleLink.textContent.includes("/workspace/run")
+        && allElements(simpleLink).some((node) => node.getAttribute("title") === "/workspace/run"
+          && node.textContent === "run");
       const noFolderText = t("sessions.no_folder_run");
       const noFolderInRow = allElements(root).find((node) => node.getAttribute("data-sid") === "framework:run-2")
         .textContent.includes(noFolderText);
@@ -134,7 +136,7 @@ def test_sessions_component_renders_search_filters_mode_labels_and_folder_fallba
         labelsChange: simpleTitle === t("sessions.all_conversations") && advancedTitle === t("sessions.all_sessions"),
         simpleDateHeading: simpleDateHeading === t("sessions.today"),
         simpleThreadLink: simpleLink.getAttribute("href") === "#new/run/run-1",
-        cwdInSimpleRow, cwdInAdvancedRow, noFolderInRow, advancedNoFolder,
+        folderNameInSimpleRow, cwdInAdvancedRow, noFolderInRow, advancedNoFolder,
         liveSearch: !root.textContent.includes("Other framework"),
       }}));
       process.exit(0);
@@ -145,7 +147,7 @@ def test_sessions_component_renders_search_filters_mode_labels_and_folder_fallba
         "labelsChange": True,
         "simpleDateHeading": True,
         "simpleThreadLink": True,
-        "cwdInSimpleRow": True,
+        "folderNameInSimpleRow": True,
         "cwdInAdvancedRow": True,
         "noFolderInRow": True,
         "advancedNoFolder": True,
