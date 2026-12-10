@@ -104,12 +104,12 @@ def test_review_output_simple_folds_json_and_hides_calls():
                                   fallback: flat(m0.ReviewBody({...props})).text}));
     """ % (json.dumps(ARTIFACT), json.dumps(COUNTERS)))
     shown = result["simpleOpen"]
-    assert "JSON completo" in shown and "answer" not in shown and "hola" in shown
+    assert "JSON completo" not in shown and "answer" not in shown and "hola" in shown   # UX-T10: no JSON fold in simple
     assert '"answer"' not in shown and "{" not in shown       # the JSON text stays inside the closed disclosure
     simple = result["simple"]
-    assert "Salida para revisar" in simple and "answer" in simple and "hola" in simple
+    assert "Salida para revisar" in simple and "answer" not in simple and "hola" in simple
     assert "Llamadas a modelo" not in simple
-    assert "JSON completo" in simple and "Ver pasos anteriores" not in simple
+    assert "JSON completo" not in simple and "Ver pasos anteriores" not in simple
     assert "JSON completo" in result["advanced"] and "Ver pasos anteriores" in result["advanced"]
     assert "Llamadas a modelo" not in result["advanced"]      # EJC-T01: no mode shows the model-call counter
     assert result["fallback"] == result["advanced"]   # no mode is advanced
@@ -309,8 +309,10 @@ def test_simple_thread_projects_values_and_keeps_exact_json():
     initial_words = " ".join(result["initial"].split())
     assert "Topic Cats" in initial_words and "Platform Instagram" in initial_words
     assert "Plain" in result["initial"] and "extra" not in result["initial"]
-    for field in ("finalAll", "finalAdvanced", "reviewAll", "reviewAdvanced", "contextAll", "contextAdvanced"):
+    for field in ("finalAll", "finalAdvanced", "reviewAdvanced", "contextAdvanced"):
         assert "step_id" in result[field] and "internal-step-42" in result[field]
+    for field in ("reviewAll", "contextAll"):   # UX-T10: the review and the function inputs have no JSON fold in simple mode
+        assert "step_id" not in result[field] and "internal-step-42" not in result[field]
     assert "topic" in result["initialAdvanced"]
 
 
@@ -351,7 +353,7 @@ def test_simple_review_and_function_context_keep_long_text_folded_with_help_on_e
     assert "Long draft." in result["reviewAll"]
     assert "Long draft." not in result["contextOpen"] and "Long draft." in result["contextAll"]
     assert "Cats" in result["contextOpen"] and "Topic" in result["contextOpen"]
-    assert result["contextHelps"] == ["thread.json", "thread.json"]
+    assert result["contextHelps"] == []   # UX-T10: no JSON fold, so no help inside one
     assert "Cats" in result["initial"] and "Topic" not in result["initial"] and "topic" not in result["initial"]
 
 

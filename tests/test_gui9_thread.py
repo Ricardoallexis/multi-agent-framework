@@ -319,7 +319,7 @@ def test_function_review_shows_inputs_and_outputs_before_the_approval():
     text = result["text"]
     assert "Run inputs" in text and "12" in text
     assert "Earlier outputs it will read" in text and "7" in text
-    assert '"amount": "12"' in text and '"total": 7' in text and "Full JSON" in text
+    assert '"amount"' not in text and '"total"' not in text and "Full JSON" not in text   # UX-T10: no JSON fold in simple
     spanish = (JS.parent / "i18n" / "es" / "thread.js").read_text(encoding="utf-8")
     assert "Aprobar permite que la función se ejecute una sola vez." in spanish
     assert 't("thread.function.approve_once")' in raw("thread-cards.js")

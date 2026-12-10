@@ -34,6 +34,7 @@ export default {
   "sessions.live_follow": "Seguimiento en vivo",
   "sessions.resume": "Reanudar seguimiento",
   "sessions.pause": "Pausar seguimiento",
+  "sessions.more_actions": "Más acciones",
   "sessions.read_warnings": "Avisos de lectura (",
   "sessions.content": "Contenido de la sesión",
   "sessions.content_error": "No se pudo leer el contenido: ",

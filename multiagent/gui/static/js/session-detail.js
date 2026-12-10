@@ -108,6 +108,48 @@ function Header({ token, summary, onRefresh, mode }) {
   </header>`;
 }
 
+// UX-T10, simple mode: pausing and resuming live follow sit in a «⋯» menu of the live bar, and the state stays in view beside
+// it. It works like the conversation menu (Shortcuts in thread.js): opening moves the focus to the item, Esc closes only the
+// menu and gives the focus back to «⋯», and Tab out of it closes it.
+function LiveMenu({ paused, onToggle }) {
+  const [open, setOpen] = useState(false);
+  const toggle = useRef(null);
+  const menu = useRef(null);
+  const item = useRef(null);
+  const openNow = useRef(false);   // the latest choice: an effect left over from an earlier render must not take the focus back
+  const show = (value) => { openNow.current = value; setOpen(value); };
+  const close = () => { show(false); toggle.current?.focus(); };
+  useEffect(() => {
+    if (!open) return undefined;
+    if (openNow.current) item.current?.focus();
+    const outside = (event) => {
+      if (!toggle.current?.contains(event.target) && !menu.current?.contains(event.target)) show(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  const onKeyDown = (event) => {
+    // Esc here must not also take the session back to the list: the document listener skips a handled key.
+    if (event.key === "Escape" && open) { close(); event.preventDefault(); }
+    if (open && ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) { item.current?.focus(); event.preventDefault(); }
+  };
+  const onFocusOut = (event) => {
+    if (open && event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) show(false);
+  };
+  return html`<div class="shortcuts live-menu" onKeyDown=${onKeyDown} onFocusOut=${onFocusOut}>
+    <div class="shortcuts-toggle">
+      <button ref=${toggle} type="button" class="btn secondary small shortcuts-menu-button" aria-haspopup="menu"
+        aria-label=${t("sessions.more_actions")} aria-expanded=${open ? "true" : "false"} aria-controls="live-menu-list"
+        ...${helpFor("session.pause")} onClick=${() => show(!open)}>⋯</button>
+      <${Help} topic="session.pause" compact=${true} />
+    </div>
+    <div ref=${menu} id="live-menu-list" role="menu" class=${"shortcuts-list" + (open ? " open" : "")}>
+      <button ref=${item} type="button" role="menuitem" class="btn secondary small" ...${helpFor("session.pause")}
+        onClick=${() => { close(); onToggle(); }}>${paused ? t("sessions.resume") : t("sessions.pause")}</button>
+    </div>
+  </div>`;
+}
+
 export function SessionDetail({ token, sessionId, onBack, mode = "advanced" }) {
   const isRun = sessionId.startsWith("framework:");
   const [summary, setSummary] = useState(null);
@@ -234,9 +276,12 @@ export function SessionDetail({ token, sessionId, onBack, mode = "advanced" }) {
   const retryable = followState === "failed" || followState === "ended";
   const followText = t(FOLLOW_TEXT[followState]) + (follow.message && retryable ? ": " + follow.message : "");
 
-  const back = html`<div class="header-tools back-bar"><button type="button" class="btn secondary small" ...${helpFor("session.back")} onClick=${onBack}>${t("sessions.back")}</button>
+  const simple = mode === "simple";
+  // UX-T10: simple mode does not print the Esc shortcut; the button announces it and shows it in its tooltip.
+  const escHint = simple ? { "aria-keyshortcuts": "Escape", title: t("sessions.esc_shortcut").trim() } : {};
+  const back = html`<div class="header-tools back-bar"><button type="button" class="btn secondary small" ...${helpFor("session.back")} ...${escHint} onClick=${onBack}>${t("sessions.back")}</button>
       <${Help} topic="session.back" compact=${true} />
-      <span class="muted small">${t("sessions.esc_shortcut")}</span></div>`;
+      ${!simple && html`<span class="muted small">${t("sessions.esc_shortcut")}</span>`}</div>`;
   if (error && !summary) {
     return html`<article class="session-detail" aria-labelledby="session-title" tabindex="-1" ref=${article}>
       ${back}
@@ -252,7 +297,8 @@ export function SessionDetail({ token, sessionId, onBack, mode = "advanced" }) {
       : html`<${Header} token=${token} summary=${summary} onRefresh=${refreshSummary} mode=${mode} />`)}
     <section class="panel live-bar" aria-label=${t("sessions.live_follow")}>
       <span class=${"badge live live-" + followState} role="status" aria-live="polite">${followText}</span>
-      ${page.done && !retryable && html`<button type="button" class="btn secondary small" ...${helpFor("session.pause")} onClick=${() => setPaused(!paused)}>
+      ${page.done && !retryable && simple && html`<${LiveMenu} paused=${paused} onToggle=${() => setPaused((value) => !value)} />`}
+      ${page.done && !retryable && !simple && html`<button type="button" class="btn secondary small" ...${helpFor("session.pause")} onClick=${() => setPaused(!paused)}>
         ${paused ? t("sessions.resume") : t("sessions.pause")}</button>
         <${Help} topic="session.pause" compact=${true} />`}
       ${page.done && retryable && html`<button type="button" class="btn secondary small" ...${helpFor("session.retry")} onClick=${() => { setPaused(false); setRetry(retry + 1); }}>

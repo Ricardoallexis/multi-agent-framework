@@ -183,7 +183,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       const root = document.createElement("div");
       location._hash = "#new/run/run-1";
       render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
-      await waitUntil(() => root.textContent.includes("La política de disponibilidad está apagada en este servidor."), 5000, "disabled notice");
+      await waitUntil(() => root.textContent.includes("Para escribirle al Coordinador mientras trabaja"), 5000, "disabled notice");   // UX-T10
       const rawReasonShown = root.textContent.includes("Paused by the operator.");
       const disabledComposer = allElements(root).find((node) => hasClass(node, "thread-composer"));
       const disabledText = allElements(root).find((node) => node.id === "thread-inbox-text");

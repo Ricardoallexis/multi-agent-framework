@@ -266,7 +266,8 @@ export function RunThread({ token, runId }) {
       <${HumanActions} token=${token} view=${reviewView} onUpdate=${(updated) => { setReviewView(updated); load(true); }}
         onStale=${() => load(true)} />`}
     <div ref=${endRef} class="thread-end" aria-hidden="true"></div>
-    <${RunInbox} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)} />
+    <${RunInbox} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)}
+      mode=${currentMode()} />
   </section>`;
 }
 
@@ -278,7 +279,7 @@ const KIND_LABELS = {
   note: "thread.inbox.kind.note",
 };
 
-function RunInbox({ runId, token, status, projectName = "", onSent }) {
+function RunInbox({ runId, token, status, projectName = "", onSent, mode = "advanced" }) {
   const [policy, setPolicy] = useState(null);       // EJC-T01: null while it loads; «disabled» and «failed to read» differ
   const [policyError, setPolicyError] = useState(null);
   const [kind, setKind] = useState("note");
@@ -301,7 +302,10 @@ function RunInbox({ runId, token, status, projectName = "", onSent }) {
   const shown = composerState({ policy, error: policyError, status });
   const policyOn = Boolean(policy && policy.enabled);
   const reason = unavailable ? t("thread.inbox.policy.ended") : (policy && policy.reason) || "";
-  const disabledNotice = t("thread.inbox.policy.disabled_server");   // the GUI's own words; the server's reason is free English text
+  const simple = mode === "simple";
+  // The GUI's own words; the server's reason is free English text. UX-T10: simple mode says what happens and what to do,
+  // without naming the availability policy; advanced mode keeps the policy sentence and the placeholder.
+  const disabledNotice = simple ? t("thread.inbox.plain_disabled") : t("thread.inbox.policy.disabled_server");
   const problem = messageError(kind, body, policyOn && !unavailable, reason);
   const changeKind = (event) => { setKind(event.target.value); setConfirming(false); draftId.current = null; };
   const changeBody = (event) => { setBody(event.target.value); setConfirming(false); draftId.current = null; };
@@ -314,8 +318,7 @@ function RunInbox({ runId, token, status, projectName = "", onSent }) {
       draftId.current = null; setBody(""); setConfirming(false); setNotice(t("thread.inbox.saved"));
       onSent();
     } catch (error) {
-      setNotice(error?.details?.reason === "availability_disabled"
-        ? t("thread.inbox.policy.disabled_server") : errorText(error));
+      setNotice(error?.details?.reason === "availability_disabled" ? disabledNotice : errorText(error));
       setConfirming(false);
     } finally { setBusy(false); }
   };
@@ -368,7 +371,7 @@ function RunInbox({ runId, token, status, projectName = "", onSent }) {
       <${Help} topic="inbox.section" compact=${true} />
       <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
       <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${true}
-        placeholder=${t("thread.inbox.disabled_placeholder")} ...${helpFor("inbox.text")}></textarea>
+        placeholder=${simple ? undefined : t("thread.inbox.disabled_placeholder")} ...${helpFor("inbox.text")}></textarea>
       <${Help} topic="inbox.text" compact=${true} />
       <div class="ns-box-controls thread-composer-row">
         <p class="muted small" role="status">${disabledNotice}</p>

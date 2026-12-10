@@ -34,6 +34,7 @@ export default {
   "sessions.live_follow": "Live follow",
   "sessions.resume": "Resume live follow",
   "sessions.pause": "Pause live follow",
+  "sessions.more_actions": "More actions",
   "sessions.read_warnings": "Read warnings (",
   "sessions.content": "Session content",
   "sessions.content_error": "Could not read the content: ",

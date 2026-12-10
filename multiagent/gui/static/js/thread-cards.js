@@ -86,6 +86,12 @@ export function simpleEntryText(entry) {
   return threadEntryText(entry);
 }
 
+// UX-T10: who speaks in simple mode (advanced mode labels the event instead). Mock's fake model (provider "fake", model
+// "fixture", model_router.py) is «Test model»; another model goes by its visible name, as new-session.js shows it; a model step
+// with no model is «Model». Never an id in parentheses.
+const TEST_PROVIDERS = ["fake", "mock"];
+const visibleModel = (id) => id === "local_default" ? t("new_session.local_default_model") : String(id);
+
 function speakerName(entry) {
   if (entry.kind === "user_message") return t("thread.speaker.you");
   if (entry.kind !== "step") return t("thread.speaker.coordinator");
@@ -93,10 +99,13 @@ function speakerName(entry) {
   if (executor.kind === "human") return t("thread.speaker.you");
   if (executor.kind === "model" || executor.model) {
     const provider = String(executor.provider || "").toLowerCase();
+    if (TEST_PROVIDERS.includes(provider)) return t("thread.speaker.test_model");
     if (provider.includes("copilot")) return t("thread.speaker.copilot");
-    const model = executor.model || entry.actor_label || t("thread.speaker.model");
     // the engine logs a local model with the provider "ollama" (bootstrap.py)
-    return t(provider === "ollama" || provider.includes("local") ? "thread.speaker.local_model" : "thread.speaker.model_named", { model });
+    if (provider === "ollama" || provider.includes("local")) {
+      return t("thread.speaker.local_model", { model: executor.model || entry.actor_label || t("thread.speaker.model") });
+    }
+    return executor.model ? visibleModel(executor.model) : t("thread.speaker.model");
   }
   return entry.area_title || t("thread.speaker.coordinator");
 }
@@ -150,15 +159,15 @@ function ReviewOutput({ entry, view, runId, token, mode }) {
     loadError=${loadError} showEarlier=${showEarlier} mode=${mode} />`;
 }
 
-// The readable result leads in both modes; the complete JSON stays behind a closed disclosure, and earlier attempts load in
-// advanced mode only.
+// The readable result leads in both modes. The complete JSON stays behind a closed disclosure and earlier attempts load, in
+// advanced mode only (UX-T10: simple mode has no «Full JSON»).
 export function ReviewBody({ artifact, steps, earlier, loading, loadError, showEarlier, mode = "advanced" }) {
   const raw = showRawOutput(mode);
   return html`<section class="thread-review" aria-label=${t("thread.review.title")}>
     <h4>${t("thread.review.title")}</h4><${Help} topic="thread.output" compact=${true} />
     ${artifact ? html`<${ReadableValue} node=${raw ? readable(artifact.data) : simpleReadable(artifact.data)} />
-      <details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
-        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(artifact.data)}</pre></details>`
+      ${raw && html`<details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
+        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(artifact.data)}</pre></details>`}`
       : html`<p class="muted">${t("thread.review.output_missing")}</p>`}
     ${raw && steps.length > 0 && html`<button type="button" class="btn secondary" disabled=${loading}
       ...${helpFor("thread.previous")} onClick=${showEarlier}>${t(loading ? "thread.previous.loading" : "thread.previous.button")}</button>`}
@@ -340,19 +349,16 @@ function Decision({ entry, busy, onAction, runId, token, mode }) {
   </div>`;
 }
 
-// The inputs and the outputs a function is about to read, drawn as text before the person approves it.
+// The inputs and the outputs a function is about to read, drawn as text before the person approves it. Simple mode reads the
+// values only (UX-T10: no «Full JSON» fold); advanced mode reads every field, as before.
 const filled = (value) => value != null && typeof value === "object" && Object.keys(value).length > 0;
 function FunctionContext({ entry, mode }) {
   const raw = showRawOutput(mode);
   return html`<div class="thread-function">
     ${filled(entry.inputs) && html`<section><h5>${t("thread.function.inputs")}</h5>
-      <${ReadableValue} node=${raw ? readable(entry.inputs) : simpleReadable(entry.inputs, entry.input_labels)} />
-      ${!raw && html`<details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
-        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.inputs)}</pre></details>`}</section>`}
+      <${ReadableValue} node=${raw ? readable(entry.inputs) : simpleReadable(entry.inputs, entry.input_labels)} /></section>`}
     ${filled(entry.prior_outputs) && html`<section><h5>${t("thread.function.outputs")}</h5>
-      <${ReadableValue} node=${raw ? readable(entry.prior_outputs) : simpleReadable(entry.prior_outputs)} />
-      ${!raw && html`<details class="thread-json"><summary ...${helpFor("thread.json")}>${t("thread.json.full")}</summary>
-        <${Help} topic="thread.json" compact=${true} /><pre class="thread-readable-text">${fmtJson(entry.prior_outputs)}</pre></details>`}</section>`}</div>`;
+      <${ReadableValue} node=${raw ? readable(entry.prior_outputs) : simpleReadable(entry.prior_outputs)} /></section>`}</div>`;
 }
 
 export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAction, limit = null, mode = "advanced", showDocument = false }) {
