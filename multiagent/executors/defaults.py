@@ -15,17 +15,22 @@ switch file, the run lock file and the ``--add-dir`` folders. Without it (or wit
 
 ``executables`` (EXA-T17) maps an executor id to the program file the person chose in the GUI (absolute, checked with
 ``--version`` before it was saved in ``<LOCAL_DIR>/cli-rutas.json``). An executor without one keeps its default name.
+
+``recipe_adapters`` (EXA-T21a) builds one generic CLI adapter per validated recipe (``recipe.validate_recipe``); it is
+separate from ``default_adapters``, which does not change. Who passes the person's recipes is decided by EXA-T21c.
 """
 from __future__ import annotations
 
 import sys
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from typing import Any
 
 from .antigravity import DEFAULT_PROGRAM as AGY_PROGRAM, AntigravityAdapter
 from .claude import PROGRAM as CLAUDE_PROGRAM, ClaudeAdapter
 from .codex import CodexExecutorAdapter
 from .copilot import DEFAULT_PROGRAM as COPILOT_PROGRAM, CopilotAdapter
+from .generic_cli import GenericCliAdapter
+from .recipe import RECIPE_ID_PREFIX, SHAPE_INVALID, CliRecipe, RecipeError
 
 CODEX_PROGRAM = "codex"
 
@@ -59,3 +64,23 @@ def default_adapters(*, session_guard: Callable[[str], bool] | None = None, sett
             ClaudeAdapter(command=(chosen.get("claude_cli", CLAUDE_PROGRAM),)),
             CopilotAdapter(chosen.get("copilot_cli", COPILOT_PROGRAM), session_guard=session_guard),
             antigravity_adapter(settings, notice_accepted=antigravity_notice, executable=chosen.get("antigravity_cli"))]
+
+
+def recipe_adapters(recipes: Iterable[CliRecipe]) -> list[GenericCliAdapter]:
+    """One ``GenericCliAdapter`` per validated recipe (EXA-T21a), in the order given; nothing is probed or started.
+
+    Only recipes that passed ``validate_recipe`` are taken. An id without the ``recipe_`` prefix (``recipe_id_invalid``)
+    or given twice (``recipe_id_repeated``) is refused, so a recipe never takes the place of a known app.
+    """
+    adapters: list[GenericCliAdapter] = []
+    seen: set[str] = set()
+    for recipe in recipes:
+        if not isinstance(recipe, CliRecipe):
+            raise RecipeError(SHAPE_INVALID, "recipe_adapters takes recipes that passed validate_recipe")
+        if not recipe.id.startswith(RECIPE_ID_PREFIX):
+            raise RecipeError("recipe_id_invalid", f"a recipe id starts with {RECIPE_ID_PREFIX}", where="id")
+        if recipe.id in seen:
+            raise RecipeError("recipe_id_repeated", f"recipe {recipe.id} is given twice", where="id")
+        seen.add(recipe.id)
+        adapters.append(GenericCliAdapter(recipe))
+    return adapters
