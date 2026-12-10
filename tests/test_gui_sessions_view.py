@@ -155,8 +155,12 @@ def test_texts_are_spanish_and_cover_the_required_states():
     assert "Cargar más" in sessions and "Cargar más" in detail
     assert "Resultado de herramienta" in items and "<details>" in items  # tool results start collapsed
     assert "recortado" in items  # the truncated flag
-    for label in ("Claude", "Codex", "Copilot", "Framework"):
-        assert f'label: "{label}"' in text
+    # The app names come from the single map in app-names.js (GUI5-T31c); "Framework" stays local.
+    names = read("app-names.js")
+    for key, label in (("claude", "Claude"), ("codex", "Codex"), ("copilot", "Copilot")):
+        assert f'{key}: "{label}"' in names, key
+        assert f"label: APP_NAMES.{key}" in text, key
+    assert 'label: "Framework"' in text
     # The person sees no English here: check the text without the JS comments (the repository's comments are English).
     def strip(source):
         return re.sub(r"/\*.*?\*/|^\s*//.*$", "", source, flags=re.S | re.M)
