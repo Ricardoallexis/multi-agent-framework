@@ -539,7 +539,10 @@ def test_the_footer_controls_share_one_row_at_1280_and_390_in_edge(tmp_path):
         assert case["oneRow"] and case["inOrder"] and case["inside"], case
         assert case["minHeight"] >= 44, case
         assert case["footerScroll"] <= 0 and case["sideScroll"] <= 0 and case["pageScroll"] <= 0 and case["sideInView"], case
-        assert case["search"]["inView"] and case["search"]["width"] >= 44 and case["search"]["height"] >= 44, case
+        if case["width"] == 390:   # UX-T01c: on a phone «Search» is a row of the drawer, not a magnifier in the top bar
+            assert case["search"] is None, case
+        else:
+            assert case["search"]["inView"] and case["search"]["width"] >= 44 and case["search"]["height"] >= 44, case
         assert case["menuInBar"] and case["limitsInBar"] and case["menuTargets"] >= 44, case
         if case["width"] == 390:
             assert case["pending"]["inView"] and case["pending"]["height"] >= 44, case

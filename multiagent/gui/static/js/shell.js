@@ -21,7 +21,7 @@ import { instanceLabel, onInstanceLabelChange } from "./instance.js";   // PRV-T
 import { navigate } from "./route.js";
 import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
 import { usePendingInbox } from "./pending.js";
-import { requestPalette } from "./sidebar-model.js";
+import { announceSearchInSide, requestPalette, SEARCH_BLOCK_PX, searchInSideFor, TARGET_REACH_PX, setSearchInSide } from "./sidebar-model.js";
 import { HIDE_BELOW, NARROW_QUERY, PANES, defaultPanelOpen, isHelpKey, isSidebarKey, keyWidth, onChoiceChange, readAccent, readHelpMode, readPaneWidth, readPanelOpen, readSideHidden, resolvePaneWidth, writeHelpMode, writePaneWidth, writePanelOpen, writeSideHidden } from "./shell-state.js";
 
 // True while the media query matches; follows the window when it is resized.
@@ -137,7 +137,51 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
   const drawerOpen = drawer && narrow;
   const panelOpen = narrow ? mobilePanelOpen : desktopPanelOpen;
   const panelShown = panelOpen && hasSubject;
+  // UX-T01c: the width the sidebar really has (--side-w on .app, however it was set); the stored choice is the fallback.
+  const [drawnSide, setDrawnSide] = useState(null);
+  useEffect(() => {
+    const app = appRef.current;
+    if (!app || typeof MutationObserver !== "function" || typeof getComputedStyle !== "function") return undefined;
+    const read = () => {
+      try {
+        const px = parseFloat(getComputedStyle(app).getPropertyValue("--side-w"));
+        setDrawnSide(Number.isFinite(px) ? px : null);
+      } catch (_) { setDrawnSide(null); }
+    };
+    read();
+    const watcher = new MutationObserver(read);
+    watcher.observe(app, { attributes: true, attributeFilter: ["style"] });
+    return () => watcher.disconnect();
+  }, []);
+  // UX-T01c: with the normal sidebar the magnifier stays on top, unless the brand corner has no room for it (a long instance label, MOCK).
+  // The corner is crowded when its contents, the magnifier block and the 10 px reach of the touch targets on both sides do not fit.
+  const [crowded, setCrowded] = useState(false);
+  const [, setWidthTick] = useState(0);   // the corner is measured again whenever the window is resized
+  useEffect(() => {
+    const again = () => setWidthTick((n) => n + 1);
+    window.addEventListener("resize", again);
+    return () => window.removeEventListener("resize", again);
+  }, []);
+  useLayoutEffect(() => {
+    const bar = appRef.current && appRef.current.querySelector(".topbar");
+    let next = false;
+    try {
+      if (bar && simple && !narrow && typeof getComputedStyle === "function" && bar.clientWidth > 0) {
+        const style = getComputedStyle(bar);
+        const kids = [...bar.children].filter((el) => getComputedStyle(el).display !== "none" && !el.classList.contains("top-search"));
+        const gap = parseFloat(style.columnGap) || 0;
+        const used = kids.reduce((sum, el) => sum + el.getBoundingClientRect().width, 0) + gap * kids.length
+          + (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0) + SEARCH_BLOCK_PX + TARGET_REACH_PX;
+        next = used > bar.clientWidth + 0.5;
+      }
+    } catch (_) { next = false; }
+    if (next !== crowded) setCrowded(next);
+  });
   const sideGone = sideHidden && !narrow;   // below 900 px the bar is the drawer: «hidden» does not apply
+  // UX-T01c: on a phone and with the narrow sidebar «Buscar» is a row of the sidebar, not the magnifier of the top bar.
+  const searchInSide = searchInSideFor({ simple, narrow, sideGone, sideWidth: drawnSide ?? sideWidth, crowded });
+  setSearchInSide(searchInSide);
+  useLayoutEffect(() => { announceSearchInSide(); }, [searchInSide]);
   const menuButton = useRef(null);
   const sidebarBox = useRef(null);
   const mainBox = useRef(null);
@@ -324,7 +368,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
       ${label && html`<span class="badge instance" title=${label}>${label}</span><${Help} topic="shell.instance_label" entry=${labelHelpEntry} compact=${true} />`}
       ${mock && html`<span class="badge mock" title=${t("shell.mock_title")}>MOCK</span>`}
       ${simple && narrow && html`<${TopPending} />`}
-      ${simple && html`<div class="panel-tool top-search"><button type="button" class="tool-btn top-search-btn" aria-label=${t("shell.search_icon")}
+      ${simple && !searchInSide && html`<div class="panel-tool top-search"><button type="button" class="tool-btn top-search-btn" aria-label=${t("shell.search_icon")}
         aria-keyshortcuts="Control+K" ...${helpFor("shell.search", { scope: "top" })} onClick=${() => requestPalette()}><${Icon} name="search" /></button>
         <${Help} topic="shell.search" scope="top" compact=${true} /></div>`}
       <button type="button" class="tool-btn side-hide" ref=${sideHideButton} data-help-exempt="navigation" aria-keyshortcuts="Control+B" title=${t("shell.hide_sidebar") + " (Ctrl+B)"}

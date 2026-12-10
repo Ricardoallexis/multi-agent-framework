@@ -18,7 +18,7 @@ import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, barRows, buildGroups, countsOf, folderRows, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, onPaletteRequest, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
+import { activityItems, appLabel, barRows, buildGroups, countsOf, folderRows, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeSectionOpen } from "./shell-state.js";
@@ -131,6 +131,8 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   const [activityData, setActivityData] = useState({ projects: [], loaded: false, loading: false, failed: false });
   const [activitiesMode, setActivitiesMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [searchInSide, setSearchInSide] = useState(getSearchInSide);   // UX-T01c: simple mode on a phone / narrow sidebar
+  useEffect(() => { setSearchInSide(getSearchInSide()); return onSearchInSideChange(() => setSearchInSide(getSearchInSide())); }, []);
   const [pinned, setPinned] = useState(readPinnedSections);
   const [noticeSeen, setNoticeSeen] = useState(readMoreNoticeSeen);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -335,7 +337,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
           ...${helpFor("shell.new_session")} onClick=${() => navigate(NEW_SECTION)}><span aria-hidden="true">+ </span>${t("shell.new_session")}</button>
         <${Help} topic="shell.new_session" compact=${true} />
       </div>
-      ${!simple && html`<div class="side-search">
+      ${(!simple || searchInSide) && html`<div class="side-search">
         <button type="button" class="side-search-btn" aria-keyshortcuts="Control+K" ...${helpFor("shell.search")}
           onClick=${() => setPaletteOpen(true)}><${Icon} name="search" />${t("shell.search")}<kbd class="side-kbd">Ctrl K</kbd></button>
         <${Help} topic="shell.search" compact=${true} />

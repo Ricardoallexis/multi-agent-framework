@@ -63,6 +63,44 @@ export function requestPalette(target = globalThis.window) {
   return true;
 }
 
+// UX-T01c: on a phone and with the narrow sidebar the top bar has no room for the magnifier, so simple mode shows «Buscar» as a row of
+// the sidebar (or the drawer) instead. The shell decides (searchInSideFor) and tells the sidebar through this small store.
+export const SIDE_SEARCH_EVENT = "multiagent:side-search";
+let searchInSide = false;
+
+// A sidebar narrower than the default (264 px) has no room for the magnifier block in its brand corner.
+// With the normal sidebar the magnifier stays on top unless the corner is crowded (a long instance label, the MOCK badge): `crowded`.
+export const SEARCH_BLOCK_PX = 78;   // the 44 px magnifier, its 10 px gap and the 24 px «?»
+export const TARGET_REACH_PX = 20;   // a «?» target reaches 10 px past its circle; two of them must not touch their neighbours
+
+export function searchInSideFor({ simple, narrow, sideGone, sideWidth, crowded = false, narrowWidth = 264 }) {
+  if (!simple) return false;
+  if (narrow) return true;
+  return !sideGone && (Number(sideWidth) < narrowWidth || Boolean(crowded));
+}
+
+export function getSearchInSide() { return searchInSide; }
+
+// The shell stores the value while it renders (so a sidebar that mounts reads the right one) and announces it from an effect.
+export function setSearchInSide(value) {
+  const next = Boolean(value);
+  const changed = next !== searchInSide;
+  searchInSide = next;
+  return changed;
+}
+
+export function announceSearchInSide(target = globalThis.window) {
+  if (!target || typeof target.dispatchEvent !== "function" || typeof globalThis.CustomEvent !== "function") return false;
+  target.dispatchEvent(new globalThis.CustomEvent(SIDE_SEARCH_EVENT));
+  return true;
+}
+
+export function onSearchInSideChange(listener, target = globalThis.window) {
+  if (!target || typeof target.addEventListener !== "function") return () => {};
+  target.addEventListener(SIDE_SEARCH_EVENT, listener);
+  return () => target.removeEventListener(SIDE_SEARCH_EVENT, listener);
+}
+
 // Listen for the request; returns the function that stops listening.
 export function onPaletteRequest(listener, target = globalThis.window) {
   if (!target || typeof target.addEventListener !== "function") return () => {};

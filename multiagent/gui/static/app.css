@@ -769,6 +769,9 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
 .topbar .top-search .help-more { left: 8px; right: auto; }
 .topbar .top-search + .side-hide, .topbar .top-search ~ .panel-only { margin-left: 0; }
 .top-search-btn { min-width: var(--target); justify-content: center; padding: 0; }
+/* UX-T01c: with no magnifier in the top bar («Buscar» is a sidebar row), «Contexto» keeps the right edge. */
+.topbar .panel-only { margin-left: auto; }
+.topbar .top-search ~ .panel-only { margin-left: 0; }
 .top-search-btn:focus-visible, .help-menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .top-pending { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; min-height: var(--target); padding: 0 10px;
   border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
