@@ -434,3 +434,22 @@ def test_failed_connection_check_says_so_on_the_chip_and_keeps_the_alert_one_cli
     for lang in ("es", "en"):
         assert out[lang]["closedAlerts"] == 0
         assert out[lang]["alert"] is True and out[lang]["retry"] is True
+
+
+def test_codex_and_copilot_offer_the_usual_efforts_in_the_composer():
+    """EXA-T18: the composer lists low, medium and high for both apps, not only the one value seen in old tests."""
+    from multiagent.executors.codex import CodexExecutorAdapter
+    from multiagent.executors.copilot import CopilotAdapter
+
+    catalog = yaml.safe_load((ROOT / "catalog" / "models.yaml").read_text(encoding="utf-8"))
+    declared = validate_executor_config(catalog["executor_routing"])["executors"]
+    config = {"version": 1, "executors": {name: {**declared[name], "enabled": True}
+                                          for name in ("codex_cli", "copilot_cli")}}
+    registry = ExecutorRegistry(validate_executor_config(config), [CodexExecutorAdapter(), CopilotAdapter()])
+    service = ExecutorServices(SimpleNamespace(), registry=registry)
+    service.status = lambda: {"executors": [{"executor_id": "codex_cli", "available": True},
+                                            {"executor_id": "copilot_cli", "available": True}]}
+    options = {row["executor_id"]: row for row in service._composer_options()["executors"]}
+    assert {"low", "medium", "high"} <= set(options["codex_cli"]["efforts"])
+    assert {"low", "medium", "high"} <= set(options["copilot_cli"]["efforts"])
+    assert "ultra" in options["codex_cli"]["efforts"]

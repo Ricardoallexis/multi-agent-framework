@@ -288,7 +288,10 @@ executor_routing:
     # folder the framework owns), timeout_seconds and quota_pause_minutes. A top-level task_workdirs map (task id ->
     # folder) sets the folder of one task. Without them the framework creates <local_dir>/executor_runs/task-<id>.
     # Evidence comes from the P-384 manual tests (operator_test, 2026-10-10).
-    # model_support/effort_support list only the values observed in those tests (extend after probing);
+    # model_support lists only the values observed in those tests (extend after probing). effort_support (EXA-T18,
+    # 2026-12-09) also lists the levels each CLI documents, with no probe and no quota spent: codex `ultra` and
+    # copilot `low` were observed in real runs (operator_test, kept in the source text); the other levels are
+    # vendor_docs. A level the catalog accepts can still be refused by one model at run time (a failed run, not a 409).
     # Claude model/effort stay unknown (no model ID or effort value was recorded). quota_signal and terms
     # were not probed and stay unknown. blocks_when_open: "supported" = the app blocks writes while open.
     codex_cli:
@@ -306,7 +309,7 @@ executor_routing:
       allowed_data_classes: null
       execution_modes: null
       model_support: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["gpt-6.1-sol"]}
-      effort_support: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["ultra"]}
+      effort_support: {status: supported, source: "ultra: P-384 #385/#387/#389/#390 (operator_test, 2026-10-10); low, medium, high, xhigh: Codex documented model_reasoning_effort levels, passed by the adapter as -c model_reasoning_effort=<level> (vendor_docs, read 2026-12-09, documented and NOT probed: a real per-model probe is pending; `codex --help` does not list them)", provenance: vendor_docs, scope: codex_cli, observed_at: "2026-12-09", values: ["low", "medium", "high", "xhigh", "ultra"]}
       noninteractive_launch: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["codex exec --json"]}
       structured_output: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["--json"]}
       session_store: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["~/.codex/sessions/**/rollout-*.jsonl"]}
@@ -365,7 +368,7 @@ executor_routing:
       # `--model` (gemini-3.8-flash, kimi-k3); `copilot --help` does not list them. This evidence is about launch
       # support only: it says nothing about the provider, retention or which data classes a model may receive.
       model_support: {status: supported, source: "MOD-T03 2026-10-29 (gpt-6-luna, mai-code-1.1-flash, gemini-3.8-flash, kimi-k3); earlier P-384 #390, GUI-T08 (gpt-6-luna)", provenance: operator_test, scope: copilot_cli, observed_at: "2026-10-29", values: ["gpt-6-luna", "mai-code-1.1-flash", "gemini-3.8-flash", "kimi-k3"]}
-      effort_support: {status: supported, source: "MOD-T03 2026-10-29 (low accepted by all four models); earlier P-384 #385/#387/#389/#390", provenance: operator_test, scope: copilot_cli, observed_at: "2026-10-29", values: ["low"]}
+      effort_support: {status: supported, source: "low: MOD-T03 2026-10-29 (accepted by all four models, operator_test); earlier P-384 #385/#387/#389/#390; low, medium, high: `copilot --help` 1.0.124 --reasoning-effort possible values none, minimal, low, medium, high, xhigh, max, 'supported levels depend on the model' (vendor_docs, read 2026-12-09, documented and NOT probed: a real per-model probe is pending); xhigh and max stay out until probed per model", provenance: vendor_docs, scope: copilot_cli, observed_at: "2026-12-09", values: ["low", "medium", "high"]}
       noninteractive_launch: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: copilot_cli, observed_at: "2026-10-10", values: ["copilot -p --output-format=json --no-ask-user"]}
       structured_output: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: copilot_cli, observed_at: "2026-10-10", values: ["--output-format=json"]}
       session_store: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: copilot_cli, observed_at: "2026-10-10", values: ["~/.copilot/session-state/<id>/"]}

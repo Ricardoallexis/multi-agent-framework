@@ -193,6 +193,15 @@ def test_bundled_catalog_declares_the_cli_executors_disabled(tmp_path):
             evidence = getattr(descriptor, name)
             if evidence.status is SupportState.UNKNOWN:
                 continue
+            if name == "effort_support" and executor_id != "claude_cli":
+                # EXA-T18 (2026-12-09): the documented levels of each CLI, on top of the values really observed.
+                assert evidence.provenance == "vendor_docs" and evidence.observed_at == "2026-12-09"
+                probe = {"codex_cli": "ultra: P-384 #385/#387/#389/#390 (operator_test, 2026-10-10)",
+                         "copilot_cli": "low: MOD-T03 2026-10-29"}[executor_id]
+                assert evidence.source.startswith(probe)
+                assert "NOT probed" in evidence.source and "probe is pending" in evidence.source
+                assert evidence.scope == executor_id
+                continue
             # MOD-T03 (2026-10-29) re-observed the Copilot model and effort support on top of the P-384 manual tests.
             assert evidence.source.startswith(("P-384 #", "MOD-T03 2026-10-29"))
             assert evidence.provenance == "operator_test"
@@ -323,3 +332,51 @@ def test_assignment_preview_never_selects_the_disabled_cli_executors(tmp_path):
     accepted = services.assignment.accept(task["id"], mixed["preview_token"], True, verified_context())
     assert accepted["decision"]["selected_executor"] == "synthetic_executor"
     assert accepted["task"]["state"] == "claimed"
+
+
+# -- EXA-T18: the efforts each CLI documents are accepted, an invented one is still refused -------------------
+
+def _effort_world(tmp_path, monkeypatch, executor_id):
+    import test_executor_routing as routing
+
+    declared = _declared(tmp_path)[executor_id]
+    declaration = {"surface": executor_id, "adapter_id": "fake_effort", "enabled": True,
+                   "model_support": routing._evidence("fake-small"), "effort_support": dict(declared["effort_support"])}
+    monkeypatch.setitem(routing.EXECUTORS, "fake_effort",
+                        lambda: (routing.FakeAdapter("fake_effort"), declaration))
+    return routing, routing.make_world(tmp_path / "w", ["fake_effort"])
+
+
+@pytest.mark.parametrize("executor_id", ["codex_cli", "copilot_cli"])
+def test_codex_and_copilot_declare_low_medium_and_high(tmp_path, executor_id):
+    evidence = _declared(tmp_path)[executor_id]["effort_support"]
+    assert evidence["status"] == "supported"
+    assert {"low", "medium", "high"} <= set(evidence["values"])
+    assert evidence["provenance"] == "vendor_docs" and evidence["observed_at"] == "2026-12-09"
+    assert evidence["source"]
+
+
+def test_codex_keeps_ultra_and_copilot_does_not_claim_unprobed_levels(tmp_path):
+    declared = _declared(tmp_path)
+    assert "ultra" in declared["codex_cli"]["effort_support"]["values"]
+    assert "xhigh" in declared["codex_cli"]["effort_support"]["values"]
+    assert not {"xhigh", "max"} & set(declared["copilot_cli"]["effort_support"]["values"])
+
+
+@pytest.mark.parametrize("executor_id", ["codex_cli", "copilot_cli"])
+def test_launch_with_high_effort_is_no_longer_refused(tmp_path, monkeypatch, executor_id):
+    routing, world = _effort_world(tmp_path, monkeypatch, executor_id)
+    world.services.executors.run_task("T1", "fake_effort", None, "high")
+    (request,) = world.adapters["fake_effort"].requests
+    assert request.effort == "high"
+
+
+@pytest.mark.parametrize("executor_id", ["codex_cli", "copilot_cli"])
+def test_an_invented_effort_is_still_refused_with_409(tmp_path, monkeypatch, executor_id):
+    from multiagent.services import ServiceError
+
+    routing, world = _effort_world(tmp_path, monkeypatch, executor_id)
+    with pytest.raises(ServiceError) as caught:
+        world.services.executors.run_task("T1", "fake_effort", None, "turbo")
+    assert caught.value.details["reason"] == "effort_not_supported"
+    assert world.adapters["fake_effort"].requests == []
