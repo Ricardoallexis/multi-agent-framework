@@ -99,6 +99,21 @@ export function writeMoreNoticeSeen() {
   writeStored(MORE_NOTICE_KEY, "seen");
 }
 
+// UX-T02: the one-time invitation of «Pendientes» (simple mode) to turn on notifications in «Personalizar › Avisos». It is
+// "seen" once the person closes it or follows its link. Without storage the mark lasts while the page stays open, so the
+// invitation comes back on the next load and can be closed again. «Restablecer» clears it (writeNotifyInviteSeen(false)).
+const NOTIFY_INVITE_KEY = "multiagent.gui.notify-invite";
+let notifyInviteClosed = false;
+
+export function readNotifyInviteSeen() {
+  return notifyInviteClosed || readStored(NOTIFY_INVITE_KEY) === "seen";
+}
+
+export function writeNotifyInviteSeen(seen = true) {
+  notifyInviteClosed = Boolean(seen);
+  writeStored(NOTIFY_INVITE_KEY, seen ? "seen" : "");
+}
+
 // GUI3-T04: the mode of each card of the «Contexto» panel ({ card name: "auto" | "always" | "never" }). Without storage, or
 // with a stored value that is not valid, the cards keep the mode they registered (context-model.js). The screen that changes
 // them is GUI3-T07's.
@@ -163,12 +178,14 @@ export function writePinnedSections(ids) {
   announceChoice({ pinned: list });
 }
 
-// «Restablecer»: the sidebar, the cards, help mode and (GUI3-T09) the accent go back to their defaults.
+// «Restablecer»: the sidebar, the cards, help mode, (GUI3-T09) the accent and (UX-T02) the notifications invitation of
+// «Pendientes» go back to their defaults.
 export function resetChoices() {
   writePinnedSections([]);
   writeCardModes({});
   writeHelpMode(false);
   writeAccent(DEFAULT_ACCENT);
+  writeNotifyInviteSeen(false);
 }
 
 // Does this browser remember a choice? It writes and reads back a probe through the same two functions as everything else.

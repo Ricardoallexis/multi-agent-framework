@@ -950,6 +950,16 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
   .quick-guide-row { grid-template-columns: minmax(0, 1fr); }
 }
 
+/* UX-T02: «Personalizar › Más herramientas» has one link per screen, with its icon and one line; the row is the 44 px target. */
+.customize-tools { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.customize-tool { display: flex; align-items: center; gap: 12px; box-sizing: border-box; min-width: 0; min-height: var(--target);
+  padding: 6px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--text); text-decoration: none; }
+.customize-tool:hover { background: var(--hover); }
+.customize-tool-text { display: flex; flex-direction: column; min-width: 0; }
+.customize-tool-name { font-weight: 600; overflow-wrap: anywhere; }
+.customize-tool-info { color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.customize-notice { margin: 0; }
+
 /* GUI4-T08 */
 .palette-list { min-width: 0; }
 .palette-group { display: block; min-width: 0; overflow-wrap: anywhere; }

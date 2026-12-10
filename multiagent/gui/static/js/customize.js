@@ -1,18 +1,39 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
-// «Personalizar» (GUI3-T07, route #customize): what the person chooses to see. Three blocks: which sections stay in the
-// sidebar, when each card of «Contexto» is drawn, and whether the «?» help always shows (the same state as F1). Every choice
-// is kept through shell-state.js; when the browser does not remember, the screen says so and the choices last while the page
-// stays open. The blocks change what is shown, never what can be done: nothing is removed from the application.
+// «Personalizar» (GUI3-T07, route #customize): what the person chooses to see. UX-T02: it reads from top to bottom: the
+// language, the appearance (the accent colours), the help (the same state as F1, and the quick guide), the browser
+// notifications (the switch of js/notifications-switch.js), «Más herramientas» (links to the screens without a row of their
+// own), then, in advanced mode only, the pinned sections of the sidebar and the cards of «Contexto», and last the advanced-mode
+// switch and «Restablecer». Every choice is kept through shell-state.js; when the browser does not remember, the screen says
+// so and the choices last while the page stays open. The blocks change what is shown, never what can be done: nothing is
+// removed from the application, and simple mode does not change what the advanced blocks keep.
 import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
 import { ACCENTS, LANGUAGE_CHOICES, cardRows, pinnableSections, togglePinned, withCardMode } from "./customize-model.js";
 import { CARD_MODES } from "./context-model.js";
 import { Help, helpFor } from "./help.js";
-import { registeredSlots } from "./extensions.js";
-import { saveMode } from "./gui-mode.js";   // SIM-T02
+import { isRegisteredView, registeredSlots } from "./extensions.js";
+import { saveMode, visibleIn } from "./gui-mode.js";   // SIM-T02
+import { NotificationsSwitch, notificationPermission } from "./notifications-switch.js";   // UX-T02: the switch of UX-T03
 import { onChoiceChange, readAccent, readCardModes, readHelpMode, readPinnedSections, resetChoices, storageRemembers, writeAccent, writeCardModes, writeHelpMode, writePinnedSections } from "./shell-state.js";
 import { requestQuickGuide } from "./quick-guide-model.js";   // GUI4-T06
+import { routeHref } from "./route.js";
+import { Icon } from "./ui/icon.js";
 import { languageChoice, setLanguage, t } from "./i18n.js";
+
+// UX-T02: «Más herramientas», in this order. «Paquetes» is a built-in screen; the other three are extension views. A link is
+// drawn only when its screen is in `sections`, an extension view is registered, and the screen is visible in the mode.
+const MORE_TOOLS = ["packages", "tasks", "floor_plan", "concurrency"];
+const BUILT_IN_TOOLS = new Set(["packages"]);
+
+function moreTools(sections, mode) {
+  const list = Array.isArray(sections) ? sections : [];
+  return MORE_TOOLS.map((id) => list.find((section) => section && section.id === id))
+    .filter((section) => section && (BUILT_IN_TOOLS.has(section.id) || isRegisteredView(section.id)) && visibleIn(section, mode));
+}
+
+// The line under the notifications switch when the browser cannot be asked: the same texts the switch says after a click.
+const PERMISSION_NOTES = { denied: "pending.notifications_denied", unsupported: "pending.notifications_unsupported" };
+const permissionNote = () => (PERMISSION_NOTES[notificationPermission()] ? t(PERMISSION_NOTES[notificationPermission()]) : "");
 
 export function Customize({ token, sections, mode = "advanced" }) {
   const [remembers] = useState(storageRemembers);
@@ -22,6 +43,7 @@ export function Customize({ token, sections, mode = "advanced" }) {
   const [accent, setAccent] = useState(readAccent);
   const [language, setSelectedLanguage] = useState(languageChoice);
   const [modeError, setModeError] = useState(false);   // SIM-T02: the server did not take the new mode
+  const [notice, setNotice] = useState(permissionNote);   // UX-T02: what the notifications switch said last
   useEffect(() => onChoiceChange((change) => {   // the change carries its value, so it shows even when nothing is stored
     if (change.pinned) setPinned(change.pinned);
     if (change.modes) setModes(change.modes);
@@ -34,17 +56,71 @@ export function Customize({ token, sections, mode = "advanced" }) {
     saveMode(token, event.target.checked ? "advanced" : "simple").catch(() => setModeError(true));
   };
   const cards = cardRows(registeredSlots(), modes);
+  const tools = moreTools(sections, mode);
   return html`<div class="customize">
     ${!remembers && html`<p class="message small" role="status">${t("customize.storage_warning")}</p>`}
-    <section class="customize-block" aria-label=${t("customize.mode")}>
-      <h3 class="customize-title">${t("customize.mode")}</h3>
-      <label class="check-inline">
-        <input type="checkbox" checked=${mode === "advanced"} ...${helpFor("customize.advanced_mode")} onChange=${toggleMode} />
-        ${t("customize.advanced")}</label>
-      <${Help} topic="customize.advanced_mode" compact=${true} />
-      ${modeError && html`<p class="message error small" role="alert">${t("customize.mode_error")}</p>`}
+    <section class="customize-block" aria-label=${t("customize.language")}>
+      <h3 class="customize-title">${t("customize.language")}</h3>
+      <fieldset class="customize-card">
+        <legend>${t("customize.language")}</legend>
+        <${Help} topic="customize.language" compact=${true} />
+        <div class="customize-modes">
+          ${LANGUAGE_CHOICES.map((id) => html`<label key=${id} class="check-inline">
+            <input type="radio" name="language" value=${id} checked=${language === id}
+              ...${helpFor("customize.language")} onChange=${() => { setLanguage(id); setSelectedLanguage(id); }} />
+            ${t("customize.language_" + id)}</label>`)}
+        </div>
+      </fieldset>
     </section>
-    <section class="customize-block" aria-label=${t("customize.sidebar")}>
+    <section class="customize-block" aria-label=${t("customize.appearance")}>
+      <h3 class="customize-title">${t("customize.appearance")}</h3>
+      <p class="muted small">${t("customize.colors_info")}</p>
+      <fieldset class="customize-card">
+        <legend>${t("customize.palette")}</legend>
+        <${Help} topic="customize.accent" compact=${true} />
+        <div class="customize-modes">
+          ${ACCENTS.map((option) => html`<label key=${option.id} class="check-inline accent-option">
+            <input type="radio" name="accent" value=${option.id} checked=${accent === option.id}
+              ...${helpFor("customize.accent")} onChange=${() => writeAccent(option.id)} />
+            <span class="accent-swatch" data-accent=${option.id} aria-hidden="true"></span>
+            ${t("customize.accent_" + option.id)}</label>`)}
+        </div>
+      </fieldset>
+    </section>
+    <section class="customize-block" aria-label=${t("customize.help")}>
+      <h3 class="customize-title">${t("customize.help")}</h3>
+      <div class="customize-switch-row">
+        <button type="button" class="switch" role="switch" aria-checked=${helpOn ? "true" : "false"} aria-labelledby="customize-help-label"
+          ...${helpFor("customize.help")} onClick=${() => writeHelpMode(!helpOn)}></button>
+        <span id="customize-help-label" class="customize-switch-label">${t("customize.show_help")}</span>
+        <span class="switch-state" aria-hidden="true">${helpOn ? t("customize.help_on") : t("customize.help_off")}</span>
+      </div>
+      <${Help} topic="customize.help" compact=${true} />
+      <div class="customize-actions">
+        <button type="button" class="btn secondary" aria-haspopup="dialog" ...${helpFor("shell.quick_guide", { scope: "customize" })} onClick=${() => requestQuickGuide()}>${t("quick_guide.title")}</button>
+        <${Help} topic="shell.quick_guide" scope="customize" compact=${true} />
+      </div>
+    </section>
+    <section class="customize-block" aria-label=${t("customize.notifications")}>
+      <h3 class="customize-title">${t("customize.notifications")}</h3>
+      <div class="customize-actions"><${NotificationsSwitch} onNotice=${setNotice} /></div>
+      ${notice && html`<p class="customize-notice muted small" role="status">${notice}</p>`}
+    </section>
+    ${tools.length > 0 && html`<section class="customize-block" aria-label=${t("customize.more_tools")}>
+      <h3 class="customize-title">${t("customize.more_tools")}</h3>
+      <ul class="customize-tools">
+        ${tools.map((tool) => html`<li key=${tool.id}>
+          <a class="customize-tool" href=${routeHref(tool.id)}>
+            <${Icon} name=${tool.icon} />
+            <span class="customize-tool-text">
+              <span class="customize-tool-name">${tool.label}</span>
+              <span class="customize-tool-info">${t("customize.more_tools_info." + tool.id)}</span>
+            </span>
+          </a>
+        </li>`)}
+      </ul>
+    </section>`}
+    ${mode === "advanced" && html`<section class="customize-block" aria-label=${t("customize.sidebar")}>
       <h3 class="customize-title">${t("customize.sidebar")}</h3>
       <p class="muted small">${t("customize.sidebar_info")}</p>
       <ul class="customize-list">
@@ -69,48 +145,14 @@ export function Customize({ token, sections, mode = "advanced" }) {
             ${t("customize." + mode)}</label>`)}
         </div>
       </fieldset>`)}
-    </section>
-    <section class="customize-block" aria-label=${t("customize.colors")}>
-      <h3 class="customize-title">${t("customize.colors")}</h3>
-      <p class="muted small">${t("customize.colors_info")}</p>
-      <fieldset class="customize-card">
-        <legend>${t("customize.palette")}</legend>
-        <${Help} topic="customize.accent" compact=${true} />
-        <div class="customize-modes">
-          ${ACCENTS.map((option) => html`<label key=${option.id} class="check-inline accent-option">
-            <input type="radio" name="accent" value=${option.id} checked=${accent === option.id}
-              ...${helpFor("customize.accent")} onChange=${() => writeAccent(option.id)} />
-            <span class="accent-swatch" data-accent=${option.id} aria-hidden="true"></span>
-            ${t("customize.accent_" + option.id)}</label>`)}
-        </div>
-      </fieldset>
-    </section>
-    <section class="customize-block" aria-label=${t("customize.language")}>
-      <h3 class="customize-title">${t("customize.language")}</h3>
-      <fieldset class="customize-card">
-        <legend>${t("customize.language")}</legend>
-        <${Help} topic="customize.language" compact=${true} />
-        <div class="customize-modes">
-          ${LANGUAGE_CHOICES.map((id) => html`<label key=${id} class="check-inline">
-            <input type="radio" name="language" value=${id} checked=${language === id}
-              ...${helpFor("customize.language")} onChange=${() => { setLanguage(id); setSelectedLanguage(id); }} />
-            ${t("customize.language_" + id)}</label>`)}
-        </div>
-      </fieldset>
-    </section>
-    <section class="customize-block" aria-label=${t("customize.help")}>
-      <h3 class="customize-title">${t("customize.help")}</h3>
-      <div class="customize-switch-row">
-        <button type="button" class="switch" role="switch" aria-checked=${helpOn ? "true" : "false"} aria-labelledby="customize-help-label"
-          ...${helpFor("customize.help")} onClick=${() => writeHelpMode(!helpOn)}></button>
-        <span id="customize-help-label" class="customize-switch-label">${t("customize.show_help")}</span>
-        <span class="switch-state" aria-hidden="true">${helpOn ? t("customize.help_on") : t("customize.help_off")}</span>
-      </div>
-      <${Help} topic="customize.help" compact=${true} />
-      <div class="customize-actions">
-        <button type="button" class="btn secondary" aria-haspopup="dialog" ...${helpFor("shell.quick_guide", { scope: "customize" })} onClick=${() => requestQuickGuide()}>${t("quick_guide.title")}</button>
-        <${Help} topic="shell.quick_guide" scope="customize" compact=${true} />
-      </div>
+    </section>`}
+    <section class="customize-block" aria-label=${t("customize.mode")}>
+      <h3 class="customize-title">${t("customize.mode")}</h3>
+      <label class="check-inline">
+        <input type="checkbox" checked=${mode === "advanced"} ...${helpFor("customize.advanced_mode")} onChange=${toggleMode} />
+        ${t("customize.advanced")}</label>
+      <${Help} topic="customize.advanced_mode" compact=${true} />
+      ${modeError && html`<p class="message error small" role="alert">${t("customize.mode_error")}</p>`}
     </section>
     <div class="customize-actions">
       <button type="button" class="btn secondary" ...${helpFor("customize.reset")} onClick=${resetChoices}>${t("customize.reset")}</button>

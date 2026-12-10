@@ -389,7 +389,7 @@ def test_simple_mode_is_one_list_by_urgency_with_review_buttons_and_no_tabs_or_r
     assert first["refresh"] is False                                             # criterion 5
     assert first["updated"].startswith("Updated ") and first["reload"]["label"] == "Reload pending items"
     assert first["reload"]["tag"] == "button" and first["reload"]["text"] == "↻" and first["reload"]["described"]
-    assert first["switchLabel"] == "Turn on notifications"                      # the switch stays in «Pendientes» for now
+    assert first["switchLabel"] is None                      # UX-T02: the switch moved to «Personalizar › Avisos»
     after = out["after"]
     assert [row["type"] for row in after["rows"]] == ["Approval", "Run", "Task", "Plan"]
     assert after["rows"][2]["reason"] == "Waiting for your decision" and after["rows"][2]["age"] == "No date"

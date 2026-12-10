@@ -52,6 +52,8 @@ export default {
   "pending.reason.plan_proposed": "A proposed plan waits for your approval",
   "pending.reason.usage_limit": "An app reached its usage limit. Choose how to continue",
   "pending.background_plain": "Apps work while you wait for their answer, so these runs cannot be cancelled from here. Background work can be turned on in the server settings.",
+  "pending.notify_invite": "Want a notice when something waits for you? Turn it on in {settings}.",
+  "pending.notify_invite_ok": "Got it",
   "pending.alert": "Document alert",
   "pending.reason.alert_open": "A document waits for your decision before the run goes on",
   "pending.reason.running": "Running",

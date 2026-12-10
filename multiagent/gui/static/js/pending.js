@@ -14,6 +14,7 @@ import { ALL_TAB, PENDING_SECTION, countPending, createPendingStore, filterTypes
 import { messageId, messagePath } from "./inbox-model.js";
 import { navigate } from "./route.js";
 import { relativeTime } from "./session-text.js";
+import { readNotifyInviteSeen, writeNotifyInviteSeen } from "./shell-state.js";   // UX-T02
 import { Icon } from "./ui/icon.js";
 import { instanceLabel, onInstanceLabelChange, pageTitle } from "./instance.js";   // PRV-T01
 import { Tabs } from "./ui/tabs.js";
@@ -120,6 +121,25 @@ export function PendingScreen({ views, route, token, status, mock }) {
 
 const countText = (loading, count) => (loading ? t("pending.reading") : count === 1 ? t("pending.one_count") : t("pending.count", { count }));
 
+// UX-T02: in simple mode the notifications switch lives in «Personalizar › Avisos», not here. When something waits and the
+// notifications are off, one line invites the person there, once: «Entendido» or the link closes it (shell-state.js keeps the
+// mark). It is not drawn when the browser cannot notify or its permission was refused: the switch would be disabled there.
+function NotifyInvite({ count }) {
+  const [seen, setSeen] = useState(readNotifyInviteSeen);
+  const permission = notificationPermission();
+  const on = permission === "granted" && notificationsEnabled();
+  if (seen || count < 1 || on || permission === "unsupported" || permission === "denied") return null;
+  const close = () => { writeNotifyInviteSeen(); setSeen(true); };
+  const [before, after = ""] = t("pending.notify_invite").split("{settings}");
+  return html`<div class="message small pending-actions pending-invite" role="status">
+      <span class="pending-invite-text">${before}<a href="#customize" onClick=${close}>${t("main.customize")}</a>${after}</span>
+      <span class="pending-control">
+        <button type="button" class="btn secondary small" ...${helpFor("pending.notify_invite")} onClick=${close}>${t("pending.notify_invite_ok")}</button>
+        <${Help} topic="pending.notify_invite" compact=${true} />
+      </span>
+    </div>`;
+}
+
 // UX-T03: the content alerts that wait for a person go last in the simple list. They are read each time the list is read
 // (`stamp` is its updatedAt), and only when their view is there; a failed read keeps the last answer. The sidebar count
 // stays the one of GET /gui/api/pending.
@@ -147,6 +167,7 @@ function PendingSimple() {
   const shown = urgencyOrder(rows).filter((item) => chosen === ALL_TAB || item.type === chosen);
   return html`<section class="pending-all pending-simple" aria-label=${t("pending.title")}>
       <p class="pending-status" role="status" aria-live="polite">${countText(loading, count + alerts.length)}</p>
+      <${NotifyInvite} count=${count} />
       ${updatedAt && html`<div class="pending-updated">
         <span>${t("pending.updated_ago", { age: relativeTime(updatedAt) })}</span>
         <button type="button" class="btn text pending-reload" aria-label=${t("pending.reload_aria")}
@@ -176,7 +197,6 @@ function PendingSimple() {
         </li>`)}
       </ul>` : !loading && !error && html`<p class="pending-empty">${t("pending.no_items")}</p>`}
       <${BackgroundRuns} simple=${true} />
-      <div class="pending-actions"><${NotificationsSwitch} /></div>
     </section>`;
 }
 

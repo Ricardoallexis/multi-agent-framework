@@ -55,7 +55,7 @@ def test_dictionaries_have_matching_keys_and_help_has_spanish_shape_only():
       }
       console.log(JSON.stringify({topics: Object.keys(HELP).length, errors}));
     """ % ", ".join(pairs)
-    assert run_node(source) == {"topics": 83, "errors": []}    # UX-T03 adds pending.filters
+    assert run_node(source) == {"topics": 84, "errors": []}    # UX-T03 adds pending.filters, UX-T02 pending.notify_invite
     for name in DICTIONARIES:
         for lang in ("en", "es"):
             text = (STATIC_DIR / "i18n" / lang / f"{name}.js").read_text(encoding="utf-8")

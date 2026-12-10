@@ -103,7 +103,7 @@ def test_the_swatch_takes_its_colour_from_the_stylesheet_not_from_the_script():
 
 def test_the_screen_has_its_fieldset_with_a_radio_per_palette_and_help():
     source = read("customize.js")
-    assert 'aria-label="Colores"' in source and "<legend>Paleta</legend>" in source and 'type="radio" name="accent"' in source
+    assert 'aria-label="Aspecto"' in source and "<legend>Paleta</legend>" in source and 'type="radio" name="accent"' in source   # UX-T02
     assert "ACCENTS.map" in source and 'helpFor("customize.accent")' in source and 'topic="customize.accent"' in source
     assert "writeAccent(option.id)" in source and "change.accent" in source
     assert '"customize.accent": {' in read("help-text.js")

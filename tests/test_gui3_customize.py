@@ -127,7 +127,7 @@ def test_the_screen_has_its_three_blocks_and_every_control_is_labelled():
 
 def test_the_colours_block_is_a_labelled_fieldset_of_radios_and_reset_returns_to_neutral():
     source = read("customize.js")        # GUI3-T09: the palettes themselves are checked in test_gui3_accent_palettes.py
-    block = source[source.index('aria-label="Colores"'):source.index('aria-label="Ayuda"')]
+    block = source[source.index('aria-label="Aspecto"'):source.index('aria-label="Ayuda"')]   # UX-T02: «Colores» is «Aspecto»
     assert "<fieldset" in block and "<legend>Paleta</legend>" in block and 'type="radio"' in block and "writeAccent(" in block
     assert "writeAccent(DEFAULT_ACCENT)" in read("shell-state.js")
 

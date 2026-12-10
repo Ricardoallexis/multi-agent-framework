@@ -1110,7 +1110,9 @@ is installed; a quarantine let the work go on, so it is not in the list, and the
 count stays the one of the pending API. **En fondo** is drawn only when the
 availability policy is on or something runs; with the policy off it says in plain words
 that apps work while you wait for their answer, so a run cannot be cancelled from there.
-The notifications switch stays at the end of the screen.
+The notifications switch is not on this screen: it is in «Personalizar › Avisos». When
+something waits and notifications are off, one line invites you there once, with a link
+and **Entendido**; it is not drawn when the browser cannot notify or refused the permission.
 
 In **advanced mode** the screen has tabs: **Todo**, **Aprobaciones**, **Decisiones**,
 **Alertas de documentos** and **Esperan tu decisión**. The tabs after «Todo» are the views
@@ -1133,8 +1135,8 @@ carries a `subject`, its readable name or `null` when it has only an id, and a t
 its `bundle` and `version`. In advanced mode **Todo** is the list: each item
 says its kind and why it waits and links to the run's thread, or to the team, plan,
 continuity or task view. The link only changes view: it approves and starts nothing.
-**Actualizar** reads the list again. **Activar avisos** (`js/notifications-switch.js`, in
-both modes) is off by default. Pressing it asks the browser for
+**Actualizar** reads the list again. **Activar avisos** (`js/notifications-switch.js`, here
+in advanced mode and in «Personalizar › Avisos» in both modes) is off by default. Pressing it asks the browser for
 permission, and only then does the browser on this PC raise a notification for each new
 item. The choice is kept in this browser, and **Desactivar avisos** turns it off. Nothing
 is sent to another device.
@@ -1156,16 +1158,25 @@ its text inside the dialog. The dialog only navigates and explains: it never app
 allows or launches anything, and it talks to no server.
 
 **Personalizar** (`#customize`, reached from «Más», the gear in the sidebar footer and
-Ctrl+K) has four blocks:
+Ctrl+K) reads from top to bottom:
 
-- *Barra lateral*: which sections are pinned to the sidebar (**Fijar**); the rest stay in
-  «Más» and in Ctrl+K.
-- *Contexto*: when each card of the panel is drawn, «Automática», «Siempre» or «Nunca».
-- *Colores*: «Neutro» (the default), «Azul», «Verde» and «Violeta», each a radio with its
+- *Idioma*: «Automático», «English» or «Español».
+- *Aspecto*: «Neutro» (the default), «Azul», «Verde» and «Violeta», each a radio with its
   swatch. A palette changes only `--accent`, `--on-accent` and `--accent-soft`, in the
   light and the dark theme (`.app[data-accent]` in `app.css`); backgrounds, text and the
   warning tones do not change, and every palette keeps 4.5:1 contrast.
-- *Ayuda*: «Mostrar siempre los «?»», the same state as F1.
+- *Ayuda*: «Mostrar siempre los «?»», the same state as F1, and **Guía rápida**.
+- *Avisos*: the browser notifications switch of «Pendientes» (`js/notifications-switch.js`).
+  When the browser refused the permission or cannot notify, the switch is disabled and a
+  line says so.
+- *Más herramientas*: one link per screen, each with its icon and one line: «Paquetes»,
+  «Tareas», «Plano» and «Trabajo a la vez». A link is drawn only when its screen exists
+  and the current mode shows it.
+- Only in advanced mode, *Barra lateral*: which sections are pinned to the sidebar
+  (**Fijar**); the rest stay in «Más» and in Ctrl+K. And *Contexto*: when each card of
+  the panel is drawn, «Automática», «Siempre» or «Nunca». Simple mode does not draw these
+  two blocks and does not change what they keep.
+- *Modo*: the **Modo avanzado** switch.
 
 **Restablecer** goes back to the defaults (see
 [What this browser remembers](#what-this-browser-remembers)). Choices apply without a
@@ -1263,9 +1274,10 @@ open. «Personalizar» says so when the browser does not remember.
 | `accent` | the colour palette (`neutral`, `azul`, `verde`, `violeta`) | `neutral` |
 | `new-session-mode` | «Orquestador» or «Sesión única» | orchestrator |
 | `pending-notifications` | whether browser notifications are on | off |
+| `notify-invite` | that the invitation of «Pendientes» to turn on notifications was closed | not closed |
 
-**Restablecer** in «Personalizar» goes back on four of them: the pinned sections, the
-card modes, help mode and the colour palette. It does not touch the panel, the note
+**Restablecer** in «Personalizar» goes back on five of them: the pinned sections, the
+card modes, help mode, the colour palette and the invitation of «Pendientes». It does not touch the panel, the note
 under «Más», the new-session mode or the notification switch. A value that is not valid
 is ignored, and an unknown palette reads as «Neutro». None of these keys holds a secret
 or any run content.

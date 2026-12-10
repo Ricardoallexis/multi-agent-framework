@@ -569,6 +569,14 @@ export const HELP = {
       "Notifications are optional and appear only if the browser grants permission."
     ]
   },
+  "pending.notify_invite": {
+    "title": "Notifications invitation",
+    "hint": "Close this note. This browser remembers that you saw it.",
+    "more": [
+      "The note appears once, when something waits for you and notifications are off.",
+      "Its link opens the screen with the notifications switch. Nothing is turned on until you press that switch."
+    ]
+  },
   "pending.filters": {
     "title": "Filter by type",
     "hint": "Show all pending items, or only the items of one type.",
