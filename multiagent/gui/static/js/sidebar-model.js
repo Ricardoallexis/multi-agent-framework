@@ -17,10 +17,12 @@ export const HELP_ROW = {
   id: "help", get label() { return t("shell.help"); }, icon: "help", mode: "simple", action: "help",
 };
 
-// INI-T03: while a step of «Inicio» is missing (startPending), `start` leads the primary list; otherwise it is in «Más» (advanced
-// mode) or only in Ctrl+K and its address #start (simple mode, UX-T01a).
+// INI-T03: while a step of «Inicio» is missing (startPending), `start` leads the primary list in advanced mode; otherwise it is in
+// «Más» (advanced mode) or only in Ctrl+K and its address #start (simple mode, UX-T01a). UX-T06: in simple mode `start` never leads
+// the list: the «First steps» card of the welcome screen and the «?» menu reach it.
 export function navigationSections(builtins, extensions, pinned = [], mode = "advanced", startPending = false) {
   const pinnedIds = new Set(Array.isArray(pinned) ? pinned : []);
+  const startLeads = startPending && mode !== "simple";   // UX-T06
   const primary = [];
   const more = [];
   const pending = [];   // GUI3-T05: the views of «Pendientes» are tabs of #pending, not rows of the sidebar
@@ -31,9 +33,9 @@ export function navigationSections(builtins, extensions, pinned = [], mode = "ad
     if (!visibleIn(section, mode)) continue;
     const item = { id: section.id, label: section.label, icon: section.icon || "dots", mode: section.mode || "advanced" };
     if (section.group === "pending" && !pinnedIds.has(section.id)) pending.push(item);
-    else (section.group === "primary" || pinnedIds.has(section.id) || (startPending && section.id === "start") ? primary : more).push(item);
+    else (section.group === "primary" || pinnedIds.has(section.id) || (startLeads && section.id === "start") ? primary : more).push(item);
   }
-  if (startPending) {
+  if (startLeads) {
     const at = primary.findIndex((item) => item.id === "start");
     if (at > 0) primary.unshift(...primary.splice(at, 1));
   }
@@ -42,14 +44,14 @@ export function navigationSections(builtins, extensions, pinned = [], mode = "ad
 }
 
 // UX-T01a: the rows the bar draws. Advanced mode draws `primary` as it is. Simple mode draws only the views of group "primary"
-// except «Proyectos» (its section of the body has the «+»), with «Inicio» first while a step is missing; pins are a choice of
+// except «Proyectos» (its section of the body has the «+»); UX-T06: «Inicio» is not a row any more; pins are a choice of
 // advanced mode. `navigationSections` does not change, so Ctrl+K offers the same sections as before.
 export function barRows(navigation, { mode = "advanced", sections = [], startPending = false } = {}) {
   const primary = Array.isArray(navigation?.primary) ? navigation.primary : [];
   if (mode !== "simple") return primary;
   const groups = new Map((Array.isArray(sections) ? sections : []).filter((section) => section && typeof section.id === "string")
     .map((section) => [section.id, section.group]));
-  return primary.filter((row) => (startPending && row.id === "start") || (groups.get(row.id) === "primary" && row.id !== "project"));
+  return primary.filter((row) => groups.get(row.id) === "primary" && row.id !== "project");
 }
 
 // UX-T01a: the magnifier of the top bar (shell.js) asks the one Ctrl+K dialog of the sidebar to open, as requestQuickGuide does.

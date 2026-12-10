@@ -45,6 +45,7 @@ import {
 import { appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
 import { readNewSessionFolder, readNewSessionMode, writeNewSessionFolder, writeNewSessionMode } from "./shell-state.js";
 import { statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»
+import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft } from "./thread-model.js";
 import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
@@ -2870,6 +2871,7 @@ export function NewSession({ token, mock }) {
     : "";
   const welcome = conv.phase === "welcome" && !conv.messages.length;
   return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
+    ${welcome && !officeId && html`<${FirstStepsCard} token=${token} />`}
     ${officeId && currentOfficeScene && !simpleMode && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
     ${currentOfficePrivacyState?.error && html`<p class="message error small" role="alert">${errorText(currentOfficePrivacyState.error)}</p>`}
     ${effectiveOfficeId && currentOfficePrivacyState?.loading && html`<p class="muted small" role="status">${t("new_session.loading_office_options")}</p>`}

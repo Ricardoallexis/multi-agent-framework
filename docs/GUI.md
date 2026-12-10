@@ -212,8 +212,8 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
 
   **Simple mode** (UX-T01a) keeps the bar short. Beside «Multi-Agent» there are a magnifier
   (icon only, «Buscar (Ctrl K)», it opens Ctrl+K) and the collapse control. The rows are «+ Nuevo chat»,
-  «Pendientes», «Oficinas» and «Apps y modelos»; «Inicio» leads them while a setup step is
-  missing. There is no «Buscar» row and no «Más» (no button, note or list), and the body has
+  «Pendientes», «Oficinas» and «Apps y modelos»; «Inicio» is never a row (UX-T06: the «Primeros pasos»
+  card of «Nuevo chat» and the «?» menu reach it). There is no «Buscar» row and no «Más» (no button, note or list), and the body has
   no «Oficinas» section; the «Proyectos» section has a «+» that opens `#project`. The footer
   is one row: the limits chip («62 % usado (queda 38 %)»; with no figure it shows only its
   name, never «0 %»), «Ajustes» (the gear) and «?», a menu (`aria-haspopup="menu"`)
@@ -1386,10 +1386,11 @@ The switch **Modo avanzado** in «Ajustes» changes it and the GUI draws again w
 - **Advanced** shows everything, as it always did.
 - **Simple** shows only a closed list. The sidebar has «Nuevo chat», the magnifier of Ctrl+K,
   «Pendientes», «Oficinas», «Apps y modelos», the «Proyectos» section and the list of sessions; it
-  draws no «Más» (see Layout for where its sections are). The footer's «?» menu has «Guía rápida» and
-  «Mostrar ayudas» (it turns help mode on, it is not a view). The panel «Contexto» stays in both modes.
-- With no address, simple mode opens «Nuevo chat», unless a setup step is missing, when it opens
-  «Inicio»; advanced mode opens «Sessions». Explicit and shared addresses keep their route.
+  draws no «Más» (see Layout for where its sections are). The footer's «?» menu has «Guía rápida»,
+  «Mostrar ayudas» (it turns help mode on, it is not a view) and «Primeros pasos» (it opens `#start`). The panel «Contexto» stays in both modes.
+- With no address, simple mode opens «Nuevo chat»; while a setup step is missing, its welcome screen
+  shows the «Primeros pasos» card (up to three steps; «Ver todos los pasos» opens `#start`). Advanced
+  mode opens «Sessions». Explicit and shared addresses keep their route.
 - Ctrl+K searches only what the mode shows: sections, the tabs of «Pendientes», sessions and help texts.
 - «Pendientes» is one list without tabs in simple mode; the view of a tab (for example `#approvals`)
   still opens alone, from «Revisar» or from Ctrl+K.
@@ -1536,8 +1537,10 @@ nothing and says so, with a link to «Apps y modelos».
 ### Start screen
 
 **Inicio** (`#start`, simple mode, `js/start.js` and `js/start-model.js`) draws only the steps that are still missing, in
-order. It leads the rows of the sidebar while a step is missing; when none is left it moves to «Más» (advanced mode)
-and stays in Ctrl+K and at `#start` (simple mode).
+order. In simple mode it is not a row of the bar: the «Primeros pasos» card of the welcome screen shows up to three
+missing steps, each with its first action (the same model, the same confirmations), and the footer's «?» menu always has
+«Primeros pasos». In advanced mode it leads the sidebar while a step is missing and moves to «Más» when none is left. The
+screen stays in Ctrl+K and at `#start`. «Tiempos» (the technical times with «Copiar») is drawn in advanced mode only.
 Done steps never come back: the server keeps them, and the screen reads `pending` and `steps`.
 
 | Step | Actions |
@@ -1551,7 +1554,7 @@ Done steps never come back: the server keeps them, and the screen reads `pending
 - **«Pasar a modelos reales»** first shows the fixed note «Los modelos reales pueden costar dinero o usar tu cuota.
   Puedes volver a Mock aquí mismo» and waits for a second click. It then posts `{"models": "real"}` and shows the
   server's text («Close this window and reopen the Iniciar launcher»). «Volver a Mock» posts `{"models": "mock"}`.
-- **Tiempos** shows `times_text` as plain text, and «Copiar» writes exactly that text to the clipboard. It is the only
+- **Tiempos** (advanced mode only, UX-T06) shows `times_text` as plain text, and «Copiar» writes exactly that text to the clipboard. It is the only
   «Copiar» of the screen, and it copies the hours, never a setting.
 - **Refresh.** The screen asks again every 4 seconds while it is open and when it is opened again. It never sends a
   request while the previous one is still running (the first answer of a process can take several seconds, and the

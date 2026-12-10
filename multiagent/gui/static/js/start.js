@@ -6,10 +6,11 @@
 // The sidebar reads the same answer through useStartStatus, so both share one request at a time.
 import { html, useCallback, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "./api.js";
+import { currentMode } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { CHECKING_TEXT, EXAMPLE_OFFICE_ID, EXAMPLE_PATH, OFFICES_PATH, POLL_MS, START_PATH, backToMockAction,
-  copyTimes, startRows, timesText } from "./start-model.js";
+  copyTimes, firstSteps, startRows, timesText } from "./start-model.js";
 
 // ---- one shared answer, one request at a time --------------------------------------------------------------------------------
 let snapshot = { status: null, failed: false };
@@ -39,6 +40,55 @@ export function useStartStatus(token) {
 }
 
 const errorText = (error) => (error && error.message) || t("start.action_error");
+
+// UX-T06: the «First steps» card of the welcome screen (simple mode). Up to three of the steps that are still missing, each with
+// its first action, from the same model as «Inicio» (firstSteps → startRows → actionsFor). A link only navigates; a POST asks the
+// same confirmation as in «Inicio» before it runs, and nothing runs by itself. With no step left, or in advanced mode, it draws nothing.
+export function FirstStepsCard({ token }) {
+  const { status } = useStartStatus(token);
+  const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(null);
+  const [message, setMessage] = useState(null);
+  const steps = currentMode() === "simple" ? firstSteps(status) : [];
+  if (!steps.length) return null;
+  const run = async (action) => {
+    setBusy(true);
+    setMessage(null);
+    try {
+      const answer = await apiPost(action.path, token, action.body || {});
+      setMessage({ kind: "ok", text: (answer && answer.text) || t("start.done") });
+      setAsking(null);
+      await refreshStart(token);
+    } catch (error) {
+      setMessage({ kind: "error", text: errorText(error) });
+    } finally {
+      setBusy(false);
+    }
+  };
+  // The one «?» of the card's head (scope "card") describes every control of the card.
+  return html`<section class="first-steps" aria-label=${t("start.card_title")}>
+    <div class="first-steps-head">
+      <h2 class="first-steps-title">${t("start.card_title")}</h2>
+      <${Help} topic="start.steps" scope="card" compact=${true} />
+    </div>
+    <ul class="first-steps-list">
+      ${steps.map((step) => html`<li key=${step.id} class="first-step">
+        <span class="first-step-title">${step.title}</span>
+        ${step.action && (step.action.kind === "link"
+          ? html`<a class="btn secondary first-step-action" href=${step.action.href} ...${helpFor("start.steps", { scope: "card" })}>${step.action.label}</a>`
+          : html`<button type="button" class="btn secondary first-step-action" disabled=${busy} ...${helpFor("start.steps", { scope: "card" })}
+              onClick=${() => (step.action.confirm ? setAsking(step.action) : run(step.action))}>${step.action.label}</button>`)}
+        ${asking && step.action && asking.label === step.action.label && html`<div class="start-confirm first-step-confirm" role="alert">
+          <p class="small">${asking.note}</p>
+          <button type="button" class="btn" disabled=${busy} ...${helpFor("start.steps", { scope: "card" })} onClick=${() => run(asking)}>${t("start.real_models")}</button>
+          <button type="button" class="btn secondary" ...${helpFor("start.steps", { scope: "card" })} onClick=${() => setAsking(null)}>${t("start.cancel")}</button>
+        </div>`}
+      </li>`)}
+    </ul>
+    ${message && html`<p class=${"message small" + (message.kind === "error" ? " error" : "")} role=${message.kind === "error" ? "alert" : "status"}>${message.text}</p>`}
+    <a class="first-steps-all" href="#start" ...${helpFor("start.steps", { scope: "card" })}>${t("start.card_all")}</a>
+  </section>`;
+}
 
 export function Start({ token }) {
   const { status, failed } = useStartStatus(token);
@@ -134,12 +184,12 @@ export function Start({ token }) {
       <${Help} topic="start.real_models" scope="back" compact=${true} />
     </div>`}
     ${message && html`<p class=${"message small" + (message.kind === "error" ? " error" : "")} role=${message.kind === "error" ? "alert" : "status"}>${message.text}</p>`}
-    <section class="start-times" aria-label=${t("start.times")}>
+    ${currentMode() !== "simple" && html`<section class="start-times" aria-label=${t("start.times")}>
       <h3 class="start-times-title">${t("start.times")}</h3>
       <${Help} topic="start.times" />
       <pre class="start-times-text">${text || CHECKING_TEXT}</pre>
       <button type="button" class="btn secondary" disabled=${!text} ...${helpFor("start.times")} onClick=${copy}>${t("start.copy")}</button>
       ${copied && html`<span class="muted small" role="status">${copied}</span>`}
-    </section>
+    </section>`}
   </div>`;
 }

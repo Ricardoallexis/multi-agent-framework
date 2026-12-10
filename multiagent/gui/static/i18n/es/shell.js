@@ -81,6 +81,7 @@ export default {
   "shell.search_icon": "Buscar (Ctrl K)",
   "shell.help_menu": "Ayuda",
   "shell.show_help": "Mostrar ayudas",
+  "shell.first_steps": "Primeros pasos",
   "shell.pending_short": "Pendientes ({count})",
   "shell.add_project": "Nuevo proyecto",
   "help.create.back": {
@@ -245,10 +246,11 @@ export default {
   },
   "help.shell.help_menu": {
     "title": "Menú de ayuda",
-    "hint": "Abre la guía rápida, o muestra u oculta las ayudas.",
+    "hint": "Abre la guía rápida o los primeros pasos, o muestra u oculta las ayudas.",
     "more": [
       "«Guía rápida» abre una guía breve de la ayuda y de los atajos de teclado.",
       "«Mostrar ayudas» enciende o apaga los «?» y las pistas; una marca dice que están encendidas.",
+      "«Primeros pasos» abre la lista de los pasos de preparación que aún faltan.",
       "Las flechas recorren el menú y Esc lo cierra."
     ]
   },

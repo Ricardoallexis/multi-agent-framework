@@ -65,7 +65,16 @@ export function startRows(status) {
     });
 }
 
-// Start appears in the sidebar while a step is missing; before a response arrives it stays under More.
+// UX-T06: the «First steps» card of the welcome screen shows at most this many steps, each with its first action. It reuses
+// startRows, so the steps, their order and their confirmations are the ones of «Inicio». The card never executes anything itself.
+export const FIRST_STEPS_LIMIT = 3;
+export function firstSteps(status) {
+  if (!inStartSidebar(status)) return [];
+  return startRows(status).slice(0, FIRST_STEPS_LIMIT)
+    .map((row) => ({ id: row.id, title: row.title, action: row.actions[0] || null }));
+}
+
+// While a step is missing, the welcome screen draws the «First steps» card; before a response arrives it draws nothing.
 export function inStartSidebar(status) {
   return Boolean(status) && status.all_done !== true && Array.isArray(status.pending) && status.pending.length > 0;
 }

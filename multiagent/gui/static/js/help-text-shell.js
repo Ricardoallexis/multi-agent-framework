@@ -171,10 +171,11 @@ export const HELP = {
   },
   "shell.help_menu": {
     "title": "Help menu",
-    "hint": "Open the quick guide, or show or hide the help tips.",
+    "hint": "Open the quick guide or the first steps, or show or hide the help tips.",
     "more": [
       "“Quick guide” opens a short guide to the help and the keyboard shortcuts.",
       "“Show help tips” turns the “?” buttons and hints on or off; a check mark says they are on.",
+      "“First steps” opens the list of the setup steps that are still missing.",
       "Use the arrow keys to move through the menu and Esc to close it."
     ]
   },

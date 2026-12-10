@@ -219,7 +219,7 @@ def test_the_simple_bar_lists_offices_and_apps_and_start_only_while_a_step_is_mi
     out = run_node(MODEL)
     assert out["simple"] == ["offices", "apps"]                       # «Proyectos» left the rows; «Pendientes» is its own link
     assert out["simplePinned"] == ["offices", "apps"]                 # pins are an advanced-mode choice
-    assert out["simpleStart"] == ["start", "offices", "apps"]         # «Inicio» first while a step is missing
+    assert out["simpleStart"] == ["offices", "apps"]                  # UX-T06: «Inicio» is never a row of the simple bar
     assert out["advanced"] == out["advancedPrimary"] and "project" in out["advanced"] and "usage" in out["advanced"]
 
 
@@ -258,9 +258,9 @@ def test_simple_header_has_four_navigation_controls_the_magnifier_and_no_more(la
 
 
 @needs_node
-def test_simple_header_keeps_start_first_while_a_step_is_missing():
+def test_simple_header_has_no_start_row_while_a_step_is_missing():
     out = run_scene(_draw("simple") + "console.log(JSON.stringify(facts()));", start_pending=True)
-    assert [item["name"] for item in out["nav"][2:]] == ["Start", "Offices", "Apps and models"]
+    assert [item["name"] for item in out["nav"][2:]] == ["Offices", "Apps and models"]   # UX-T06: the card replaces the row
 
 
 @needs_node
@@ -354,7 +354,7 @@ def test_the_connection_is_only_a_dot_while_connected_and_says_what_is_wrong_oth
 # --- Criterion 7: the «?» menu --------------------------------------------------------------------------------------------
 
 @needs_node
-@pytest.mark.parametrize(("lang", "names"), [("en", ["Quick guide", "Show help tips"]), ("es", ["Guía rápida", "Mostrar ayudas"])])
+@pytest.mark.parametrize(("lang", "names"), [("en", ["Quick guide", "Show help tips", "First steps"]), ("es", ["Guía rápida", "Mostrar ayudas", "Primeros pasos"])])
 def test_the_help_menu_works_with_the_keyboard_and_turns_help_on(lang, names):
     out = run_scene(_draw("simple") + r"""
   const button = one("help-menu-btn");
@@ -396,10 +396,10 @@ def test_the_help_menu_works_with_the_keyboard_and_turns_help_on(lang, names):
     assert out["hidden0"] is True and out["expanded0"] == "false"
     assert out["footer"][1:] == [("Settings" if lang == "en" else "Ajustes"), out["label"]]   # three controls
     assert out["open"] is True and out["expanded1"] == "true"
-    assert out["roles"] == ["menuitem", "menuitemcheckbox"] and out["names"] == names
+    assert out["roles"] == ["menuitem", "menuitemcheckbox", "menuitem"] and out["names"] == names
     assert out["checked0"] == "false"
-    assert out["tabindex"] == [None, None]                               # Tab also walks the two items (no tabindex="-1")
-    assert out["focus"] == [0, 1, 0, 1, 0, 1]                           # first item on open; arrows wrap; Home and End
+    assert out["tabindex"] == [None, None, None]                         # Tab also walks the three items (no tabindex="-1")
+    assert out["focus"] == [0, 1, 2, 2, 0, 2]                           # first item on open; arrows wrap; Home and End
     assert out["esc"] == {"hidden": True, "back": True, "expanded": "false"}
     assert out["help"] == {"data": "on", "stored": "on", "hidden": True, "back": True}
     assert out["checked1"] == "true"
@@ -436,6 +436,8 @@ def test_help_menu_tab_skips_help_controls_and_outside_click_closes_it(help_on):
   tab();
   await pause();
   const first = { nextIsSecondItem: document.activeElement === items()[1], stillOpen: !menu().hidden };
+  tab();
+  await pause();
   tab();
   await pause();
   const outsideMenu = !menu().contains(document.activeElement);

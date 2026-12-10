@@ -13,9 +13,10 @@ export const DEFAULT_SECTION = "sessions";
 const SECTION_IDS = ["sessions", "runs", "usage", "evaluation", "teams", "plans", "tree", "map", "pending", "customize", "packages", "start"];   // extensions.js keeps RESERVED_SECTIONS equal to this plus "new"
 export const NEW_SECTION = "new";
 
+// UX-T06: simple mode always opens «New session»; the «First steps» card there shows the steps that are still missing.
+// `startPending` is accepted for the callers that pass it, and no longer changes the answer.
 export function initialSection(mode, startPending = false) {
-  if (mode !== "simple") return DEFAULT_SECTION;
-  return startPending ? "start" : NEW_SECTION;
+  return mode === "simple" ? NEW_SECTION : DEFAULT_SECTION;
 }
 
 export function parseRoute(hash) {

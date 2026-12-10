@@ -29,5 +29,7 @@ export default {
   "start.cancel": "Cancelar",
   "start.times": "Tiempos",
   "start.copy": "Copiar",
+  "start.card_title": "Primeros pasos",
+  "start.card_all": "Ver todos los pasos",
   "start.discovery_note": "Aún no se han buscado las apps. Abre «Apps y modelos» y elige «Buscar una vez».",
 };

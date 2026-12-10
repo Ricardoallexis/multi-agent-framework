@@ -455,6 +455,16 @@
   border-radius: 999px; background: var(--hover); color: var(--muted); font-size: .75rem; }
 .ns-recent-status.tone-warning { background: var(--warn-soft); color: var(--warn); }
 .ns-recent-status.tone-success { background: var(--hover); color: var(--muted); }
+/* UX-T06: «First steps», up to three missing steps above the welcome title. Compact on a phone so the box stays on the first screen. */
+.first-steps { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--panel); text-align: left; }
+.first-steps-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.first-steps-title { margin: 0; font-size: 1rem; font-weight: 600; }
+.first-steps-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.first-step { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-width: 0; }
+.first-step-title { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
+.first-step-action { flex: 0 0 auto; min-height: var(--target); max-width: 100%; }
+.first-step-confirm { flex: 1 1 100%; }
+.first-steps-all { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--target); }
 .ns-welcome { min-height: calc(100dvh - 48px); }
 .ns-welcome .ns-intro { align-items: center; text-align: center; padding-top: clamp(0px, 8vh, 72px); }
 .ns-home-mark { width: 64px; height: 64px; margin-block: clamp(12px, 4vh, 32px); color: var(--muted); }

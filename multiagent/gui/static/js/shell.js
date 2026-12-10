@@ -62,7 +62,8 @@ function HelpMenu({ helpOn, onToggleHelp }) {
   const trigger = useRef(null);
   const guideItem = useRef(null);
   const helpItem = useRef(null);
-  const items = () => [guideItem.current, helpItem.current].filter(Boolean);
+  const stepsItem = useRef(null);
+  const items = () => [guideItem.current, helpItem.current, stepsItem.current].filter(Boolean);
   const close = (refocus) => { setOpen(false); if (refocus && trigger.current) trigger.current.focus(); };
   useLayoutEffect(() => {   // at once, so a quick key after the click already reaches the first item
     if (!open) return;
@@ -90,6 +91,7 @@ function HelpMenu({ helpOn, onToggleHelp }) {
   };
   const guide = () => { close(true); requestQuickGuide(); };
   const toggle = () => { onToggleHelp(); close(true); };
+  const firstSteps = () => { close(false); navigate("start"); };   // UX-T06: always offered, with or without missing steps
   return html`<div class="panel-tool help-menu-tool" ref=${box} onKeyDown=${onKeyDown} onFocusOut=${onFocusOut}>
     <button type="button" class="tool-btn help-menu-btn" ref=${trigger} aria-haspopup="menu" aria-expanded=${open ? "true" : "false"}
       aria-controls="help-menu" aria-label=${t("shell.help_menu")} ...${helpFor("shell.help_menu", { scope: "footer" })}
@@ -100,6 +102,8 @@ function HelpMenu({ helpOn, onToggleHelp }) {
         ...${helpFor("shell.help_menu", { scope: "footer" })} onClick=${guide}><${Icon} name="help" />${t("quick_guide.open")}</button>
       <button type="button" class="help-menu-item" role="menuitemcheckbox" aria-checked=${helpOn ? "true" : "false"} ref=${helpItem}
         ...${helpFor("shell.help_menu", { scope: "footer" })} onClick=${toggle}><${Icon} name=${helpOn ? "check" : "help"} />${t("shell.show_help")}</button>
+      <button type="button" class="help-menu-item" role="menuitem" ref=${stepsItem}
+        ...${helpFor("shell.help_menu", { scope: "footer" })} onClick=${firstSteps}><${Icon} name="check" />${t("shell.first_steps")}</button>
     </div>
   </div>`;
 }

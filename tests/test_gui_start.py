@@ -77,8 +77,7 @@ def test_start_in_sidebar_while_pending():
       console.log(JSON.stringify({ pending: show(%s), done: show(%s), unknown: show(null),
         defaults: JSON.stringify(navigationSections(sections, [], [], "simple")) === JSON.stringify(navigationSections(sections, [], [], "simple", false)) }));
     """ % (json.dumps(real_sections()), json.dumps(pending), json.dumps(finished)))
-    assert out["pending"][0][0] == "start"   # the first row of the primary list, right after «Buscar»
-    assert "start" not in out["pending"][1]
+    assert "start" not in out["pending"][0] and "start" in out["pending"][1]   # UX-T06: simple mode never promotes «Inicio»; the card does
     assert "start" not in out["done"][0] and "start" in out["done"][1]
     assert "start" not in out["unknown"][0] and "start" in out["unknown"][1]   # no answer yet: «Más»
     assert out["defaults"] is True   # the fifth parameter is optional and false by default
@@ -88,7 +87,7 @@ def test_start_in_sidebar_while_pending():
 def test_start_goes_first_even_when_pinned_later():
     out = run_node(SETUP + """
       const sections = %s;
-      const nav = navigationSections(sections, [], ["usage", "start"], "simple", true);
+      const nav = navigationSections(sections, [], ["usage", "start"], "advanced", true);   // UX-T06: only advanced mode promotes it
       console.log(JSON.stringify(nav.primary.map((row) => row.id)));
     """ % json.dumps(real_sections()))
     assert out[0] == "start" and out.count("start") == 1 and "usage" in out

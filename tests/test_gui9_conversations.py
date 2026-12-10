@@ -60,7 +60,7 @@ def test_initial_route_preserves_shared_addresses_and_groups_conversations_by_da
         groups: grouped.map((item) => [item.id, item.subgroup]),
       }}));
     """)
-    assert result["initial"] == ["new", "start", "sessions"]
+    assert result["initial"] == ["new", "new", "sessions"]   # UX-T06: the «First steps» card replaces the start screen
     assert result["routes"] == [
         {"section": "sessions", "id": None},
         {"section": "runs", "id": "run-1"},

@@ -125,14 +125,14 @@ def test_simple_navigation_is_the_closed_list():
 
 
 @needs_node
-def test_simple_bar_has_inicio_while_steps_are_missing():
-    """INI-T03: with the real sections, «Inicio» leads the simple bar while a step is missing and waits in «Más» otherwise."""
+def test_simple_bar_never_has_inicio_and_waits_in_more():
+    """INI-T03 / UX-T06: with the real sections, «Inicio» is no row of the simple bar, with or without a missing step; it waits in «Más»."""
     out = run_node(SETUP + """
       const waiting = navigationSections(builtins, extensions, [], "simple", true);
       const done = navigationSections(builtins, extensions, [], "simple", false);
       console.log(JSON.stringify({ waiting: ids(waiting.primary), waitingMore: ids(waiting.more), done: ids(done.primary), doneMore: ids(done.more) }));
     """)
-    assert out["waiting"][0] == "start" and "start" not in out["waitingMore"]
+    assert "start" not in out["waiting"] and "start" in out["waitingMore"]
     assert "start" not in out["done"] and "start" in out["doneMore"]
 
 

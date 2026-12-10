@@ -81,6 +81,7 @@ export default {
   "shell.search_icon": "Search (Ctrl K)",
   "shell.help_menu": "Help",
   "shell.show_help": "Show help tips",
+  "shell.first_steps": "First steps",
   "shell.pending_short": "Pending ({count})",
   "shell.add_project": "New project",
 };
