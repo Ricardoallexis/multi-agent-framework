@@ -320,6 +320,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Security
 
+- GUI token: a passing Windows DPAPI failure is no longer cached (no 401 until restart) and no longer replaces the token at start; a failing token-folder `mkdir` now raises a clear `TokenFileError`.
 - An ACP agent argument `file:` URL that names a network share with backslashes, literal or percent-encoded, is now refused like one written with forward slashes.
 - Copilot CLI launches and resumes disable built-in MCP servers and explicitly disable `computer-use` and `github-mcp-server` for both read and write permissions.
 - Copilot CLI launches and resumes deny shell commands with `--deny-tool=shell` for both read and write permissions, including commands the CLI would otherwise approve as read-only.

@@ -49,6 +49,12 @@ REPLACE_ATTEMPTS = 5  # Windows refuses os.replace while another process has the
 REPLACE_PAUSE_SECONDS = 0.05
 MAX_FILE_BYTES = 4096  # a sealed line is about 330 bytes; anything far longer is not a token file
 CACHE_LIMIT = 16
+TRANSIENT_ATTEMPTS = 3  # ensure_token asks DPAPI this many times before it gives up on a passing failure
+TRANSIENT_PAUSE_SECONDS = 0.2
+# Windows codes that say "this blob cannot be opened here" (another account, another computer, damaged data), as
+# opposed to a passing failure. Compared as unsigned 32-bit values: ``ERROR_INVALID_DATA``, ``NTE_BAD_DATA`` and
+# ``NTE_BAD_KEY_STATE``. Any other error is treated as passing, so an unknown code never costs a good token.
+FOREIGN_BLOB_CODES = frozenset({13, 0x80090005, 0x8009000B})
 
 
 def _valid(value: str) -> bool:
@@ -62,6 +68,10 @@ class TokenLocationError(RuntimeError):
 class TokenFileError(RuntimeError):
     """A new token could not replace the token file: the launcher stops instead of starting with a token that is not
     on disk, and the file is left as it was."""
+
+
+class _TransientUnseal(Exception):
+    """DPAPI failed in a way that says nothing about the blob (a passing Windows error): not "not yours"."""
 
 
 def check_token_location(path: Path, *, allow_outside_home: bool = False) -> None:
@@ -144,14 +154,27 @@ def _seal(dpapi: _WindowsDpapi, value: str) -> str:
     return SEALED_PREFIX + base64.b64encode(blob).decode("ascii")
 
 
+def _is_foreign_blob(exc: OSError) -> bool:
+    code = getattr(exc, "winerror", None)
+    if code is None:  # not raised by Windows itself (the tests' stand-in): fall back to the plain error number
+        code = exc.errno
+    return code is not None and (code & 0xFFFFFFFF) in FOREIGN_BLOB_CODES
+
+
 def _unseal(encoded: str) -> str | None:
+    """The token inside a sealed line, or ``None`` when this user cannot open it (another account, a damaged blob, not
+    base64). Raises ``_TransientUnseal`` for any other DPAPI failure: that one must not be remembered."""
     dpapi = _dpapi()
     if dpapi is None:
         return None
     try:
         value = dpapi.unprotect(base64.b64decode(encoded, validate=True), ENTROPY, DPAPI_FLAGS).decode("ascii")
-    except (OSError, ValueError):  # another user's blob, a damaged one, or not base64 at all
+    except ValueError:  # not base64 at all, or not ASCII
         return None
+    except OSError as exc:
+        if _is_foreign_blob(exc):
+            return None
+        raise _TransientUnseal() from exc
     return value if _valid(value) else None
 
 
@@ -161,8 +184,14 @@ _cache: dict[str, tuple[tuple, bool, str | None]] = {}
 
 
 def _read(path: Path) -> tuple[bool, str | None]:
-    """``(sealed, token)`` for ``path``: ``sealed`` says the line has the DPAPI prefix; ``token`` is ``None`` when the
-    file is missing, malformed, or sealed in a way this user cannot open.
+    sealed, value, _transient = _read_state(path)
+    return sealed, value
+
+
+def _read_state(path: Path) -> tuple[bool, str | None, bool]:
+    """``(sealed, token, transient)`` for ``path``: ``sealed`` says the line has the DPAPI prefix; ``token`` is ``None``
+    when the file is missing, malformed, or sealed in a way this user cannot open. ``transient`` says DPAPI failed for
+    a passing reason: ``token`` is ``None`` for this call only and the answer is not kept, so the next call asks again.
 
     The result is kept in memory under the file's ``st_mtime_ns``, ``st_size`` and ``st_ino`` and its line, read from
     the same open handle: NTFS times move in steps of about 15.6 ms, so an in-place rewrite of the same size could
@@ -174,13 +203,13 @@ def _read(path: Path) -> tuple[bool, str | None]:
             info = os.fstat(handle.fileno())
             raw = handle.read(MAX_FILE_BYTES + 1)
     except OSError:
-        return False, None
+        return False, None, False
     key = str(path)
     signature = (info.st_mtime_ns, info.st_size, info.st_ino, raw)
     with _cache_lock:
         cached = _cache.get(key)
         if cached is not None and cached[0] == signature:
-            return cached[1], cached[2]
+            return cached[1], cached[2], False
         sealed, value = False, None
         if len(raw) <= MAX_FILE_BYTES:
             try:
@@ -189,13 +218,16 @@ def _read(path: Path) -> tuple[bool, str | None]:
                 text = ""
             sealed = text.startswith(SEALED_PREFIX)
             if sealed:
-                value = _unseal(text[len(SEALED_PREFIX):])
+                try:
+                    value = _unseal(text[len(SEALED_PREFIX):])
+                except _TransientUnseal:
+                    return True, None, True
             elif _valid(text):
                 value = text
         if len(_cache) >= CACHE_LIMIT and key not in _cache:
             _cache.clear()
         _cache[key] = (signature, sealed, value)
-    return sealed, value
+    return sealed, value, False
 
 
 def read_token(path: Path) -> str | None:
@@ -332,17 +364,30 @@ def ensure_token(path: Path) -> str:
       clear text for now and still works.
     * Sealed but not readable here (another Windows user, damaged, or sealed on Windows and read elsewhere): kept as
       ``<name>.unreadable`` and replaced by a new token; one line on stderr says open tabs need the new link.
+    * Sealed, and Windows fails for a passing reason (any error that is not one of ``FOREIGN_BLOB_CODES``): asked
+      again ``TRANSIENT_ATTEMPTS`` times; if it still fails the start stops and the file and the token are untouched.
     * Missing, or clear text that is not a token: a new token.
 
-    Raises ``TokenFileError`` when a new token cannot be put in the file.
+    Raises ``TokenFileError`` when a new token cannot be put in the file or the sealed one cannot be opened right now.
     """
     path = Path(path)
-    sealed, existing = _read(path)
+    for attempt in range(TRANSIENT_ATTEMPTS):
+        sealed, existing, transient = _read_state(path)
+        if not transient:
+            break
+        if attempt < TRANSIENT_ATTEMPTS - 1:
+            time.sleep(TRANSIENT_PAUSE_SECONDS)
+    else:
+        raise TokenFileError("Windows could not decrypt the GUI token right now. Start the GUI again in a moment.")
     if existing:
         if not sealed:
             _seal_clear_file(path, existing)
         return existing
-    path.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        raise TokenFileError(f"The folder for the GUI token, {path.parent}, could not be created "
+                             f"({exc.strerror or exc}). Check that the path is a folder you can write to.") from exc
     token = secrets.token_urlsafe(32)
     line = _stored_form(token)
     if sealed:
