@@ -182,7 +182,7 @@ def test_apps_collapsible_card_markup_targets_and_copy_console_untouched():
     apps_css = read_sheet(EXT_APPS / "style.css")
 
     assert '<details class="apps-card-details"' in apps_js
-    assert '<summary class="apps-card-summary">' in apps_js
+    assert '<summary class="apps-card-summary"' in apps_js
     assert "item.missingLine" in apps_js
     assert "useState(Boolean(item.defaultOpen))" in apps_js
     assert "navigator.clipboard.writeText(text)" in apps_js

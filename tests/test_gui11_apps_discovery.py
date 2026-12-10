@@ -587,7 +587,7 @@ def component_module(tmp_path):
     prefix = f"""
 import {{ html }} from {json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())};
 import {{ t }} from {json.dumps((STATIC_DIR / "js" / "i18n.js").as_uri())};
-import {{ buildAppsView, canShowAllReady, groupModelsByType, executableErrorText, executableOutcome }} from {json.dumps((APPS / "model.js").as_uri())};
+import {{ buildAppsView, canShowAllReady, defaultModelEffort, effortCheckModels, groupModelsByType, executableErrorText, executableOutcome }} from {json.dumps((APPS / "model.js").as_uri())};
 const useState = (initial) => {{
   const value = globalThis.__states[globalThis.__hook++];
   return [value === undefined ? initial : value, (next) => globalThis.__set.push(next)];
@@ -614,7 +614,6 @@ const AcpPanel = () => null;
 const DiscoveryCard = () => null;
 const DISCOVERY_PATH = "/gui/api/connections/discovery";
 const showSignInAfterConsole = () => false;
-const effortCheckModels = () => [];
 const activateExecutor = async () => ({{}});
 const deactivateExecutor = async () => ({{}});
 const requestActivation = async () => ({{}});

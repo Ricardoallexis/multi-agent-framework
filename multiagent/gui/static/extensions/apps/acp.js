@@ -79,6 +79,17 @@ function InstallPanel({ install, probe }) {
   </div>`;
 }
 
+// UX-T13: the same probe, as the one step of a closed card in simple mode (the panel in «Details» then leaves its own out).
+export function AcpProbeButton({ token, onRowUpdated, onChanged }) {
+  const probe = useProbe({ token, onRowUpdated, onChanged });
+  return html`<div class="apps-actions">
+    <button type="button" class="btn secondary" disabled=${probe.busy} ...${helpFor("apps.acp_probe")}
+      onClick=${probe.probe}>${probe.busy ? t("ext.apps.acp.probing") : t("ext.apps.acp.probe.button")}</button>
+    <${Help} topic="apps.acp_probe" compact=${true} />
+    ${probe.error && html`<p class="message error apps-status-line" role="alert">${probe.error.message}</p>`}
+  </div>`;
+}
+
 function ProbeStep({ probe }) {
   return html`<div class="apps-step apps-acp-probe">
     <p class="apps-step-title">${t("ext.apps.acp.probe.title")}</p>
@@ -350,14 +361,14 @@ function AreaSection({ token, canStart, probeNeeded, history }) {
 }
 
 // The extra part of the Codex ACP card: the step that is missing comes first; consent and conversation only when activated.
-export function AcpPanel({ item, token, onRowUpdated, onChanged }) {
+export function AcpPanel({ item, token, onRowUpdated, onChanged, probeOutside = false }) {
   const acp = item.acp;
   const probe = useProbe({ token, onRowUpdated, onChanged });
   const history = useHistory(token);
   const installable = acp.step === "install" && item.action && item.action.kind === "acp_install" && acp.install;
   return html`<div class="apps-acp-panel">
     ${installable && html`<${InstallPanel} install=${acp.install} probe=${probe} />`}
-    ${acp.step === "probe" && html`<${ProbeStep} probe=${probe} />`}
+    ${acp.step === "probe" && !probeOutside && html`<${ProbeStep} probe=${probe} />`}
     ${probe.error && html`<p class="message error apps-status-line" role="alert">${probe.error.message}</p>`}
     ${acp.activated && html`<${AreaSection} token=${token} canStart=${acp.canStart} probeNeeded=${acp.step === "probe"} history=${history} />`}
     <${HistorySection} token=${token} history=${history} />

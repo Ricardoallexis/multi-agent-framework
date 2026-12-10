@@ -562,10 +562,10 @@ def test_the_codex_card_and_the_rest_of_apps_stay_as_they_are():
     assert "export function AcpPanel(" in acp and "path = ACP_PROBE_PATH, id = ACP_ID" in acp
     assert "useProbe({ token, onRowUpdated, onChanged })" in acp and "export function useAreas(" in acp
     index = source(APPS / "index.js")
-    for kept in ("<${DiscoveryCard}", "<${StopAll}", "<${AcpPanel}", "<${ActivationPanel}", "import { AcpPanel } from \"./acp.js\"",
+    for kept in ("<${DiscoveryCard}", "<${StopAll}", "<${AcpPanel}", "<${ActivationPanel}", "import { AcpPanel, AcpProbeButton } from \"./acp.js\"",
                  "executors/activations", "DISCOVERY_PATH"):
         assert kept in index, kept
-    assert index.count("AgentsSection") == 2   # the import and the one use
+    assert index.count("AgentsSection") == 3   # import and the simple and advanced placements
 
 
 # --- ronda 4: the label of the messages, the help phrases and the route with a literal slash ----------------------------------------

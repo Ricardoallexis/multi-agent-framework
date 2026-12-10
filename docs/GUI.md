@@ -601,9 +601,14 @@ already activated stays activated and available without it.
 **Read the help** is a second question in the same card, shown after **Search once** and saved apart (`app_help_read`, `PUT /gui/api/connections/discovery` with `{"help_read"}`): with its own yes the product runs `codex --help` and `copilot --help` once per new version and keeps only the effort levels the help lists, marked not checked yet; the help text is never saved, shown or sent to a model, and the composer offers the same levels as before.
 **Check efforts.** In Apps and models, an active Codex or Copilot executor with unverified effort levels offers Check efforts. The panel lets a person choose a model and review the levels, run count, quota, and read-only scope before requesting a one-use approval. Stop prevents further levels from starting after the current level finishes, and the result of each level appears in the panel.
 
-Each tool in the list is a fold: its 44 px summary shows the name, the state in words and,
+In advanced mode each tool in the list is a fold: its 44 px summary shows the name, the state in words and,
 while folded, the missing step in one line. A tool with a pending step starts open; the
-others start folded. The console steps are unchanged; the lines to copy for an executor are gone, see **Activar** below.
+others start folded. In simple mode there are no tabs and every card is closed: it shows the name, one state
+(**Lista**, **Falta instalar**, **Falta iniciar sesión**, **Falta probar**, **Falta activar**, **En pausa** or
+**Límite alcanzado**), the quota when there is data, the default model and effort, and one secondary step button
+(**Cómo instalar**, **Cómo iniciar sesión**, **Comprobar** for the adapter, **Reanudar**) or **Activar**, the only primary
+button. The technical data and the other actions sit in **Detalles**; local and cloud models sit in the folded group
+**Otros servicios**. The console steps are unchanged; the lines to copy for an executor are gone, see **Activar** below.
 *What each card shows.* Whether the app is installed and its version, its session, its
 state (enabled, disabled, or for agy also whether the notice is accepted), the
 permission templates, the quota the usage plans report, the reason it is not ready, and
@@ -634,7 +639,7 @@ executor), is the approval: the page asks for the one-use code (`POST /gui/api/a
 loads, as the approvals view does; `extensions/apps/activation.js` calls the approval routes itself and does not import
 the approvals extension. An expired code, an application that changed between the note and the click, or a page without
 the approvals session each give a message that says what to do; **Cancelar** closes the note without deciding.
-**Desactivar** turns one executor off at once. **Apagar todos**, above the list, asks «Detiene lo que esté corriendo y
+**Desactivar** turns one executor off at once. **Apagar todos**, above the list in advanced mode and at the foot of the view in simple mode, asks «Detiene lo que esté corriendo y
 pone todos en pausa» and then calls `POST /gui/api/executors/stop-all`. If agy was switched off by a file the app did
 not write, the card says «agy está apagado por un archivo que no puso la app; quítalo tú para activarlo» and offers no
 **Activar**. Both modes show these buttons; the manual line, «También puedes encenderlo a mano en `catalog/models.yaml`»,

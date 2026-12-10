@@ -8,10 +8,14 @@ export const HELP = {
     "hint": "See each model and executor status, and only the step that is missing.",
     "more": [
       "See whether each tool is installed, signed in or configured with a key, enabled, and using its permission template.",
-      "Rows with a missing step open automatically. Click other rows to expand them.",
+      "In simple mode, each card shows its status and next step; open Details for technical data.",
       "The app never asks for or writes secret keys. An executor starts only when you activate it."
     ]
   },
+  "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, ACP data, and file choices.", "Open this group to check the app again."]},
+  "apps.other_services": {"title": "Other services", "hint": "Show local and cloud models.", "more": ["These services stay available in this folded group.", "Open it when you need a local or cloud model."]},
+  "apps.signin_step": {"title": "How to sign in", "hint": "Open Details, where the console step to sign in is.", "more": ["Signing in from a console still asks for your confirmation.", "Check the app again afterwards."]},
+  "apps.install_step": {"title": "How to install", "hint": "Open the installation instructions for this app.", "more": ["Installing in a console still asks for your confirmation.", "You can also install it yourself and check again."]},
   "apps.refresh": {
     "title": "Refresh the list",
     "hint": "Read the saved connection and template status again.",

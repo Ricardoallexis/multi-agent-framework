@@ -42,7 +42,7 @@ def component_module(tmp_path):
     prefix = f"""
 import {{ html }} from {json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())};
 import {{ t }} from {json.dumps((STATIC_DIR / "js" / "i18n.js").as_uri())};
-import {{ buildAppsView, canShowAllReady, groupModelsByType }} from {json.dumps((APPS / "model.js").as_uri())};
+import {{ buildAppsView, canShowAllReady, defaultModelEffort, effortCheckModels, groupModelsByType }} from {json.dumps((APPS / "model.js").as_uri())};
 const useState = (initial) => {{
   const value = globalThis.__states[globalThis.__hook++];
   return [value === undefined ? initial : value, () => {{}}];
@@ -65,9 +65,11 @@ const HELP = {{}};
 const activationNote = () => ({{}});
 const stopAllConfirmText = () => "";
 const AgentsSection = () => null;
-const activateExecutor = async () => globalThis.__activationOutcome;
+const AcpPanel = () => null;
+const AcpProbeButton = () => null;
+const activateExecutor = async () => {{ globalThis.__activated = (globalThis.__activated || 0) + 1; return globalThis.__activationOutcome; }};
 const deactivateExecutor = async () => ({{}});
-const requestActivation = async () => globalThis.__requestActivationOutcome || ({{}});
+const requestActivation = async () => {{ globalThis.__requested = (globalThis.__requested || 0) + 1; return globalThis.__requestActivationOutcome || ({{}}); }};
 const stopAllExecutors = async () => ({{}});
 """
     path = tmp_path / "apps-component.mjs"
@@ -154,11 +156,11 @@ def test_tabs_open_pending_cards_fold_others_and_refresh_activation_conflicts(tm
         const tabs = found.find((node) => node.type && node.type.name === "Tabs");
         rendered.push({{
           mode, tab, loading,
-          tabLabels: tabs.props.tabs.map((item) => item.label),
+          tabLabels: tabs ? tabs.props.tabs.map((item) => item.label) : [],
           cards: found.filter((node) => node.type === mod.ToolCard).map((node) => node.props.item),
           stopBeforeTabs: (() => {{
             const stop = found.findIndex((node) => node.type === mod.StopAll);
-            return stop >= 0 && stop < found.indexOf(tabs);
+            return stop >= 0 && (mode === "simple" ? stop > found.findLastIndex((node) => node.type === mod.ToolCard) : stop < found.indexOf(tabs));
           }})(),
         }});
       }}
@@ -190,19 +192,16 @@ def test_tabs_open_pending_cards_fold_others_and_refresh_activation_conflicts(tm
       }})), changed, requestChanged}}));
     """)
     assert [entry["tabLabels"] for entry in result["rendered"]] == [
-        ["Apps en tu PC", "En tu PC (local)", "Servicios en la nube"],
-        ["Apps en tu PC", "En tu PC (local)", "Servicios en la nube"],
-        ["Apps en tu PC", "En tu PC (local)", "Servicios en la nube"],
-        ["Apps en tu PC", "En tu PC (local)", "Servicios en la nube"],
+        [], [], [], [],
         ["Apps (CLI)", "Locales", "API"],
         ["Apps (CLI)", "Locales", "API"],
         ["Apps (CLI)", "Locales", "API"],
     ]
     assert [entry["cards"] for entry in result["rendered"]] == [
-        [["claude_cli", True], ["codex_cli", False]],
-        [["claude_cli", True], ["codex_cli", False]],
-        [["ollama", False]],
-        [["gemini", True], ["openai", False]],
+        [["claude_cli", False], ["codex_cli", False], ["ollama", False], ["gemini", False], ["openai", False]],
+        [["claude_cli", False], ["codex_cli", False], ["ollama", False], ["gemini", False], ["openai", False]],
+        [["claude_cli", False], ["codex_cli", False], ["ollama", False], ["gemini", False], ["openai", False]],
+        [["claude_cli", False], ["codex_cli", False], ["ollama", False], ["gemini", False], ["openai", False]],
         [["claude_cli", True], ["codex_cli", False]],
         [["ollama", False]],
         [["gemini", True], ["openai", False]],

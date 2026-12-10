@@ -87,6 +87,48 @@ const VERSION_FAILURES = {
   uninterpretable: "ext.apps.version_failure.uninterpretable",
 };
 
+export function simpleQuota(quota) {
+  const values = (Array.isArray(quota?.windows) ? quota.windows : [])
+    .map((window) => window?.used_percent)
+    .filter((value) => typeof value === "number" && Number.isFinite(value));
+  if (!values.length) return "";
+  const used = Math.min(100, Math.max(0, Math.max(...values)));
+  const number = (value) => String(Math.round(value * 10) / 10);
+  return t("ext.apps.effort_check.quota", { used: number(used), left: number(100 - used) });
+}
+
+// One word for the closed card and the step that follows it. A row that is not available never reads «Ready»: with no other
+// known cause it needs a session or a key, and its console step sits in «Details».
+function simpleKind(row, activation, limited, acpProbing) {
+  if (limited) return "limit";
+  if (activation?.state === "paused") return "paused";
+  if (row.installed === false || activation?.state === "not_installed") return "install";
+  if (acpProbing) return "probe";
+  if (activation?.state === "no_session") return "signin";
+  if (activation?.state === "ready") return "activate";
+  if (row.available === false) return "signin";
+  return "ready";
+}
+
+export function simpleState(row, activation, limited, acpProbing = false) {
+  return t(`ext.apps.state.${simpleKind(row, activation, limited, acpProbing)}`);
+}
+
+export function simpleStep(row, activation, limited, acpProbing = false) {
+  const kind = simpleKind(row, activation, limited, acpProbing);
+  if (kind === "paused") return activation.actions?.includes("review") ? "resume" : "";
+  if (kind === "activate") return activation.actions?.includes("activate") ? "activate" : "";
+  return ["install", "probe", "signin"].includes(kind) ? kind : "";
+}
+
+export function defaultModelEffort(item, payload) {
+  const option = (Array.isArray(payload?.options) ? payload.options : []).find((entry) => entry.id === item.id);
+  if (!option) return "";
+  const model = option.default_model || option.models?.[0] || "";
+  const effort = option.default_effort || "";
+  return model || effort ? t("ext.apps.default_model_effort", { value: [model, effort].filter(Boolean).join(" · ") }) : "";
+}
+
 export function quotaLines(quota) {
   return formatQuotaLines(quota, { emptyWhenMissing: true });
 }
@@ -541,7 +583,10 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
     kind,
     label: LABELS[row.id] || row.id,
     available: row.available === true,
-    defaultOpen: isPendingStep(row),
+    defaultOpen: mode === "simple" ? false : isPendingStep(row),
+    simpleState: simpleState(row, view, limited, acpProbing),
+    simpleStep: simpleStep(row, view, limited, acpProbing),
+    simpleQuota: simpleQuota(row.quota),
     missingLine: missingSummaryLine(row, action, chip, reasonText),
     chip,
     installed: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : installedLabel(row, kind),
