@@ -55,7 +55,7 @@ def test_dictionaries_have_matching_keys_and_help_has_spanish_shape_only():
       }
       console.log(JSON.stringify({topics: Object.keys(HELP).length, errors}));
     """ % ", ".join(pairs)
-    assert run_node(source) == {"topics": 82, "errors": []}
+    assert run_node(source) == {"topics": 83, "errors": []}    # UX-T03 adds pending.filters
     for name in DICTIONARIES:
         for lang in ("en", "es"):
             text = (STATIC_DIR / "i18n" / lang / f"{name}.js").read_text(encoding="utf-8")
@@ -116,6 +116,8 @@ def test_known_labels_switch_language_while_ids_and_arbitrary_data_stay_raw():
 
 
 def test_known_reason_codes_are_only_presented_without_changing_the_code():
+    # UX-T03: the reason is worded from the item's reason_code (or its reason, from an older server) in pending-model.js
     source = (JS / "pending.js").read_text(encoding="utf-8")
-    assert 'reason === "review"' in source and 'reason === "credits_exhausted"' in source
-    assert re.search(r"reasonText\(item\.reason\)", source)
+    model = (JS / "pending-model.js").read_text(encoding="utf-8")
+    assert 'review: "pending.review"' in model and 'credits_exhausted: "pending.credits_exhausted"' in model
+    assert re.search(r"reasonText\(item\)", source)

@@ -14,6 +14,90 @@ export function sortPending(items) {
   });
 }
 
+// UX-T03: the order of «Pendientes» in simple mode, most urgent first: approvals; then runs and tasks that wait for the
+// person; usage limits; team and plan proposals; content alerts last (type "alert", see openAlertItems). Within a type
+// the oldest comes first (sortPending). A type this list does not know goes last.
+export const URGENCY = ["approval", "run", "task", "continuity", "team", "plan", "alert"];
+const urgencyRank = (item) => {
+  const rank = URGENCY.indexOf(item && item.type);
+  return rank < 0 ? URGENCY.length : rank;
+};
+
+export function urgencyOrder(items) {
+  return sortPending(items).sort((a, b) => urgencyRank(a) - urgencyRank(b));   // a stable sort keeps the age order
+}
+
+// The types to filter by (as chips), in the urgency order; none when the list has a single type.
+export function filterTypes(items) {
+  const types = [...new Set(urgencyOrder(items).map((item) => item && item.type).filter((type) => typeof type === "string" && type))];
+  return types.length > 1 ? types : [];
+}
+
+// UX-T03: the reason a person reads, from the code the server gives (reason_code). An unknown code shows the server's own
+// text, as before; an item without a code (an older server) is looked up by its reason.
+const REASON_KEYS = {
+  review: "pending.review", credits_exhausted: "pending.credits_exhausted",
+  human_review: "pending.reason.human_review", team_proposed: "pending.reason.team_proposed",
+  plan_proposed: "pending.reason.plan_proposed", usage_limit: "pending.reason.usage_limit",
+  user_decision: "task_waiting.awaiting_you", alert_open: "pending.reason.alert_open",
+  running: "pending.reason.running", queued: "pending.reason.queued",
+};
+// In simple mode a reason is never a raw code: the approval kinds a person can see and the waits of a run have their own
+// words (a run's are the thread's), and any other code of those two types gets a plain sentence. Advanced mode keeps the
+// server's text for them, which can carry more detail (a count, an executor).
+const APPROVAL_REASON_KEYS = Object.fromEntries(["secret_send", "osv_query", "bundle_load", "memory_trust", "memory_conflict",
+  "memory_delete", "result_recover", "group_authorize"].map((kind) => [kind, "pending.reason.approval." + kind]));
+const RUN_REASON_KEYS = Object.fromEntries(["tool_approval", "execute_step", "research", "escalation_approval",
+  "budget_exhausted", "content_review", "function_review", "function_failure"].map((code) => [code, "thread.reason." + code]));
+const SIMPLE_FALLBACK_KEYS = { approval: "pending.reason.approval_unknown", run: "pending.reason.run_waiting" };
+
+export function reasonText(item, simple = false) {
+  const reason = item && typeof item.reason === "string" ? item.reason : "";
+  const code = item && typeof item.reason_code === "string" && item.reason_code ? item.reason_code : reason;
+  if (Object.hasOwn(REASON_KEYS, code)) return t(REASON_KEYS[code]);
+  const type = item && item.type;
+  if (!simple || !Object.hasOwn(SIMPLE_FALLBACK_KEYS, type)) return reason;
+  const known = type === "approval" ? APPROVAL_REASON_KEYS : RUN_REASON_KEYS;
+  return t(Object.hasOwn(known, code) ? known[code] : SIMPLE_FALLBACK_KEYS[type]);
+}
+
+// UX-T03: the title of a row. In simple mode a proposed team version reads «Team cafe purchasing, version 1»: services.teams
+// gives no visible name for a bundle, so the name is its id with "__" and "_" as spaces. Advanced mode keeps the server's title.
+// Any other row shows its `subject` (its own readable name); without one it says what it is («Untitled run»), never an id.
+// An item from a server without `subject` keeps its title unless that title is its id.
+const UNTITLED_KEYS = { approval: "pending.untitled.approval", run: "pending.untitled.run", task: "pending.untitled.task",
+  continuity: "pending.untitled.task", team: "pending.untitled.team", plan: "pending.untitled.plan",
+  alert: "pending.untitled.alert" };
+const untitled = (type) => t(Object.hasOwn(UNTITLED_KEYS, type) ? UNTITLED_KEYS[type] : "pending.item");
+
+export function itemTitle(item, simple = false) {
+  const title = item && typeof item.title === "string" ? item.title : "";
+  if (!simple || !item) return title;
+  const version = item.version === null || item.version === undefined || item.version === "" ? null : item.version;
+  const bundle = item.type === "team" && typeof item.bundle === "string" ? item.bundle : "";
+  const name = bundle.replace(/_+/g, " ").replace(/\s+/g, " ").trim();
+  if (name && version !== null) return t("pending.team_title", { name, version });
+  const subject = typeof item.subject === "string" ? item.subject.trim() : "";
+  if (subject) return subject;
+  if (Object.hasOwn(item, "subject")) return untitled(item.type);
+  const ownId = String(item.id || "").replace(/^[^:]*:/, "");
+  return title.trim() && title !== ownId ? title : untitled(item.type);
+}
+
+// UX-T03: the content alerts that wait for a person (state "open"), as rows of the simple list, from the answer of the
+// alerts API that pending.js reads (the system's latest alerts); `base` is the hash of their view. A quarantine let the
+// work go on, so it waits for nobody. The source's label is data and only ever shown as text.
+export function openAlertItems(answer, base) {
+  const alerts = answer && Array.isArray(answer.alerts) ? answer.alerts : [];
+  return alerts.filter((alert) => alert && alert.state === "open").map((alert) => {
+    const label = alert.source && typeof alert.source.label === "string" ? alert.source.label.trim() : "";
+    const runId = typeof alert.run_id === "string" ? alert.run_id : "";
+    return { id: "alert:" + String(alert.id), type: "alert", title: label, subject: label || null,
+      reason: "", reason_code: "alert_open", since: typeof alert.ts === "string" && alert.ts ? alert.ts : null,
+      href: base + (runId ? "/" + encodeURIComponent(runId) : "") };
+  });
+}
+
 export function countPending(items) {
   return Array.isArray(items) ? items.length : 0;
 }
@@ -77,9 +161,10 @@ export function routeTab(route, tabs) {
 // One poller for the whole page (the sidebar row and the «Todo» tab read it). `load()` answers { answer, background, policy };
 // `onNew(items, seenIds)` is told of every later answer; the timer, the clock of visibility and the visibility listener are
 // parameters, so this runs without a page. It polls while someone is subscribed: 5 s visible, 30 s hidden.
-export function createPendingStore({ load, setTimer, clearTimer, isHidden, watchVisibility, onNew }) {
+// UX-T03: `updatedAt` is when the list was last read (`now()`, ms); a failed read keeps the time of the last good one.
+export function createPendingStore({ load, setTimer, clearTimer, isHidden, watchVisibility, onNew, now = () => Date.now() }) {
   const listeners = new Set();
-  let state = { items: [], background: [], policy: { enabled: false, reason: "" }, loading: true, error: null };
+  let state = { items: [], background: [], policy: { enabled: false, reason: "" }, loading: true, error: null, updatedAt: null };
   let timer = null;
   let busy = false;
   let seen = null;
@@ -99,7 +184,8 @@ export function createPendingStore({ load, setTimer, clearTimer, isHidden, watch
       const items = sortPending(answer && answer.items);
       if (seen !== null && onNew) onNew(items, seen);
       seen = pendingIds(items);
-      publish({ items, background: sortPending(background && background.items), policy, loading: false, error: null });
+      publish({ items, background: sortPending(background && background.items), policy, loading: false, error: null,
+        updatedAt: now() });
     } catch (error) {
       publish({ ...state, loading: false, error });
     } finally {

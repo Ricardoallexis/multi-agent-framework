@@ -110,7 +110,10 @@ def test_endpoint_lists_each_pending_kind_with_a_local_link_and_does_not_mutate(
     assert items["plan"]["id"] == "plan:" + proposal["id"] and items["plan"]["href"] == "#new/plan/" + proposal["id"]
     assert items["continuity"]["href"] == "#continuity"
     assert items["task"]["href"] == "#task_waiting" and items["task"]["reason"] == "Choose a synthetic option"
-    assert all({"id", "type", "title", "reason", "since", "href"} == set(item) for item in body["items"])
+    # UX-T03: every item adds reason_code and subject (its readable name, or None), and a team version adds the bundle
+    # and version its simple title is built from
+    assert all({"id", "type", "title", "reason", "reason_code", "subject", "since", "href"}
+               | ({"bundle", "version"} if item["type"] == "team" else set()) == set(item) for item in body["items"])
     assert env.services.runs.get(run_id) == before["run"]
     assert env.services.teams.get(team["id"]) == before["team"]
     assert env.services.plan_proposals.get(proposal["id"]) == before["plan"]
@@ -131,6 +134,7 @@ def test_endpoint_requires_the_gui_token_and_drops_a_run_that_stops_waiting(env)
 
 def test_shell_wires_help_and_requests_notifications_only_from_an_opt_in_click():
     pending = ui_text((JS / "pending.js"))
+    switch = ui_text(JS / "notifications-switch.js")   # UX-T03: the notifications switch moved here, unchanged
     model = (JS / "pending-model.js").read_text(encoding="utf-8")
     shell = ui_text((JS / "shell.js"))
     sidebar = ui_text((JS / "sidebar.js"))
@@ -144,13 +148,13 @@ def test_shell_wires_help_and_requests_notifications_only_from_an_opt_in_click()
     assert 'plans|approvals)' in pending and 'approval: "Aprobación"' in pending
     assert "fetch(" not in pending and not re.search(r"https?://", pending)
     assert all(value not in model for value in ("document", "window", "fetch("))
-    handler = pending.split("const onNotificationsClick = async () => {", 1)[1].split("\n  };", 1)[0]
+    handler = switch.split("const onNotificationsClick = async () => {", 1)[1].split("\n  };", 1)[0]
     assert "window.Notification.requestPermission()" in handler
-    assert pending.count("requestPermission") == 1 and 'onClick=${onNotificationsClick}' in pending
+    assert switch.count("requestPermission") == 1 and 'onClick=${onNotificationsClick}' in switch
     # GUI3-T05: the list is the «Todo» tab of #pending; the toggle button and its "Cerrar" are gone, the row is a link
     for topic in ("pending.toggle", "pending.open", "pending.refresh", "pending.notifications", "pending.tabs"):
         assert f'"{topic}":' in help_text
-        assert f'"{topic}"' in pending
+        assert f'"{topic}"' in pending + switch
     assert '"pending.close":' not in help_text and "pending-popover" not in pending and "aria-expanded" not in pending
     assert 'href=${"#" + PENDING_SECTION}' in pending and 'aria-current=${current ? "page" : null}' in pending
     assert '<${Icon} name="inbox" />Pendientes' in pending

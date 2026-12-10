@@ -4,42 +4,31 @@
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "./api.js";
 import { loadToken } from "./auth.js";
+import { isRegisteredView } from "./extensions.js";
+import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T03: simple mode has one list, advanced keeps the tabs
 import { Help, helpFor } from "./help.js";
 import { t, currentLanguage, onLanguageChange } from "./i18n.js";
-import { readNotificationsEnabled, writeNotificationsEnabled } from "./shell-state.js";
-import { ALL_TAB, PENDING_SECTION, countPending, createPendingStore, newlyPending, pendingTabs, routeTab, tabRoute } from "./pending-model.js";
+import { NotificationsSwitch, notificationPermission, notificationsEnabled } from "./notifications-switch.js";   // UX-T03
+import { ALL_TAB, PENDING_SECTION, countPending, createPendingStore, filterTypes, itemTitle, newlyPending, openAlertItems,
+  pendingTabs, reasonText, routeTab, tabRoute, urgencyOrder } from "./pending-model.js";
 import { messageId, messagePath } from "./inbox-model.js";
 import { navigate } from "./route.js";
+import { relativeTime } from "./session-text.js";
 import { Icon } from "./ui/icon.js";
 import { instanceLabel, onInstanceLabelChange, pageTitle } from "./instance.js";   // PRV-T01
 import { Tabs } from "./ui/tabs.js";
 
 const PENDING_PATH = "/gui/api/pending";
-let memoryNotifications = false;
+const ALERTS_VIEW = "document_alerts";                          // UX-T03: the open content alerts close the simple list
+const ALERTS_PATH = "/gui/api/document-alerts?limit=50";
 const TYPE_LABELS = {
   approval: t("pending.approval"), run: t("pending.run"), team: t("pending.team"),
-  plan: t("pending.plan"), continuity: t("pending.continuity"), task: t("pending.task"),
+  plan: t("pending.plan"), continuity: t("pending.continuity"), task: t("pending.task"), alert: t("pending.alert"),
 };
 onLanguageChange(() => {
   Object.assign(TYPE_LABELS, { approval: t("pending.approval"), run: t("pending.run"), team: t("pending.team"),
-    plan: t("pending.plan"), continuity: t("pending.continuity"), task: t("pending.task") });
+    plan: t("pending.plan"), continuity: t("pending.continuity"), task: t("pending.task"), alert: t("pending.alert") });
 });
-const reasonText = (reason) => reason === "review" ? t("pending.review")
-  : reason === "credits_exhausted" ? t("pending.credits_exhausted") : reason;
-
-function notificationPermission() {
-  try { return "Notification" in window ? window.Notification.permission : "unsupported"; } catch (_) { return "unsupported"; }
-}
-
-function notificationsEnabled() {
-  const saved = readNotificationsEnabled();
-  return saved === null ? memoryNotifications : saved;
-}
-
-function storeNotificationsEnabled(value) {
-  memoryNotifications = value;
-  writeNotificationsEnabled(value);
-}
 
 function notifyNewItems(items) {
   if (notificationPermission() !== "granted" || !notificationsEnabled()) return;
@@ -50,8 +39,8 @@ function notifyNewItems(items) {
 
 function itemHref(href) {
   if (typeof href !== "string") return "#";
-  if (/^#(?:new\/(?:run|team|plan)|teams|plans|approvals)\/[^#]*$/.test(href)) return href;
-  return ["#continuity", "#task_waiting", "#map"].includes(href) ? href : "#";
+  if (/^#(?:new\/(?:run|team|plan)|document_alerts|teams|plans|approvals)\/[^#]*$/.test(href)) return href;
+  return ["#continuity", "#task_waiting", "#map", "#" + ALERTS_VIEW].includes(href) ? href : "#";
 }
 
 function formatSince(value) {
@@ -109,27 +98,128 @@ export function PendingLink({ current = false }) {
 
 // «Pendientes»: «Todo» and one tab for each view registered with group "pending" (approvals, decisions, document alerts, tasks
 // that wait). The address says which one is open: #pending, or the view's own hash (#approvals, #approvals/<id>, ...).
+// UX-T03: simple mode draws no tabs. #pending is one list by urgency, and a view's own address (where «Review» leads) shows
+// that view alone.
 export function PendingScreen({ views, route, token, status, mock }) {
   const { items, loading } = usePendingInbox();
+  const [mode, setMode] = useState(currentMode);
+  useEffect(() => onModeChange(setMode), []);
   const tabs = pendingTabs(views, items, !loading);
   const selected = routeTab(route, tabs) || ALL_TAB;
   const entry = selected === ALL_TAB ? null : views.find((candidate) => candidate.id === selected);
+  const view = entry && html`
+      ${entry.topic && html`<${Help} key=${entry.id} topic=${entry.topic} always=${true} />`}
+      <${entry.component} key=${entry.id} token=${token} status=${status} mock=${mock} route=${route} />`;
+  if (mode === "simple") return entry ? html`<div class="pending-view">${view}</div>` : html`<${PendingSimple} />`;
   return html`<${Tabs} id="pending" label=${t("pending.title")} className="pending-tabs" selected=${selected} tabs=${tabs}
     onSelect=${(tabId) => navigate(...tabRoute(tabId))} ...${helpFor("pending.tabs")}
     after=${html`<${Help} topic="pending.tabs" compact=${true} />`}>
-    ${!entry ? html`<${PendingAll} />` : html`
-      ${entry.topic && html`<${Help} key=${entry.id} topic=${entry.topic} always=${true} />`}
-      <${entry.component} key=${entry.id} token=${token} status=${status} mock=${mock} route=${route} />`}
+    ${!entry ? html`<${PendingAll} />` : view}
   <//>`;
 }
 
-// The «Todo» tab: everything that waits for a person, what runs in the background, and the browser notifications.
+const countText = (loading, count) => (loading ? t("pending.reading") : count === 1 ? t("pending.one_count") : t("pending.count", { count }));
+
+// UX-T03: the content alerts that wait for a person go last in the simple list. They are read each time the list is read
+// (`stamp` is its updatedAt), and only when their view is there; a failed read keeps the last answer. The sidebar count
+// stays the one of GET /gui/api/pending.
+function useOpenAlerts(stamp) {
+  const [alerts, setAlerts] = useState([]);
+  useEffect(() => {
+    if (!isRegisteredView(ALERTS_VIEW)) { setAlerts([]); return undefined; }
+    let live = true;
+    apiGet(ALERTS_PATH, loadToken()).then((answer) => { if (live) setAlerts(openAlertItems(answer, "#" + ALERTS_VIEW)); },
+      () => { /* the list says nothing new; the alerts view says why */ });
+    return () => { live = false; };
+  }, [stamp]);
+  return alerts;
+}
+
+// UX-T03, simple mode: one list, most urgent first; chips filter by type when there is more than one; each row says its type,
+// title, reason and age and has «Review», which opens it. The list reloads by itself, so «Updated … ↻» replaces «Refresh».
+function PendingSimple() {
+  const { items, count, loading, error, reload, updatedAt } = usePendingInbox();
+  const alerts = useOpenAlerts(updatedAt);
+  const rows = [...items, ...alerts];
+  const [filter, setFilter] = useState(ALL_TAB);
+  const types = filterTypes(rows);
+  const chosen = types.includes(filter) ? filter : ALL_TAB;
+  const shown = urgencyOrder(rows).filter((item) => chosen === ALL_TAB || item.type === chosen);
+  return html`<section class="pending-all pending-simple" aria-label=${t("pending.title")}>
+      <p class="pending-status" role="status" aria-live="polite">${countText(loading, count + alerts.length)}</p>
+      ${updatedAt && html`<div class="pending-updated">
+        <span>${t("pending.updated_ago", { age: relativeTime(updatedAt) })}</span>
+        <button type="button" class="btn text pending-reload" aria-label=${t("pending.reload_aria")}
+          ...${helpFor("pending.refresh")} onClick=${reload}>↻</button>
+        <${Help} topic="pending.refresh" compact=${true} />
+      </div>`}
+      ${types.length > 0 && html`<div class="pending-filters">
+        ${[ALL_TAB, ...types].map((type) => html`<button key=${type} type="button" class="btn secondary small pending-filter"
+          data-type=${type} aria-pressed=${chosen === type ? "true" : "false"} ...${helpFor("pending.filters")}
+          onClick=${() => setFilter(type)}>${type === ALL_TAB ? t("pending.filter_all") : TYPE_LABELS[type] || t("pending.item")}</button>`)}
+        <${Help} topic="pending.filters" compact=${true} />
+      </div>`}
+      ${error && html`<p class="pending-error" role="alert">${t("pending.error_prefix")}${error.message}</p>`}
+      ${shown.length ? html`<ul class="pending-items">
+        ${shown.map((item) => html`<li class="pending-item" key=${item.id} data-type=${item.type}>
+          <div class="pending-item-main">
+            <span class="pending-type">${TYPE_LABELS[item.type] || t("pending.item")}</span>
+            <span class="pending-title">${itemTitle(item, true)}</span>
+            ${reasonText(item, true) && html`<span class="pending-reason">${reasonText(item, true)}</span>`}
+            <time class="pending-since" dateTime=${item.since || null} title=${item.since ? formatSince(item.since) : null}>
+              ${item.since ? relativeTime(item.since) : t("pending.no_date")}
+            </time>
+          </div>
+          <a class="btn secondary small pending-review" href=${itemHref(item.href)}
+            ...${helpFor("pending.open", { scope: item.id })}>${t("pending.review_button")}</a>
+          <${Help} topic="pending.open" compact=${true} scope=${item.id} />
+        </li>`)}
+      </ul>` : !loading && !error && html`<p class="pending-empty">${t("pending.no_items")}</p>`}
+      <${BackgroundRuns} simple=${true} />
+      <div class="pending-actions"><${NotificationsSwitch} /></div>
+    </section>`;
+}
+
+// The «Todo» tab of advanced mode: everything that waits for a person, what runs in the background, and the browser
+// notifications.
 function PendingAll() {
-  const { items, background, policy, count, loading, error, reload } = usePendingInbox();
-  const [enabled, setEnabled] = useState(() => notificationPermission() === "granted" && notificationsEnabled());
-  const [permission, setPermission] = useState(notificationPermission);
+  const { items, count, loading, error, reload } = usePendingInbox();
   const [notice, setNotice] = useState("");
-  // AVA-T05: a background cancellation is an inbox message, never a direct decision.
+  return html`<section class="pending-all" aria-label=${t("pending.all")}>
+      <div class="pending-actions">
+        <span class="pending-control">
+          <button type="button" class="btn secondary small" ...${helpFor("pending.refresh")} onClick=${reload}>${t("pending.refresh")}</button>
+          <${Help} topic="pending.refresh" compact=${true} />
+        </span>
+        <${NotificationsSwitch} onNotice=${setNotice} />
+      </div>
+      <p class="pending-status" role="status" aria-live="polite">${countText(loading, count)}</p>
+      ${notice && html`<p class="pending-notice" role="status">${notice}</p>`}
+      ${error && html`<p class="pending-error" role="alert">${t("pending.error_prefix")}${error.message}</p>`}
+      ${items.length ? html`<ul class="pending-items">
+        ${items.map((item) => html`<li class="pending-item" key=${item.id}>
+          <div class="pending-item-main">
+            <span class="pending-type">${TYPE_LABELS[item.type] || t("pending.item")}</span>
+            <a href=${itemHref(item.href)} ...${helpFor("pending.open", { scope: item.id })}>
+              ${item.title}
+            </a>
+            ${item.reason && html`<span class="pending-reason">${reasonText(item)}</span>`}
+            <time class="pending-since" dateTime=${item.since || null}>${formatSince(item.since)}</time>
+          </div>
+          <${Help} topic="pending.open" compact=${true} scope=${item.id} />
+        </li>`)}
+      </ul>` : !loading && !error && html`<p class="pending-empty">${t("pending.no_items")}</p>`}
+      <${BackgroundRuns} simple=${false} onNotice=${setNotice} />
+    </section>`;
+}
+
+// «En fondo»: the runs that are running or queued (AVA-T05). A cancellation is an inbox message, never a direct decision.
+// UX-T03: in simple mode the section is not drawn while the availability policy is off and nothing runs, and it says in plain
+// words what happens instead of the server's reason; advanced mode keeps the server's reason.
+function BackgroundRuns({ simple, onNotice = null }) {
+  const { background, policy, loading, error, reload } = usePendingInbox();
+  const [ownNotice, setOwnNotice] = useState("");
+  const setNotice = onNotice || setOwnNotice;
   const [cancelId, setCancelId] = useState(null);
   const [cancelBusy, setCancelBusy] = useState(false);
   const [cancelError, setCancelError] = useState("");
@@ -145,74 +235,22 @@ function PendingAll() {
       setCancelId(null); cancelMessageId.current = null; reload();
     } catch (failure) {
       setCancelError(failure?.details?.reason === "availability_disabled"
-        ? t("pending.policy_disabled") : failure.message);
+        ? (simple ? t("pending.background_plain") : t("pending.policy_disabled")) : failure.message);
     } finally { setCancelBusy(false); }
   };
+  if (simple && !policy.enabled && !background.length) return null;
+  const intro = policy.enabled ? t("pending.can_cancel") : simple ? t("pending.background_plain") : policy.reason;
 
-  const onNotificationsClick = async () => {
-    if (!("Notification" in window)) {
-      setNotice(t("pending.notifications_unsupported"));
-      return;
-    }
-    let nextPermission = window.Notification.permission;
-    if (nextPermission === "default") {
-      try { nextPermission = await window.Notification.requestPermission(); } catch (_) { nextPermission = "denied"; }
-    }
-    setPermission(nextPermission);
-    if (nextPermission === "granted") {
-      const next = !enabled;
-      storeNotificationsEnabled(next);
-      setEnabled(next);
-      setNotice(next ? t("pending.notifications_on") : t("pending.notifications_off"));
-    } else {
-      storeNotificationsEnabled(false);
-      setEnabled(false);
-      setNotice(t("pending.notifications_denied"));
-    }
-  };
-
-  return html`<section class="pending-all" aria-label=${t("pending.all")}>
-      <div class="pending-actions">
-        <span class="pending-control">
-          <button type="button" class="btn secondary small" ...${helpFor("pending.refresh")} onClick=${reload}>${t("pending.refresh")}</button>
-          <${Help} topic="pending.refresh" compact=${true} />
-        </span>
-        <span class="pending-control">
-          <button type="button" class="btn secondary small" aria-pressed=${enabled ? "true" : "false"}
-            disabled=${permission === "unsupported" || permission === "denied"}
-            ...${helpFor("pending.notifications")} onClick=${onNotificationsClick}>
-            ${enabled ? t("pending.disable_notifications") : t("pending.enable_notifications")}
-          </button>
-          <${Help} topic="pending.notifications" compact=${true} />
-        </span>
-      </div>
-      <p class="pending-status" role="status" aria-live="polite">
-        ${loading ? t("pending.reading") : count === 1 ? t("pending.one_count") : t("pending.count", { count })}
-      </p>
-      ${notice && html`<p class="pending-notice" role="status">${notice}</p>`}
-      ${error && html`<p class="pending-error" role="alert">${t("pending.error_prefix")}${error.message}</p>`}
-      ${items.length ? html`<ul class="pending-items">
-        ${items.map((item) => html`<li class="pending-item" key=${item.id}>
-          <div class="pending-item-main">
-            <span class="pending-type">${TYPE_LABELS[item.type] || t("pending.item")}</span>
-            <a href=${itemHref(item.href)} ...${helpFor("pending.open", { scope: item.id })}>
-              ${item.title}
-            </a>
-            ${item.reason && html`<span class="pending-reason">${reasonText(item.reason)}</span>`}
-            <time class="pending-since" dateTime=${item.since || null}>${formatSince(item.since)}</time>
-          </div>
-          <${Help} topic="pending.open" compact=${true} scope=${item.id} />
-        </li>`)}
-      </ul>` : !loading && !error && html`<p class="pending-empty">${t("pending.no_items")}</p>`}
-      <section class="pending-background" aria-label=${t("pending.background")}>
+  return html`<section class="pending-background" aria-label=${t("pending.background")}>
         <h3>${t("pending.background")}</h3>
         <${Help} topic="pending.background" compact=${true} />
-        <p class="muted">${policy.enabled ? t("pending.can_cancel") : policy.reason}</p>
+        <p class="muted">${intro}</p>
+        ${!onNotice && ownNotice && html`<p class="pending-notice" role="status">${ownNotice}</p>`}
         ${cancelError && html`<p role="alert">${cancelError}</p>`}
         ${background.length ? html`<ul class="pending-items">
           ${background.map((item) => html`<li class="pending-item pending-background-item" key=${item.id}>
-            <div class="pending-item-main"><span class="pending-type">${reasonText(item.reason)}</span>
-              <a href=${itemHref(item.href)} ...${helpFor("pending.open", { scope: item.id })}>${item.title}</a>
+            <div class="pending-item-main"><span class="pending-type">${reasonText(item, simple)}</span>
+              <a href=${itemHref(item.href)} ...${helpFor("pending.open", { scope: item.id })}>${itemTitle(item, simple)}</a>
               <time class="pending-since" dateTime=${item.since || null}>${formatSince(item.since)}</time>
             </div>
             <button type="button" class="btn secondary small" disabled=${!policy.enabled || cancelBusy}
@@ -230,6 +268,5 @@ function PendingAll() {
           <${Help} topic="pending.cancel_confirm" compact=${true} />
           <${Help} topic="pending.cancel_back" compact=${true} />
         </div>`}
-      </section>
-    </section>`;
+      </section>`;
 }

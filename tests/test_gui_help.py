@@ -43,6 +43,7 @@ VIEW_FILES += ["external-output.js"]   # HIL2-T02: «Salida externa» of the run
 VIEW_FILES += ["new-session.js"]       # the guided chat of «Nueva sesión» (GUI2-T03); new-session-model.js draws nothing
 VIEW_FILES += ["thread.js", "thread-cards.js"]  # CHT-T02: the run conversation and its decision cards
 VIEW_FILES += ["pending.js"]           # RWD-T03: the «Pendientes» inbox of the top bar
+VIEW_FILES += ["notifications-switch.js"]   # UX-T03: the browser notifications switch, moved out of pending.js
 VIEW_FILES += ["team-thread.js", "team-card.js"]   # CHT-T05: the chat thread of a team version and its card
 VIEW_FILES += ["command-palette.js", "customize.js"]   # GUI3-T07: Ctrl+K and «Personalizar»
 VIEW_FILES += ["plan-thread.js"]   # CHT-T06: the chat thread of a plan proposal, its decision and its messages

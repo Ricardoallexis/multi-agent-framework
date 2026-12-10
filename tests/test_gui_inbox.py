@@ -95,7 +95,8 @@ def test_background_section_reads_only_active_runs_and_preserves_pending_contrac
     background = client.get("/gui/api/pending/background", headers=headers)
     assert background.status_code == 200
     item = next(item for item in background.json()["items"] if item["id"] == "run:" + run_id)
-    assert set(item) == {"id", "type", "title", "reason", "since", "href"}
+    # UX-T03: every server item also names its reason with a code, and its readable subject (or None)
+    assert set(item) == {"id", "type", "title", "reason", "reason_code", "subject", "since", "href"}
     assert item["href"] == "#new/run/" + run_id
     assert set(client.get("/gui/api/pending", headers=headers).json()) == {"items", "count"}
     services.system.store.update_run(run_id, status="completed")

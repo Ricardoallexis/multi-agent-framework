@@ -569,6 +569,14 @@ export const HELP = {
       "Notifications are optional and appear only if the browser grants permission."
     ]
   },
+  "pending.filters": {
+    "title": "Filter by type",
+    "hint": "Show all pending items, or only the items of one type.",
+    "more": [
+      "The filters appear only when the list has more than one type.",
+      "They only change what the list shows. Nothing is approved or rejected."
+    ]
+  },
   "pending.tabs": {
     "title": "Pending sections",
     "hint": "All combines the list; each tab opens a view awaiting a decision.",
@@ -590,7 +598,7 @@ export const HELP = {
     "hint": "Prepare a message to cancel this run.",
     "more": [
       "Confirmation is required before saving it.",
-      "This is available only when the availability policy is on."
+      "It is available only when background work is turned on in the server settings."
     ]
   },
   "pending.cancel_confirm": {

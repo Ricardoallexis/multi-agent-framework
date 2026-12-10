@@ -1088,7 +1088,31 @@ longer waits.
 **Pendientes** (`#pending`) is a screen, not a popover. Its sidebar row is a link with the
 number of items that wait for a person: runs in review, proposed team versions and plans,
 continuity decisions and tasks that wait for the user. The count is also in the tab title,
-as `(2) Multiagent`. The screen has tabs: **Todo**, **Aprobaciones**, **Decisiones**,
+as `(2) Multiagent`.
+
+In **simple mode** the screen is one list, with no tabs, most urgent first: approvals; then
+runs and tasks that wait for you; usage limits; proposed team versions and plans; document
+alerts last. Within a type the oldest item comes first. When the list has more than one
+type, chips above it filter by type («Todo» and one chip per type). Each row says its
+type, its title, its reason in plain words and its age, and has **Revisar**, which opens
+the item. A title is the item's own readable name (`subject`); without one the row says
+what it is («Ejecución sin nombre», «Aprobación pendiente»), never an id. A reason is never
+a raw code: each approval kind a person can see and each wait of a run has its own words,
+and an unknown code gets a plain sentence for its type. A team version reads «Equipo cafe
+purchasing, versión 1»: the teams service gives no visible name for a bundle, so the name
+is the bundle id with `_` and `__` as spaces. There is no
+«Actualizar»: the list reloads by itself, and the line «Actualizado hace … ↻» says when it
+was last read; «↻» reads it again. A view's own address (`#approvals/<id>`, `#continuity`,
+`#task_waiting`, `#document_alerts/<run>`, where «Revisar» leads) shows that view alone.
+The document alerts in the list are the open ones of `GET /gui/api/document-alerts` (a
+review that waits for a person), read each time the list is read and only when their view
+is installed; a quarantine let the work go on, so it is not in the list, and the sidebar
+count stays the one of the pending API. **En fondo** is drawn only when the
+availability policy is on or something runs; with the policy off it says in plain words
+that apps work while you wait for their answer, so a run cannot be cancelled from there.
+The notifications switch stays at the end of the screen.
+
+In **advanced mode** the screen has tabs: **Todo**, **Aprobaciones**, **Decisiones**,
 **Alertas de documentos** and **Esperan tu decisión**. The tabs after «Todo» are the views
 that register with `group: "pending"`; a tab shows a count when its view declares a
 `pendingType` (`approval`, `continuity` or `task`) and the pending API counts that type
@@ -1099,10 +1123,18 @@ of «Más».
 
 One poll serves the sidebar row and the screen: `GET /gui/api/pending`, read-only and
 protected by the token, every 5 s while the browser tab is visible and every 30 s while it
-is hidden; it stops when nothing reads it. **Todo** is the list: each item says its kind
-and why it waits and links to the run's thread, or to the team, plan, continuity or task
-view. The link only changes view: it approves and starts nothing. **Actualizar** reads the
-list again. **Activar avisos** is off by default. Pressing it asks the browser for
+is hidden; it stops when nothing reads it. Each item carries a `reason_code` that the GUI
+words in the person's language: a run's waiting reason (such as `review`) or
+`human_review`, `team_proposed`, `plan_proposed`, `usage_limit`, `question`,
+`user_decision`, or the kind of an approval (`memory_conflict` for a note that contradicts
+one the person confirmed). In advanced mode an unknown code shows the server's `reason`,
+which keeps its English text («Proposed plan», no longer «Plan propuesto»). Each item also
+carries a `subject`, its readable name or `null` when it has only an id, and a team version
+its `bundle` and `version`. In advanced mode **Todo** is the list: each item
+says its kind and why it waits and links to the run's thread, or to the team, plan,
+continuity or task view. The link only changes view: it approves and starts nothing.
+**Actualizar** reads the list again. **Activar avisos** (`js/notifications-switch.js`, in
+both modes) is off by default. Pressing it asks the browser for
 permission, and only then does the browser on this PC raise a notification for each new
 item. The choice is kept in this browser, and **Desactivar avisos** turns it off. Nothing
 is sent to another device.
@@ -1326,6 +1358,8 @@ The switch **Modo avanzado** in «Personalizar» changes it and the GUI draws ag
 - With no address, simple mode opens «Nueva sesión», unless a setup step is missing, when it opens
   «Inicio»; advanced mode opens «Sessions». Explicit and shared addresses keep their route.
 - Ctrl+K searches only what the mode shows: sections, the tabs of «Pendientes», sessions and help texts.
+- «Pendientes» is one list without tabs in simple mode; the view of a tab (for example `#approvals`)
+  still opens alone, from «Revisar» or from Ctrl+K.
 - In simple mode a run of the list opens its thread (`#new/run/<id>`), not `#runs/<id>`.
 - A waiting manual step can be submitted from the simple run thread; the links to the advanced run
   detail and agent tree are shown only in advanced mode.

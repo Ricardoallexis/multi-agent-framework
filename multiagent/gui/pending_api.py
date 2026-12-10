@@ -21,9 +21,15 @@ def _short(value: Any, fallback: str) -> str:
     return text if len(text) <= 160 else text[:157].rstrip() + "…"
 
 
-def _item(kind: str, source_id: str, title: str, reason: str, since: Any, href: str) -> dict[str, Any]:
+def _item(kind: str, source_id: str, title: str, reason: str, since: Any, href: str, *, code: str,
+          subject: Any = None, **extra: Any) -> dict[str, Any]:
+    # UX-T03: ``reason_code`` names the reason so the GUI can word it in the person's language; ``reason`` keeps its
+    # text for whoever reads it today. ``subject`` is the item's own readable name (a project, a plan goal, a task or
+    # note title), or None when it has only an id: simple mode shows it instead of a title that may be an id. ``extra``
+    # adds the facts a title is built from (a team's bundle and version).
     return {"id": f"{kind}:{source_id}", "type": kind, "title": _short(title, kind),
-            "reason": _short(reason, ""), "since": since if isinstance(since, str) else None, "href": href}
+            "reason": _short(reason, ""), "reason_code": code, "subject": _short(subject, "") or None,
+            "since": since if isinstance(since, str) else None, "href": href, **extra}
 
 
 # MEM-T01: what a person reads in "Pending" for the two memory approvals (the entry title is data, shown as text)
@@ -62,20 +68,22 @@ def _group_text(approval: dict[str, Any]) -> tuple[str, str]:
 def _approval_item(approval: dict[str, Any]) -> dict[str, Any]:
     approval_id = str(approval["id"])
     kind = str(approval["kind"])
-    title, reason = "Approval required", kind
+    title, reason, code, subject = "Approval required", kind, kind, None
     if kind == "result_recover":
         title, reason = _recovery_text(approval)
     if kind == "group_authorize":
         title, reason = _group_text(approval)
+        location = approval.get("location")
+        subject = location.get("title") if isinstance(location, dict) else None   # the group's name, never its id
     if kind in _MEMORY_REASONS:
         location = approval.get("location")
         entry = location.get("title") if isinstance(location, dict) else None
         title = "Project note" + (": " + entry if isinstance(entry, str) and entry.strip() else "")
-        reason = _MEMORY_REASONS[kind]
+        reason, subject = _MEMORY_REASONS[kind], entry
         if kind == "memory_trust" and isinstance(location, dict) and location.get("conflicts_with"):
-            reason = _MEMORY_CLASH_REASON
+            reason, code = _MEMORY_CLASH_REASON, "memory_conflict"   # UX-T03: its own code, so simple mode says so
     return _item("approval", approval_id, title, reason, approval.get("created_at"),
-                 "#approvals/" + quote(approval_id, safe=""))
+                 "#approvals/" + quote(approval_id, safe=""), code=code, subject=subject)
 
 
 def _team_bundles(services: Any) -> list[str]:
@@ -100,10 +108,12 @@ def pending_items(services: Any) -> list[dict[str, Any]]:
         if run.get("status") != "waiting_human":
             continue
         run_id = str(run["id"])
+        waiting = run.get("waiting_reason") or ""
         items.append(_item("run", run_id, run.get("project_name") or run.get("workflow_id") or run_id,
-                           run.get("waiting_reason") or "Human review",
+                           waiting or "Human review",
                            run.get("updated_at") or run.get("created_at"),
-                           "#new/run/" + quote(run_id, safe="")))
+                           "#new/run/" + quote(run_id, safe=""), code=str(waiting) or "human_review",
+                           subject=run.get("project_name")))
 
     for bundle in _team_bundles(services):
         for version in services.teams.list(bundle, status="proposed")["versions"]:
@@ -112,20 +122,24 @@ def pending_items(services: Any) -> list[dict[str, Any]]:
             items.append(_item("team", version_id, title, "Proposed team version",
                                version.get("proposed_at") or version.get("created_at"),
                                # CHT-T05: the team card thread, one stop with Approve and Reject.
-                               "#new/team/" + quote(version_id, safe="")))
+                               "#new/team/" + quote(version_id, safe=""), code="team_proposed",
+                               # UX-T03: the simple mode builds «Team <name>, version <n>» from these two
+                               bundle=bundle, version=version.get("version")))
 
     for proposal in services.plan_proposals.list(status="proposed"):
         proposal_id = str(proposal["id"])
         # CHT-T06: the plan thread, one stop with Approve and Reject.
-        items.append(_item("plan", proposal_id, proposal.get("goal") or proposal_id, "Plan propuesto",
-                           proposal.get("created_at"), "#new/plan/" + quote(proposal_id, safe="")))
+        items.append(_item("plan", proposal_id, proposal.get("goal") or proposal_id, "Proposed plan",
+                           proposal.get("created_at"), "#new/plan/" + quote(proposal_id, safe=""), code="plan_proposed",
+                           subject=proposal.get("goal")))
 
     for card in build_cards(services):
         if card.get("decision", "pending") != "pending":
             continue
         task_id = str(card["task_id"])
         reason = "Usage limit" + (f" · {card['reason']}" if card.get("reason") else "")
-        items.append(_item("continuity", task_id, card.get("title") or task_id, reason, card.get("since"), "#continuity"))
+        items.append(_item("continuity", task_id, card.get("title") or task_id, reason, card.get("since"), "#continuity",
+                           code="usage_limit", subject=card.get("title")))
 
     # This is the same task read and user-wait filter used by the task_waiting API/view.
     for task in services.tasks.list_tasks():
@@ -134,7 +148,8 @@ def pending_items(services: Any) -> list[dict[str, Any]]:
             continue
         task_id = str(task["id"])
         items.append(_item("task", task_id, task.get("title") or task_id,
-                           waiting.get("question") or "Waiting for your decision", waiting.get("since"), "#task_waiting"))
+                           waiting.get("question") or "Waiting for your decision", waiting.get("since"), "#task_waiting",
+                           code="question" if waiting.get("question") else "user_decision", subject=task.get("title")))
 
     return items
 
@@ -155,7 +170,8 @@ def add_pending_routes(api: APIRouter, services: Any) -> None:
         items = [_item("run", str(run["id"]), run.get("project_name") or run.get("workflow_id") or str(run["id"]),
                        "Running" if run.get("status") == "running" else "Queued",
                        run.get("updated_at") or run.get("created_at"),
-                       "#new/run/" + quote(str(run["id"]), safe=""))
+                       "#new/run/" + quote(str(run["id"]), safe=""), code=str(run.get("status")),
+                       subject=run.get("project_name"))
                  for run in runs if run.get("status") in {"running", "queued"}]
         return {"items": items, "count": len(items)}
 
