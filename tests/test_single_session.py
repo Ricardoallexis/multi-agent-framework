@@ -31,7 +31,8 @@ def test_single_session_enters_through_one_box_and_executor_still_requires_revie
     assert view.count('<textarea id="ns-composer-input"') == 1
     assert "Usar un ejecutor" in view[view.index('class="ns-plus-menu"'):view.index('</div>`}', view.index('class="ns-plus-menu"'))]
     # GUI5-T38: «↑» is the approval; the review card still comes first when a reason asks for it.
-    assert 'onSubmit=${send} disabled=${ready || busy || Boolean(launched)}' in view
+    # UX-T16b: the box stays open for a follow-up in the same chat; otherwise it is closed while a launch is pending.
+    assert 'onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}' in view
     assert "if (confirmReasons.length > 0) setReady(true);" in view
     assert 'disabled=${busy || !canReview}' in view
     assert 'onClick=${launch}>${busy ? "Lanzando…" : "Aprobar y lanzar"}' in view
