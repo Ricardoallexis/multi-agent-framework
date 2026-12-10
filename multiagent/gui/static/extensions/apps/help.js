@@ -400,5 +400,25 @@ export const HELP = {
       "The consent and the conversation belong to this area.",
       "This page only opens the conversation: you write the first message there."
     ]
+  },
+  "apps.effort_check": {
+    "title": "Check efforts",
+    "hint": "Read a plan for unchecked levels of this active app.",
+    "more": ["Opening this panel does not spend quota or start an app.", "Only the button that asks for approval can start a check."]
+  },
+  "apps.effort_check_model": {
+    "title": "Model",
+    "hint": "Choose one model to check.",
+    "more": ["The plan is read again when you change the model. Only its unchecked levels are listed.", "Nothing runs when you change the model."]
+  },
+  "apps.effort_check_run": {
+    "title": "Check levels",
+    "hint": "Ask for one-use approval and then run one short check per level.",
+    "more": ["Only your click requests approval. Each run spends app quota and reads no personal folder.", "The approval works once and only for this plan."]
+  },
+  "apps.effort_check_stop": {
+    "title": "Stop checking",
+    "hint": "Stop between levels; the level already running will finish.",
+    "more": ["No further level starts after the current one finishes.", "The result of each level that ran stays in the panel."]
   }
 };

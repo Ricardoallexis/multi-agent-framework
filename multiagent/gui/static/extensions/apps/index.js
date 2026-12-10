@@ -12,7 +12,7 @@ import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, executableErrorText, executableOutcome, groupModelsByType, markRows, rowsToCheck, runRowChecks, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, markRows, rowsToCheck, runRowChecks, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel } from "./acp.js";   // ACP-T04
@@ -357,7 +357,114 @@ function StopAll({ token, onChanged }) {
   </div>`;
 }
 
-function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange }) {
+function EffortCheckPanel({ item, models, token, onChecked }) {
+  const [open, setOpen] = useState(false);
+  const [model, setModel] = useState(models[0]);
+  const [plan, setPlan] = useState(null);
+  const [result, setResult] = useState(null);
+  const [phase, setPhase] = useState("idle");
+  const [stopping, setStopping] = useState(false);
+  const [failure, setFailure] = useState(null);
+  const requestId = useRef(0);
+  const base = `/gui/api/executors/${encodeURIComponent(item.id)}/effort-check`;
+  const scope = item.id;
+
+  async function loadPlan(selected) {
+    const current = ++requestId.current;
+    setPlan(null);
+    setResult(null);
+    setFailure(null);
+    setPhase("planning");
+    try {
+      const answer = await apiGet(`${base}?model=${encodeURIComponent(selected)}`, token);
+      if (current === requestId.current) setPlan(answer);
+    } catch (error) {
+      if (current === requestId.current) setFailure(asError(error));
+    } finally {
+      if (current === requestId.current) setPhase("idle");
+    }
+  }
+
+  async function run() {
+    if (phase !== "idle" || !plan || plan.model !== model || !plan.levels?.length) return;
+    setFailure(null);
+    setResult(null);
+    setPhase("approving");
+    try {
+      const request = await apiPost(base + "/approval", token, { model });
+      const approvalId = request?.approval_id;
+      if (!approvalId || request.plan?.sha256 !== plan.sha256) throw new Error(t("ext.apps.effort_check.plan_changed"));
+      const approvalBase = `/gui/api/approvals/${encodeURIComponent(approvalId)}`;
+      const challenge = await apiPost(approvalBase + "/challenge", token, {});
+      if (!challenge?.code || (challenge.sha256 && challenge.sha256 !== plan.sha256)) {
+        throw new Error(t("ext.apps.effort_check.plan_changed"));
+      }
+      await apiPost(approvalBase + "/decision", token, { code: challenge.code, decision: "approve" });
+      setPhase("running");
+      const answer = await apiPost(base + "/run", token, { model, approval_id: approvalId });
+      setResult(answer);
+    } catch (error) {
+      setFailure(asError(error));
+    } finally {
+      setPhase("idle");
+      setStopping(false);
+    }
+  }
+
+  async function stop() {
+    if (phase !== "running" || stopping) return;
+    setStopping(true);
+    try {
+      await apiPost(base + "/stop", token, {});
+    } catch (error) {
+      setFailure(asError(error));
+      setStopping(false);
+    }
+  }
+
+  return html`<div class="apps-step apps-effort-check">
+    <button type="button" class="btn secondary" disabled=${phase === "approving" || phase === "running"}
+      ...${helpFor("apps.effort_check", { scope })}
+      onClick=${() => { setOpen(!open); if (!open) loadPlan(model); else if (result) onChecked(); }}>${t("ext.apps.effort_check.open")}</button>
+    <${Help} topic="apps.effort_check" compact=${true} scope=${scope} />
+    ${open && html`<section class="apps-step" aria-label=${t("ext.apps.effort_check.title")}>
+      <label for=${`effort-check-model-${scope}`}>${t("ext.apps.effort_check.model")}</label>
+      <select id=${`effort-check-model-${scope}`} class="btn secondary" value=${model}
+        disabled=${phase === "approving" || phase === "running"} ...${helpFor("apps.effort_check_model", { scope })}
+        onChange=${(event) => { const selected = event.currentTarget.value; setModel(selected); loadPlan(selected); }}>
+        ${models.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}
+      </select>
+      <${Help} topic="apps.effort_check_model" compact=${true} scope=${scope} />
+      ${phase === "planning" && html`<p role="status">${t("ext.apps.effort_check.planning")}</p>`}
+      ${plan && html`<div class="apps-step-text">
+        <p>${t("ext.apps.effort_check.levels", { levels: plan.levels.join(", ") })}</p>
+        <p>${t("ext.apps.effort_check.runs", { runs: plan.runs })}</p>
+        <p>${effortCheckQuota(plan)}</p>
+        <p>${t("ext.apps.effort_check.note")}</p>
+      </div>`}
+      ${plan && plan.levels?.length > 0 && html`<div class="apps-actions">
+        <button type="button" class="btn" disabled=${phase !== "idle"} ...${helpFor("apps.effort_check_run", { scope })}
+          onClick=${run}>${t("ext.apps.effort_check.run", { runs: plan.runs })}</button>
+        <${Help} topic="apps.effort_check_run" compact=${true} scope=${scope} />
+      </div>`}
+      ${plan && !plan.levels?.length && html`<p role="status">${t("ext.apps.effort_check.none")}</p>`}
+      <div class="apps-actions">
+        <button type="button" class="btn secondary" disabled=${phase !== "running" || stopping}
+          ...${helpFor("apps.effort_check_stop", { scope })} onClick=${stop}>${t("ext.apps.effort_check.stop")}</button>
+        <${Help} topic="apps.effort_check_stop" compact=${true} scope=${scope} />
+      </div>
+      ${phase === "approving" && html`<p role="status">${t("ext.apps.effort_check.approving")}</p>`}
+      ${phase === "running" && html`<p role="status">${stopping ? t("ext.apps.effort_check.stopping") : t("ext.apps.effort_check.running")}</p>`}
+      ${result && html`<div role="status">
+        ${result.results.map((entry) => html`<p key=${entry.level}>${entry.level}: ${t(`ext.apps.effort_check.outcome.${entry.outcome}`)}</p>`)}
+        ${result.stopped && html`<p>${t("ext.apps.effort_check.stopped")}</p>`}
+      </div>`}
+      ${failure && html`<p class="message error" role="alert">${errorText(failure)}</p>`}
+    </section>`}
+  </div>`;
+}
+
+function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange }) {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState(null);
   const [open, setOpen] = useState(Boolean(item.defaultOpen));
@@ -429,6 +536,8 @@ function ToolCard({ item, allowLaunch, consoleSupported, token, onRowUpdated, on
           consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
+        ${effortCheckModels(item, composerOptions).length > 0 && html`<${EffortCheckPanel} item=${item}
+          models=${effortCheckModels(item, composerOptions)} token=${token} onChecked=${onEffortChecked} />`}
         ${item.acp && html`<${AcpPanel} item=${item} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} />`}
         ${item.executable && html`<${ExecutableChoice} item=${item} token=${token} onRowUpdated=${onRowUpdated}
           onActivationsChanged=${onActivationsChanged || (() => onActivationChanged(item.id))} />`}
@@ -666,6 +775,7 @@ export function AppsView({ token }) {
         <section class="apps-section" aria-label=${selectedTab.label}>
           ${items.length > 0 ? html`<ul class="apps-grid">
             ${items.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)}
+              composerOptions=${composerOptions} onEffortChecked=${readOptions}
               allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token}
               onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
               busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}

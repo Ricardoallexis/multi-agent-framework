@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -247,3 +248,38 @@ def test_apps_view_uses_read_only_options_route_and_help_for_tabs():
     assert 'className="apps-tabs"' in source
     assert 'helpFor("apps.executors")' in source and 'helpFor("apps.models")' in source
     assert 'key=${tab === "apps" ? "executors" : "models"}' in source
+
+
+@needs_node
+def test_effort_check_plan_quota_has_full_english_and_spanish_wording():
+    source = (APPS / "model.js").read_text(encoding="utf-8")
+    function = re.search(r"export function effortCheckQuota\(.*?\n\}", source, re.S)
+    assert function
+    script = f"""
+      {function.group().replace('export function', 'function', 1)}
+      let language = "es";
+      const t = (key, data = {{}}) => key.endsWith("quota_unknown")
+        ? (language === "es" ? "cupo desconocido" : "quota unknown")
+        : (language === "es" ? `${{data.used}} % usado (queda ${{data.left}} %)`
+                             : `${{data.used}} % used (${{data.left}} % left)`);
+      const plan = {{quota: {{windows: [{{used_percent: 25}}, {{used_percent: 63}}]}}}};
+      const es = effortCheckQuota(plan);
+      language = "en";
+      const en = effortCheckQuota(plan);
+      language = "es";
+      const unknown = effortCheckQuota({{quota: {{windows: []}}}});
+      console.log(JSON.stringify({{es, en, unknown}}));
+    """
+    done = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True,
+                          text=True, encoding="utf-8", cwd=STATIC_DIR.anchor, timeout=30,
+                          env={**os.environ, "NODE_OPTIONS": ""})
+    assert done.returncode == 0, done.stderr
+    result = json.loads(done.stdout)
+    assert result == {
+        "es": "63 % usado (queda 37 %)",
+        "en": "63 % used (37 % left)",
+        "unknown": "cupo desconocido",
+    }
+    strings = (APPS / "i18n.js").read_text(encoding="utf-8")
+    assert '"{used} % usado (queda {left} %)"' in strings
+    assert '"{used} % used ({left} % left)"' in strings

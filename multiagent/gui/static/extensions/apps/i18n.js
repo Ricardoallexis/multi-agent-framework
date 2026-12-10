@@ -1424,6 +1424,72 @@ Object.assign(es, {
   "ext.apps.recipe.reason.recipe_exists": "Ya existe una receta con ese nombre.",
   "ext.apps.recipe.reason.recipe_not_found": "Se quitó esta receta.",
 });
+Object.assign(en, {
+  "ext.apps.effort_check.open": "Check efforts",
+  "ext.apps.effort_check.title": "Check effort levels",
+  "ext.apps.effort_check.model": "Model",
+  "ext.apps.effort_check.planning": "Reading the plan…",
+  "ext.apps.effort_check.levels": "Levels to check: {levels}",
+  "ext.apps.effort_check.runs": "Runs: {runs}",
+  "ext.apps.effort_check.quota": "{used} % used ({left} % left)",
+  "ext.apps.effort_check.quota_unknown": "quota unknown",
+  "ext.apps.effort_check.note": "Each level is one short read-only run in a folder the framework creates. It spends this app's quota and does not touch your folders.",
+  "ext.apps.effort_check.run": "Check {runs} levels",
+  "ext.apps.effort_check.stop": "Stop",
+  "ext.apps.effort_check.none": "No levels remain to check for this model.",
+  "ext.apps.effort_check.approving": "Requesting your approval…",
+  "ext.apps.effort_check.running": "Checking levels…",
+  "ext.apps.effort_check.stopping": "Stopping between levels. The current level will finish.",
+  "ext.apps.effort_check.stopped": "The check stopped before all levels ran.",
+  "ext.apps.effort_check.plan_changed": "The plan changed. Read it again before approving.",
+  "ext.apps.effort_check.outcome.accepted": "accepted",
+  "ext.apps.effort_check.outcome.rejected": "rejected",
+  "ext.apps.effort_check.outcome.no_result": "no result",
+  "ext.apps.effort_check.outcome.not_run": "not run",
+});
+Object.assign(es, {
+  "ext.apps.effort_check.open": "Comprobar esfuerzos",
+  "ext.apps.effort_check.title": "Comprobar niveles de esfuerzo",
+  "ext.apps.effort_check.model": "Modelo",
+  "ext.apps.effort_check.planning": "Leyendo el plan…",
+  "ext.apps.effort_check.levels": "Niveles por comprobar: {levels}",
+  "ext.apps.effort_check.runs": "Ejecuciones: {runs}",
+  "ext.apps.effort_check.quota": "{used} % usado (queda {left} %)",
+  "ext.apps.effort_check.quota_unknown": "cupo desconocido",
+  "ext.apps.effort_check.note": "Cada nivel es una ejecución corta de solo lectura, en una carpeta que crea el framework. Gasta cupo de la app y no toca tus carpetas.",
+  "ext.apps.effort_check.run": "Comprobar {runs} niveles",
+  "ext.apps.effort_check.stop": "Detener",
+  "ext.apps.effort_check.none": "No quedan niveles por comprobar para este modelo.",
+  "ext.apps.effort_check.approving": "Pidiendo tu aprobación…",
+  "ext.apps.effort_check.running": "Comprobando niveles…",
+  "ext.apps.effort_check.stopping": "Se detiene entre niveles. El nivel que ya corre terminará.",
+  "ext.apps.effort_check.stopped": "La comprobación se detuvo antes de terminar todos los niveles.",
+  "ext.apps.effort_check.plan_changed": "El plan cambió. Léelo otra vez antes de aprobar.",
+  "ext.apps.effort_check.outcome.accepted": "aceptado",
+  "ext.apps.effort_check.outcome.rejected": "rechazado",
+  "ext.apps.effort_check.outcome.no_result": "sin resultado",
+  "ext.apps.effort_check.outcome.not_run": "sin ejecutar",
+  "help.apps.effort_check": {
+    "title": "Comprobar esfuerzos",
+    "hint": "Lee el plan de niveles sin comprobar de esta app activa.",
+    "more": ["Abrir el panel no gasta cupo ni lanza la app.", "Solo el botón que pide la aprobación puede iniciar una comprobación."]
+  },
+  "help.apps.effort_check_model": {
+    "title": "Modelo",
+    "hint": "Elige un modelo para comprobar.",
+    "more": ["El plan se lee otra vez al cambiar de modelo. Solo muestra sus niveles sin comprobar.", "Al cambiar de modelo no se ejecuta nada."]
+  },
+  "help.apps.effort_check_run": {
+    "title": "Comprobar niveles",
+    "hint": "Pide una aprobación de un solo uso y luego hace una ejecución corta por nivel.",
+    "more": ["Solo tu clic pide la aprobación. Cada ejecución gasta cupo de la app y no lee tus carpetas.", "La aprobación sirve una sola vez y solo para este plan."]
+  },
+  "help.apps.effort_check_stop": {
+    "title": "Detener la comprobación",
+    "hint": "Se detiene entre niveles; el que ya corre terminará.",
+    "more": ["Después del nivel actual no empieza otro.", "El resultado de cada nivel que corrió queda en el panel."]
+  },
+});
 export default { en, es };
 registerTranslations("en", en);
 registerTranslations("es", es);

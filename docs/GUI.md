@@ -594,6 +594,7 @@ and **Volver a comprobar** measure again without asking, and each install keeps 
 confirmation. The card is the only place that writes the answer. An executor that is
 already activated stays activated and available without it.
 **Read the help** is a second question in the same card, shown after **Search once** and saved apart (`app_help_read`, `PUT /gui/api/connections/discovery` with `{"help_read"}`): with its own yes the product runs `codex --help` and `copilot --help` once per new version and keeps only the effort levels the help lists, marked not checked yet; the help text is never saved, shown or sent to a model, and the composer offers the same levels as before.
+**Check efforts.** In Apps and models, an active Codex or Copilot executor with unverified effort levels offers Check efforts. The panel lets a person choose a model and review the levels, run count, quota, and read-only scope before requesting a one-use approval. Stop prevents further levels from starting after the current level finishes, and the result of each level appears in the panel.
 
 Each tool in the list is a fold: its 44 px summary shows the name, the state in words and,
 while folded, the missing step in one line. A tool with a pending step starts open; the

@@ -614,6 +614,7 @@ const AcpPanel = () => null;
 const DiscoveryCard = () => null;
 const DISCOVERY_PATH = "/gui/api/connections/discovery";
 const showSignInAfterConsole = () => false;
+const effortCheckModels = () => [];
 const activateExecutor = async () => ({{}});
 const deactivateExecutor = async () => ({{}});
 const requestActivation = async () => ({{}});

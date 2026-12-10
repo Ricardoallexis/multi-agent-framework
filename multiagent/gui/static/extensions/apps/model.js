@@ -13,6 +13,28 @@ import { isUnsearched, wasNotMeasured } from "./discovery-model.js";   // EXA-T0
 export const EXECUTOR_IDS = ["claude_cli", "codex_cli", "codex_acp", "copilot_cli", "antigravity_cli"];
 export const MODEL_IDS = ["gemini", "openai", "ollama"];
 
+// The composer snapshot tells Apps which models still have an unchecked level. The plan route
+// remains authoritative for the selected model and may narrow this list further.
+export function effortCheckModels(item, composerOptionsPayload) {
+  if (item?.kind !== "executor" || item.activation?.state !== "active"
+      || !["codex_cli", "copilot_cli"].includes(item.id)) return [];
+  const options = Array.isArray(composerOptionsPayload?.options) ? composerOptionsPayload.options : [];
+  const option = options.find((entry) => entry.id === item.id);
+  if (!option || !Object.values(option.effort_states || {}).includes("unverified")) return [];
+  return Array.isArray(option.models) ? option.models.filter((name) => typeof name === "string" && name) : [];
+}
+
+export function effortCheckQuota(plan) {
+  const windows = Array.isArray(plan?.quota?.windows) ? plan.quota.windows : [];
+  const used = windows.map((item) => item?.used_percent)
+    .filter((value) => typeof value === "number" && Number.isFinite(value))
+    .map((value) => Math.min(100, Math.max(0, value)));
+  if (!used.length) return t("ext.apps.effort_check.quota_unknown");
+  const percent = Math.max(...used);
+  const number = (value) => String(Math.round(value * 10) / 10);
+  return t("ext.apps.effort_check.quota", { used: number(percent), left: number(100 - percent) });
+}
+
 const LABELS = {
   claude_cli: "Claude Code",
   codex_cli: "Codex CLI",
