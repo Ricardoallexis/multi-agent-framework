@@ -439,10 +439,14 @@ above), and always needs a model. The server
 executor service as the API, with its checks: a disabled executor (`executor_disabled`),
 Copilot without a model (`model_required`), and agy's switch, notice, quota floors and
 single running launch. A refused launch cancels the task it created, and the refusal
-and its reason are shown. After a launch, **Seguimiento de la tarea** polls
-`GET /gui/api/executors/launch/{task_id}` every 4 s until the task ends, and shows the
-state, the last attempt, its notes and evidence, and a link to the recorded session in
-«Sesiones». Running the executor spends that app's quota; the framework does not read
+and its reason are shown. While the app works, the chat is the tracking: under the person's message, the
+app's bubble says «Working · 3 min 12 s» (the page names the launch with `launch_ref`
+and reads `GET /gui/api/executors/launch/{task_id}` every 4 s, also while the launch
+request is still open), then «Done · <time> · <tokens>» or the failure, and the answer
+follows as another bubble. In advanced mode the card under the chat shows the state,
+the last attempt, its notes and evidence, and, under «Technical details», a link to
+the recorded session in «Sesiones»; in simple mode the failed run keeps its status and
+last-attempt lines as a small bubble and the card only folds the raw values. Running the executor spends that app's quota; the framework does not read
 or change the app's own settings.
 
 **The chat follows the run.** After **Lanzar** or «Continuar una ejecución», the
@@ -1006,8 +1010,8 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/setup/status` | For «Apps y agentes»: whether launching is allowed (`gui_allow_launch`) and the console is supported, the read-only presence of each permission template, and the fixed, dated install and sign-in plans (read only; no template file is read, only checked for presence). |
 | `POST /gui/api/setup/console` | Open the visible Windows console for a fixed `install` or `login` step of a tool; the body is only `{"id", "step"}` (any other field is 422, an unsupported step 400). It answers `202` with a `console_id` as soon as the console starts, without waiting for it to close (`200` when the step has nothing to open). It answers `403 launch_disabled` when `gui_allow_launch` is off, `409 console_already_open` while another console is open and `409 launch_unsupported` outside Windows. |
 | `GET /gui/api/setup/console` | State of the latest console: `none`, `open`, `closed` (with the exit code and the new measurement) or `failed` (read only). |
-| `POST /gui/api/executors/launch` | Launch a «Sesión única» task with an executor; the body needs `confirmed: true` (otherwise 409 `confirmation_required`) and Copilot needs a `model`. It creates the task and calls the executor service with its checks. |
-| `GET /gui/api/executors/launch/{task_id}` | Status of that task and its attempts, for the follow-up (read only). |
+| `POST /gui/api/executors/launch` | Launch a «Sesión única» task with an executor; the body needs `confirmed: true` (otherwise 409 `confirmation_required`) and Copilot needs a `model`. It creates the task and calls the executor service with its checks. An optional `launch_ref` (32 lowercase hex) names the task `gui-executor-<launch_ref>`; a reused one answers 409 `launch_ref_used` and creates nothing, a malformed one 422. It grants nothing: the token and `confirmed: true` still decide. |
+| `GET /gui/api/executors/launch/{task_id}` | Status of that task and its attempts, for the follow-up in the chat, also while the launch request is open (404 until the task exists; read only). |
 | `GET /gui/api/composer/executors` | Models and efforts that each enabled executor admits, for the executor choice. |
 | `GET /gui/api/runs/{id}/usage` | Token and cost details for the right panel. |
 | `GET /gui/api/runs/{id}/steps/{step_id}/attempts` | Completed attempts of one step (producer, input, output, review, tokens). |

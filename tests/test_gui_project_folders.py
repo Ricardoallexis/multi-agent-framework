@@ -619,8 +619,10 @@ def test_the_executor_session_launches_in_the_chosen_folder():
     assert out["chosenPill"] == "Can edit"
     assert out["withFolder"]["text"].startswith("site-web (Can edit)") and SITE in out["withFolder"]["text"]
     assert out["withFolder"]["title"] == SITE
-    assert out["launch"] == {"task": "Fix the page title", "executor_id": "codex_cli", "model": "gpt-test", "effort": None,
-                             "confirmed": True, "folder_id": "fld-1"}
+    launch = dict(out["launch"])
+    assert re.fullmatch(r"[0-9a-f]{32}", launch.pop("launch_ref"))       # GUI5-T39a: the launch's name, nothing else new
+    assert launch == {"task": "Fix the page title", "executor_id": "codex_cli", "model": "gpt-test", "effort": None,
+                      "confirmed": True, "folder_id": "fld-1"}
 
 
 @needs_node

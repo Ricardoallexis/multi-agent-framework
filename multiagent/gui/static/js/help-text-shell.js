@@ -466,7 +466,7 @@ export const HELP = {
       "Sending launches with what “Where” shows: app, model, effort, quota, and folder. Your send is the approval.",
       "It only asks you to confirm when the task can edit the folder, the quota is nearly used up, or the app brings a quota warning.",
       "Antigravity shows its notice and follows its switch, disabled credit use, and quota thresholds.",
-      "Tracking checks the task status and links to its session in Sessions."
+      "The chat shows the time and the status while the app works; in advanced mode, the technical details link to its session."
     ]
   },
 

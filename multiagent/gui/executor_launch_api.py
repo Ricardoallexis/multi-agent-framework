@@ -29,6 +29,24 @@ class ExecutorLaunchBody(BaseModel):
     accept_quota_warning: StrictBool = False
     # GUI5-T26: the registered project folder the app works in; checked live before any task is made.
     folder_id: str | None = Field(default=None, min_length=1, max_length=64)
+    # GUI5-T39a: the name the page gives this launch (32 lowercase hex), so it can read the task while this POST is still
+    # open. Only a name: it grants nothing, and a name already used is refused before anything is made.
+    launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+
+
+def _launch_ref_used() -> ServiceError:
+    return ServiceError("launch_ref_used", "This launch reference was already used; nothing was started.", status=409,
+                        details={"field": "launch_ref"})
+
+
+def _task_exists(services, task_id: str) -> bool:
+    try:
+        services.tasks.get_task(task_id)
+    except ServiceError as exc:
+        if exc.status == 404:
+            return False
+        raise
+    return True
 
 
 def add_executor_launch_routes(api: APIRouter, services) -> None:
@@ -90,11 +108,20 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             continuity["folder_id"] = body.folder_id
             file_scope = ["."] if folder.get("permission") == "write" else []
 
-        identity = uuid4().hex
+        identity = body.launch_ref or uuid4().hex   # GUI5-T39a: the page's name for this launch, else a random one
         group_id = "GuiExec-" + identity
         task_id = "gui-executor-" + identity
         title = short_title(task) or "Single session with executor"  # GUI5-T31a: the person's own words, short
-        services.tasks.create_group(group_id, title, actor="user:operator", authorized=True)
+        if body.launch_ref is not None and _task_exists(services, task_id):
+            raise _launch_ref_used()
+        try:
+            services.tasks.create_group(group_id, title, actor="user:operator", authorized=True)
+        except ServiceError as exc:
+            # GUI5-T39a: the group is made in one transaction that checks it is new, so a name used before (or by two POSTs
+            # at once) is refused here and nothing is created, started or changed.
+            if body.launch_ref is not None and exc.status == 409:
+                raise _launch_ref_used() from exc
+            raise
         services.tasks.create_task(group_id, task_id, title, actor="user:operator",
                                    objective=task, continuity=continuity, file_scope=file_scope)
         try:

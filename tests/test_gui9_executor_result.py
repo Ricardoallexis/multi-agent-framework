@@ -1,6 +1,10 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""The executor tracking card renders summaries and report fields as text."""
+"""The executor tracking renders summaries and report fields as text.
+
+GUI5-T39a: the chat is the tracking. The app's bubbles (the status line, then the answer with its report card) are the
+messages of the conversation; the card under it keeps the raw values under «Technical details», and in simple mode it is
+nothing else."""
 from pathlib import Path
 import json
 import re
@@ -16,8 +20,8 @@ STATIC = Path(__file__).resolve().parents[1] / "multiagent/gui/static"
 
 
 def render_tracking(tmp_path, mode):
-    """Calls SingleExecutorSession with a launched task (seeded hook state, no DOM) and splits the card's text in two: what
-    the person reads and what «Technical details» folds away."""
+    """Calls SingleExecutorSession with a launched task (seeded hook state, no DOM) and splits its text in three: the chat
+    (the messages of the conversation), the rest the person reads, and what «Technical details» folds away."""
     js = STATIC / "js"
     source = (js / "new-session.js").read_text(encoding="utf-8")
     source = re.sub(r'from "\./([^"]+)"', lambda m: "from " + json.dumps((js / m.group(1)).as_uri()), source)
@@ -41,7 +45,7 @@ globalThis.__states = {{8: {{task_id: "t1", launch: {{outcome: "started"}}}},
 const mod = await import({json.dumps((tmp_path / 'ns.mjs').as_uri())});
 const tree = mod.SingleExecutorSession({{token: "t", mock: false, connections: {{connections: []}},
   task: "do it", onTaskChange() {{}}, projects: [], onProject() {{}}, onMode() {{}}, onForm() {{}}, onBack() {{}}}});
-const shown = [], folded = [], opened = [];
+const chat = [], shown = [], folded = [], opened = [];
 const walk = (node, into) => {{
   if (Array.isArray(node)) return node.forEach((child) => walk(child, into));
   if (node === null || node === undefined || typeof node !== "object") {{
@@ -49,10 +53,13 @@ const walk = (node, into) => {{
     return;
   }}
   if (node.type === "details") {{ opened.push(Boolean(node.props.open)); return walk(node.props.children, folded); }}
+  if (node.props && Array.isArray(node.props.messages)) {{
+    node.props.messages.forEach((message) => {{ if (message.role !== "user") walk([message.body, message.text], chat); }});
+  }}
   walk(node.props && node.props.children, into);
 }};
 walk(tree, shown);
-console.log(JSON.stringify({{ shown: shown.join(" "), folded: folded.join(" "), opened }}));
+console.log(JSON.stringify({{ chat: chat.join(" "), shown: shown.join(" "), folded: folded.join(" "), opened }}));
 """
     result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
                             encoding="utf-8", cwd=tmp_path, timeout=30)
@@ -63,26 +70,43 @@ console.log(JSON.stringify({{ shown: shown.join(" "), folded: folded.join(" "), 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
 def test_tracking_names_the_state_in_plain_words_and_folds_the_raw_values(tmp_path, mode):
-    # GUI5-T30: the card says «Pide cambios» and «Límite de uso alcanzado»; the raw task.state · task.status, the outcome,
-    # the evidence and the notes stay one click away under «Technical details» (open by default only in advanced mode).
+    # GUI5-T30: plain words outside, raw values folded. GUI5-T39a: the plain words are first the app's bubble in the chat
+    # (today's failure sentence); advanced mode has «Pide cambios» and «Límite de uso alcanzado» in the card, and simple mode
+    # keeps them as a small bubble under it. The raw task.state · task.status, the outcome, the evidence and the notes stay one click away under
+    # «Technical details» (open by default only in advanced mode).
     out = render_tracking(tmp_path, mode)
-    assert "Estado : Pide cambios" in out["shown"] or "Estado: Pide cambios" in out["shown"]
-    assert "Límite de uso alcanzado" in out["shown"]
+    assert out["chat"].startswith("Se alcanzó el límite de uso.")
+    if mode == "advanced":
+        assert out["chat"] == "Se alcanzó el límite de uso."
+        assert "Estado : Pide cambios" in out["shown"] or "Estado: Pide cambios" in out["shown"]
+        assert "Límite de uso alcanzado" in out["shown"]
+    else:
+        assert "Estado : Pide cambios" in out["chat"] or "Estado: Pide cambios" in out["chat"]
+        assert "Límite de uso alcanzado" in out["chat"]
+        assert "Pide cambios" not in out["shown"] and "Límite de uso alcanzado" not in out["shown"]
     for raw in ("needs_changes", "quota_exhausted", "stderr", "failure:"):
-        assert raw not in out["shown"], raw
+        assert raw not in out["shown"] and raw not in out["chat"], raw
     assert "needs_changes · needs_changes" in out["folded"] and "quota_exhausted" in out["folded"]
     assert "Salida de error:" in out["folded"]
     assert out["opened"] == [mode == "advanced"]
 
 
+def _answer_and_card(source: str) -> tuple[str, str]:
+    """The answer bubble's code and the tracking card's markup (GUI5-T39a)."""
+    answer = source.split("const answer = ", 1)[1].split("return html`", 1)[0]
+    card = source.split('aria-label="Seguimiento del ejecutor"', 1)[1].split("<${SessionBox}", 1)[0]
+    return answer, card
+
+
 def test_tracking_card_uses_optional_result_and_text_interpolation():
+    # GUI5-T39a: the answer is a bubble of the app under the status bubble, only when there is a result, as text.
     path = Path(__file__).resolve().parents[1] / "multiagent/gui/static/js/new-session.js"
     source = ui_text(path)
-    card = source.split('aria-label="Seguimiento del ejecutor"', 1)[1].split("</section>`,", 1)[0]
-    assert "tracking.data?.latest_result && html`" in card
-    assert "Respuesta del ejecutor" in card
-    assert "<p>${tracking.data.latest_result.summary}</p>" in card
-    assert "unsafeHTML" not in card and "innerHTML" not in card
+    answer, card = _answer_and_card(source)
+    assert answer.startswith("tracking.data?.latest_result || null;") and "if (answer) {" in answer
+    assert 'className: "ns-executor-response"' in answer
+    assert "<p>${answer.summary}</p>" in answer
+    assert "unsafeHTML" not in answer + card and "innerHTML" not in answer + card
     assert "Último intento" in source and "displayExecutorEvidence" in card
     assert "Salida de error:" in source and "latestAttempt?.notes" in card
     assert "source && session.readable && html`" in card
@@ -92,9 +116,8 @@ def test_tracking_card_shows_report_fields_with_read_only_artifacts():
     static = Path(__file__).resolve().parents[1] / "multiagent/gui/static"
     source = ui_text(static / "js/new-session.js")
     shared = (static / "js/text.js").read_text(encoding="utf-8")
-    card = source.split('aria-label="Seguimiento del ejecutor"', 1)[1].split("</section>`,", 1)[0]
-    assert "ReportCard" in card
-    assert "tracking.data.latest_result" in card
+    answer, _card = _answer_and_card(source)
+    assert "<${ReportCard} key=${answer.ref} result=${answer} token=${token} />" in answer
     assert re.search(r'import\s*\{[^}]*\breportArtifactUrl\b[^}]*\}\s*from\s*"\./text\.js";', source)
     assert "function reportArtifactUrl" not in source
     assert "reportArtifactUrl(path, result.task_id)" in source

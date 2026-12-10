@@ -366,6 +366,7 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       const outside = (node) => node === details ? "" : node.nodeType === 3 ? node.data : (node.childNodes || []).map(outside).join("");
       const launched = {{ body: calls.find((call) => call.path === "/gui/api/executors/launch").body,
         shown: outside(tracking), folded: details.textContent, open: details.hasAttribute("open"),
+        chat: Array.from(byClass(root, "ns-thread").childNodes).map((node) => node.textContent).join(" | "),   // GUI5-T39a: the plain words are the app's bubbles in the chat
         box: Boolean(byClass(root, "ns-composer")), typing: byId(root, "ns-composer-input").disabled,
         text: byId(root, "ns-composer-input").value }};
       const restart = allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === t("new_session.start_over"));
@@ -373,7 +374,8 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       await waitUntil(() => !byClass(root, "ns-executor-tracking"), 5000, "start over");
       const after = {{ typing: byId(root, "ns-composer-input").disabled, text: byId(root, "ns-composer-input").value }};
       console.log(JSON.stringify({{ box, pill, review, launched, after,
-        expected: {{ state: t("plans.taskState.needsChanges"), outcome: t("new_session.attempt.quota_exhausted") }} }}));
+        expected: {{ failure: t("new_session.executor_failure_quota"), state: t("plans.taskState.needsChanges"),
+          outcome: t("new_session.attempt.quota_exhausted") }} }}));
     """)
     assert out["box"] == {"composers": 1, "bar": ["ns-plus", "ns-executor-trigger", "btn ns-send"], "send": "Enviar y lanzar",
                           "where": True, "hidden": True, "inside": [True, True, True], "back": True, "apps": True}
@@ -382,9 +384,13 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
     assert out["review"]["launches"] == 1 and "Codex · gpt-test · Alto" in out["review"]["where"]
     launched = out["launched"]
     assert launched["body"]["effort"] == "high" and launched["body"]["confirmed"] is True
-    assert out["expected"]["state"] in launched["shown"] and out["expected"]["outcome"] in launched["shown"]
+    # GUI5-T39a: in simple mode the card under the chat only folds the raw values; the plain words are the app's bubble.
+    # (the failure sentence, «Status» and «Last attempt» are all still said in simple mode, as before this card)
+    for words in ("failure", "state", "outcome"):
+        assert out["expected"][words] in launched["chat"], words
+    assert launched["shown"].strip() == ""
     for raw in ("needs_changes", "quota_exhausted"):
-        assert raw not in launched["shown"] and raw in launched["folded"]
+        assert raw not in launched["chat"] and raw not in launched["shown"] and raw in launched["folded"]
     assert launched["open"] is False and launched["box"] is True and launched["typing"] is True and launched["text"] == ""
     assert out["after"] == {"typing": False, "text": ""}
 

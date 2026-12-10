@@ -34,6 +34,7 @@ import {
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
   effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
+  TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -128,10 +129,23 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   });
 }
 
+// GUI5-T39a: the bubble's clock is its own small component, so the one-second tick redraws only this span and not the
+// whole session; its timer stops when the run ends (the bubble leaves «Working») and when the screen goes away.
+function TrackClock({ started }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), TRACK_TICK_MS);   // the page's own clock: no network
+    return () => clearInterval(timer);
+  }, []);
+  return html`<span class="ns-track-clock" aria-hidden="true"> · ${elapsedClock(now - started)}</span>`;
+}
+
+// GUI5-T39a: a message may bring its own markup (body, built with html`` and so still text) and an extra class.
 function Messages({ messages }) {
   return html`<div class="ns-thread" role="log" aria-label=${t("new_session.conversation")}>
-    ${messages.map((message) => html`<div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")}>
-      <span class="sr-only">${message.role === "user" ? t("new_session.you_prefix") : t("new_session.assistant_prefix")}</span>${message.text}</div>`)}
+    ${messages.map((message) => html`<div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
+      + (message.className ? " " + message.className : "")}>
+      <span class="sr-only">${message.role === "user" ? t("new_session.you_prefix") : t("new_session.assistant_prefix")}</span>${message.body}${message.text}</div>`)}
   </div>`;
 }
 
@@ -1180,6 +1194,9 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
 // `confirmed: true` as «Approve and launch». The card still comes first, with one line per reason, when the task can edit the
 // folder, the quota is nearly used up or the app brings a quota warning (launchConfirmReasons). A refused launch gives
 // the text back to the box, and only one launch is posted at a time.
+// GUI5-T39a: the chat is the tracking: from the click, the app's bubble under the person's says «Working · <time>», the
+// attention, then «Done · <time> · <tokens>» or the failure, and the answer follows as a bubble. The card under the chat
+// keeps the plain state and the session link only in advanced mode; in simple mode it only folds the raw values.
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
@@ -1200,6 +1217,8 @@ function SingleExecutorSession({
   const [tracking, setTracking] = useState({ data: null, error: null });
   const [menuSeq, setMenuSeq] = useState(0);   // GUI5-T36: after tracking, so the seeded-hook tests keep their positions
   const [sentTask, setSentTask] = useState("");   // GUI5-T38: the text in the person's bubble (last, for the same reason)
+  // GUI5-T39a: the launch the chat follows ({ref, clickedAt}) and the bubble's clock (after sentTask, for the same reason).
+  const [run, setRun] = useState(null);
   const posting = useRef(false);                   // GUI5-T38: one launch POST at a time (two clicks, a repeated Enter)
 
   useEffect(() => {
@@ -1218,18 +1237,25 @@ function SingleExecutorSession({
     if (option) setModel(option.models?.[0] || "");   // GUI5-T36: the effort stays at the app's default ("")
   }, [executorId, composer.options, model]);
 
+  // GUI5-T39a: the chat follows the launch from the click. While the POST is open it reads the task of the page's own
+  // name (a 404 before the task exists, or any other error then, changes nothing on the screen); after it, the task the
+  // POST names. At most once every 4 s, no read at once (the POST's answer brings the status), none once the task ends,
+  // and a late read never takes a finished state back.
   const taskState = tracking.data?.task?.state;
+  const followId = launched?.task_id || (run?.ref ? launchTaskId(run.ref) : "");
+  const answered = Boolean(launched);
   useEffect(() => {
-    if (!launched || ["submitted", "accepted", "failed", "cancelled"].includes(taskState)) return undefined;
+    if (!followId || TRACK_FINAL_STATES.includes(taskState)) return undefined;
     let active = true;
-    const refresh = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(launched.task_id), token).then(
-      (data) => { if (active) setTracking({ data, error: null }); },
-      (failure) => { if (active) setTracking({ data: null, error: asError(failure) }); },
+    const refresh = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
+      (data) => {
+        if (active) setTracking((prev) => (TRACK_FINAL_STATES.includes(prev.data?.task?.state) ? prev : { data, error: null }));
+      },
+      (failure) => { if (active && answered) setTracking((prev) => ({ data: prev.data, error: asError(failure) })); },
     );
-    refresh();
-    const timer = setInterval(refresh, 4000);   // as the run thread: the GUI never polls every 2 s or faster
+    const timer = setInterval(refresh, TRACK_POLL_MS);   // as the run thread: the GUI never polls every 2 s or faster
     return () => { active = false; clearInterval(timer); };
-  }, [launched, token, taskState]);
+  }, [followId, answered, token, taskState]);
 
   const picker = buildModelPicker(connections);
   const choices = picker.executors.concat(picker.disconnected.filter((item) => item.kind === "executor"));
@@ -1286,9 +1312,16 @@ function SingleExecutorSession({
 
   // GUI5-T38: the launch POST, the same body as before. Only the card's button accepts agy's floor warning, as before; a
   // refused launch (409, 422, a limit) shows today's error and gives the whole text back to the box.
+  // GUI5-T39a: the POST carries the launch's name, and from the click the app's bubble counts the time under the person's;
+  // an approved card gives way to it at once.
   async function post(text, acceptWarning) {
     if (posting.current) return;
     posting.current = true;
+    const ref = newLaunchRef();
+    const clickedAt = Date.now();
+    setRun({ ref, clickedAt });
+    setTracking({ data: null, error: null });
+    setReady(false);
     setBusy(true);
     setLaunchError(null);
     setLimitNotice(null);
@@ -1296,7 +1329,7 @@ function SingleExecutorSession({
       const result = await apiPost(
         EXECUTOR_LAUNCH_PATH,
         token,
-        executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id),
+        executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id, ref),
       );
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
@@ -1307,6 +1340,8 @@ function SingleExecutorSession({
       const err = asError(failure);
       setLaunchError(err);
       if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, connections));
+      setRun(null);                                  // GUI5-T39a: a refused launch takes the app's bubble away
+      setTracking({ data: null, error: null });
       setReady(false);
       setSentTask("");
       onTaskChange(text);
@@ -1336,6 +1371,7 @@ function SingleExecutorSession({
 
   function startOver() {   // GUI5-T30: after a launch, a clean screen with the same executor, model and effort
     setLaunched(null);
+    setRun(null);
     setTracking({ data: null, error: null });
     setReady(false);
     setSentTask("");
@@ -1406,6 +1442,31 @@ function SingleExecutorSession({
           onClick=${() => { close(); onBack(); }}><span><strong>${t("new_session.back_to_model_session")}</strong></span></button>`}
       </div>`} />`} />`;
 
+  // GUI5-T39a: the chat is the tracking. Under the person's bubble the app's says «Working · 3 min 12 s» (the clock is
+  // hidden from screen readers; a new state is a new node in the log, so it is announced), the attention when there is
+  // one, then «Done · <time> · <tokens>» or today's failure sentence; the answer follows as another bubble of the app.
+  const trackLine = run || launched ? executorTrackLine({ task: tracking.data?.task || null, launch: launched?.launch || null,
+    failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage }) : null;
+  const trackStarted = trackLine?.clock ? trackStart(tracking.data?.task || null, run?.clickedAt ?? null) : null;
+  const answer = tracking.data?.latest_result || null;
+  const thread = [{ id: "task", role: "user", text: sentTask || task }];
+  if (trackLine) {
+    thread.push({ id: "track", role: "bot", className: "ns-track" + (trackLine.phase === "failed" ? " ns-track-failed" : ""),
+      body: html`<span class="ns-track-state" key=${trackLine.phase}>${trackLine.text}</span>${trackStarted !== null
+        ? html`<${TrackClock} started=${trackStarted} />` : null}` });
+  }
+  // The plain «Status» and «Last attempt» lines a failed (or paused) run showed in simple mode stay, as a small bubble
+  // under the app's (advanced mode has them in the card): only the session links and «waiting for the session» moved.
+  if (simple && launched && ["failed", "other"].includes(trackLine?.phase) && (tracking.data?.task || attemptOutcome)) {
+    thread.push({ id: "detail", role: "bot", className: "ns-track-detail", body: html`
+      ${tracking.data?.task && trackLine.phase !== "other" && html`<span class="ns-track-line">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</span>`}
+      ${attemptOutcome && html`<span class="ns-track-line">${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</span>`}` });
+  }
+  if (answer) {
+    thread.push({ id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
+      <${ReportCard} key=${answer.ref} result=${answer} token=${token} />` });
+  }
+
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class="ns-intro">
       ${simple
@@ -1420,10 +1481,9 @@ function SingleExecutorSession({
       <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
-    ${(ready || launched || busy) && html`<${Messages} messages=${[{ id: "task", role: "user", text: sentTask || task }]} />`}
+    ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
-    ${busy && !ready && html`<p class="muted small ns-launching" role="status">${t("new_session.launching")}</p>`}
     ${ready && !launched && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
       ${simple
         ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
@@ -1449,35 +1509,27 @@ function SingleExecutorSession({
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch")} onClick=${edit}>${t("new_session.edit")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} />
     </section>`}
-    ${launched && html`<section class="ns-executor-tracking panel" aria-label=${t("new_session.executor_tracking")}>
-      ${simple
-        ? html`<h3 class="ns-panel-title">${t("new_session.task_tracking")}</h3>`
-        : html`<h4>${t("new_session.task_tracking")}</h4>`}
+    ${launched && html`<section class=${"ns-executor-tracking" + (simple ? "" : " panel")} aria-label=${t("new_session.executor_tracking")}>
+      ${!simple && html`<h4>${t("new_session.task_tracking")}</h4>`}
       ${tracking.error && html`<p class="message error" role="alert">${errorText(tracking.error)}</p>`}
-      ${tracking.data?.task && html`<p role="status">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</p>`}
-      ${tracking.data?.latest_result && html`<div class="ns-executor-response">
-        <strong>${t("new_session.executor_response")}</strong>
-        <p>${tracking.data.latest_result.summary}</p>
-        <${ReportCard} key=${tracking.data.latest_result.ref} result=${tracking.data.latest_result} token=${token} />
-      </div>`}
-      ${attemptOutcome && html`<p>${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</p>`}
-      ${failureText && html`<p class="message error" role="alert">${failureText}</p>`}
-      ${(tracking.data?.task || attemptOutcome || latestAttempt?.evidence || launched.launch?.evidence
+      ${!simple && tracking.data?.task && html`<p>${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</p>`}
+      ${!simple && attemptOutcome && html`<p>${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</p>`}
+      ${(!simple || tracking.data?.task || attemptOutcome || latestAttempt?.evidence || launched.launch?.evidence
         || (latestAttempt?.notes || launched.launch?.notes || []).length > 0) && html`<details class="ns-executor-details" open=${!simple}>
         <summary>${t("new_session.technical_details")}</summary>
         ${tracking.data?.task && html`<p class="muted small">${t("new_session.status")}: ${tracking.data.task.state} · ${tracking.data.task.status}</p>`}
         ${attemptOutcome && html`<p class="muted small">${t("new_session.last_attempt")}: ${attemptOutcome}</p>`}
         ${(latestAttempt?.evidence || launched.launch?.evidence) && html`<p class="muted small">${displayExecutorEvidence(latestAttempt?.evidence || launched.launch.evidence)}</p>`}
         ${(latestAttempt?.notes || launched.launch?.notes || []).map((note) => html`<p class="muted small" key=${note}>${displayExecutorNote(note)}</p>`)}
+        ${!simple && sessions.length === 0 && html`<p class="muted small">${t("new_session.waiting_for_session")}</p>`}
+        ${!simple && sessions.map((session) => {
+          const source = sessionLinks[session.executor_id];
+          return source && session.readable && html`<p key=${session.session_id}><a class="btn secondary"
+            href=${routeHref("sessions", source + ":" + session.session_id)}
+            ...${helpFor("chat.executor_launch")}>${t("new_session.open_session_in_sessions")}</a>
+            <${Help} topic="chat.executor_launch" compact=${true} /></p>`;
+        })}
       </details>`}
-      ${sessions.length === 0 && html`<p class="muted small">${t("new_session.waiting_for_session")}</p>`}
-      ${sessions.map((session) => {
-        const source = sessionLinks[session.executor_id];
-        return source && session.readable && html`<p key=${session.session_id}><a class="btn secondary"
-          href=${routeHref("sessions", source + ":" + session.session_id)}
-          ...${helpFor("chat.executor_launch")}>${t("new_session.open_session_in_sessions")}</a>
-          <${Help} topic="chat.executor_launch" compact=${true} /></p>`;
-      })}
     </section>`}
     <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }}
       onSubmit=${send} disabled=${ready || busy || Boolean(launched)}

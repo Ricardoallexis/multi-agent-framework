@@ -176,6 +176,16 @@
 .ns-executor-fields label { display: flex; flex: 1 1 14rem; flex-direction: column; gap: 4px; min-width: 0; }
 .ns-executor-fields select { width: 100%; min-width: 0; }
 .ns-executor-tracking p { margin: 0; overflow-wrap: anywhere; }
+/* GUI5-T39a: the app's bubble while it works is one short line; the clock keeps its width as the seconds change. The
+   answer is another bubble of the app, with the report card inside. */
+.ns-track { color: var(--muted); }
+.ns-track-state { color: var(--text); font-weight: 500; }
+.ns-track-failed .ns-track-state { color: var(--bad); }
+.ns-track-clock { font-variant-numeric: tabular-nums; }
+.ns-track-detail { color: var(--muted); }
+.ns-track-line { display: block; }
+.ns-msg.ns-executor-response { white-space: normal; }
+.ns-executor-response > p { margin: 0 0 8px; }
 
 /* GUI3-T06 / GUI5-T03: one task box with compact chip controls aligned vertically at 44 px. */
 /* Anchored like the run thread's box (.thread-composer): the page background behind the context row and the box, so text

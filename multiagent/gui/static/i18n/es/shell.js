@@ -533,7 +533,7 @@ export default {
       "Enviar lanza con lo que ves en «Dónde»: app, modelo, esfuerzo, cuota y carpeta. Tu envío es la aprobación.",
       "Solo pide confirmar si la tarea puede editar la carpeta, si la cuota está casi agotada o si la app trae un aviso de cuota.",
       "Antigravity muestra su aviso y respeta el interruptor, el uso de créditos desactivado y sus pisos de cuota.",
-      "El seguimiento consulta el estado de la tarea y enlaza su sesión en Sesiones."
+      "El chat muestra el tiempo y el estado mientras la app trabaja; en modo avanzado, los detalles técnicos enlazan su sesión."
     ]
   },
   "help.chat.limit_notice": {

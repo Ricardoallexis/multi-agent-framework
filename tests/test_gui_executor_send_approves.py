@@ -181,8 +181,10 @@ def test_a_read_only_folder_and_a_quota_at_half_launch_on_send_with_one_post_and
     assert before["where"] == {"text": "Where: " + summary, "title": summary, "label": "Where: " + summary}
     assert before["send"] == "Send and launch" and before["card"] is False
     assert after["posts"] == 1 and after["cards"] == 0
-    assert after["body"] == {"task": TASK, "executor_id": "codex_cli", "model": "gpt-test", "effort": None,
-                             "confirmed": True, "folder_id": "fld-1"}
+    body = dict(after["body"])
+    assert re.fullmatch(r"[0-9a-f]{32}", body.pop("launch_ref"))         # GUI5-T39a: the launch's name, nothing else new
+    assert body == {"task": TASK, "executor_id": "codex_cli", "model": "gpt-test", "effort": None,
+                    "confirmed": True, "folder_id": "fld-1"}
     assert after["box"] == ""                                              # criterion 5: the box is clean
     assert after["bubble"] == out["you"] + TASK                            # and the bubble shows what was sent
 
@@ -223,8 +225,10 @@ def test_a_folder_it_can_edit_shows_the_card_with_its_reason_and_posts_nothing_u
     assert out["edited"] == {"box": TASK, "bubble": None, "posts": 0}       # «Edit» gives the text back to the box
     launched = out["launched"]
     assert launched["posts"] == 1 and launched["card"] is False
-    assert launched["body"] == {"task": TASK, "executor_id": "codex_cli", "model": "gpt-test", "effort": None,
-                                "confirmed": True, "folder_id": "fld-1"}
+    body = dict(launched["body"])
+    assert re.fullmatch(r"[0-9a-f]{32}", body.pop("launch_ref"))         # GUI5-T39a: the launch's name, nothing else new
+    assert body == {"task": TASK, "executor_id": "codex_cli", "model": "gpt-test", "effort": None,
+                    "confirmed": True, "folder_id": "fld-1"}
     assert launched["box"] == "" and launched["bubble"] == out["you"] + TASK
 
 
@@ -347,8 +351,7 @@ def test_two_clicks_or_a_repeated_enter_make_one_post_while_the_first_one_runs()
       await pause(60);
       const during = { posts: launches().length, send: byClass(root, "ns-send").disabled, typing: box(root).disabled,
         box: box(root).value, bubble: bubble(root), card: Boolean(card(root)),
-        status: allElements(root).filter((node) => node.getAttribute?.("role") === "status").map((node) => node.textContent)
-          .includes(t("new_session.launching")) };
+        status: byClass(root, "ns-track-state")?.textContent === t("new_session.track_working") };   // GUI5-T39a
       release();
       await waitUntil(() => Boolean(byClass(root, "ns-executor-tracking")), 5000, "tracking");
       submit(root);

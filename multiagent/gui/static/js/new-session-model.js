@@ -17,9 +17,11 @@
 // Nothing here calls a model or the network, and nothing runs before «Lanzar».
 // GUI5-T36: the quota row of each app in the executor picker reuses the pure limits-chip model (no DOM either).
 // GUI5-T38: «nearly used up» is the «Uso» screen's threshold (usage-model.js, pure as well).
+// GUI5-T39a: the token count of a finished run reads like the agents panel («18.5 k tokens», subagents-text.js).
 import { formatQuotaLines, percentText } from "./quota-text.js";
 import { appLimitRows } from "./limits-chip-model.js";
 import { NEAR_LIMIT_PERCENT } from "./usage-model.js";
+import { compactTokens } from "./subagents-text.js";
 import { currentLanguage, t } from "./i18n.js";
 
 export const COMMANDS = ["workflow", "continuar", "ayuda"];
@@ -93,12 +95,92 @@ export function quotaRemainingLines(quota) {
 }
 
 // GUI5-T26: folderId is the project folder the person chose in «Folder»; the server checks it again before any task is made.
-export function executorLaunchBody(task, executorId, model, effort, acceptQuotaWarning = false, folderId = "") {
+// GUI5-T39a: launchRef is the name the page gives this launch, so it can read the task while the POST is still open.
+export function executorLaunchBody(task, executorId, model, effort, acceptQuotaWarning = false, folderId = "", launchRef = "") {
   return {
     task: String(task).trim(), executor_id: executorId, model: model || null, effort: effort || null, confirmed: true,
     ...(acceptQuotaWarning ? { accept_quota_warning: true } : {}),
     ...(folderId ? { folder_id: folderId } : {}),
+    ...(launchRef ? { launch_ref: launchRef } : {}),
   };
+}
+
+// GUI5-T39a: the chat is the tracking. The launch POST lasts the whole run, so the page names the launch itself (32
+// lowercase hex, the server's task is «gui-executor-<ref>») and reads its status while the POST is open: never faster
+// than every 4 s, and only until the task ends. The clock of the bubble moves every second on the page alone.
+export const TRACK_POLL_MS = 4000;
+export const TRACK_TICK_MS = 1000;
+export const TRACK_FINAL_STATES = ["submitted", "accepted", "failed", "cancelled"];
+const TRACK_WORKING_STATES = ["open", "ready", "claimed", "running"];
+
+// Without a random source the launch goes unnamed, as before: the bubble still counts from the click.
+export function newLaunchRef(source = globalThis.crypto) {
+  if (!source || typeof source.getRandomValues !== "function") return "";
+  const bytes = source.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export const launchTaskId = (ref) => "gui-executor-" + ref;
+
+// An attempt's usage as {total, input, output} (the shape compactTokens reads), or null: no figure is ever shown as 0.
+const tokenCount = (value) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null);
+export function attemptTokens(usage) {
+  if (!usage || typeof usage !== "object" || Array.isArray(usage)) return null;
+  const tokens = { total: tokenCount(usage.total_tokens), input: tokenCount(usage.input_tokens), output: tokenCount(usage.output_tokens) };
+  return tokens.total === null && tokens.input === null && tokens.output === null ? null : tokens;
+}
+
+export function attemptTokensText(usage) {
+  const tokens = attemptTokens(usage);
+  return tokens ? compactTokens(tokens) : "";
+}
+
+// «5 s», «3 min 12 s», «1 h 2 min»; a clock behind the server's never shows a negative time.
+export function elapsedClock(ms) {
+  const total = Math.floor((Number.isFinite(ms) && ms > 0 ? ms : 0) / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return t("new_session.track_clock_hours", { hours, minutes });
+  if (minutes > 0) return t("new_session.track_clock_minutes", { minutes, seconds });
+  return t("new_session.track_clock_seconds", { seconds });
+}
+
+const stampOf = (value) => {
+  const parsed = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(parsed) ? parsed : null;
+};
+
+// When the run began: the attempt's start (the last routing) or, before the task exists, the click; null when neither is known.
+export function trackStart(task, clickedAt) {
+  const routings = Array.isArray(task?.routings) ? task.routings : [];
+  return stampOf(routings[routings.length - 1]?.created_at) ?? (Number.isFinite(clickedAt) ? clickedAt : null);
+}
+
+// The line of the app's bubble: {phase, text, clock}. The time counts from the attempt's start (the last routing) or,
+// before the task exists, from the click; «Done» adds how long it took and the tokens when there is a figure. A failure
+// is today's sentence (failed); a state that is neither working nor done says its plain name.
+export function executorTrackLine({ task = null, launch = null, failed = "", clickedAt = null, now = Date.now(), usage = null } = {}) {
+  if (failed) return { phase: "failed", text: failed, clock: "" };
+  const attempts = Array.isArray(task?.attempts) ? task.attempts : [];
+  const started = trackStart(task, clickedAt);
+  const state = task?.state || (launch?.outcome === "submitted" ? "submitted" : "");
+  if (state === "submitted" || state === "accepted") {
+    const latest = attempts[attempts.length - 1] || null;
+    const ended = stampOf(latest?.created_at);
+    const tokens = attemptTokensText(latest?.usage) || attemptTokensText(usage);
+    const parts = [t("new_session.track_done"), started !== null && ended !== null ? elapsedClock(ended - started) : "", tokens];
+    return { phase: "done", text: parts.filter(Boolean).join(" · "), clock: "" };
+  }
+  if (task && !TRACK_WORKING_STATES.includes(task.state)) return { phase: "other", text: executorTaskStateText(task), clock: "" };
+  const attention = task?.continuity?.attention;
+  if (attention?.kind === "approval_pending") return { phase: "approval", text: t("new_session.track_approval"), clock: "" };
+  if (attention?.kind === "stalled") {
+    const quiet = stampOf(attention.last_output_at) ?? started ?? now;
+    const minutes = Math.max(1, Math.floor((now - quiet) / 60000));
+    return { phase: "stalled", text: t("new_session.track_stalled", { minutes }), clock: "" };
+  }
+  return { phase: "working", text: t("new_session.track_working"), clock: started === null ? "" : elapsedClock(now - started) };
 }
 
 // GUI5-T36: the executor picker is a list of apps and, beside the row, a panel with that app's models and effort.

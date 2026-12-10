@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -390,3 +391,94 @@ def test_node_quota_summary_reports_remaining_and_unknown_values():
     """)
     assert lines == ["Gemini · Semana: 72,5 % usado (queda 27,5 %) · reinicia el 20 nov, 00:00",
                      "Claude · Uso: desconocido"]
+
+
+# -------- GUI5-T39a: the page names its launch (launch_ref), so the chat can follow it while the POST is open --------
+
+REF = "0123456789abcdef0123456789abcdef"
+
+
+def gui_groups(world) -> list[dict]:
+    return [group for group in world.services.tasks.list_groups() if group["id"].startswith("GuiExec-")]
+
+
+def test_a_launch_ref_names_the_task_and_a_used_one_is_refused_with_nothing_new(world):
+    world.configure({"claude_cli"})
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=REF))
+    assert response.status_code == 200, response.text
+    assert response.json()["task_id"] == "gui-executor-" + REF
+    assert [group["id"] for group in gui_groups(world)] == ["GuiExec-" + REF]
+    before = (len(gui_tasks(world)), len(gui_groups(world)), len(world.fake_cli.calls("claude")))
+    again = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=REF))
+    assert again.status_code == 409, again.text
+    detail = again.json()["detail"]
+    assert detail["code"] == "launch_ref_used" and detail["details"]["field"] == "launch_ref"
+    assert (len(gui_tasks(world)), len(gui_groups(world)), len(world.fake_cli.calls("claude"))) == before
+    # The first task is left as it was: the refused second POST neither cancels nor restarts it.
+    assert world.services.tasks.get_task("gui-executor-" + REF)["state"] != "cancelled"
+    # A task of that name made elsewhere (another group) is a used name too: no empty group is left behind.
+    other = "fedcba9876543210fedcba9876543210"
+    world.services.tasks.create_group("Other", "Other", actor="user", authorized=True)
+    world.services.tasks.create_task("Other", "gui-executor-" + other, "Task", actor="user")
+    taken = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=other))
+    assert taken.status_code == 409 and taken.json()["detail"]["code"] == "launch_ref_used"
+    assert len(gui_groups(world)) == before[1] and len(world.fake_cli.calls("claude")) == before[2]
+
+
+@pytest.mark.parametrize("ref", ["xyz", "0123456789ABCDEF0123456789ABCDEF", REF[:-1], REF + "0", "g" * 32, " " + REF[1:],
+                                 REF[:-1] + "\n", 7, ""])
+def test_a_malformed_launch_ref_is_refused_before_anything_is_made(world, ref):
+    world.configure({"claude_cli"})
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=ref))
+    assert response.status_code == 422, (ref, response.text)
+    assert gui_tasks(world) == [] and gui_groups(world) == [] and world.fake_cli.calls() == []
+
+
+def test_without_a_launch_ref_the_task_id_stays_random(world):
+    world.configure({"claude_cli"})
+    ids = [world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli")).json()["task_id"]
+           for _ in range(2)]
+    assert ids[0] != ids[1]
+    for task_id in ids:
+        assert re.fullmatch(r"gui-executor-[0-9a-f]{32}", task_id), task_id
+    # null is the same as leaving it out
+    plain = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=None))
+    assert plain.status_code == 200 and plain.json()["task_id"] not in ids
+
+
+def test_a_launch_ref_grants_nothing_the_token_and_the_confirmation_still_decide(world):
+    world.configure({"claude_cli"})
+    assert world.client.post(GUI_LAUNCH, json=launch_body("claude_cli", launch_ref=REF)).status_code == 401
+    unconfirmed = world.client.post(GUI_LAUNCH, headers=world.auth,
+                                    json={"task": "Summarize this.", "executor_id": "claude_cli", "launch_ref": REF})
+    assert unconfirmed.status_code == 409 and unconfirmed.json()["detail"]["code"] == "confirmation_required"
+    assert world.client.get(GUI_LAUNCH + "/gui-executor-" + REF).status_code == 401
+    assert gui_tasks(world) == [] and gui_groups(world) == [] and world.fake_cli.calls() == []
+    # Refused before any task: the same ref still works for the real launch.
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=REF))
+    assert response.status_code == 200 and response.json()["task_id"] == "gui-executor-" + REF
+
+
+def test_the_named_task_can_be_read_while_its_launch_post_is_still_open(world):
+    # What the chat reads every 4 s: the task exists, runs, and says when its attempt started, before the POST returns.
+    world.configure({"antigravity_cli"})
+    world.fake_agy.set(run={"stdout": good_run(), "sleep": 1.5})
+    url = GUI_LAUNCH + "/gui-executor-" + REF
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(world.client.post, GUI_LAUNCH, headers=world.auth,
+                            json=launch_body("antigravity_cli", launch_ref=REF))
+        deadline = time.monotonic() + 8
+        while not world.fake_agy.runs() and time.monotonic() < deadline:
+            time.sleep(0.02)
+        assert world.fake_agy.runs(), "the launch did not reach the fake agy binary"
+        during = world.client.get(url, headers=world.auth)
+        assert not first.done(), "the POST returned before the run ended"
+        assert during.status_code == 200, during.text
+        task = during.json()["task"]
+        assert task["task_id"] == "gui-executor-" + REF and task["state"] == "running"
+        assert task["routings"] and task["routings"][-1]["created_at"]
+        assert task["attempts"] == []
+        finished = first.result(timeout=30)
+        assert finished.status_code == 200, finished.text
+    after = world.client.get(url, headers=world.auth).json()["task"]
+    assert after["state"] != "running" and after["attempts"][-1]["created_at"] >= task["routings"][-1]["created_at"]

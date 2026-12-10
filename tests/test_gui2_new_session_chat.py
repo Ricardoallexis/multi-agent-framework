@@ -138,8 +138,12 @@ def test_the_model_is_pure_and_matching_is_deterministic_with_no_dead_hooks():
         'import { formatQuotaLines, percentText } from "./quota-text.js";',
         'import { appLimitRows } from "./limits-chip-model.js";',   # GUI5-T36: pure as well (test_gui9_limits_chip.py)
         'import { NEAR_LIMIT_PERCENT } from "./usage-model.js";',   # GUI5-T38: pure as well (test_gui10_usage.py)
+        'import { compactTokens } from "./subagents-text.js";',     # GUI5-T39a: text only (checked below)
         'import { currentLanguage, t } from "./i18n.js";',
     ]
+    tokens_text = source("subagents-text.js")                       # GUI5-T39a: «18.5 k tokens» touches no page or network
+    for forbidden in ("fetch(", "apiPost", "apiGet", "document.", "window.", "localStorage"):
+        assert forbidden not in tokens_text, forbidden
     assert re.findall(r"^import\b.*$", source("usage-model.js"), re.M) == [   # GUI5-T38: and it imports nothing else
         'import { currentLanguage, t } from "./i18n.js";',
     ]

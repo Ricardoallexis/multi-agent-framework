@@ -313,9 +313,11 @@ def test_simple_subview_panels_stay_one_heading_level_below_the_h2():
     single = source[source.index("export function SingleSession("):source.index("function ReportCard(")]
     executor = source[source.index("function SingleExecutorSession("):source.index("export function NewSession(")]
     assert 'headingLevel=${currentMode() === "simple" ? 3 : 4}' in single
-    for key in ("confirm_this_launch", "task_tracking"):
-        assert f'<h3 class="ns-panel-title">${{t("new_session.{key}")}}</h3>' in executor
-        assert f'<h4>${{t("new_session.{key}")}}</h4>' in executor
+    assert '<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>' in executor
+    assert '<h4>${t("new_session.confirm_this_launch")}</h4>' in executor
+    # GUI5-T39a: in simple mode the chat is the tracking, so the tracking title is only the advanced card's h4.
+    assert '<h3 class="ns-panel-title">${t("new_session.task_tracking")}</h3>' not in executor
+    assert '${!simple && html`<h4>${t("new_session.task_tracking")}</h4>`}' in executor
     preview = create[create.index("export function PreviewPanel("):create.index("export function CreateRun(")]
     assert "headingLevel = 4" in preview and '<h3 id="preview-title" class="ns-panel-title">' in preview
     assert '<h4 id="preview-title">' in preview and "headingLevel=${headingLevel + 1}" in create

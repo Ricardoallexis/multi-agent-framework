@@ -78,7 +78,9 @@ console.log(JSON.stringify(view));
 def test_tracking_puts_explanation_before_collapsed_diagnostics():
     source = (STATIC_DIR / "js" / "new-session.js").read_text(encoding="utf-8")
     component = source.split("function SingleExecutorSession(", 1)[1].split("export function NewSession(", 1)[0]
-    assert component.index("${failureText}") < component.index("${displayExecutorEvidence(")
+    # GUI5-T39a: the explanation is the app's bubble in the chat (executorTrackLine's «failed»), above the card's details.
+    assert component.index("failed: failureText") < component.index("${displayExecutorEvidence(")
+    assert component.index("<${Messages} messages=${thread} />") < component.index("${displayExecutorEvidence(")
     assert 't("new_session.technical_details")' in component
 
 
@@ -115,6 +117,8 @@ const walk = (node) => {{
     return;
   }}
   if (node.type === "details") seen.push("<details>");
+  // GUI5-T39a: the chat's messages (the app's bubble says the failure) are props of Messages, not children.
+  if (node.props && Array.isArray(node.props.messages)) node.props.messages.forEach((message) => walk([message.body, message.text]));
   walk(node.props && node.props.children);
 }};
 walk(tree);
