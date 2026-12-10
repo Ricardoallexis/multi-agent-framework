@@ -19,7 +19,8 @@ CORE_SHEETS = [
 # marked by aria-current and the accent bar like the other rows. Recent cards use a border, hover,
 # focus ring, and arrow to identify their destination without an underline.
 ALLOWED_NO_UNDERLINE = {".skip-link", ".side-item", ".session-row", "a.btn", ".ns-card", ".sub-item",
-                        ".side .views a.side-link", ".ns-recent-card", ".ns-folder-session"}
+                        ".side .views a.side-link", ".ns-recent-card", ".ns-folder-session",
+                        ".side-group-name"}
 
 
 def all_sheets():
