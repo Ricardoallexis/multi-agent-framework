@@ -44,8 +44,18 @@ COPILOT, ANTIGRAVITY, CODEX = "copilot_cli", "antigravity_cli", "codex_cli"     
 PROGRESS_ADAPTERS = (COPILOT, ANTIGRAVITY, CODEX)
 
 # The tables of the contract (section 2): an app's name in, a code out.
-_COPILOT_TOOLS = {"view": READING, "grep": SEARCHING, "glob": SEARCHING, "create": EDITING, "apply_patch": EDITING,
-                  "powershell": RUNNING_COMMAND}
+# Each added name says on its row whether it was seen in a real capture; `bash` was not.
+_COPILOT_TOOLS = {
+    "view": READING, "grep": SEARCHING, "glob": SEARCHING,
+    "create": EDITING, "apply_patch": EDITING, "powershell": RUNNING_COMMAND,
+    "edit": EDITING,                 # real capture
+    "rg": SEARCHING,                 # real capture
+    "grep_search": SEARCHING,        # real capture
+    "file_search": SEARCHING,        # real capture
+    "search_code_subagent": SEARCHING,  # real capture
+    "task": UNKNOWN,                 # real capture; a subagent can do different kinds of work
+    "bash": RUNNING_COMMAND,         # no capture; shell counterpart of powershell
+}
 _COPILOT_EVENTS = {"assistant.reasoning_delta": THINKING, "assistant.message_delta": WRITING_ANSWER}
 _AGY_TOOLS = {"read_file": READING, "edit_file": EDITING, "write_file": EDITING, "run_command": RUNNING_COMMAND,
               "search_web": SEARCHING}
