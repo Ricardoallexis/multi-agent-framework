@@ -60,7 +60,7 @@ function OfficeAskButton({ officeId, area = null }) {
 }
 
 function OfficeCard({ office, detail, detailError, scene, offline, token, onImport, onChanged, privacyOpenFor, mode }) {
-  const rows = officeRows(scene, detail?.requirements);
+  const rows = officeRows(scene, detail?.requirements, mode);
   const simple = mode === "simple";
   const [busy, setBusy] = useState(false);
   const [includeCode, setIncludeCode] = useState(false);

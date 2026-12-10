@@ -155,7 +155,17 @@ export function PaceSentences({ plans }) {
 
 // The budget of each API provider, changed here (USO-T07). An empty amount is «sin presupuesto», 0 is «no gastar». The form
 // sends nothing while it matches what the server holds. Saving replaces the budgets that came from the environment.
+// GUI5-T31b: one budget that came from the environment. The simple mode says what it limits, how much and what happens, no id.
+export function budgetLine(budget, mode = "advanced") {
+  const how = t("usage.budget.mode." + budget.mode);
+  if (mode !== "simple") return `${budget.id} · ${budget.scope} · ${money(budget.amount)} · ${how}`;
+  const scope = ["month", "project", "run"].includes(budget.scope) ? t("usage.budget.scope." + budget.scope) : t("usage.budget.scope.other");
+  return `${scope} · ${money(budget.amount)} · ${how}`;
+}
+
 export function BudgetSettings({ token }) {
+  const [mode, setMode] = useState(currentMode);
+  useEffect(() => onModeChange(setMode), []);
   const [state, setState] = useState({ loading: true, data: null, error: "" });
   const [rows, setRows] = useState([]);
   const [saving, setSaving] = useState(false);
@@ -197,7 +207,7 @@ export function BudgetSettings({ token }) {
     ${state.loading ? html`<p role="status">${t("usage.budget.loading")}</p>` : data && html`<form class="usage-budget-form" onSubmit=${save}>
       <p class="muted small usage-budget-source">${t("usage.budget.source", { source: sourceText(data.source) })}</p>
       ${environmentBudgets.length > 0 && html`<div class="usage-budget-environment"><p class="muted small">${t("usage.budget.environment_note")}</p>
-        <ul>${environmentBudgets.map((budget) => html`<li key=${budget.id}>${budget.id} · ${budget.scope} · ${money(budget.amount)} · ${t("usage.budget.mode." + budget.mode)}</li>`)}</ul></div>`}
+        <ul>${environmentBudgets.map((budget) => html`<li key=${budget.id}>${budgetLine(budget, mode)}</li>`)}</ul></div>`}
       <div class="usage-budget-rows">${rows.map((row) => {
         const parsed = parseAmount(row.amount);
         const id = "usage-budget-" + row.provider;

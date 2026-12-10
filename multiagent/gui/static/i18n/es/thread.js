@@ -199,6 +199,7 @@ export default {
   "thread.acp.start.title_named": "Nueva conversación con {name}",
   "thread.acp.start.title_generic": "Nueva conversación ACP",
   "thread.acp.start.area": "Paquete del área:",
+  "thread.acp.start.folder": "Trabaja en la carpeta {name}",
   "thread.acp.start.label": "Tu primer mensaje",
   "thread.acp.start.button": "Empezar conversación",
   "thread.acp.start.starting": "Empezando…",

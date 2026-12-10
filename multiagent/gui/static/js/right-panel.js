@@ -59,7 +59,7 @@ export function RightPanel({ token, route, onDot }) {
   const [modes, setModes] = useState(() => readCardModes());   // «Personalizar» changes them (GUI3-T07)
   useEffect(() => onChoiceChange((change) => { if (change.modes) setModes(change.modes); }), []);
   const shown = shownCards(cards, modes, contents);
-  const where = contextWhere(subject, data);
+  const where = contextWhere(subject, data, currentMode());
   const bar = subject && subject.kind === "run" && data && data.run ? stepBar(data.run.steps, [], data.run.status) : null;   // AVZ-T04: what the run view already loaded
   const dot = Boolean(subject) && anyContent(cards, modes, contents);
   useEffect(() => { if (typeof onDot === "function") onDot(dot); }, [dot]);
@@ -67,7 +67,7 @@ export function RightPanel({ token, route, onDot }) {
     <h2 class="sr-only">${t("panel.context")}</h2>
     <${ContextGroup} title=${t("panel.where_heading")} shown=${where.length > 0}>
       <dl class="rp-where">
-        ${where.map((row) => html`<div class="rp-where-row" key=${row.label}><dt>${row.label}</dt><dd>${row.value}</dd></div>`)}
+        ${where.map((row) => html`<div class="rp-where-row" key=${row.label}><dt>${row.label}</dt><dd title=${row.title || null}>${row.value}</dd></div>`)}
       </dl>
     <//>
     <${ContextGroup} title=${t("panel.conversation_heading")} shown=${groupShown(shown, ["tokens"])}>

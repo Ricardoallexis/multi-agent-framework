@@ -7,6 +7,7 @@ import { html, useEffect, useMemo, useRef, useState } from "../../vendor/htm-pre
 import { ApiError, apiGet } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
+import { currentMode } from "../../js/gui-mode.js";
 import { onLanguageChange, t } from "../../js/i18n.js";
 import { officeHref, routeHref } from "../../js/route.js";
 import { HELP } from "./help.js";
@@ -50,11 +51,18 @@ function OfficePicker({ token }) {
     ${offices && offices.length > 0 && html`<p class="muted">${t("ext.floor_plan.picker")}</p>
       <ul class="floor-plan-offices">
         ${offices.map((office) => html`<li key=${office.id}>
-          <a class="btn secondary" href=${routeHref("floor_plan", office.id)} ...${helpFor("floor_plan.tabs")}>${office.name || office.id}</a>
+          <a class="btn secondary" href=${routeHref("floor_plan", office.id)} ...${helpFor("floor_plan.tabs")}>${officeLabel(office, "", currentMode())}</a>
         </li>`)}
       </ul>
       <${Help} topic="floor_plan.tabs" compact=${true} />`}
   </section>`;
+}
+
+// GUI5-T31b: the name of an office. Without a name, the advanced mode falls back to the id; the simple mode never shows it.
+export function officeLabel(office, fallbackId = "", mode = "advanced") {
+  const name = typeof office?.name === "string" ? office.name.trim() : "";
+  if (name) return name;
+  return mode === "simple" ? t("ext.floor_plan.unnamed_office") : String(office?.id || fallbackId || "");
 }
 
 function Plan({ token, officeId }) {
@@ -185,7 +193,7 @@ function Plan({ token, officeId }) {
   const names = new Map((usable ? scene.areas : []).map((area) => [String(area.id), areaName(area)]));
   const coordinatorState = usable ? stateInfo(scene.orchestrator?.state) : null;
   const progress = usable ? planProgress(scene) : "";
-  const officeName = usable ? String(scene.office?.name || scene.office?.id || officeId) : officeId;
+  const officeName = officeLabel(usable ? scene.office : null, officeId, currentMode());
   const entries = new Map();                            // what the line under the plan says about each position
   if (layout) {
     if (layout.coordinator) entries.set("coordinator", { kind: "coordinator", state: coordinatorState.text });

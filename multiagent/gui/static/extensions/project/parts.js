@@ -20,7 +20,20 @@ import {
 } from "./model.js";
 
 // One row of a list of tasks: opens the detail of the task. It is data, not an action, so it has no help of its own.
+// GUI5-T31b: the line under a task. The simple mode says who and when; the short id is for the advanced mode.
+export function taskMetaLine(task, project, mode = "advanced") {
+  const parts = mode === "simple" ? [] : [shortId(task.id, project.id)];
+  parts.push(whoText(task), dayText(task.due_at));
+  return parts.join(" · ");
+}
+
+// The «Id» fact of the detail of a task; nothing in the simple mode.
+export function taskIdFact(task, project, mode = "advanced") {
+  return mode === "simple" ? null : { label: t("ext.project.task_detail.id"), value: shortId(task.id, project.id) };
+}
+
 function TaskRow({ task, project, current, onOpen, verb = "", children }) {
+  const mode = useMode();
   return html`<li>
     <button type="button" class="project-task-row" data-help-exempt="data-row" aria-current=${current ? "true" : "false"}
       onClick=${() => onOpen(task.id)}>
@@ -28,7 +41,7 @@ function TaskRow({ task, project, current, onOpen, verb = "", children }) {
         <span class="project-title">${verb ? html`<span class="project-verb">${verb}</span> ` : null}${task.title}</span>
         <${StatusChip} ...${chipOf(task.label)} />
       </span>
-      <span class="project-meta">${shortId(task.id, project.id)} · ${whoText(task)} · ${dayText(task.due_at)}</span>
+      <span class="project-meta">${taskMetaLine(task, project, mode)}</span>
       ${children}
     </button>
   </li>`;
@@ -461,6 +474,7 @@ export function TaskDetail({ project, task: fetched, token, loading, error, noti
   const found = task ? index.get(task.id) : null;
   const depends = list(task?.depends_on);
   const dependents = list(task?.dependents);
+  const idFact = task ? taskIdFact(task, project, useMode()) : null;
   return html`<section class="project-detail" aria-labelledby="project-detail-title" aria-busy=${loading ? "true" : "false"}>
     <h4 id="project-detail-title" tabindex="-1" ref=${headingRef}>${t("ext.project.task_detail.title")}</h4><${Help} topic="project.task_detail" />
     ${error ? html`<p class="project-error" role="alert">${error}</p>` : null}
@@ -472,7 +486,7 @@ export function TaskDetail({ project, task: fetched, token, loading, error, noti
         <${StatusChip} ...${chipOf(task.label)} />
       </div>
       <dl class="project-facts">
-        <dt>${t("ext.project.task_detail.id")}</dt><dd>${shortId(task.id, project.id)}</dd>
+        ${idFact ? html`<dt>${idFact.label}</dt><dd>${idFact.value}</dd>` : null}
         ${found ? html`<dt>${t("ext.project.task_detail.stage")}</dt><dd>${found.stage.code} · ${found.stage.title}</dd>` : null}
         <dt>${t("ext.project.task_detail.phase")}</dt><dd>${task.phase || t("ext.project.phase.none")}</dd>
         <dt>${t("ext.project.filter.owner")}</dt><dd>${whoText(task)}</dd>

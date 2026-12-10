@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure view data helpers for Offices; no DOM, storage, or network access.
 import { t } from "../../js/i18n.js";
+import { sourceLabel } from "../../js/session-text.js";
 
 export const POLL_MS = 4000;
 export const LEVEL_TEXT = Object.freeze({
@@ -59,8 +60,28 @@ export function levelText(value) {
   return LEVEL_TEXT[value || "none"] || LEVEL_TEXT.none;
 }
 
-export function memberLine(member) {
+// GUI5-T31b: `member.worker` is the model id of the last step of the run (run_steps.model_id), not an executor id. The app is
+// read from the family the id starts with ("ollama:llama3" -> Ollama, "gemini-pro" -> Gemini). The names of the apps that have a
+// session are the ones the sessions screen already uses; the providers without a session use their own proper name.
+const PROVIDER_NAMES = Object.freeze({ gemini: "Gemini", openai: "OpenAI", gpt: "OpenAI", ollama: "Ollama" });
+const SESSION_APPS = ["claude", "codex", "copilot", "antigravity"];
+
+// The name of the app that works, or "" when the id is not recognised, so the caller can show a plain label and never the id.
+export function appNameFromModel(modelId) {
+  const family = /^[a-z]+/.exec(String(modelId || "").trim().toLowerCase());
+  if (!family) return "";
+  if (SESSION_APPS.includes(family[0])) return sourceLabel(family[0]);
+  return Object.hasOwn(PROVIDER_NAMES, family[0]) ? PROVIDER_NAMES[family[0]] : "";
+}
+
+export function memberLine(member, mode = "advanced") {
   if (member?.kind === "person") return t("ext.offices.member.person", { name: member.name || t("ext.offices.member.default_person") });
+  if (mode === "simple") {
+    const hasWorker = typeof member?.worker === "string" && member.worker !== "" && member.worker !== "—";
+    if (!hasWorker) return t("ext.offices.member.default_agent");
+    const app = appNameFromModel(member.worker);
+    return app ? t("ext.offices.member.worker_app", { app }) : t("ext.offices.member.working");
+  }
   const worker = member?.worker && member.worker !== "—"
     ? member.worker
     : member?.agent || member?.name || t("ext.offices.member.default_agent");
@@ -102,7 +123,7 @@ export function officeWorks(office, scene) {
   return !areas.some((area) => Array.isArray(area?.degraded) && area.degraded.length > 0);
 }
 
-export function officeRows(scene, requirements) {
+export function officeRows(scene, requirements, mode = "advanced") {
   if (!scene) return [];
   const coverage = new Map((Array.isArray(requirements?.areas) ? requirements.areas : [])
     .filter((area) => typeof area?.id === "string")
@@ -135,7 +156,7 @@ export function officeRows(scene, requirements) {
         key: "member:" + area.id + ":" + member.id,
         kind: "member",
         name: member.name || t("ext.offices.member.default"),
-        line: memberLine(member),
+        line: memberLine(member, mode),
         label: stateText(member.state || "idle", member.label),
         state: member.state || "idle",
       });

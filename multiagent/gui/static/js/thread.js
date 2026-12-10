@@ -14,6 +14,7 @@ import { parseBlock, startStream } from "./stream.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { acpStartHref, acpThreadHref, navigate, routeHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
+import { folderName } from "./context-where.js";   // GUI5-T31b
 import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, earlierReviewLabel, entryKey, followUpProjectName, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
   nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, saveFollowUpDraft, shortcutsFor, detailHref, conversationTitle,
   ACP_AGENTS_PATH, ACP_LIST_PATH, ACP_START_PATH, acpBundleOf, acpConsentReadPath, acpDeletePath, acpHistoryWarningKey, acpStartBody, acpStartFailure,
@@ -629,7 +630,7 @@ export function AcpStart({ token, bundle, agent = "" }) {
   const startTitle = acpText("thread.acp.start.title", acpWho(agent, agents));
   return html`<section class="ns thread-view acp-thread acp-start" aria-label=${startTitle}>
     <div class="thread-head"><h3>${startTitle}</h3></div>
-    <p class="acp-start-area">${t("thread.acp.start.area")} <code>${bundle}</code></p>
+    <${AcpArea} bundle=${bundle} mode=${currentMode()} />
     ${consent && consent.configured !== true && html`<p class="message acp-consent-note" role="status">${t("thread.acp.consent_missing")}
       <a class="acp-consent-link" href="#apps">${t("thread.acp.consent_link")}</a></p>`}
     <div class="acp-controls">
@@ -648,4 +649,10 @@ export function AcpStart({ token, bundle, agent = "" }) {
       </div>`}
     </div>`}
   </section>`;
+}
+
+// GUI5-T31b: the line with the folder of the conversation. The simple mode says the folder name and keeps the path in the tooltip.
+export function AcpArea({ bundle, mode = "advanced" }) {
+  if (mode === "simple") return html`<p class="acp-start-area" title=${bundle}>${t("thread.acp.start.folder", { name: folderName(bundle) })}</p>`;
+  return html`<p class="acp-start-area">${t("thread.acp.start.area")} <code>${bundle}</code></p>`;
 }
