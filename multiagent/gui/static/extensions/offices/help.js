@@ -170,7 +170,7 @@ export const HELP = {
   },
   "offices.ask": {
     "title": "Ask the office",
-    "hint": "Open New session with this office selected.",
+    "hint": "Open New chat with this office selected.",
     "more": [
       "Ask the office lets the coordinator prepare a draft plan.",
       "Ask this area opens its options in Single session.",

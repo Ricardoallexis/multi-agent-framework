@@ -39,8 +39,8 @@ SETUP = """
   import { sectionEntries, itemEntries, helpEntries, searchPalette, moveIndex, keyAction, openEntry, isPaletteKey } from %s;
   import { sessionItems, runItems } from %s;
   const navigation = {
-    primary: [{ id: "project", label: "Proyectos" }, { id: "apps", label: "Apps y agentes" }],
-    more: [{ id: "usage", label: "Uso" }, { id: "evaluation", label: "Evaluación" }, { id: "customize", label: "Personalizar" }],
+    primary: [{ id: "project", label: "Proyectos" }, { id: "apps", label: "Apps y modelos" }],
+    more: [{ id: "usage", label: "Uso" }, { id: "evaluation", label: "Evaluación" }, { id: "customize", label: "Ajustes" }],
   };
   const tabs = [{ id: "all", label: "Todo", route: ["pending", null] }, { id: "continuity", label: "Decisiones", route: ["continuity", null] }];
   const sessions = sessionItems([{ id: "claude:1", source: "claude", cwd: "C:/work/Tienda", status: "active", title: "Arreglar el carrito" }]);
@@ -57,7 +57,7 @@ def test_finds_sections_pending_tabs_sessions_runs_and_help_without_case_or_acce
       console.log(JSON.stringify({
         sections: labels(searchPalette(entries, "evaluacion")),
         extension: labels(searchPalette(entries, "apps")),
-        custom: searchPalette(entries, "personalizar").map((entry) => entry.route),
+        custom: searchPalette(entries, "ajustes").map((entry) => entry.route),
         tab: searchPalette(entries, "decisiones").map((entry) => [entry.kind, entry.route]),
         session: labels(searchPalette(entries, "CARRITO")),
         run: labels(searchPalette(entries, "review tienda")),
@@ -66,7 +66,7 @@ def test_finds_sections_pending_tabs_sessions_runs_and_help_without_case_or_acce
         both: labels(searchPalette(entries, "tienda")),
       }));
     """)
-    assert out["sections"] == ["Evaluación"] and out["extension"] == ["Apps y agentes"]
+    assert out["sections"] == ["Evaluación"] and out["extension"] == ["Apps y modelos"]
     assert out["custom"] == [["customize", None]]
     assert out["tab"] == [["tab", ["continuity", None]]]
     assert out["session"] == ["Arreglar el carrito"] and out["run"] == ["review_flow"]
@@ -91,7 +91,7 @@ def test_new_session_is_searchable_and_navigable_in_both_modes_without_duplicate
       const build = (mode) => sectionEntries(navigation, tabs, mode);
       console.log(JSON.stringify(["simple", "advanced"].map((mode) => ({
         mode,
-        found: searchPalette(build(mode), "New session").map(openEntry),
+        found: searchPalette(build(mode), "New chat").map(openEntry),
         routes: build(mode).map((entry) => JSON.stringify(entry.route)),
       }))));
     """.replace("__I18N__", uri("i18n.js")))
@@ -166,7 +166,7 @@ def shown_text(name: str) -> str:
 
 
 def test_the_palette_only_navigates_and_explains():
-    assert "Nueva sesión" in shown_text("command-palette-model.js") and "Área sin nombre" in shown_text("command-palette-model.js")
+    assert "Nuevo chat" in shown_text("command-palette-model.js") and "Área sin nombre" in shown_text("command-palette-model.js")
     for name in ("command-palette.js", "command-palette-model.js"):
         text = shown_text(name)
         for forbidden in ("apiPost", "apiGet", "fetch(", "/challenge", "/decision", "extensions/approvals", "Aprobar", "Permitir la consulta",

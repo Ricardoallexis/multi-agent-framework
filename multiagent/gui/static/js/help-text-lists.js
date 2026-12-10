@@ -673,7 +673,7 @@ export const HELP = {
     "hint": "Only unfinished steps appear, in order, each with a button.",
     "more": [
       "The product checks what is actually present on your computer. You do not mark steps by hand.",
-      "A finished step does not return. Connect and Activate open Apps and agents; nothing is activated here.",
+      "A finished step does not return. Connect and Activate open Apps and models; nothing is activated here.",
       "This list updates every few seconds."
     ]
   },

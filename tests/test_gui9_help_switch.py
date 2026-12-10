@@ -77,8 +77,8 @@ def test_the_texts_follow_the_language_and_are_computed_when_asked():
       const en = guide.guideBlocks();
       console.log(JSON.stringify({{ es, en, enKey: guide.shortcutRows()[1].text }}));
     """)
-    assert out["es"]["again"].startswith("Pulsa F1") and "Personalizar" in out["es"]["again"]
-    assert out["en"]["again"].startswith("Press F1") and "Customize" in out["en"]["again"]
+    assert out["es"]["again"].startswith("Pulsa F1") and "Ajustes" in out["es"]["again"]
+    assert out["en"]["again"].startswith("Press F1") and "Settings" in out["en"]["again"]
     assert len(out["en"]["intro"]) == 2 and out["enKey"] == "Hide or show the sidebar."
 
 

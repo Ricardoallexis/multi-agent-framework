@@ -1,7 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 export default {
-  "help.start.steps": {"title":"Pasos de Inicio","hint":"Solo se muestran los pasos que faltan, en orden. Cada uno trae su botón.","more":["El producto comprueba cada paso por lo que hay de verdad en tu equipo; no hay nada que marcar a mano.","Un paso hecho no vuelve a aparecer. «Conectar» y «Activar» te llevan a «Apps y agentes»: aquí no se activa nada.","Esta lista se actualiza sola cada pocos segundos."]},
+  "help.start.steps": {"title":"Pasos de Inicio","hint":"Solo se muestran los pasos que faltan, en orden. Cada uno trae su botón.","more":["El producto comprueba cada paso por lo que hay de verdad en tu equipo; no hay nada que marcar a mano.","Un paso hecho no vuelve a aparecer. «Conectar» y «Activar» te llevan a «Apps y modelos»: aquí no se activa nada.","Esta lista se actualiza sola cada pocos segundos."]},
   "help.start.times": {"title":"Tiempos de Inicio","hint":"La hora de cada paso hecho y los minutos desde el inicio.","more":["«Copiar» pone este texto tal cual en el portapapeles. No copia ninguna configuración.","Quien observa la prueba descuenta las descargas con su propio cronómetro."]},
   "help.start.real_models": {"title":"Pasar a modelos reales","hint":"Cambia el ajuste de modelos a reales. Se aplica al abrir Iniciar de nuevo.","more":["Los modelos reales pueden costar dinero o usar tu cuota. Antes de cambiar, esta pantalla te pide confirmar.","Se ofrece cuando ya probaste en Mock y ves el documento en el hilo.","Puedes volver a Mock aquí mismo cuando quieras."]},
   "help.start.office_example": {"title":"Instalar la oficina de ejemplo","hint":"Solo se ofrece en una copia del proyecto.","more":["La oficina se copia cuando pulsas el botón; no se instala al abrir el programa.","Sus equipos quedan propuestos y no se aprueba ninguno."]},
@@ -29,5 +29,5 @@ export default {
   "start.cancel": "Cancelar",
   "start.times": "Tiempos",
   "start.copy": "Copiar",
-  "start.discovery_note": "Aún no se han buscado las apps. Abre «Apps y agentes» y elige «Buscar una vez».",
+  "start.discovery_note": "Aún no se han buscado las apps. Abre «Apps y modelos» y elige «Buscar una vez».",
 };

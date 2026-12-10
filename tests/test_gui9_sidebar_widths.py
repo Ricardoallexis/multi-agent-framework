@@ -189,8 +189,8 @@ def test_new_texts_are_in_english_and_spanish_and_the_old_spanish_is_untouched()
         assert f'"shell.{key}"' in en and f'"shell.{key}"' in es, key
     assert '"shell.show_panel"' not in en and '"shell.show_panel"' not in es   # GUI5-T15: no edge tab, no label
     # the Spanish that already existed in the bar, letter by letter
-    for key, text in {"new_session": "Nueva sesión", "search": "Buscar", "more": "Más", "understood": "Entendido",
-                      "sessions_heading": "Sesiones", "view_all": "Ver todas", "customize": "Personalizar", "help": "Ayuda"}.items():
+    for key, text in {"new_session": "Nuevo chat", "search": "Buscar", "more": "Más", "understood": "Entendido",
+                      "sessions_heading": "Sesiones", "view_all": "Ver todas", "customize": "Ajustes", "help": "Ayuda"}.items():
         assert f'"shell.{key}": "{text}"' in es, key
 
 

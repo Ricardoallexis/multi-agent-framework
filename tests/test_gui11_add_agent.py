@@ -83,9 +83,9 @@ def view(language="en", **fields):
 
 @needs_node
 def test_simple_mode_has_a_line_and_a_link_but_no_form():
-    for language, line, link in (("en", "Advanced option. Turn on advanced mode in Customize to add your own agent.", "Open Customize"),
-                                 ("es", "Opción avanzada. Activa el modo avanzado en Personalizar para añadir tu propio agente.",
-                                  "Abrir Personalizar")):
+    for language, line, link in (("en", "Advanced option. Turn on advanced mode in Settings to add your own agent.", "Open Settings"),
+                                 ("es", "Opción avanzada. Activa el modo avanzado en Ajustes para añadir tu propio agente.",
+                                  "Abrir Ajustes")):
         out = node("console.log(JSON.stringify(render(component.AgentsSection({ mode: 'simple', token: 't' }))));", language)
         assert line in out["text"] and link in out["text"] and out["hrefs"] == ["#customize"]
         assert "AdvancedAgents" not in out["types"] and not {"form", "input", "textarea", "button"} & set(out["types"])

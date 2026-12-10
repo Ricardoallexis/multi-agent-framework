@@ -135,8 +135,8 @@ def test_the_colours_block_is_a_labelled_fieldset_of_radios_and_reset_returns_to
 def test_the_route_is_reserved_reachable_and_drawn():
     assert '"customize"' in re.search(r"const SECTION_IDS = \[(.*?)\]", read("route.js"))[1]
     assert '"customize"' in re.search(r"RESERVED_SECTIONS = \[(.*?)\]", read("extensions.js"))[1]
-    main = read("main.js")
-    assert '{ id: "customize", label: "Personalizar", icon: "settings", mode: "simple" }' in main   # SIM-T02: the mode is explicit
+    main = (JS / "main.js").read_text(encoding="utf-8")
+    assert '{ id: "customize", label: t("main.customize"), icon: "settings", mode: "simple" }' in main   # SIM-T02: the mode is explicit
     assert "const sections = allSections(mode);" in main      # GUI4-T13: the list is computed once and shared with the Sidebar
     assert "<${Customize} token=${token} sections=${sections} mode=${mode} />" in main
     shell = read("shell.js")

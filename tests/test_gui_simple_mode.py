@@ -418,8 +418,8 @@ def test_simple_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_s
                             cwd=STATIC_DIR, timeout=60)
     assert result.returncode == 0, result.stderr
     out = json.loads(result.stdout)
-    invite = {"en": "To see your Claude, Codex and Copilot sessions here, choose a project folder in “New session”.",
-              "es": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nueva sesión»."}
+    invite = {"en": "To see your Claude, Codex and Copilot sessions here, choose a project folder in “New chat”.",
+              "es": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nuevo chat»."}
     for lang in ("en", "es"):
         simple = out[f"simple_{lang}"]
         assert invite[lang] in simple, simple

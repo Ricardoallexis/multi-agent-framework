@@ -4,7 +4,7 @@
 
 export const HELP = {
   "apps.view": {
-    "title": "Apps and agents",
+    "title": "Apps and models",
     "hint": "See each model and executor status, and only the step that is missing.",
     "more": [
       "See whether each tool is installed, signed in or configured with a key, enabled, and using its permission template.",
@@ -76,7 +76,7 @@ export const HELP = {
     "hint": "This step changes a settings file, so it is available in advanced mode.",
     "more": [
       "Enabling a model and adding an API key change files on this computer.",
-      "Turn on advanced mode in Customize to see the exact lines. The viewer never edits those files for you."
+      "Turn on advanced mode in Settings to see the exact lines. The viewer never edits those files for you."
     ]
   },
   "apps.copy": {

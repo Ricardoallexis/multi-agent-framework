@@ -12,6 +12,6 @@ export default {
   "quick_guide.key_search": "Search screens, sessions, runs and help.",
   "quick_guide.key_close": "Close a dialog or a help explanation.",
   "quick_guide.again_heading": "Turn the help back on",
-  "quick_guide.help_again": "Press F1, press Help at the bottom of the sidebar, or open Customize and use the Help switch. This browser remembers your choice.",
+  "quick_guide.help_again": "Press F1, press Help at the bottom of the sidebar, or open Settings and use the Help switch. This browser remembers your choice.",
   "quick_guide.close": "Close",
 };

@@ -6,13 +6,13 @@ export default {
   "shell.instance_label_name": "Esta instancia se llama «{label}».",
   "shell.mock_title": "Resultados sintéticos, sin llamadas a modelos",
   "shell.nav_label": "Sesiones y ejecuciones",
-  "shell.customize": "Personalizar",
+  "shell.customize": "Ajustes",
   "shell.help": "Ayuda",
   "shell.panel": "Contexto",
   "shell.panel_has_content": " (hay contenido)",
   "shell.panel_aria": "Contexto de la sesión",
   "shell.sections": "Secciones",
-  "shell.new_session": "Nueva sesión",
+  "shell.new_session": "Nuevo chat",
   "shell.search": "Buscar",
   "shell.more": "Más",
   "shell.more_notice": "Las demás secciones están en «Más». Puedes fijarlas en la barra.",
@@ -38,7 +38,7 @@ export default {
   "shell.list_read_failed": "No se pudo leer la lista de {kinds}; se reintentará sola.",
   "shell.or": " ni de ",
   "shell.session_roots_hint": "Las sesiones de Claude, Codex y Copilot necesitan carpetas permitidas (gui_session_roots). En «Sesiones» se explica cómo.",
-  "shell.session_roots_hint_simple": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nueva sesión».",
+  "shell.session_roots_hint_simple": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nuevo chat».",
   "app.name.unknown": "Otra app",
   "shell.workflows": "Workflows",
   "shell.no_project": "Sin proyecto",
@@ -271,7 +271,7 @@ export default {
     ]
   },
   "help.shell.new_session": {
-    "title": "Nueva sesión",
+    "title": "Nuevo chat",
     "hint": "Empieza un trabajo nuevo con un chat guiado.",
     "more": [
       "Describes lo que necesitas o eliges una opción, y el chat te pregunta las entradas del workflow de una en una.",
@@ -440,7 +440,7 @@ export default {
   },
   "help.chat.connect_other": {
     "title": "Conectar otro",
-    "hint": "Abre «Apps y agentes» para ver qué le falta a cada app o modelo.",
+    "hint": "Abre «Apps y modelos» para ver qué le falta a cada app o modelo.",
     "more": [
       "Allí cada app y cada modelo muestra solo el paso que le falta: instalarlo, iniciar sesión, configurar la clave o habilitarlo.",
       "Tu mensaje se queda escrito y no sale de este equipo hasta que conectes un modelo y envíes.",
@@ -486,7 +486,7 @@ export default {
     "hint": "Muestra las opciones que todavía no se pueden elegir.",
     "more": [
       "Cada opción indica el paso pendiente o el motivo que la bloquea.",
-      "Vuelve a comprobarla desde Apps y agentes después de completar ese paso."
+      "Vuelve a comprobarla desde Apps y modelos después de completar ese paso."
     ]
   },
   "help.chat.model_retry": {
@@ -573,7 +573,7 @@ export default {
     "more": [
       "«Sin comprobar» significa que Gemini tiene clave y es elegible, pero aún no respondió en esta sesión.",
       "Copilot solo es elegible cuando su caché local del mes está vigente; sin caché válida sigue sin comprobarse.",
-      "Puedes revisar el detalle de cada conexión en «Apps y agentes»."
+      "Puedes revisar el detalle de cada conexión en «Apps y modelos»."
     ]
   },
   "help.shell.more": {
@@ -665,10 +665,10 @@ export default {
     ]
   },
   "help.shell.customize": {
-    "title": "Personalizar",
-    "hint": "Abre la pantalla para elegir qué se ve.",
+    "title": "Ajustes",
+    "hint": "Abre Ajustes para elegir el idioma, la apariencia, los avisos y las opciones de vista.",
     "more": [
-      "Se puede fijar secciones en la barra, elegir las tarjetas de «Contexto» y dejar la ayuda a la vista.",
+      "En modo avanzado puedes fijar secciones en la barra. También puedes elegir las tarjetas de «Contexto» y dejar la ayuda a la vista.",
       "Solo cambia lo que se muestra."
     ]
   },
@@ -693,7 +693,7 @@ export default {
     "title": "Vista del modo avanzado",
     "hint": "Esta pantalla solo se muestra en el modo avanzado.",
     "more": [
-      "Pulsa «Activar modo avanzado» para verla. Puedes volver al modo simple desde «Personalizar».",
+      "Pulsa «Activar modo avanzado» para verla. Puedes volver al modo simple desde «Ajustes».",
       "No se pierde nada: la dirección sigue igual."
     ]
   },

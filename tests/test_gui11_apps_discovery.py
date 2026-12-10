@@ -179,7 +179,7 @@ def test_home_says_apps_were_not_searched_and_never_asks_for_a_search_itself():
       const old = start.startRows({ steps, pending: ["connect"] });
       console.log(JSON.stringify({ none, accepted, old }));
     """)
-    note = "Apps have not been searched for yet. Open Apps & agents and choose “Search once”."
+    note = "Apps have not been searched for yet. Open Apps & models and choose “Search once”."
     assert [row["note"] for row in rows["none"]] == [note, note]
     assert rows["none"][0]["actions"] == [{"kind": "link", "label": "Connect an agent", "href": "#apps"}]
     assert [row.get("note") for row in rows["accepted"]] == [None, "Not applicable: no CLI executor was detected on this computer."]
@@ -268,7 +268,7 @@ def test_the_spanish_card_and_the_home_note_read_in_spanish():
     rows = node("""
       console.log(JSON.stringify(start.startRows({ steps: [{ id: "connect", title: "Conectar", done: false, applicable: true }], pending: ["connect"], discovery: null })));
     """, language="es-ES")
-    assert rows[0]["note"] == "Aún no se han buscado las apps. Abre «Apps y agentes» y elige «Buscar una vez»."
+    assert rows[0]["note"] == "Aún no se han buscado las apps. Abre «Apps y modelos» y elige «Buscar una vez»."
     built = node(f"""
       const view = model.buildAppsView({{ connections: [{json.dumps(unsearched_row('codex_cli'))}] }}, null, "simple");
       console.log(JSON.stringify(view.executors[0].chip));

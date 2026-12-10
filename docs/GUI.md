@@ -11,7 +11,7 @@ For copying prompts to an external model, checking responses, and submitting the
 
 The GUI chooses English or Spanish automatically from the browser language. A
 browser language beginning with `es` selects Spanish; any other language selects
-English. In **Customize → Language**, choose **Automatic**, **English**, or
+English. In **«Ajustes» → «Idioma»**, choose **Automatic**, **English**, or
 **Español**. The choice is stored in this browser, like the color palette, and
 the page updates immediately. If browser storage is unavailable, the choice
 lasts until the page is closed.
@@ -191,13 +191,13 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
 - **Left sidebar** (`nav`). On a desktop there is no top bar: the brand («Multi-Agent»,
   and «MOCK» when the server uses Mock) sits in the sidebar corner. Top to bottom in
   advanced mode (simple mode is shorter, see below):
-  - «+ Nueva sesión» (the task box at `#new`, see Views);
+  - «+ Nuevo chat» (the task box at `#new`, see Views);
   - a «Buscar» row that opens Ctrl+K (see Views);
   - the fixed rows: «Pendientes» (with the number that waits for you), «Proyectos» and
-    «Apps y agentes», each with a small drawn icon;
+    «Apps y modelos», each with a small drawn icon;
   - «Más», which folds every other section: «Sesiones», «Ejecuciones», «Uso»,
-    «Evaluación», «Equipos», «Planes», «Mapa» and «Personalizar», plus any extension view
-    that declares no group. A section you pin in «Personalizar» moves from «Más» to the
+    «Evaluación», «Equipos», «Planes», «Mapa» and «Ajustes», plus any extension view
+    that declares no group. A section you pin in «Ajustes» moves from «Más» to the
     fixed rows. Each section appears once and keeps its own route, so nothing is removed;
   - the sessions of Claude, Codex and Copilot plus the framework runs, grouped by project:
     a session inside a registered project folder (its folder or one inside it; on Windows case does
@@ -207,24 +207,24 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
     «Actividades» (a toggle, `aria-pressed`, that lists open activities instead) and
     «Ver todas» (opens «Sesiones»). Each item has a status dot (working, finished, error;
     also written as text for screen readers) and each group counts its items per app;
-  - a footer that stays at the bottom: the connection state, «Personalizar» (the gear) and
+  - a footer that stays at the bottom: the connection state, «Ajustes» (the gear) and
     «Ayuda» (the help-mode toggle).
 
   **Simple mode** (UX-T01a) keeps the bar short. Beside «Multi-Agent» there are a magnifier
-  (icon only, «Buscar (Ctrl K)», it opens Ctrl+K) and «. The rows are «+ Nueva sesión»,
-  «Pendientes», «Oficinas» and «Apps y agentes»; «Inicio» leads them while a setup step is
+  (icon only, «Buscar (Ctrl K)», it opens Ctrl+K) and the collapse control. The rows are «+ Nuevo chat»,
+  «Pendientes», «Oficinas» and «Apps y modelos»; «Inicio» leads them while a setup step is
   missing. There is no «Buscar» row and no «Más» (no button, note or list), and the body has
   no «Oficinas» section; the «Proyectos» section has a «+» that opens `#project`. The footer
   is one row: the limits chip («62 % usado (queda 38 %)»; with no figure it shows only its
-  name, never «0 %»), «Personalizar» (the gear) and «?», a menu (`aria-haspopup="menu"`)
+  name, never «0 %»), «Ajustes» (the gear) and «?», a menu (`aria-haspopup="menu"`)
   with «Guía rápida» and «Mostrar ayudas». The arrows, Home and End move in the menu, and
   Esc closes it and gives the focus back to «?». While the connection is fine it shows only
   its dot (the words stay for screen readers, `role="status"`); otherwise its text shows
   under the row. On a phone the top bar has the menu, the title, «Pendientes (n)» (a link to
   `#pending`, only while something waits) and the magnifier. What «Más» held is still
   reachable: «Sesiones» from «Ver todas»; «Uso» from the chip, then «Ver todo»;
-  «Personalizar» from the footer; «Paquetes», «Tareas», «Plano» and «Trabajo a la vez» from
-  «Personalizar › Más herramientas»; «Ayuda» and «Guía rápida» from the «?» menu. Every one
+  «Ajustes» from the footer; «Paquetes», «Tareas», «Plano» and «Trabajo a la vez» from
+  «Ajustes › Más herramientas»; «Ayuda» and «Guía rápida» from the «?» menu. Every one
   is also in Ctrl+K and keeps its address.
 
   In advanced mode, the first time, a short note under «Más» says: «Las demás secciones están en «Más».
@@ -248,7 +248,7 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
   that the closed panel has something to show. The aside stays in the DOM, hidden, when
   nothing is open. If you open it, the browser remembers that choice (`localStorage`). Each
   section body is a small component in `js/panel-slots.js`.
-  - *Which cards are drawn.* Each card has a mode, set in «Personalizar»: «Automática»
+  - *Which cards are drawn.* Each card has a mode, set in «Ajustes»: «Automática»
     (drawn only when it has content), «Siempre» (drawn even when empty, with its «Sin …»
     text) or «Nunca». Something urgent, such as a held task or document alerts that wait
     for a decision, is drawn in every mode. A card that is not drawn stays mounted, so it
@@ -282,12 +282,12 @@ keys, Home and End, and progress indicators expose their values accessibly. The 
 uses a skip link, visible focus and 44 px touch targets. The look is neutral: the action
 colour is near-black in the light theme and near-white in the dark one, buttons have no
 border, and the type scale runs from 12 to 24 px with weights up to 600. The theme follows
-`prefers-color-scheme`; «Personalizar» can change the action colour (see Views).
+`prefers-color-scheme`; «Ajustes» can change the action colour (see Views).
 
 **Help mode.** The «?» disclosures and the hints are hidden until asked for. «Ayuda» in
 the sidebar footer, or F1, turns help mode on and off (the button has `aria-pressed`; in
 simple mode it is «Mostrar ayudas» in the footer's «?» menu, a menu checkbox with `aria-checked`);
-«Mostrar siempre los «?»» in «Personalizar» is the same switch. With the mode off, the «?»
+«Mostrar siempre los «?»» in «Ajustes» is the same switch. With the mode off, the «?»
 beside each screen title, the ones in the approval cards and the one-line hint under a form
 field stay visible. With it on, every explanation is shown as before. Each «?» still opens
 its text, and the text stays in the page for `aria-describedby` either way. The choice is
@@ -318,7 +318,7 @@ reload. Nothing has to be installed.
 
 ## Views
 
-**Nueva sesión** (`#new`) is a guided chat (GUI2-T03). It greets with "¿Qué
+**Nuevo chat** (`#new`) is a guided chat (GUI2-T03). It greets with "¿Qué
 quieres hacer?" and three starters (Trabajar en un workflow, Continuar una
 ejecución, Ayuda), also available as the commands `/workflow`, `/continuar` and
 `/ayuda` in the writing box. Free text proposes workflows as cards (name,
@@ -356,7 +356,7 @@ model is pure (`js/new-session-model.js`) and is tested with Node. The proposal 
 `POST /gui/api/new-session/interpret` (`{"text"}`; it answers `source` `model` with a
 `proposal`, or `source` `keywords` with a `reason`) and creates nothing.
 
-**Using an office.** The office selector, in the context row above the «Nueva sesión» box,
+**Using an office.** The office selector, in the context row above the «Nuevo chat» box,
 lists «Ninguna» and the installed offices. Choosing an office opens `#new/office/<id>` in Orquestador; its
 interpretation and plan requests include that office. «Pídele algo a la oficina» opens
 the same route. «Pedir a esta área» opens `#new/office/<id>/<area>` in Sesión única,
@@ -374,9 +374,9 @@ mode, a cloud request for an area without a level asks once whether to save Norm
 Sensitive or Local only, then retries once; a repeated error is shown without asking
 again. Advanced mode links the error to the Privacy view instead.
 
-In «Nueva sesión», an office installed from a folder shows an update notice when that folder changed. «Actualizar oficina» opens the install card with the area and file changes, and nothing is installed until the person approves it there. The folder path stays local and is never exported. Typing a folder path is advanced-only; `.zip` import and export work in both modes.
+In «Nuevo chat», an office installed from a folder shows an update notice when that folder changed. «Actualizar oficina» opens the install card with the area and file changes, and nothing is installed until the person approves it there. The folder path stays local and is never exported. Typing a folder path is advanced-only; `.zip` import and export work in both modes.
 
-**One task box.** «Nueva sesión» starts from a single box (`js/new-session.js`): the task
+**One task box.** «Nuevo chat» starts from a single box (`js/new-session.js`): the task
 text and, in one row of 44 px controls, «＋», «Modelo» and «Enviar»; «Proyecto» is in the «＋»
 menu, and the office selector (when an office is installed) and «Modo» sit in a context row above the box.
 The same box serves the three flows. **Modo** is a selector: **Orquestador** is the guided
@@ -385,7 +385,7 @@ one model or one executor, with no workflow to pick. The mode is remembered in t
 with nothing stored, or with storage blocked, it is «Orquestador». There is no screen that
 asks how to start. **«＋»** opens a menu with **Usar un ejecutor**, **Ver como
 formulario** and, when there are recent projects, **Proyecto**; Esc closes it and the focus returns to «＋». **Modelo** lists the connected
-models and ends in «Conectar otro… (N sin conectar)», which opens «Apps y agentes».
+models and ends in «Conectar otro… (N sin conectar)», which opens «Apps y modelos».
 **Proyecto** lists the names of recent runs (`GET /gui/api/runs?limit=50`); in the executor
 flow it is disabled («No aplica al ejecutor»), because the launch contract takes no
 project. When a project came from this selector, the guided flow does not ask for it again;
@@ -428,7 +428,7 @@ proves it. agy has no session check besides its `/usage` quota reading. See
 configure the key in `.local/.env`, or enable it. The picker only tells; it installs
 nothing and signs in to nothing. `multiagent setup install <app>` and
 `multiagent setup login <app>` open a console on this PC for the person to run the
-command. **Conectar otro**, under the picker, links to «Apps y agentes» (below),
+command. **Conectar otro**, under the picker, links to «Apps y modelos» (below),
 where the same step can be done; the link is drawn only when that view is loaded.
 Enabling an executor is also the person's step: an executor starts disabled,
 and agy needs two things done on this PC, its declaration in `catalog/models.yaml` and
@@ -472,12 +472,12 @@ the recorded session in «Sesiones»; in simple mode the failed run keeps its st
 last-attempt lines as a small bubble and the card only folds the raw values. Running the executor spends that app's quota; the framework does not read
 or change the app's own settings.
 
-From the click, the address becomes the chat's own, `#new/exec/<task id>`, set with `history.replaceState`: no `hashchange`, and the chat does not move. A reload, Back or Forward to that address opens the same chat. It reads `GET /gui/api/executors/launch/{task_id}` once, then every 4 s until the task ends, and shows the person's text, the app's status bubble and the answer. The chat's heading is the launch's title. The pill (app · model · effort of the launch) is read-only and is hidden when the task has no routing, the box stays disabled, and «Start over» goes back to `#new`. Going to `#new` (the sidebar's «New session», a link or Back) from a live chat gives a fresh, empty composer; a run that is still going keeps running on the server. An address that is not a launch (`gui-executor-…`), or a launch that does not exist, shows «This chat was not found.» with a link to `#new`.
+From the click, the address becomes the chat's own, `#new/exec/<task id>`, set with `history.replaceState`: no `hashchange`, and the chat does not move. A reload, Back or Forward to that address opens the same chat. It reads `GET /gui/api/executors/launch/{task_id}` once, then every 4 s until the task ends, and shows the person's text, the app's status bubble and the answer. The chat's heading is the launch's title. The pill (app · model · effort of the launch) is read-only and is hidden when the task has no routing, the box stays disabled, and «Start over» goes back to `#new`. Going to `#new` (the sidebar's «Nuevo chat», a link or Back) from a live chat gives a fresh, empty composer; a run that is still going keeps running on the server. An address that is not a launch (`gui-executor-…`), or a launch that does not exist, shows «This chat was not found.» with a link to `#new`.
 
 Each launch is a row of «Recientes» on the left, with its title, app, age and status dot (the words of a run), in the group of its registered folder, or «No project» when it has none or the folder was removed. The page tells the sidebar at the click, at the first status read and at the end, so the row appears within about 2 s; the chat does not move. The app's own session for that launch is not a second row once it is linked to the task, or when it ran in the launch's work folder; while an app runs in a registered folder, its session may show as a second row in the same group until the attempt ends. A click on the row opens `#new/exec/<task id>` and marks it `aria-current` (also right after a launch, from the address as it is).
 
 **The chat follows the run.** After **Lanzar** or «Continuar una ejecución», the
-column stays in «Nueva sesión» and follows the run at `#new/run/<run id>`
+column stays in «Nuevo chat» and follows the run at `#new/run/<run id>`
 (`js/thread.js`, with the pure state in `js/thread-model.js` and the cards in
 `js/thread-cards.js`). The thread comes from the read-only, token-protected
 `GET /gui/api/threads/runs/{run_id}`, which rebuilds the conversation on every
@@ -561,7 +561,7 @@ a run reads on stream events, with polling every 4 s as a fallback; the team and
 read once and reload after a decision. The chat answers nothing by itself: every
 approval is a person's click.
 
-**Apps y agentes** (`#apps`, the extension `multiagent/gui/static/extensions/apps/`) shows
+**Apps y modelos** (`#apps`, the extension `multiagent/gui/static/extensions/apps/`) shows
 the same connection status as the picker, in full, and only the step each tool is
 missing. The executors (Claude Code, Codex CLI, GitHub Copilot CLI, Antigravity) come
 first and the models (Gemini, OpenAI, Ollama) after them. The screen paints at once from
@@ -629,7 +629,7 @@ not write, the card says «agy está apagado por un archivo que no puso la app; 
 is only in the advanced mode. Help keys: `apps.activate`, `apps.activation_note`, `apps.deactivate`, `apps.stop_all` and
 `apps.paused`. The rules are in [Only a person turns an executor on](EXECUTORS.md#only-a-person-turns-an-executor-on).
 
-*Codex ACP in Apps and agents.* The Codex ACP card is the same card as the other executors and shows five facts apart:
+*Codex ACP in «Apps y modelos».* The Codex ACP card is the same card as the other executors and shows five facts apart:
 installed, compatible, authenticated (empty until a session has opened), activated and the default transport, which is
 CLI. The adapter version and protocol show only while they belong to the executable that is installed now. The step
 that is missing comes first:
@@ -675,8 +675,8 @@ device for 30 days and the app neither shares nor encrypts it. Recognized secret
 detection uses patterns and cannot guarantee that every secret is found. The thread says when secrets were redacted,
 when the last turn did not finish, and when a turn was not saved or the 2 MB limit was reached.
 
-*Your own ACP agents.* In advanced mode, «Apps y agentes» has **Add an agent**: a name, the full path of the program
-and its arguments, one per line. In simple mode a line says it is an advanced option and links to «Personalizar». A
+*Your own ACP agents.* In advanced mode, «Apps y modelos» has **Add an agent**: a name, the full path of the program
+and its arguments, one per line. In simple mode a line says it is an advanced option and links to «Ajustes». A
 fixed note under the form says that adding an agent does not turn it on, that whoever wrote the program decides what
 it does, that ACP is a protocol and not isolation, and that the framework only lets it read and write what the area
 allows. Arguments are literal and the text of your tasks is never one of them; when the server refuses a field, the
@@ -984,7 +984,7 @@ closed. The card shows the stages and tasks, what the project rules could not
 verify, and two buttons. **Crear proyecto** is the only thing that creates
 anything, and only the draft on screen. **Cambiar algo** drafts again with
 your correction, as many times as you want. If no app is turned on to do the
-tasks, the card says so and links to **Apps y agentes**. To add a stage to an
+tasks, the card says so and links to **Apps y modelos**. To add a stage to an
 open project, see **Add a stage** below. See
 [Planning](PLANNING.md#create-a-project-by-talking).
 
@@ -1025,7 +1025,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/plan-proposals`, `/plan-proposals/{id}` | List saved plan proposals (optional `status`, `group_id`) and read one proposal with its tasks and history. |
 | `POST /gui/api/plan-proposals/{id}/edit`, `/reassign`, `/approve`, `/reject` | Edit tasks, reassign one task, approve or reject a plan proposal; `user:operator` and `gui` are fixed by the server. |
 | `POST /gui/api/plan-proposals/{id}/advance` | Advance the plan of an approved proposal once («Avanzar plan»); a proposal that is not approved is a conflict, and nothing to advance is not an error. |
-| `GET /gui/api/threads/runs/{run_id}` (`?after=<cursor>`) | The conversation of a run for «Nueva sesión» (`#new/run/<id>`): launch, steps, messages, stops with the actions the server accepts, and the final output, rebuilt from the stored events (read only). |
+| `GET /gui/api/threads/runs/{run_id}` (`?after=<cursor>`) | The conversation of a run for «Nuevo chat» (`#new/run/<id>`): launch, steps, messages, stops with the actions the server accepts, and the final output, rebuilt from the stored events (read only). |
 | `GET /gui/api/threads/teams/{version_id}` | The thread of a team version (`#new/team/<id>`): its card and one stop with Approve and Reject (read only; the decision uses the teams routes). |
 | `GET /gui/api/threads/plans/{proposal_id}` | The thread of a plan proposal (`#new/plan/<id>`): tasks and inputs, bundles without an approved team, and the run of each task once approved (read only; the decision uses the plan-proposal routes). |
 | `GET /gui/api/runs/{id}/messages` (`?after=`, `?limit=`), `POST /gui/api/runs/{id}/messages` | The messages of the person's inbox for a run, and writing one (`{message_id, kind: note\|adjust\|interrupt\|cancel, text}`). The actor (`user:operator`) is fixed by the server, the post is idempotent by `message_id` and only appends; it answers `409` `availability_disabled` while the availability policy is off. It never approves anything. |
@@ -1035,7 +1035,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/runs/{id}/tool-approval/preview?permission_request_id=` | Content and diff of a pending `file.write` approval, only when the rebuilt arguments match its fingerprint; writes nothing. |
 | `GET /gui/api/connections`, `POST /gui/api/connections/{id}/check` | Connection facts for the seven model providers and executor apps (`?cached=1` returns only what is known, without measuring), or a fresh check of one; no model is called and no key value is returned. |
 | `GET /gui/api/connections/discovery`, `PUT /gui/api/connections/discovery` | The person's answer to **Search for apps on this computer** (`{answer, at, by}`, read only), or saving it (`{"answer"}`, `accepted` or `declined`, GUI token only); saving `accepted` makes the first measurement and answers it with the connections. No `/api/v1` route or CLI command writes it. |
-| `GET /gui/api/setup/status` | For «Apps y agentes»: whether launching is allowed (`gui_allow_launch`) and the console is supported, the read-only presence of each permission template, and the fixed, dated install and sign-in plans (read only; no template file is read, only checked for presence). |
+| `GET /gui/api/setup/status` | For «Apps y modelos»: whether launching is allowed (`gui_allow_launch`) and the console is supported, the read-only presence of each permission template, and the fixed, dated install and sign-in plans (read only; no template file is read, only checked for presence). |
 | `POST /gui/api/setup/console` | Open the visible Windows console for a fixed `install` or `login` step of a tool; the body is only `{"id", "step"}` (any other field is 422, an unsupported step 400). It answers `202` with a `console_id` as soon as the console starts, without waiting for it to close (`200` when the step has nothing to open). It answers `403 launch_disabled` when `gui_allow_launch` is off, `409 console_already_open` while another console is open and `409 launch_unsupported` outside Windows. |
 | `GET /gui/api/setup/console` | State of the latest console: `none`, `open`, `closed` (with the exit code and the new measurement) or `failed` (read only). |
 | `POST /gui/api/executors/launch` | Launch a «Sesión única» task with an executor; the body needs `confirmed: true` (otherwise 409 `confirmation_required`) and Copilot needs a `model`. It creates the task and calls the executor service with its checks. An optional `launch_ref` (32 lowercase hex) names the task `gui-executor-<launch_ref>`; a reused one answers 409 `launch_ref_used` and creates nothing, a malformed one 422. It grants nothing: the token and `confirmed: true` still decide. |
@@ -1129,7 +1129,7 @@ is installed; a quarantine let the work go on, so it is not in the list, and the
 count stays the one of the pending API. **En fondo** is drawn only when the
 availability policy is on or something runs; with the policy off it says in plain words
 that apps work while you wait for their answer, so a run cannot be cancelled from there.
-The notifications switch is not on this screen: it is in «Personalizar › Avisos». When
+The notifications switch is not on this screen: it is in «Ajustes › Avisos». When
 something waits and notifications are off, one line invites you there once, with a link
 and **Entendido**; it is not drawn when the browser cannot notify or refused the permission.
 
@@ -1155,7 +1155,7 @@ its `bundle` and `version`. In advanced mode **Todo** is the list: each item
 says its kind and why it waits and links to the run's thread, or to the team, plan,
 continuity or task view. The link only changes view: it approves and starts nothing.
 **Actualizar** reads the list again. **Activar avisos** (`js/notifications-switch.js`, here
-in advanced mode and in «Personalizar › Avisos» in both modes) is off by default. Pressing it asks the browser for
+in advanced mode and in «Ajustes › Avisos» in both modes) is off by default. Pressing it asks the browser for
 permission, and only then does the browser on this PC raise a notification for each new
 item. The choice is kept in this browser, and **Desactivar avisos** turns it off. Nothing
 is sent to another device.
@@ -1169,7 +1169,7 @@ boundary, not at once, and nothing is approved. With the availability policy off
 the section says so and the button is disabled.
 
 **Ctrl+K** (Cmd+K on a Mac), or the «Buscar» row of the sidebar (the magnifier beside «Multi-Agent» in
-simple mode), opens one native dialog with a search field. It finds screens («Nueva sesión» and every row of
+simple mode), opens one native dialog with a search field. It finds screens («Nuevo chat» and every row of
 the sidebar and of «Más», also in simple mode, where «Más» is not drawn), the tabs of
 «Pendientes», sessions, runs and help titles, matching without accents. Up and Down move,
 Intro opens the entry, and one Esc closes the dialog, also with text typed; the focus goes
@@ -1177,7 +1177,7 @@ back to where it was. On a phone, choosing a route closes the drawer. A help ent
 its text inside the dialog. The dialog only navigates and explains: it never approves,
 allows or launches anything, and it talks to no server.
 
-**Personalizar** (`#customize`, reached from «Más» in advanced mode, the gear in the sidebar footer and
+**Ajustes** (`#customize`, reached from «Más» in advanced mode, the gear in the sidebar footer and
 Ctrl+K) reads from top to bottom:
 
 - *Idioma*: «Automático», «English» or «Español».
@@ -1231,7 +1231,7 @@ by the office scene; an area also shows its data level and the capability covera
 shown as declarations, not as runtime guarantees.
 
 An area with a degraded state displays what is missing and an available fix. Team approval opens its team conversation,
-and missing capabilities link to Apps y agentes. A changed or missing area is identified for reimport; the view does not
+and missing capabilities link to Apps y modelos. A changed or missing area is identified for reimport; the view does not
 perform that reimport. Diagnostic codes are shown only in advanced mode.
 
 The view reads the office list and area requirements, then requests a scene immediately for each installed office. While
@@ -1272,7 +1272,7 @@ there, with the assistant and the question as you left them, and the next attemp
 question changed meanwhile, the approval of the earlier one is not sent.
 Reloading the page starts clean.
 
-Each office card links to «Nueva sesión» with «Pídele algo a la oficina». Each area also has «Pedir a esta área»,
+Each office card links to «Nuevo chat» with «Pídele algo a la oficina». Each area also has «Pedir a esta área»,
 which opens that office's area-scoped, single-session workflow list.
 
 Floor plan (`#floor_plan/<office>`): the office as a drawing. Each area is a box with its positions and a privacy label; lines show the coordinator's assignments and the hand-off, review and question relations, which you can hide by layer. It opens fitted; use the zoom buttons, Ctrl and the wheel, a pinch or the keys +, - and 0. It reads the office scene every few seconds and changes nothing.
@@ -1282,7 +1282,7 @@ Floor plan (`#floor_plan/<office>`): the office as a drawing. Each area is a box
 The GUI keeps a few choices in `localStorage`, only in `js/shell-state.js`, and only on
 this PC. Every read and write is guarded: when storage is blocked (a private window, site
 data cleared) the page works with the defaults and the choices last only while it stays
-open. «Personalizar» says so when the browser does not remember.
+open. «Ajustes» says so when the browser does not remember.
 
 | Key (`multiagent.gui.…`) | What it keeps | Default |
 | --- | --- | --- |
@@ -1296,7 +1296,7 @@ open. «Personalizar» says so when the browser does not remember.
 | `pending-notifications` | whether browser notifications are on | off |
 | `notify-invite` | that the invitation of «Pendientes» to turn on notifications was closed | not closed |
 
-**Restablecer** in «Personalizar» goes back on five of them: the pinned sections, the
+**Restablecer** in «Ajustes» goes back on five of them: the pinned sections, the
 card modes, help mode, the colour palette and the invitation of «Pendientes». It does not touch the panel, the note
 under «Más», the new-session mode or the notification switch. A value that is not valid
 is ignored, and an unknown palette reads as «Neutro». None of these keys holds a secret
@@ -1304,7 +1304,7 @@ or any run content.
 
 ## Packages
 
-«Paquetes» (`#packages`, in «Más» in advanced mode and in «Personalizar › Más herramientas», available in simple mode) lists the installed packages and installs
+«Paquetes» (`#packages`, in «Más» in advanced mode and in «Ajustes › Más herramientas», available in simple mode) lists the installed packages and installs
 new ones without a console. Each row shows the package name, its level (`data` or `code`), its version,
 its origin and its state. The origin is the `source_label`, the name of the file you picked, never a path.
 
@@ -1381,14 +1381,14 @@ which in simple mode answers 409 `invalid_state` with
 **What each mode shows** (SIM-T02). The browser decides it, from the `mode` of `GET /gui/api/session`;
 nothing about the mode is kept in `localStorage`. `js/gui-mode.js` holds the value of the page
 (`currentMode`, `setCurrentMode`, `onModeChange`, `visibleIn`) and `saveMode(token, mode)` posts the change.
-The switch **Modo avanzado** in «Personalizar» changes it and the GUI draws again without reloading.
+The switch **Modo avanzado** in «Ajustes» changes it and the GUI draws again without reloading.
 
 - **Advanced** shows everything, as it always did.
-- **Simple** shows only a closed list. The sidebar has «Nueva sesión», the magnifier of Ctrl+K,
-  «Pendientes», «Oficinas», «Apps y agentes», the «Proyectos» section and the list of sessions; it
+- **Simple** shows only a closed list. The sidebar has «Nuevo chat», the magnifier of Ctrl+K,
+  «Pendientes», «Oficinas», «Apps y modelos», the «Proyectos» section and the list of sessions; it
   draws no «Más» (see Layout for where its sections are). The footer's «?» menu has «Guía rápida» and
   «Mostrar ayudas» (it turns help mode on, it is not a view). The panel «Contexto» stays in both modes.
-- With no address, simple mode opens «Nueva sesión», unless a setup step is missing, when it opens
+- With no address, simple mode opens «Nuevo chat», unless a setup step is missing, when it opens
   «Inicio»; advanced mode opens «Sessions». Explicit and shared addresses keep their route.
 - Ctrl+K searches only what the mode shows: sections, the tabs of «Pendientes», sessions and help texts.
 - «Pendientes» is one list without tabs in simple mode; the view of a tab (for example `#approvals`)
@@ -1414,14 +1414,14 @@ draws what it always drew; the pure decisions live in `js/thread-model.js` (`sho
 | --- | --- | --- |
 | Run thread | «JSON completo», «Llamadas a modelo», «Ver pasos anteriores» and the earlier attempts, «Ver detalle» (`#runs/<id>`), the links «Ver plan» and «Ver equipo», the model or function of a step, the attempt number of a stop, and the JSON text of a final object output | the readable output of a review, the final object output as readable fields, the decision buttons |
 | Session | «Tokens de este mensaje»; a run event with no known text shows its type, not its JSON | the messages, tools and the rest of the items |
-| «Nueva sesión» | the line «Origen: …» of the suggested cards and of the summary, and «Ver como formulario» in the «＋» menu | «Usar un ejecutor» |
-| «Apps y agentes» | the lines to paste (`OPENAI_ENABLED=true`, the key name), «Copiar», the command text of the console steps and the manual way to enable an executor | the console buttons (install, sign in), **Activar**, **Desactivar**, **Apagar todos**, «Volver a comprobar», «Probar conexión» and the certificate buttons |
+| «Nuevo chat» | the line «Origen: …» of the suggested cards and of the summary, and «Ver como formulario» in the «＋» menu | «Usar un ejecutor» |
+| «Apps y modelos» | the lines to paste (`OPENAI_ENABLED=true`, the key name), «Copiar», the command text of the console steps and the manual way to enable an executor | the console buttons (install, sign in), **Activar**, **Desactivar**, **Apagar todos**, «Volver a comprobar», «Probar conexión» and the certificate buttons |
 
 **Names in simple mode.** Each office member line says "Working with {app}" (or "Working"), not the model id; unnamed offices show "Unnamed office"; tasks do not show their id; the work folder (Context panel) and the ACP folder show their name, with the path on hover; environment budgets show without id.
 
 **Plain app and task texts.** In simple mode: unavailable-app reasons say what to do; «Aprobaciones» names the app (not the executor id) and shows a task group's title; a waiting task shows only its title and a state in words. One app-name map lives in `js/app-names.js`.
 
-In «Apps y agentes» a step that edits a file (enable a model, an API key) is one line,
+In «Apps y modelos» a step that edits a file (enable a model, an API key) is one line,
 «Este paso se hace en modo avanzado» (help key `apps.advanced_step`). API keys stay in advanced mode.
 
 ## Adding a view, a panel section or help texts
@@ -1474,7 +1474,7 @@ registerSlot("projects", ProjectCard, { title: "Proyecto", topic: "projects.card
   after the four fixed ones of the «Contexto» panel, with its title and its «?» help
   (`topic` is a key of the extension's own help). The names of the fixed sections are
   reserved. `defaultMode` is `"auto"` (the default), `"always"` or `"never"`: when the card
-  is drawn until the person chooses in «Personalizar». The component receives `onContent`
+  is drawn until the person chooses in «Ajustes». The component receives `onContent`
   and calls `onContent({ has, urgent })` to say whether it has something to show and
   whether that is urgent (urgent shows in every mode); a card that never calls it counts as
   having content.
@@ -1508,7 +1508,7 @@ The built-in screens still list their stylesheets in `index.html`; new views do 
 The **Inicio** screen follows five steps. The server computes each one from the real state of the installation, never
 from a click: `GET /gui/api/start` returns them, and the screen only draws them. Its answer also carries `discovery`,
 the person's answer to **Search for apps on this computer**: until it is `accepted`, the `connect` step measures
-nothing and says so, with a link to «Apps y agentes».
+nothing and says so, with a link to «Apps y modelos».
 
 | Step | Done when |
 | --- | --- |
@@ -1544,8 +1544,8 @@ Done steps never come back: the server keeps them, and the screen reads `pending
 | --- | --- |
 | `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Importar una oficina» (link to `#offices`) |
 | `try_mock` | «Probar en Mock» (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en el hilo» |
-| `connect` | «Conectar un agente» (link to «Apps y agentes») |
-| `activate` | «Activar un agente» (link to «Apps y agentes»; the activation itself is there, never here) |
+| `connect` | «Conectar un agente» (link to «Apps y modelos») |
+| `activate` | «Activar un agente» (link to «Apps y modelos»; the activation itself is there, never here) |
 | `real_run` | «Pasar a modelos reales», only with `offer_real`; then «Correr con tus datos» (link to `#new`) |
 
 - **«Pasar a modelos reales»** first shows the fixed note «Los modelos reales pueden costar dinero o usar tu cuota.
@@ -1584,9 +1584,9 @@ mode. It holds the result of the run as Markdown and a «Guardar como Markdown»
 | API | `GET /api/v1/runs/{run_id}/document.md`: the Markdown, with `Content-Disposition: attachment` |
 | CLI | `multiagent run-document RUN_ID [--output FILE.md]`: prints the Markdown, or writes it and refuses to overwrite an existing file |
 
-## Plan from Nueva sesión
+## Plan from «Nuevo chat»
 
-When the free text of «Nueva sesión» needs more than one workflow (for example "Summarize this text,
+When the free text of «Nuevo chat» needs more than one workflow (for example "Summarize this text,
 then draft an email"), the server answers `plan_suggested` and the chat shows a **Borrador
 del plan** card instead of one workflow. It is built from `plan_draft` of `POST
 /gui/api/new-session/interpret` (see [Planning](PLANNING.md#gui)).
@@ -1664,7 +1664,7 @@ reads the session.
 
 ## Limits, «Sin comprobar» and Copilot's cache
 
-«Nueva sesión» and «Apps y agentes» say what is connected, what is unverified and what
+«Nuevo chat» and «Apps y modelos» say what is connected, what is unverified and what
 has reached its limit, without spending any quota.
 
 **How each tool is measured without spending.** Nothing here generates with a model.
@@ -1729,14 +1729,14 @@ only change the selection and keep the text already typed.
 
 | Entry | Class | With a limit |
 | --- | --- | --- |
-| «Nueva sesión» free text | new message | Never switches model. Says «Límite alcanzado» and keeps the word search. |
+| «Nuevo chat» free text | new message | Never switches model. Says «Límite alcanzado» and keeps the word search. |
 | «Sesión única» with a model | new message | Does not switch; shows the time, suggests the available ones and keeps the text. |
 | «Sesión única» with an executor | new message | The task is created with `continuity.mode = manual`, so it asks and never hands off by itself. |
 | Planner with a model | new message | Already has no fallback. |
 | Workflow runs (GUI, `multiagent run`, `POST /api/v1/runs`, MCP, worker), approved plans, executor tasks by CLI or API | long task | The router moves to the fallback as before; each attempt records `retry_at`. |
 
 A run that exhausts its fallbacks fails as before. Its detail shows «Límite alcanzado»
-and **Reintentar**, which opens «Nueva sesión» and relaunches nothing.
+and **Reintentar**, which opens «Nuevo chat» and relaunches nothing.
 
 **agy's floors are a warning.** When the plan has less than 15 % left in a window that
 applies, the connection row stays selectable and carries `warning`
@@ -1766,7 +1766,7 @@ text: **Aprobar** makes the note trusted, or deletes it, which cannot be undone,
 it is. The note stays untrusted, or stays in place, until that click.
 
 A secret card shows why the send was held, the destination (a model, or an executor and its model), where it
-came from (a run, a task, «Nueva sesión» or the planner), the secret types and a masked sample. It never
+came from (a run, a task, «Nuevo chat» or the planner), the secret types and a masked sample. It never
 shows the secret. **Aprobar este envío** authorizes that exact text for that destination once; **Rechazar**
 closes the request so nothing goes out. There is no «remember» and no «approve all», and a different text
 asks again. Opening or refreshing the view only lists the requests; it never decides or spends one.
@@ -1787,7 +1787,7 @@ How the click is protected:
 
 What happens next depends on the origin. A run waiting on `secret_review` goes back to the queue when you approve
 and fails when you reject. A held executor task is checked right after the decision: if the text is the same, it
-launches once; a rejection never launches it. In «Nueva sesión», a held message stays in the box and the card
+launches once; a rejection never launches it. In «Nuevo chat», a held message stays in the box and the card
 links to «Aprobaciones»; after you decide, send it again and it goes with its `approval_id`. The tray, the CLI, the
 HTTP API and MCP answer `user_click_required` for these approvals.
 
@@ -1845,8 +1845,8 @@ a JSON list or as values separated by `;`.
 | `GUI_COPILOT_HOME` | unset | Override Copilot's session store location. |
 | `GUI_ANTIGRAVITY_HOME` | unset (`~/.gemini/antigravity-cli`) | Override Antigravity's (agy) session store location. |
 | `GUI_CLAUDE_DESKTOP_DIR` | unset | Override Claude Desktop's session directory. |
-| `GUI_ALLOW_LAUNCH` | `true` | Allow the GUI to launch Claude Desktop sessions and the setup consoles of «Apps y agentes». |
-| `GUI_NEW_SESSION_INTERPRET` | `true` | Let a model read the free text of Nueva sesión and propose a workflow and inputs; `false` always compares words. |
+| `GUI_ALLOW_LAUNCH` | `true` | Allow the GUI to launch Claude Desktop sessions and the setup consoles of «Apps y modelos». |
+| `GUI_NEW_SESSION_INTERPRET` | `true` | Let a model read the free text of «Nuevo chat» and propose a workflow and inputs; `false` always compares words. |
 | `GUI_NEW_SESSION_MODEL` | `local_default` | Catalog model that reads that text (a local model sends nothing out). |
 | `GUI_TOKEN_FILE` | `~/.multiagent/gui-token` | GUI access-token file. |
 | `GUI_TOKEN_OUTSIDE_HOME` | `false` | Allow the token file outside the user's home folder. |

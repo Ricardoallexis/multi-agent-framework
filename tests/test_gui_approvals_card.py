@@ -106,7 +106,7 @@ def test_cards_cover_every_kind_destination_and_location():
 
     assert cards[2]["title"] == "Carga de bundle externo"
     assert cards[2]["destination"] == "claude_cli · sonnet"
-    assert cards[2]["location"] == "Nueva sesión"
+    assert cards[2]["location"] == "Nuevo chat"
     assert cards[2]["types"] == ["Token Bearer"]
 
     assert cards[3]["location"] == "Tarea task-9 · Plan plan-7"

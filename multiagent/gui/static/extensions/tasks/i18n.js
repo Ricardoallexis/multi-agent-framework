@@ -233,14 +233,14 @@ const es = {
     "more": [
       "Abre una tarea para leer su resultado, su reporte corto y sus revisiones anteriores.",
       "Aprobar y pedir cambios son decisiones tuyas: aquí nada decide por ti.",
-      "«Nueva sesión» enlaza aquí desde la carpeta elegida."
+      "«Nuevo chat» enlaza aquí desde la carpeta elegida."
     ]
   },
   "help.tasks.filter": {
     "title": "Qué grupos se muestran",
     "hint": "La carpeta o el proyecto de la dirección; «Ver todos los grupos» los lista todos.",
     "more": [
-      "Un enlace desde «Nueva sesión» abre los grupos de su carpeta.",
+      "Un enlace desde «Nuevo chat» abre los grupos de su carpeta.",
       "«Solo este proyecto» muestra los grupos del proyecto al que pertenece un grupo."
     ]
   },

@@ -12,6 +12,6 @@ export default {
   "quick_guide.key_search": "Busca pantallas, sesiones, ejecuciones y ayuda.",
   "quick_guide.key_close": "Cierra un diálogo o una explicación de la ayuda.",
   "quick_guide.again_heading": "Volver a activar la ayuda",
-  "quick_guide.help_again": "Pulsa F1, pulsa «Ayuda» al pie de la barra lateral, o abre «Personalizar» y usa el interruptor de «Ayuda». Este navegador recuerda lo que elijas.",
+  "quick_guide.help_again": "Pulsa F1, pulsa «Ayuda» al pie de la barra lateral, o abre «Ajustes» y usa el interruptor de «Ayuda». Este navegador recuerda lo que elijas.",
   "quick_guide.close": "Cerrar",
 };

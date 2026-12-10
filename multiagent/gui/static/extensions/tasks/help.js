@@ -7,14 +7,14 @@ export const HELP = {
     "more": [
       "Open a task to read its result, its short report and its earlier reviews.",
       "Approve and Ask for changes are your decisions: nothing here decides for you.",
-      "New session links here from the chosen folder."
+      "New chat links here from the chosen folder."
     ]
   },
   "tasks.filter": {
     "title": "Which groups are shown",
     "hint": "The folder or project of the address; Show all groups lists every group.",
     "more": [
-      "A link from New session opens the groups of its folder.",
+      "A link from New chat opens the groups of its folder.",
       "Only this project shows the groups of the project a group belongs to."
     ]
   },

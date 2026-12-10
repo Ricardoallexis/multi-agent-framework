@@ -296,13 +296,13 @@ def test_the_invitation_shows_once_when_the_first_item_arrives_with_notification
     """.replace("__RUN__", json.dumps(RUN)))
     assert out["empty"]["invite"] is None and out["empty"]["rows"] == 0          # criterion 5: 0 pending, no invitation
     assert out["arrived"]["invite"] == {
-        "text": "Want a notice when something waits for you? Turn it on in Customize.",
-        "link": ["Customize", "#customize"], "ok": ["Got it"], "role": "status"}
+        "text": "Want a notice when something waits for you? Turn it on in Settings.",
+        "link": ["Settings", "#customize"], "ok": ["Got it"], "role": "status"}
     assert out["closed"]["invite"] is None and out["closed"]["mark"] == "seen"
     assert out["again"]["rows"] == 1 and out["again"]["invite"] is None          # after «Got it» it does not come back
     spanish = run_pending("console.log(JSON.stringify(look()));", lang="es", items=[RUN])
-    assert spanish["invite"]["text"] == "¿Quieres un aviso cuando algo te espere? Actívalo en Personalizar."
-    assert spanish["invite"]["ok"] == ["Entendido"] and spanish["invite"]["link"] == ["Personalizar", "#customize"]
+    assert spanish["invite"]["text"] == "¿Quieres un aviso cuando algo te espere? Actívalo en Ajustes."
+    assert spanish["invite"]["ok"] == ["Entendido"] and spanish["invite"]["link"] == ["Ajustes", "#customize"]
 
 
 @needs_node
@@ -398,7 +398,7 @@ def test_the_storage_table_and_the_reset_paragraph_name_the_new_mark():
     doc = (STATIC_DIR.parents[2] / "docs" / "GUI.md").read_text(encoding="utf-8")
     table = doc[doc.index("## What this browser remembers"):doc.index("## Packages")]
     assert "| `notify-invite` |" in table and "goes back on five of them" in table
-    personalize = doc[doc.index("**Personalizar** (`#customize`"):doc.index("**Salida externa**")]
+    personalize = doc[doc.index("**Ajustes** (`#customize`"):doc.index("**Salida externa**")]
     for block in ("*Idioma*", "*Aspecto*", "*Ayuda*", "*Avisos*", "*Más herramientas*", "*Modo*"):
         assert block in personalize, block
     assert personalize.index("*Idioma*") < personalize.index("*Aspecto*") < personalize.index("*Avisos*") \

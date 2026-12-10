@@ -104,13 +104,13 @@ def test_review_output_simple_folds_json_and_hides_calls():
                                   fallback: flat(m0.ReviewBody({...props})).text}));
     """ % (json.dumps(ARTIFACT), json.dumps(COUNTERS)))
     shown = result["simpleOpen"]
-    assert "JSON completo" not in shown and "answer" not in shown and "hola" in shown   # UX-T10: no JSON fold in simple
+    assert "Datos completos" not in shown and "answer" not in shown and "hola" in shown   # UX-T10: no JSON fold in simple
     assert '"answer"' not in shown and "{" not in shown       # the JSON text stays inside the closed disclosure
     simple = result["simple"]
     assert "Salida para revisar" in simple and "answer" not in simple and "hola" in simple
     assert "Llamadas a modelo" not in simple
-    assert "JSON completo" not in simple and "Ver pasos anteriores" not in simple
-    assert "JSON completo" in result["advanced"] and "Ver pasos anteriores" in result["advanced"]
+    assert "Datos completos" not in simple and "Ver pasos anteriores" not in simple
+    assert "Datos completos" in result["advanced"] and "Ver pasos anteriores" in result["advanced"]
     assert "Llamadas a modelo" not in result["advanced"]      # EJC-T01: no mode shows the model-call counter
     assert result["fallback"] == result["advanced"]   # no mode is advanced
 

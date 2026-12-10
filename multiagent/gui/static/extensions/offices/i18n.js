@@ -236,7 +236,7 @@ const en = {
   "ext.offices.xa.cloud_cost": "This model receives screened, redacted office text. Remote use may cost money.",
   "ext.offices.xa.cloud_files": "It receives {count} files.",
   "ext.offices.xa.cloud_send": "Send to {model}",
-  "ext.offices.xa.apps_link": "Apps and agents",
+  "ext.offices.xa.apps_link": "Apps and models",
   "ext.offices.xa.approvals_link": "Approvals",
   "ext.offices.xa.reason.secret_review_required": "The text looks like it contains a secret. Approve it in Approvals, then draft again.",
   "ext.offices.xa.reason.budget_cut": "The usage budget is reached, so the model was not called.",
@@ -576,7 +576,7 @@ const es = {
   "ext.offices.xa.cloud_cost": "Este modelo recibe texto de la oficina filtrado y tachado. El uso remoto puede tener un costo.",
   "ext.offices.xa.cloud_files": "Recibe {count} archivos.",
   "ext.offices.xa.cloud_send": "Enviar a {model}",
-  "ext.offices.xa.apps_link": "Apps y agentes",
+  "ext.offices.xa.apps_link": "Apps y modelos",
   "ext.offices.xa.approvals_link": "Aprobaciones",
   "ext.offices.xa.reason.secret_review_required": "El texto parece llevar un secreto. Apruébalo en «Aprobaciones» y vuelve a redactar.",
   "ext.offices.xa.reason.budget_cut": "Se alcanzó el presupuesto de uso, así que no se llamó al modelo.",
@@ -848,7 +848,7 @@ const es = {
   },
   "help.offices.ask": {
     "title": "Pedir a la oficina",
-    "hint": "Abre «Nueva sesión» con esta oficina elegida.",
+    "hint": "Abre «Nuevo chat» con esta oficina elegida.",
     "more": [
       "«Pídele algo a la oficina» deja que el coordinador prepare un borrador del plan.",
       "«Pedir a esta área» abre sus opciones en Sesión única.",

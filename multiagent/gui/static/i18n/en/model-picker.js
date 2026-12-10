@@ -57,5 +57,5 @@ export default {
   "model_picker.ready": "Ready",
   "model_picker.claude_code_inactive": "Claude Code · Not active",
   "model_picker.claude_code_name": "Claude Code",
-  "model_picker.apps_agents_link": "Apps & agents ›",
+  "model_picker.apps_agents_link": "Apps & models ›",
 };

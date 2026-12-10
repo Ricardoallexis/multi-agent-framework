@@ -197,7 +197,7 @@ export const HELP = {
     ]
   },
   "shell.new_session": {
-    "title": "New session",
+    "title": "New chat",
     "hint": "Start new work with a guided chat.",
     "more": [
       "Describe what you need or choose an option. The chat asks for workflow inputs one at a time.",
@@ -366,7 +366,7 @@ export const HELP = {
   },
   "chat.connect_other": {
     "title": "Connect another",
-    "hint": "Open “Apps and agents” to see what each app or model needs.",
+    "hint": "Open “Apps and models” to see what each app or model needs.",
     "more": [
       "Each app and model shows only the step it needs: install it, sign in, set a key, or enable it.",
       "Your message stays written. Nothing leaves this PC until you connect a model and send.",
@@ -412,7 +412,7 @@ export const HELP = {
     "hint": "Show options that cannot be chosen yet.",
     "more": [
       "Each option shows the missing step or the reason it is blocked.",
-      "After you complete the step, check it again from Apps and agents."
+      "After you complete the step, check it again from Apps and models."
     ]
   },
   "chat.model_retry": {
@@ -502,7 +502,7 @@ export const HELP = {
     "more": [
       "“Not checked” means Gemini has a key and can be used, but has not replied in this session.",
       "Copilot can be used only while its local cache for the month is current. Without a valid cache, it remains unchecked.",
-      "You can review each connection in “Apps and agents”."
+      "You can review each connection in “Apps and models”."
     ]
   },
   "shell.more": {
@@ -581,9 +581,9 @@ export const HELP = {
     "more": ["Unpin sections, restore the default card settings, turn off help mode, and return to the Neutral color.", "Sessions, runs, and data are not changed."]
   },
   "shell.customize": {
-    "title": "Customize",
-    "hint": "Open the screen to choose what is shown.",
-    "more": ["Pin sections to the bar, choose which “Context” cards appear, and keep help visible.", "This only changes what you see."]
+    "title": "Settings",
+    "hint": "Open Settings to choose the language, appearance, notifications, and view options.",
+    "more": ["In advanced mode, you can pin sections to the bar. You can also choose which “Context” cards appear and keep help visible.", "This only changes what you see."]
   },
   "customize.accent": {
     "title": "Color palette",
@@ -604,7 +604,7 @@ export const HELP = {
   "shell.advanced_only": {
     "title": "Advanced-mode view",
     "hint": "This screen is available only in advanced mode.",
-    "more": ["Select “Turn on advanced mode” to see it. You can return to simple mode in “Customize”.", "Nothing is lost, and the address stays the same."]
+    "more": ["Select “Turn on advanced mode” to see it. You can return to simple mode in “Settings”.", "Nothing is lost, and the address stays the same."]
   },
 
   "chat.plan_draft": {

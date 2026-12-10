@@ -672,10 +672,10 @@ export default {
   "help.thread.output": {
     "title": "Salida para revisar",
     "hint": "Es la salida guardada del intento que espera tu decisión.",
-    "more": ["En modo simple los valores aparecen en orden como párrafos; en avanzado, los campos como lista y las listas de objetos como tablas.", "El texto y el JSON completo se muestran como texto plano."]
+    "more": ["En modo simple los valores aparecen en orden como párrafos; en avanzado, los campos como lista y las listas de objetos como tablas.", "El texto y los datos completos de la respuesta se muestran como texto plano."]
   },
   "help.thread.json": {
-    "title": "JSON completo",
+    "title": "Datos completos",
     "hint": "Abre la salida original con todos sus campos.",
     "more": ["Está plegada para que puedas leer primero el resumen.", "No interpreta Markdown ni HTML."]
   },
@@ -703,7 +703,7 @@ export default {
     "title": "Mensaje o seguimiento",
     "hint": "Envía una indicación mientras corre, o empieza un seguimiento cuando termina.",
     "more": [
-      "Las ejecuciones activas solo aceptan mensajes en la bandeja si la política de disponibilidad está encendida.",
+      "Las ejecuciones activas solo aceptan mensajes cuando están activados los mensajes para ejecuciones activas.",
       "Cuando la ejecución terminó, escribir aquí abre una sesión nueva pre-rellenada sin tocar la anterior."
     ]
   },
@@ -720,7 +720,7 @@ export default {
   "help.inbox.send": {
     "title": "Enviar mensaje",
     "hint": "Guarda el mensaje para que lo lea el trabajador.",
-    "more": ["Cancelar, interrumpir y ajustar requieren una confirmación adicional.", "El botón queda desactivado mientras la política de disponibilidad está apagada."]
+    "more": ["Cancelar, interrumpir y ajustar requieren una confirmación adicional.", "El botón queda desactivado mientras están apagados los mensajes para ejecuciones activas."]
   },
   "help.inbox.confirm": {
     "title": "Confirmar mensaje",
@@ -733,11 +733,11 @@ export default {
     "more": ["Puedes cambiar la acción o el texto antes de enviarlo.", "La ejecución sigue en su estado actual."]
   },
   "help.inbox.apps": {
-    "title": "Abrir Apps y agentes",
-    "hint": "Abre Apps y agentes para revisar conexiones y disponibilidad.",
+    "title": "Abrir Apps y modelos",
+    "hint": "Abre Apps y modelos para revisar conexiones y disponibilidad.",
     "more": [
-      "Las ejecuciones activas no reciben mensajes mientras la política de disponibilidad está apagada.",
-      "Abrir Apps y agentes sale de este hilo sin modificar la ejecución."
+      "Las ejecuciones activas no reciben mensajes mientras están apagados los mensajes para ejecuciones activas.",
+      "Abrir Apps y modelos sale de este hilo sin modificar la ejecución."
     ]
   },
   "help.inbox.follow_up": {
@@ -745,12 +745,12 @@ export default {
     "hint": "Escribe lo que quieres hacer después en una sesión nueva.",
     "more": [
       "Las ejecuciones terminadas quedan cerradas y no reciben mensajes en la bandeja.",
-      "Tu texto y el proyecto pasan a Nueva sesión para que los revises y envíes allí."
+      "Tu texto y el proyecto pasan a Nuevo chat para que los revises y envíes allí."
     ]
   },
   "help.inbox.follow_up_send": {
     "title": "Seguir en nueva sesión",
-    "hint": "Lleva este texto y el proyecto a Nueva sesión sin lanzar nada todavía.",
+    "hint": "Lleva este texto y el proyecto a Nuevo chat sin lanzar nada todavía.",
     "more": [
       "Nada empieza de forma automática al salir de este hilo.",
       "Revisas los datos y confirmas antes de lanzar la nueva ejecución."
@@ -767,7 +767,7 @@ export default {
   },
   "help.run.limit_retry": {
     "title": "Reintentar tras límite",
-    "hint": "Abre «Nueva sesión» para volver a lanzar cuando se reinicie la cuota.",
+    "hint": "Abre «Nuevo chat» para volver a lanzar cuando se reinicie la cuota.",
     "more": [
       "Cuando una ejecución falla por cuota, muestra «Límite alcanzado» con la hora local o «sin hora conocida».",
       "Pulsar «Reintentar» abre una nueva sesión sin relanzar nada de forma automática."

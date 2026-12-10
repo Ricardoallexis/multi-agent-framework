@@ -428,10 +428,10 @@ export const HELP = {
   "thread.output": {
     "title": "Output to review",
     "hint": "The saved output from the attempt waiting for your decision.",
-    "more": ["In simple mode the values appear in order as paragraphs; advanced mode shows fields as a list and lists of objects as tables.", "Text and full JSON are displayed as plain text."]
+    "more": ["In simple mode the values appear in order as paragraphs; advanced mode shows fields as a list and lists of objects as tables.", "The text and complete response data appear as plain text."]
   },
   "thread.json": {
-    "title": "Full JSON",
+    "title": "Complete data",
     "hint": "Open the original output with all its fields.",
     "more": ["It is collapsed so you can read the summary first.", "Markdown and HTML are not rendered."]
   },
@@ -458,7 +458,7 @@ export const HELP = {
 
   "inbox.section": {
     "title": "Message or follow-up", "hint": "Send an instruction while running, or start a follow-up after the run ends.",
-    "more": ["Active runs accept inbox instructions only when the availability policy is enabled.", "When a run has ended, writing here opens a pre-filled new session instead of changing the finished run."]
+    "more": ["Active runs accept messages only when messages to active runs are turned on.", "When a run has ended, writing here opens a pre-filled new session instead of changing the finished run."]
   },
   "inbox.kind": {
     "title": "Message action", "hint": "Choose whether to cancel, interrupt, adjust, or leave a note.",
@@ -470,7 +470,7 @@ export const HELP = {
   },
   "inbox.send": {
     "title": "Send message", "hint": "Save the message for the worker to read.",
-    "more": ["Cancel, interrupt, and adjust require extra confirmation.", "The button is disabled while the availability policy is off."]
+    "more": ["Cancel, interrupt, and adjust require extra confirmation.", "The button is disabled while messages to active runs are turned off."]
   },
   "inbox.confirm": {
     "title": "Confirm message", "hint": "Confirm the instruction you are about to save.",
@@ -481,15 +481,15 @@ export const HELP = {
     "more": ["You can change the action or text before sending.", "The run stays in its current state."]
   },
   "inbox.apps": {
-    "title": "Open Apps & agents", "hint": "Open Apps & agents to review connections and availability settings.",
-    "more": ["Active runs cannot receive inbox messages while the availability policy is disabled.", "Opening Apps & agents leaves this thread without changing the run."]
+    "title": "Open Apps and models", "hint": "Open Apps and models to review connections and availability settings.",
+    "more": ["Active runs cannot receive messages while messages to active runs are turned off.", "Opening Apps and models leaves this thread without changing the run."]
   },
   "inbox.follow_up": {
     "title": "Follow-up message", "hint": "Write what you want to do next in a new session.",
-    "more": ["Ended runs stay closed and cannot receive inbox messages.", "Your text and project move to New session so you can review and send them there."]
+    "more": ["Ended runs stay closed and cannot receive inbox messages.", "Your text and project move to New chat so you can review and send them there."]
   },
   "inbox.follow_up_send": {
-    "title": "Continue in new session", "hint": "Carry this text and project to New session without starting a run yet.",
+    "title": "Continue in new session", "hint": "Carry this text and project to New chat without starting a run yet.",
     "more": ["Nothing starts automatically when you leave this thread.", "You review the details and confirm before launching the new run."]
   },
 
@@ -505,7 +505,7 @@ export const HELP = {
 
   "run.limit_retry": {
     "title": "Retry after a limit",
-    "hint": "Open “New session” to launch again when the quota resets.",
+    "hint": "Open “New chat” to launch again when the quota resets.",
     "more": [
       "When a run fails because of a quota, it shows “Limit reached” with the local time or “time unknown”.",
       "Selecting “Retry” opens a new session; nothing is relaunched automatically."

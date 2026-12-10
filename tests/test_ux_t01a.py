@@ -27,6 +27,7 @@ URIS = {
     "__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js", "__I18N__": JS / "i18n.js",
     "__MODE__": JS / "gui-mode.js", "__EXT__": JS / "extensions.js", "__ROUTE__": JS / "route.js", "__SHELL__": JS / "shell.js",
     "__SIDEBAR__": JS / "sidebar.js", "__MODEL__": JS / "sidebar-model.js", "__PALETTE__": JS / "command-palette-model.js",
+    "__APPS_I18N__": STATIC_DIR / "extensions" / "apps" / "i18n.js",
 }
 NOW = "2026-12-10T10:00:00Z"
 QUOTA_62 = {"connections": [{"id": "copilot_cli", "kind": "executor", "checked_at": NOW, "quota": {
@@ -55,7 +56,7 @@ def run_node(body: str) -> dict:
 VIEWS = r"""
   const fakeView = () => html`<p>view</p>`;
   for (const [id, label, group, icon, order] of [["offices", "Offices", "primary", "building", 30],
-      ["project", "Projects", "primary", "folder", 40], ["apps", "Apps and agents", "primary", "apps", 70],
+      ["project", "Projects", "primary", "folder", 40], ["apps", t("ext.apps.view"), "primary", "apps", 70],
       ["approvals", "Approvals", "pending", "shield", 45], ["tasks", "Tasks", "more", "check", 44],
       ["floor_plan", "Floor plan", "more", "map", 35], ["concurrency", "Work at once", "more", "apps", 75]]) {
     registerView({ id, owner: id, label, group, icon, order, mode: "simple", component: fakeView });
@@ -69,6 +70,7 @@ VIEWS = r"""
 SCENE = r"""
   const { render, html } = await import(__PREACT__);
   const { setLanguage, t } = await import(__I18N__);
+  await import(__APPS_I18N__);
   const { setCurrentMode } = await import(__MODE__);
   const { registerView, registeredViews } = await import(__EXT__);
   const { parseRoute } = await import(__ROUTE__);
@@ -244,7 +246,7 @@ def test_simple_header_has_four_navigation_controls_the_magnifier_and_no_more(la
     assert len(nav) == 4, nav
     assert "side-new-btn" in nav[0]["cls"]
     assert nav[1]["tag"] == "a" and nav[1]["href"] == "#pending"
-    assert [item["name"] for item in nav[2:]] == ["Offices", "Apps and agents"]
+    assert [item["name"] for item in nav[2:]] == ["Offices", "Apps and models" if lang == "en" else "Apps y modelos"]
     assert out["topbar"][:4] == ["menu", "title", "search", "hide"], out["topbar"]
     assert out["search"] == {"label": "Search (Ctrl K)" if lang == "en" else "Buscar (Ctrl K)", "keys": "Control+K", "text": "",
                              "described": True}
@@ -258,7 +260,7 @@ def test_simple_header_has_four_navigation_controls_the_magnifier_and_no_more(la
 @needs_node
 def test_simple_header_keeps_start_first_while_a_step_is_missing():
     out = run_scene(_draw("simple") + "console.log(JSON.stringify(facts()));", start_pending=True)
-    assert [item["name"] for item in out["nav"][2:]] == ["Start", "Offices", "Apps and agents"]
+    assert [item["name"] for item in out["nav"][2:]] == ["Start", "Offices", "Apps and models"]
 
 
 @needs_node
@@ -269,7 +271,7 @@ def test_advanced_mode_keeps_its_bar_more_and_footer():
     assert out["sections"] == ["offices", "projects", "recent"] and out["projectPlus"] is None
     assert "Projects" in [item["name"] for item in out["nav"]]
     assert out["footerTools"] is True and out["footerRow"] is False
-    assert out["footerControls"][1:] == ["Customize", "Help", "Quick guide"]
+    assert out["footerControls"][1:] == ["Settings", "Help", "Quick guide"]
     assert out["chip"]["value"] == "62 % used (38 % left)"              # every quota percent says what is left, in both modes
     assert out["conn"]["visible"] is None and out["conn"]["all"] == "Connected"
 
@@ -392,7 +394,7 @@ def test_the_help_menu_works_with_the_keyboard_and_turns_help_on(lang, names):
     assert out["haspopup"] == "menu" and out["controls"] == "help-menu" and out["menuRole"] == "menu"
     assert out["label"] == ("Help" if lang == "en" else "Ayuda")
     assert out["hidden0"] is True and out["expanded0"] == "false"
-    assert out["footer"][1:] == [("Customize" if lang == "en" else "Personalizar"), out["label"]]   # three controls
+    assert out["footer"][1:] == [("Settings" if lang == "en" else "Ajustes"), out["label"]]   # three controls
     assert out["open"] is True and out["expanded1"] == "true"
     assert out["roles"] == ["menuitem", "menuitemcheckbox"] and out["names"] == names
     assert out["checked0"] == "false"

@@ -51,14 +51,14 @@ console.log(JSON.stringify({
                                  "esté instalado y disponible desde la consola del sistema.")
     assert "Claude no está disponible" in result["unavailable"]
     assert "ruta de la aplicación, cuenta" in result["changed"]
-    assert "Revísalo en Apps y agentes" in result["changed"]
+    assert "Revísalo en Apps y modelos" in result["changed"]
     assert all(value == "Se alcanzó el límite de uso." for value in result["limits"])
     assert result["other"] == "La ejecución falló."
     assert result["permission"] == "Permiso denegado."
     assert result["invalid"] == "Esta acción ya no está disponible."
     assert result["blocked"] == "La sesión ya está abierta."
     assert result["auth"] == "Falló la autenticación."
-    assert result["stopped"] == "El ejecutor está en pausa porque lo apagaste. Revísalo en Apps y agentes."
+    assert result["stopped"] == "El ejecutor está en pausa porque lo apagaste. Revísalo en Apps y modelos."
     assert result["unknown"] == "No se pudo completar la acción (opaque_code)."
     assert "raw server" not in json.dumps(result)
 
@@ -72,7 +72,7 @@ console.log(JSON.stringify(view));
 """)
     assert result["label"] == "En pausa" and result["actions"] == ["review"]
     assert "Cambió la versión 2 → 3" in result["detail"] and "Cambió la cuenta" in result["detail"]
-    assert "Revísalo en Apps y agentes" in result["detail"]
+    assert "Revísalo en Apps y modelos" in result["detail"]
 
 
 def test_tracking_puts_explanation_before_collapsed_diagnostics():

@@ -774,7 +774,7 @@ def test_register_view_accepts_optional_help_topic_and_rejects_invalid_ones():
 @needs_node
 def test_real_extension_views_have_a_single_title_and_reachable_help():
     expected = {
-        "apps": ("Apps y agentes", "extensions/apps/index.js"),
+        "apps": ("Apps y modelos", "extensions/apps/index.js"),
         "continuity": ("Decisiones", "extensions/continuity/view.js"),
         "document_alerts": ("Alertas de documentos", "extensions/document_alerts/index.js"),
         "offices": ("Oficinas", "extensions/offices/index.js"),

@@ -162,7 +162,7 @@ def test_both_toggles_are_buttons_with_aria_expanded_and_aria_controls_that_exis
 
 def test_sidebar_has_new_session_search_groups_and_readable_status():
     sidebar = read("sidebar.js")
-    assert "Nueva sesión" in sidebar and "navigate(NEW_SECTION)" in sidebar
+    assert "Nuevo chat" in sidebar and "navigate(NEW_SECTION)" in sidebar
     # GUI3-T07: the fixed field is a «Buscar» row that opens the Ctrl+K dialog; the field (with its label) and role="search" live there
     assert 'class="side-search-btn"' in sidebar and "setPaletteOpen(true)" in sidebar and ">Ctrl K<" in sidebar and 'id="side-search"' not in sidebar
     palette = read("command-palette.js")
