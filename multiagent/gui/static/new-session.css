@@ -156,6 +156,8 @@
 .tool-approval-preview { min-width: 0; margin-top: 12px; padding: 12px; border: 0;
   border-radius: 8px; background: var(--bg); }
 .tool-approval-preview h4 { margin: 0 0 8px; }
+.tool-call-detail { min-width: 0; margin-top: 12px; overflow-wrap: anywhere; }
+.tool-call-detail p { margin: 4px 0; }
 .tool-approval-preview h5 { margin: 12px 0 4px; overflow-wrap: anywhere; }
 .tool-approval-preview p { margin: 8px 0; }
 .tool-approval-preview .thread-readable-text { max-width: 100%; }

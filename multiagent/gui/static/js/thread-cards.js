@@ -243,6 +243,24 @@ export function QuoteButton({ onQuote, busy }) {
     <${Help} topic="thread.quote" compact=${true} />`;
 }
 
+// GUI5-T33: what the held call is, where it acts and whether it is destructive; everything arrives already clean.
+export function ToolCallDetail({ tool, mode }) {
+  if (!tool || !tool.tool_id) return null;
+  const impacts = Array.isArray(tool.impacts) ? tool.impacts : [];
+  const shown = (Array.isArray(tool.actions) ? tool.actions : []).filter((action) => action && action.target);
+  const all = Array.isArray(tool.actions) ? tool.actions.length : 0;
+  const more = Math.max(0, (Number(tool.actions_total) || 0) - all);
+  return html`<section class="tool-call-detail" aria-label=${t("thread.tool.title")}>
+    <p><strong>${t("thread.tool.name", { tool_id: tool.tool_id })}</strong></p>
+    <p>${tool.summary ? t("thread.tool.summary", { summary: tool.summary }) : t("thread.tool.no_summary")}</p>
+    ${shown.map((action, index) => html`<p key=${index + ":" + action.target}>${t("thread.tool.target", { target: action.target })}</p>`)}
+    ${more > 0 && html`<p class="muted">${t("thread.tool.more", { count: more })}</p>`}
+    ${impacts.includes("destructive") && html`<p class="notice">${t("thread.tool.destructive")}</p>`}
+    ${impacts.includes("external") && html`<p class="notice">${t("thread.tool.external")}</p>`}
+    ${showRawOutput(mode) && impacts.length > 0 && html`<p class="muted">${t("thread.tool.effects", { effects: impacts.join(", ") })}</p>`}
+  </section>`;
+}
+
 function Decision({ entry, busy, onAction, runId, token, mode }) {
   const [pending, setPending] = useState("");
   const [feedback, setFeedback] = useState("");
@@ -271,6 +289,7 @@ function Decision({ entry, busy, onAction, runId, token, mode }) {
       : (REASONS[entry.reason] ? t(REASONS[entry.reason]) : entry.reason || t("thread.reason.stopped")) + " · " +
         t("thread.reason.step", { step_id: entry.step_id || t("common.value.unspecified") })}${entry.attempt && showRawOutput(mode) ? " · " + t("thread.reason.attempt", { count: entry.attempt }) : ""}</p>
     ${entry.reason === "function_review" && html`<p class="muted">${t("thread.function.approve_once")}</p>`}
+    ${tool && entry.decision.tool && html`<${ToolCallDetail} tool=${entry.decision.tool} mode=${mode} />`}
     ${tool && html`<${ToolApprovalPreview} runId=${runId} token=${token}
       permissionRequestId=${entry.decision.permission_request_id} />`}
     ${!pending && html`<div class="thread-actions">

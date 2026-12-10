@@ -207,7 +207,9 @@ def test_tool_approval_id_and_read_only_action_list(env, monkeypatch):
         "permission_request_id": "tpr_test"})
     waiting = entries(env, run_id)[-1]
     assert waiting["decision"] == {"type": "tool_approval", "step_id": "create", "attempt": 1,
-                                   "actions": ["approve", "reject"], "permission_request_id": "tpr_test"}
+                                   "actions": ["approve", "reject"], "permission_request_id": "tpr_test",
+                                   "tool": {"tool_id": "", "summary": "", "impacts": [], "actions": [],
+                                            "actions_total": 0}}
 
 
 def test_function_review_carries_declared_input_labels_without_values(env):

@@ -205,6 +205,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- The thread now shows the held tool call's tool, summary, targets ("and N more"), and Destructive / Goes out to the internet marks before Approve.
 - GUI: the top bar stays on one row on phones and with a narrow sidebar on desktop: on phones Menu and Context become 44 px icon buttons (their names stay for screen readers), the instance label shrinks between 2 and 7.5 rem and its `?` opens with the full label and its explanation, the “Multi-Agent” title is never cut, and no touch target overlaps another, with or without MOCK.
 - GUI: the office help (the `?` next to the office and next to “What this office can do”) now says, in English and Spanish, that in the simple mode, outside Single session, that button opens or closes the list of the office's options.
 - GUI: on the new-session screen each help `?` sits right under its own control (＋, model, send) and Tab goes control, its `?`, next control, with Escape still closing the ＋ menu from that `?`; the connect help lives next to the Apps & agents link inside the model picker; an office's workflows button shows a neutral chevron that follows open or closed; and an office with no workflows no longer shows an empty workflows block with a stray `?` in advanced mode.

@@ -88,7 +88,11 @@ def _decision(run: dict[str, Any], view: dict[str, Any],
     decision = {"type": reason, "step_id": run.get("waiting_step") or "",
                 "attempt": run.get("waiting_attempt"), "actions": actions}
     if reason == "tool_approval" and view.get("tool_approval"):
-        decision["permission_request_id"] = view["tool_approval"]["permission_request_id"]
+        held = view["tool_approval"]
+        decision["permission_request_id"] = held["permission_request_id"]
+        decision["tool"] = {"tool_id": held.get("tool_id") or "", "summary": held.get("summary") or "",
+                            "impacts": held.get("impacts") or [], "actions": held.get("actions") or [],
+                            "actions_total": held.get("actions_total") or 0}
     if reason == "function_failure":
         decision["correction_target"] = ("inputs" if "correct_inputs" in actions else
                                          "output" if "changes" in actions else None)
