@@ -27,6 +27,22 @@ const en = {
   "ext.apps.discovery.preset_source": "(Source: {source}, {date})",
   "ext.apps.discovery.scope": "The search looks only for Claude, Codex, Copilot, agy and codex-acp, in the places where they are usually installed, never across the whole disk. If one is somewhere else, use “Choose file…” on its card.",
   "ext.apps.discovery.scope_places": "The search looks only for Claude, Codex, Copilot, agy and codex-acp in fixed places (the absolute PATH entries, the npm global folder, ~/.local/bin and the copies of the Claude desktop app), never across the whole disk. If one is somewhere else, use “Choose file…” on its card.",
+  "ext.apps.help_read.title": "Read the effort levels in the help of Codex and Copilot",
+  "ext.apps.help_read.summary": "This app can also read the help of Codex and Copilot, once for each new version, to learn which effort levels they list.",
+  "ext.apps.help_read.summary_accepted": "Reading the help is on. It runs once for each new version of Codex and Copilot.",
+  "ext.apps.help_read.summary_declined": "The help is not read. The effort levels come only from the catalog.",
+  "ext.apps.help_read.reads_intro": "Read-only commands that will run, once per version:",
+  "ext.apps.help_read.needs_search": "It runs only while the search for apps is on.",
+  "ext.apps.help_read.note": "The help text is never saved, shown or sent to a model. Only the names of the levels are kept, marked as not checked yet.",
+  "ext.apps.help_read.accept": "Read the help",
+  "ext.apps.help_read.decline": "Not now",
+  "ext.apps.help_read.withdraw": "Stop reading the help",
+  "ext.apps.help_read.accepted_at": "You allowed reading the help on {when}.",
+  "ext.apps.help_read.declined_at": "You answered “Not now” to reading the help on {when}.",
+  "ext.apps.help_read.working": "Reading…",
+  "ext.apps.help_read.levels": "{name}: levels read from its help (version {version}), not checked yet: {levels}.",
+  "ext.apps.help_read.none_found": "{name}: its help (version {version}) lists no effort levels.",
+  "ext.apps.help_read.unreadable": "{name}: its help (version {version}) could not be read.",
   "ext.apps.executable.choose": "Choose file…",
   "ext.apps.executable.choosing": "Waiting for the file…",
   "ext.apps.executable.clear": "Remove chosen path",
@@ -456,6 +472,22 @@ const es = {
   "ext.apps.discovery.preset_source": "(Fuente: {source}, {date})",
   "ext.apps.discovery.scope": "La búsqueda solo mira Claude, Codex, Copilot, agy y codex-acp, en los sitios donde suelen instalarse, nunca en todo el disco. Si uno está en otro sitio, usa «Elegir archivo…» en su tarjeta.",
   "ext.apps.discovery.scope_places": "La búsqueda solo mira Claude, Codex, Copilot, agy y codex-acp en sitios fijos (las entradas absolutas del PATH, la carpeta global de npm, ~/.local/bin y las copias de la app de escritorio de Claude), nunca en todo el disco. Si uno está en otro sitio, usa «Elegir archivo…» en su tarjeta.",
+  "ext.apps.help_read.title": "Leer los niveles de esfuerzo en la ayuda de Codex y Copilot",
+  "ext.apps.help_read.summary": "Esta aplicación también puede leer la ayuda de Codex y Copilot, una vez por cada versión nueva, para saber qué niveles de esfuerzo ofrecen.",
+  "ext.apps.help_read.summary_accepted": "La lectura de la ayuda está activada. Se hace una vez por cada versión nueva de Codex y Copilot.",
+  "ext.apps.help_read.summary_declined": "No se lee la ayuda. Los niveles de esfuerzo salen solo del catálogo.",
+  "ext.apps.help_read.reads_intro": "Comandos de solo lectura que se ejecutarán, una vez por versión:",
+  "ext.apps.help_read.needs_search": "Solo se hace mientras la búsqueda de apps está activada.",
+  "ext.apps.help_read.note": "El texto de la ayuda nunca se guarda, no se muestra y no se envía a ningún modelo. Solo se guardan los nombres de los niveles, marcados como sin comprobar.",
+  "ext.apps.help_read.accept": "Leer la ayuda",
+  "ext.apps.help_read.decline": "Ahora no",
+  "ext.apps.help_read.withdraw": "Dejar de leer la ayuda",
+  "ext.apps.help_read.accepted_at": "Permitiste leer la ayuda el {when}.",
+  "ext.apps.help_read.declined_at": "Respondiste «Ahora no» a leer la ayuda el {when}.",
+  "ext.apps.help_read.working": "Leyendo…",
+  "ext.apps.help_read.levels": "{name}: niveles leídos de su ayuda (versión {version}), sin comprobar: {levels}.",
+  "ext.apps.help_read.none_found": "{name}: su ayuda (versión {version}) no lista niveles de esfuerzo.",
+  "ext.apps.help_read.unreadable": "{name}: no se pudo leer su ayuda (versión {version}).",
   "ext.apps.executable.choose": "Elegir archivo…",
   "ext.apps.executable.choosing": "Esperando el archivo…",
   "ext.apps.executable.clear": "Quitar ruta elegida",
@@ -529,6 +561,39 @@ const es = {
     "more": [
       "Los ejecutores que ya activaste siguen activados.",
       "Las filas vuelven a «Sin buscar aún» hasta que permitas la búsqueda otra vez."
+    ]
+  },
+  "help.apps.help_read": {
+    "title": "Leer los niveles en la ayuda",
+    "hint": "Permite leer la ayuda de Codex y Copilot para saber qué niveles de esfuerzo ofrecen.",
+    "more": [
+      "Ejecuta «codex --help» y «copilot --help» una vez por cada versión nueva, solo mientras la búsqueda de apps está activada.",
+      "El texto de la ayuda nunca se guarda, no se muestra y no se envía a ningún modelo. Solo se guardan los nombres de los niveles, sin comprobar.",
+      "La búsqueda de apps no incluye esta lectura: tiene su propia respuesta."
+    ]
+  },
+  "help.apps.help_read_accept": {
+    "title": "Leer la ayuda",
+    "hint": "Permite la lectura y lee ahora la ayuda de las apps encontradas.",
+    "more": [
+      "Después, cada versión nueva de Codex o Copilot se lee una vez sin preguntar.",
+      "No gasta cuota y no cambia ningún ajuste de las apps."
+    ]
+  },
+  "help.apps.help_read_decline": {
+    "title": "Ahora no",
+    "hint": "Deja la lectura de la ayuda apagada. No se lee nada.",
+    "more": [
+      "Los niveles de esfuerzo salen solo del catálogo.",
+      "Puedes permitirla más tarde en esta misma tarjeta."
+    ]
+  },
+  "help.apps.help_read_withdraw": {
+    "title": "Dejar de leer la ayuda",
+    "hint": "No leer más la ayuda de las apps a partir de ahora.",
+    "more": [
+      "Los niveles ya leídos siguen registrados.",
+      "La búsqueda de apps conserva su propia respuesta."
     ]
   },
   "ext.apps.activation.state.not_installed": "No instalado",

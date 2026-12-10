@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import sys
 import tempfile
 import threading
@@ -19,7 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Mapping
 
 from ..adapters.tls import effective_tls_trust, is_tls_failure, provider_ssl_context
-from ..executors import acp_probe, process
+from ..executors import acp_probe, effort_levels, process
 from ..executors.antigravity import LAUNCH_FLOOR_PERCENT, NOTICE_ID, PAUSE_FLOOR_PERCENT
 from ..executors.acp_probe import probe_codex_acp, resolve_codex_acp
 from ..routing.executor_capabilities import CapabilityEvidence, SupportState, validate_executor_descriptor
@@ -69,6 +70,12 @@ CLI_PATHS_SCHEMA = "maf.cli-paths/1"
 CLI_PROGRAMS = {**APPS, ACP_CONNECTION_ID: acp_probe.CODEX_ACP_EXECUTABLE}
 CLI_CHOSEN_EVENT = "connection.executable_chosen"
 CLI_CLEARED_EVENT = "connection.executable_cleared"
+# EXA-T20a: the separate yes to read ``--help`` of the apps whose adapter passes the effort, and the record of what it
+# found: one event per executor and version, with only ``executor_id``, ``version``, ``levels``, ``outcome`` and ``at``.
+HELP_READ_EVENT = "executor.effort_levels_read"
+HELP_READ_ACTOR = "system:connections"
+HELP_READ_COMMAND = ("--help",)
+_HELP_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}")
 
 
 def settings_notice(settings: Any) -> bool:
@@ -152,6 +159,109 @@ class ConnectionServices:
         answer = self.discovery_answer()
         return bool(answer and answer.get("answer") == "accepted")
 
+    # -------- EXA-T20a: the yes to read the apps' help, and what it found --------
+    def help_read_answer(self) -> dict[str, Any] | None:
+        gui_settings = getattr(self._services, "gui_settings", None)
+        try:
+            return gui_settings.app_help_read() if gui_settings is not None else None
+        except Exception:  # noqa: BLE001 - an unreadable setting reads as "not answered"
+            return None
+
+    def help_read_allowed(self) -> bool:
+        """``True`` only after the person answered ``accepted``. The search yes never stands for it."""
+        answer = self.help_read_answer()
+        return bool(answer and answer.get("answer") == "accepted")
+
+    def help_records(self) -> list[dict[str, Any]]:
+        """The recorded readings, oldest first, as ``{executor_id, version, levels, outcome, at}``. Never any help text."""
+        store = getattr(getattr(self._services, "tasks", None), "store", None)
+        if store is None:
+            return []
+        try:
+            with store.db.connect() as conn:
+                rows = conn.execute("SELECT ref, payload_json FROM team_events WHERE type=? ORDER BY seq",
+                                    (HELP_READ_EVENT,)).fetchall()
+        except Exception:  # noqa: BLE001 - no record reads as none
+            return []
+        records = []
+        for ref, encoded in rows:
+            try:
+                payload = json.loads(encoded)
+            except ValueError:
+                continue
+            if (isinstance(payload, dict) and payload.get("executor_id") == ref and ref in APPS
+                    and isinstance(payload.get("version"), str) and payload.get("outcome") in effort_levels.OUTCOMES
+                    and effort_levels.valid_levels(payload.get("levels")) is not None
+                    and isinstance(payload.get("at"), str)):
+                records.append({key: payload[key] for key in ("executor_id", "version", "levels", "outcome", "at")})
+        return records
+
+    def _help_recorded(self) -> dict[str, list[str]]:
+        """The versions whose help is recorded, by app name (what the detection must not read again)."""
+        recorded: dict[str, set[str]] = {}
+        for record in self.help_records():
+            recorded.setdefault(APPS[record["executor_id"]], set()).add(record["version"])
+        return {app: sorted(versions) for app, versions in sorted(recorded.items())}
+
+    def _detect_options(self) -> dict[str, Any]:
+        """The chosen programs, plus the help reading only after the person's yes (without it, the call is as before)."""
+        options = self._declared()
+        if self.help_read_allowed():
+            options.update(read_effort_help=True, effort_help_recorded=self._help_recorded())
+        return options
+
+    def _record_help(self, identifier: str, fact: Mapping[str, Any]) -> None:
+        """Record once per executor and version what the help said. Only names and an outcome; a failed read is not
+        recorded, so the next detection tries again."""
+        outcome, version = fact.get("help_result"), fact.get("version")
+        if (outcome not in effort_levels.OUTCOMES or not isinstance(version, str) or not _HELP_VERSION.fullmatch(version)
+                or not self.help_read_allowed()):
+            return
+        levels = effort_levels.valid_levels(fact.get("effort_levels"))
+        if levels is None:
+            levels, outcome = (), effort_levels.HELP_UNREADABLE
+        elif outcome != effort_levels.LISTED_IN_HELP:
+            levels = ()
+        elif not levels:
+            outcome = effort_levels.NONE_FOUND
+        store = getattr(getattr(self._services, "tasks", None), "store", None)
+        if store is None:
+            return
+        payload = {"executor_id": identifier, "version": version, "levels": list(levels), "outcome": outcome,
+                   "at": self.clock().astimezone(timezone.utc).isoformat()}
+        try:
+            with store.transaction() as conn:       # BEGIN IMMEDIATE: the check and the write are one step
+                for (encoded,) in conn.execute("SELECT payload_json FROM team_events WHERE type=? AND ref=?",
+                                               (HELP_READ_EVENT, identifier)).fetchall():
+                    if json.loads(encoded).get("version") == version:
+                        return
+                store.append_event(conn, HELP_READ_EVENT, actor=HELP_READ_ACTOR, ref=identifier,
+                                   cause=f"{identifier}: {version}", payload=payload)
+        except Exception:  # noqa: BLE001 - a record that cannot be written never fails the row
+            return
+
+    def _help_read_view(self) -> dict[str, Any]:
+        answer = self.help_read_answer()
+        latest = {APPS[record["executor_id"]]: record for record in self.help_records()}
+        return {"answer": answer["answer"] if answer else None, "at": answer["at"] if answer else None,
+                "by": answer["by"] if answer else None, "allowed": self.help_read_allowed(),
+                "reads": {app: [list(HELP_READ_COMMAND)] for app in effort_levels.help_apps()},
+                "stored_in": "gui-settings.json",
+                "records": {app: {"version": record["version"], "levels": list(record["levels"]),
+                                  "outcome": record["outcome"], "at": record["at"],
+                                  "provenance": effort_levels.PROVENANCE, "verification": effort_levels.VERIFICATION}
+                            for app, record in latest.items()}}
+
+    def set_help_read(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
+        """Save the person's answer to reading ``--help``. ``accepted`` measures the apps again now (reading the help of
+        each version not recorded yet); ``declined`` (also a withdrawal) stops the reading. The search answer stays."""
+        self._services.gui_settings.set_app_help_read(answer, actor=actor, channel=channel)
+        if answer == "accepted":
+            for identifier in APPS:
+                self._last.pop(identifier, None)
+        listed = self.list()
+        return {"discovery": self.discovery(), **listed}
+
     def discovery(self) -> dict[str, Any]:
         """What the card needs before and after the answer: the saved answer, what is read and the fixed presets."""
         answer = self.discovery_answer()
@@ -166,7 +276,7 @@ class ConnectionServices:
                 "by": answer["by"] if answer else None, "allowed": self.discovery_allowed(),
                 "releases": list(DISCOVERY_RELEASES), "not_released": list(DISCOVERY_NOT_RELEASED),
                 "reads": reads, "reads_source_date": CONTRACT_DATE, "stored_in": "gui-settings.json",
-                "presets": presets}
+                "presets": presets, "help_read": self._help_read_view()}
 
     def set_discovery(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
         """Save the person's answer. ``accepted`` makes the first measurement now; ``declined`` (also a withdrawal) stops them."""
@@ -241,7 +351,7 @@ class ConnectionServices:
                 try:
                     batch = self.detector(cwd=Path.cwd(), context="packaged_process",
                                           include_antigravity=True, parallel_apps=True,
-                                          include_requirements=False, **self._declared())
+                                          include_requirements=False, **self._detect_options())
                 except Exception:
                     batch = {}
                 plans = self._read_plans()      # once for every row, not once per app
@@ -574,11 +684,13 @@ class ConnectionServices:
         try:
             observed = batch if batch is not None else self.detector(
                 cwd=Path.cwd(), context="packaged_process", include_antigravity=True, app=app,
-                include_requirements=False, **self._declared())
+                include_requirements=False, **self._detect_options())
             apps = observed["contexts"]["packaged_process"].get("apps", [])
             fact = next((item for item in apps if item.get("app") == app), {})
         except Exception:
             fact = {}
+        if fact:
+            self._record_help(identifier, fact)
         row["executable_found"] = fact.get("executable_found", fact.get("detection") == "detected") if fact else None
         row["installed"] = row["executable_found"]
         row["version"] = fact.get("version")

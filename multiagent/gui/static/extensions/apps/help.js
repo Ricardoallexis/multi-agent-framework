@@ -162,6 +162,39 @@ export const HELP = {
       "The rows go back to “Not searched yet” until you allow the search again."
     ]
   },
+  "apps.help_read": {
+    "title": "Read the effort levels in the help",
+    "hint": "Allow reading the help of Codex and Copilot to learn which effort levels they list.",
+    "more": [
+      "It runs “codex --help” and “copilot --help” once for each new version, only while the search for apps is on.",
+      "The help text is never saved, shown or sent to a model. Only the names of the levels are kept, not checked yet.",
+      "The search for apps does not include this reading: it has its own answer."
+    ]
+  },
+  "apps.help_read_accept": {
+    "title": "Read the help",
+    "hint": "Allow the reading and read the help of the apps found now.",
+    "more": [
+      "After this, each new version of Codex or Copilot is read once without asking.",
+      "It spends no quota and changes no setting of the apps."
+    ]
+  },
+  "apps.help_read_decline": {
+    "title": "Not now",
+    "hint": "Keep the help reading off. Nothing is read.",
+    "more": [
+      "The effort levels come only from the catalog.",
+      "You can allow it later from this same card."
+    ]
+  },
+  "apps.help_read_withdraw": {
+    "title": "Stop reading the help",
+    "hint": "Do not read the help of the apps from now on.",
+    "more": [
+      "The levels already read stay recorded.",
+      "The search for apps keeps its own answer."
+    ]
+  },
   "apps.choose_file": {
     "title": "Choose file",
     "hint": "Choose the program of this app yourself when it is installed outside the usual places.",

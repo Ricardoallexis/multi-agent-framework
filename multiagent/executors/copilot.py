@@ -86,6 +86,9 @@ ADAPTER_VERSION = "1"
 DEFAULT_PROGRAM = "copilot"
 EFFORT_FLAG = "--effort"
 EFFORT_LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+# EXA-T20a: where Copilot's own ``--help`` names the effort (it documents ``--reasoning-effort``; the adapter passes
+# ``--effort``). It is also the mark that this adapter passes the level; ``EFFORT_LEVELS`` is its closed list.
+EFFORT_HELP_FLAGS = ("--effort", "--reasoning-effort")
 OUTPUT_TAIL_CHARS = 8000            # what ``stdout_tail`` / ``stderr_tail`` of a result keep
 ENVELOPE_SCAN_CHARS = 65536         # a result envelope is at most 16 KB; only the end of the final message is searched
 MAX_USAGE_KEYS = 50

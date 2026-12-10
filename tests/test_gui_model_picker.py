@@ -453,3 +453,55 @@ def test_codex_and_copilot_offer_the_usual_efforts_in_the_composer():
     assert {"low", "medium", "high"} <= set(options["codex_cli"]["efforts"])
     assert {"low", "medium", "high"} <= set(options["copilot_cli"]["efforts"])
     assert "ultra" in options["codex_cli"]["efforts"]
+
+
+
+def test_levels_read_from_the_help_do_not_change_the_composer_options(tmp_path):
+    """EXA-T20a: the record of the help is kept, but the composer options stay as before (EXA-T20b changes them)."""
+    from fastapi.testclient import TestClient
+
+    from multiagent.adapters.fake import FakeAdapter
+    from multiagent.api import create_app
+    from multiagent.config import Settings
+    from multiagent.gui.token import ensure_token
+    from multiagent.services import ApplicationServices
+
+    def detector(**kwargs):
+        apps = [{"app": app, "detection": "detected", "executable_found": True, "version": "1.2.3",
+                 "session": {"state": "signed_in"}} for app in ("claude", "codex", "copilot", "agy")]
+        if kwargs.get("read_effort_help"):
+            for row in apps:
+                if row["app"] == "copilot":
+                    row.update(effort_levels=["none", "minimal", "low", "medium", "high", "xhigh", "max"],
+                               help_result="listed_in_help")
+                elif row["app"] == "codex":
+                    row.update(effort_levels=["minimal", "low"], help_result="listed_in_help")
+        return {"contexts": {"packaged_process": {"state": "measured", "apps": apps}}}
+
+    settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False, mock_mode=True,
+                        gemini_api_key="", openai_api_key="", openai_enabled=False, gui_token_file=tmp_path / "gui-token")
+    services = ApplicationServices.create(settings, dry_run=True, adapter_overrides={"ollama": FakeAdapter()})
+    try:
+        services.connections.detector = detector
+        services.connections.require_discovery_consent = True
+        services.usage.plans = lambda: {"apps": []}
+        services.gui_settings.set_app_discovery("accepted")
+        token = ensure_token(settings.gui_token_file)
+        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+            headers = {"Authorization": f"Bearer {token}"}
+
+            def options():
+                body = client.get("/gui/api/composer/options", headers=headers).json()
+                return [{key: value for key, value in option.items() if key != "checked_at"} for option in body["options"]]
+
+            before = options()
+            services.connections.set_help_read("accepted")
+            with services.tasks.store.db.connect() as conn:
+                recorded = conn.execute("SELECT COUNT(*) FROM team_events WHERE type='executor.effort_levels_read'").fetchone()[0]
+            assert recorded == 2
+            after = options()
+        assert after == before
+        efforts = {option["id"]: option["efforts"] for option in after}
+        assert "xhigh" not in efforts["copilot_cli"] and "minimal" not in efforts["copilot_cli"]
+    finally:
+        services.runs.close()

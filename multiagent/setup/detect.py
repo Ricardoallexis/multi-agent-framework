@@ -2,6 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 """INS detection using only fixed version/status commands from the approved contract.
 
+EXA-T20a adds one more fixed command, ``<app> --help``, and only when the caller says the person agreed to it on the
+Apps card (``read_effort_help``). It runs for an app whose adapter passes the effort (``EFFORT_HELP_FLAGS``), after its
+version was read, and once per version (``effort_help_recorded``). Only the level names and an outcome come back: the
+text of the help never leaves the step.
+
 Output is an allowlist of parsed facts. In particular, command output, account names,
 authentication methods containing keys, and exception text never enter the report.
 The existing catalog has capability evidence, but no CLI version compatibility
@@ -19,11 +24,11 @@ import platform
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
-from ..executors import acp_probe, process
+from ..executors import acp_probe, effort_levels, process
 
 CONTRACT_DATE = "2026-10-29"
 CONTEXTS = ("user_console", "packaged_process")
@@ -38,18 +43,29 @@ COMMANDS = {
 }
 ORIGINS = ("declared_path", "PATH", "npm_global", "user_local_bin", "claude_desktop", "desktop_package_npm")
 VERSION = re.compile(r"(?<![\w.])v?(\d{1,6}\.\d{1,6}\.\d{1,6}(?:-(?:alpha|beta|rc|preview|dev)(?:[.-]?\d{1,6})?)?)(?!\w|\.\d)")
+OUTPUT_CAP_BYTES = 16384
+# EXA-T20a: the cap of the help step only. A real `copilot --help` is about 17 KB (checked 2026-12-10), more than
+# OUTPUT_CAP_BYTES, so this step keeps up to 64 KB, at most effort_levels.MAX_HELP_CHARS. A longer help is cut, not
+# used and not recorded (``probe_failed``), so the next detection tries again.
+HELP_OUTPUT_CAP_BYTES = 65536
+HELP_SOURCE = "EXA-T20a"
+HELP_SOURCE_DATE = "2026-12-10"
 
 
 class _Steps:
     """Publish a plan before an action and only parsed facts afterwards."""
 
-    def __init__(self, context, before, after):
+    def __init__(self, context, before, after, *, read_effort_help=False, effort_help_recorded=None):
         self.context, self.before, self.after = context, before, after
+        # EXA-T20a: the person's yes to read ``--help`` and the versions whose help is already recorded, by app.
+        self.read_effort_help = read_effort_help is True
+        self.effort_help_recorded = {app: frozenset(str(version) for version in versions)
+                                     for app, versions in (effort_help_recorded or {}).items()}
 
-    def run(self, app, action, command, purpose, operation):
+    def run(self, app, action, command, purpose, operation, **plan_fields):
         plan = {"app": app, "action": action, "command": command, "purpose": purpose,
                 "source": "INS-T01", "source_date": CONTRACT_DATE, "context": self.context,
-                "human_acceptance": "not_required_read_only"}
+                "human_acceptance": "not_required_read_only", **plan_fields}
         if self.before:
             self.before(dict(plan))
         result = operation()
@@ -58,11 +74,11 @@ class _Steps:
         return result
 
 
-def _probe(executable: str, arguments: tuple[str, ...], cwd: Path) -> Any:
+def _probe(executable: str, arguments: tuple[str, ...], cwd: Path, *, output_cap_bytes: int = OUTPUT_CAP_BYTES) -> Any:
     # Existing process layer: validated absolute program outside cwd, clean
     # environment, no shell, bounded output/time and process-tree cleanup.
     return process.run([executable, *arguments], cwd=cwd, stdin_text=None,
-                       timeout_seconds=8, output_cap_bytes=16384)
+                       timeout_seconds=8, output_cap_bytes=output_cap_bytes)
 
 
 def _usable(outcome: Any) -> bool:
@@ -88,6 +104,33 @@ def _version_fact(executable: str, cwd: Path) -> dict[str, Any]:
     return {"version": version, "version_result": reason,
             "observed_at": datetime.now(timezone.utc).isoformat(),
             "next_step": None if version else "Check the version in the application's official console."}
+
+
+def _effort_help(executable: str, cwd: Path, source: effort_levels.HelpSource) -> dict[str, Any]:
+    """EXA-T20a: ``{effort_levels, help_result}`` from ``<app> --help``. The text is read here and dropped here.
+
+    ``help_result`` is one of ``effort_levels.OUTCOMES``, or ``probe_failed`` when the help could not be used (it did not
+    start, timed out or was cut): that one is not recorded, so the next detection tries again.
+    """
+    failed = {"effort_levels": [], "help_result": "probe_failed"}
+    try:
+        outcome = _probe(executable, ("--help",), cwd, output_cap_bytes=HELP_OUTPUT_CAP_BYTES)
+    except (process.ProcessLaunchError, OSError, ValueError):
+        return failed
+    if not _usable(outcome):
+        return failed
+    if outcome.exit_code != 0:
+        return {"effort_levels": [], "help_result": effort_levels.HELP_UNREADABLE}
+    reading = effort_levels.read_help_levels(outcome.stdout_tail or outcome.stderr_tail, source.flags, source.accepted)
+    return {"effort_levels": list(reading.levels), "help_result": reading.outcome}
+
+
+def _reads_help(app: str, version: str | None, steps: _Steps) -> effort_levels.HelpSource | None:
+    """The help source of ``app`` when all four hold: the person's yes, an adapter that passes the effort, a version
+    read now and no record for that version yet. Otherwise ``None`` and nothing runs."""
+    if not steps.read_effort_help or not version or version in steps.effort_help_recorded.get(app, ()):
+        return None
+    return effort_levels.help_source(app)
 
 
 def _is_windows_package_path(executable: str) -> bool:
@@ -216,6 +259,13 @@ def _app(app: str, cwd: Path, declared_path: str | None, steps: _Steps) -> dict[
                   version_status="checked" if version and app in {"claude", "codex"} else "version not checked",
                   version_result=reason, session=session,
                   next_step=None if version else "Check the version in the application's official console.")
+    source = _reads_help(app, version, steps)
+    if source is not None:
+        result.update(steps.run(app, "effort_help", [app, "--help"],
+                                "Read which effort levels the app lists in its help; the help text is not kept.",
+                                lambda: _effort_help(executable, cwd, source),
+                                source=HELP_SOURCE, source_date=HELP_SOURCE_DATE,
+                                human_acceptance="accepted_app_help_read"))
     return result
 
 
@@ -284,7 +334,8 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
            app: str | None = None, parallel_apps: bool = False, include_requirements: bool = True,
            system: str | None = None, before_step: Callable | None = None,
            after_step: Callable | None = None, include_codex_acp: bool = False,
-           configured_paths: Mapping[str, str] | None = None) -> dict[str, Any]:
+           configured_paths: Mapping[str, str] | None = None, read_effort_help: bool = False,
+           effort_help_recorded: Mapping[str, Iterable[str]] | None = None) -> dict[str, Any]:
     """Measure one explicitly identified context; never claim to have measured another.
 
     No credential store, account usage reader, catalog writer or executor-enabling
@@ -296,6 +347,9 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
     ``configured_paths`` maps an app name of ``ALL_APPS`` to the absolute program the
     person declared (``claude_path`` is the older form for Claude). ``include_codex_acp``
     adds ``codex-acp``, which is located only: no command of it is run here.
+
+    EXA-T20a: ``read_effort_help`` is ``True`` only when the person agreed, on the Apps card, to read the help of the
+    apps; ``effort_help_recorded`` maps an app name to the versions whose help is already recorded (read once each).
     """
     if context not in CONTEXTS:
         raise ValueError("context must be user_console or packaged_process")
@@ -309,7 +363,8 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
     report = {"source": "INS-T01", "source_date": CONTRACT_DATE,
               "observed_at": datetime.now(timezone.utc).isoformat(), "platform": operating_system,
               "reference_context": "user_console", "contexts": contexts}
-    steps = _Steps(context, before_step, after_step)
+    steps = _Steps(context, before_step, after_step, read_effort_help=read_effort_help,
+                   effort_help_recorded=effort_help_recorded)
     if operating_system != "Windows":
         contexts[context] = steps.run("platform", "detection", None, "Check whether a verified source exists for the system.",
             lambda: {"state": "unsupported", "message": "no verified source",

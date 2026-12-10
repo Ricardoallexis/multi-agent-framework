@@ -688,3 +688,76 @@ def test_every_new_text_of_the_file_choice_exists_in_english_and_spanish():
     help_source = (APPS / "help.js").read_text(encoding="utf-8")
     for topic in ("apps.choose_file", "apps.clear_file"):
         assert f'"{topic}"' in help_source and f"help.{topic}" in dictionaries["es"], topic
+
+
+
+# === EXA-T20a: the separate question «Read the effort levels in the help» ===================================================
+
+HELP_READ = {"answer": None, "at": None, "by": None, "allowed": False, "reads": {"codex": [["--help"]], "copilot": [["--help"]]},
+             "stored_in": "gui-settings.json", "records": {}}
+
+
+def help_view(payload, mode="advanced", language="en-US"):
+    return node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(payload)}, {json.dumps(mode)}).helpRead));",
+                language=language)
+
+
+@needs_node
+@pytest.mark.parametrize("language, title, labels, withdraw", [
+    ("en-US", "Read the effort levels in the help of Codex and Copilot", ["Read the help", "Not now"], "Stop reading the help"),
+    ("es-ES", "Leer los niveles de esfuerzo en la ayuda de Codex y Copilot", ["Leer la ayuda", "Ahora no"], "Dejar de leer la ayuda"),
+])
+def test_an_old_search_yes_shows_the_help_question_apart_and_unanswered(language, title, labels, withdraw):
+    for payload in (discovery(answer="accepted"), discovery(answer="accepted", help_read=HELP_READ)):
+        view = help_view(payload, language=language)
+        assert view["visible"] is True and view["state"] == "unanswered" and view["answer"] is None
+        assert view["title"] == title and [button["label"] for button in view["buttons"]] == labels
+        assert [button["answer"] for button in view["buttons"]] == ["accepted", "declined"]
+    accepted = help_view(discovery(answer="accepted", help_read={**HELP_READ, "answer": "accepted", "allowed": True,
+                                                                  "at": "2026-12-10T08:00:00+00:00"}), language=language)
+    assert accepted["state"] == "accepted" and [button["label"] for button in accepted["buttons"]] == [withdraw]
+    assert accepted["buttons"][0]["answer"] == "declined" and accepted["answered"]
+
+
+@needs_node
+def test_the_help_question_waits_for_the_search_question_and_lists_its_commands_only_in_advanced_mode():
+    assert help_view(discovery(help_read=HELP_READ))["visible"] is False
+    assert help_view(discovery(answer="declined", help_read=HELP_READ))["visible"] is False
+    declined_search = help_view(discovery(answer="declined", help_read={**HELP_READ, "answer": "accepted"}))
+    assert declined_search["visible"] is True and declined_search["waiting"] == "It runs only while the search for apps is on."
+    advanced = help_view(discovery(answer="accepted", help_read=HELP_READ))
+    assert advanced["commands"] == ["codex --help", "copilot --help"]
+    assert advanced["note"].startswith("The help text is never saved, shown or sent to a model.")
+    assert help_view(discovery(answer="accepted", help_read=HELP_READ), mode="simple")["commands"] == []
+
+
+@needs_node
+@pytest.mark.parametrize("language, listed, none_found", [
+    ("en-US", "GitHub Copilot CLI: levels read from its help (version 1.0.124), not checked yet: low, high.",
+     "Codex CLI: its help (version 0.9.0) lists no effort levels."),
+    ("es-ES", "GitHub Copilot CLI: niveles leídos de su ayuda (versión 1.0.124), sin comprobar: low, high.",
+     "Codex CLI: su ayuda (versión 0.9.0) no lista niveles de esfuerzo."),
+])
+def test_a_read_help_adds_one_short_line_per_app(language, listed, none_found):
+    records = {"copilot": {"version": "1.0.124", "levels": ["low", "high"], "outcome": "listed_in_help"},
+               "codex": {"version": "0.9.0", "levels": [], "outcome": "none_found"}}
+    view = help_view(discovery(answer="accepted", help_read={**HELP_READ, "answer": "accepted", "records": records}),
+                     mode="simple", language=language)
+    assert [line["text"] for line in view["levels"]] == [none_found, listed]
+
+
+@needs_node
+def test_the_help_body_carries_only_the_help_answer():
+    bodies = node("console.log(JSON.stringify([discovery.helpReadBody('accepted'), discovery.helpReadBody('declined'), discovery.helpReadBody('x')]));")
+    assert bodies == [{"help_read": "accepted"}, {"help_read": "declined"}, {"help_read": "declined"}]
+
+
+def test_only_a_press_writes_the_help_answer_through_the_one_put_of_the_card():
+    card = (APPS / "discovery.js").read_text(encoding="utf-8")
+    assert card.count("apiPut(") == 1 and card.count("onClick=${() => sendHelp(") == 3 and "helpReadBody(" in card
+    for topic in ("apps.help_read", "apps.help_read_accept", "apps.help_read_decline", "apps.help_read_withdraw"):
+        assert f'topic="{topic}"' in card, topic
+    help_source = (APPS / "help.js").read_text(encoding="utf-8")
+    spanish = (APPS / "i18n.js").read_text(encoding="utf-8")
+    for topic in ("apps.help_read", "apps.help_read_accept", "apps.help_read_decline", "apps.help_read_withdraw"):
+        assert f'"{topic}"' in help_source and f'"help.{topic}"' in spanish, topic

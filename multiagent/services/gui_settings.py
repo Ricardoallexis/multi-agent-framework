@@ -41,6 +41,10 @@ _CONTINUITY_APPS = frozenset(("claude_cli", "codex_cli", "copilot_cli"))
 # EXA-T05: the person's answer to "Search for apps on this computer". It is a key of its own, not one of ``ALLOWED_VALUES``,
 # so the generic ``set_value`` can never write it; only ``set_app_discovery`` does, and only for the GUI person.
 DISCOVERY_ANSWERS = ("accepted", "declined")
+# EXA-T20a: the person's separate answer to "Read the effort levels in the help". The same shape and the same rule as
+# ``app_discovery``: a key of its own, written only by ``set_app_help_read`` and only for the GUI person. The search
+# answer never stands for it.
+HELP_READ_KEY = "app_help_read"
 # ARR3-T09: the «no» to installing the window of its own. Also a key of its own: only ``set_desktop_window_answer``
 # writes it, and only the console launcher calls that, so no route of the GUI or the API can set it.
 DESKTOP_WINDOW_KEY = "desktop_window"
@@ -82,10 +86,11 @@ def _written(local_dir: Path) -> dict[str, Any]:
                                 and all(isinstance(value.get(key), str) for key in ("source", "confirmed_at", "confirmed_by"))}
     if raw.get(DESKTOP_WINDOW_KEY) == DESKTOP_WINDOW_ANSWER:
         kept[DESKTOP_WINDOW_KEY] = DESKTOP_WINDOW_ANSWER
-    discovery = raw.get("app_discovery")
-    if (isinstance(discovery, dict) and discovery.get("answer") in DISCOVERY_ANSWERS
-            and all(isinstance(discovery.get(key), str) for key in ("at", "by"))):
-        kept["app_discovery"] = {key: discovery[key] for key in ("answer", "at", "by")}
+    for question in ("app_discovery", HELP_READ_KEY):
+        answer = raw.get(question)
+        if (isinstance(answer, dict) and answer.get("answer") in DISCOVERY_ANSWERS
+                and all(isinstance(answer.get(key), str) for key in ("at", "by"))):
+            kept[question] = {key: answer[key] for key in ("answer", "at", "by")}
     if isinstance(raw.get("acp_consents"), dict):
         kept["acp_consents"] = {scope: {"allow_write": entry["allow_write"],
                                         **({"keep_history": entry["keep_history"]}
@@ -256,16 +261,27 @@ class GuiSettingsServices:
 
     def set_app_discovery(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
         """Write the search consent (``accepted`` or ``declined``) with its own hour and actor. Only the GUI person."""
+        return self._set_answer("app_discovery", "the app search question", answer, actor, channel)
+
+    def app_help_read(self) -> dict[str, Any] | None:
+        """EXA-T20a: ``{answer, at, by}`` of the yes to read the apps' ``--help``, or ``None`` while it is unanswered."""
+        return self.read().get(HELP_READ_KEY)
+
+    def set_app_help_read(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
+        """EXA-T20a: write the answer to reading the apps' ``--help`` (``accepted`` or ``declined``). Only the GUI person."""
+        return self._set_answer(HELP_READ_KEY, "the help reading question", answer, actor, channel)
+
+    def _set_answer(self, key: str, question: str, answer: str, actor: str, channel: str) -> dict[str, Any]:
         if actor != "user:gui" or channel != "gui":
-            raise _invalid("actor", "Only a GUI user may answer the app search question")
+            raise _invalid("actor", f"Only a GUI user may answer {question}")
         if not isinstance(answer, str) or answer not in DISCOVERY_ANSWERS:
             raise _invalid("answer", f"answer must be one of: {', '.join(DISCOVERY_ANSWERS)}")
         with self._lock:
             content = {"schema": GUI_SETTINGS_SCHEMA, **_written(self._dir)}
-            content["app_discovery"] = {"answer": answer, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                        "by": f"{actor}@{channel}"}
+            content[key] = {"answer": answer, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                            "by": f"{actor}@{channel}"}
             self._write(content)
-        return dict(content["app_discovery"])
+        return dict(content[key])
 
     def acp_consent(self, scope: str) -> dict[str, Any] | None:
         """Return only an explicitly configured office/area policy."""

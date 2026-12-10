@@ -1,0 +1,224 @@
+# Copyright 2026 Ricardoallexis and contributors
+# SPDX-License-Identifier: Apache-2.0
+"""EXA-T20a: the effort levels an app lists in its own ``--help``, read without spending quota.
+
+Pure: no program is started, nothing goes to the network and no file is read here. The detection
+(``setup/detect.py``) runs ``<app> --help`` only after the person said yes on the Apps card, hands the text to
+``read_help_levels`` and keeps only what comes back: the level names and an outcome. The text itself is never kept,
+shown, recorded or sent to a model.
+
+A reading has two halves:
+
+* **The proposal.** By default it is deterministic: the words after a list marker (``possible values``, ``choices``,
+  ``one of``), the items of a bullet list right after such a marker, or a list in parentheses or braces. ``propose`` is
+  the hook a model could use later; no model is connected here.
+* **The gate.** Always the same, whoever proposed: a level stays only when it is written, as a whole word, inside the
+  block of the flag; when it has the shape of a level (``^[a-z][a-z0-9_-]{0,31}$``); and, when the adapter has a closed
+  list, when it is in that list. At most twelve levels are kept; more than that keeps none (``help_unreadable``).
+
+Each adapter that knows how to pass the level says where its help names it (``EFFORT_HELP_FLAGS``); that constant is
+also the mark that the adapter passes the level. An adapter without it (Claude, agy, a new app) has no help to read.
+"""
+from __future__ import annotations
+
+import importlib
+import re
+from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
+
+LEVEL_SHAPE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+MAX_LEVELS = 12
+MAX_HELP_CHARS = 262_144
+LISTED_IN_HELP = "listed_in_help"
+NONE_FOUND = "none_found"
+HELP_UNREADABLE = "help_unreadable"
+OUTCOMES = (LISTED_IN_HELP, NONE_FOUND, HELP_UNREADABLE)
+# Where a recorded level comes from, and how sure it is: read from the app's own help, not run yet.
+PROVENANCE = "cli_help"
+VERIFICATION = "unverified"
+# The adapter module of each app the detection knows. Only the constant inside it decides whether its help is read.
+ADAPTER_MODULES = {"claude": "claude", "codex": "codex", "copilot": "copilot", "agy": "antigravity"}
+
+_ANSI = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]")
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+_OPTION_LINE = re.compile(r"^\s*-{1,2}[A-Za-z0-9]")
+_MARKER = re.compile(r"possible values|choices|one of", re.IGNORECASE)
+_LIST_END = re.compile(r"[)\]};]|\.(?=\s|$)|\n[ \t]*\n")
+_GROUP = re.compile(r"\(([^()]*)\)|\{([^{}]*)\}")
+_BULLET = re.compile(r"^\s*[-*•]\s+([A-Za-z][A-Za-z0-9_-]*)")
+_SEPARATOR = re.compile(r"\s*(?:,|\||/|\bor\b|\band\b)\s*")
+_TOKEN = re.compile(r"[A-Za-z][A-Za-z0-9_-]*")
+_QUOTES = "\"'“”‘’"
+
+
+@dataclass(frozen=True)
+class HelpReading:
+    """What a help says about the effort: the kept levels (in order) and one of ``OUTCOMES``."""
+    levels: tuple[str, ...]
+    outcome: str
+
+
+@dataclass(frozen=True)
+class HelpSource:
+    """Where the help of ``app`` names the effort (``flags``) and the adapter's closed list (``None``: shape only)."""
+    app: str
+    flags: tuple[str, ...]
+    accepted: tuple[str, ...] | None
+
+
+def help_source(app: str) -> HelpSource | None:
+    """The flags and closed list of ``app``'s adapter, or ``None`` when its adapter does not pass the effort."""
+    name = ADAPTER_MODULES.get(app)
+    if name is None:
+        return None
+    module = importlib.import_module(f"{__package__}.{name}")
+    flags = getattr(module, "EFFORT_HELP_FLAGS", None)
+    if not flags:
+        return None
+    accepted = getattr(module, "EFFORT_LEVELS", None)
+    return HelpSource(app, tuple(flags), tuple(accepted) if accepted else None)
+
+
+def help_apps() -> tuple[str, ...]:
+    """The apps whose help may be read, in the detection's order."""
+    return tuple(app for app in ADAPTER_MODULES if help_source(app) is not None)
+
+
+def valid_levels(levels: object) -> tuple[str, ...] | None:
+    """``levels`` as a tuple when it is a list of at most twelve distinct level-shaped names, else ``None``."""
+    if not isinstance(levels, (list, tuple)) or len(levels) > MAX_LEVELS:
+        return None
+    if not all(isinstance(level, str) and LEVEL_SHAPE.fullmatch(level) for level in levels):
+        return None
+    return tuple(levels) if len(set(levels)) == len(levels) else None
+
+
+def _clean(text: str) -> str:
+    text = _ANSI.sub("", text.replace("\r\n", "\n").replace("\r", "\n"))
+    return _CONTROL.sub("", text)
+
+
+def _indent(line: str) -> int:
+    return len(line) - len(line.lstrip(" \t"))
+
+
+def _names(text: str, word: str) -> bool:
+    return re.search(rf"(?<![A-Za-z0-9_-]){re.escape(word)}(?![A-Za-z0-9_-])", text) is not None
+
+
+def _starts_block(line: str, flags: Sequence[str]) -> bool:
+    """A dash flag starts its block on the line that defines it; another name, on any line that names it."""
+    options = re.split(r"\s{2,}", line.strip(), maxsplit=1)[0] if _OPTION_LINE.match(line) else None
+    for flag in flags:
+        if flag.startswith("-"):
+            if options is not None and _names(options, flag):
+                return True
+        elif _names(line, flag):
+            return True
+    return False
+
+
+def flag_blocks(text: str, flags: Sequence[str]) -> list[str]:
+    """The blocks of the help that name one of ``flags``: the flag's line and the more indented lines after it, up to
+    the next flag (or a line indented as little as the flag's)."""
+    lines = text.split("\n")
+    blocks, index = [], 0
+    while index < len(lines):
+        if not _starts_block(lines[index], flags):
+            index += 1
+            continue
+        base, end = _indent(lines[index]), index + 1
+        while end < len(lines):
+            line = lines[end]
+            if line.strip() and (_OPTION_LINE.match(line) or _indent(line) <= base):
+                break
+            end += 1
+        blocks.append("\n".join(lines[index:end]).rstrip())
+        index = end
+    return blocks
+
+
+def _items(segment: str) -> list[str]:
+    items = []
+    for part in _SEPARATOR.split(segment.replace("\n", " ")):
+        word = part.strip().strip(_QUOTES).strip()
+        if _TOKEN.fullmatch(word):
+            items.append(word)
+    return items
+
+
+def _after_marker(block: str, start: int) -> list[str]:
+    rest = block[start:]
+    first, _, following = rest.partition("\n")
+    if not first.strip(" \t:="):           # the marker ends its line: a bullet list may follow
+        bullets = []
+        for line in following.split("\n"):
+            if not line.strip():
+                if bullets:
+                    break
+                continue
+            match = _BULLET.match(line)
+            if match is None:
+                break
+            bullets.append(match.group(1))
+        if bullets:
+            return bullets
+    rest = rest.lstrip(" \t:=")
+    end = _LIST_END.search(rest)
+    return _items(rest[:end.start()] if end else rest)
+
+
+def propose_from_markers(block: str) -> list[str]:
+    """The deterministic proposer: the words of the lists the block writes, in the order they appear."""
+    found: list[tuple[int, list[str]]] = []
+    for match in _MARKER.finditer(block):
+        found.append((match.start(), _after_marker(block, match.end())))
+    for match in _GROUP.finditer(block):
+        content = match.group(1) if match.group(1) is not None else match.group(2)
+        parts = [part.strip().strip(_QUOTES).strip() for part in _SEPARATOR.split(content.replace("\n", " "))]
+        if len(parts) >= 2 and all(_TOKEN.fullmatch(part) for part in parts):
+            found.append((match.start(), parts))
+    return [word for _, words in sorted(found, key=lambda item: item[0]) for word in words]
+
+
+def gate(proposed: Iterable[object], block: str, accepted: Sequence[str] | None = None) -> list[str]:
+    """The levels of ``proposed`` that are written in ``block`` as whole words, have the shape of a level and, with a
+    closed list, are in ``accepted``. Order of the proposal, without repeats."""
+    kept: list[str] = []
+    seen: set[str] = set()  # a repeated candidate is looked up in the block once
+    for level in proposed:
+        if not isinstance(level, str) or level in seen:
+            continue
+        seen.add(level)
+        if LEVEL_SHAPE.fullmatch(level) and (accepted is None or level in accepted) and _names(block, level):
+            kept.append(level)
+    return kept
+
+
+def read_help_levels(text: object, flags: Sequence[str], accepted: Sequence[str] | None = None,
+                     propose: Callable[[str], Iterable[object]] | None = None) -> HelpReading:
+    """Read the effort levels the help ``text`` lists for ``flags``; see the module docstring for the gate."""
+    if isinstance(flags, str) or not flags or not all(isinstance(flag, str) and flag.strip() for flag in flags):
+        raise ValueError("flags must be a non-empty sequence of names")
+    if not isinstance(text, str) or len(text) > MAX_HELP_CHARS:
+        return HelpReading((), HELP_UNREADABLE)
+    cleaned = _clean(text)
+    if not cleaned.strip():
+        return HelpReading((), HELP_UNREADABLE)
+    proposer = propose or propose_from_markers
+    kept: list[str] = []
+    for block in flag_blocks(cleaned, flags):
+        try:
+            proposed = list(proposer(block))
+        except Exception:  # noqa: BLE001 - a failing proposer keeps nothing
+            return HelpReading((), HELP_UNREADABLE)
+        kept += [level for level in gate(proposed, block, accepted) if level not in kept]
+    if len(kept) > MAX_LEVELS:
+        return HelpReading((), HELP_UNREADABLE)
+    return HelpReading(tuple(kept), LISTED_IN_HELP if kept else NONE_FOUND)
+
+
+def levels_from_help(text: object, flags: Sequence[str], accepted: Sequence[str] | None = None,
+                     propose: Callable[[str], Iterable[object]] | None = None) -> tuple[str, ...]:
+    """The kept levels of ``read_help_levels`` (empty when none passed the gate)."""
+    return read_help_levels(text, flags, accepted, propose).levels

@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 from ..services.connections import ConnectionServices
 
@@ -32,9 +32,19 @@ class AcpHistoryBody(BaseModel):
 
 
 class DiscoveryBody(BaseModel):
-    """EXA-T05: the person's answer. ``declined`` is also how the consent is withdrawn."""
+    """EXA-T05: the person's answer. ``declined`` is also how the consent is withdrawn.
+
+    EXA-T20a: ``help_read`` is the separate answer to reading the apps' ``--help``. A body carries exactly one answer.
+    """
     model_config = ConfigDict(extra="forbid")
-    answer: Literal["accepted", "declined"]
+    answer: Literal["accepted", "declined"] | None = None
+    help_read: Literal["accepted", "declined"] | None = None
+
+    @model_validator(mode="after")
+    def _one_answer(self):
+        if (self.answer is None) == (self.help_read is None):
+            raise ValueError("send exactly one of answer and help_read")
+        return self
 
 
 class AcpAgentBody(BaseModel):
@@ -75,7 +85,9 @@ def add_connection_routes(api: APIRouter, services) -> None:
         return connections.discovery()
 
     @api.put("/connections/discovery")
-    def set_discovery(body: DiscoveryBody):    # only this GUI route writes the answer; no /api/v1 or CLI route does
+    def set_discovery(body: DiscoveryBody):    # only this GUI route writes the answers; no /api/v1 or CLI route does
+        if body.help_read is not None:
+            return connections.set_help_read(body.help_read)
         return connections.set_discovery(body.answer)
 
     @api.post("/connections/{connection_id}/check")

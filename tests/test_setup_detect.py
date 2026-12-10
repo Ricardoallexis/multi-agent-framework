@@ -685,3 +685,122 @@ def test_setup_detect_rejects_a_malformed_path_option(bad, capsys):
 def test_legacy_setup_command_is_unchanged_by_the_detect_subcommand():
     args = cli.build_parser().parse_args(["setup", "--context", "packaged_process"])
     assert args.func.__name__ == "command" and args.setup_action is None
+
+
+# === EXA-T20a: «--help» is read only with the person's yes, once per version, and only for an adapter that passes the effort ===
+
+HELP_TEXT = ("Options:\n  --reasoning-effort <level>  Reasoning effort (possible values: none, minimal, low, medium, high, xhigh, max)\n"
+             "  --notes  SYNTHETIC_HELP_MARK appears here only\n")
+
+
+def help_calls(probes):
+    return [(Path(argv[0]).name, *argv[1:]) for argv, _ in probes[1] if list(argv[1:]) == ["--help"]]
+
+
+def test_without_the_yes_no_help_is_read(probes):
+    probes[2][("copilot", "--help")] = outcome(HELP_TEXT)
+    for kwargs in ({}, {"read_effort_help": False}, {"read_effort_help": False, "effort_help_recorded": {}}):
+        found = apps(measure(probes, include_antigravity=True, **kwargs))
+        assert all("help_result" not in row and "effort_levels" not in row for row in found.values())
+    assert help_calls(probes) == []
+
+
+def test_with_the_yes_the_help_of_a_new_version_is_read_once_and_only_its_levels_come_back(probes):
+    probes[2][("copilot", "--help")] = outcome(HELP_TEXT)
+    plans = []
+    report = measure(probes, read_effort_help=True, effort_help_recorded={"copilot": ["1.0.0"]}, before_step=plans.append)
+    found = apps(report)
+    assert help_calls(probes) == [("codex", "--help"), ("copilot", "--help")]
+    assert found["copilot"]["effort_levels"] == ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    assert found["copilot"]["help_result"] == "listed_in_help"
+    assert found["codex"]["effort_levels"] == [] and found["codex"]["help_result"] in ("none_found", "help_unreadable")
+    assert "SYNTHETIC_HELP_MARK" not in json.dumps(report)
+    step = next(plan for plan in plans if plan["action"] == "effort_help" and plan["app"] == "copilot")
+    assert step["command"] == ["copilot", "--help"] and step["human_acceptance"] == "accepted_app_help_read"
+    help_kwargs = [kwargs for argv, kwargs in probes[1] if list(argv[1:]) == ["--help"]]
+    assert all(kwargs["stdin_text"] is None and kwargs["timeout_seconds"] == 8 and
+               kwargs["output_cap_bytes"] == detection.HELP_OUTPUT_CAP_BYTES for kwargs in help_kwargs)
+
+
+def test_with_the_yes_and_the_same_version_recorded_the_help_is_not_read_again(probes):
+    measure(probes, read_effort_help=True, effort_help_recorded={"copilot": ["1.2.3"], "codex": ["0.9.0", "1.2.3"]})
+    assert help_calls(probes) == []
+
+
+def test_without_a_version_the_help_is_not_read(probes):
+    probes[2][("copilot", "--version")] = outcome("no version here")
+    probes[2][("codex", "--version")] = outcome("1.2.3", timed_out=True)
+    found = apps(measure(probes, read_effort_help=True))
+    assert help_calls(probes) == []
+    assert found["copilot"]["version"] is None and "help_result" not in found["copilot"]
+
+
+def test_claude_and_agy_never_receive_help(probes):
+    measure(probes, include_antigravity=True, read_effort_help=True, parallel_apps=True, effort_help_recorded={})
+    called = help_calls(probes)
+    assert ("claude", "--help") not in called and ("agy", "--help") not in called
+    assert sorted(called) == [("codex", "--help"), ("copilot", "--help")]
+
+
+@pytest.mark.parametrize("reply, result", [
+    (outcome(HELP_TEXT, timed_out=True), "probe_failed"),
+    (outcome(HELP_TEXT, stdout_truncated=True), "probe_failed"),
+    (OSError("SYNTHETIC_SECRET"), "probe_failed"),
+    (outcome(HELP_TEXT, code=2), "help_unreadable"),
+])
+def test_a_help_that_cannot_be_used_keeps_no_level(probes, reply, result):
+    probes[2][("copilot", "--help")] = reply
+    row = apps(measure(probes, read_effort_help=True))["copilot"]
+    assert row["effort_levels"] == [] and row["help_result"] == result
+    assert "SYNTHETIC" not in json.dumps(row)
+
+
+# A real help can pass 16 KB: the help step has its own cap, and a help over that cap is still not used.
+
+SYNTHETIC_EFFORT = ("      --reasoning-effort <level>\n"
+                    "          Synthetic effort option; the model decides which apply "
+                    "[possible values: none, minimal, low, medium, high, xhigh, max]\n")
+
+
+def long_help(bytes_before_effort):
+    lines, number = ["Usage: synthetic [options]\n", "\n", "Options:\n"], 0
+    while len("".join(lines).encode("utf-8")) <= bytes_before_effort:
+        lines.append(f"      --synthetic-option-{number:04d} <value>\n          Filler line {number:04d} of a long synthetic help\n")
+        number += 1
+    return "".join(lines) + SYNTHETIC_EFFORT + "      --synthetic-last <value>\n          The last option\n"
+
+
+def serve_help_with_its_cap(monkeypatch, text):
+    """Copilot's help as the process layer returns it: only the last ``output_cap_bytes`` and the truncation flag."""
+    fake = process.run
+
+    def run(argv, **kwargs):
+        reply = fake(argv, **kwargs)
+        if Path(argv[0]).name != "copilot" or list(argv[1:]) != ["--help"]:
+            return reply
+        data, cap = text.encode("utf-8"), kwargs["output_cap_bytes"]
+        return outcome(data[-cap:].decode("utf-8", "replace"), stdout_truncated=len(data) > cap)
+
+    monkeypatch.setattr(process, "run", run)
+
+
+def test_a_help_longer_than_16_kb_is_read_when_it_fits_the_cap_of_the_help_step(probes, monkeypatch):
+    from multiagent.executors import effort_levels
+
+    text = long_help(17_000)
+    data = text.encode("utf-8")
+    assert data.index(b"--reasoning-effort") > 16384 and len(data) > 16384
+    serve_help_with_its_cap(monkeypatch, text)
+    row = apps(measure(probes, read_effort_help=True))["copilot"]
+    assert row["effort_levels"] == ["none", "minimal", "low", "medium", "high", "xhigh", "max"]
+    assert row["help_result"] == "listed_in_help"
+    assert len(data) < detection.HELP_OUTPUT_CAP_BYTES == 65536 <= effort_levels.MAX_HELP_CHARS
+    assert detection.OUTPUT_CAP_BYTES == 16384      # the other steps keep their cap
+
+
+def test_a_help_over_the_cap_of_the_help_step_is_still_not_used(probes, monkeypatch):
+    text = long_help(detection.HELP_OUTPUT_CAP_BYTES + 1000)
+    assert len(text.encode("utf-8")) > detection.HELP_OUTPUT_CAP_BYTES
+    serve_help_with_its_cap(monkeypatch, text)
+    row = apps(measure(probes, read_effort_help=True))["copilot"]
+    assert row["effort_levels"] == [] and row["help_result"] == "probe_failed"

@@ -17,12 +17,16 @@ const PRESET_LABELS = {
   agy: "Antigravity (agy)",
 };
 const APP_ORDER = ["claude", "codex", "copilot", "agy"];
+// EXA-T20a: the apps whose help may be read (their adapter passes the effort), in the order of their lines.
+const HELP_APPS = ["codex", "copilot"];
 
 // A row nobody measured: its reason says so, or it is an activated executor that stays available without a measurement.
 export const isUnsearched = (row) => Boolean(row) && row.reason === CONSENT_REQUIRED;
 export const wasNotMeasured = (row) => Boolean(row) && (row.reason === CONSENT_REQUIRED || row.discovery === CONSENT_REQUIRED);
 
 export const answerBody = (answer) => ({ answer: answer === "accepted" ? "accepted" : "declined" });
+// EXA-T20a: the separate answer to reading the help. It goes to the same route and carries nothing else.
+export const helpReadBody = (answer) => ({ help_read: answer === "accepted" ? "accepted" : "declined" });
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 
@@ -50,6 +54,44 @@ export function presetLines(presets, advanced) {
       sourceDate: advanced ? text(item.install.source_date) : null,
     };
   });
+}
+
+// EXA-T20a: one short line per app whose help was read: the level names (never the help text) and the version.
+function recordLines(records) {
+  const source = records && typeof records === "object" ? records : {};
+  return HELP_APPS.filter((app) => source[app] && typeof source[app] === "object").map((app) => {
+    const record = source[app];
+    const levels = Array.isArray(record.levels) ? record.levels.filter((level) => typeof level === "string") : [];
+    const key = record.outcome === "listed_in_help" && levels.length > 0 ? "ext.apps.help_read.levels"
+      : record.outcome === "none_found" ? "ext.apps.help_read.none_found" : "ext.apps.help_read.unreadable";
+    return { app, text: t(key, { name: PRESET_LABELS[app] || app, version: text(record.version) || "?", levels: levels.join(", ") }) };
+  });
+}
+
+// EXA-T20a: the question «Read the effort levels in the help», apart from the search question. It shows once the search
+// was allowed, or once it has an answer of its own (so it can be withdrawn). An old search yes leaves it unanswered.
+export function helpReadView(discovery, searchAnswer, advanced) {
+  const source = discovery && discovery.help_read && typeof discovery.help_read === "object" ? discovery.help_read : {};
+  const answer = source.answer === "accepted" || source.answer === "declined" ? source.answer : null;
+  const when = text(source.at) ? fmtDate(source.at) : "";
+  return {
+    state: answer || "unanswered",
+    answer,
+    visible: searchAnswer === "accepted" || answer !== null,
+    title: t("ext.apps.help_read.title"),
+    summary: t(answer === "accepted" ? "ext.apps.help_read.summary_accepted"
+      : answer === "declined" ? "ext.apps.help_read.summary_declined" : "ext.apps.help_read.summary"),
+    readsTitle: advanced ? t("ext.apps.help_read.reads_intro") : null,
+    commands: advanced ? readLines(source.reads) : [],
+    waiting: answer === "accepted" && searchAnswer !== "accepted" ? t("ext.apps.help_read.needs_search") : null,
+    note: t("ext.apps.help_read.note"),                    // fixed: the help text is never kept, shown or sent
+    answered: answer && when ? t(answer === "accepted" ? "ext.apps.help_read.accepted_at" : "ext.apps.help_read.declined_at", { when }) : null,
+    buttons: answer === "accepted"
+      ? [{ id: "help_withdraw", answer: "declined", label: t("ext.apps.help_read.withdraw"), primary: false }]
+      : [{ id: "help_accept", answer: "accepted", label: t("ext.apps.help_read.accept"), primary: true },
+        ...(answer === null ? [{ id: "help_decline", answer: "declined", label: t("ext.apps.help_read.decline"), primary: false }] : [])],
+    levels: recordLines(source.records),
+  };
 }
 
 // What the card draws. `discovery` is GET /gui/api/connections/discovery (or the `discovery` of the PUT answer).
@@ -85,5 +127,6 @@ export function discoveryView(discovery, mode = "advanced") {
     presetsTitle: advanced ? t("ext.apps.discovery.presets_title") : null,
     presetsNote: t("ext.apps.discovery.presets_note"),
     presets: presetLines(discovery.presets, advanced),
+    helpRead: helpReadView(discovery, answer, advanced),   // EXA-T20a
   };
 }

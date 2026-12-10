@@ -87,6 +87,9 @@ TAIL_CHARS = 20_000          # what ExecutorRunResult keeps of each stream
 NOTE_EXCERPT_CHARS = 300
 
 SANDBOX = {Permission.READ: "read-only", Permission.WRITE: "workspace-write"}
+# EXA-T20a: where Codex's own ``--help`` would name the effort (``-c model_reasoning_effort=<level>``). It is also the
+# mark that this adapter passes the level. No closed list: ``validate_effort`` checks only the shape.
+EFFORT_HELP_FLAGS = ("model_reasoning_effort",)
 
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,79}")
 _EFFORT = re.compile(r"[a-z][a-z0-9_-]{0,31}")

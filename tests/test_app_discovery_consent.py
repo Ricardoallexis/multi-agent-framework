@@ -306,3 +306,97 @@ def test_the_recheck_after_a_console_closes_runs_only_with_the_consent(world, mo
     answer(world, "accepted")
     seen[0]["detector"](context="packaged_process")
     assert len(measured) == 1
+
+
+# === EXA-T20a: reading «--help» is a second yes, off until the person gives it ================================================
+
+class HelpDetector(CountingDetector):
+    """``CountingDetector`` that also answers the help reading when it is asked for; it remembers every call's arguments."""
+
+    def __init__(self):
+        super().__init__()
+        self.kwargs = []
+
+    def __call__(self, **kwargs):
+        report = super().__call__(**kwargs)
+        self.kwargs.append(kwargs)
+        if kwargs.get("read_effort_help"):
+            recorded = kwargs.get("effort_help_recorded") or {}
+            for row in report["contexts"]["packaged_process"]["apps"]:
+                if row["app"] in ("codex", "copilot") and row["version"] not in recorded.get(row["app"], ()):
+                    row.update(effort_levels=["low", "high"] if row["app"] == "copilot" else [],
+                               help_result="listed_in_help" if row["app"] == "copilot" else "none_found")
+        return report
+
+
+def answer_help(world, value):
+    return world.client.put("/gui/api/connections/discovery", headers=world.headers, json={"help_read": value})
+
+
+def records(world):
+    with world.services.tasks.store.db.connect() as conn:
+        return [dict(row) for row in conn.execute("SELECT * FROM team_events WHERE type='executor.effort_levels_read'")]
+
+
+def test_an_old_search_yes_does_not_cover_the_help(world):
+    detector = HelpDetector()
+    world.services.connections.detector = detector
+    answer(world, "accepted")
+    body = world.client.get("/gui/api/connections/discovery", headers=world.headers).json()
+    assert body["answer"] == "accepted"
+    assert body["help_read"]["answer"] is None and body["help_read"]["allowed"] is False
+    assert body["help_read"]["reads"] == {"codex": [["--help"]], "copilot": [["--help"]]}
+    assert body["reads"]["codex"] == [["--version"], ["login", "status"]] and body["reads"]["copilot"] == [["--version"]]
+    world.services.connections.list()
+    assert detector.calls >= 1 and all("read_effort_help" not in kwargs for kwargs in detector.kwargs)
+    assert records(world) == []
+
+
+def test_the_help_yes_is_saved_apart_and_then_the_help_of_each_version_is_recorded_once(world):
+    detector = HelpDetector()
+    world.services.connections.detector = detector
+    answer(world, "accepted")
+    saved = answer_help(world, "accepted")
+    assert saved.status_code == 200, saved.text
+    content = json.loads((world.settings.local_dir / GUI_SETTINGS_FILE).read_text(encoding="utf-8"))
+    assert content["app_help_read"]["answer"] == "accepted" and content["app_help_read"]["by"] == "user:gui@gui"
+    assert content["app_discovery"]["answer"] == "accepted"
+    assert detector.kwargs[-1]["read_effort_help"] is True
+    assert {row["ref"] for row in records(world)} == {"codex_cli", "copilot_cli"}
+    help_read = saved.json()["discovery"]["help_read"]
+    assert help_read["answer"] == "accepted" and help_read["records"]["copilot"]["levels"] == ["low", "high"]
+    world.services.connections.check("copilot_cli")
+    world.services.connections.list()
+    assert len(records(world)) == 2
+    assert detector.kwargs[-1]["effort_help_recorded"] == {"codex": ["1.2.3"], "copilot": ["1.2.3"]}
+
+
+def test_withdrawing_the_help_yes_stops_the_reading_and_the_search_yes_stays(world):
+    detector = HelpDetector()
+    world.services.connections.detector = detector
+    answer(world, "accepted")
+    answer_help(world, "accepted")
+    withdrawn = answer_help(world, "declined")
+    assert withdrawn.status_code == 200
+    world.services.connections.check("codex_cli")
+    assert "read_effort_help" not in detector.kwargs[-1]
+    assert world.services.connections.discovery()["answer"] == "accepted"
+    assert world.services.connections.discovery()["help_read"]["answer"] == "declined"
+
+
+def test_only_the_gui_person_writes_the_help_yes(world):
+    settings = world.services.gui_settings
+    for actor, channel in (("agent:helper", "gui"), ("user:gui", "cli"), ("system:connections", "gui")):
+        with pytest.raises(ServiceError) as caught:
+            settings.set_app_help_read("accepted", actor=actor, channel=channel)
+        assert caught.value.status == 422
+    with pytest.raises(ServiceError):
+        world.services.connections.set_help_read("accepted", actor="agent:helper")
+    with pytest.raises(ServiceError):
+        settings.set_value("app_help_read", "accepted")
+    assert answer_help(world, "maybe").status_code == 422
+    both = world.client.put("/gui/api/connections/discovery", headers=world.headers,
+                            json={"answer": "accepted", "help_read": "accepted"})
+    assert both.status_code == 422
+    assert world.client.put("/gui/api/connections/discovery", json={"help_read": "accepted"}).status_code in (401, 403)
+    assert settings.app_help_read() is None and settings.app_discovery() is None
