@@ -189,7 +189,8 @@ contract in `SAMPLE_OUTPUTS` so Mock runs work.
 The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3-T04):
 
 - **Left sidebar** (`nav`). On a desktop there is no top bar: the brand («Multi-Agent»,
-  and «MOCK» when the server uses Mock) sits in the sidebar corner. Top to bottom:
+  and «MOCK» when the server uses Mock) sits in the sidebar corner. Top to bottom in
+  advanced mode (simple mode is shorter, see below):
   - «+ Nueva sesión» (the task box at `#new`, see Views);
   - a «Buscar» row that opens Ctrl+K (see Views);
   - the fixed rows: «Pendientes» (with the number that waits for you), «Proyectos» and
@@ -209,7 +210,24 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
   - a footer that stays at the bottom: the connection state, «Personalizar» (the gear) and
     «Ayuda» (the help-mode toggle).
 
-  The first time, a short note under «Más» says: «Las demás secciones están en «Más».
+  **Simple mode** (UX-T01a) keeps the bar short. Beside «Multi-Agent» there are a magnifier
+  (icon only, «Buscar (Ctrl K)», it opens Ctrl+K) and «. The rows are «+ Nueva sesión»,
+  «Pendientes», «Oficinas» and «Apps y agentes»; «Inicio» leads them while a setup step is
+  missing. There is no «Buscar» row and no «Más» (no button, note or list), and the body has
+  no «Oficinas» section; the «Proyectos» section has a «+» that opens `#project`. The footer
+  is one row: the limits chip («62 % usado (queda 38 %)»; with no figure it shows only its
+  name, never «0 %»), «Personalizar» (the gear) and «?», a menu (`aria-haspopup="menu"`)
+  with «Guía rápida» and «Mostrar ayudas». The arrows, Home and End move in the menu, and
+  Esc closes it and gives the focus back to «?». While the connection is fine it shows only
+  its dot (the words stay for screen readers, `role="status"`); otherwise its text shows
+  under the row. On a phone the top bar has the menu, the title, «Pendientes (n)» (a link to
+  `#pending`, only while something waits) and the magnifier. What «Más» held is still
+  reachable: «Sesiones» from «Ver todas»; «Uso» from the chip, then «Ver todo»;
+  «Personalizar» from the footer; «Paquetes», «Tareas», «Plano» and «Trabajo a la vez» from
+  «Personalizar › Más herramientas»; «Ayuda» and «Guía rápida» from the «?» menu. Every one
+  is also in Ctrl+K and keeps its address.
+
+  In advanced mode, the first time, a short note under «Más» says: «Las demás secciones están en «Más».
   Puedes fijarlas en la barra.» It goes away with «Entendido» or when «Más» is opened, and
   the browser remembers that. Without storage it shows on every load and can be closed.
 
@@ -267,7 +285,8 @@ border, and the type scale runs from 12 to 24 px with weights up to 600. The the
 `prefers-color-scheme`; «Personalizar» can change the action colour (see Views).
 
 **Help mode.** The «?» disclosures and the hints are hidden until asked for. «Ayuda» in
-the sidebar footer, or F1, turns help mode on and off (the button has `aria-pressed`);
+the sidebar footer, or F1, turns help mode on and off (the button has `aria-pressed`; in
+simple mode it is «Mostrar ayudas» in the footer's «?» menu, a menu checkbox with `aria-checked`);
 «Mostrar siempre los «?»» in «Personalizar» is the same switch. With the mode off, the «?»
 beside each screen title, the ones in the approval cards and the one-line hint under a form
 field stay visible. With it on, every explanation is shown as before. Each «?» still opens
@@ -1149,15 +1168,16 @@ run's inbox (`POST /gui/api/runs/{id}/messages`): the run stops at its next step
 boundary, not at once, and nothing is approved. With the availability policy off,
 the section says so and the button is disabled.
 
-**Ctrl+K** (Cmd+K on a Mac), or the «Buscar» row of the sidebar, opens one native dialog
-with a search field. It finds screens («Nueva sesión» and every row of the sidebar and of «Más»), the tabs of
+**Ctrl+K** (Cmd+K on a Mac), or the «Buscar» row of the sidebar (the magnifier beside «Multi-Agent» in
+simple mode), opens one native dialog with a search field. It finds screens («Nueva sesión» and every row of
+the sidebar and of «Más», also in simple mode, where «Más» is not drawn), the tabs of
 «Pendientes», sessions, runs and help titles, matching without accents. Up and Down move,
 Intro opens the entry, and one Esc closes the dialog, also with text typed; the focus goes
 back to where it was. On a phone, choosing a route closes the drawer. A help entry shows
 its text inside the dialog. The dialog only navigates and explains: it never approves,
 allows or launches anything, and it talks to no server.
 
-**Personalizar** (`#customize`, reached from «Más», the gear in the sidebar footer and
+**Personalizar** (`#customize`, reached from «Más» in advanced mode, the gear in the sidebar footer and
 Ctrl+K) reads from top to bottom:
 
 - *Idioma*: «Automático», «English» or «Español».
@@ -1284,7 +1304,7 @@ or any run content.
 
 ## Packages
 
-«Paquetes» (`#packages`, in «Más», available in simple mode) lists the installed packages and installs
+«Paquetes» (`#packages`, in «Más» in advanced mode and in «Personalizar › Más herramientas», available in simple mode) lists the installed packages and installs
 new ones without a console. Each row shows the package name, its level (`data` or `code`), its version,
 its origin and its state. The origin is the `source_label`, the name of the file you picked, never a path.
 
@@ -1364,9 +1384,10 @@ nothing about the mode is kept in `localStorage`. `js/gui-mode.js` holds the val
 The switch **Modo avanzado** in «Personalizar» changes it and the GUI draws again without reloading.
 
 - **Advanced** shows everything, as it always did.
-- **Simple** shows only a closed list. The sidebar has «Nueva sesión», «Buscar», «Pendientes»,
-  «Proyectos», «Apps y agentes» and the list of sessions. «Más» has «Uso», «Personalizar» and
-  «Ayuda» (a row that turns help mode on, not a view). The panel «Contexto» stays in both modes.
+- **Simple** shows only a closed list. The sidebar has «Nueva sesión», the magnifier of Ctrl+K,
+  «Pendientes», «Oficinas», «Apps y agentes», the «Proyectos» section and the list of sessions; it
+  draws no «Más» (see Layout for where its sections are). The footer's «?» menu has «Guía rápida» and
+  «Mostrar ayudas» (it turns help mode on, it is not a view). The panel «Contexto» stays in both modes.
 - With no address, simple mode opens «Nueva sesión», unless a setup step is missing, when it opens
   «Inicio»; advanced mode opens «Sessions». Explicit and shared addresses keep their route.
 - Ctrl+K searches only what the mode shows: sections, the tabs of «Pendientes», sessions and help texts.
@@ -1515,7 +1536,8 @@ nothing and says so, with a link to «Apps y agentes».
 ### Start screen
 
 **Inicio** (`#start`, simple mode, `js/start.js` and `js/start-model.js`) draws only the steps that are still missing, in
-order. It sits in the sidebar, right after «Buscar», while a step is missing; when none is left it moves to «Más».
+order. It leads the rows of the sidebar while a step is missing; when none is left it moves to «Más» (advanced mode)
+and stays in Ctrl+K and at `#start` (simple mode).
 Done steps never come back: the server keeps them, and the screen reads `pending` and `steps`.
 
 | Step | Actions |

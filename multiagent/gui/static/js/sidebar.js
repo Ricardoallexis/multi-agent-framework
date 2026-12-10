@@ -3,6 +3,8 @@
 // Left sidebar (GUI2-T02): "Nueva sesión", the «Buscar» row (Ctrl+K, GUI3-T07), and sessions and framework runs grouped by project. The
 // «Actividades» filter (a button of the list header) instead shows open project activities and links to their boards. The shell (shell.js) puts it
 // inside <nav id="sidebar">. Names, titles and folders are untrusted text: they are only ever rendered as text nodes.
+// UX-T01a: simple mode draws no «Buscar» row (the magnifier of the top bar opens the same dialog), no «Más» and no «Oficinas»
+// section; its rows are «Pendientes», «Oficinas» and «Apps y agentes» (barRows), and «Proyectos» has a «+» in its section.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet } from "./api.js";
 import { debounce, EXECUTOR_LAUNCH_EVENT, subscribe } from "./bus.js";
@@ -16,7 +18,7 @@ import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, buildGroups, countsOf, folderRows, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
+import { activityItems, appLabel, barRows, buildGroups, countsOf, folderRows, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, onPaletteRequest, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeSectionOpen } from "./shell-state.js";
@@ -210,6 +212,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, []);
+  useEffect(() => onPaletteRequest(() => setPaletteOpen(true)), []);   // UX-T01a: the magnifier of the top bar
   useEffect(() => { load(); loadLists(); }, [token]);
   useEffect(() => { if (status === "connected") { load(); loadLists(); } }, [status]);
   useEffect(() => {
@@ -245,9 +248,10 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   const recentGroups = recentExpanded ? groups : groups.map((group) => ({ ...group, items: group.items.filter((item) => recentKeys.has(item.key)) })).filter((group) => group.items.length > 0);
   const hasFloorPlan = isRegisteredView("floor_plan");
   const navigation = navigationSections(sections.filter((s) => !s.group), sections.filter((s) => s.group), pinned, mode, inStartSidebar(start.status));
+  const simple = mode === "simple";   // UX-T01a
   const dismissNotice = () => { setNoticeSeen(true); writeMoreNoticeSeen(); };
   useEffect(() => {
-    if (route.section !== "sessions" && navigation.more.some((section) => section.id === route.section)) {
+    if (!simple && route.section !== "sessions" && navigation.more.some((section) => section.id === route.section)) {
       setMoreOpen(true);
       if (!noticeSeen) dismissNotice();
     }
@@ -320,6 +324,10 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     ...helpEntries(HELP).map((entry) => ({ ...entry, group: "actions" })),
   ];
 
+  const navRow = (s) => html`<button key=${s.id} type="button" data-nav data-help-exempt="navigation"
+          aria-current=${s.id === route.section ? "page" : null} onClick=${() => navigate(s.id)}>
+          <${Icon} name=${s.icon} />${s.label}</button>`;
+
   return html`<div class="side">
     <div class="side-top">
       <div class="side-new">
@@ -327,17 +335,15 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
           ...${helpFor("shell.new_session")} onClick=${() => navigate(NEW_SECTION)}><span aria-hidden="true">+ </span>${t("shell.new_session")}</button>
         <${Help} topic="shell.new_session" compact=${true} />
       </div>
-      <div class="side-search">
+      ${!simple && html`<div class="side-search">
         <button type="button" class="side-search-btn" aria-keyshortcuts="Control+K" ...${helpFor("shell.search")}
           onClick=${() => setPaletteOpen(true)}><${Icon} name="search" />${t("shell.search")}<kbd class="side-kbd">Ctrl K</kbd></button>
         <${Help} topic="shell.search" compact=${true} />
-      </div>
+      </div>`}
       <div class="views" aria-label=${t("shell.sections")}>
         <div class="side-pending"><${PendingLink} current=${route.section === "pending" || navigation.pending.some((section) => section.id === route.section)} /></div>
-        ${navigation.primary.map((s) => html`<button key=${s.id} type="button" data-nav data-help-exempt="navigation"
-          aria-current=${s.id === route.section ? "page" : null} onClick=${() => navigate(s.id)}>
-          <${Icon} name=${s.icon} />${s.label}</button>`)}
-        <button type="button" class="side-more-button" aria-expanded=${moreOpen ? "true" : "false"} aria-controls="side-more"
+        ${simple ? barRows(navigation, { mode, sections, startPending: inStartSidebar(start.status) }).map(navRow) : navigation.primary.map(navRow)}
+        ${!simple && html`<button type="button" class="side-more-button" aria-expanded=${moreOpen ? "true" : "false"} aria-controls="side-more"
           ...${helpFor("shell.more")} onClick=${toggleMore}><${Icon} name="dots" />${t("shell.more")}</button>
         <${Help} topic="shell.more" compact=${true} />
         ${!noticeSeen && html`<div class="side-more-notice">
@@ -355,16 +361,17 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
           <button type="button" class="side-help-row" aria-haspopup="dialog"
             ...${helpFor("shell.quick_guide", { scope: "more" })} onClick=${() => requestQuickGuide()}><${Icon} name="help" />${t("quick_guide.open")}</button>
           <${Help} topic="shell.quick_guide" scope="more" compact=${true} />`}
-        </div>
+        </div>`}
       </div>
     </div>
     <div class="side-scroll">
-      ${isRegisteredView("offices") && html`<${SideSection} id="offices" title=${t("shell.offices_heading")} count=${lists.offices.length}
+      ${!simple && isRegisteredView("offices") && html`<${SideSection} id="offices" title=${t("shell.offices_heading")} count=${lists.offices.length}
         addLabel=${t("shell.add_office")} onAdd=${() => navigate("offices")}>
         ${lists.offices.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_offices")}</p>`
           : html`<${LimitedList} rows=${lists.offices} render=${(office) => html`<${OfficeRow} key=${office.id} office=${office} token=${token} plan=${hasFloorPlan} mode=${mode} />`} />`}
       </${SideSection}>`}
-      ${isRegisteredView("project") && html`<${SideSection} id="projects" title=${t("shell.projects_heading")} count=${lists.projects.length}>
+      ${isRegisteredView("project") && html`<${SideSection} id="projects" title=${t("shell.projects_heading")} count=${lists.projects.length}
+        addLabel=${t("shell.add_project")} onAdd=${simple ? () => navigate("project") : null}>
         ${lists.projects.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_projects")}</p>`
           : html`<${LimitedList} rows=${lists.projects} render=${(project) => html`<a key=${project.id} class="side-item" href=${routeHref("project", project.id)}
             aria-current=${route.section === "project" && route.id === project.id ? "page" : null}><span class="side-text"><span class="side-title">${project.name}</span></span></a>`} />`}

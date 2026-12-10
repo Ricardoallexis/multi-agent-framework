@@ -160,7 +160,9 @@ def test_the_footer_keeps_a_slot_for_the_limits_chip_and_the_blocks_of_the_next_
     shell = ui_text(JS / "shell.js")
     assert 'data-slot="limits"' in shell and "/* GUI4-T10 */" in shell
     assert shell.index("limitsSlot") < shell.index("side-footer-tools")           # above «Personalizar» and «Ayuda»
-    assert shell.count("helpFor(\"shell.help_mode\"") == 1   # one «Ayuda» button
+    # UX-T01a: both menu entries share help_menu beside the trigger; only the advanced footer uses help_mode.
+    menu = shell[shell.index("function HelpMenu"):shell.index("export function Shell")]
+    assert menu.count("helpFor(\"shell.help_mode\"") == 0 and shell.count("helpFor(\"shell.help_mode\"") == 1
     sidebar = ui_text(JS / "sidebar.js")
     assert "/* GUI4-T08 */" in sidebar and sidebar.index("/* GUI4-T08 */") < sidebar.index("const paletteEntries")
     assert "HELP_ROW" in ui_text(JS / "sidebar-model.js")                            # not touched here (GUI4-T06)

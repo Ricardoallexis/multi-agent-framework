@@ -6,7 +6,9 @@
 //   main     the view of the current route
 //   aside    the «Contexto» panel; closed by default, offered only with a session or run open, and the choice is remembered (shell-state.js)
 // The sidebar and the panel content come in as props (sidebar.js, right-panel.js); this file only lays them out.
-import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
+// UX-T01a: in simple mode the brand corner has a magnifier (Ctrl K) before «, a phone's top bar links to «Pendientes (n)», and the
+// footer is one row (limits chip, «Personalizar», a «?» menu) with the connection shown as a dot while it is fine.
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { Help, helpFor } from "./help.js";
 import { localizedHelp } from "./help-text.js";
 import { QuickGuide } from "./quick-guide.js";   // GUI4-T06
@@ -17,6 +19,9 @@ import { t } from "./i18n.js";
 import { LimitsChip } from "./limits-chip.js";   // GUI4-T10
 import { instanceLabel, onInstanceLabelChange } from "./instance.js";   // PRV-T01
 import { navigate } from "./route.js";
+import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
+import { usePendingInbox } from "./pending.js";
+import { requestPalette } from "./sidebar-model.js";
 import { HIDE_BELOW, NARROW_QUERY, PANES, defaultPanelOpen, isHelpKey, isSidebarKey, keyWidth, onChoiceChange, readAccent, readHelpMode, readPaneWidth, readPanelOpen, readSideHidden, resolvePaneWidth, writeHelpMode, writePaneWidth, writePanelOpen, writeSideHidden } from "./shell-state.js";
 
 // True while the media query matches; follows the window when it is resized.
@@ -42,6 +47,63 @@ const panelKeyWidth = (width, key, edge) => keyWidth("panel", width, key, edge);
 
 const focusable = (root) => (root ? root.querySelector("button:not([disabled]), input:not([disabled]), a[href]") : null);
 
+// UX-T01a: on a phone the drawer is closed, so simple mode puts «Pendientes (n)» in the top bar while something waits.
+function TopPending() {
+  const { count } = usePendingInbox();
+  return count > 0 ? html`<a class="top-pending" href="#pending">${t("shell.pending_short", { count })}</a>` : null;
+}
+
+// UX-T01a: the «?» of the simple footer is a menu with «Guía rápida» and «Mostrar ayudas». Opening it moves the focus to its first
+// item; Tab, the arrows, Home and End move through the items; Esc, a click outside or leaving it with Tab closes it, and Esc gives
+// the focus back to «?». «Mostrar ayudas» is a menu checkbox (aria-checked): ARIA has no aria-pressed for a menu item.
+function HelpMenu({ helpOn, onToggleHelp }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
+  const trigger = useRef(null);
+  const guideItem = useRef(null);
+  const helpItem = useRef(null);
+  const items = () => [guideItem.current, helpItem.current].filter(Boolean);
+  const close = (refocus) => { setOpen(false); if (refocus && trigger.current) trigger.current.focus(); };
+  useLayoutEffect(() => {   // at once, so a quick key after the click already reaches the first item
+    if (!open) return;
+    const first = items()[0];
+    if (first) first.focus();
+  }, [open]);
+  useEffect(() => {
+    if (!open) return undefined;
+    const onPointer = (event) => { if (box.current && !box.current.contains(event.target)) setOpen(false); };
+    document.addEventListener("pointerdown", onPointer);
+    return () => document.removeEventListener("pointerdown", onPointer);
+  }, [open]);
+  const onKeyDown = (event) => {
+    if (!open || event.defaultPrevented) return;
+    if (event.key === "Escape") { event.preventDefault(); close(true); return; }
+    const list = items();
+    const at = list.indexOf(document.activeElement);
+    const next = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: list.length - 1 }[event.key];
+    if (next === undefined || !list.length) return;
+    event.preventDefault();
+    list[(next + list.length) % list.length].focus();
+  };
+  const onFocusOut = (event) => {
+    if (open && box.current && (!event.relatedTarget || !box.current.contains(event.relatedTarget))) setOpen(false);
+  };
+  const guide = () => { close(true); requestQuickGuide(); };
+  const toggle = () => { onToggleHelp(); close(true); };
+  return html`<div class="panel-tool help-menu-tool" ref=${box} onKeyDown=${onKeyDown} onFocusOut=${onFocusOut}>
+    <button type="button" class="tool-btn help-menu-btn" ref=${trigger} aria-haspopup="menu" aria-expanded=${open ? "true" : "false"}
+      aria-controls="help-menu" aria-label=${t("shell.help_menu")} ...${helpFor("shell.help_menu", { scope: "footer" })}
+      onClick=${() => setOpen(!open)}><span aria-hidden="true">?</span></button>
+    <${Help} topic="shell.help_menu" scope="footer" compact=${true} />
+    <div id="help-menu" class="help-menu popover-surface" role="menu" aria-label=${t("shell.help_menu")} hidden=${!open}>
+      <button type="button" class="help-menu-item" role="menuitem" aria-haspopup="dialog" ref=${guideItem}
+        ...${helpFor("shell.help_menu", { scope: "footer" })} onClick=${guide}><${Icon} name="help" />${t("quick_guide.open")}</button>
+      <button type="button" class="help-menu-item" role="menuitemcheckbox" aria-checked=${helpOn ? "true" : "false"} ref=${helpItem}
+        ...${helpFor("shell.help_menu", { scope: "footer" })} onClick=${toggle}><${Icon} name=${helpOn ? "check" : "help"} />${t("shell.show_help")}</button>
+    </div>
+  </div>`;
+}
+
 // GUI3-T04: `hasSubject` is true while a session or a run is open; only then is «Contexto» offered. `contextDot` says that
 // a card of the closed panel has content.
 export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = false, contextDot = false, children }) {
@@ -50,6 +112,9 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
   const labelHelpEntry = labelHelp && { ...labelHelp, more: [t("shell.instance_label_name", { label }), labelHelp.hint, ...labelHelp.more] };
   useEffect(() => onInstanceLabelChange(setLabel), []);
   const narrow = useMedia(NARROW_QUERY);
+  const [mode, setMode] = useState(currentMode);   // UX-T01a: main.js follows the server's mode; the shell follows the same value
+  useEffect(() => onModeChange(setMode), []);
+  const simple = mode === "simple";
   const [drawer, setDrawer] = useState(false);
   const [desktopPanelOpen, setDesktopPanelOpen] = useState(() => readPanelOpen(defaultPanelOpen()));
   const [mobilePanelOpen, setMobilePanelOpen] = useState(false);
@@ -166,7 +231,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
   useEffect(() => {
     const onKey = (event) => {
       if (event.key !== "Escape" || event.isComposing || !(state.current.open || state.current.overlay)) return;
-      if (event.target && event.target.closest && event.target.closest(".help-block.open, dialog[open], .limits:has(> .limits-popover:not([hidden]))")) return;   // the Ctrl+K dialog closes itself; GUI4-T10: so does the limits popover
+      if (event.target && event.target.closest && event.target.closest(".help-block.open, dialog[open], .limits:has(> .limits-popover:not([hidden])), .help-menu-tool:has(> .help-menu:not([hidden]))")) return;   // the Ctrl+K dialog closes itself; GUI4-T10: so does the limits popover; UX-T01a: and the «?» menu
       event.preventDefault();
       if (state.current.open) closeDrawer(true); else closePanelOverlay(true);
     };
@@ -235,6 +300,13 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
 
   /* GUI4-T10 */
   const limitsSlot = html`<div class="side-slot" data-slot="limits"><${LimitsChip} /></div>`;
+  const customizeTool = html`<div class="panel-tool">
+          <button type="button" class="tool-btn footer-customize" data-nav ...${helpFor("shell.customize")} onClick=${() => navigate("customize")}><${Icon} name="settings" />${t("shell.customize")}</button>
+          <${Help} topic="shell.customize" compact=${true} />
+        </div>`;
+  // UX-T01a: while the connection is fine only its dot shows; the words stay for screen readers, and show when it is not fine.
+  const fine = status === "connected";
+  const connection = html`<span class=${"side-connection " + status + (fine ? " dot-only" : "")} role="status" aria-live="polite"><span class="side-connection-dot" aria-hidden="true"></span><span class=${fine ? "sr-only" : "side-connection-text"}>${statusText}</span></span>`;
 
   return html`<div class="app" data-help=${helpOn ? "on" : "off"} data-accent=${accent} data-drawer=${drawerOpen ? "open" : "closed"} data-panel=${panelShown ? "open" : "closed"} data-side=${sideGone ? "hidden" : "shown"} ref=${appRef}>
     <a class="skip-link" href="#main-content" onClick=${skip}>${t("shell.skip_link")}</a>
@@ -247,6 +319,10 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
       <h1>Multi-Agent</h1>
       ${label && html`<span class="badge instance" title=${label}>${label}</span><${Help} topic="shell.instance_label" entry=${labelHelpEntry} compact=${true} />`}
       ${mock && html`<span class="badge mock" title=${t("shell.mock_title")}>MOCK</span>`}
+      ${simple && narrow && html`<${TopPending} />`}
+      ${simple && html`<div class="panel-tool top-search"><button type="button" class="tool-btn top-search-btn" aria-label=${t("shell.search_icon")}
+        aria-keyshortcuts="Control+K" ...${helpFor("shell.search", { scope: "top" })} onClick=${() => requestPalette()}><${Icon} name="search" /></button>
+        <${Help} topic="shell.search" scope="top" compact=${true} /></div>`}
       <button type="button" class="tool-btn side-hide" ref=${sideHideButton} data-help-exempt="navigation" aria-keyshortcuts="Control+B" title=${t("shell.hide_sidebar") + " (Ctrl+B)"}
         aria-label=${t("shell.hide_sidebar")} onClick=${() => toggleSide(true)}><span aria-hidden="true">«</span></button>
       ${hasSubject && html`<div class="panel-tool panel-only"><button type="button" class="tool-btn" ref=${panelButton} aria-expanded=${panelOpen ? "true" : "false"} aria-controls="right-panel"
@@ -259,14 +335,18 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
     <div class="scrim panel-scrim" hidden=${!overlay} onClick=${() => closePanelOverlay(true)}></div>
     <nav id="sidebar" class="sidebar" aria-label=${t("shell.nav_label")} ref=${sidebarBox} inert=${sideGone} onClick=${onSidebarClick}>
       ${sidebar}
-      <div class="side-footer">
+      ${simple ? html`<div class="side-footer" data-mode="simple">
+        <div class="side-footer-row">
+          ${limitsSlot}
+          ${customizeTool}
+          <${HelpMenu} helpOn=${helpOn} onToggleHelp=${toggleHelp} />
+        </div>
+        ${connection}
+      </div>` : html`<div class="side-footer">
         ${limitsSlot}
         <span class=${"side-connection " + status} role="status" aria-live="polite"><span class="side-connection-dot" aria-hidden="true"></span>${statusText}</span>
         <div class="side-footer-tools">
-        <div class="panel-tool">
-          <button type="button" class="tool-btn" data-nav           ...${helpFor("shell.customize")} onClick=${() => navigate("customize")}><${Icon} name="settings" />${t("shell.customize")}</button>
-          <${Help} topic="shell.customize" compact=${true} />
-        </div>
+        ${customizeTool}
         <div class="panel-tool help-tool">
           <button type="button" class="tool-btn" aria-pressed=${helpOn ? "true" : "false"}
             ...${helpFor("shell.help_mode")} onClick=${toggleHelp}><${Icon} name="help" />${t("shell.help")}</button>
@@ -279,7 +359,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
           <${Help} topic="shell.quick_guide" compact=${true} />
         </div>
         </div>
-      </div>
+      </div>`}
     </nav>
     <main id="main-content" class="content" tabindex="-1" ref=${mainBox} inert=${drawerOpen || overlay}>
       ${hasSubject && html`<div class="content-toolbar"><div class="panel-tool">

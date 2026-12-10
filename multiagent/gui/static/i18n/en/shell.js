@@ -78,4 +78,9 @@ export default {
   "shell.needs_attention": "Needs your attention",
   "shell.no_offices": "There are no offices yet.",
   "shell.no_projects": "There are no projects yet.",
+  "shell.search_icon": "Search (Ctrl K)",
+  "shell.help_menu": "Help",
+  "shell.show_help": "Show help tips",
+  "shell.pending_short": "Pending ({count})",
+  "shell.add_project": "New project",
 };

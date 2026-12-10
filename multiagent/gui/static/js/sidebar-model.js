@@ -12,11 +12,13 @@ import { APP_NAMES, appKey, knownAppName } from "./app-names.js";
 // GUI3-T03: one route per navigation section. Extensions with no group remain reachable in Más.
 // SIM-T02: in simple mode only the sections that say `mode: "simple"` are listed (a pinned advanced one stays pinned, it just is
 // not shown), «Más» ends with the «Ayuda» row (it turns help mode on, it is not a view), and every row carries its mode.
+// UX-T01a: simple mode no longer draws «Más»; `more` (with the «Ayuda» row) still feeds the Ctrl+K dialog.
 export const HELP_ROW = {
   id: "help", get label() { return t("shell.help"); }, icon: "help", mode: "simple", action: "help",
 };
 
-// INI-T03: while a step of «Inicio» is missing (startPending), `start` leads the primary list, right after «Buscar»; otherwise it is in «Más».
+// INI-T03: while a step of «Inicio» is missing (startPending), `start` leads the primary list; otherwise it is in «Más» (advanced
+// mode) or only in Ctrl+K and its address #start (simple mode, UX-T01a).
 export function navigationSections(builtins, extensions, pinned = [], mode = "advanced", startPending = false) {
   const pinnedIds = new Set(Array.isArray(pinned) ? pinned : []);
   const primary = [];
@@ -37,6 +39,33 @@ export function navigationSections(builtins, extensions, pinned = [], mode = "ad
   }
   if (mode === "simple") more.push({ ...HELP_ROW });
   return { primary, more, pending };
+}
+
+// UX-T01a: the rows the bar draws. Advanced mode draws `primary` as it is. Simple mode draws only the views of group "primary"
+// except «Proyectos» (its section of the body has the «+»), with «Inicio» first while a step is missing; pins are a choice of
+// advanced mode. `navigationSections` does not change, so Ctrl+K offers the same sections as before.
+export function barRows(navigation, { mode = "advanced", sections = [], startPending = false } = {}) {
+  const primary = Array.isArray(navigation?.primary) ? navigation.primary : [];
+  if (mode !== "simple") return primary;
+  const groups = new Map((Array.isArray(sections) ? sections : []).filter((section) => section && typeof section.id === "string")
+    .map((section) => [section.id, section.group]));
+  return primary.filter((row) => (startPending && row.id === "start") || (groups.get(row.id) === "primary" && row.id !== "project"));
+}
+
+// UX-T01a: the magnifier of the top bar (shell.js) asks the one Ctrl+K dialog of the sidebar to open, as requestQuickGuide does.
+export const PALETTE_EVENT = "multiagent:palette";
+
+export function requestPalette(target = globalThis.window) {
+  if (!target || typeof target.dispatchEvent !== "function" || typeof globalThis.CustomEvent !== "function") return false;
+  target.dispatchEvent(new globalThis.CustomEvent(PALETTE_EVENT));
+  return true;
+}
+
+// Listen for the request; returns the function that stops listening.
+export function onPaletteRequest(listener, target = globalThis.window) {
+  if (!target || typeof target.addEventListener !== "function") return () => {};
+  target.addEventListener(PALETTE_EVENT, listener);
+  return () => target.removeEventListener(PALETTE_EVENT, listener);
 }
 
 // The kinds counted next to each project. "workflow" is a framework run; the three app ids are their own sessions.

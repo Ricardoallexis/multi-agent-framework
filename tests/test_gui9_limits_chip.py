@@ -175,10 +175,12 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
     limits_chip = json.dumps((JS / "limits-chip.js").as_uri())
     limits_model = json.dumps((JS / "limits-chip-model.js").as_uri())
     i18n_mod = json.dumps((JS / "i18n.js").as_uri())
+    mode_mod = json.dumps((JS / "gui-mode.js").as_uri())
     script = DOM_PRELUDE + r"""
       document.addEventListener = () => {};
       document.removeEventListener = () => {};
       const { setLanguage } = await import(__I18N__);
+      const { setCurrentMode } = await import(__MODE__);
       const { rowDetail } = await import(__LIMITS_MODEL__);
       const { LimitsChip } = await import(__LIMITS_CHIP__);
       const { render, html } = await import(__PREACT__);
@@ -193,25 +195,38 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
       const results = {};
       for (const lang of ["en", "es"]) {
         setLanguage(lang);
-        const root = document.createElement("div");
-        render(html`<${LimitsChip} />`, root);
-        await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "limit-chip-value"))),
-          5000, "limits chip value in " + lang);
-        const barVal = allElements(root).find((node) => hasClass(node, "limit-chip-value")).textContent.trim();
+        const bars = {};
+        for (const mode of ["advanced", "simple"]) {   // UX-T01a: the simple chip also says what is left
+          setCurrentMode(mode);
+          const root = document.createElement("div");
+          render(html`<${LimitsChip} />`, root);
+          await waitUntil(() => Boolean(allElements(root).find((node) => hasClass(node, "limit-chip-value"))),
+            5000, "limits chip value in " + lang + " " + mode);
+          const value = allElements(root).find((node) => hasClass(node, "limit-chip-value")).textContent.trim();
+          allElements(root).find((node) => hasClass(node, "limit-chip")).emit("click");
+          await waitUntil(() => !allElements(root).find((node) => hasClass(node, "limits-popover")).hidden,
+            5000, "limits popover in " + lang + " " + mode);
+          const title = allElements(root).find((node) => hasClass(node, "quota-title"));
+          bars[mode] = { value, row: title.childNodes.filter((node) => node.localName === "span")[1].textContent.trim() };
+          render(null, root);
+        }
         const detail = rowDetail({ id: "copilot_cli", used: 72, remaining: 28, resetsAt: "2026-10-11T21:00:00Z",
           checkedAt: "2026-10-11T11:56:00Z", limitReached: false }, Date.parse("2026-10-11T12:00:00Z"));
-        results[lang] = { barVal, detail };
-        render(null, root);
+        results[lang] = { barVal: bars.advanced.value, simpleVal: bars.simple.value,
+          rowVal: bars.advanced.row, simpleRowVal: bars.simple.row, detail };
       }
       console.log(JSON.stringify(results));
     """.replace("__PREACT__", preact).replace("__LIMITS_CHIP__", limits_chip) \
-        .replace("__LIMITS_MODEL__", limits_model).replace("__I18N__", i18n_mod)
+        .replace("__LIMITS_MODEL__", limits_model).replace("__I18N__", i18n_mod).replace("__MODE__", mode_mod)
     completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
                                encoding="utf-8", timeout=60, env={**os.environ, "TZ": "UTC"})
     assert completed.returncode == 0, completed.stderr
     out = json.loads(completed.stdout)
-    assert out["en"]["barVal"] == "72 % used"
-    assert out["es"]["barVal"] == "72 % usado"
-    assert "left" not in out["en"]["barVal"].lower() and "queda" not in out["es"]["barVal"].lower()
+    assert out["en"]["barVal"] == "72 % used (28 % left)"             # UX-T01a: the standing rule, in advanced mode too
+    assert out["es"]["barVal"] == "72 % usado (queda 28 %)"
+    assert out["en"]["simpleVal"] == "72 % used (28 % left)"          # UX-T01a: simple mode, the default
+    assert out["es"]["simpleVal"] == "72 % usado (queda 28 %)"
+    assert out["en"]["rowVal"] == out["en"]["simpleRowVal"] == "72 % used (28 % left)"
+    assert out["es"]["rowVal"] == out["es"]["simpleRowVal"] == "72 % usado (queda 28 %)"
     assert out["en"]["detail"] == "72 % used (28 % left) · resets Oct 11, 21:00 · checked 4 min ago"
     assert out["es"]["detail"] == "72 % usado (queda 28 %) · reinicia el 11 oct, 21:00 · comprobado hace 4 min"

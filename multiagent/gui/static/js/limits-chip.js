@@ -3,8 +3,11 @@
 // The limits chip of the sidebar footer (GUI4-T10): a mini bar for the app closest to its limit and a popover with one row per app.
 // It only reads GET /gui/api/connections (cached, no spend); it never probes, never switches an app
 // or a model, and never polls: it reads when it mounts and each time the popover opens. The logic is in limits-chip-model.js.
+// UX-T01a: the chip says «62 % used (38 % left)» in both modes (the user's rule for every quota percent). In simple mode its name is
+// left for screen readers; with no figure it shows only its name.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet } from "./api.js";
+import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
 import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
@@ -17,7 +20,7 @@ const helpEntry = () => ({ title: t("limits.help_title"), hint: t("limits.help_h
 
 function QuotaRow({ row }) {
   return html`<div class="quota-row">
-    <div class="quota-title"><span>${appName(row.id)}</span><span>${t("limits.detail_used", { percent: percentText(row.used) })}</span></div>
+    <div class="quota-title"><span>${appName(row.id)}</span><span>${t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) })}</span></div>
     <progress class=${"limit-bar" + (row.limitReached ? " full" : "")} max="100" value=${row.used} aria-label=${rowAria(row)}>${percentText(row.used)}</progress>
     <p class="quota-detail">${rowDetail(row)}</p>
   </div>`;
@@ -28,6 +31,9 @@ export function LimitsChip() {
   const [token] = useState(loadToken);
   const [data, setData] = useState({ rows: [], loaded: false, failed: false });
   const [open, setOpen] = useState(false);
+  const [mode, setMode] = useState(currentMode);
+  useEffect(() => onModeChange(setMode), []);
+  const simple = mode === "simple";
   const box = useRef(null);
   const chip = useRef(null);
   const alive = useRef(true);
@@ -69,8 +75,8 @@ export function LimitsChip() {
   return html`<div class="limits" ref=${box}>
     <button type="button" class="tool-btn limit-chip" ref=${chip} aria-expanded=${open ? "true" : "false"} aria-controls="limits-popover"
       ...${helpFor("limits.chip")} onClick=${() => setOpen(!open)}>
-      <span class="limit-chip-label"><${Icon} name="chart" /><span class="limit-chip-title">${t("limits.title")}</span>
-        ${top && html`<span class="limit-chip-value">${t("limits.detail_used", { percent: percentText(top.used) })}</span>`}</span>
+      <span class="limit-chip-label"><${Icon} name="chart" /><span class=${"limit-chip-title" + (simple && top ? " sr-only" : "")}>${t("limits.title")}</span>
+        ${top && html`<span class="limit-chip-value">${t("limits.detail_summary", { used: percentText(top.used), left: percentText(top.remaining) })}</span>`}</span>
       ${top && html`<progress class=${"limit-bar mini" + (top.limitReached ? " full" : "")} max="100" value=${top.used} aria-label=${rowAria(top)}>${percentText(top.used)}</progress>`}
     </button>
     <${Help} topic="limits.chip" entry=${helpEntry()} compact=${true} />

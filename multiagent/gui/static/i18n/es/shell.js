@@ -78,6 +78,11 @@ export default {
   "shell.needs_attention": "Espera tu atención",
   "shell.no_offices": "Todavía no hay oficinas.",
   "shell.no_projects": "Todavía no hay proyectos.",
+  "shell.search_icon": "Buscar (Ctrl K)",
+  "shell.help_menu": "Ayuda",
+  "shell.show_help": "Mostrar ayudas",
+  "shell.pending_short": "Pendientes ({count})",
+  "shell.add_project": "Nuevo proyecto",
   "help.create.back": {
     "title": "Volver",
     "hint": "Cierra el formulario sin crear nada.",
@@ -236,6 +241,15 @@ export default {
       "Apagado, solo se ven los «?» de los títulos y de las aprobaciones; la ayuda sigue disponible para los lectores de pantalla.",
       "También se cambia con la tecla F1.",
       "Este navegador recuerda el modo que dejaste."
+    ]
+  },
+  "help.shell.help_menu": {
+    "title": "Menú de ayuda",
+    "hint": "Abre la guía rápida, o muestra u oculta las ayudas.",
+    "more": [
+      "«Guía rápida» abre una guía breve de la ayuda y de los atajos de teclado.",
+      "«Mostrar ayudas» enciende o apaga los «?» y las pistas; una marca dice que están encendidas.",
+      "Las flechas recorren el menú y Esc lo cierra."
     ]
   },
   "help.shell.quick_guide": {

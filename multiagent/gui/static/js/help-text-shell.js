@@ -169,6 +169,15 @@ export const HELP = {
       "This browser remembers your choice."
     ]
   },
+  "shell.help_menu": {
+    "title": "Help menu",
+    "hint": "Open the quick guide, or show or hide the help tips.",
+    "more": [
+      "“Quick guide” opens a short guide to the help and the keyboard shortcuts.",
+      "“Show help tips” turns the “?” buttons and hints on or off; a check mark says they are on.",
+      "Use the arrow keys to move through the menu and Esc to close it."
+    ]
+  },
   "shell.quick_guide": {
     "title": "Quick guide and shortcuts",
     "hint": "Open a short guide to the help and the keyboard shortcuts.",

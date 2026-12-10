@@ -761,6 +761,41 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
 .advanced-only .btn { min-height: var(--target); }
 .side .views .side-more-list .side-help-row { text-align: left; }
 
+/* UX-T01a: simple mode. The brand corner has a magnifier (Ctrl K) before «, and a phone's top bar a «Pendientes (n)» link. The
+   footer is one row: the limits chip takes what is left, then «Personalizar» and the «?» menu. Both popovers open upward over the
+   whole row, and so does an open «?» help. While the connection is fine it is only its dot, in the left padding of the footer;
+   otherwise a line under the row. The magnifier's «?» help opens from the left of the top bar, so it stays on the screen. */
+.topbar .top-search { flex: none; margin-left: auto; position: static; }
+.topbar .top-search .help-more { left: 8px; right: auto; }
+.topbar .top-search + .side-hide, .topbar .top-search ~ .panel-only { margin-left: 0; }
+.top-search-btn { min-width: var(--target); justify-content: center; padding: 0; }
+.top-search-btn:focus-visible, .help-menu-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.top-pending { display: inline-flex; flex: none; align-items: center; box-sizing: border-box; min-height: var(--target); padding: 0 10px;
+  border-radius: 8px; background: var(--accent-soft); color: var(--text); font-size: .8125rem; font-weight: 600; white-space: nowrap; }
+.top-pending:hover { background: var(--hover); }
+.top-pending:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.side-footer[data-mode="simple"] { padding-right: 8px; }   /* the dot of the connection lives in the left padding */
+.side-footer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; position: relative; min-width: 0; }
+.side-footer-row > .side-slot { flex: 1 1 0; min-width: 0; }
+.side-footer-row > .panel-tool { flex: none; flex-wrap: wrap; gap: 4px; max-width: 100%; position: static; }
+.side-footer[data-mode="simple"] .limits { position: static; }
+.side-footer[data-mode="simple"] .limit-chip { gap: 3px; padding: 4px 6px; }
+.side-footer[data-mode="simple"] .limit-chip-label:has(> .limit-chip-value) > .icon { display: none; }
+.side-footer[data-mode="simple"] .limit-chip-value { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: .75rem; line-height: 1.25;
+  white-space: normal; text-wrap: balance; }
+.side-footer[data-mode="simple"] .footer-customize { gap: 4px; padding: 0 6px; font-size: .8125rem; }
+.help-menu-btn { min-width: var(--target); justify-content: center; padding: 0; font-weight: 600; }
+.help-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 60; display: flex; flex-direction: column; gap: 2px;
+  box-sizing: border-box; width: max-content; min-width: 12rem; max-width: 100%; padding: 6px; }
+.help-menu[hidden] { display: none; }
+.help-menu-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: var(--target); padding: 0 10px; border: 0;
+  border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.help-menu-item:hover, .help-menu-item:focus-visible { background: var(--hover); }
+.help-menu-item:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.help-menu-item[aria-checked="true"] { font-weight: 600; }
+.side-connection.dot-only { position: absolute; left: 2px; top: 50%; min-height: 0; padding: 0; transform: translateY(-50%); }
+.side-connection-text { min-width: 0; overflow-wrap: anywhere; }
+
 /* ARR3-T06: the result document card in the run thread (plain text in a <pre>, never drawn). */
 .document-text { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 
