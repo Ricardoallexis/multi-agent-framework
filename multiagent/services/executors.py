@@ -2162,6 +2162,25 @@ class ExecutorServices:
         for value in sorted((item for item in ours if len(item) >= 8), key=len, reverse=True):
             prompt = prompt.replace(value, "·")
         scanned = {key: stable.get(key) for key in ("objective", "constraints", "context_refs", "file_scope")}
+        owned_task_ids = {str(envelope.get("task_id") or "")}
+        owned_task_ids |= {str(item.get("task_id") or "") for item in envelope.get("depends_on") or ()
+                           if isinstance(item, Mapping)}
+        owned_task_ids |= {str(item.get("task_id") or "") for item in feedback.get("result_refs") or ()
+                           if isinstance(item, Mapping)}
+        # A task id is chosen by the caller. One that is itself a typed key (anything beyond the generic long-token
+        # rule, which the framework's own random ids match) does not make its result:// ref the framework's.
+        owned_task_ids = {task_id for task_id in owned_task_ids
+                          if all(kind == "long_token" for _, _, kind in _scan_secrets(task_id))}
+        context_refs = scanned["context_refs"]
+        if isinstance(context_refs, list):
+            def owned_result_ref(ref: Any) -> bool:
+                if not isinstance(ref, str) or not ref.startswith("result://"):
+                    return False
+                task_id, separator, attempt = ref[len("result://"):].partition("/")
+                return (bool(separator) and bool(task_id) and task_id in owned_task_ids and
+                        bool(attempt) and attempt.isascii() and attempt.isdigit())
+
+            scanned["context_refs"] = [ref for ref in context_refs if not owned_result_ref(ref)]
         # Of the review feedback, the texts a person wrote; its result references only hold the ids above.
         scanned["review_feedback"] = {key: feedback.get(key) for key in ("comment", "cause")} if feedback else None
         content = json.dumps(scanned, ensure_ascii=False, default=str)
