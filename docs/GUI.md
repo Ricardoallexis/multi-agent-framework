@@ -453,6 +453,8 @@ through `POST /gui/api/runs` with an idempotency key (a server that is not Mock 
 asks for the real-model confirmation). The run keeps its usage records, budgets and
 egress policy, and the column follows it at `#new/run/<run id>` like any other run.
 
+**Home page (simple mode).** Under the message box and its "Where" line the page shows three suggestions (the first three starters). Pressing one writes its text in the box and sends nothing; on the Coordinator's welcome screen, sending that text unchanged runs the starter (workflows, continue a run, help) as the plus menu did, and edited text is an ordinary message. On a phone (narrower than 768 px) the three newest chats follow as rows that open their chat. Recent folders, the chosen folder's sessions and recent conversations are folded into one closed "Pick up something recent". The plus menu no longer lists the suggestions in simple mode; advanced mode keeps the lists and the suggestions where they were.
+
 **Sesión única with an executor.** **Usar un ejecutor**, in the «＋» menu of the box, lists the four executors with
 the reason each one is not available, their remaining quota and, for agy, its notice.
 The models and efforts come from `GET /gui/api/composer/executors`. The «Where» line

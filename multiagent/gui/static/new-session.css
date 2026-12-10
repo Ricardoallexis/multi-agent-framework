@@ -474,6 +474,26 @@
 .ns-home-mark { width: 64px; height: 64px; margin-block: clamp(12px, 4vh, 32px); color: var(--muted); }
 .ns-welcome .ns-composer-shell { margin-top: auto; }
 .ns-welcome .ns-recent { text-align: left; }
+/* UX-T09: the clean home page of simple mode (what follows the box): three suggestions, on a phone the three newest chats, and the
+   folded recent lists. The group sits in the page's column; with it present, the welcome centres its content (the box is no
+   longer pushed to the foot) so it stays in the middle of the screen when no card is above it. */
+.ns-welcome:has(> .ns-welcome-after) { justify-content: center; padding-top: clamp(0px, 14vh, 120px); }
+.ns-welcome:has(> .ns-welcome-after) .ns-composer-shell { position: relative; margin-top: 0; }   /* not sticky: the lists below must not slide under it; still the popovers' anchor */
+.ns-welcome-after { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.ns-suggestions { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; min-width: 0; }
+.ns-suggestion { min-height: var(--target); max-width: 100%; overflow-wrap: anywhere; }
+.ns-phone-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.ns-phone-row { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: var(--target); padding: 6px 12px;
+  border: 1px solid var(--line); border-radius: 12px; color: var(--text); text-decoration: none; }
+.ns-phone-row:hover { background: var(--hover); border-color: var(--line-strong); }
+.ns-phone-row:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ns-phone-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-phone-age { flex: 0 0 auto; color: var(--muted); font-size: var(--fs-sm); }
+.ns-resume { min-width: 0; text-align: left; }
+.ns-resume > summary { display: flex; align-items: center; justify-content: center; min-height: var(--target); cursor: pointer; color: var(--muted); font-size: var(--fs-sm); }
+.ns-resume > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.ns-resume[open] > summary { margin-bottom: 8px; }
+.ns-resume > .ns-folders, .ns-resume > .ns-recent { margin-bottom: 16px; }
 .ns-limit-note { margin: 0; }
 .ns-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .ns-office-starters .ns-chips { gap: 6px; }
@@ -520,6 +540,12 @@
   .ns-recent-card:nth-child(n + 2) { display: none; }
   .ns-folders-grid { grid-template-columns: minmax(0, 1fr); }
   .ns-where { justify-content: flex-start; }
+  /* UX-T09: on a phone the box stays at the foot (its popovers open upward and need the room), so what follows it in the page
+     is drawn above it: suggestions, the three newest chats, then the folded lists. */
+  .ns-welcome:has(> .ns-welcome-after) { justify-content: flex-start; padding-top: 0; }
+  .ns-welcome:has(> .ns-welcome-after) .ns-composer-shell { position: sticky; margin-top: auto; }
+  .ns-welcome:has(> .ns-welcome-after) > .ns-welcome-after { order: 1; }
+  .ns-welcome:has(> .ns-welcome-after) > .ns-composer-shell, .ns-welcome:has(> .ns-welcome-after) > .ns-where { order: 2; }
 }
 
 @media (max-height: 820px) {

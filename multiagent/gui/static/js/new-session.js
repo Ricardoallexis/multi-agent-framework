@@ -45,7 +45,9 @@ import {
 import { appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
 import { readNewSessionExecutor, readNewSessionFolder, readNewSessionMode, writeNewSessionExecutor, writeNewSessionFolder,
   writeNewSessionMode } from "./shell-state.js";
-import { statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»
+import { relativeTime, statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»; UX-T09: the age of a chat
+import { chatRoute, launchItems, latestFirst, runItems, sessionItems } from "./sidebar-model.js";   // UX-T09: the newest chats on a phone
+import { StatusChip } from "./ui/status-chip.js";   // UX-T09: the dot of a chat row
 import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft } from "./thread-model.js";
@@ -636,6 +638,79 @@ function FolderSessions({ folder, state }) {
   </section>`;
 }
 
+// UX-T09: the clean home page of simple mode. Under the box and its summary line: the first three STARTERS as secondary
+// buttons (a press writes the text in the box and sends nothing), on a phone the three newest chats as rows, and every
+// list of before (recent folders, the chosen folder's sessions, recent conversations) folded into one closed «Pick up
+// something recent». Advanced mode keeps the lists where they were and the suggestions in «＋».
+const SUGGESTION_COUNT = 3;
+const PHONE_CHAT_COUNT = 3;
+const PHONE_QUERY = "(max-width: 767.98px)";
+const PHONE_READ_LIMIT = 20;
+
+function Suggestions({ disabled, onPick }) {
+  return html`<div class="ns-suggestions" role="group" aria-label=${t("new_session.suggestions")}>
+    ${STARTERS.slice(0, SUGGESTION_COUNT).map((starter) => html`<button key=${starter.id} type="button" class="btn secondary ns-suggestion"
+      disabled=${disabled} ...${helpFor("chat.starters", { scope: "suggestions" })} onClick=${() => onPick(starter)}>${starter.label}</button>`)}
+    <${Help} topic="chat.starters" compact=${true} scope="suggestions" />
+  </div>`;
+}
+
+function usePhone() {
+  const read = () => { try { return window.matchMedia(PHONE_QUERY).matches; } catch (_) { return false; } };
+  const [phone, setPhone] = useState(read);
+  useEffect(() => {
+    let list = null;
+    try { list = window.matchMedia(PHONE_QUERY); } catch (_) { return undefined; }
+    if (!list || typeof list.addEventListener !== "function") return undefined;
+    const change = () => setPhone(read());
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, []);
+  return phone;
+}
+
+// The same rows as the bar's «Recientes» (launches, runs, app sessions), newest first: each opens its own chat.
+function PhoneChats({ token }) {
+  const [items, setItems] = useState(null);
+  useEffect(() => {
+    let active = true;
+    Promise.allSettled([
+      apiGet("/gui/api/sessions?limit=" + PHONE_READ_LIMIT, token),
+      apiGet("/gui/api/runs?limit=" + PHONE_READ_LIMIT, token),
+      apiGet("/gui/api/executors/launches?limit=" + PHONE_READ_LIMIT, token),
+    ]).then(([sessions, runs, launches]) => {
+      if (!active) return;
+      const launchList = launches.status === "fulfilled" && Array.isArray(launches.value?.launches) ? launches.value.launches : [];
+      const rows = [
+        ...sessionItems(sessions.status === "fulfilled" ? sessions.value?.sessions : [], { launches: launchList }),
+        ...(runs.status === "fulfilled" && Array.isArray(runs.value) ? runItems(runs.value, "simple") : []),
+        ...launchItems(launchList),
+      ];
+      setItems(latestFirst(rows).slice(0, PHONE_CHAT_COUNT));
+    });
+    return () => { active = false; };
+  }, [token]);
+  if (!items || items.length === 0) return null;
+  const now = Date.now();
+  return html`<ul class="ns-phone-rows" aria-label=${t("new_session.recent_conversations")}>${items.map((item) => {
+    const route = chatRoute(item);
+    return html`<li key=${item.key}><a class="ns-phone-row" href=${routeHref(route[0], route[1])} title=${item.title}>
+      <${StatusChip} status=${item.dot} labels="dot" variant="dot" detail=${item.detail} />
+      <span class="ns-phone-title">${item.title}</span>
+      <span class="ns-phone-age">${relativeTime(item.updatedAt, now)}</span>
+    </a></li>`;
+  })}</ul>`;
+}
+
+function WelcomeAfter({ token, disabled, onPick, children }) {
+  const phone = usePhone();
+  return html`<div class="ns-welcome-after">
+    <${Suggestions} disabled=${disabled} onPick=${onPick} />
+    ${phone && html`<${PhoneChats} token=${token} />`}
+    <details class="ns-resume"><summary>${t("new_session.resume_recent")}</summary>${children}</details>
+  </div>`;
+}
+
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 // GUI5-T26: the «Folder» row comes first; while the chosen folder cannot be reached, nothing is sent from the box.
 // GUI5-T30: a single session brings its own «↑» (sendControl, with its help in sendHelp): with a model it opens the review,
@@ -657,7 +732,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   const lastResetKey = useRef(resetKey);
   const projectAvailable = showProject && projects.length > 0 && (!simpleBox || officeChosen);
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
-  const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable;
+  // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
+  const plusStarters = showStarters && !simpleBox;
+  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable;
   useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
   // GUI5-T37: the open «＋» menu also closes with a press outside it and its button (the same pattern as SinglePicker).
   useEffect(() => {
@@ -714,9 +791,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
           <${Help} topic="chat.executor_launch" compact=${true} />`}
           ${formAvailable && html`<button type="button" ...${helpFor("chat.form")} onClick=${() => { setMenuOpen(false); onForm(); }}>${t(simpleBox ? "new_session.fill_form" : "new_session.view_as_form")}</button>
             <${Help} topic="chat.form" compact=${true} />`}
-          ${showStarters && STARTERS.map((starter) => html`<button key=${starter.id} type="button" disabled=${disabled}
+          ${plusStarters && STARTERS.map((starter) => html`<button key=${starter.id} type="button" disabled=${disabled}
             ...${helpFor("chat.starters")} onClick=${() => { setMenuOpen(false); onStarter(starter); }}>${starter.label}</button>`)}
-          ${showStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
+          ${plusStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
           ${projectAvailable && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t(simpleBox ? "new_session.board_project" : "new_session.project")}</label><select id="ns-project-select" aria-label=${t(simpleBox ? "new_session.board_project" : "new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
             ...${helpFor("chat.project_select")} onChange=${(event) => onProject(event.target.value)}>
             <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t(simpleBox ? "new_session.board_project" : "new_session.project")}</option>
@@ -2515,6 +2592,14 @@ export function NewSession({ token, mock }) {
     const asking = store.current.phase === "ask";
     if (busy || pendingCloud || pendingSecret || officeLevelQuestion || (!asking && !trimmed)) return;
     const startKey = officeRouteKey.current;
+    // UX-T09: in simple mode a suggestion only writes its text in the box. Sending that exact text on the welcome screen runs
+    // the starter, as the plus menu did, so its local command (workflows, continue a run, help) stays one press away.
+    const starter = !asking && !officeSingle && store.current.phase === "welcome"
+      && STARTERS.find((item) => item.label.toLowerCase() === trimmed.toLowerCase());
+    if (starter) {
+      if (await chooseStarter(starter)) setDraft("");
+      return;
+    }
     const command = parseCommand(trimmed);
     let entries = activeCatalog.entries;
     if (!asking && (!command || command.name === "workflow")) {
@@ -2702,8 +2787,9 @@ export function NewSession({ token, mock }) {
     }
   }, [pendingSecret]);
 
+  // Returns whether the starter ran (UX-T09: sending a suggestion's text clears the box only then).
   async function chooseStarter(starter) {
-    if (busy) return;
+    if (busy) return false;
     let entries = activeCatalog.entries;
     if (starter.id === "workflow") {
       setBusy(true);
@@ -2712,11 +2798,12 @@ export function NewSession({ token, mock }) {
         entries = loaded.entries;
         if (entries.length === 0 && loaded.error) {
           dispatch({ type: "notice", text: t("new_session.workflow_list_failed", { error: errorText(loaded.error) }) }, { keepDraft: true });
-          return;
+          return false;
         }
       } finally { setBusy(false); }
     }
     dispatch({ type: "command", name: starter.id, rest: "", echo: starter.label, catalog: entries }, { keepDraft: true });
+    return true;
   }
 
   async function pick(entry) {
@@ -2865,8 +2952,15 @@ export function NewSession({ token, mock }) {
       onResume=${resumeFolder} onChoose=${pickFolder} />`;
   // GUI5-T30: both single sessions draw the Coordinator's screen themselves (one .ns column, welcome while nothing is sent):
   // NewSession hands them its notices, the welcome lists (folders, then recent conversations) and the follow-up note.
-  const singleStart = html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${currentMode() === "simple"} />`;
-  const singleFollowUp = followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`;
+  // UX-T09: in simple mode the lists are not drawn before the box: they come folded after it (the follow-up slot, which both
+  // single sessions draw under their summary line), together with the suggestions.
+  const simpleHome = currentMode() === "simple";
+  const welcomeLists = html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} />`;
+  const singleStart = simpleHome ? null : html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${false} />`;
+  const followUpLine = followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`;
+  const singleFollowUp = simpleHome
+    ? html`${followUpLine}<${WelcomeAfter} token=${token} disabled=${false} onPick=${(starter) => setDraft(starter.label)}>${welcomeLists}<//>`
+    : followUpLine;
   const officeListNotice = html`${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;   // UX-T07: a resumed folder whose office is gone says so on the app screen too
   if (sessionKind === "single" && !officeId) return html`<${SingleSession} token=${token} mock=${mock} connections=${connections.data}
@@ -2966,8 +3060,8 @@ export function NewSession({ token, mock }) {
       }} />
     ${officeId && conv.phase === "welcome" && html`<${OfficeStarters} groups=${officeGroups} disabled=${busy}
       onPick=${typing} />`}
-    ${welcome && folderStart}
-    ${welcome && html`<${RecentConversations} recent=${recentRuns} simple=${simpleMode} />`}
+    ${welcome && !simpleMode && folderStart}
+    ${welcome && !simpleMode && html`<${RecentConversations} recent=${recentRuns} simple=${false} />`}
     ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class=${currentMode() === "simple" ? "sr-only" : "muted small"} role="status" aria-live="polite">${status}</p>`}
     <${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
@@ -2990,6 +3084,8 @@ export function NewSession({ token, mock }) {
       <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`}
     ${welcome && followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
+    ${welcome && simpleMode && html`<${WelcomeAfter} token=${token} disabled=${busy} onPick=${(starter) => { typing(starter.label); composer.current?.focus?.(); }}>
+      ${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} /><//>`}
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${officeId && currentOfficeDetail && conv.phase === "welcome" && !activeCatalog.loading && !activeCatalog.error && html`
       ${simpleMode && !officeSingle && officeOptionCount > 0 && html`<div class="ns-row"><button type="button" class="ns-office-workflows-toggle"

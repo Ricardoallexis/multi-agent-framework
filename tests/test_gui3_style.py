@@ -20,7 +20,7 @@ CORE_SHEETS = [
 # focus ring, and arrow to identify their destination without an underline.
 ALLOWED_NO_UNDERLINE = {".skip-link", ".side-item", ".session-row", "a.btn", ".ns-card", ".sub-item",
                         ".side .views a.side-link", ".ns-recent-card", ".ns-folder-session",
-                        ".side-group-name"}
+                        ".side-group-name", ".ns-phone-row"}
 
 
 def all_sheets():

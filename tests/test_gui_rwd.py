@@ -967,6 +967,7 @@ def test_empty_new_session_with_recent_folders_and_the_global_list_fits_at_deskt
               if (await evaluate(`document.querySelectorAll(".ns-folder-card").length === 4 && document.querySelectorAll(".ns-recent-card").length > 0`)) break;
               await new Promise((r) => setTimeout(r, 50));
             }
+            await evaluate(`document.querySelector(".ns-resume").open = true`);   // UX-T09: the lists are folded under the box
             await new Promise((r) => setTimeout(r, 100));
             cases[`${width}_${lang}_${help ? "help" : "no_help"}`] = await evaluate(`(() => {
               const shown = (el) => {
@@ -1016,7 +1017,11 @@ def test_empty_new_session_with_recent_folders_and_the_global_list_fits_at_deskt
               const shellHeight = Math.round(shell.getBoundingClientRect().height);
               document.activeElement?.blur();
               scrollers.forEach((el) => { el.scrollTop = el.scrollHeight; });
-              const uncovered = recent.getBoundingClientRect().bottom <= composer.getBoundingClientRect().top + .5;
+              // UX-T09: on a desktop the lists sit below the box (not sticky); on a phone the box stays at the foot and they sit above it.
+              const sticky = getComputedStyle(shell).position === "sticky";
+              const aboveBox = recent.getBoundingClientRect().bottom <= composer.getBoundingClientRect().top + .5;
+              const belowBox = recent.getBoundingClientRect().top >= composer.getBoundingClientRect().bottom - .5;
+              const uncovered = sticky ? aboveBox : belowBox;
               return {
                 fits: document.documentElement.scrollWidth <= window.innerWidth,
                 cards: cards.length,
@@ -1032,7 +1037,7 @@ def test_empty_new_session_with_recent_folders_and_the_global_list_fits_at_deskt
                 nameInside: longName.getBoundingClientRect().right <= longCard.getBoundingClientRect().right + .5,
                 goneBadge: gone.querySelector(".ns-folder-card-badge")?.textContent || "",
                 foldersAboveRecent: foldersFirst,
-                recentAboveComposer: follows(recent, composer) && uncovered,
+                recentAboveComposer: uncovered,
                 helpCount: [...folders.querySelectorAll(".help-toggle")].filter(shown).length,
                 hiddenOnFocus,
                 shellHeight,

@@ -145,7 +145,8 @@ globalThis.window = {
   },
   removeEventListener(type, callback) { windowListeners.get(type)?.delete(callback); },
   dispatchEvent(event) { for (const listener of windowListeners.get(event.type) || []) listener(event); },
-  matchMedia() { return { matches: true, addEventListener() {}, removeEventListener() {} }; },
+  // UX-T09: every query matches except the phone width of the home page, so the three newest chats are not read on a desktop.
+  matchMedia(query) { return { matches: query !== "(max-width: 767.98px)", addEventListener() {}, removeEventListener() {} }; },
 };
 globalThis.history = { replaceState() {} };
 const allElements = (root) => {

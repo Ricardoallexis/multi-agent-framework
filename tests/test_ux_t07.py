@@ -362,9 +362,9 @@ def test_simple_app_box_keeps_its_bar_help_and_context_row():
 
 
 @needs_node
-def test_simple_coordinator_of_an_office_keeps_the_welcome_starters_in_the_plus_menu():
-    # Kept from GUI5-T02: in simple mode the three starters are still in «＋» (with their help), nowhere else. Since UX-T07
-    # they appear once an office is chosen (the Coordinator); the box without an office is the app, which has no starters.
+def test_simple_coordinator_of_an_office_shows_the_welcome_starters_as_suggestions_not_in_the_plus_menu():
+    # UX-T09: in simple mode the three starters left «＋» and are the three suggestions under the box (with their help). Since
+    # UX-T07 they appear once an office is chosen (the Coordinator); the box without an office is the app, which has no starters.
     out = run_scene(r"""
       await waitUntil(() => Boolean(trigger()) && Boolean(byId("ns-office-select")), 5000, "chips");
       const noOffice = await plusEntries();
@@ -374,16 +374,14 @@ def test_simple_coordinator_of_an_office_keeps_the_welcome_starters_in_the_plus_
       select.emit("change", { target: select, currentTarget: select });
       await waitUntil(() => !trigger() && Boolean(byClass("ns-where")), 5000, "the coordinator");
       await pause(150);
-      const entries = await plusEntries();
-      const menu = byClass("ns-plus-menu");
-      const starters = allElements(menu).filter((node) => node.localName === "button" && !hasClass(node, "help-toggle")
-        && /workflow|run|help/i.test(node.textContent));
-      console.log(JSON.stringify({ noOffice, entries, described: starters.every((node) => Boolean(node.getAttribute("aria-describedby"))),
+      const starters = allElements(root).filter((node) => node.localName === "button" && hasClass(node, "ns-suggestion"));
+      console.log(JSON.stringify({ noOffice, plusHidden: Boolean(byClass("ns-plus-slot")?.hidden), starters: starters.map((node) => node.textContent.trim()),
+        described: starters.every((node) => Boolean(node.getAttribute("aria-describedby"))),
         mockNotes: allElements(root).filter((node) => hasClass(node, "ns-mock-note")).length }));
     """, offices=BAKERY)
     assert out["noOffice"] == ["Use a model instead of an app"]
-    assert len(out["entries"]) == 3 and out["described"] is True and out["mockNotes"] == 0
-    assert not any("app" in entry.lower() for entry in out["entries"])      # the Coordinator offers no app or form here
+    assert out["starters"] == ["Work on a workflow", "Continue a run", "Help"] and out["described"] is True and out["mockNotes"] == 0
+    assert out["plusHidden"] is True      # the Coordinator offers no app, form or starter in «＋» here
 
 
 @needs_node

@@ -142,7 +142,7 @@ def test_plus_menu_closes_on_hash_changes_while_entries_remain_available():
       const { setCurrentMode } = await import(__GUI_MODE__);
       const { render, html } = await import(__PREACT__);
       const { NewSession } = await import(__NEW_SESSION__);
-      setCurrentMode("simple");
+      setCurrentMode("advanced");   // UX-T09: in simple mode the starters left «＋», so the menu would have no entries to keep available
       location._hash = "#new";
       const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
       globalThis.fetch = async (path) => {

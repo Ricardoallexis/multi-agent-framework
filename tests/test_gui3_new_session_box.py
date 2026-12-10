@@ -110,8 +110,10 @@ def test_welcome_starters_remain_in_the_plus_menu_without_extra_entries_elsewher
     view = (JS / "new-session.js").read_text(encoding="utf-8")
     box = view[view.index("function SessionBox"):view.index("// SES-T03:")]
     assert 'hidden=${!menuAvailable}' in box
-    assert 'const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable' in box
-    assert 'showStarters && STARTERS.map((starter)' in box
+    # UX-T09: in simple mode the starters are the three suggestions under the box, so «＋» lists them in advanced mode only.
+    assert 'const plusStarters = showStarters && !simpleBox' in box
+    assert 'const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable' in box
+    assert 'plusStarters && STARTERS.map((starter)' in box
     assert 'onClick=${() => { setMenuOpen(false); onStarter(starter); }}' in box
     assert '...${helpFor("chat.starters")}' in box
     assert 'showStarters=${conv.phase === "welcome" && !officeSingle}' in view

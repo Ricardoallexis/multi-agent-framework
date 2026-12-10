@@ -80,7 +80,7 @@ def test_home_composer_recent_cards_and_responsive_fit():
     view = (JS / "new-session.js").read_text(encoding="utf-8")
     css = CSS.read_text(encoding="utf-8")
     assert 't("new_session.home_title")' in view
-    assert '<${RecentConversations} recent=${recentRuns} simple=${simpleMode} />' in view
+    assert '<${RecentConversations} recent=${recentRuns} simple=${false} />' in view      # UX-T09: advanced keeps it before the box; simple folds it
     assert 'href=${threadHref(run.id)}' in view and 't("new_session.continue_conversation")' in view
     assert 't("new_session.where")' in view and 't("new_session.test_run_no_cost")' in view
     assert 't("new_session.start_with_office")' in view and "onPick=${typing}" in view
