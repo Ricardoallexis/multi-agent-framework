@@ -36,6 +36,7 @@ import {
   effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
+  FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -1355,6 +1356,16 @@ function SingleExecutorSession({
   const [run, setRun] = useState(null);
   // GUI5-T39b: a reopened chat is «loading», «open», «missing» or «failed» (with its error); last, for the same reason.
   const [reopened, setReopened] = useState(reopenId ? { phase: "loading", error: null } : null);
+  // UX-T16b: the chat goes on in the same task. The text of the next follow-up (its own box state: a reopened chat has no
+  // draft), the follow-up waiting for its confirmation card, the person's bubble before the status has it, the refused resume
+  // ({reason, text}), the «busy»/«not ready» line, and the folder and app facts the confirmation reads (last, as above).
+  const [followText, setFollowText] = useState("");
+  const [followDraft, setFollowDraft] = useState(null);
+  const [followSent, setFollowSent] = useState(null);
+  const [resumeIssue, setResumeIssue] = useState(null);
+  const [followNotice, setFollowNotice] = useState("");
+  const [followFacts, setFollowFacts] = useState(null);
+  const followGate = useRef(null);                 // UX-T16b: the attempt a running follow-up started from; a late read of it is ignored
   const posting = useRef(false);                   // GUI5-T38: one launch POST at a time (two clicks, a repeated Enter)
   const ownAddress = useRef("");                   // GUI5-T39b: the chat's address this screen put in the bar
 
@@ -1402,13 +1413,45 @@ function SingleExecutorSession({
     let active = true;
     const refresh = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
       (data) => {
-        if (active) setTracking((prev) => (TRACK_FINAL_STATES.includes(prev.data?.task?.state) ? prev : { data, error: null }));
+        if (!active) return;
+        const gate = followGate.current;   // UX-T16b: the read of the old, finished attempt (before the server moved) is not news
+        if (gate !== null && TRACK_FINAL_STATES.includes(data?.task?.state) && (data.task.attempt ?? 0) <= gate) return;
+        setTracking((prev) => (TRACK_FINAL_STATES.includes(prev.data?.task?.state) ? prev : { data, error: null }));
       },
       (failure) => { if (active && answered) setTracking((prev) => ({ data: prev.data, error: asError(failure) })); },
     );
     const timer = setInterval(refresh, TRACK_POLL_MS);   // as the run thread: the GUI never polls every 2 s or faster
     return () => { active = false; clearInterval(timer); };
   }, [followId, answered, token, taskState]);
+
+  // UX-T16b: what the confirmation of a follow-up reads: the folder the task works in (its permission, as the server has it now)
+  // and the app's quota row. Read when the chat is ready to go on; a folder that cannot be read counts as one that can be edited.
+  const attemptCount = (tracking.data?.task?.attempts || []).length;
+  const followKey = launched?.task_id && taskState === "submitted" ? launched.task_id + ":" + attemptCount : "";
+  const chatRequest = tracking.data?.request || null;
+  useEffect(() => {
+    if (!followKey) return undefined;
+    let active = true;
+    const folderId = chatRequest?.folder_id || "";
+    const appId = chatRequest?.executor_id || executorId;
+    const needConnections = !connections;
+    const needFolders = Boolean(folderId) && folder?.id !== folderId;
+    if (!needConnections && !needFolders) return undefined;   // the page already has both: nothing to read
+    Promise.allSettled([
+      needConnections ? apiGet("/gui/api/connections", token) : Promise.resolve(connections),
+      needFolders ? apiGet("/gui/api/project-folders", token) : Promise.resolve({ folders: [folder] }),
+    ]).then(([connectionRead, folderRead]) => {
+      if (!active) return;
+      const rows = connectionRead.status === "fulfilled" ? connectionRead.value?.connections || [] : [];
+      let known = null;
+      if (folderId) {
+        known = folderRead.status === "fulfilled" ? (folderRead.value?.folders || []).find((item) => item?.id === folderId) || null : null;
+        if (!known) known = { id: folderId, name: "", path: "", permission: "write", available: true };
+      }
+      setFollowFacts({ key: followKey, folder: known, connection: rows.find((item) => item.id === appId) || null });
+    });
+    return () => { active = false; };
+  }, [followKey, token, connections, folder]);
 
   // GUI5-T39b: the chat of a launch opened again from its address («#new/exec/<task id>»: a reload, Back, the history). It
   // reads the launch once and then is the same chat as after a launch: the follow above reads it every 4 s until it ends,
@@ -1502,8 +1545,25 @@ function SingleExecutorSession({
   const choiceReady = Boolean(selectedAvailable && models.includes(model) &&
     (!efforts.length || effort === "" || efforts.includes(effort)) && !folderBlocked);   // "" = the app's default
   const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
+  const cardReady = followDraft !== null ? Boolean(followDraft.trim()) && !busy : canReview;   // UX-T16b
   // GUI5-T38: why this launch asks first; with no reason, «↑» or Enter launches at once.
-  const confirmReasons = launchConfirmReasons({ folder, connection: selectedConnection, choice: selected });
+  // UX-T16b: a follow-up asks about the task's own folder and app (read above); the first send, about the box's.
+  // The page's own folder and app rows are used when they are the task's; otherwise they are read (above) and the box waits.
+  const factsRead = followFacts?.key === followKey;
+  const taskFolderId = chatRequest?.folder_id || "";
+  const factsFolder = !launched ? folder : !taskFolderId ? null : folder?.id === taskFolderId ? folder : factsRead ? followFacts.folder : undefined;
+  const factsConnection = !launched ? selectedConnection : connections
+    ? (connections.connections || []).find((item) => item.id === (chatRequest?.executor_id || executorId)) || null
+    : factsRead ? followFacts.connection : undefined;
+  const confirmReasons = launchConfirmReasons({ folder: factsFolder, connection: factsConnection, choice: launched ? null : selected });
+  // A follow-up the server saved but could not start (a refused resume the page no longer remembers after a reload): the
+  // task waits in «needs_changes» with the person's last turn. The text is in the chat; the person may go on in a new session.
+  const waitingTurns = followUpTurns(tracking.data?.turns);
+  const waitingText = launched && taskState === "needs_changes" && !busy && waitingTurns?.length > 1
+    && waitingTurns[waitingTurns.length - 1].role === "user" ? waitingTurns[waitingTurns.length - 1].text : "";
+  const resumeShown = resumeIssue || (waitingText ? { reason: "", text: waitingText } : null);
+  const canFollow = Boolean(launched) && taskState === "submitted" && !busy && !ready && followDraft === null && !resumeShown
+    && Boolean(followKey) && factsFolder !== undefined && factsConnection !== undefined;   // UX-T16b: only a finished chat takes a follow-up
 
   const updateTask = (value) => {
     onTaskChange(value);
@@ -1539,6 +1599,10 @@ function SingleExecutorSession({
   }
 
   function edit() {
+    if (followDraft !== null) {   // UX-T16b: a card closed without a follow-up gives the text back to the box
+      setFollowText(followDraft);
+      setFollowDraft(null);
+    }
     backToBox();
     setLaunchError(null);
     setLimitNotice(null);
@@ -1548,6 +1612,7 @@ function SingleExecutorSession({
   // refused launch (409, 422, a limit) shows today's error and gives the whole text back to the box.
   // GUI5-T39a: the POST carries the launch's name, and from the click the app's bubble counts the time under the person's;
   // an approved card gives way to it at once.
+  const launchRequest = (body) => apiPost(EXECUTOR_LAUNCH_PATH, token, body);   // UX-T16b: the one POST of a launch and of a follow-up
   async function post(text, acceptWarning) {
     if (posting.current) return;
     posting.current = true;
@@ -1561,11 +1626,7 @@ function SingleExecutorSession({
     setLimitNotice(null);
     const notice = { type: EXECUTOR_LAUNCH_EVENT, task_id: ref ? launchTaskId(ref) : null };   // GUI5-T39c
     try {
-      const request = apiPost(
-        EXECUTOR_LAUNCH_PATH,
-        token,
-        executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id, ref),
-      );
+      const request = launchRequest(executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id, ref));
       // GUI5-T39c: sent; the server makes the task before it starts the app, so the sidebar's read (debounced) finds it.
       publishLocal(notice);
       const result = await request;
@@ -1591,7 +1652,70 @@ function SingleExecutorSession({
     }
   }
 
+  // UX-T16b: a follow-up in the same task. The body names the task and the text; the app, model and effort are the chat's
+  // (the status's request), never a folder or a launch name. The person's bubble shows at once and the box stays empty. A
+  // refused resume (409 resume_unavailable) keeps the text and offers a new session; the person decides. Any other refusal
+  // gives the text back to the box.
+  async function postFollow(text, mode = "resume", acceptWarning = false) {
+    if (posting.current || !launched) return;
+    posting.current = true;
+    const taskId = launched.task_id;
+    const beforeData = tracking.data;
+    const beforeRun = run;
+    followGate.current = beforeData?.task?.attempt ?? 0;
+    setFollowDraft(null);
+    setResumeIssue(null);
+    setFollowNotice("");
+    setLaunchError(null);
+    setLimitNotice(null);
+    setBusy(true);
+    setRun({ ref: "", clickedAt: Date.now(), follow: true });
+    setFollowSent(mode === "resume" ? { text, count: followUpTurns(beforeData?.turns)?.length ?? 0 } : null);
+    setTracking({ data: beforeData ? { ...beforeData, task: { ...beforeData.task, state: "running", status: "running", continuity: null } } : null,
+      error: null });
+    announced.current = { id: taskId, state: "running" };   // so the end of this follow-up is told to the history, as a launch's
+    publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId });
+    try {
+      const result = await launchRequest(
+        executorLaunchBody(text, chatApp.executorId, chatApp.model, chatApp.effort, acceptWarning, "", "", { taskId, mode }));
+      followGate.current = null;
+      setTracking({ data: result.status, error: null });
+      if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
+      setLaunched({ task_id: result.task_id, launch: result.launch });
+      setFollowSent(null);
+    } catch (failure) {
+      const err = asError(failure);
+      followGate.current = null;
+      if (err.code === "resume_unavailable") {
+        setResumeIssue({ reason: err.details?.reason || "unknown", text });
+        apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token).then(
+          (data) => setTracking({ data, error: null }), () => {});
+      } else {
+        setTracking({ data: beforeData, error: null });
+        setRun(beforeRun);
+        setFollowSent(null);
+        setFollowText(text);
+        if (err.code === "follow_up_busy") setFollowNotice("follow_up_busy");
+        else if (err.code === "follow_up_not_ready") setFollowNotice("follow_up_not_ready");
+        else {
+          setLaunchError(err);
+          if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, connections));
+        }
+        announced.current = { id: taskId, state: beforeData?.task?.state ?? null };
+        publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId });
+      }
+    } finally {
+      posting.current = false;
+      setBusy(false);
+    }
+  }
+
   async function launch() {   // the card's «Approve and launch»
+    if (followDraft !== null) {   // UX-T16b: the card of a follow-up
+      if (!followDraft.trim() || busy) return;
+      await postFollow(followDraft, "resume", chatApp.executorId === "antigravity_cli" && Boolean(factsConnection?.warning));
+      return;
+    }
     if (!ready || !canReview || busy) return;
     await post(sentTask, executorId === "antigravity_cli" && Boolean(selectedConnection?.warning));
   }
@@ -1599,6 +1723,15 @@ function SingleExecutorSession({
   // GUI5-T38: «↑» or Enter. The text moves to the bubble and the box empties; the card shows when a reason asks for it,
   // otherwise this send is the approval and the launch starts now.
   function send(value) {
+    if (canFollow) {   // UX-T16b: the box of a finished chat sends a follow-up (the same approval rules as the first send)
+      const followUp = (typeof value === "string" ? value : followText).trim();
+      if (!followUp || followUp.length > FOLLOW_UP_MAX || posting.current) return;
+      setFollowText("");
+      setFollowNotice("");
+      if (confirmReasons.length > 0) setFollowDraft(followUp);
+      else postFollow(followUp, "resume", false);
+      return;
+    }
     const text = typeof value === "string" ? value : task;
     if (!text.trim() || !choiceReady || busy || ready || launched || posting.current) return;
     setSentTask(text);
@@ -1619,6 +1752,12 @@ function SingleExecutorSession({
     setLaunchError(null);
     setLimitNotice(null);
     onTaskChange("");
+    setFollowText("");                 // UX-T16b
+    setFollowDraft(null);
+    setFollowSent(null);
+    setResumeIssue(null);
+    setFollowNotice("");
+    followGate.current = null;
   }
 
   const executorLabels = {
@@ -1640,7 +1779,13 @@ function SingleExecutorSession({
   const simple = currentMode() === "simple";
   const welcome = !reopenId && !ready && !launched && !busy;
   const executorName = selected?.label || executorLabels[executorId] || executorId;
-  const reasonLines = launchConfirmLines(confirmReasons, { folder, connection: selectedConnection, app: executorName });
+  // UX-T16b: the app, model and effort of the chat, as the server read them (the box's choice for a chat the page just made).
+  const chatApp = chatRequest?.executor_id
+    ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
+    : { executorId, model, effort };
+  const followAppName = (!reopenId && executorName) || executorLabels[chatApp.executorId] || appName(chatApp.executorId);
+  const cardApp = launched ? followAppName : executorName;
+  const reasonLines = launchConfirmLines(confirmReasons, { folder: factsFolder, connection: factsConnection, app: cardApp });
   // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
   const current = { executorId, model, effort };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
@@ -1693,12 +1838,41 @@ function SingleExecutorSession({
   // GUI5-T39a: the chat is the tracking. Under the person's bubble the app's says «Working · 3 min 12 s» (the clock is
   // hidden from screen readers; a new state is a new node in the log, so it is announced), the attention when there is
   // one, then «Done · <time> · <tokens>» or today's failure sentence; the answer follows as another bubble of the app.
-  const trackLine = run || launched ? executorTrackLine({ task: tracking.data?.task || null, launch: launched?.launch || null,
+  // UX-T16b: while a follow-up runs, the time counts from its click, not from the first attempt's start.
+  const trackTask = tracking.data?.task && run?.follow
+    ? { ...tracking.data.task, routings: (tracking.data.task.routings || []).filter((item) => Date.parse(item?.created_at) >= run.clickedAt) }
+    : tracking.data?.task || null;
+  const trackLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
     failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage }) : null;
-  const trackStarted = trackLine?.clock ? trackStart(tracking.data?.task || null, run?.clickedAt ?? null) : null;
+  const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
-  const thread = [{ id: "task", role: "user", text: sentTask || task }];
-  if (trackLine) {
+  let answerBubble = null;
+  if (answer) {
+    answerBubble = { id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
+      <${ReportCard} key=${answer.ref} result=${answer} token=${token} />` };
+  }
+  // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
+  // keeps the report card and the «Done» line); a status without turns is drawn as before.
+  const turns = followUpTurns(tracking.data?.turns);
+  const thread = [];
+  if (turns) {
+    const lastAnswer = turns.reduce((found, turn, index) => (turn.role === "bot" ? index : found), -1);
+    turns.forEach((turn, index) => {
+      if (turn.role === "user") {
+        thread.push({ id: "turn-" + index, role: "user", text: turn.text });
+        return;
+      }
+      const words = turn.summary || (turn.outcome && turn.outcome !== "submitted" ? executorOutcomeText(turn.outcome) : "");
+      const last = index === lastAnswer;
+      const withCard = last && answerBubble && (answer.attempt ?? turn.attempt) === turn.attempt;
+      thread.push({ id: "turn-" + index, role: "bot", className: "ns-executor-response", body: html`${withCard ? answerBubble.body
+        : words && html`<p>${words}</p>`}${last && trackLine?.phase === "done" && html`<span class="ns-track-done">${trackLine.text}</span>`}` });
+    });
+    if (followSent && turns.length <= followSent.count) thread.push({ id: "follow-sent", role: "user", text: followSent.text });
+  } else {
+    thread.push({ id: "task", role: "user", text: sentTask || task });
+  }
+  if (trackLine && !(turns && trackLine.phase === "done")) {
     thread.push({ id: "track", role: "bot", className: "ns-track" + (trackLine.phase === "failed" ? " ns-track-failed" : ""),
       body: html`<span class="ns-track-state" key=${trackLine.phase}>${trackLine.text}</span>${trackStarted !== null
         ? html`<${TrackClock} started=${trackStarted} />` : null}` });
@@ -1710,10 +1884,7 @@ function SingleExecutorSession({
       ${tracking.data?.task && trackLine.phase !== "other" && html`<span class="ns-track-line">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</span>`}
       ${attemptOutcome && html`<span class="ns-track-line">${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</span>`}` });
   }
-  if (answer) {
-    thread.push({ id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
-      <${ReportCard} key=${answer.ref} result=${answer} token=${token} />` });
-  }
+  if (answer && !turns) thread.push(answerBubble);
 
   // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
   const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
@@ -1736,26 +1907,33 @@ function SingleExecutorSession({
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
-    ${ready && !launched && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
+    ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}
+    ${resumeShown && html`<div class="ns-msg ns-bot notice ns-follow-resume" role="status">
+      <p>${t(resumeReasonKey(resumeShown.reason))}</p>
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "follow-resume" })}
+        onClick=${() => postFollow(resumeShown.text, "new_session", false)}>${t("new_session.follow_up_new_session")}</button>
+      <${Help} topic="chat.executor_launch" compact=${true} scope="follow-resume" />
+    </div>`}
+    ${((ready && !launched) || followDraft !== null) && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
       ${simple
         ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
         : html`<h4>${t("new_session.confirm_this_launch")}</h4>`}
       ${reasonLines.length > 0 && html`<ul class="ns-confirm-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${reasonLines.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
       <dl class="ns-answers">
-        <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${executorName}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${effort ? effortLabel(effort) : t("new_session.default")}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(selectedConnection?.quota).join(" · ")}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${folder
-          ? html`<dd title=${folder.path}>${folder.name || folder.path} (${folderPermissionText(folder)})<span class="ns-folder-path">${folder.path}</span></dd>`
+        <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${cardApp}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(launched ? chatApp.model : model)}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : effort) ? effortLabel(launched ? chatApp.effort : effort) : t("new_session.default")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(factsConnection?.quota).join(" · ")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${factsFolder
+          ? html`<dd title=${factsFolder.path}>${factsFolder.name || factsFolder.path} (${folderPermissionText(factsFolder)})<span class="ns-folder-path">${factsFolder.path}</span></dd>`
           : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
-        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${sentTask}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${followDraft !== null ? followDraft : sentTask}</dd></div>
       </dl>
       ${selected?.warning && html`<p class="notice ns-picker-notice" role="status">${selected.warning}</p>`}
       ${selected?.agyNotice && html`<p class="notice ns-picker-notice">${selected.agyNotice}</p>`}
       <p class="hint" role="status">${t("new_session.nothing_until_approve_launch")}</p>
-      <button type="button" class="btn" disabled=${busy || !canReview}
+      <button type="button" class="btn" disabled=${busy || !cardReady}
         ...${helpFor("chat.executor_launch")} onClick=${launch}>${busy ? t("new_session.launching") : t("new_session.approve_and_launch")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} />
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch")} onClick=${edit}>${t("new_session.edit")}</button>
@@ -1783,17 +1961,26 @@ function SingleExecutorSession({
         })}
       </details>`}
     </section>`}
-    <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }}
-      onSubmit=${send} disabled=${ready || busy || Boolean(launched)}
-      label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
+    <${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
+      onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
+      label=${t("new_session.task")} placeholder=${canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
+      rows=${5} maxLength=${canFollow ? FOLLOW_UP_MAX : 4000} executorActive=${true}
       mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${reopenId && !choiceParts.length ? null : executorControl}
       modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
       project=${project} projects=${projects} onProject=${onProject}
       showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && (!simple || Boolean(onBack))} allowForm=${!reopenId}
-      sendControl=${html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
-        label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
+      sendControl=${canFollow
+        ? html`<${ComposerSendButton} type="submit" disabled=${!followText.trim() || followText.length > FOLLOW_UP_MAX}
+          label=${t("new_session.send")} topic="chat.executor_launch" />`
+        : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
+          label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
+    ${canFollow && html`<div class="ns-follow-meta">
+      <a href=${NEW_ADDRESS} onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.follow_up_long")}</a>
+      ${followText.length >= FOLLOW_UP_COUNTER_FROM && html`<p class=${"ns-follow-counter muted small" + (followText.length >= FOLLOW_UP_MAX ? " ns-follow-counter-full" : "")}
+        aria-live="polite">${t("new_session.follow_up_counter", { used: followText.length, max: FOLLOW_UP_MAX })}</p>`}
+    </div>`}
     <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${mock} summary=${whereSummary} />
     ${welcome && followUp}
     ${mock && !simple && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}

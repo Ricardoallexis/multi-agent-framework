@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- UX-T16b: A finished executor chat takes a follow-up in the same task (up to 500 characters). The box comes back after "Done", the chat draws the turns of the launch, and a refused resume says why and offers "Continue in a new session" only on the person's click.
 - Added a person-initiated "Check efforts" panel in Apps for active Codex and Copilot executors: quota plan, one-use approval, Stop between levels, and per-level results.
 - Added human-reviewed CLI recipes for unknown command-line apps, with guarded help reading, optional AI drafts and one-use activation.
 - Models the catalog does not list (EXA-T20d, server): a person can name one (an actor that is not `system:`, `executor:` or `agent:`, with a valid model shape) and it is offered as unverified; real runs record `executor.model_observed` (typed, accepted or refused for that app version); the launch route checks the model's shape before creating anything (422); the composer options carry `model_states` and `model_refused`. The profile and the hand-off still choose only catalog models.

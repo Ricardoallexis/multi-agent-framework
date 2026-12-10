@@ -96,7 +96,17 @@ export function quotaRemainingLines(quota) {
 
 // GUI5-T26: folderId is the project folder the person chose in «Folder»; the server checks it again before any task is made.
 // GUI5-T39a: launchRef is the name the page gives this launch, so it can read the task while the POST is still open.
-export function executorLaunchBody(task, executorId, model, effort, acceptQuotaWarning = false, folderId = "", launchRef = "") {
+// UX-T16b: followUp = { taskId, mode } turns the body into a follow-up in the same task: it names the task (follow_up_of) and,
+// only after a refused resume, «new_session». A follow-up never names a folder or a launch (the task keeps both).
+export function executorLaunchBody(task, executorId, model, effort, acceptQuotaWarning = false, folderId = "", launchRef = "", followUp = null) {
+  if (followUp?.taskId) {
+    return {
+      task: String(task).trim(), executor_id: executorId || "", model: model || null, effort: effort || null, confirmed: true,
+      follow_up_of: followUp.taskId,
+      ...(followUp.mode === "new_session" ? { follow_up_mode: "new_session" } : {}),
+      ...(acceptQuotaWarning ? { accept_quota_warning: true } : {}),
+    };
+  }
   return {
     task: String(task).trim(), executor_id: executorId, model: model || null, effort: effort || null, confirmed: true,
     ...(acceptQuotaWarning ? { accept_quota_warning: true } : {}),
@@ -121,6 +131,26 @@ export function newLaunchRef(source = globalThis.crypto) {
 }
 
 export const launchTaskId = (ref) => "gui-executor-" + ref;
+
+// UX-T16b: the chat goes on in the same task. A follow-up has up to 500 characters; the counter shows from 400.
+export const FOLLOW_UP_MAX = 500;
+export const FOLLOW_UP_COUNTER_FROM = 400;
+
+// The turns of launch_status in order: [{role: "user", text} | {role: "bot", attempt, outcome, summary}], or null when the
+// status has none (a chat read before turns existed is drawn as before).
+export function followUpTurns(turns) {
+  if (!Array.isArray(turns) || turns.length === 0) return null;
+  const list = turns.filter((turn) => turn && (turn.by === "person" || turn.by === "app")).map((turn) => (turn.by === "person"
+    ? { role: "user", text: typeof turn.text === "string" ? turn.text : "" }
+    : { role: "bot", attempt: turn.attempt ?? null, outcome: typeof turn.outcome === "string" ? turn.outcome : "",
+      summary: typeof turn.summary === "string" ? turn.summary : "" }));
+  return list.length > 0 ? list : null;
+}
+
+// Why the app cannot go on with this session, in a plain sentence (the server's reason codes of 409 resume_unavailable).
+// No reason (a chat read again after a reload, the follow-up still waiting): the plain «saved, not continued yet».
+export const resumeReasonKey = (reason) => (reason === "" ? "new_session.resume_pending" : reason === "session_open_in_app"
+  ? "new_session.resume_open_in_app" : "new_session.resume_no_session");
 
 // An attempt's usage as {total, input, output} (the shape compactTokens reads), or null: no figure is ever shown as 0.
 const tokenCount = (value) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null);

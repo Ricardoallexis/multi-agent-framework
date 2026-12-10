@@ -140,7 +140,7 @@ def test_a_finished_launch_reopens_with_the_persons_text_done_and_the_answer_and
     assert out["heading"] == "Fix the page title"
     assert out["pill"] == "Codex · gpt-test · " + words["high"] and out["pillDisabled"] is True
     assert out["where"].endswith("Codex · gpt-test · " + words["high"]) and "%" not in out["where"]   # no quota figure
-    assert out["box"] == "" and out["typing"] is True and out["send"] is True
+    assert out["box"] == "" and out["typing"] is False and out["send"] is True   # UX-T16b: a submitted chat takes a follow-up; no text, no arrow
     assert out["startOver"] is True and out["welcome"] is False
     assert out["hash"] == "#new/exec/" + TASK_ID and out["replaced"] == 0  # a reopened chat leaves the address alone
     # «Start over» goes back to «#new», a clean box.

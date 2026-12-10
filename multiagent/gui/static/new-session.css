@@ -187,6 +187,14 @@
 .ns-track-line { display: block; }
 .ns-msg.ns-executor-response { white-space: normal; }
 .ns-executor-response > p { margin: 0 0 8px; }
+/* UX-T16b: the box comes back under a finished chat. Counter, link and the resume notice stay inside the column. */
+.ns-follow-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; min-width: 0; margin: 0; }
+.ns-follow-meta a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+.ns-follow-counter { margin: 0; font-variant-numeric: tabular-nums; }
+.ns-follow-counter-full { color: var(--bad); }
+.ns-follow-resume { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.ns-follow-resume p { margin: 0; overflow-wrap: anywhere; }
+.ns-track-done { display: block; margin-top: 4px; color: var(--muted); }
 
 /* GUI3-T06 / GUI5-T03: one task box with compact chip controls aligned vertically at 44 px. */
 /* Anchored like the run thread's box (.thread-composer): the page background behind the context row and the box, so text
