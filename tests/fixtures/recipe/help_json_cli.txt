@@ -1,0 +1,23 @@
+Usage: fakeagent run [options] [--] <instruction>
+
+An invented agent command line, written only for the framework's tests.
+It runs one task in a folder and prints one JSON object when it ends.
+
+Commands:
+  run                         Run one task and exit
+  login                       Sign in to the invented service
+
+Options:
+  -m, --model <name>          Model to use for this run
+  --effort <level>            Reasoning effort: low, medium, high
+  --cwd <dir>                 Folder to work in
+  --prompt-file <path>        Read the instruction from a file
+  -p, --prompt <text>         The instruction as text
+  --format <fmt>              Output format: text, json, jsonl
+  --read-only                 Do not change any file
+  --allow-writes              Allow changes inside the working folder
+  --no-color                  Plain output
+  --yolo                      Approve every action without asking
+  --dangerously-skip-permissions
+                              Skip every permission check
+  -h, --help                  Show this help

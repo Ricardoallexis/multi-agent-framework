@@ -1,0 +1,12 @@
+usage: pipeagent [-q] [--model MODEL] [--think LEVEL] [--sandbox MODE] [--stats]
+
+An invented agent command line, written only for the framework's tests.
+It reads the task from standard input and prints the answer as text.
+
+options:
+  -q, --quiet        print only the answer
+  --model MODEL      model id to use
+  --think LEVEL      thinking level: none, light, deep
+  --sandbox MODE     sandbox mode: read, write
+  --stats            print one JSON line with token counts at the end
+  --version          print the version and exit
