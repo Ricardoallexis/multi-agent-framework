@@ -6,6 +6,8 @@ import { ApiError, apiGet, apiPut } from "./api.js";
 import { Help, helpFor } from "./help.js";
 import { t, currentLanguage } from "./i18n.js";
 import { registeredUsageSections } from "./extensions.js";
+import { appLimitRows, chipRow } from "./limits-chip-model.js";
+import { percentText } from "./quota-text.js";
 import { currentMode, onModeChange } from "./gui-mode.js";
 import { navigate } from "./route.js";
 import { BUDGET_MODES, budgetChanged, openTab, budgetPayload, budgetRows, budgetValid, paceText, parseAmount, sourceText, usagePace, usageTabFromHash } from "./usage-model.js";
@@ -79,6 +81,53 @@ export function PlanCard({ app }) {
       <ul>${app.notes.map((note, i) => html`<li key=${i}>${note}</li>`)}</ul>
     </details><${Help} topic="usage.plan_notes" scope=${app.app || "app"} /></div>`}
   </article>`;
+}
+
+// A measured window becomes one chip-model row. The same maximum rule selects the headline.
+function simpleLimitRows(plans) {
+  const apps = Array.isArray(plans?.apps) ? plans.apps : [];
+  return apps.flatMap((app) => {
+    if (!Object.hasOwn(APPS, app?.app) || app.status === "disabled" || app.app === "claude" && !app.source
+        || app.app === "copilot" && app.credits?.cap == null) return [];
+    return (Array.isArray(app.windows) ? app.windows : []).flatMap((window) => {
+      if (window.state !== "current" && window.state !== "limit_reached") return [];
+      const rows = appLimitRows({ connections: [{ id: app.app + "_cli", quota: { windows: [window] } }] });
+      return rows.map((row) => ({ ...row, name: APPS[app.app], window: window.window }));
+    });
+  });
+}
+
+const renewalTime = (value) => {
+  if (!value) return "";
+  const date = new Date(value);
+  return Number.isNaN(date.valueOf()) ? "" : new Intl.DateTimeFormat(locale(), {
+    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(date);
+};
+
+export function SimpleUsage({ plans, refresh, detail = null }) {
+  const rows = simpleLimitRows(plans);
+  const top = chipRow(rows);
+  const checked = Date.parse(plans?.generated_at || "");
+  const minutes = Number.isFinite(checked) ? Math.max(0, Math.floor((Date.now() - checked) / 60000)) : null;
+  const summary = (row) => t("limits.detail_summary", {
+    used: percentText(row.used), left: percentText(row.remaining),
+  });
+  const renews = top && renewalTime(top.resetsAt);
+  return html`<div class="usage-simple">
+    <div class="usage-updated muted small">${minutes === null ? null : t("usage.updated_ago", { n: minutes })}
+      <button type="button" class="btn secondary usage-reload" aria-label=${t("usage.reload_aria")} ...${helpFor("usage.refresh")} onClick=${refresh}>↻</button><${Help} topic="usage.refresh" compact=${true} /></div>
+    ${top && html`<p class="usage-headline">${t("usage.headline", { name: top.name,
+      used: percentText(top.used), left: percentText(top.remaining) })}${renews ? " " + t("usage.renews_at", { time: renews }) : ""}</p>`}
+    <div class="usage-simple-bars">${rows.map((row, index) => html`<div class="usage-simple-row" key=${row.id + "-" + index}>
+      <strong>${row.name} · ${WINDOW_LABEL[row.window] ? t(WINDOW_LABEL[row.window]) : row.window || t("usage.window")}</strong>
+      <${Progress} label=${row.name} value=${row.used} valueText=${summary(row)} tone=${row.limitReached ? "danger" : "active"} />
+    </div>`)}</div>
+    <details class="usage-more-detail"><summary>${t("usage.more_detail")}</summary>${detail}</details>
+    <details class="usage-concurrency"><summary>${t("usage.concurrency_fold")}</summary>
+      <p>${t("usage.concurrency_explain")}</p><a href="#concurrency">${t("usage.concurrency_open")}</a>
+    </details>
+  </div>`;
 }
 
 function Plans({ data }) {
@@ -303,18 +352,18 @@ export function Usage({ token }) {
   return html`<div class="usage-view">
     <h3 id="usage-title">${t("usage.title")}</h3><${Help} topic="usage.section" always=${true} />
     <div class="usage-title-row"><p class="muted">${t("usage.intro")}</p>
-      <div class="usage-refresh-control" role="group" aria-label=${t("usage.refresh_aria")}>
+      ${advanced && html`<div class="usage-refresh-control" role="group" aria-label=${t("usage.refresh_aria")}>
         <button type="button" class="btn" disabled=${refreshing} ...${helpFor("usage.refresh")} onClick=${refresh}>${refreshing ? t("usage.refreshing") : t("usage.refresh")}</button>
         <${Help} topic="usage.refresh" compact=${true} />
-      </div>
+      </div>`}
     </div>
     ${data.errors.length > 0 && html`<p class="message error" role="alert">${t("usage.update_error", { sources: data.errors.join(", ") })}</p>`}
     ${data.loading && !data.plans && !data.today && !data.costs ? html`<p role="status" aria-live="polite">${t("usage.loading")}</p>`
-      : html`<${PaceSentences} plans=${data.plans} />
+      : html`${advanced && html`<${PaceSentences} plans=${data.plans} />`}
       ${advanced ? html`<${Tabs} id="usageview" label=${t("usage.sections")} tabs=${tabs} selected=${view} onSelect=${(id) => navigate("usage", id)}
         ...${helpFor("usage.view")} after=${html`<${Help} topic="usage.view" compact=${true} />`}>
         ${body(view)}
-      <//>` : html`<div class="usage-folds" role="group" aria-label=${t("usage.sections")}>
+       <//>` : html`<${SimpleUsage} plans=${data.plans} refresh=${refresh} detail=${html`<div class="usage-folds" role="group" aria-label=${t("usage.sections")}>
         ${tabs.map((tab) => {
           const open = view === tab.id;
           return html`<section class="usage-fold" key=${tab.id}>
@@ -325,6 +374,6 @@ export function Usage({ token }) {
           </section>`;
         })}
         <${Help} topic="usage.view" compact=${true} />
-      </div>`}`}
+      </div>`} />`}`}
   </div>`;
 }

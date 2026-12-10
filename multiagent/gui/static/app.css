@@ -419,6 +419,14 @@ code.command { font: .875rem var(--mono); overflow-wrap: anywhere; }
 .usage-card h4 { margin: 0 0 8px; overflow-wrap: anywhere; }
 .usage-card-head h4 { margin: 0; }
 .usage-window { margin: 12px 0; }
+.usage-simple { display: grid; gap: 12px; }
+.usage-updated { display: flex; align-items: center; gap: 8px; }
+.usage-reload { min-width: var(--target); min-height: var(--target); }
+.usage-headline { margin: 0; font-weight: 600; }
+.usage-simple-bars { display: grid; gap: 12px; }
+.usage-simple-row { display: grid; gap: 4px; }
+.usage-simple-row strong { font-weight: 500; }
+.usage-concurrency a { display: inline-flex; align-items: center; min-height: var(--target); }
 .usage-window p, .usage-credit { margin: 4px 0; }
 .usage-no-bar { padding: 8px 12px; border: 0; border-radius: 8px; background: var(--bg); color: var(--muted); }
 .usage-disclosure { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; }
