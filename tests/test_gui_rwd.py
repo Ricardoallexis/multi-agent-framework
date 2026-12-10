@@ -438,9 +438,8 @@ def test_apps_key_setting_copy_value_is_exact():
     assert json.loads(run.stdout) == {"setting": "GEMINI_API_KEY", "copied": "GEMINI_API_KEY="}
 
 
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
+from edge_gate import EDGE, needs_edge
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for browser geometry")
 
 
 @needs_node

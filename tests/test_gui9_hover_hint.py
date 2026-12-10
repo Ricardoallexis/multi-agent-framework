@@ -14,9 +14,8 @@ from multiagent.gui import STATIC_DIR
 
 HELP = STATIC_DIR / "js" / "help.js"
 NODE = shutil.which("node")
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for browser geometry")
+from edge_gate import EDGE, needs_edge
 
 
 def run_node(script: str):

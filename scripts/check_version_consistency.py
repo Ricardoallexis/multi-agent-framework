@@ -96,9 +96,10 @@ def check_canonical(canonical: Canonical) -> list[str]:
 
 def markdown_files(root: Path) -> list[Path]:
     files = []
-    for path in root.rglob("*.md"):
-        if not SKIP_DIRS.intersection(path.relative_to(root).parts):
-            files.append(path)
+    for folder, dirnames, filenames in os.walk(root):
+        # Prune before entering: .local, .venv and the like are never walked.
+        dirnames[:] = [name for name in dirnames if name not in SKIP_DIRS]
+        files.extend(Path(folder) / name for name in filenames if name.lower().endswith(".md"))
     return sorted(files)
 
 

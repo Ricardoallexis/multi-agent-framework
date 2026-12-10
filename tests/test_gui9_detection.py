@@ -96,14 +96,28 @@ def test_apps_view_shows_version_context_and_activation_conflicts():
 
 # --- EXA-T17: the program the person chose is the one measured ------------------------------------------------------------
 
+class NoOllama:
+    """A local Ollama that is running on this machine must not be asked (the real adapter waits up to 5 s)."""
+
+    def health(self):
+        return {"available": False}
+
+
 def _services(tmp_path):
+    """Mock services that read nothing of the machine running the tests: the app folders are empty folders in tmp_path
+    (the quota check reads ~/.claude, ~/.codex, ~/.copilot and the agy folder) and the local Ollama is a double."""
     from multiagent.config import Settings
     from multiagent.services import ApplicationServices
 
+    homes = tmp_path / "homes"
     settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False, mock_mode=True,
                         gemini_api_key="", openai_api_key="", openai_enabled=False,
-                        gui_token_file=tmp_path / "token" / "gui-token")
-    return ApplicationServices.create(settings, dry_run=True)
+                        gui_token_file=tmp_path / "token" / "gui-token",
+                        gui_claude_home=homes / "claude", gui_codex_home=homes / "codex",
+                        gui_copilot_home=homes / "copilot", gui_antigravity_home=homes / "agy")
+    services = ApplicationServices.create(settings, dry_run=True)
+    services.system.adapters["ollama"] = NoOllama()
+    return services
 
 
 def _program(folder: Path, name: str) -> Path:
@@ -246,3 +260,24 @@ def test_a_card_with_a_chosen_program_keeps_the_readable_version_failure():
     assert item["version"] == "Versión no comprobada · no se pudo ejecutar"
     assert item["line"] == r"Programa que elegiste: D:\Tools\claude.exe (versión 2.1.0)"
     assert item["buttons"] == ["Elegir archivo…", "Quitar ruta elegida"]
+
+
+def test_detection_runs_no_program(tmp_path, monkeypatch):
+    from multiagent.executors import process
+
+    def refuse(*args, **kwargs):
+        raise AssertionError("this test must not start a program")
+
+    monkeypatch.setattr(process, "start", refuse)
+    monkeypatch.setattr(process, "run", refuse)
+    monkeypatch.setattr(subprocess, "Popen", refuse)
+    monkeypatch.setattr(subprocess, "run", refuse)
+    services = _services(tmp_path)
+    try:
+        services.connections.detector = RecordingDetector()
+        rows = services.connections.list()["connections"]
+        assert {row["id"] for row in rows} >= {"claude_cli", "ollama"}
+        ollama = next(row for row in rows if row["id"] == "ollama")
+        assert ollama["id"] == "ollama"
+    finally:
+        services.runs.close()

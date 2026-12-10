@@ -207,3 +207,24 @@ def test_this_repository_is_consistent():
     from multiagent import version
 
     assert (canonical.release, canonical.package) == (version.__version__, version.__package_version__)
+
+
+def _rglob_markdown_files(root):
+    """The method before CI-T04a: walk everything, filter afterwards."""
+    return sorted(path for path in root.rglob("*.md")
+                  if not checker.SKIP_DIRS.intersection(path.relative_to(root).parts))
+
+
+def test_markdown_files_prune_matches_rglob(tmp_path):
+    for rel in ("a.md", "docs/b.md", "docs/deep/c.md", "docs/notes.txt", ".local/x.md", "docs/.local/y.md",
+                ".venv/lib/z.md", "node_modules/pkg/README.md", "build/o.md", "pkg/__pycache__/p.md", ".git/h.md"):
+        target = tmp_path / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text("x", encoding="utf-8")
+    found = checker.markdown_files(tmp_path)
+    assert found == _rglob_markdown_files(tmp_path)
+    assert [path.relative_to(tmp_path).as_posix() for path in found] == ["a.md", "docs/b.md", "docs/deep/c.md"]
+    # The same list on real folders of this repository (the whole root would walk a large .local on a developer machine).
+    for folder in ("docs", "tests", "scripts", "multiagent"):
+        if (checker.ROOT / folder).is_dir():
+            assert checker.markdown_files(checker.ROOT / folder) == _rglob_markdown_files(checker.ROOT / folder)

@@ -21,7 +21,6 @@ HELP_ES = ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "shell.js"
 NEW_SESSION_EN = ROOT / "multiagent" / "gui" / "static" / "i18n" / "en" / "new-session.js"
 NEW_SESSION_ES = ROOT / "multiagent" / "gui" / "static" / "i18n" / "es" / "new-session.js"
 NODE = shutil.which("node")
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
@@ -74,7 +73,7 @@ def test_where_names_normal_and_sensitive_office_areas_in_dom():
     assert "Bakery" in sensitive and "Front (Sensitive · Local only)" in sensitive
 
 
-needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for browser geometry")
+from edge_gate import EDGE, needs_edge
 
 
 def test_home_composer_recent_cards_and_responsive_fit():
@@ -235,7 +234,7 @@ def test_recent_card_browser_focus_target_and_column_widths(tmp_path):
               --muted:#555;--hover:#eee;--accent:#333} ${css}</style>
             <div class="ns-welcome"><section class="ns-recent"><div class="ns-recent-head">Recent conversations</div>
               <div class="ns-recent-grid">${card.repeat(count)}</div></section></div>`;
-          await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
+          await send("Page.navigate", {url:"data:text/html;charset=utf-8," + encodeURIComponent(page)});
           for (let i = 0; i < 20; i++) {
             if (await evaluate(`document.querySelectorAll('.ns-recent-card').length`) === count) break;
             await new Promise((resolve) => setTimeout(resolve, 50));

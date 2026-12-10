@@ -13,10 +13,9 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "multiagent" / "gui" / "static"
-EDGE = Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe")
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-needs_edge = pytest.mark.skipif(not EDGE.is_file(), reason="Edge is required for geometry")
+from edge_gate import EDGE, needs_edge
 
 
 @needs_node
@@ -145,7 +144,7 @@ EDGE_BOOT = r"""
           await send("Emulation.setDeviceMetricsOverride", {width,height,deviceScaleFactor:1,mobile:width < 600});
           if (opened) return;
           const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><title>styles</title><style>${css}</style>`;
-          await send("Page.navigate", {url:"data:text/html," + encodeURIComponent(page)});
+          await send("Page.navigate", {url:"data:text/html;charset=utf-8," + encodeURIComponent(page)});
           for (let i = 0; i < 200; i++) {
             opened = await evaluate(`document.title === "styles" && document.readyState !== "loading"`);
             if (opened) return;
