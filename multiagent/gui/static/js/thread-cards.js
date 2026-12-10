@@ -400,7 +400,10 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
     ${raw && entry.kind === "step" && html`<p class="muted">${entry.step_id}${entry.executor ? " · " + (entry.executor.model || entry.executor.function || entry.executor.provider || entry.executor.kind || "") : ""}</p>`}
     ${notice && html`<p class="thread-limit">${t(notice.context_cost ? "thread.model_limit" : notice.suggested_model ? "thread.model_limit_switch" : "thread.model_limit_only", notice)}</p>`}
     ${entry.kind === "waiting" && entry.reason === "function_review" && html`<${FunctionContext} entry=${entry} mode=${mode} />`}
-    ${entry.kind === "waiting" && entry.reason === "function_failure" && (entry.code || entry.detail) && html`<div class="thread-function-failure">
+    ${entry.kind === "waiting" && entry.reason === "function_failure" && !raw && html`<p class="thread-function-failure">${t(
+      entry.code === "function_failed" ? "thread.function.simple_failed" :
+      entry.code === "function_output_invalid" ? "thread.function.simple_output_invalid" : "thread.function.simple_other")}</p>`}
+    ${entry.kind === "waiting" && entry.reason === "function_failure" && raw && (entry.code || entry.detail) && html`<div class="thread-function-failure">
       ${entry.code && html`<p class="muted">${t("thread.function.code", { code: entry.code })}</p>`}
       ${entry.detail && html`<pre class="thread-output">${entry.detail}</pre>`}</div>`}
     ${entry.kind === "waiting" && status === "waiting_human" && entry.decision &&

@@ -303,8 +303,16 @@ def test_a_failed_function_step_ends_the_thread_with_its_detail():
     assert "The run failed." in result["final"]["text"] and "function_step_failed: bad input" in result["final"]["text"]
     assert "thread-failure" in result["final"]["classes"]
     wait = result["wait"]["text"]
-    assert "A function step failed and is waiting for you." in wait and "Error code: function_error" in wait
-    assert "division by zero" in wait
+    assert "A function step failed and is waiting for you." in wait and "The function could not finish." in wait
+    assert "Error code" not in wait and "division by zero" not in wait   # UX-T19: plain words in simple mode
+    advanced = node({CARDS: 0, UI: 1}, """
+      m1.setLanguage("en");
+      const wait = {seq: 8, kind: "waiting", reason: "function_failure", text: "Waiting: function_failure", step_id: "calc",
+        code: "function_error", detail: "division by zero", decision: null};
+      console.log(JSON.stringify(flat(m0.ThreadCard({entry: wait, status: "failed", runId: "r1", token: "t", reviewView: null,
+        busy: false, onAction() {}, mode: "advanced"}))));
+    """)["text"]
+    assert "Error code: function_error" in advanced and "division by zero" in advanced
 
 
 @needs_node
