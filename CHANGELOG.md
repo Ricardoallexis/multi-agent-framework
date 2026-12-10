@@ -321,6 +321,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- The project page of a folder explains its tabs and buttons like every other screen; the board link buttons no longer claim to be plain navigation.
 - The secret gate no longer asks to approve the framework's own `result://` references of a task, its dependencies or its review, while typed keys used as ids are still stopped.
 - The help hint no longer opens over text boxes or on a control that has its own `title`, opens beside the option (never above or below) inside menus and dialogs, and the «＋» menu now closes on a press outside, on typing and when focus leaves it.
 - CLI: when `API_BASE_URL` is not set (or empty) the CLI talks to the server at `APP_HOST`/`APP_PORT` and names that address when it cannot be reached; `.env.example` leaves `API_BASE_URL` commented out so a copied `.local/.env` follows the port too. Output is UTF-8 also when redirected on Windows, and the Claude, Copilot and Antigravity adapters now tell the agent the exact limit of `decisions` (20 items of at most 300 characters each), as Codex already did, so a long decision no longer gets a whole result rejected.

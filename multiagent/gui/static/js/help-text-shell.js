@@ -511,6 +511,36 @@ export const HELP = {
     "hint": "Show sections that are not pinned to the bar.",
     "more": ["The other screens are available here.", "Opening a section only changes the view.", "You can pin the sections you use often."]
   },
+  "shell.folder_tabs": {
+    "title": "Folder tabs",
+    "hint": "Switch between the chats, progress and tasks of this folder.",
+    "more": ["“Chats” lists the chats started in this folder.", "“Progress” shows when a linked board has a stage; “Tasks” shows when the folder has task groups.", "Use arrow keys to move between tabs."]
+  },
+  "shell.folder_new_chat": {
+    "title": "New chat here",
+    "hint": "Start a chat that works in this folder.",
+    "more": ["The new chat form opens with this folder already chosen.", "Nothing starts until you send your first message."]
+  },
+  "shell.folder_more": {
+    "title": "More about this folder",
+    "hint": "Open the menu to link or unlink a board.",
+    "more": ["Opening the menu changes nothing.", "A linked board shows as “Progress” on this page."]
+  },
+  "shell.folder_link_board": {
+    "title": "Link a board",
+    "hint": "Show the list of boards you can link to this folder.",
+    "more": ["This only opens the list; nothing is saved until you pick a board.", "It is disabled while a change is being saved."]
+  },
+  "shell.folder_board_row": {
+    "title": "Board to link",
+    "hint": "Link this board to the folder.",
+    "more": ["Your click saves the board as the folder's project name.", "No agent changes this link.", "The linked board is the one marked as pressed."]
+  },
+  "shell.folder_unlink_board": {
+    "title": "Remove the link",
+    "hint": "Stop using a board for this folder.",
+    "more": ["This clears the folder's project name; the board itself is not deleted.", "It is disabled when no board is linked."]
+  },
   "shell.more_notice": {
     "title": "Got it",
     "hint": "Close this first-visit notice.",

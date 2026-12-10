@@ -7,11 +7,13 @@
 //   - «Progress»: only when the folder's `project_name` is the key of a board that has at least one stage; the board's own view
 //     (extensions/project) is drawn inside, with no selector of its own;
 //   - «Tasks»: only when the folder has at least one task group; the tasks view (extensions/tasks) is drawn inside.
+// The «?» of «+ New chat here» and of «⋯» sit before their buttons: a «?» at the end of a row would overflow a 390 px screen by its touch target.
 // Linking a board is the person's click: it saves the board's key as the folder's `project_name` with the PATCH the folder
 // already has (project_folders_api.py). No agent changes it. Names and titles are untrusted text and are drawn as text only.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPatch } from "./api.js";
 import { registeredViews } from "./extensions.js";
+import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { NEW_SECTION, navigate, routeHref } from "./route.js";
 import { relativeTime } from "./session-text.js";
@@ -90,7 +92,8 @@ export function ProjectPage({ token, folderId }) {
     <p class="muted" role="status">${t("shell.folder_loading")}</p></section>`;
   if (!folder) return html`<section class="project-page" aria-label=${t("shell.folder_page")}>
     <p class="project-page-missing" role="alert">${state.failed ? t("shell.folder_read_failed") : t("shell.folder_not_found")}</p>
-    <a class="btn project-page-new-link" href=${routeHref(NEW_SECTION)}>${t("shell.new_session")}</a></section>`;
+    <a class="btn project-page-new-link" href=${routeHref(NEW_SECTION)} ...${helpFor("shell.folder_new_chat")}>${t("shell.new_session")}</a>
+    <${Help} topic="shell.folder_new_chat" compact=${true} /></section>`;
 
   const registered = folderRows(state.folders);
   const mine = registered.find((row) => row.id === folder.id);
@@ -132,26 +135,32 @@ export function ProjectPage({ token, folderId }) {
         <h3 class="project-page-title">${name}</h3>
         <p class="muted small project-page-meta">${permissionText(folder)}</p>
       </div>
-      <button type="button" class="btn project-page-new" data-help-exempt="navigation" onClick=${newChat}><span aria-hidden="true">+ </span>${t("shell.new_chat_here")}</button>
+      <${Help} topic="shell.folder_new_chat" compact=${true} />
+      <button type="button" class="btn project-page-new" ...${helpFor("shell.folder_new_chat")} onClick=${newChat}><span aria-hidden="true">+ </span>${t("shell.new_chat_here")}</button>
       <div class="project-page-more">
-        <button type="button" class="btn secondary project-page-more-btn" data-help-exempt="navigation" aria-label=${t("shell.folder_more")}
+        <${Help} topic="shell.folder_more" compact=${true} />
+        <button type="button" class="btn secondary project-page-more-btn" ...${helpFor("shell.folder_more")} aria-label=${t("shell.folder_more")}
           title=${t("shell.folder_more")} aria-haspopup="true" aria-expanded=${menu.open ? "true" : "false"}
           onClick=${() => setMenu((previous) => ({ open: !previous.open, picking: false }))}><span aria-hidden="true">⋯</span></button>
         ${menu.open && html`<div class="project-page-menu" role="group" aria-label=${t("shell.folder_more")}>
           <p class="muted small">${t("shell.folder_more_note")}</p>
-          <button type="button" class="btn secondary small project-page-link" data-help-exempt="navigation" disabled=${busy}
+          <button type="button" class="btn secondary small project-page-link" ...${helpFor("shell.folder_link_board")} disabled=${busy}
             aria-expanded=${menu.picking ? "true" : "false"} onClick=${() => setMenu((previous) => ({ ...previous, picking: !previous.picking }))}>${t("shell.link_board")}</button>
+          <${Help} topic="shell.folder_link_board" compact=${true} />
           ${menu.picking && (boards.length === 0 ? html`<p class="muted small project-page-no-boards">${t("shell.folder_no_boards")}</p>`
             : html`<ul class="project-page-boards" aria-label=${t("shell.folder_pick_board")}>${projectRows(boards).map((row) => html`<li key=${row.id}>
-              <button type="button" class="btn secondary small project-page-board" data-help-exempt="navigation" disabled=${busy}
-                aria-pressed=${row.id === linked ? "true" : "false"} onClick=${() => saveLink(row.id)}>${row.name}</button></li>`)}</ul>`)}
-          <button type="button" class="btn secondary small project-page-unlink" data-help-exempt="navigation" disabled=${busy || !linked}
+              <button type="button" class="btn secondary small project-page-board" ...${helpFor("shell.folder_board_row", { scope: String(row.id) })} disabled=${busy}
+                aria-pressed=${row.id === linked ? "true" : "false"} onClick=${() => saveLink(row.id)}>${row.name}</button>
+              <${Help} topic="shell.folder_board_row" scope=${String(row.id)} compact=${true} /></li>`)}</ul>`)}
+          <button type="button" class="btn secondary small project-page-unlink" ...${helpFor("shell.folder_unlink_board")} disabled=${busy || !linked}
             onClick=${() => saveLink(null)}>${t("shell.unlink_board")}</button>
+          <${Help} topic="shell.folder_unlink_board" compact=${true} />
         </div>`}
       </div>
     </div>
     ${linkError && html`<p class="message error small" role="alert">${linkError}</p>`}
-    <${Tabs} id="project-page-tabs" label=${t("shell.folder_page")} tabs=${tabs} selected=${shown} onSelect=${setTab}>
+    <${Tabs} id="folder" label=${t("shell.folder_page")} tabs=${tabs} selected=${shown} onSelect=${setTab} ...${helpFor("shell.folder_tabs")}
+      after=${html`<${Help} topic="shell.folder_tabs" compact=${true} />`}>
       ${shown === "chats" ? (rows.length === 0 ? html`<p class="muted project-page-empty">${t("shell.folder_no_chats")}</p>`
         : html`<ul class="group-items project-page-chats">${rows.map((item) => html`<${ChatRow} key=${item.key} item=${item} now=${now} />`)}</ul>`)
         : shown === "progress" && Board ? html`<${Board} key=${linked} token=${token} embedded=${linked} route=${null} />`

@@ -270,7 +270,7 @@ def test_link_a_board_makes_one_patch_with_its_key_and_remove_the_link_makes_one
   await mount();
   click(one("project-page-more-btn"));
   await pause(30);
-  const menu = { open: Boolean(one("project-page-menu")), entries: byClass("project-page-menu")[0] ? all(one("project-page-menu")).filter((n) => n.localName === "button").map(text) : [],
+  const menu = { open: Boolean(one("project-page-menu")), entries: byClass("project-page-menu")[0] ? all(one("project-page-menu")).filter((n) => n.localName === "button" && !n.className.includes("help-toggle")).map(text) : [],
     unlinkDisabled: one("project-page-unlink").disabled, aria: one("project-page-more-btn").getAttribute("aria-label"), note: text(one("muted", one("project-page-menu"))) };
   click(button("Link a board"));
   await pause(30);

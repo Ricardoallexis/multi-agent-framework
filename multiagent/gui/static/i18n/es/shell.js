@@ -609,6 +609,56 @@ export default {
       "Puedes fijar las que uses con frecuencia."
     ]
   },
+  "help.shell.folder_tabs": {
+    "title": "Pestañas de la carpeta",
+    "hint": "Cambia entre los chats, el avance y las tareas de esta carpeta.",
+    "more": [
+      "«Chats» lista los chats que empezaron en esta carpeta.",
+      "«Avance» sale cuando un tablero enlazado tiene una etapa; «Tareas», cuando la carpeta tiene grupos de tareas.",
+      "Con las flechas del teclado pasas de una pestaña a otra."
+    ]
+  },
+  "help.shell.folder_new_chat": {
+    "title": "Nuevo chat aquí",
+    "hint": "Empieza un chat que trabaja en esta carpeta.",
+    "more": [
+      "El formulario del chat nuevo se abre con esta carpeta ya elegida.",
+      "No empieza nada hasta que envías tu primer mensaje."
+    ]
+  },
+  "help.shell.folder_more": {
+    "title": "Más sobre esta carpeta",
+    "hint": "Abre el menú para vincular o desvincular un tablero.",
+    "more": [
+      "Abrir el menú no cambia nada.",
+      "Un tablero vinculado sale como «Avance» en esta página."
+    ]
+  },
+  "help.shell.folder_link_board": {
+    "title": "Vincular un tablero",
+    "hint": "Muestra la lista de tableros que puedes vincular a esta carpeta.",
+    "more": [
+      "Solo abre la lista; no se guarda nada hasta que eliges un tablero.",
+      "Está desactivado mientras se guarda un cambio."
+    ]
+  },
+  "help.shell.folder_board_row": {
+    "title": "Tablero que vincular",
+    "hint": "Vincula este tablero a la carpeta.",
+    "more": [
+      "Tu clic guarda el tablero como el nombre de proyecto de la carpeta.",
+      "Ningún agente cambia este vínculo.",
+      "El tablero vinculado es el que aparece marcado como pulsado."
+    ]
+  },
+  "help.shell.folder_unlink_board": {
+    "title": "Quitar el vínculo",
+    "hint": "Deja de usar un tablero para esta carpeta.",
+    "more": [
+      "Borra el nombre de proyecto de la carpeta; el tablero no se elimina.",
+      "Está desactivado cuando no hay ningún tablero vinculado."
+    ]
+  },
   "help.shell.more_notice": {
     "title": "Entendido",
     "hint": "Cierra este aviso de primera visita.",

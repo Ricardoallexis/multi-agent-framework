@@ -69,7 +69,8 @@ const ORDER = [
   "shell.customize", "customize.accent", "customize.language", "plan.auto_advance", "plan.delegation_proposed", "customize.advanced_mode",
   "shell.advanced_only", "packages.install_zip", "packages.example", "packages.trust_functions", "packages.remove",
   "packages.degraded", "chat.plan_draft", "chat.office_plan", "chat.plan_save", "start.steps", "start.times",
-  "start.real_models", "start.office_example", "start.office_import", "shell.instance_label"
+  "start.real_models", "start.office_example", "start.office_import", "shell.instance_label", "shell.folder_tabs",
+  "shell.folder_new_chat", "shell.folder_more", "shell.folder_link_board", "shell.folder_board_row", "shell.folder_unlink_board"
 ];
 
 const PARTS = { ...SHELL_HELP, ...RUNS_HELP, ...TEAMS_HELP, ...LISTS_HELP, ...APPS_HELP };
