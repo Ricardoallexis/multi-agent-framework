@@ -274,6 +274,7 @@ the same.
 390 px (phone), 768 px (tablet) and a desktop of 900 px or more. Every stylesheet
 and extension uses the same two breakpoints and no others, written at the top of
 `app.css`:
+The help hint no longer appears over text boxes or on controls that have their own tooltip; inside menus and dialogs it appears beside the option.
 
 | Breakpoint | Applies to | What changes |
 | --- | --- | --- |
@@ -368,6 +369,8 @@ project. When a project came from this selector, the guided flow does not ask fo
 a project that only the model proposed is still checked in the summary. Limit notices sit
 under the box, and «Estado de Gemini y Copilot» shows only in «Sesión única». Nothing is
 created until a launch button is pressed, and each mode keeps its own confirmation.
+The «＋» menu closes with a click outside, when typing, and when focus leaves it.
+**Folder warnings.** On a phone (under 600 px) the folder warnings start folded into one line ("N folder warnings: ..."); tapping the line opens them. On a desktop they start open. What the person opens or closes is kept while they stay on the screen.
 **Connected models and executors.** In the orchestrator flow the **Modelo** selector
 (`js/model-picker.js`, `model-picker-model.js`) lists the connected models (Gemini, OpenAI,
 Ollama); the executors (Claude, Codex, Copilot, agy) are reached from «＋» › **Usar un
@@ -727,6 +730,8 @@ The same server-side `text` filter is used by
 session filters remain under a collapsed **Filters** section in both modes.
 Details include subagents; keyboard navigation and live follow over
 server-sent events (SSE) are supported.
+
+**Session titles and simple mode.** Each session shows a short title. When the framework launched the session from a task, the title is the task's own: the first line of what the person wrote, cut at 60 characters on a word boundary. An app keeps the first prompt it received as its title, and for a framework task that prompt is written by the framework, so it is never shown: a chat that has only that prompt reads «Task from the framework». In simple mode, opening a session shows the title, state, app, folder name (the full path is in the tooltip) and how long ago it changed, then the conversation: what the person asked and the answers. IDs, models, tokens, system notes, usage records and unknown records stay out; a closed line counts the hidden records and the reading notices, and tells the person they show in advanced mode. The prompt the framework wrote for an app is a closed line that opens to show its text. Advanced mode shows everything as before.
 
 **Shortcuts in the conversation header.** The header of a session and the
 header of a run thread share one row of links to the views that hang from the
@@ -1325,6 +1330,8 @@ draws what it always drew; the pure decisions live in `js/thread-model.js` (`sho
 | Session | «Tokens de este mensaje»; a run event with no known text shows its type, not its JSON | the messages, tools and the rest of the items |
 | «Nueva sesión» | the line «Origen: …» of the suggested cards and of the summary, and «Ver como formulario» in the «＋» menu | «Usar un ejecutor» |
 | «Apps y agentes» | the lines to paste (`OPENAI_ENABLED=true`, the key name), «Copiar», the command text of the console steps and the manual way to enable an executor | the console buttons (install, sign in), **Activar**, **Desactivar**, **Apagar todos**, «Volver a comprobar», «Probar conexión» and the certificate buttons |
+
+**Names in simple mode.** Each office member line says "Working with {app}" (or "Working"), not the model id; unnamed offices show "Unnamed office"; tasks do not show their id; the work folder (Context panel) and the ACP folder show their name, with the path on hover; environment budgets show without id.
 
 In «Apps y agentes» a step that edits a file (enable a model, an API key) is one line,
 «Este paso se hace en modo avanzado» (help key `apps.advanced_step`). API keys stay in advanced mode.
