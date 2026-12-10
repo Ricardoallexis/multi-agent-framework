@@ -21,7 +21,7 @@ import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-ques
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
   cardDescription, connectionLabel, createConversation, createSecretReview, currentQuestion, executorLaunchBody, formSeed, inputsPath,
-  folderButtonText, folderErrorText, folderFrameworkRisk, folderPermissionText, folderUnavailableText, folderWarningLines,
+  folderButtonText, folderErrorText, folderFrameworkRisk, folderPermissionText, folderUnavailableText, folderWarningLines, folderWarningShort,
   folderWhereText, withFolder,
   executorOutcomeText, executorTaskStateText, folderExecutorWhereText,   // GUI5-T30
   folderContextBody, folderContextText, folderLinkText, folderResumePlan, folderSessionRows,   // GUI5-T27
@@ -387,6 +387,8 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
   const [busy, setBusy] = useState("");
   const [error, setError] = useState(null);
   const [ask, setAsk] = useState(null);                 // the write request whose note the person is reading
+  // GUI5-T34: the warnings start folded on a phone and open on a desktop; what the person does with them is kept.
+  const [warnOpen, setWarnOpen] = useState(() => !window.matchMedia?.("(max-width: 599.98px)")?.matches);
   const button = useRef(null);
   const chooseButton = useRef(null);
   const alive = useRef(true);
@@ -469,11 +471,15 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
   const unavailable = Boolean(folder) && folder.available === false;
   const writing = folder?.permission === "write" && !unavailable;
   const warnings = folderWarningLines(folder);
+  const shortLines = folderWarningShort(folder);
   const failure = error ? folderErrorText(error) || errorText(error) : "";
   const rows = list.folders || [];
   return html`<div class="ns-folder">
-    ${warnings.length > 0 && html`<div class="ns-folder-warn" role="note" aria-label=${t("new_session.folder_warnings")}>
-      ${warnings.map((line) => html`<p key=${line}>${line}</p>`)}</div>`}
+    ${warnings.length > 0 && html`<details class="ns-folder-warn" role="note" aria-label=${t("new_session.folder_warnings")}
+      open=${warnOpen} onToggle=${(event) => setWarnOpen(Boolean(event.currentTarget.open))}>
+      <summary><span class="ns-folder-warn-line">${warnings.length > 1
+        ? t("new_session.folder_warnings_count", { count: warnings.length, first: shortLines[0] || "" }) : shortLines[0] || warnings[0]}</span></summary>
+      ${warnings.map((line) => html`<p key=${line}>${line}</p>`)}</details>`}
     ${unavailable && html`<p class="ns-folder-unavailable" role="status">${folderUnavailableText(folder)}</p>`}
     ${ask && folder && html`<div class="ns-folder-confirm" role="group" aria-label=${t("new_session.folder_write_title", { name })}>
       <p>${t("new_session.folder_write_note", { name })}</p>

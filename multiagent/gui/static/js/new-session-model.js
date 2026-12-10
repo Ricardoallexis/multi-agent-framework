@@ -106,11 +106,23 @@ const FOLDER_WARNING_KEYS = {
   framework_folder: "new_session.folder_warning_framework",
   contains_framework: "new_session.folder_warning_contains_framework",
 };
+// GUI5-T34: the same codes in a few words, for the one-line summary that folds the warnings on a phone.
+const FOLDER_WARNING_SHORT_KEYS = {
+  wide_folder: "new_session.folder_warning_short_wide",
+  cloud_synced: "new_session.folder_warning_short_cloud",
+  no_git_history: "new_session.folder_warning_short_no_git",
+  framework_folder: "new_session.folder_warning_short_framework",
+  contains_framework: "new_session.folder_warning_short_contains_framework",
+};
 const FRAMEWORK_WARNINGS = new Set(["framework_folder", "contains_framework"]);
 const warningCodes = (value) => (Array.isArray(value?.warnings) ? value.warnings : []).map((item) => item?.code);
 
 export function folderWarningLines(folder) {
   return [...new Set(warningCodes(folder))].filter((code) => FOLDER_WARNING_KEYS[code]).map((code) => t(FOLDER_WARNING_KEYS[code]));
+}
+
+export function folderWarningShort(folder) {
+  return [...new Set(warningCodes(folder))].filter((code) => FOLDER_WARNING_SHORT_KEYS[code]).map((code) => t(FOLDER_WARNING_SHORT_KEYS[code]));
 }
 
 // A folder (or the answer of a write request) that is, or holds, the framework: the write note adds the framework risk.

@@ -259,6 +259,17 @@
 .ns-folder-warn, .ns-folder-unavailable, .ns-folder-confirm { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0;
   padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: .8125rem; overflow-wrap: anywhere; }
 .ns-folder-warn p, .ns-folder-confirm p { margin: 0; }
+/* GUI5-T34: the warnings are a <details>. Closed, it is one line (the touch height, no extra padding); open, it is the text of before. */
+.ns-folder-warn { display: block; padding: 0 12px; }
+.ns-folder-warn[open] { padding-bottom: 8px; }
+.ns-folder-warn[open] > p + p { margin-top: 4px; }
+.ns-folder-warn > summary { display: flex; align-items: center; gap: 8px; min-height: var(--target); cursor: pointer; list-style: none; }
+.ns-folder-warn > summary::-webkit-details-marker { display: none; }
+.ns-folder-warn > summary::before { content: ""; flex: none; width: 7px; height: 7px; margin: 0 2px; border-right: 1.5px solid var(--muted);
+  border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+.ns-folder-warn[open] > summary::before { transform: rotate(45deg); }
+.ns-folder-warn > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+.ns-folder-warn-line { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-folder-confirm strong { font-weight: 600; }
 .ns-folder-confirm-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .ns-folder-error { margin: 0; }
@@ -458,7 +469,8 @@
 .ns-folder-card-path { min-width: 0; color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-folder-card-meta, .ns-folder-session-meta { min-width: 0; color: var(--muted); font-size: .75rem; overflow-wrap: anywhere; }
 /* The box stays at the foot of the screen (sticky, GUI4-T04). A card or link reached with the keyboard scrolls up above it
-   instead of staying under it (WCAG 2.4.11); 24rem is a little more than the box is tall with help on (about 20rem). */
+   instead of staying under it (WCAG 2.4.11); 24rem is a little more than the box is tall with help on and five folded folder warnings
+   (GUI5-T34: about 302 px, 19rem, at 390 px; it grows again if the box does, so measure before adding to it). */
 .ns-folders a, .ns-folders button, .ns-recent a, .ns-recent button { scroll-margin-bottom: 24rem; }
 
 @media (max-width: 599.98px) {
