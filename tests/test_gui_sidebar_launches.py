@@ -439,7 +439,7 @@ def run_sidebar_scene(steps: str) -> dict:
 def test_the_sidebar_shows_the_launches_in_their_folder_and_marks_the_open_chat(lang):
     out = run_sidebar_scene(r"""
       setLanguage(__LANG__);
-      setCurrentMode("simple");
+      setCurrentMode("advanced");
       const now = new Date().toISOString();
       api.folders = [{ id: "F1", name: "sitio", path: "D:\\Projects\\Example\\site-web", available: true }];
       api.launches = [
@@ -458,12 +458,12 @@ def test_the_sidebar_shows_the_launches_in_their_folder_and_marks_the_open_chat(
       ];
       const root = document.createElement("div");
       location._hash = "#sessions";
-      await show(root, parseRoute(location.hash), "simple");
+      await show(root, parseRoute(location.hash), "advanced");
       const listed = rows(root);
       // Criterion 4: a click on the row opens the launch's chat; that address marks the row.
       const href = listed.find((row) => row.title === "Fix the page title").href;
       location.hash = href;
-      await show(root, parseRoute(location.hash), "simple");
+      await show(root, parseRoute(location.hash), "advanced");
       const opened = rows(root);
       const out = { listed, opened, groups: groups(root), alerts: alerts(root), route: parseRoute(href), hashChanges,
         reads: calls.filter((path) => path.includes("/executors/launches") || path === "/gui/api/project-folders"),
@@ -498,13 +498,13 @@ def test_the_sidebar_shows_the_launches_in_their_folder_and_marks_the_open_chat(
 def test_a_folder_removed_from_the_register_moves_its_launches_to_no_project_and_a_failed_read_keeps_the_list():
     out = run_sidebar_scene(r"""
       setLanguage("en");
-      setCurrentMode("simple");
+      setCurrentMode("advanced");
       const now = new Date().toISOString();
       api.folders = [{ id: "F1", name: "sitio", path: "D:\\Projects\\Example\\site-web" }];
       api.launches = [{ task_id: __A__, title: "Fix the page title", state: "running", status: "running", folder_id: "F1",
         executor_id: "codex_cli", created_at: now, updated_at: now }];
       const root = document.createElement("div");
-      await show(root, { section: "new", id: null }, "simple");
+      await show(root, { section: "new", id: null }, "advanced");
       const before = rows(root).map((row) => [row.title, row.group]);
       // The person removes the folder from the register; a launch notice reads the folders and the launches again.
       api.folders = [];
@@ -532,7 +532,7 @@ def test_a_folder_removed_from_the_register_moves_its_launches_to_no_project_and
 def test_a_launch_that_only_replaces_the_address_marks_its_row_without_a_route_notice():
     out = run_sidebar_scene(r"""
       setLanguage("en");
-      setCurrentMode("simple");
+      setCurrentMode("advanced");
       const now = new Date().toISOString();
       api.launches = [
         { task_id: __A__, title: "Fix the page title", state: "running", status: "running", folder_id: null,
@@ -542,7 +542,7 @@ def test_a_launch_that_only_replaces_the_address_marks_its_row_without_a_route_n
       ];
       const root = document.createElement("div");
       location._hash = "#new";
-      await show(root, parseRoute(location.hash), "simple");     // the route stays «#new», as the chat's does after a launch
+      await show(root, parseRoute(location.hash), "advanced");     // the route stays «#new», as the chat's does after a launch
       const before = rows(root).map((row) => [row.title, row.current]);
       // history.replaceState puts the launch's address in the bar: no hashchange, so no new route reaches the sidebar.
       location._hash = "#new/exec/" + __A__;
@@ -599,9 +599,9 @@ def test_a_launch_in_a_folder_is_in_its_group_within_2_s_and_the_chat_does_not_m
       api.executors = codexOptions();
       api.folders = [folder("fld-1", "sitio")];
       setLanguage(__LANG__);
-      setCurrentMode("simple");
+      setCurrentMode("advanced");
       const side = document.createElement("div");
-      render(html`<${Sidebar} token="fake" status="connected" route=${{ section: "new", id: null }} sections=${[]} mode="simple" />`, side);
+      render(html`<${Sidebar} token="fake" status="connected" route=${{ section: "new", id: null }} sections=${[]} mode="advanced" />`, side);
       await waitUntil(() => allElements(side).some((node) => hasClass(node, "side-summary") && node.getAttribute("aria-busy") === "false"),
         5000, "the sidebar");
       const root = await mount(__LANG__);

@@ -306,7 +306,7 @@ export function buildGroups(items, query = "") {
     if (!matches(item, query)) continue;
     const id = plain(item.project);
     if (!byProject.has(id)) {
-      byProject.set(id, { key: id, name: item.project, folders: [], items: [], counts: {}, latest: 0 });
+      byProject.set(id, { key: id, name: item.project, folders: [], items: [], counts: {}, latest: 0, unfiled: id === plain(noProjectLabel()) });
     }
     const group = byProject.get(id);
     group.items.push(item);
@@ -318,6 +318,39 @@ export function buildGroups(items, query = "") {
   for (const group of groups) group.items.sort((a, b) => stamp(b.updatedAt) - stamp(a.updatedAt));
   groups.sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
   return groups;
+}
+
+/* UX-T11 */
+// Simple mode reads the history by project: «Proyectos» is each folder's group (3 chats, then «Ver N más») and «Recientes» is
+// the chats that sit in no folder (the group buildGroups marks `unfiled`), newest first.
+export const GROUP_LIMIT = 3;
+
+export function splitHistory(groups) {
+  const list = Array.isArray(groups) ? groups : [];
+  return {
+    folders: list.filter((group) => !group.unfiled),
+    recent: latestFirst(list.filter((group) => group.unfiled).flatMap((group) => group.items)),
+  };
+}
+
+// Every row of simple mode opens a chat: a launch #new/exec/<id>, a run #new/run/<id>, an app session #sessions/<id> (the simple
+// view). A kind with no chat route of its own falls back to #sessions/<id>, never to the advanced run list.
+const CHAT_SECTIONS = new Set(["new/exec", "new/run", "sessions"]);
+export function chatRoute(item) {
+  const route = item?.route;
+  if (Array.isArray(route) && CHAT_SECTIONS.has(route[0])) return route;
+  if (Array.isArray(route) && route[0] === "runs" && route[1]) return ["new/run", route[1]];
+  return ["sessions", String(item?.key || "").replace(/^[a-z]+:/, "")];
+}
+
+// The «+» of «Proyectos»: opens «New chat» and puts the focus on the folder button once the chat has drawn it.
+export const FOLDER_CHIP = ".ns-folder-btn";
+export function focusFolderChip(doc = typeof document === "undefined" ? null : document, schedule = setTimeout, tries = 20) {
+  if (!doc || typeof doc.querySelector !== "function") return false;
+  const chip = doc.querySelector(FOLDER_CHIP);
+  if (chip && typeof chip.focus === "function") { chip.focus(); return true; }
+  if (tries > 0) schedule(() => focusFolderChip(doc, schedule, tries - 1), 50);
+  return false;
 }
 
 // Is this item the one the address points at?

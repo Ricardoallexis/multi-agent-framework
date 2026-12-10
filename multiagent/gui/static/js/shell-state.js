@@ -274,11 +274,12 @@ export function writeSideHidden(hidden) {
 // The sections of the sidebar that the person folded ({ id: false }); an id that was never folded is open.
 const SIDE_SECTIONS_KEY = "multiagent.gui.side-sections";
 
-export function readSectionOpen(id) {
+export function readSectionOpen(id, fallback = true) {   // UX-T11: «Tableros» starts folded until the person opens it
   try {
     const value = JSON.parse(readStored(SIDE_SECTIONS_KEY) || "{}");
-    return !(value && typeof value === "object" && value[id] === false);
-  } catch (_) { return true; }
+    if (value && typeof value === "object" && typeof value[id] === "boolean") return value[id];
+    return fallback;
+  } catch (_) { return fallback; }
 }
 
 export function writeSectionOpen(id, open) {

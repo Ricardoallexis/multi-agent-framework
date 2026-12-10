@@ -403,8 +403,8 @@ def test_simple_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_s
         location._hash = "#new";
         const root = document.createElement("div");
         render(html`<${Sidebar} token="fake" status="connected" route=${{ section: "new", id: null }} sections=${[]} mode=${mode} />`, root);
-        await waitUntil(() => allElements(root).some((node) => hasClass(node, "side-summary")
-          && node.getAttribute("aria-busy") === "false"), 5000, mode + " " + lang);
+        await waitUntil(() => allElements(root).some((node) => mode === "simple" ? (node.localName === "p" && hasClass(node, "muted"))   // UX-T11: no summary line in simple mode
+          : hasClass(node, "side-summary") && node.getAttribute("aria-busy") === "false"), 5000, mode + " " + lang);
         await new Promise((resolve) => setTimeout(resolve, 50));
         out[mode + "_" + lang] = allElements(root).filter((node) => node.localName === "p").map((node) => node.textContent);
         render(null, root);

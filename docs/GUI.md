@@ -203,10 +203,16 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
     a session inside a registered project folder (its folder or one inside it; on Windows case does
     not count) takes that folder's registered name, other sessions the name of their folder; a run the
     project name of its run; a «Single session» launch the registered name of its folder, or «No project».
-    The list header has
+    In advanced mode the list header has
     «Actividades» (a toggle, `aria-pressed`, that lists open activities instead) and
     «Ver todas» (opens «Sesiones»). Each item has a status dot (working, finished, error;
-    also written as text for screen readers) and each group counts its items per app;
+    also written as text for screen readers) and each group counts its items per app.
+    In simple mode (UX-T11) the list is read by project instead: «Proyectos» has one group per folder
+    (its last three chats, then «Ver N más»; the «+» opens «New chat» on the folder button), and
+    «Recientes» has the chats that sit in no folder (what advanced mode calls «No project»), with
+    «Ver todo» (opens «Sesiones») at the end. There is no «Sesiones» header, no «Actividades» switch
+    and no summary line. Every row opens its chat. The boards of the project extension are «Tableros»,
+    folded at the bottom and shown only when there is a board;
   - a footer that stays at the bottom: the connection state, «Ajustes» (the gear) and
     «Ayuda» (the help-mode toggle).
 

@@ -18,7 +18,7 @@ import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, barRows, buildGroups, countsOf, folderRows, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
+import { activityItems, appLabel, barRows, buildGroups, chatRoute, countsOf, focusFolderChip, folderRows, GROUP_LIMIT, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, sessionRootsHint, splitHistory } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeSectionOpen } from "./shell-state.js";
@@ -35,12 +35,13 @@ const EVENT_DEBOUNCE_MS = 1500; // runs change with the event stream
 const REFRESH_MS = 60000;       // sessions of the apps are files: they are looked at again once a minute
 
 // The dot is a StatusChip (ui/status-chip.js): a mark whose shape differs per state, with the words for screen readers.
-function Item({ item, current, now }) {
+function Item({ item, current, now, chat = false }) {
+  const route = chat ? chatRoute(item) : item.route;   // UX-T11: simple mode opens a chat from every row
   const meta = item.who
     ? appLabel(item.app) + " · " + item.who + " · " + relativeTime(item.updatedAt, now)
     : appLabel(item.app) + " · " + relativeTime(item.updatedAt, now);
   return html`<li>
-    <a class="side-item" href=${routeHref(item.route[0], item.route[1])} aria-current=${current ? "page" : null}
+    <a class="side-item" href=${routeHref(route[0], route[1])} aria-current=${current ? "page" : null}
       title=${item.folder || item.title}>
       ${item.dotLabels
         ? html`<${StatusChip} status=${item.dot} labels=${item.dotLabels} variant="dot" />`
@@ -70,8 +71,8 @@ function Group({ group, route, fresh, now }) {
 /* GUI4-T03 */
 // A folding section of the bar (Oficinas, Proyectos, Recientes): the title is a button that folds it, «| N» is the count, and the
 // «+» (when there is one) is a button beside it. The folded state is remembered in this browser (shell-state.js).
-function SideSection({ id, title, count, addLabel = "", onAdd = null, children }) {
-  const [open, setOpen] = useState(() => readSectionOpen(id));
+function SideSection({ id, title, count, addLabel = "", onAdd = null, defaultOpen = true, children }) {
+  const [open, setOpen] = useState(() => readSectionOpen(id, defaultOpen));
   const toggle = () => { const next = !open; setOpen(next); writeSectionOpen(id, next); };
   const labelId = "side-" + id + "-label";
   const bodyId = "side-" + id + "-body";
@@ -372,13 +373,13 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
         ${lists.offices.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_offices")}</p>`
           : html`<${LimitedList} rows=${lists.offices} render=${(office) => html`<${OfficeRow} key=${office.id} office=${office} token=${token} plan=${hasFloorPlan} mode=${mode} />`} />`}
       </${SideSection}>`}
-      ${isRegisteredView("project") && html`<${SideSection} id="projects" title=${t("shell.projects_heading")} count=${lists.projects.length}
-        addLabel=${t("shell.add_project")} onAdd=${simple ? () => navigate("project") : null}>
+      ${!simple && isRegisteredView("project") && html`<${SideSection} id="projects" title=${t("shell.projects_heading")} count=${lists.projects.length}
+        addLabel=${t("shell.add_project")}>
         ${lists.projects.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_projects")}</p>`
           : html`<${LimitedList} rows=${lists.projects} render=${(project) => html`<a key=${project.id} class="side-item" href=${routeHref("project", project.id)}
             aria-current=${route.section === "project" && route.id === project.id ? "page" : null}><span class="side-text"><span class="side-title">${project.name}</span></span></a>`} />`}
       </${SideSection}>`}
-      <${SideSection} id="recent" title=${t("shell.recent_heading")} count=${shown}>
+      ${!simple && html`<${SideSection} id="recent" title=${t("shell.recent_heading")} count=${shown}>
     <div class="side-sessions-head"><span>${t("shell.sessions_heading")}</span><span class="side-head-actions">
       <button type="button" class="side-activities" aria-pressed=${activitiesMode ? "true" : "false"}
         ...${helpFor("shell.activities")} onClick=${() => setActivitiesMode((enabled) => !enabled)}>${t("shell.activities")}</button>
@@ -395,9 +396,59 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     </div>
         ${(recent.hidden > 0 || (recentExpanded && shown > LIST_LIMIT)) && html`<button type="button" class="show-list-more" data-help-exempt="navigation"
           aria-expanded=${recentExpanded ? "true" : "false"} onClick=${() => setRecentExpanded((value) => !value)}>${recentExpanded ? t("shell.show_fewer") : t("shell.show_more", { count: recent.hidden })}</button>`}
-      </${SideSection}>
+      </${SideSection}>`}
+      ${simple && html`<${SimpleHistory} groups=${groups} data=${data} mode=${mode} route=${route} fresh=${fresh} now=${now}
+        boards=${isRegisteredView("project") ? lists.projects : []} />`}
     </div>
     <${CommandPalette} open=${paletteOpen} entries=${paletteEntries} areaStatus=${paletteAreaData.status} onClose=${() => setPaletteOpen(false)}
       onGo=${(target) => navigate(target[0], target[1])} />
   </div>`;
+}
+
+/* UX-T11 */
+// Simple mode reads the history by project. «Proyectos»: one group per folder (its last three chats, then «Ver N más»), with a «+»
+// that opens «New chat» on the folder button. «Recientes»: the chats that sit in no folder, with «Ver todo» at the end. «Tableros»
+// (the boards of services/projects.py) is folded at the bottom and only there when there is a board. No «Sesiones» header, no
+// «Actividades» switch and no summary line here: the lists speak for themselves.
+function ProjectGroup({ group, current, now }) {
+  const [expanded, setExpanded] = useState(false);
+  const hidden = Math.max(0, group.items.length - GROUP_LIMIT);
+  const rows = expanded ? group.items : group.items.slice(0, GROUP_LIMIT);
+  return html`<div class="side-group" data-group=${group.key}>
+    <a class="side-group-name" href=${routeHref(NEW_SECTION)} title=${group.folders.join("\n") || group.name}>${group.name}</a>
+    <ul class="group-items">
+      ${rows.map((item) => html`<${Item} key=${item.key} item=${item} chat=${true} current=${current(item)} now=${now} />`)}
+    </ul>
+    ${hidden > 0 && html`<button type="button" class="show-list-more" data-help-exempt="navigation"
+      aria-expanded=${expanded ? "true" : "false"} onClick=${() => setExpanded((value) => !value)}>${expanded ? t("shell.show_fewer") : t("shell.see_more_in_group", { count: hidden })}</button>`}
+  </div>`;
+}
+
+function SimpleHistory({ groups, data, mode, route, fresh, now, boards }) {
+  const { folders, recent } = splitHistory(groups);
+  const [expanded, setExpanded] = useState(false);
+  const rows = limitRows(recent, expanded);
+  const current = (item) => isCurrent(item, route) || isCurrent(item, fresh);
+  return html`<${SideSection} id="folders" title=${t("shell.projects_folders")} count=${folders.length}
+      addLabel=${t("shell.add_folder")} onAdd=${() => { navigate(NEW_SECTION); focusFolderChip(); }}>
+    <div class="side-groups">
+      ${folders.map((group) => html`<${ProjectGroup} key=${group.key} group=${group} current=${current} now=${now} />`)}
+    </div>
+  </${SideSection}>
+  <${SideSection} id="recent" title=${t("shell.recent_chats")} count=${recent.length}>
+    ${data.failed.length > 0 && html`<p class="message error small" role="alert">${t("shell.list_read_failed", { kinds: data.failed.join(t("shell.or")) })}</p>`}
+    ${data.loaded && data.hint && data.sessions.length === 0 && html`<p class="muted small">${t(sessionRootsHint(mode))}</p>`}
+    <ul class="group-items">
+      ${rows.shown.map((item) => html`<${Item} key=${item.key} item=${item} chat=${true} current=${current(item)} now=${now} />`)}
+    </ul>
+    ${(rows.hidden > 0 || (expanded && recent.length > LIST_LIMIT)) && html`<button type="button" class="show-list-more" data-help-exempt="navigation"
+      aria-expanded=${expanded ? "true" : "false"} onClick=${() => setExpanded((value) => !value)}>${expanded ? t("shell.show_fewer") : t("shell.show_more", { count: rows.hidden })}</button>`}
+    <button type="button" class="show-list-more side-see-all" data-nav data-help-exempt="navigation"
+      aria-current=${route.section === "sessions" ? "page" : null} onClick=${() => navigate("sessions")}>${t("shell.see_all")}</button>
+  </${SideSection}>
+  ${boards.length > 0 && html`<${SideSection} id="boards" title=${t("shell.boards_heading")} count=${boards.length} defaultOpen=${false}
+      addLabel=${t("shell.add_project")} onAdd=${() => navigate("project")}>
+    <${LimitedList} rows=${boards} render=${(project) => html`<a key=${project.id} class="side-item" href=${routeHref("project", project.id)}
+      aria-current=${route.section === "project" && route.id === project.id ? "page" : null}><span class="side-text"><span class="side-title">${project.name}</span></span></a>`} />
+  </${SideSection}>`}`;
 }

@@ -61,7 +61,7 @@ ALLOWED_EXEMPT = {
                  "and tests/test_gui2_components.py checks that every use of Tabs does",
 }
 EXPECTED_EXEMPT = Counter({
-    ("sidebar.js", "navigation"): 9,   # GUI4-T03: the 3 of before plus 6 new: section toggle, section «+», «Ver más» of the lists, office «+», area «+» and «Ver más» of Recientes
+    ("sidebar.js", "navigation"): 12,   # UX-T11: +3 (simple mode's «Ver N más» of a group and of «Recientes», and «Ver todo»); GUI4-T03: the 3 of before plus 6 new: section toggle, section «+», «Ver más» of the lists, office «+», area «+» and «Ver más» of Recientes
     ("shell.js", "navigation"): 2,      # GUI5-T15: hide the sidebar and its edge tab
     ("runs.js", "data-row"): 1,
     ("human-actions.js", "confirm"): 2,

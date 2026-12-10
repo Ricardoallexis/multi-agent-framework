@@ -126,7 +126,7 @@ SCENE = r"""
   const facts = () => {
     const bar = one("topbar");
     const search = one("top-search-btn");
-    const projects = byClass("side-section").find((node) => node.getAttribute("data-section") === "projects");
+    const projects = byClass("side-section").find((node) => ["projects", "boards"].includes(node.getAttribute("data-section")));   // UX-T11: simple mode calls the boards «Tableros»
     const plus = projects ? one("side-mini", projects) : null;
     const chip = one("limit-chip");
     const conn = one("side-connection");
@@ -239,7 +239,7 @@ def test_ctrl_k_offers_the_same_sections_as_before_and_more_keeps_the_help_row()
 def test_simple_header_has_four_navigation_controls_the_magnifier_and_no_more(lang):
     out = run_scene(_draw("simple") + r"""
   const before = facts();
-  click(byClass("side-section").find((node) => node.getAttribute("data-section") === "projects").childNodes[0].childNodes[1]);
+  click(byClass("side-section").find((node) => node.getAttribute("data-section") === "boards").childNodes[0].childNodes[1]);
   console.log(JSON.stringify({ ...before, afterPlus: location.hash }));
 """, lang=lang, pending=2, stored={"multiagent.gui.pinned-sections": json.dumps(["usage"])})
     nav = out["nav"]
@@ -252,7 +252,7 @@ def test_simple_header_has_four_navigation_controls_the_magnifier_and_no_more(la
                              "described": True}
     assert out["sideSearch"] is False
     assert (out["moreButton"], out["moreNotice"], out["moreList"]) == (False, False, False)
-    assert out["sections"] == ["projects", "recent"]                    # no «Oficinas» section in simple mode
+    assert out["sections"] == ["folders", "recent", "boards"]           # no «Oficinas» section in simple mode; UX-T11: «Proyectos» (folders), «Recientes», «Tableros»
     assert out["projectPlus"] == ("New project" if lang == "en" else "Nuevo proyecto")
     assert out["afterPlus"] == "#project"
 
@@ -282,7 +282,7 @@ def test_advanced_mode_keeps_its_bar_more_and_footer():
 def test_every_moved_section_is_reachable_in_two_clicks_or_less():
     out = run_scene(_draw("simple") + r"""
   const reach = {};
-  click(controls(one("side-scroll")).find((node) => text(node) === t("shell.view_all")));
+  click(controls(one("side-scroll")).find((node) => text(node) === t("shell.see_all")));   // UX-T11: «Ver todo» in simple mode
   reach.sessions = location.hash;
   click(one("limit-chip"));
   await pause();
@@ -298,7 +298,7 @@ def test_every_moved_section_is_reachable_in_two_clicks_or_less():
     .map((id) => [id, parseRoute("#" + id).section]));
   console.log(JSON.stringify(reach));
 """)
-    assert out["sessions"] == "#sessions"                               # «Ver todas»: one click
+    assert out["sessions"] == "#sessions"                               # «Ver todo»: one click
     assert out["chipOpen"] is True and out["usage"] == "#usage"         # the chip, then «Ver todo»: two clicks
     assert out["customize"] == "#customize"                             # «Personalizar» in the footer: one click
     assert out["paletteByButton"] is True
