@@ -41,6 +41,10 @@ _CONTINUITY_APPS = frozenset(("claude_cli", "codex_cli", "copilot_cli"))
 # EXA-T05: the person's answer to "Search for apps on this computer". It is a key of its own, not one of ``ALLOWED_VALUES``,
 # so the generic ``set_value`` can never write it; only ``set_app_discovery`` does, and only for the GUI person.
 DISCOVERY_ANSWERS = ("accepted", "declined")
+# ARR3-T09: the «no» to installing the window of its own. Also a key of its own: only ``set_desktop_window_answer``
+# writes it, and only the console launcher calls that, so no route of the GUI or the API can set it.
+DESKTOP_WINDOW_KEY = "desktop_window"
+DESKTOP_WINDOW_ANSWER = "browser"
 
 
 def load_file(local_dir: Path) -> dict[str, Any]:
@@ -76,6 +80,8 @@ def _written(local_dir: Path) -> dict[str, Any]:
                                 if isinstance(model, str) and isinstance(value, dict)
                                 and value.get("level") in ("T1", "T2", "T3", "T4")
                                 and all(isinstance(value.get(key), str) for key in ("source", "confirmed_at", "confirmed_by"))}
+    if raw.get(DESKTOP_WINDOW_KEY) == DESKTOP_WINDOW_ANSWER:
+        kept[DESKTOP_WINDOW_KEY] = DESKTOP_WINDOW_ANSWER
     discovery = raw.get("app_discovery")
     if (isinstance(discovery, dict) and discovery.get("answer") in DISCOVERY_ANSWERS
             and all(isinstance(discovery.get(key), str) for key in ("at", "by"))):
@@ -100,6 +106,43 @@ def _invalid(field_name: str, message: str) -> ServiceError:
 
 def _positive(value: Any) -> bool:
     return type(value) is int and 1 <= value <= 256
+
+
+def desktop_window_answer(local_dir: Path) -> str | None:
+    """``"browser"`` after the person said no to the window of its own, else ``None``."""
+    return _written(Path(local_dir)).get(DESKTOP_WINDOW_KEY)
+
+
+def set_desktop_window_answer(local_dir: Path) -> None:
+    """Remember the «no» (``desktop_window: "browser"``) next to the other settings, which stay as they are."""
+    content = {"schema": GUI_SETTINGS_SCHEMA, **_written(Path(local_dir)), DESKTOP_WINDOW_KEY: DESKTOP_WINDOW_ANSWER}
+    _write_file(Path(local_dir), content)
+
+
+def clear_desktop_window_answer(local_dir: Path) -> None:
+    """Forget the «no» after the person chose to install the window: the new answer replaces the old one."""
+    if desktop_window_answer(local_dir) is None:
+        return
+    content = {"schema": GUI_SETTINGS_SCHEMA, **_written(Path(local_dir))}
+    content.pop(DESKTOP_WINDOW_KEY, None)
+    _write_file(Path(local_dir), content)
+
+
+def _write_file(folder: Path, content: dict[str, Any]) -> None:
+    """Atomic: a temporary file in the same folder, then ``os.replace``. No ``.tmp`` is left behind."""
+    folder.mkdir(parents=True, exist_ok=True)
+    handle, name = tempfile.mkstemp(prefix=GUI_SETTINGS_FILE + ".", suffix=".tmp", dir=folder)
+    try:
+        with os.fdopen(handle, "w", encoding="utf-8") as stream:
+            json.dump(content, stream, indent=2, sort_keys=True)
+            stream.write("\n")
+        os.replace(name, folder / GUI_SETTINGS_FILE)
+    except BaseException:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+        raise
 
 
 def _validate_budget(value: Any, known: frozenset[str] | None = None) -> dict[str, Any]:

@@ -80,6 +80,8 @@ The first time, the launcher creates `.venv`, installs the pinned dependencies f
 
 The first start writes the time to `.local/primer-recorrido-inicio.txt` (or to `%LOCAL_DIR%`, when that variable is set). To use real models, use «Inicio» > «Pasar a modelos reales» in the interface; the choice is kept in `.local/gui-settings.json`.
 
+On Windows, if the optional window package (`pywebview`) is missing, the launcher asks once, on its console, whether to install it now (`pip install "pywebview==6.2.1"`, downloaded from PyPI). Nothing is installed unless you type `y`. Answer `n` and the choice is kept in `.local/gui-settings.json` (`desktop_window`), and the interface opens in the browser from then on. To be asked again, set `MAF_ASK_WINDOW=1` and run `Iniciar.cmd`.
+
 ### Advanced mode
 
 The steps below are the developer setup: the command line, the editable package and the development tools.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import os
 import secrets
+import sys
 import threading
 import webbrowser
 from collections.abc import Iterable, Mapping
@@ -44,6 +45,22 @@ def open_in_browser(url: str) -> None:
     threading.Timer(1.0, webbrowser.open, args=(url,)).start()
 
 
+def _offer_window_install(local_dir: Path, support, *, launcher: bool, open_with: str):
+    """ARR3-T09: on the double-click start without pywebview, ask once on the console; return the support to use."""
+    import subprocess
+
+    from . import desktop, desktop_offer
+
+    interactive = bool(getattr(sys.stdin, "isatty", lambda: False)())
+    if desktop_offer.offer_window_install(local_dir, support, ask=input, run=subprocess.run, interactive=interactive,
+                                          launcher=launcher, open_with=open_with):
+        import importlib
+
+        importlib.invalidate_caches()   # pip just added a package to this running interpreter's path
+        return desktop.window_support()
+    return support
+
+
 def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
         bundles: Mapping[str, str | Path] | None = None, trust_functions: Iterable[str] = (),
         launcher: bool = False, open_with: str = "auto") -> str:
@@ -65,7 +82,7 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
     from ..cli import _check_port_free
     from ..config import Settings
     from ..services import ApplicationServices
-    from . import desktop
+    from . import desktop, desktop_offer
     from .token import check_token_location, ensure_token
 
     if open_with not in desktop.OPEN_WITH:
@@ -88,6 +105,8 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
     support = None   # looked at only when a window may open, and before anything is written
     if not no_browser and open_with != "browser":
         support = desktop.window_support()
+        if launcher and open_with == "auto" and not support.available:
+            support = _offer_window_install(settings.local_dir, support, launcher=launcher, open_with=open_with)
         if not support.available and open_with == "window":
             raise RuntimeError(desktop.strict_message(support.reason))
     settings.ensure_directories()
@@ -121,6 +140,11 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
         return status
     if support is not None and support.reason != "not_windows":   # the window is offered on Windows only
         print(desktop.fallback_message(support.reason))
+        if launcher and support.reason == "pywebview_missing":
+            from ..services.gui_settings import desktop_window_answer
+
+            if desktop_window_answer(settings.local_dir) is not None:
+                print(desktop_offer.declined_hint())
     print("Press Ctrl+C to stop.")
     if not no_browser:
         open_in_browser(url)
