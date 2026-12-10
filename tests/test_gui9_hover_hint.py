@@ -1,6 +1,6 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""GUI4-T12: the hover hint shows next to a control that helpFor() describes, with help mode on or off."""
+"""GUI4-T12: the hover hint shows next to a control that helpFor() describes (UX-T04: with help mode off, only on an icon)."""
 from __future__ import annotations
 
 import json
@@ -28,7 +28,8 @@ def run_node(script: str):
 # A minimal DOM: listeners keep their capture flag, timers run on a fake clock, the pop can be a popover or not.
 HARNESS = """
   import { installHoverHint } from %(help)s;
-  function build({ popover = false, focusVisible = true } = {}) {
+  function build({ popover = false, focusVisible = true, help = "on" } = {}) {
+    const app = { getAttribute: (n) => (n === "data-help" ? help : null) }; // UX-T04: the shell's .app with its help mode
     const docListeners = {}, winListeners = {};
     let now = 0, nextId = 1; const timers = new Map();
     const win = { innerWidth: 1280, innerHeight: 800,
@@ -55,7 +56,7 @@ HARNESS = """
       const el = {
         isConnected: true,
         getAttribute: (n) => (n === "aria-describedby" ? "help-x-hint" : n === "type" && typeAttr !== undefined ? typeAttr : n === "title" ? (rest.title || null) : null),
-        closest(selector) { return String(selector).includes("aria-describedby") || el.inPopup ? el : null; },
+        closest(selector) { if (selector === "[data-help]") return app; return String(selector).includes("aria-describedby") || el.inPopup ? el : null; },
         contains: (n) => n === el,
         matches: (sel) => sel === ":focus-visible" ? focusVisible : true,
         getBoundingClientRect: () => ({ left: 100, right: 130, top: 10, bottom: 40 }),
@@ -91,7 +92,7 @@ def test_source_installs_a_delegate_with_classes_and_cssom_only():
         assert side in source
     for bad in ("innerHTML", "__html", "eval(", "style=", "setAttribute(\"style\"", "document.write"):
         assert bad not in source, bad
-    assert "data-help-mode" not in source and "data-help" not in source.replace("data-help-exempt", "")  # no read of help mode
+    assert "data-help-mode" not in source and 'closest("[data-help]")' in source  # UX-T04: help mode is read as the screen shows it
     assert 'typeof document.addEventListener === "function"' in source
 
 
@@ -533,11 +534,11 @@ def test_new_session_composer_focus_keeps_controls_unobstructed_and_help_toggle_
             await new Promise((resolve) => setTimeout(resolve, 30));
 
             // Verify the compact "?" help button for chat.composer still opens the inline explanation.
-            const togglePt = await centerOf(".ns-composer-head .help-toggle");
+            const togglePt = await centerOf(".ns-composer-help .help-toggle");
             await clickAt(togglePt.x, togglePt.y);
             await new Promise((resolve) => setTimeout(resolve, 30));
             const helpOpen = await evaluate(`(() => {
-              const toggle = document.querySelector(".ns-composer-head .help-toggle");
+              const toggle = document.querySelector(".ns-composer-help .help-toggle");
               const more = document.getElementById("help-chat-composer-more");
               const hint = document.getElementById("help-chat-composer-hint");
               return {

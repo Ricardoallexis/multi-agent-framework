@@ -198,12 +198,14 @@
 .ns-composer { z-index: 1; }
 .ns-composer-head { display: contents; }
 .ns-box-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-/* Each help target follows its own control in the keyboard and visual order. */
+/* Each control has its slot; its «?» sits in the row under the box (.ns-composer-help, UX-T04). */
 .ns-control-slot { display: flex; flex: 0 1 auto; flex-direction: column; align-items: center; min-width: 0; max-width: 100%; }
 .ns-model-slot { min-width: 0; }
 .ns-send-slot { margin-left: auto; }
-.ns-control-help { display: flex; align-items: center; justify-content: center; min-height: var(--target); width: 100%; }
-[data-help="off"] .ns-control-help { display: none; }
+/* UX-T04: the «?» of the box, in the order of its controls, in one row under it and only with help on. 20 px apart and 10 px in, so
+   their 44 px touch areas neither overlap nor leave the screen; an open one takes its own line (.help-block.compact.open). */
+.ns-composer-help { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; min-width: 0; min-height: var(--target); padding: 0 10px; }
+[data-help="off"] .ns-composer-help { display: none; }
 .ns-box-select, .ns-model-select { display: flex; flex: 0 1 auto; flex-direction: column; gap: 3px; min-width: 0; color: var(--muted); font-size: .8125rem; }
 .ns-box-select select, .ns-model-select select { min-width: 0; width: 100%; min-height: var(--target); padding: 8px; border: 1px solid var(--line);
   border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; }

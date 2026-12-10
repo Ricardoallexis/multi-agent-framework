@@ -57,8 +57,9 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
         const send = allElements(bar).find(node => hasClass(node,"ns-send"));
         const barControls = allElements(bar).filter(node => ["button","select"].includes(node.localName));
         const slots = allElements(bar).filter(node => hasClass(node,"ns-control-slot"));
-        const helpButtons = slots.flatMap(slot => allElements(slot).filter(node => hasClass(node,"ns-control-help"))
-          .flatMap(help => allElements(help).filter(node => hasClass(node,"help-toggle"))));
+        // UX-T04: the «?» of the box sit in one row under it, no longer under each control.
+        const helpButtons = allElements(allElements(shell).find(node => hasClass(node,"ns-composer-help")))
+          .filter(node => hasClass(node,"help-toggle"));
         const slotOrder = slots.map(slot => allElements(slot).filter(node =>
           ["button","select"].includes(node.localName) && !node.closest?.(".ns-plus-menu"))
           .map(node => hasClass(node,"help-toggle") ? "help" : "control"));
@@ -85,8 +86,8 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
         assert case["officePresent"] is case["office"]
         assert case["modeNative"] and case["plusNative"] and case["modelNative"] and case["sendNative"]
         assert case["officeNative"] is case["office"]
-        assert case["barCount"] == 6 and case["helpCount"] == 3 and case["described"]
-        assert case["slotOrder"] == [["control", "help"]] * 3
+        assert case["barCount"] == 3 and case["helpCount"] == 4 and case["described"]
+        assert case["slotOrder"] == [["control"]] * 3
 
 
 # Opens headless Edge with the GUI style sheets (arguments: app.css, new-session.css, Edge, a profile folder) and hands the
@@ -190,30 +191,27 @@ def test_composer_control_widths_in_edge(tmp_path):
             const model = lang === "es" ? "Modelos sin comprobar" : "Models not checked";
             const officeNode = office ? `<div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>Example Café</option></select>${help}</div>` : "";
             const modeNode = `<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">Mode</label><select id="ns-mode-select"><option>${mode}</option></select>${help}</div>`;
-            const plus = `<div class="ns-control-slot ns-plus-slot"><div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button><div class="ns-plus-menu"><button type="button">Project</button></div></div><div class="ns-control-help">${help}</div></div>`;
-            const picker = `<div class="ns-control-slot ns-model-slot"><div class="ns-picker-slot"><div class="ns-model-select"><label id="ns-model-label">Model</label><button type="button" class="ns-auto-trigger ns-no-model-chip">${model}</button></div></div><div class="ns-control-help">${help}</div></div>`;
-            const sendButton = `<div class="ns-control-slot ns-send-slot"><button type="submit" class="btn ns-send"><span aria-hidden="true">↑</span></button><div class="ns-control-help">${help}</div></div>`;
+            const plus = `<div class="ns-control-slot ns-plus-slot"><div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button><div class="ns-plus-menu"><button type="button">Project</button></div></div></div>`;
+            const picker = `<div class="ns-control-slot ns-model-slot"><div class="ns-picker-slot"><div class="ns-model-select"><label id="ns-model-label">Model</label><button type="button" class="ns-auto-trigger ns-no-model-chip">${model}</button></div></div></div>`;
+            const sendButton = `<div class="ns-control-slot ns-send-slot"><button type="submit" class="btn ns-send"><span aria-hidden="true">↑</span></button></div>`;
             const context = `<div class="ns-composer-context">${officeNode}${modeNode}</div>`;
             const controls = `<div class="ns-box-controls">${plus}${picker}${sendButton}</div>`;
-            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label>${help}</div><textarea id="ns-composer-input"></textarea>${controls}</form>`;
-            const composer = `<div class="ns-composer-shell">${context}${form}</div>`;
+            const form = `<form class="ns-composer"><div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">Message</label></div><textarea id="ns-composer-input"></textarea>${controls}</form>`;
+            // UX-T04: the four «?» of the box (message, «＋», model, «↑») sit in one row under it.
+            const composer = `<div class="ns-composer-shell">${context}${form}<div class="ns-composer-help">${help}${help}${help}${help}</div></div>`;
             await load(`<main class="content"><div class="ns">${composer}</div></main>`, ".ns-box-controls");
             const result = await evaluate(`(() => {
               document.body.dataset.help = ${JSON.stringify(helpOn ? "on" : "off")};
               const bar = document.querySelector('.ns-box-controls');
               const visible = [...bar.children].filter(el => getComputedStyle(el).display !== 'none');
               const center = el => { const r = el.getBoundingClientRect(); return (r.top+r.bottom)/2; };
-              const centerX = el => { const r = el.getBoundingClientRect(); return (r.left+r.right)/2; };
               const context = document.querySelector('.ns-composer-context');
               const targets = [...bar.querySelectorAll('.ns-plus, .ns-auto-trigger, .ns-send'),
                 ...(context ? context.querySelectorAll('select') : [])];
-              const helpTargets = [...document.querySelectorAll('.ns-control-help .help-toggle')]
+              const helpTargets = [...document.querySelectorAll('.ns-composer-help .help-toggle')]
                 .filter(el => getComputedStyle(el).display !== 'none' && getComputedStyle(el.closest('.help-block')).display !== 'none');
-              const alignment = [...bar.querySelectorAll('.ns-control-slot')].map(slot => {
-                const control = slot.querySelector('.ns-plus, .ns-auto-trigger, .ns-send');
-                const help = slot.querySelector('.ns-control-help .help-toggle');
-                return Math.abs(centerX(control) - centerX(help));
-              });
+              const formBottom = document.querySelector('.ns-composer').getBoundingClientRect().bottom;
+              const helpBelow = helpTargets.map(el => el.getBoundingClientRect().top - formBottom);
               // The touch target of a help button is its 24 px circle grown by the ::after inset (app.css), as in the rest of the app.
               const target = el => { const r = el.getBoundingClientRect(); const grow = Math.max(0, -parseFloat(getComputedStyle(el, '::after').top) || 0);
                 return {left:r.left-grow, right:r.right+grow, top:r.top-grow, bottom:r.bottom+grow}; };
@@ -237,7 +235,7 @@ def test_composer_control_widths_in_edge(tmp_path):
                 block.querySelectorAll('.hint-text, .help-more').forEach(el => { el.hidden = true; });
               }
               return {openShrink, openScroll, menuGap, available:bar.clientWidth, widths:visible.map(el => +el.getBoundingClientRect().width.toFixed(1)),
-                alignment, centers:targets.slice(0, 3).map(center), row:Math.max(...targets.slice(0, 3).map(center))-Math.min(...targets.slice(0, 3).map(center)),
+                helpBelow, centers:targets.slice(0, 3).map(center), row:Math.max(...targets.slice(0, 3).map(center))-Math.min(...targets.slice(0, 3).map(center)),
                 scroll:document.documentElement.scrollWidth-innerWidth,
                 contextScroll:context ? context.scrollWidth-context.clientWidth : 0,
                 contextRow:context && context.children.length > 1 ?
@@ -259,7 +257,7 @@ def test_composer_control_widths_in_edge(tmp_path):
     cases = run_edge(body, tmp_path)
     assert len(cases) == 24
     failures = [case for case in cases if case["row"] > 4 or case["scroll"] > 0
-                or (case["helpOn"] and (len(case["alignment"]) != 3 or max(case["alignment"]) > 6))
+                or (case["helpOn"] and (len(case["helpBelow"]) != 4 or min(case["helpBelow"]) < 0))
                 or case["contextScroll"] > 0 or case["contextRow"] > 4
                 or case["targetMin"] < 44 or case["helpTargetMin"] < 44 or case["helpCircleMax"] > 25 or case["helpOverlap"]
                 or abs(case["menuGap"] - 4) > 1
@@ -491,8 +489,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
           bar:allElements(part("ns-box-controls")).filter(node => ["button","select"].includes(node.localName)
             && !hasClass(node,"help-toggle") && visible(node))
             .map(node => node.id || node.getAttribute("class")),
-          help:allElements(part("ns-box-controls")).filter(node => hasClass(node,"ns-control-help") && visible(node))
-            .flatMap(node => allElements(node).filter(child => hasClass(child,"hint-text")).map(child => child.id))};
+          help:allElements(part("ns-composer-help")).filter(node => hasClass(node,"hint-text")).map(node => node.id)};
       };
       const results = {};
       for (const mode of ["simple","advanced"]) for (const office of [false,true]) {
@@ -566,10 +563,11 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         # GUI5-T30: the same bar as the Coordinator: «＋», the pill (its popover is closed) and one «↑».
         assert single["bar"] == ["ns-plus", "ns-single-model-trigger", "btn ns-send"], key
         assert executor["bar"] == ["ns-plus", "ns-executor-trigger", "btn ns-send"], key
-        assert single["help"] == ["help-chat-box-menu-hint", "help-chat-single-model-hint", "help-chat-single-task-hint"], key
-        assert executor["help"] == ["help-chat-box-menu-hint", "help-chat-executor-launch-picker-hint",
+        assert single["help"] == ["help-chat-composer-hint", "help-chat-box-menu-hint", "help-chat-single-model-hint",
+                                  "help-chat-single-task-hint"], key
+        assert executor["help"] == ["help-chat-composer-hint", "help-chat-box-menu-hint", "help-chat-executor-launch-picker-hint",
                                     "help-chat-executor-launch-hint"], key
     area = cases["officeArea"]
     assert area["context"] == ["ns-office-select", "ns-mode-select"]
     assert area["bar"] == ["btn ns-send"]
-    assert area["help"] == ["help-chat-send-hint"]
+    assert area["help"] == ["help-chat-composer-hint", "help-chat-send-hint"]

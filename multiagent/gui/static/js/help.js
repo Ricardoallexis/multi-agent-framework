@@ -9,6 +9,7 @@ import { html, useState } from "../vendor/htm-preact-standalone.module.js";
 import { registeredHelp } from "./extensions.js";
 import { localizedHelp } from "./help-text.js";
 import { t } from "./i18n.js";
+import { readHelpMode } from "./shell-state.js";
 
 const slug = (text) => String(text).replace(/[^A-Za-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const baseId = (topic, scope) => "help-" + slug(topic) + (scope ? "-" + slug(scope) : "");
@@ -51,7 +52,9 @@ export function Help({ topic, entry = null, hint = null, compact = false, scope 
 // --- Hover hint (GUI4-T12) ------------------------------------------------------------------------------------------
 // A document-level delegate (installed when this module loads, so main.js does not change): when the pointer rests on a control
 // that helpFor() describes, or the control gets keyboard focus, or a finger holds it, a small hint (the topic title and its one-line
-// hint) shows next to it. It does not depend on help mode. Esc closes it; the pointer can move onto it; touching it does not close it.
+// hint) shows next to it. UX-T04: with help mode off it stays quiet except on a control that is an icon without text (isIconOnly),
+// whose name is not on the screen; with help mode on every described control shows it. Esc closes it; the pointer can move onto it;
+// touching it does not close it.
 // The control keeps its aria-describedby; the pop is aria-hidden because that same text is already the control's description.
 // The side is a class (hint-bottom, hint-top, hint-right, hint-left); the coordinates go through CSSOM (the CSP only blocks the inline attribute).
 const HINT_ID = "hover-hint";
@@ -115,6 +118,48 @@ export function placeHint(rect, size, viewport, gap = GAP, inPopup = false) {
 
 function hasOwnTitle(control) {
   return typeof control.getAttribute === "function" && Boolean(String(control.getAttribute("title") || "").trim());
+}
+
+// UX-T04 (the owner's decision 4): «an icon without text». The text a person reads on a control is its text without what only a
+// screen reader gets (.sr-only) and without decoration (aria-hidden="true": an <svg> icon, or a glyph such as «＋» or «↑» whose
+// name is the control's aria-label). A control is icon-only when it has an aria-label and no such text, or the class icon-only;
+// a form field never is.
+const FIELD_TAGS = new Set(["input", "select", "textarea"]);
+const attributeOf = (node, name) => (node && typeof node.getAttribute === "function" ? node.getAttribute(name) : null);
+
+function hasClassName(node, name) {
+  if (node.classList && typeof node.classList.contains === "function") return node.classList.contains(name);
+  return String(attributeOf(node, "class") || "").split(/\s+/).includes(name);
+}
+
+export function visibleText(node) {
+  if (!node) return "";
+  if (node.nodeType === 3) return String(node.data ?? node.textContent ?? "");
+  if (node.nodeType !== undefined && node.nodeType !== 1) return "";
+  if (!node.childNodes) return String(node.textContent || "");
+  let text = "";
+  for (const child of Array.from(node.childNodes)) {
+    if (child.nodeType === 1 && (hasClassName(child, "sr-only") || attributeOf(child, "aria-hidden") === "true")) continue;
+    text += visibleText(child);
+  }
+  return text;
+}
+
+export function isIconOnly(control) {
+  if (!control) return false;
+  const tag = String(control.localName || control.tagName || "").toLowerCase();
+  if (FIELD_TAGS.has(tag) || isTextInput(control)) return false;
+  if (!String(attributeOf(control, "aria-label") || "").trim()) return false;
+  return hasClassName(control, "icon-only") || !visibleText(control).trim();
+}
+
+// Help mode as the screen shows it: data-help on the nearest ancestor that has it (the shell's .app, the same attribute app.css
+// reads); without one, the person's stored choice.
+export function helpModeOn(control) {
+  const host = control && typeof control.closest === "function" ? control.closest("[data-help]") : null;
+  const value = attributeOf(host, "data-help");
+  if (value === "on" || value === "off") return value === "on";
+  return readHelpMode();
 }
 
 export function installHoverHint(doc = document) {
@@ -196,6 +241,8 @@ export function installHoverHint(doc = document) {
     el.style.setProperty("left", where.left + "px");
     el.style.setProperty("top", where.top + "px");
   };
+  // UX-T04: read at the moment of the pointer, the focus or the finger, before a hint is scheduled; the same rule for all three.
+  const quiet = (control) => !helpModeOn(control) && !isIconOnly(control);
   function scheduleHide() {
     win.clearTimeout(showTimer);
     win.clearTimeout(hideTimer);
@@ -205,7 +252,7 @@ export function installHoverHint(doc = document) {
   doc.addEventListener("pointerover", (event) => {
     if (event.pointerType === "touch") return;
     const control = controlOf(event.target);
-    if (!control || isTextInput(control)) return;
+    if (!control || isTextInput(control) || quiet(control)) return;
     if (control === current) { win.clearTimeout(hideTimer); return; }
     // A control with its own `title` already shows the browser's tooltip on hover: no second hint (the keyboard focus still opens it).
     if (hasOwnTitle(control)) return;
@@ -221,7 +268,7 @@ export function installHoverHint(doc = document) {
   });
   doc.addEventListener("focusin", (event) => {
     const control = controlOf(event.target);
-    if (!control || isTextInput(control)) return;
+    if (!control || isTextInput(control) || quiet(control)) return;
     let visible = true;
     try { visible = control.matches(":focus-visible"); } catch (error) { visible = true; }
     if (visible) show(control);
@@ -235,7 +282,7 @@ export function installHoverHint(doc = document) {
     }
     if (event.pointerType !== "touch") return;
     const control = controlOf(event.target);
-    if (!control || isTextInput(control)) return;
+    if (!control || isTextInput(control) || quiet(control)) return;
     win.clearTimeout(holdTimer);
     holdTimer = win.setTimeout(() => show(control), HOLD_DELAY);
   });

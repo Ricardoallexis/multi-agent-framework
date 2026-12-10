@@ -633,6 +633,8 @@ function FolderSessions({ folder, state }) {
 // GUI5-T26: the «Folder» row comes first; while the chosen folder cannot be reached, nothing is sent from the box.
 // GUI5-T30: a single session brings its own «↑» (sendControl, with its help in sendHelp): with a model it opens the review,
 // never a run; with an executor it is the approval and launches (GUI5-T38), unless a reason asks to confirm first.
+// UX-T04: the «?» of the box (the message, «＋», the model, «↑», then Back and Skip) sit in one row under it, in the order of their
+// controls and shown only with help on; each control keeps its aria-describedby, and the «?» inside the «＋» menu stay in the menu.
 function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
   folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
@@ -672,7 +674,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
         <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>
     </div>
     <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
-    <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label><${Help} topic="chat.composer" compact=${true} /></div>
+    <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label></div>
     <textarea id="ns-composer-input" ref=${inputRef} rows=${rows} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
       aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
       onInput=${(event) => { setMenuOpen(false); onTask(event.target.value); }} onKeyDown=${(event) => {
@@ -683,7 +685,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     ${error && html`<p id="ns-composer-error" class="field-error" role="alert">${error}</p>`}
     <div class="ns-box-controls">
       <div class="ns-control-slot ns-plus-slot" hidden=${!menuAvailable} onKeyDown=${(event) => {
-        // Esc on the help beside «＋» closes the open menu too (an open help text closes first and prevents the default).
+        // Esc anywhere in the slot closes the open menu too (an open help text closes first and prevents the default).
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}>
         <div class="ns-plus-wrap" hidden=${!menuAvailable} onfocusout=${(event) => {
@@ -694,7 +696,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
         // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋».
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
-        ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}>＋</button>
+        ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}><span aria-hidden="true">＋</span></button>
         ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" ref=${menuBox} role="group" aria-label=${t("new_session.more_options")}>
           ${allowExecutor && html`<button type="button" disabled=${executorActive} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${t("new_session.use_executor")}</button>
@@ -711,19 +713,24 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
             <${Help} topic="chat.project_select" compact=${true} /></div>`}
         </div>`}
         </div>
-        <div class="ns-control-help"><${Help} topic="chat.box_menu" compact=${true} /></div>
       </div>
-      ${modelControl && html`<div class="ns-control-slot ns-model-slot">${modelControl}
-        ${modelHelp && html`<div class="ns-control-help">${modelHelp}</div>`}</div>`}
+      ${modelControl && html`<div class="ns-control-slot ns-model-slot">${modelControl}</div>`}
       ${showSubmit && html`<div class="ns-control-slot ns-send-slot">
-        ${sendControl || html`<${ComposerSendButton} type="submit" disabled=${disabled || folderBlocked} label=${t("new_session.send")} topic="chat.send" />`}
-        <div class="ns-control-help">${sendHelp || html`<${Help} topic="chat.send" compact=${true} />`}</div></div>`}
+        ${sendControl || html`<${ComposerSendButton} type="submit" disabled=${disabled || folderBlocked} label=${t("new_session.send")} topic="chat.send" />`}</div>`}
     </div>
     ${(onBack || onSkip) && html`<div class="ns-composer-row">
-      ${onBack && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.back")} onClick=${onBack}>${t("new_session.previous_question")}</button><${Help} topic="chat.back" compact=${true} />`}
-      ${onSkip && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.skip")} onClick=${onSkip}>${t("new_session.skip")}</button><${Help} topic="chat.skip" compact=${true} />`}
+      ${onBack && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.back")} onClick=${onBack}>${t("new_session.previous_question")}</button>`}
+      ${onSkip && html`<button type="button" class="btn secondary" disabled=${disabled} ...${helpFor("chat.skip")} onClick=${onSkip}>${t("new_session.skip")}</button>`}
     </div>`}
     </form>
+    <div class="ns-composer-help">
+      <${Help} topic="chat.composer" compact=${true} />
+      ${menuAvailable && html`<${Help} topic="chat.box_menu" compact=${true} />`}
+      ${modelControl && modelHelp}
+      ${showSubmit && (sendHelp || html`<${Help} topic="chat.send" compact=${true} />`)}
+      ${onBack && html`<${Help} topic="chat.back" compact=${true} />`}
+      ${onSkip && html`<${Help} topic="chat.skip" compact=${true} />`}
+    </div>
   </div>`;
 }
 
