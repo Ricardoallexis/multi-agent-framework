@@ -17,7 +17,7 @@ import { ComposerSendButton } from "./composer-send.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
-import { buildModelPicker, groupAgyModels, panelEfforts, pickerListKeys } from "./model-picker-model.js";
+import { buildModelPicker, groupAgyModels, panelEfforts, panelModels, pickerListKeys } from "./model-picker-model.js";
 import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-question.js";
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
@@ -33,7 +33,7 @@ import {
   officeWorkflowGroups, hasAvailableLocalModel, parseCommand, plusMenuEntries, pickRuns, progress,
   automaticEffortPreferences, limitTimeText, quotaRemainingLines, reduce, runBody, secretResendRequest, selectOrchestratorSuggestion,
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
-  effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
+  effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, usableModel,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
@@ -1251,6 +1251,21 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
   </label>`;
   const panelName = panelRow ? t("new_session.models_of", { app: panelRow.label }) : "";
   const effortView = panelEfforts(panelRow?.panel.efforts, panelRow?.panel.refused);   // UX-T08: the one place the effort list is read
+  const modelView = panelModels(panelRow?.panel.models);   // EXA-T20d: the models the app confirmed, and the ones it has not
+  // EXA-T20d: «Other model…» takes a name the person types (only apps with their own models, not agy's groups). Its button says
+  // the same as a click on a radio: the panel's pick returns null for a bad shape or a model the app refused in this version.
+  const [other, setOther] = useState("");
+  const otherName = other.trim();
+  const otherRefused = Boolean(panelRow?.panel.other) && otherName !== "" && (panelRow.panel.refusedModels || []).includes(otherName);
+  const otherReady = Boolean(panelRow?.panel.other) && !busy && Boolean(panelRow.pick("model", otherName));
+  const useOther = () => { if (otherReady) { choose("model", otherName); setOther(""); } };
+  const otherKeys = (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();       // Enter would also send the form around the box
+      useOther();
+    }
+    if (event.key !== "Escape") event.stopPropagation();   // the arrows move the cursor here; only Esc goes back to the list
+  };
   const modelSections = [["local_pc", models.filter((item) => item.id === "ollama")],
     ["cloud_services", models.filter((item) => item.id !== "ollama")]];
   return html`<div class=${"ns-executor-menu ns-picker-menu" + (panelRow ? " has-panel" : "")}>
@@ -1307,9 +1322,22 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
       ${panelRow.quotaLines.map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
       ${panelRow.warning && html`<span class="ns-picker-notice">${panelRow.warning}</span>`}
       ${panelRow.agyNotice && html`<span class="ns-picker-notice">${panelRow.agyNotice}</span>`}
-      <fieldset id="ns-executor-model"><legend>${t("new_session.model")}</legend>
-        ${panelRow.panel.models.map((item) => choice("model", item))}
-      </fieldset>
+      ${(modelView.checked.length > 0 || modelView.unverified.length === 0) && html`<fieldset id="ns-executor-model"><legend>${t("new_session.model")}</legend>
+        ${modelView.checked.map((item) => choice("model", item))}
+      </fieldset>`}
+      ${modelView.unverified.length > 0 && html`<fieldset id="ns-executor-model-unverified" class="ns-executor-unverified">
+        <legend>${t("new_session.models_unverified")}</legend>
+        ${modelView.unverified.map((item) => choice("model", item))}
+      </fieldset>`}
+      ${panelRow.panel.other && html`<div class="ns-executor-other">
+        <label for="ns-executor-other-model">${t("new_session.other_model")}</label>
+        <input type="text" id="ns-executor-other-model" value=${other} maxlength="80" autocomplete="off" spellcheck="false"
+          placeholder=${t("new_session.other_model")} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
+          onInput=${(event) => setOther(event.currentTarget.value)} onKeyDown=${otherKeys} />
+        <button type="button" class="btn secondary ns-executor-other-use" disabled=${!otherReady}
+          ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${useOther}>${t("new_session.other_model_use")}</button>
+        ${otherRefused && html`<p class="ns-picker-refused-model" role="status">${t("new_session.model_refused_note", { app: panelRow.label, model: otherName })}</p>`}
+      </div>`}
       ${effortView.items.length > 0 && html`<fieldset id="ns-executor-effort"><legend>${t("new_session.effort")}</legend>
         ${effortView.items.map((item) => choice("effort", item))}
       </fieldset>`}
@@ -1541,12 +1569,19 @@ function SingleExecutorSession({
   const selected = choices.find((item) => item.id === executorId) || null;
   const selectedOption = composer.options.find((item) => item.executor_id === executorId) || null;
   const selectedConnection = (connections?.connections || []).find((item) => item.id === executorId) || null;
+  // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
+  // EXA-T20d: and which models the app has not confirmed, and which it refused in its version.
+  const current = { executorId, model, effort };
+  const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
+    effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
+    modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [],
+    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
   const models = selectedOption?.models || [];
   const efforts = selectedOption?.efforts || [];
   // EXA-T20b: a level the app refused with this model counts as the app's default, for the launch, the card and the pill alike.
   const launchEffort = effectiveEffort({ executorId, selected: { executorId, model, effort }, effortRefused: selectedOption?.effort_refused || {} });
-  const choiceReady = Boolean(selectedAvailable && models.includes(model) &&
+  const choiceReady = Boolean(selectedAvailable && (models.includes(model) || usableModel(contextOf(executorId, selectedOption), model)) &&
     (!efforts.length || launchEffort === "" || efforts.includes(launchEffort)) && !folderBlocked);   // "" = the app's default
   const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
   const cardReady = followDraft !== null ? Boolean(followDraft.trim()) && !busy : canReview;   // UX-T16b
@@ -1790,11 +1825,6 @@ function SingleExecutorSession({
   const followAppName = (!reopenId && executorName) || executorLabels[chatApp.executorId] || appName(chatApp.executorId);
   const cardApp = launched ? followAppName : executorName;
   const reasonLines = launchConfirmLines(confirmReasons, { folder: factsFolder, connection: factsConnection, app: cardApp });
-  // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
-  const current = { executorId, model, effort };
-  const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
-    effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
-    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
   const menuRows = choices.map((item) => {
     const option = composer.options.find((candidate) => candidate.executor_id === item.id);
     const selectable = item.selectable && option?.available === true;

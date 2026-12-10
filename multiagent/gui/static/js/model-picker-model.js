@@ -179,6 +179,13 @@ export function panelEfforts(efforts, refused = []) {
   return { items: list, single: null, ...extra };
 }
 
+// EXA-T20d: the models of an app panel split in the ones the app confirmed and the ones it has not («not checked yet»).
+// The one place that rule lives; `unverified` is set by executorPanel (new-session-model.js).
+export function panelModels(models) {
+  const all = Array.isArray(models) ? models : [];
+  return { checked: all.filter((item) => !item.unverified), unverified: all.filter((item) => item.unverified) };
+}
+
 export function groupAgyModels(models) {
   const grouped = new Map();
   for (const model of models || []) {

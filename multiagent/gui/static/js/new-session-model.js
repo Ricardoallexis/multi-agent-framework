@@ -245,24 +245,40 @@ function splitVariant(variants, model) {
   return null;
 }
 
-// ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort }, effortStates, effortRefused } for one
-// app row. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is {model: [levels the app refused]}.
+// EXA-T20d: the shape of a model name a person may type (the server's rule: letters, digits and . _ : @ / + -, 80 at most, no «..»).
+const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@\/+-]{0,79}$/;
+export const validModelName = (value) => typeof value === "string" && MODEL_NAME.test(value) && !value.includes("..");
+
+// ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort }, effortStates, effortRefused,
+// modelStates, modelRefused } for one app row. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
+// {model: [levels the app refused]}. EXA-T20d: modelStates is {model: "checked" | "unverified"} and modelRefused is [models the
+// app refused in its version]; an app that sends modelStates (and has no grouped models) also takes a model the person types.
 function pickerContext(ctx) {
-  const { executorId = "", models = [], efforts = [], variants = [], selected = {}, effortStates = {}, effortRefused = {} } = ctx || {};
+  const { executorId = "", models = [], efforts = [], variants = [], selected = {}, effortStates = {}, effortRefused = {},
+    modelStates = {}, modelRefused = [] } = ctx || {};
   const grouped = Array.isArray(variants) && variants.length > 0;
   const mine = Boolean(executorId) && selected?.executorId === executorId;
   const list = Array.isArray(models) ? models : [];
   const refusedMap = effortRefused && typeof effortRefused === "object" ? effortRefused : {};
+  const stateMap = modelStates && typeof modelStates === "object" ? modelStates : {};
+  const refusedModels = Array.isArray(modelRefused) ? modelRefused : [];
+  const allowOther = !grouped && Object.keys(stateMap).length > 0;
+  // A model the launch may send: one of the app's list, or (a person's typed name) one of a valid shape that was not refused.
+  const usable = (model) => list.includes(model) || (allowOther && validModelName(model) && !refusedModels.includes(model));
   return {
     grouped, mine, selected: selected || {}, variants: grouped ? variants : [],
     models: list, levels: orderEfforts(efforts),
     states: effortStates && typeof effortStates === "object" ? effortStates : {},
+    modelStates: stateMap, refusedModels, allowOther, usable,
     refusedOf: (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []),
     // The model the panel shows efforts for: the chosen one, or the app's first.
-    shown: (c) => (mine && list.includes(selected.model) ? selected.model : list[0] || ""),
+    shown: (c) => (mine && usable(selected.model) ? selected.model : list[0] || ""),
     current: grouped && mine ? splitVariant(variants, selected.model) : null,
   };
 }
+
+// EXA-T20d: true when the launch may send this model for the app row of ctx (the one place that rule lives).
+export const usableModel = (ctx, model) => pickerContext(ctx).usable(model);
 
 // The panel of one app: { grouped, models: [{ value, label, checked }], efforts: [{ value, label, checked }] }.
 // An app with efforts gets «App default» first (sent as effort null). agy shows each base model once and the levels of
@@ -283,9 +299,14 @@ export function executorPanel(ctx) {
   // takes them off the list (model-picker-model.js builds the final list).
   const shown = c.shown(c);
   const chosen = effectiveEffort(ctx);   // a refused chosen level shows as «App default»
+  // EXA-T20d: a model a person typed stays in the panel, chosen and «not checked», until the app's own list has it. A model the
+  // app has not confirmed carries `unverified`; the models it refused in this version are in `refusedModels` (never offered).
+  const typed = c.allowOther && c.mine && c.selected.model && !c.models.includes(c.selected.model) && c.usable(c.selected.model)
+    ? [c.selected.model] : [];
   return {
-    grouped: false, model: shown, refused: c.refusedOf(shown),
-    models: c.models.map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model })),
+    grouped: false, model: shown, refused: c.refusedOf(shown), other: c.allowOther, refusedModels: c.refusedModels,
+    models: [...c.models, ...typed].map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model,
+      ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}) })),
     efforts: [{ value: "", label: t("new_session.app_default_effort"), checked: c.mine && !chosen },
       ...c.levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === chosen,
         unverified: c.states[value] === "unverified" }))],
@@ -316,14 +337,14 @@ export function pickExecutorChoice(ctx, kind, value) {
     return item && item.efforts.includes(value) ? { model: `${item.base}-${value}`, effort: "", done: true } : null;
   }
   if (kind === "model") {
-    if (!c.models.includes(value)) return null;
+    if (!c.usable(value)) return null;   // EXA-T20d: also a valid name a person typed
     const effort = c.mine && c.levels.includes(c.selected.effort) && !c.refusedOf(value).includes(c.selected.effort)
       ? c.selected.effort : "";
     return { model: value, effort, done: !c.levels.length };
   }
   const shown = c.shown(c);
   if (kind !== "effort" || (value !== "" && (!c.levels.includes(value) || c.refusedOf(shown).includes(value)))) return null;
-  const model = c.mine && c.models.includes(c.selected.model) ? c.selected.model : c.models[0];
+  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.models[0];
   return model ? { model, effort: value, done: true } : null;
 }
 
@@ -337,7 +358,7 @@ export function executorChoiceParts(ctx) {
     })();
     return item.level ? [item.base, effortLabel(item.level)] : [item.base];
   }
-  const model = c.mine && c.models.includes(c.selected.model) ? c.selected.model : c.models[0];
+  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.models[0];
   if (!model) return [];
   if (!c.levels.length) return [model];
   const effort = c.mine && c.levels.includes(c.selected.effort) ? effectiveEffort({ ...ctx, selected: { ...c.selected, model } }) : "";

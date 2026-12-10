@@ -15,6 +15,7 @@ import pytest
 
 from multiagent.executors import effort_levels
 from multiagent.executors.contract import FailureKind, RunStatus
+from multiagent.executors.selection import select_for_handoff
 from multiagent.routing.executor_capabilities import ExecutorDescriptor
 from multiagent.services import ServiceError
 from test_effort_observed import MARK, make_world, option, record_help, run, set_version
@@ -178,6 +179,31 @@ def test_the_profile_never_picks_a_model_that_is_not_checked(tmp_path):
         out = run(world, f"T{number}", profile_id="auto", step_kind=step)
         assert out["model"] in ("fake-small", "fake-big"), out["model"]
         assert out["selection"]["model_source"] == "profile"
+
+
+def test_a_handoff_never_picks_a_model_that_is_not_in_the_catalog(tmp_path):
+    """Criterion 4 (the handoff half): the same selection.py reads only the catalog, whatever the app has seen of a model."""
+    world = make_world(tmp_path)
+    service = world.services.executors
+    descriptor = service.registry.snapshot()["fake_cli"]
+    adapter = service.registry.resolve("fake_cli")
+    catalog_level = service._level_of()
+    cheapest = lambda model: "T1" if model == "model-x" else catalog_level(model)   # even a model that would rank first
+
+    def picks():
+        found = set()
+        for recorded in (None, "model-x", "fake-big"):
+            for ceiling in (None, "T1", "T2", "T3"):
+                found.add(select_for_handoff("fake_cli", descriptor, adapter, recorded_model=recorded,
+                                             ceiling_level=ceiling, level_of=cheapest).model)
+        return found
+
+    type_model(world)                                         # typed, then accepted in version 1.0: «checked» for the page
+    assert option(world)["model_states"]["model-x"] == "checked"
+    assert picks() <= {None, "fake-small", "fake-big"}
+    set_version(world, "2.0")                                 # a newer app: «not checked yet»
+    assert option(world)["model_states"]["model-x"] == "unverified"
+    assert picks() <= {None, "fake-small", "fake-big"}
 
 
 def test_an_attempt_with_a_session_checks_the_model_for_that_version_only(tmp_path):
