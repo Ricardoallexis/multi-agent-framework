@@ -38,11 +38,14 @@ function fixHref(entry, action) {
   return action.href;
 }
 
-function DegradedLine({ entry, simple }) {
+function DegradedLine({ entry, simple, areaName = "" }) {
   const action = degradedAction(entry);
   const href = fixHref(entry, action);
+  // An area with a name of its own says whose team it is; one without keeps the plain sentence, never «the Area area».
+  const message = entry.code === "team_not_approved" && areaName
+    ? t("ext.offices.team_not_approved_area", { area: areaName }) : degradedMessage(entry.code);
   return html`<li class="offices-degraded">
-    <span>${t("ext.offices.degraded.prefix", { message: degradedMessage(entry.code) })}</span>
+    <span>${t("ext.offices.degraded.prefix", { message })}</span>
     ${!simple && html`<code class="small">${entry.code}</code>`}
     ${href ? html`<a class="btn secondary small" href=${href} ...${helpFor("offices.degraded")}>${action.label}</a>`
       : action.action === "reimport" ? html`<span class="muted small">${action.label}</span>` : null}
@@ -93,8 +96,9 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
   const simple = mode === "simple";
   // Simple mode: a team waiting for approval is said in plain words beside the office actions, outside the folded areas,
   // with its «Approve the team» link when the scene gives one and as plain text when it does not.
+  const areaNames = new Map((Array.isArray(scene?.areas) ? scene.areas : []).map((area) => [area.id, typeof area.name === "string" ? area.name.trim() : ""]));
   const teamNotices = simple ? rows.filter((row) => row.kind === "area").flatMap((row) => row.degraded
-    .filter((entry) => entry.code === "team_not_approved").map((entry, index) => ({ key: row.id + ":" + index, entry }))) : [];
+    .filter((entry) => entry.code === "team_not_approved").map((entry, index) => ({ key: row.id + ":" + index, entry, areaName: areaNames.get(row.id) || "" }))) : [];
   const [busy, setBusy] = useState(false);
   const [includeCode, setIncludeCode] = useState(false);
   const [message, setMessage] = useState(null);
@@ -241,7 +245,7 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
       ]} disabled=${busy} />
     </div>
     ${teamNotices.length > 0 && html`<ul class="offices-degraded-list offices-team-notices">
-      ${teamNotices.map(({ key, entry }) => html`<${DegradedLine} key=${key} entry=${entry} simple=${simple} />`)}
+      ${teamNotices.map(({ key, entry, areaName }) => html`<${DegradedLine} key=${key} entry=${entry} simple=${simple} areaName=${areaName} />`)}
     </ul>`}` : html`    <div class="offices-actions offices-office-actions">
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.export", { scope: officeScope })}
         onClick=${() => doExport()}>${t("ext.offices.export.office")}</button>

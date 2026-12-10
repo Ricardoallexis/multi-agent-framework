@@ -186,9 +186,12 @@ def test_simple_actions_are_in_keyboard_menus_and_advanced_actions_stay_visible(
     simple, advanced = out["simple"], out["advanced"]
     assert simple["officeButtons"] == ["Add an area", "⋯"]
     assert simple["approve"] == 1
-    notice = "Needs attention: A team has not been approved."
-    assert [(row["text"].startswith(notice), row["links"]) for row in simple["teamNotices"]] == [
-        (True, ["Approve the team"]), (True, [])], simple["teamNotices"]
+    # UX-T21: each notice names its area; the sentence is compared whole, then the link text and the help follow it.
+    notices = [("Needs attention: The team of the Work area has not been approved.", ["Approve the team"]),
+               ("Needs attention: The team of the Review area has not been approved.", [])]
+    assert [(row["text"].startswith(sentence + "".join(links)), row["links"]) for row, (sentence, links) in
+            zip(simple["teamNotices"], notices)] == [(True, ["Approve the team"]), (True, [])], simple["teamNotices"]
+    assert len(simple["teamNotices"]) == 2
     assert simple["areaTag"] == "details" and not simple["areaOpen"] and simple["ask"]
     assert simple["items"] == ["Export office", "Prepare the export with the assistant", "Import again", "Privacy", "Remove"]
     assert simple["focusOnOpen"] == "Export office"
