@@ -29,12 +29,23 @@ while the caller waits at most ``policy.foreground_wait(timeout)``. If the attem
 answer; if not, ``outcome`` ``running`` (the HTTP route answers 202) and the attempt goes on. While it goes on, the process
 watch that detects the 15 minute stall (CNT-T09) also writes ``executor.heartbeat`` every ``heartbeat_seconds``
 (``{attempt, elapsed_seconds, idle_seconds, attention}``: numbers and the attention kind, never the prompt or the output;
-``idle_seconds`` is the one the stall was judged on, from the process output or the session metadata, and null when it
-cannot be known, as for a Claude CLI without session metadata).
+the step the app is on goes in ``executor.progress``, below; ``idle_seconds`` is the one the stall was judged on, from
+the process output or the session metadata, and null when it cannot be known, as for a Claude CLI without session
+metadata).
 Every background attempt ends with ``executor.attempt_finished`` (an internal failure is recorded as ``failed`` with the
 exception type only) and its task ``submitted`` or ``paused`` as in a synchronous run. The program is the process executor's
 (argument list, no shell, tree kill); ``background.cancel(task_id)`` kills its tree, and ``background.shutdown()`` (the API
 on stop, and at interpreter exit) kills every one so no program outlives the process that launched it.
+
+Live step (UX-T17a, contract ``UX-T17a-contrato.md``, ``executor_progress.py``). The same process watch, in both modes
+(with the availability policy on or off), writes ``executor.progress`` for Copilot, agy and Codex: ``{attempt, step,
+tokens_in, tokens_out, elapsed_seconds}``. ``step`` is one of 8 fixed codes (``reading``, ``editing``,
+``running_command``, ``searching``, ``thinking``, ``writing_answer``, ``waiting_approval``, ``unknown``); the tokens are
+integers or null (only agy counts them while it works). At most one every 5 s, only when the step changes or the tokens
+move more than 10 %, at most 300 per attempt, and only while the task is ``running`` in that attempt. It never carries
+the prompt, the output, a file name, a path, a command or the tool name the app gives: the bounded probe of the output
+is read in memory and dropped. Claude prints nothing until the end and ACP has a live channel of its own, so neither
+writes it. The heartbeat keeps its four fields.
 
 Hold and resume (CNT-T04, contract ``CNT-T01-contrato.md`` sections 4 and 10, ``hold.py``): an attempt that ends at a
 usage limit leaves the task ``paused`` with a *hold* in ``tasks.execution_json`` (``continuity.hold``: the limit class,
@@ -157,7 +168,8 @@ Events (team event log, no migration): ``executor.session_recorded`` (``ref`` is
 ``executor.routing_selected`` (``ref`` is the executor id: the model and effort of the attempt, where each came from,
 the routing profile, mode, step kind, level, price source, effort source and the candidates skipped for this executor),
 ``executor.attempt_finished`` (outcome, exit code, usage, trimmed evidence), ``executor.heartbeat`` (``ref`` is the
-executor id; a background attempt is alive), ``executor.paused`` (``ref`` is the
+executor id; a background attempt is alive), ``executor.progress`` (``ref`` is the executor id; the step code and the
+tokens so far of a running attempt, never content), ``executor.paused`` (``ref`` is the
 executor id; the limit class, ``reset_*`` and ``open_ended`` when a limit caused it), ``executor.pause_lifted`` (``ref``
 is the executor id: who lifted it and why), ``session.opened_in_app`` (``ref`` is the session id),
 ``continuity.limit_detected`` (``ref`` is the executor id), ``task.checkpointed`` (``ref`` is the patch blob, empty
@@ -223,6 +235,7 @@ from ..sessions.models import is_uuid
 from ..tasks.envelopes import (MAX_CONSTRAINTS, MAX_CONTEXT_REFS, SPLITTABLE_RESULT_LISTS, EnvelopeError,
                                split_overlong_texts)
 from . import checkpoint as _checkpoint
+from . import executor_progress as _progress
 from . import handoff as _handoff
 from . import hold as _hold
 from . import waits as _waits
@@ -267,6 +280,8 @@ TURN_EVENT = "executor.waiting_turn"        # PAR-T03: the launch waits for a tu
 EVENT_TYPES += (TURN_EVENT,)
 REJECTED_EVENT = "executor.result_rejected"  # ORQ-T69: submit_result refused the envelope; ``ref`` is where it is kept
 EVENT_TYPES += (REJECTED_EVENT,)
+PROGRESS_EVENT = _progress.PROGRESS_EVENT    # UX-T17a: the live step of a running attempt; ``ref`` is the executor id
+EVENT_TYPES += (PROGRESS_EVENT,)
 WATCHER_ACTOR = "system:watcher"          # who records the end of a wait by condition (CNT-T12); it resumes as the assignee
 AUTO_TRIGGERS = ("auto", "condition")     # resumptions the service makes by itself: a limit that returns counts as a failed one
 NOT_APPROVERS = ("system:", "executor:")  # the framework never approves in the name of a person
@@ -942,6 +957,27 @@ class ExecutorServices:
             return True
         except Exception:  # noqa: BLE001 - telemetry about a running program must never reach it
             _logger.warning("heartbeat of %s could not be recorded", task_id, exc_info=True)
+            return False
+
+    def _write_progress(self, task_id: str, attempt: int, executor_id: str, payload: Mapping[str, Any]) -> bool:
+        """Record ``executor.progress`` (UX-T17a) for the live attempt only (the task is ``running`` in this attempt).
+
+        The payload is the one ``executor_progress.ProgressTracker`` built: the attempt, a code of the closed list, two
+        token counts or null and the elapsed seconds; never the prompt, the output, a path or a command. A failure to
+        write it is logged and never touches the program.
+        """
+        try:
+            with self._store.transaction() as conn:
+                task = self._store.get_task(task_id, conn=conn)
+                if task is None or task.get("state") != "running" or task.get("attempt") != attempt:
+                    return False
+                self._store.append_event(
+                    conn, PROGRESS_EVENT, actor=WATCHER_ACTOR, group_id=str(task["group_id"]), task_id=task_id,
+                    cause="executor progress", ref=executor_id,
+                    payload=_fit({key: payload.get(key) for key in _progress.PAYLOAD_KEYS}))
+            return True
+        except Exception:  # noqa: BLE001 - telemetry about a running program must never reach it
+            _logger.warning("progress of %s could not be recorded", task_id, exc_info=True)
             return False
 
     @staticmethod
@@ -1715,8 +1751,9 @@ class ExecutorServices:
         """Call the adapter while the process watch observes it (stall detection, CNT-T09).
 
         With ``heartbeat`` (a background attempt) the same watch writes ``executor.heartbeat`` when one is due, and with
-        ``background`` the handle of the program is kept so the attempt can be cancelled. A failure here that is not an
-        adapter refusal pauses the task (never a task ``running`` with no program behind it) and is raised.
+        ``background`` the handle of the program is kept so the attempt can be cancelled. In both modes, for Copilot, agy
+        and Codex, it also writes ``executor.progress`` when one is due (UX-T17a, ``executor_progress.py``). A failure here
+        that is not an adapter refusal pauses the task (never a task ``running`` with no program behind it) and is raised.
         """
         plan, view, task_id = launch.plan, launch.view, launch.task["id"]
         attempt_number = int(view["attempt"])
@@ -1731,6 +1768,10 @@ class ExecutorServices:
             watch_deadline = _iso(self.clock().astimezone(timezone.utc) + timedelta(seconds=launch.timeout))
             live_session = [launch.claude_session_id or launch.resume_session]
             last_probe = [None]
+            adapter_id = getattr(plan.adapter, "adapter_id", "")
+            progress = _progress.ProgressTracker(
+                adapter_id, attempt_number, started=heartbeat.started if heartbeat is not None else time.monotonic()) \
+                if _progress.supported(adapter_id) else None
 
             def callback(activity: process.ProcessActivity) -> None:
                 if live_session[0] is None and activity._stdout_probe and activity._stdout_probe != last_probe[0]:
@@ -1751,6 +1792,13 @@ class ExecutorServices:
                 if heartbeat is not None and heartbeat.due():
                     self._write_heartbeat(task_id, attempt_number, plan.executor_id, elapsed_seconds=heartbeat.elapsed(),
                                           idle_seconds=observed.idle_seconds, attention=observed.attention)
+                if progress is not None:          # UX-T17a: the probe is read again only if it changed, then dropped
+                    try:
+                        due = progress.observe(activity._stdout_probe, observed.attention)
+                        if due is not None:
+                            self._write_progress(task_id, attempt_number, plan.executor_id, due)
+                    except Exception:  # noqa: BLE001 - the live step is telemetry: the program goes on
+                        _logger.debug("live step probe unavailable", exc_info=True)
                 if heartbeat is not None:         # AVA-T03: a background attempt reads the person's inbox at each tick
                     inbox = getattr(self._services, "inbox", None)
                     if inbox is not None:
