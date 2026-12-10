@@ -9,6 +9,7 @@ import anyio
 from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from ..executors.effort_levels import valid_model_shape
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.executors import ROUTING_EVENT
 from ..services.limits import LIMIT_REASONS, limit_notice
@@ -222,6 +223,9 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise ServiceError(INVALID_REQUEST, "model must not be empty", status=422, details={"field": "model"})
         if body.effort is not None and not effort:
             raise ServiceError(INVALID_REQUEST, "effort must not be empty", status=422, details={"field": "effort"})
+        if model is not None and not valid_model_shape(model):
+            # EXA-T20d: the shape of a model is checked before the group and the task exist, so a bad one leaves nothing.
+            raise ServiceError(INVALID_REQUEST, "model has the wrong shape", status=422, details={"field": "model"})
         if body.executor_id == "copilot_cli" and not model:
             raise ServiceError("model_required", "Copilot CLI requires an explicit model.", status=422,
                                details={"executor_id": body.executor_id})

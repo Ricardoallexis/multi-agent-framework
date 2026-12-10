@@ -47,6 +47,9 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
             # EXA-T20b: ``{level: checked|unverified}`` and ``{model: [levels the app refused with it]}``.
             "effort_states": evidence.get("effort_states", {}),
             "effort_refused": evidence.get("effort_refused", {}),
+            # EXA-T20d: ``{model: checked|unverified}`` and ``[models the app refused in its current version]``.
+            "model_states": evidence.get("model_states", {}),
+            "model_refused": evidence.get("model_refused", []),
         }
         context_window = evidence.get("context_window", row.get("context_window"))
         if context_window is not None:

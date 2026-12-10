@@ -291,6 +291,82 @@ def effective_levels(catalog: Iterable[str] | None, catalog_provenance: str | No
     return EffortView(offered, states, refused)
 
 
+# -------- EXA-T20d: the effective evidence about models (catalog + what people typed and real runs showed) --------
+MODEL_EVENT = "executor.model_observed"
+TYPED = "typed"                       # a person named a model the catalog does not list and the service let it launch
+MODEL_OUTCOMES = (TYPED, ACCEPTED, REFUSED)
+MODEL_SHAPE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:@/+-]{0,79}")
+MAX_UNVERIFIED_MODELS = 10            # at most this many models «not checked yet» are offered per app
+
+
+def valid_model_shape(model: object) -> bool:
+    """True when ``model`` has the shape of a model name: at most 80 characters, no spaces, no ``..``."""
+    return isinstance(model, str) and MODEL_SHAPE.fullmatch(model) is not None and ".." not in model
+
+
+@dataclass(frozen=True)
+class ModelView:
+    """The models one executor offers in one app version, the state of each and the ones the app refused."""
+    models: tuple[str, ...]
+    states: Mapping[str, str]
+    refused: tuple[str, ...] = ()
+
+
+def model_record(payload: object) -> dict[str, object] | None:
+    """The three fields of a stored ``executor.model_observed`` payload that count, or ``None`` when it is malformed."""
+    if not isinstance(payload, Mapping):
+        return None
+    model, version = payload.get("model"), payload.get("version")
+    if (not isinstance(model, str) or not model or len(model) > MAX_OBSERVED_TEXT
+            or payload.get("outcome") not in MODEL_OUTCOMES or not (version is None or isinstance(version, str))):
+        return None
+    return {"model": model, "version": version, "outcome": payload["outcome"]}
+
+
+def effective_models(catalog: Iterable[str] | None, observations: Iterable[Mapping[str, object]], *,
+                     version: str | None) -> ModelView:
+    """The models offered at app ``version``. Pure: the caller hands in everything it knows.
+
+    * ``checked``: the catalog's models, and the others a real run accepted in this version.
+    * ``unverified``: the others a person typed, or a run accepted in another version, with no word of this version.
+      At most the ``MAX_UNVERIFIED_MODELS`` most recently seen are offered, newest first.
+    * ``refused``: the others a real run refused in this version, in the order they were seen. They are not offered.
+    ``observations`` are ``{model, version, outcome}`` in the order they were recorded. The latest word of this version
+    about a model wins; a record of another version only keeps the model in sight. The catalog's models stay as they are.
+    """
+    listed = list(dict.fromkeys(name for name in (catalog or ()) if isinstance(name, str)))
+    known = set(listed)
+    latest: dict[str, str] = {}
+    recency: dict[str, int] = {}
+    for position, item in enumerate(observations):
+        name, outcome = item.get("model"), item.get("outcome")
+        if not isinstance(name, str) or name in known:
+            continue
+        recency[name] = position
+        latest.setdefault(name, TYPED)
+        if item.get("version") == version and outcome in (ACCEPTED, REFUSED):
+            latest[name] = outcome
+    refused = tuple(name for name in sorted(latest, key=recency.__getitem__) if latest[name] == REFUSED)
+    accepted = sorted(name for name, state in latest.items() if state == ACCEPTED)
+    unverified = sorted((name for name, state in latest.items() if state == TYPED), key=recency.__getitem__,
+                        reverse=True)[:MAX_UNVERIFIED_MODELS]
+    states = {name: CHECKED for name in (*listed, *accepted)}
+    states.update({name: UNVERIFIED for name in unverified})
+    return ModelView((*listed, *accepted, *unverified), states, refused)
+
+
+def model_refusal_in_text(text: object, model: str) -> bool:
+    """True when ``text`` names ``model`` as a whole word next to the word model. Read in memory only."""
+    if not isinstance(text, str) or not model:
+        return False
+    lowered, wanted = text.lower(), model.lower()
+    if not _names(lowered, wanted):
+        return False
+    # The id may itself hold the word (``model-x``): only the rest of the text counts as saying «model».
+    rest = re.sub(rf"(?<![A-Za-z0-9_-]){re.escape(wanted)}(?![A-Za-z0-9_-])", " ", lowered)
+    return re.search(r"\bmodel\b", rest) is not None
+
+
 def refusal_in_text(text: object, level: str) -> bool:
     """True when ``text`` names ``level`` as a whole word next to the word effort or reasoning. Read in memory only."""
     if not isinstance(text, str) or not level:

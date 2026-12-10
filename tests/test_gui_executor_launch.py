@@ -27,7 +27,7 @@ from multiagent.executors.codex import CodexExecutorAdapter
 from multiagent.executors.copilot import CopilotAdapter
 from multiagent.executors.registry import ExecutorRegistry
 from multiagent.gui.token import ensure_token
-from multiagent.services import ApplicationServices
+from multiagent.services import ApplicationServices, ServiceError
 from multiagent.services.assignment import AssignmentServices
 from test_executor_antigravity import FakeAgy, good_run, make_adapter, usage_text
 from test_executor_services import Fake
@@ -531,3 +531,63 @@ def test_a_launch_with_the_old_fixed_title_gets_a_short_title_from_its_text_and_
     assert _event_count(world) == before
     missing = world.client.get(GUI_LAUNCH + "/gui-executor-" + "cd" * 16, headers=world.auth)
     assert missing.status_code == 404                                          # the reopened chat says «not found»
+
+
+# --------------------------------------------------------------------------- EXA-T20d: models the catalog does not list
+
+def _model_events(world) -> list[dict]:
+    with world.services.tasks.store.db.connect() as conn:
+        rows = conn.execute("SELECT ref, task_id, payload_json FROM team_events WHERE type=? ORDER BY seq",
+                            ("executor.model_observed",)).fetchall()
+    return [{"ref": ref, "task_id": task_id, "payload": json.loads(payload)} for ref, task_id, payload in rows]
+
+
+def _launch_groups(world) -> list[str]:
+    return [group["id"] for group in world.services.tasks.list_groups() if group["id"].startswith("GuiExec-")]
+
+
+def test_a_person_can_launch_a_model_the_catalog_does_not_list_and_it_is_recorded_as_typed(world):
+    world.configure({"copilot_cli"})
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("copilot_cli", model="model-x"))
+    assert response.status_code == 200, response.text
+    assert response.json()["launch"]["model"] == "model-x"
+    assert "model-x" in world.fake_cli.calls("copilot")[0]["argv"]
+    typed = [item for item in _model_events(world) if item["payload"]["outcome"] == "typed"]
+    assert len(typed) == 1 and typed[0]["ref"] == "copilot_cli" and typed[0]["task_id"] == ""
+    assert set(typed[0]["payload"]) == {"executor_id", "model", "version", "outcome", "at"}
+
+
+def test_the_same_model_named_by_an_agent_or_the_system_is_a_conflict(world):
+    world.configure({"copilot_cli"})
+    world.services.tasks.create_group("ORQ", "Orchestration", actor="user", authorized=True)
+    for number, actor in enumerate(("agent:helper", "system:watcher", "executor:copilot_cli"), start=1):
+        world.services.tasks.create_task("ORQ", f"T{number}", f"Task {number}", actor="user", objective="Do it.")
+        with pytest.raises(ServiceError) as caught:
+            world.services.executors.run_task(f"T{number}", "copilot_cli", "model-x", actor=actor)
+        assert caught.value.status == 409 and caught.value.details["reason"] == "model_not_supported"
+    assert world.fake_cli.calls("copilot") == [] and _model_events(world) == []
+
+
+@pytest.mark.parametrize("model", ["two words", "a..b", "x" * 81, "-model", "bad;name", "x" * 129])
+def test_a_model_with_a_bad_shape_is_a_422_and_creates_no_group_and_no_task(world, model):
+    world.configure({"copilot_cli", "codex_cli"})
+    for executor_id in ("copilot_cli", "codex_cli"):
+        response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body(executor_id, model=model))
+        assert response.status_code == 422, response.text
+    assert _launch_groups(world) == [] and gui_tasks(world) == []
+    assert world.fake_cli.calls() == [] and _model_events(world) == []
+
+
+def test_a_typed_name_the_catalog_has_for_another_provider_is_still_rejected_by_privacy(world):
+    from multiagent.catalog import ModelSpec
+    other = ModelSpec(id="other_vendor", provider="other", model="vendor-other-1", tier="cloud", structured_output=True,
+                      web=False, allowed_data_classes=frozenset({"non_sensitive"}), host="provider_hosted",
+                      retention={"status": "none", "period_days": None})
+    world.services.system.catalog.models = {**world.services.system.catalog.models, "other_vendor": other}
+    world.configure({"copilot_cli"})
+    response = world.client.post(GUI_LAUNCH, headers=world.auth,
+                                 json=launch_body("copilot_cli", model="vendor-other-1"))
+    assert response.status_code == 409, response.text
+    assert "provider_rejected" in json.dumps(response.json()), response.text
+    assert world.fake_cli.calls("copilot") == []
+    assert gui_tasks(world) and all(task["state"] == "cancelled" for task in gui_tasks(world))
