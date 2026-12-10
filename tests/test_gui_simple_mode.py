@@ -298,7 +298,7 @@ def test_simple_subview_h2_titles_keep_the_look_of_the_old_h3():
     # simple sub-views and of the form opened from #new keep the size and the header row they had as h3.
     app = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     css = (STATIC_DIR / "new-session.css").read_text(encoding="utf-8")
-    assert re.search(r"\.content h2 \{[^}]*font-size: 1\.25rem", app)
+    assert re.search(r"\.content h2 \{[^}]*font-size: var\(--fs-xl\)", app)
     assert re.search(r"\.row > h3 \{[^}]*flex: 1 1 10rem", app)
     title = re.search(r"\.content h2\.ns-title \{([^}]*)\}", css)
     assert title and "font-size: 1.75rem" in title.group(1) and "line-height: 1.25" in title.group(1)

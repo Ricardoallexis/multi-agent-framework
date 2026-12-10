@@ -7,19 +7,19 @@
 .ctx-summary { font-weight: 600; overflow-wrap: anywhere; }
 .ctx-note { overflow-wrap: anywhere; }
 .ctx-block { min-width: 0; }
-.ctx-label { display: block; margin: 8px 0 4px; font-size: .75rem; font-weight: 600; color: var(--muted); }
+.ctx-label { display: block; margin: 8px 0 4px; font-size: var(--fs-xs); font-weight: 600; color: var(--muted); }
 .ctx-line { margin: 8px 0; overflow-wrap: anywhere; }
 .ctx-line .ctx-label { display: inline; margin: 0; }
 .ctx-list { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ctx-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; min-width: 0; padding: 8px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }
-.ctx-path { min-width: 0; flex: 1 1 100%; font: .8125rem var(--mono); overflow-wrap: anywhere; }
+.ctx-path { min-width: 0; flex: 1 1 100%; font: var(--fs-sm) var(--mono); overflow-wrap: anywhere; }
 .ctx-line .ctx-path { flex: 0 1 auto; }
 .ctx-dir { color: var(--muted); }
 .ctx-name { font-weight: 600; overflow-wrap: anywhere; }
 .ctx-meta { flex: 0 1 auto; overflow-wrap: anywhere; }
 .ctx-value { flex: 1 1 100%; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.ctx-delta { display: inline-flex; gap: 8px; font: .8125rem var(--mono); }
+.ctx-delta { display: inline-flex; gap: 8px; font: var(--fs-sm) var(--mono); }
 .ctx-plus { color: var(--ok); font-weight: 600; }
 .ctx-minus { color: var(--bad); font-weight: 600; }
 .ctx-cost { display: flex; flex-wrap: wrap; gap: 0 8px; align-items: baseline; }
@@ -34,7 +34,7 @@
 .ctx-details > summary::-webkit-details-marker { display: none; }
 .ctx-details > summary::before { content: "\25B8"; flex: none; width: 1em; color: var(--muted); }
 .ctx-details[open] > summary::before { content: "\25BE"; }
-.ctx-error { margin: 8px 0; font-size: .875rem; overflow-wrap: anywhere; }
+.ctx-error { margin: 8px 0; font-size: var(--fs-md); overflow-wrap: anywhere; }
 .ctx-error.stale { border-color: var(--warn); background: var(--warn-soft); color: var(--text); }
 .ctx-more:focus-visible, .ctx-details > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
@@ -45,7 +45,7 @@
 .limit-chip:hover, .limit-chip[aria-expanded="true"] { background: var(--hover); }
 .limit-chip-label { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .limit-chip-title { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.limit-chip-value { flex: none; color: var(--muted); font-size: .8125rem; }
+.limit-chip-value { flex: none; color: var(--muted); font-size: var(--fs-sm); }
 .limit-bar { display: block; width: 100%; height: 7px; border: 0; border-radius: 999px; background: var(--hover); color: var(--accent); overflow: hidden;
   appearance: none; -webkit-appearance: none; }
 .limit-bar.mini { height: 5px; }
@@ -63,17 +63,17 @@
 .limits-popover .icon-only { min-width: var(--target); justify-content: center; padding: 0; }
 .quota-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .quota-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 500; }
-.quota-detail { margin: 4px 0 0; color: var(--muted); font-size: .8125rem; overflow-wrap: anywhere; }
+.quota-detail { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .limits-popover .btn.text { width: 100%; }
 .limit-chip:focus-visible, .limits-popover .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* GUI4-T09: group the existing context cards without unmounting their data loaders. */
 .rp-card:not([hidden]) ~ .rp-card:not([hidden]) { margin-top: 12px; }
 .rp-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-.rp-card-head h4 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: .875rem; font-weight: 600; }
+.rp-card-head h4 { flex: 1 1 auto; min-width: 0; margin: 0; font-size: var(--fs-md); font-weight: 600; }
 .rp-where { margin: 0; }
 .rp-where-row { display: flex; flex-wrap: wrap; gap: 4px 8px; min-width: 0; padding: 8px 0; border-top: 1px solid var(--line); }
-.rp-where-row dt { color: var(--muted); font-size: .8125rem; }
+.rp-where-row dt { color: var(--muted); font-size: var(--fs-sm); }
 .rp-where-row dd { flex: 1 1 auto; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .rp-progress-slot { min-width: 0; }
 .ctx-summary-simple { display: none; }

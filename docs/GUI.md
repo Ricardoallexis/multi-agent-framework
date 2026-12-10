@@ -287,7 +287,7 @@ package and nothing from the network). Status text accompanies color; tabs suppo
 keys, Home and End, and progress indicators expose their values accessibly. The interface
 uses a skip link, visible focus and 44 px touch targets. The look is neutral: the action
 colour is near-black in the light theme and near-white in the dark one, buttons have no
-border, and the type scale runs from 12 to 24 px with weights up to 600. The theme follows
+border, and the five-step type scale is 12, 13, 15, 18 and 24 px, with weights up to 600. The theme follows
 `prefers-color-scheme`; «Ajustes» can change the action colour (see Views).
 
 **Help mode.** The «?» disclosures and the hints are hidden until asked for. «Ayuda» in
