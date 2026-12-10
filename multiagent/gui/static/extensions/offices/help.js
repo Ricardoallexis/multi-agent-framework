@@ -87,6 +87,22 @@ export const HELP = {
       "Notices show what may not work on another computer."
     ]
   },
+  "offices.tabs": {
+    "title": "List and floor plan",
+    "hint": "Switch between the list of offices and the floor plan.",
+    "more": [
+      "Both views show the same offices.",
+      "Switching views does not change anything."
+    ]
+  },
+  "offices.more": {
+    "title": "More actions",
+    "hint": "More actions for this office or area: export, privacy and removal.",
+    "more": [
+      "The menu lists the actions that are used less often.",
+      "Choosing one does nothing until you confirm it."
+    ]
+  },
   "offices.include_code": {
     "title": "Include code",
     "hint": "Custom code is included only when exporting in advanced mode.",

@@ -822,6 +822,22 @@ const es = {
       "Redacta de nuevo tras cambiar esta opción para que la tarjeta coincida."
     ]
   },
+  "help.offices.tabs": {
+    "title": "Lista y plano",
+    "hint": "Cambia entre la lista de oficinas y el plano.",
+    "more": [
+      "Las dos vistas muestran las mismas oficinas.",
+      "Cambiar de vista no modifica nada."
+    ]
+  },
+  "help.offices.more": {
+    "title": "Más acciones",
+    "hint": "Más acciones de esta oficina o área: exportar, privacidad y quitar.",
+    "more": [
+      "El menú reúne las acciones que se usan menos.",
+      "Elegir una no hace nada hasta que lo confirmes."
+    ]
+  },
   "help.offices.remove": {
     "title": "Quitar oficina o área",
     "hint": "Quitarla solo la saca de la lista de oficinas.",

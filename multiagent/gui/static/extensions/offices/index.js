@@ -72,10 +72,12 @@ function ActionMenu({ scope, items, disabled }) {
     }}>
     <button ref=${trigger} type="button" class="btn secondary offices-more" disabled=${disabled}
       aria-label=${t("ext.offices.more_actions")} aria-haspopup="menu" aria-expanded=${open ? "true" : "false"}
+      ...${helpFor("offices.more", { scope: scope + "-more" })}
       onClick=${() => setOpen((value) => !value)}>⋯</button>
+    <${Help} topic="offices.more" compact=${true} scope=${scope + "-more"} />
     ${open && html`<div class="offices-menu" role="menu">
       ${items.map((item, index) => html`<button key=${item.label} ref=${index === 0 ? firstItem : null} type="button"
-        role="menuitem" disabled=${disabled} ...${helpFor(item.topic, { scope })}
+        role="menuitem" disabled=${disabled} ...${item.help || helpFor("offices.more", { scope: scope + "-more" })}
         onClick=${() => { close(); item.run(); }}>${item.label}</button>`)}
     </div>`}
   </div>`;
@@ -183,8 +185,8 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
               ${row.requirementText && html`<p class="offices-meta">${row.requirementText}</p>`}
               ${row.permissions && html`<p class="offices-meta">${row.permissions}</p><${Help} topic="offices.declared" compact=${true} />`}
               <${ActionMenu} scope=${officeScope + "-" + row.id} items=${[
-                { label: t("ext.offices.export.area"), topic: "offices.export", run: () => doExport(row.id) },
-                { label: t("ext.offices.remove.button"), topic: "offices.remove", run: () => setRemoving("area:" + row.id) },
+                { label: t("ext.offices.export.area"), help: helpFor("offices.export", { scope: officeScope + "-" + row.id }), run: () => doExport(row.id) },
+                { label: t("ext.offices.remove.button"), help: helpFor("offices.remove", { scope: officeScope + "-" + row.id }), run: () => setRemoving("area:" + row.id) },
               ]} disabled=${busy} />
               ${row.degraded.some((entry) => entry.code !== "team_not_approved") && html`<ul class="offices-degraded-list">
                 ${row.degraded.filter((entry) => entry.code !== "team_not_approved").map((entry) => html`<${DegradedLine} key=${entry.code} entry=${entry} simple=${simple} />`)}
@@ -231,11 +233,11 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: officeScope + "-add-area" })}
         onClick=${() => onImport({ into: office.id })}>${t("ext.offices.add_area")}</button>
       <${ActionMenu} scope=${officeScope} items=${[
-        { label: t("ext.offices.export.office"), topic: "offices.export", run: () => doExport() },
-        { label: t("ext.offices.xa.entry"), topic: "offices.export_assistant", run: () => setAssistantOpen((open) => !open) },
-        { label: t("ext.offices.reimport"), topic: "offices.import_office", run: () => onImport({ reimport: office.id }) },
-        { label: t("ext.offices.privacy.button"), topic: "offices.privacy", run: () => setPrivacyOpen((open) => !open) },
-        { label: t("ext.offices.remove.button"), topic: "offices.remove", run: () => setRemoving("office") },
+        { label: t("ext.offices.export.office"), help: helpFor("offices.export", { scope: officeScope }), run: () => doExport() },
+        { label: t("ext.offices.xa.entry"), help: helpFor("offices.export_assistant", { scope: officeScope }), run: () => setAssistantOpen((open) => !open) },
+        { label: t("ext.offices.reimport"), help: helpFor("offices.import_office", { scope: officeScope }), run: () => onImport({ reimport: office.id }) },
+        { label: t("ext.offices.privacy.button"), help: helpFor("offices.privacy", { scope: officeScope }), run: () => setPrivacyOpen((open) => !open) },
+        { label: t("ext.offices.remove.button"), help: helpFor("offices.remove", { scope: officeScope }), run: () => setRemoving("office") },
       ]} disabled=${busy} />
     </div>
     ${teamNotices.length > 0 && html`<ul class="offices-degraded-list offices-team-notices">
@@ -376,8 +378,10 @@ export function OfficesView({ token, route }) {
   };
   return html`<section class="offices-view" aria-label=${t("ext.offices.title")}>
     ${mode === "simple" && planAvailable && offices?.length > 0 && html`<nav class="floor-plan-tabs offices-tabs" aria-label=${t("ext.floor_plan.tabs")}>
-      <a class="btn floor-plan-tab is-current" href=${routeHref("offices")} aria-current="page">${t("ext.floor_plan.tab.list")}</a>
-      <a class="btn secondary floor-plan-tab" href=${routeHref("floor_plan", offices[0].id)}>${t("ext.floor_plan.tab.plan")}</a>
+      <a class="btn floor-plan-tab is-current" href=${routeHref("offices")} aria-current="page" ...${helpFor("offices.tabs", { scope: "tab-list" })}>${t("ext.floor_plan.tab.list")}</a>
+      <a class="btn secondary floor-plan-tab" href=${routeHref("floor_plan", offices[0].id)} ...${helpFor("offices.tabs", { scope: "tab-plan" })}>${t("ext.floor_plan.tab.plan")}</a>
+      <${Help} topic="offices.tabs" compact=${true} scope="tab-list" />
+      <${Help} topic="offices.tabs" compact=${true} scope="tab-plan" />
     </nav>`}
     <div class="offices-actions offices-import-entry">
       <button type="button" class="btn" ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => mode === "simple" ? setImportTarget((target) => target === null ? {} : null) : startImport()}>
