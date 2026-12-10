@@ -1,0 +1,26 @@
+{
+  "internal": [
+    "Read maf-prompt-PIL-03-2.md in the current folder and do exactly what it says.",
+    "  Read maf-prompt-abc123.md in the current folder and do exactly what it says.",
+    "You are executing one task for the multi-agent framework. This run is not a conversation: nobody can\nanswer questions, so do not ask any; if something is unclear, say so in your result.",
+    "You are running one task of a multi-agent framework, non-interactively, in the working folder you were started in.\nDo only the task described by the task envelope below."
+  ],
+  "person": [
+    "hola, revisa el menu de la web",
+    "Read the README and tell me what it does",
+    "Can you read maf-prompt-notes? It is my own file",
+    "You are a helpful assistant. Please summarize this text",
+    "",
+    "   "
+  ],
+  "titles": [
+    {"text": "hola, revisa el menu de la web", "limit": 60, "expected": "hola, revisa el menu de la web"},
+    {"text": "\n\n   first   line  with   spaces \nsecond line", "limit": 60, "expected": "first line with spaces"},
+    {"text": "Please review the whole navigation menu of the public website and tell me what to change first", "limit": 60,
+     "expected": "Please review the whole navigation menu of the public…"},
+    {"text": "Supercalifragilisticexpialidocious_and_more_letters_without_any_space_at_all_here", "limit": 20,
+     "expected": "Supercalifragilistic…"},
+    {"text": "", "limit": 60, "expected": ""},
+    {"text": "  \n \n", "limit": 60, "expected": ""}
+  ]
+}

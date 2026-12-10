@@ -206,6 +206,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Changed
 
+- Sessions get a short human title: a framework task's own text (60 characters at most), never the prompt the framework wrote for an app; in simple mode a session opens as the conversation only, with a closed line counting the hidden technical records.
 - Simple mode no longer shows internal model ids, office ids, task ids, folder paths or budget ids in offices, the floor plan, projects, the ACP start, the context panel and the budget list.
 - Edge geometry tests now run only with `MAF_EDGE=1`; two slow tests were sped up (detection test about 37 s to 2 s, Markdown scan prunes ignored folders); CI prints the 30 slowest tests.
 - The thread now shows the held tool call's tool, summary, targets ("and N more"), and Destructive / Goes out to the internet marks before Approve.

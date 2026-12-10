@@ -108,6 +108,7 @@ class SessionSummary:
     project_id: str | None = None      # project of the session: its task's, or a system run's own (PRY-T11)
     project_name: str | None = None
     project_title: str | None = None
+    title_internal: bool = False       # the app's title is a prompt the framework wrote: the title is None (GUI5-T31a)
 
     def to_dict(self) -> dict[str, Any]:
         return {"id": self.id, "source": self.source.value, "surface": self.surface.value,
@@ -118,7 +119,7 @@ class SessionSummary:
                 "open_in_app": self.open_in_app.to_dict() if self.open_in_app else None,
                 "reader": self.reader, "warnings": list(self.warnings), "task_ids": list(self.task_ids),
                 "project_id": self.project_id, "project_name": self.project_name,
-                "project_title": self.project_title}
+                "project_title": self.project_title, "title_internal": self.title_internal}
 
 
 @dataclass

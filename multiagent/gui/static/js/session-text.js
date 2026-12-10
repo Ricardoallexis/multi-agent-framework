@@ -26,8 +26,39 @@ export const surfaceLabel = (id) => label(SURFACES, id);
 // The words of the statuses live in ui/labels.js (the single label map); this is its {label, tone, help} view.
 export const statusInfo = (id) => legacyInfo("session", id);
 
+// The prompts the framework writes for an app (executors/*.py). The app keeps the first one as the title of the chat, but a
+// person never wrote it. Same rules as services/session_titles.py; both run against tests/fixtures/internal_prompts.json.
+const INTERNAL_PROMPT_STARTS = [
+  "Read maf-prompt-",
+  "You are executing one task for the multi-agent framework",
+  "You are running one task of a multi-agent framework",
+];
+const LINE_BREAK = /\r\n|[\n\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
+
+export function isInternalPrompt(text) {
+  return typeof text === "string" && INTERNAL_PROMPT_STARTS.some((start) => text.trimStart().startsWith(start));
+}
+
+// First non-empty line, spaces joined, cut on a word boundary at `limit` characters plus an ellipsis.
+export function shortTitle(text, limit = 60) {
+  if (typeof text !== "string") return "";
+  const line = text.split(LINE_BREAK).map((part) => part.trim().split(/\s+/).join(" ")).find((part) => part) || "";
+  if (line.length <= limit) return line;
+  let head = line.slice(0, limit);
+  if (!/\s/.test(line[limit]) && head.includes(" ")) head = head.slice(0, head.lastIndexOf(" "));
+  return head.replace(/[ ,;:.-]+$/, "") + "…";
+}
+
+// The name of the last folder of a path (either kind of slash); the full path stays in a tooltip.
+export function folderName(path) {
+  const parts = String(path || "").split(/[\\/]+/).filter(Boolean);
+  return parts.length ? parts[parts.length - 1] : "";
+}
+
 // A subagent has no title of its own: it is named after its id ("agent-xxxx"); the others show the start of theirs.
+// A chat that holds a prompt of the framework as its title is named for what it is (GUI5-T31a).
 export function sessionTitle(session) {
+  if (session.title_internal || isInternalPrompt(session.title)) return t("sessions.framework_task");
   if (session.title) return session.title;
   const native = String(session.native_id || session.id);
   if (session.parent_id) return t("sessions.subagent") + " " + native.slice(native.lastIndexOf(":") + 1);
@@ -94,6 +125,38 @@ export function relativeTime(value, now = Date.now()) {
     ? new Intl.RelativeTimeFormat(currentLanguage(), { numeric: "auto" }) : null;
   return relative ? relative.format(amount, unit) : t("sessions.ago", { amount: Math.abs(amount), unit });
 }
+
+// Simple mode (GUI5-T31a): the facts of the header a person needs, with no id, model, tokens or surface.
+export function simpleHeader(summary, now = Date.now()) {
+  return {
+    title: sessionTitle(summary),
+    status: summary.status,
+    app: sourceLabel(summary.source),
+    folder: folderName(summary.cwd),
+    folder_path: summary.cwd || "",
+    updated: relativeTime(summary.updated_at, now),
+  };
+}
+
+// Simple mode: the conversation only. System notes, token usage and records the viewer does not know are hidden and counted
+// (`hidden`); a message without text is dropped; the prompt the framework wrote is marked to show folded.
+const HIDDEN_IN_SIMPLE = new Set(["system", "usage"]);
+const KNOWN_KINDS = new Set(["user_message", "assistant_message", "reasoning_omitted", "tool_call", "tool_result",
+  "system", "subagent", "compaction", "usage"]);
+
+export function simpleItems(items) {
+  const shown = [];
+  let hidden = 0;
+  for (const item of items || []) {
+    if (HIDDEN_IN_SIMPLE.has(item.kind) || !KNOWN_KINDS.has(item.kind)) { hidden += 1; continue; }
+    if ((item.kind === "user_message" || item.kind === "assistant_message") && !item.text) continue;
+    shown.push(item.kind === "user_message" && isInternalPrompt(item.text) ? { ...item, internal_prompt: true } : item);
+  }
+  return { items: shown, hidden };
+}
+
+// Advanced mode shows every record as it always did.
+export const advancedItems = (items) => items;
 
 const KIND = {
   user_message: "sessions.user",

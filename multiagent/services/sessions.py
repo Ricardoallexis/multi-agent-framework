@@ -62,6 +62,7 @@ from ..sessions import (
 from ..sessions._common import clip, normalize_ts, within_root
 from ..sessions.children import GROUPS, LevelOf, derive_status, group_of, sort_children
 from .errors import INVALID_CURSOR, INVALID_REQUEST, INVALID_SESSION_ID, NOT_FOUND, ServiceError
+from .session_titles import SESSION_EVENT, is_internal_prompt, task_title
 
 if TYPE_CHECKING:
     from . import ApplicationServices
@@ -419,6 +420,26 @@ class SessionServices:
         for summary in external:
             summary.task_ids = list(linked.get(summary.id, []))
 
+    def _with_task_titles(self, summaries: list[SessionSummary]) -> None:
+        """Title of a chat the framework launched: its task's, not the prompt the framework wrote (one query per page).
+
+        A chat that holds a framework prompt as title and belongs to no task has no title (``title_internal``).
+        """
+        external = [s for s in summaries if s.source is not Source.FRAMEWORK and not s.parent_id]
+        if not external:
+            return
+        try:
+            tasks = self._services.tasks.store.session_task_titles(SESSION_EVENT, [s.native_id for s in external])
+        except Exception:  # noqa: BLE001 - a title is cosmetic: the list must still load
+            tasks = {}
+        for summary in external:
+            task = tasks.get(summary.native_id)
+            title = task_title(task) if task else ""
+            if title:
+                summary.title = title
+            elif is_internal_prompt(summary.title):
+                summary.title, summary.title_internal = None, True
+
     def _with_projects(self, summaries: list[SessionSummary]) -> None:
         """Project of each summary from its first linked task that belongs to one (one query for the page).
 
@@ -537,6 +558,7 @@ class SessionServices:
         page_rows = [replace(s) for s in rows[start:start + limit]]
         self._with_usage(page_rows, run_stores)
         self._with_task_ids(page_rows)
+        self._with_task_titles(page_rows)
         self._with_projects(page_rows)
         nxt = f"0:{start + limit}" if start + limit < len(rows) else None
         return {"sessions": [s.to_dict() for s in page_rows], "next_cursor": nxt, "warnings": warnings, "hint": None}
@@ -579,6 +601,7 @@ class SessionServices:
         with _session_errors():
             summary = replace(self._get_registry().get_session(session_id))
         self._with_task_ids([summary])
+        self._with_task_titles([summary])
         self._with_projects([summary])
         return summary
 

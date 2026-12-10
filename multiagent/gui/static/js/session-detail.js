@@ -13,7 +13,7 @@ import { OpenInApp } from "./open-in-app.js";
 import { routeHref } from "./route.js";
 import { Items } from "./session-items.js";
 import {
-  contextEventText, modelsText, relativeTime, sessionTitle, sourceLabel, surfaceLabel, tokensText, warningText,
+  contextEventText, modelsText, relativeTime, sessionTitle, simpleHeader, sourceLabel, surfaceLabel, tokensText, warningText,
 } from "./session-text.js";
 import { startStream } from "./stream.js";
 import { Shortcuts } from "./thread.js";
@@ -50,6 +50,31 @@ const FOLLOW_TEXT = {
   failed: "sessions.follow_failed",
 };
 
+// The slot the «open in app» control fills; both headers use it.
+function OpenSlot({ token, summary }) {
+  return html`<div id="open-in-app-slot" class="open-in-app-slot"><${OpenInApp} token=${token} summary=${summary} /></div>`;
+}
+
+// GUI5-T31a, simple mode: title, state, app, folder name and when. No ids, models, tokens, surface or dates of creation.
+function SimpleHeader({ token, summary, onRefresh, mode }) {
+  const isRun = summary.source === "framework";
+  const facts = simpleHeader(summary);
+  return html`<header class="session-header session-header-simple">
+    <h3 id="session-title">${facts.title}</h3>
+    <p class="badges"><${StatusChip} status=${facts.status} labels="session" /></p>
+    <p class="muted small session-simple-meta"><span>${facts.app}</span><span aria-hidden="true"> · </span>
+      <span title=${facts.folder_path}>${facts.folder || (isRun ? t("sessions.no_folder_run") : t("sessions.no_folder"))}</span><span aria-hidden="true"> · </span>
+      <span>${facts.updated}</span></p>
+    <div class="header-actions">
+      <button type="button" class="btn secondary small" ...${helpFor("session.refresh")} onClick=${onRefresh}>${t("sessions.refresh_details")}</button>
+      <${Help} topic="session.refresh" compact=${true} />
+      <${Shortcuts} mode=${mode} sessionId=${summary.id} workers=${isRun ? null : summary.child_count}
+        project=${projectOf(summary)} scope="session" />
+    </div>
+    <${OpenSlot} token=${token} summary=${summary} />
+  </header>`;
+}
+
 function Header({ token, summary, onRefresh, mode }) {
   const isRun = summary.source === "framework";
   return html`<header class="session-header">
@@ -79,7 +104,7 @@ function Header({ token, summary, onRefresh, mode }) {
       <${Shortcuts} mode=${mode} sessionId=${summary.id} workers=${isRun ? null : summary.child_count}
         project=${projectOf(summary)} scope="session" />
     </div>
-    <div id="open-in-app-slot" class="open-in-app-slot"><${OpenInApp} token=${token} summary=${summary} /></div>
+    <${OpenSlot} token=${token} summary=${summary} />
   </header>`;
 }
 
@@ -222,7 +247,9 @@ export function SessionDetail({ token, sessionId, onBack, mode = "advanced" }) {
   return html`<article class="session-detail" aria-labelledby="session-title" tabindex="-1" ref=${article}>
     ${back}
     ${!summary && html`<h3 id="session-title">${t("sessions.session")}</h3><p class="muted" aria-busy="true">${t("sessions.loading_session")}</p>`}
-    ${summary && html`<${Header} token=${token} summary=${summary} onRefresh=${refreshSummary} mode=${mode} />`}
+    ${summary && (mode === "simple"
+      ? html`<${SimpleHeader} token=${token} summary=${summary} onRefresh=${refreshSummary} mode=${mode} />`
+      : html`<${Header} token=${token} summary=${summary} onRefresh=${refreshSummary} mode=${mode} />`)}
     <section class="panel live-bar" aria-label=${t("sessions.live_follow")}>
       <span class=${"badge live live-" + followState} role="status" aria-live="polite">${followText}</span>
       ${page.done && !retryable && html`<button type="button" class="btn secondary small" ...${helpFor("session.pause")} onClick=${() => setPaused(!paused)}>
@@ -233,11 +260,13 @@ export function SessionDetail({ token, sessionId, onBack, mode = "advanced" }) {
         <${Help} topic="session.retry" compact=${true} />`}
       <${Help} topic="session.live" />
     </section>
-    ${allWarnings.length > 0 && html`<details class="panel" open=${allWarnings.length <= 3}>
+    ${allWarnings.length > 0 && (mode === "simple"
+      ? html`<p class="note small session-simple-warnings">${t("sessions.simple_warnings", { count: allWarnings.length })}</p>`
+      : html`<details class="panel" open=${allWarnings.length <= 3}>
       <summary>${t("sessions.read_warnings")}${allWarnings.length})</summary>
       <${Help} topic="session.warnings" />
       <ul class="warnings">${allWarnings.map((warning) => html`<li key=${warning} class="note small">${warningText(warning)}</li>`)}</ul>
-    </details>`}
+    </details>`)}
     <section class="panel" aria-labelledby="items-title">
       <h4 id="items-title">${t("sessions.content")}</h4>
       <${Help} topic="session.items" />

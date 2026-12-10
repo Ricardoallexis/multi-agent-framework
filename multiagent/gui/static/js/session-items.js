@@ -5,7 +5,7 @@
 import { html } from "../vendor/htm-preact-standalone.module.js";
 import { t, currentLanguage } from "./i18n.js";
 import { routeHref } from "./route.js";
-import { kindLabel, tokensText } from "./session-text.js";
+import { kindLabel, simpleItems, tokensText } from "./session-text.js";
 import { fmtDate } from "./text.js";
 import { foldWork, workLabel } from "./work-fold.js";
 
@@ -23,6 +23,12 @@ function Truncated({ item }) {
 }
 
 function Message({ item, who, mode = "advanced" }) {
+  if (item.internal_prompt && mode === "simple") {   // GUI5-T31a: the prompt the framework wrote shows as one closed line
+    return html`<li class="item msg internal-prompt"><details>
+      <summary>${t("sessions.framework_handed_task")}</summary>
+      <div class="message-text">${item.text}</div><${Truncated} item=${item} />
+    </details></li>`;
+  }
   const usage = item.usage && mode !== "simple" ? tokensText(item.usage, { brief: true }) : "";   // SIM-T03: no tokens in simple mode
   return html`<li class=${"item msg " + item.kind}>
     <div class="item-head"><strong>${who}</strong>${item.model && html`<span class="muted small"> · ${item.model}</span>`}
@@ -109,9 +115,12 @@ function WorkBlock({ block, mode }) {
 }
 
 export function Items({ items, mode = "advanced" }) {
+  // GUI5-T31a: simple mode shows the conversation; system notes, usage and unknown records are counted, not shown.
+  const view = mode === "simple" ? simpleItems(items) : { items, hidden: 0 };
   return html`<ol class="items" aria-label=${t("sessions.content")}>
-    ${foldWork(items).map((block) => (block.fold
+    ${foldWork(view.items).map((block) => (block.fold
       ? html`<${WorkBlock} key=${"w" + block.start} block=${block} mode=${mode} />`
       : html`<${Item} key=${block.index} item=${block.item} mode=${mode} />`))}
+    ${view.hidden > 0 && html`<li class="item note-item hidden-records"><p class="note small">${t("sessions.hidden_records", { count: view.hidden })}</p></li>`}
   </ol>`;
 }

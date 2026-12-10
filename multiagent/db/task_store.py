@@ -455,6 +455,26 @@ class TaskStore:
         return bool(cursor.rowcount)
 
     # -------- team events --------
+    def session_task_titles(self, event_type: str, refs: Iterable[str], *,
+                            conn: sqlite3.Connection | None = None) -> dict[str, dict[str, str]]:
+        """``ref -> {task_id, title, objective}`` of the task that recorded each session (read-only, newest event wins).
+
+        One query per 500 refs. ``team_events`` has no index by ``ref`` (no migration here), so the filter is the event type
+        plus the page's own ids.
+        """
+        wanted = list(dict.fromkeys(refs))
+        found: dict[str, dict[str, str]] = {}
+        with self._reader(conn) as c:
+            for start in range(0, len(wanted), 500):
+                chunk = wanted[start:start + 500]
+                marks = ",".join("?" * len(chunk))
+                for row in c.execute(
+                        f"SELECT e.ref AS ref,t.id AS task_id,t.title AS title,t.objective AS objective "
+                        f"FROM team_events e JOIN tasks t ON t.id=e.task_id WHERE e.type=? AND e.ref IN ({marks}) "
+                        f"ORDER BY e.seq", [event_type, *chunk]):
+                    found[row["ref"]] = {"task_id": row["task_id"], "title": row["title"], "objective": row["objective"]}
+        return found
+
     def latest_project_seq(self, project_id: str, *, conn: sqlite3.Connection | None = None) -> int | None:
         """Last event included in a project's view; ``None`` if the project is absent or archived."""
         with self._reader(conn) as c:

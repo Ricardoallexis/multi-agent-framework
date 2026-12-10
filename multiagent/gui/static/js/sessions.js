@@ -10,7 +10,7 @@ import { navigate, routeHref, threadHref } from "./route.js";
 import { groupRecentEntries } from "./command-palette-model.js";
 import { SessionDetail } from "./session-detail.js";
 import {
-  ROOTS_HELP, SOURCES, SURFACES, modelsText, relativeTime, sessionTitle, sourceLabel, surfaceLabel,
+  ROOTS_HELP, SOURCES, SURFACES, folderName, modelsText, relativeTime, sessionTitle, sourceLabel, surfaceLabel,
   tokensText, warningText,
 } from "./session-text.js";
 import { errorText, fmtDate } from "./text.js";
@@ -98,14 +98,15 @@ function RootsHelp({ hint }) {
 }
 
 function Row({ session, now, mode }) {
-  const where = session.cwd || (session.source === "framework" ? t("sessions.no_folder_run") : t("sessions.no_folder"));
+  const where = (mode === "simple" ? folderName(session.cwd) : session.cwd)   // GUI5-T31a: the name of the folder in simple mode
+    || (session.source === "framework" ? t("sessions.no_folder_run") : t("sessions.no_folder"));
   const content = mode === "simple" ? html`
     <span class="row-top">
       <span class="session-title">${sessionTitle(session)}</span>
       <${StatusChip} status=${session.status} labels="session" />
     </span>
     <span class="row-line small session-simple-meta">
-      <span>${where}</span><span aria-hidden="true"> · </span><span>${sourceLabel(session.source)}</span>
+      <span title=${session.cwd || ""}>${where}</span><span aria-hidden="true"> · </span><span>${sourceLabel(session.source)}</span>
       <span aria-hidden="true"> · </span><span>${relativeTime(session.updated_at, now)} · ${fmtDate(session.updated_at)}</span>
     </span>`
     : html`

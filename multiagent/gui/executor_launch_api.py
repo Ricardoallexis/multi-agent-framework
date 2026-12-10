@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.limits import LIMIT_REASONS, limit_notice
+from ..services.session_titles import short_title
 
 _EXECUTORS = frozenset({"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"})
 _SESSION_SOURCES = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot",
@@ -92,8 +93,9 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         identity = uuid4().hex
         group_id = "GuiExec-" + identity
         task_id = "gui-executor-" + identity
-        services.tasks.create_group(group_id, "Single session with executor", actor="user:operator", authorized=True)
-        services.tasks.create_task(group_id, task_id, "Single session with executor", actor="user:operator",
+        title = short_title(task) or "Single session with executor"  # GUI5-T31a: the person's own words, short
+        services.tasks.create_group(group_id, title, actor="user:operator", authorized=True)
+        services.tasks.create_task(group_id, task_id, title, actor="user:operator",
                                    objective=task, continuity=continuity, file_scope=file_scope)
         try:
             result = await anyio.to_thread.run_sync(lambda: services.executors.run_task(
