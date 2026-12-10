@@ -33,7 +33,7 @@ import {
   officeWorkflowGroups, hasAvailableLocalModel, parseCommand, plusMenuEntries, pickRuns, progress,
   automaticEffortPreferences, limitTimeText, quotaRemainingLines, reduce, runBody, secretResendRequest, selectOrchestratorSuggestion,
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
-  effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
+  effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
@@ -1250,7 +1250,7 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
     <span>${kind === "model" ? displayKnownModel(item.label) : item.label}</span>
   </label>`;
   const panelName = panelRow ? t("new_session.models_of", { app: panelRow.label }) : "";
-  const effortView = panelEfforts(panelRow?.panel.efforts);   // UX-T08: the one place the effort list is read
+  const effortView = panelEfforts(panelRow?.panel.efforts, panelRow?.panel.refused);   // UX-T08: the one place the effort list is read
   const modelSections = [["local_pc", models.filter((item) => item.id === "ollama")],
     ["cloud_services", models.filter((item) => item.id !== "ollama")]];
   return html`<div class=${"ns-executor-menu ns-picker-menu" + (panelRow ? " has-panel" : "")}>
@@ -1314,6 +1314,8 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
         ${effortView.items.map((item) => choice("effort", item))}
       </fieldset>`}
       ${effortView.single && html`<p class="ns-picker-single-effort">${t("model_picker.single_effort", { effort: effortView.single.label })}</p>`}
+      ${effortView.refusedLevels && html`<p class="ns-picker-refused-effort">${t("new_session.effort_refused_note", {
+        app: panelRow.label, level: effortView.refusedLevels.map((value) => effortLabel(value)).join(", "), model: panelRow.panel.model })}</p>`}
     </div>`}
   </div>`;
 }
@@ -1542,8 +1544,10 @@ function SingleExecutorSession({
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
   const models = selectedOption?.models || [];
   const efforts = selectedOption?.efforts || [];
+  // EXA-T20b: a level the app refused with this model counts as the app's default, for the launch, the card and the pill alike.
+  const launchEffort = effectiveEffort({ executorId, selected: { executorId, model, effort }, effortRefused: selectedOption?.effort_refused || {} });
   const choiceReady = Boolean(selectedAvailable && models.includes(model) &&
-    (!efforts.length || effort === "" || efforts.includes(effort)) && !folderBlocked);   // "" = the app's default
+    (!efforts.length || launchEffort === "" || efforts.includes(launchEffort)) && !folderBlocked);   // "" = the app's default
   const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
   const cardReady = followDraft !== null ? Boolean(followDraft.trim()) && !busy : canReview;   // UX-T16b
   // GUI5-T38: why this launch asks first; with no reason, «↑» or Enter launches at once.
@@ -1626,7 +1630,7 @@ function SingleExecutorSession({
     setLimitNotice(null);
     const notice = { type: EXECUTOR_LAUNCH_EVENT, task_id: ref ? launchTaskId(ref) : null };   // GUI5-T39c
     try {
-      const request = launchRequest(executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id, ref));
+      const request = launchRequest(executorLaunchBody(text, executorId, model, launchEffort, acceptWarning, folder?.id, ref));
       // GUI5-T39c: sent; the server makes the task before it starts the app, so the sidebar's read (debounced) finds it.
       publishLocal(notice);
       const result = await request;
@@ -1789,6 +1793,7 @@ function SingleExecutorSession({
   // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
   const current = { executorId, model, effort };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
+    effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
     variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
   const menuRows = choices.map((item) => {
     const option = composer.options.find((candidate) => candidate.executor_id === item.id);
@@ -1923,7 +1928,7 @@ function SingleExecutorSession({
       <dl class="ns-answers">
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${cardApp}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(launched ? chatApp.model : model)}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : effort) ? effortLabel(launched ? chatApp.effort : effort) : t("new_session.default")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : launchEffort) ? effortLabel(launched ? chatApp.effort : launchEffort) : t("new_session.default")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(factsConnection?.quota).join(" · ")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${factsFolder
           ? html`<dd title=${factsFolder.path}>${factsFolder.name || factsFolder.path} (${folderPermissionText(factsFolder)})<span class="ns-folder-path">${factsFolder.path}</span></dd>`

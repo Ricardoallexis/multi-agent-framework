@@ -98,7 +98,7 @@ def test_the_panel_lists_models_then_app_default_and_the_efforts_by_level():
     assert [c["checked"] for c in out["chosen"]["models"]] == [False, True]
     assert [c["checked"] for c in out["chosen"]["efforts"]] == [True, False, False, False, False]
     assert [c["value"] for c in out["high"]["efforts"] if c["checked"]] == ["high"]
-    assert out["none"]["efforts"] == [] and [c["value"] for c in out["none"]["models"]] == ["claude-m"]
+    assert [c["value"] for c in out["none"]["efforts"]] == [""] and [c["value"] for c in out["none"]["models"]] == ["claude-m"]
 
 
 @needs_node
@@ -462,7 +462,7 @@ def test_keyboard_alone_opens_reaches_the_third_app_chooses_model_and_effort_and
     assert out["escList"] == "ns-executor-trigger"
     assert out["hover"] == {"focus": "copilot_cli", "models": ["gpt-a", "gpt-b"]}
     assert out["flyBy"] == "Models of Codex"      # hover intent: a pointer that left before ~140 ms opens nothing
-    assert out["noEfforts"] == {"effortGroup": False}
+    assert out["noEfforts"] == {"effortGroup": True}      # EXA-T20b: only «App default», also with no levels
     assert out["claude"] == {"pill": "Claude · claude-m", "focus": "ns-executor-trigger"}
 
 

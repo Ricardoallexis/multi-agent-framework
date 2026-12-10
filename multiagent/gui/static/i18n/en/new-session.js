@@ -396,6 +396,8 @@ export default {
   "new_session.attempt.waiting_turn": "Waiting for its turn",
   "new_session.attempt.other": "Ended; see the technical details",
   "new_session.app_default_effort": "App default",
+  "new_session.effort_unverified": "not checked",
+  "new_session.effort_refused_note": "{app} refused {level} with {model}; it is no longer offered for this model.",
   "new_session.view_usage": "View usage",
   "new_session.back": "Back",
   "new_session.models_of": "Models of {app}",

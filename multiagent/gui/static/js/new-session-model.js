@@ -245,14 +245,21 @@ function splitVariant(variants, model) {
   return null;
 }
 
-// ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort } } for one app row.
+// ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort }, effortStates, effortRefused } for one
+// app row. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is {model: [levels the app refused]}.
 function pickerContext(ctx) {
-  const { executorId = "", models = [], efforts = [], variants = [], selected = {} } = ctx || {};
+  const { executorId = "", models = [], efforts = [], variants = [], selected = {}, effortStates = {}, effortRefused = {} } = ctx || {};
   const grouped = Array.isArray(variants) && variants.length > 0;
   const mine = Boolean(executorId) && selected?.executorId === executorId;
+  const list = Array.isArray(models) ? models : [];
+  const refusedMap = effortRefused && typeof effortRefused === "object" ? effortRefused : {};
   return {
     grouped, mine, selected: selected || {}, variants: grouped ? variants : [],
-    models: Array.isArray(models) ? models : [], levels: orderEfforts(efforts),
+    models: list, levels: orderEfforts(efforts),
+    states: effortStates && typeof effortStates === "object" ? effortStates : {},
+    refusedOf: (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []),
+    // The model the panel shows efforts for: the chosen one, or the app's first.
+    shown: (c) => (mine && list.includes(selected.model) ? selected.model : list[0] || ""),
     current: grouped && mine ? splitVariant(variants, selected.model) : null,
   };
 }
@@ -271,14 +278,26 @@ export function executorPanel(ctx) {
         : [],
     };
   }
+  // EXA-T20b: «App default» is always first (also with no levels, sent as effort null). A level the app has not been seen to
+  // accept carries `unverified`; the levels the app refused with the shown model are listed in `refused` and panelEfforts
+  // takes them off the list (model-picker-model.js builds the final list).
+  const shown = c.shown(c);
+  const chosen = effectiveEffort(ctx);   // a refused chosen level shows as «App default»
   return {
-    grouped: false,
+    grouped: false, model: shown, refused: c.refusedOf(shown),
     models: c.models.map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model })),
-    efforts: c.levels.length
-      ? [{ value: "", label: t("new_session.app_default_effort"), checked: c.mine && !c.selected.effort },
-        ...c.levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === c.selected.effort }))]
-      : [],
+    efforts: [{ value: "", label: t("new_session.app_default_effort"), checked: c.mine && !chosen },
+      ...c.levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === chosen,
+        unverified: c.states[value] === "unverified" }))],
   };
+}
+
+// The effort a launch sends and the pill shows: the chosen level, or "" (the app's default) when that level is one the app
+// refused with the chosen model (EXA-T20b). The one place that rule lives. ctx: the same as executorPanel's.
+export function effectiveEffort(ctx) {
+  const c = pickerContext(ctx);
+  const effort = c.selected.effort || "";
+  return effort && c.refusedOf(c.selected.model).includes(effort) ? "" : effort;
 }
 
 // What a radio of the panel chooses: { model, effort, done } (done closes the picker) or null for a value it does not have.
@@ -298,10 +317,12 @@ export function pickExecutorChoice(ctx, kind, value) {
   }
   if (kind === "model") {
     if (!c.models.includes(value)) return null;
-    const effort = c.mine && c.levels.includes(c.selected.effort) ? c.selected.effort : "";
+    const effort = c.mine && c.levels.includes(c.selected.effort) && !c.refusedOf(value).includes(c.selected.effort)
+      ? c.selected.effort : "";
     return { model: value, effort, done: !c.levels.length };
   }
-  if (kind !== "effort" || !c.levels.length || (value !== "" && !c.levels.includes(value))) return null;
+  const shown = c.shown(c);
+  if (kind !== "effort" || (value !== "" && (!c.levels.includes(value) || c.refusedOf(shown).includes(value)))) return null;
   const model = c.mine && c.models.includes(c.selected.model) ? c.selected.model : c.models[0];
   return model ? { model, effort: value, done: true } : null;
 }
@@ -319,7 +340,7 @@ export function executorChoiceParts(ctx) {
   const model = c.mine && c.models.includes(c.selected.model) ? c.selected.model : c.models[0];
   if (!model) return [];
   if (!c.levels.length) return [model];
-  const effort = c.mine && c.levels.includes(c.selected.effort) ? c.selected.effort : "";
+  const effort = c.mine && c.levels.includes(c.selected.effort) ? effectiveEffort({ ...ctx, selected: { ...c.selected, model } }) : "";
   return [model, effort ? effortLabel(effort) : t("new_session.default")];
 }
 

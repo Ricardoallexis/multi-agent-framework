@@ -163,11 +163,20 @@ export function orderedPickerGroups(groups) {
 // UX-T08: the effort list of an app panel is read here and only here. An app that admits one effort shows that one button
 // (it is also the app's default) and `single` names it so the panel can say why there is only one.
 // items/efforts: [{ value, label, checked }] as executorPanel builds them («App default» has the value "").
-export function panelEfforts(efforts) {
-  const list = Array.isArray(efforts) ? efforts : [];
+// EXA-T20b: the levels the app refused with the chosen model (`refused`) are not offered, and each `unverified` level carries
+// « · not checked». `refusedLevels` names the removed ones so the panel can say why; it is only present when there are any.
+export function panelEfforts(efforts, refused = []) {
+  const gone = new Set(Array.isArray(refused) ? refused : []);
+  const all = Array.isArray(efforts) ? efforts : [];
+  const list = all.filter((item) => item.value === "" || !gone.has(item.value))
+    .map((item) => (item.unverified ? { ...item, label: `${item.label} · ${t("new_session.effort_unverified")}` } : item));
+  const refusedLevels = all.filter((item) => item.value !== "" && gone.has(item.value)).map((item) => item.value);
+  const extra = refusedLevels.length ? { refusedLevels } : {};
   const levels = list.filter((item) => item.value !== "");
-  if (levels.length === 1) return { items: [{ ...levels[0], checked: list.some((item) => item.checked) }], single: levels[0] };
-  return { items: list, single: null };
+  if (levels.length === 1) {
+    return { items: [{ ...levels[0], checked: list.some((item) => item.checked) }], single: levels[0], ...extra };
+  }
+  return { items: list, single: null, ...extra };
 }
 
 export function groupAgyModels(models) {
