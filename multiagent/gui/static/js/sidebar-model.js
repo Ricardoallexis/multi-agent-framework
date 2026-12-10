@@ -7,7 +7,7 @@ import { statusInfo as runStatus } from "./text.js";
 import { DEFAULT_LABELS, labelEntry, labelSet, statusText } from "./ui/labels.js";
 import { currentMode, visibleIn } from "./gui-mode.js";
 import { t } from "./i18n.js";
-import { APP_NAMES, knownAppName } from "./app-names.js";
+import { APP_NAMES, appKey, knownAppName } from "./app-names.js";
 
 // GUI3-T03: one route per navigation section. Extensions with no group remain reachable in Más.
 // SIM-T02: in simple mode only the sections that say `mode: "simple"` are listed (a pinned advanced one stays pinned, it just is
@@ -80,18 +80,103 @@ export function folderName(path) {
 // Text a screen reader (and the tooltip) gets for a dot: "Trabajando (en ejecución)".
 export const dotText = (dot, detail) => statusText(labelEntry(labelSet("dot"), dot), detail);
 
+/* GUI5-T39c */
+// ONE rule says which registered folder a session or a launch belongs to, so both land in the same group (Copilot's review
+// of the draft: sessions were grouped by the last part of their `cwd`, launches by the folder's registered name):
+//   - a launch belongs to the registered folder of its `folder_id`;
+//   - a session belongs to the registered folder whose `path` equals its `cwd` or contains it; when registered folders
+//     nest, the innermost one (the longest path) wins;
+//   - either one then takes that folder's registered `name` as its group;
+//   - paths are compared as pathKey gives them: "\" and "/" are one separator, a repeated separator counts once and one at
+//     the end does not count; when either path is a Windows path (a drive letter, or any "\"), case does not count either,
+//     as on Windows;
+//   - a session in no registered folder keeps today's group, the last part of its `cwd` (folderName); a launch with no
+//     folder, or whose folder is no longer registered, goes to «Sin proyecto».
+const windowsPath = (path) => /^[a-z]:(?:[\\/]|$)/i.test(path) || path.includes("\\");
+
+export function pathKey(path, fold = windowsPath(String(path ?? ""))) {
+  const text = String(path ?? "").replace(/\\/g, "/");
+  const share = text.startsWith("//") ? "/" : "";   // a network share keeps its "//"
+  const key = share + text.replace(/\/{2,}/g, "/").replace(/\/+$/, "");
+  return fold ? key.toLowerCase() : key;
+}
+
+// Is `path` the folder `root` or inside it?
+export function inFolder(path, root) {
+  const fold = windowsPath(String(path ?? "")) || windowsPath(String(root ?? ""));
+  const inner = pathKey(path, fold);
+  const outer = pathKey(root, fold);
+  return Boolean(inner && outer) && (inner === outer || inner.startsWith(outer + "/"));
+}
+
+// GET /gui/api/project-folders -> {id, path, name} of each registered folder. Names and paths are untrusted text.
+export function folderRows(folders) {
+  return (Array.isArray(folders) ? folders : []).filter((folder) => folder && typeof folder.id === "string" && folder.id)
+    .map((folder) => ({ id: folder.id, path: String(folder.path || ""), name: String(folder.name || "").trim() || folderName(folder.path) }));
+}
+
+// The registered folder (a folderRows row) that holds `cwd`, the innermost one; null when none does.
+export function folderOf(cwd, folders) {
+  let found = null;
+  for (const folder of folders || []) {
+    if (inFolder(cwd, folder.path) && (!found || pathKey(folder.path).length > pathKey(found.path).length)) found = folder;
+  }
+  return found;
+}
+
+// A launch with no folder works in «<local_dir>/executor_runs/task-gui-executor-<hex>» (services/executors.py).
+const LAUNCH_WORKDIR = /(?:^|[\\/])task-gui-executor-[0-9a-f]+[\\/]*$/i;
+
+// The app's own session of a launch the history lists already: its `task_ids` names a listed launch, or its `cwd` is the
+// work folder of a launch with no folder (before the app's session is linked to the task).
+export const isLaunchSession = (session, launchIds) => LAUNCH_WORKDIR.test(String(session.cwd || ""))
+  || (Array.isArray(session.task_ids) && session.task_ids.some((id) => launchIds.has(id)));
+
 // sessions: the "sessions" array of GET /gui/api/sessions. Framework runs that appear there are left out (the runs
 // list has them with their real status), and so are subagents (they belong to their parent session).
-export function sessionItems(sessions) {
+// GUI5-T39c: `launches` (GET /gui/api/executors/launches) leaves out the sessions their rows stand for (isLaunchSession),
+// and `folders` (GET /gui/api/project-folders) gives a session in a registered folder that folder's name (folderOf).
+export function sessionItems(sessions, { launches = [], folders = [] } = {}) {
+  const launchIds = new Set((Array.isArray(launches) ? launches : []).map((launch) => launch?.task_id).filter(Boolean));
+  const registered = folderRows(folders);
   return (sessions || [])
-    .filter((session) => session.source !== "framework" && !session.parent_id)
+    .filter((session) => session.source !== "framework" && !session.parent_id && !isLaunchSession(session, launchIds))
     .map((session) => {
       const dot = sessionDot(session.status);
+      const home = folderOf(session.cwd, registered);
       return {
         key: session.id, kind: "session", app: session.source, title: sessionTitle(session),
-        project: folderName(session.cwd) || noProjectLabel(), folder: session.cwd || "",
+        project: home?.name || folderName(session.cwd) || noProjectLabel(), folder: session.cwd || "",
         dot, detail: sessionStatus(session.status).label, updatedAt: session.updated_at || session.created_at || null,
         route: ["sessions", session.id],
+      };
+    });
+}
+
+// GUI5-T39c: the run status whose words a launch shows, from the task's `status` (or `state`): its dot and detail are a run's.
+const LAUNCH_RUN_STATUS = {
+  blocked: "queued", ready: "queued", open: "queued", claimed: "running", running: "running", validating: "running",
+  paused: "paused", needs_changes: "paused", submitted: "completed", accepted: "completed", failed: "failed", cancelled: "cancelled",
+};
+export const launchRunStatus = (launch) => LAUNCH_RUN_STATUS[launch?.status] || LAUNCH_RUN_STATUS[launch?.state]
+  || String(launch?.status || launch?.state || "");
+
+// launches: the "launches" of GET /gui/api/executors/launches; folders: the registered folders. Each launch is a row with
+// its title, the app it ran in (the app-names.js key), its registered folder's name (folderOf's rule) and the address of
+// its chat, «#new/exec/<task id>».
+export function launchItems(launches, folders = []) {
+  const byId = new Map(folderRows(folders).map((folder) => [folder.id, folder]));
+  return (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id)
+    .map((launch) => {
+      const folder = (launch.folder_id && byId.get(launch.folder_id)) || null;
+      const status = launchRunStatus(launch);
+      const executor = launch.executor_id;
+      return {
+        key: "launch:" + launch.task_id, kind: "launch", app: appKey(executor) || (executor ? String(executor) : "executor"),
+        title: String(launch.title || "").trim() || t("new_session.single_executor_session"),
+        project: folder?.name || noProjectLabel(), folder: folder ? folder.path : "",
+        dot: runDot(status), detail: runStatus(status).label, updatedAt: launch.updated_at || launch.created_at || null,
+        route: ["new/exec", launch.task_id],
       };
     });
 }
@@ -168,9 +253,12 @@ export function buildGroups(items, query = "") {
 
 // Is this item the one the address points at?
 // A thread of simple mode ("new/run") is the route {section: "new", id} that is not a team or a plan.
+// GUI5-T39c: the chat of a launch ("new/exec") is the route {section: "new", kind: "exec", id}.
 export const isCurrent = (item, route) => (item.route[0] === "new/run"
   ? route.section === "new" && !route.kind && route.id === item.route[1]
-  : route.section === item.route[0] && route.id === item.route[1]);
+  : item.route[0] === "new/exec"
+    ? route.section === "new" && route.kind === "exec" && route.id === item.route[1]
+    : route.section === item.route[0] && route.id === item.route[1]);
 
 // Counts of one group in display order, only the apps that have items: [{ app, label, count }].
 export function countsOf(group) {

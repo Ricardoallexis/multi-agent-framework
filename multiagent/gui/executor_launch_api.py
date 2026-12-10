@@ -6,16 +6,21 @@ from __future__ import annotations
 from uuid import uuid4
 
 import anyio
-from fastapi import APIRouter, Response
+from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..services.errors import INVALID_REQUEST, ServiceError
+from ..services.executors import ROUTING_EVENT
 from ..services.limits import LIMIT_REASONS, limit_notice
 from ..services.session_titles import short_title, task_title
 
 _EXECUTORS = frozenset({"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"})
 _SESSION_SOURCES = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot",
                     "antigravity_cli": "antigravity"}
+# GUI5-T39c: every launch makes its own group «GuiExec-<ref>» with one task «gui-executor-<ref>» (see ``launch`` below).
+LAUNCH_GROUP_PREFIX = "GuiExec-"
+LAUNCH_LIST_DEFAULT = 50
+LAUNCH_LIST_MAX = 100
 
 
 class ExecutorLaunchBody(BaseModel):
@@ -189,3 +194,32 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
     def get_launch_status(task_id: str):
         """Return the task, attempt and latest submitted result without launching anything."""
         return launch_status(task_id)
+
+    @api.get("/executors/launches")
+    def list_launches(limit: int = Query(LAUNCH_LIST_DEFAULT, ge=1, le=LAUNCH_LIST_MAX)):
+        """GUI5-T39c: the launches of "Single session", newest first, for the history on the left. Read only.
+
+        Only the tasks of the launch groups (``GuiExec-``, case counts) are picked, in SQL, before any task view is built,
+        so the other tasks cost nothing. A launch refused before it started (cancelled with no attempt: the page gave the
+        text back to the box) is no chat and is left out. ``executor_id`` is the app the last attempt was routed to, or
+        the one its hold names, else ``None``."""
+        with services.tasks.store.db.connect() as conn:
+            ids = [row["id"] for row in conn.execute(
+                "SELECT id FROM tasks WHERE group_id GLOB ? AND NOT (state='cancelled' AND attempt=0) "
+                "ORDER BY rowid DESC LIMIT ?", (LAUNCH_GROUP_PREFIX + "*", limit))]
+            routed: dict[str, str] = {}
+            if ids:
+                marks = ",".join("?" * len(ids))
+                for row in conn.execute(f"SELECT task_id, ref FROM team_events WHERE type=? AND task_id IN ({marks}) "
+                                        "ORDER BY seq", (ROUTING_EVENT, *ids)):
+                    routed[row["task_id"]] = row["ref"]
+        launches = []
+        for task_id in ids:
+            task = services.tasks.get_task(task_id)
+            continuity = task.get("continuity") or {}
+            hold = continuity.get("hold") if isinstance(continuity.get("hold"), dict) else {}
+            launches.append({"task_id": task_id, "title": task_title(task), "state": task["state"], "status": task["status"],
+                             "folder_id": continuity.get("folder_id"),
+                             "executor_id": routed.get(task_id) or hold.get("executor_id") or None,
+                             "created_at": task["created_at"], "updated_at": task["updated_at"]})
+        return {"launches": launches}

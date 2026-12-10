@@ -5,10 +5,10 @@
 // inside <nav id="sidebar">. Names, titles and folders are untrusted text: they are only ever rendered as text nodes.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet } from "./api.js";
-import { debounce, subscribe } from "./bus.js";
+import { debounce, EXECUTOR_LAUNCH_EVENT, subscribe } from "./bus.js";
 import { Help, helpFor } from "./help.js";
 import { requestQuickGuide } from "./quick-guide-model.js";   // GUI4-T06
-import { navigate, officeHref, routeHref, NEW_SECTION } from "./route.js";
+import { navigate, officeHref, parseRoute, routeHref, NEW_SECTION } from "./route.js";
 import { CommandPalette } from "./command-palette.js";
 import { helpEntries, isPaletteKey, itemEntries, sectionEntries } from "./command-palette-model.js";
 import { isRegisteredView, registeredViews } from "./extensions.js";
@@ -16,7 +16,7 @@ import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, buildGroups, countsOf, isCurrent, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
+import { activityItems, appLabel, buildGroups, countsOf, folderRows, isCurrent, launchItems, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, projectRows, runItems, sessionItems, sessionRootsHint } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeSectionOpen } from "./shell-state.js";
@@ -27,6 +27,8 @@ import { t } from "./i18n.js";
 
 const SESSION_LIMIT = 100;
 const RUN_LIMIT = 50;
+const LAUNCH_LIMIT = 50;        // GUI5-T39c: the launches of «Single session» (the route gives up to 100)
+const FOLDERS_PATH = "/gui/api/project-folders";
 const EVENT_DEBOUNCE_MS = 1500; // runs change with the event stream
 const REFRESH_MS = 60000;       // sessions of the apps are files: they are looked at again once a minute
 
@@ -49,7 +51,7 @@ function Item({ item, current, now }) {
   </li>`;
 }
 
-function Group({ group, route, now }) {
+function Group({ group, route, fresh, now }) {
   const counts = countsOf(group);
   return html`<details class="group" open>
     <summary class="group-head" title=${group.folders.join("\n") || group.name}>
@@ -58,7 +60,7 @@ function Group({ group, route, now }) {
         <span aria-hidden="true">${entry.label} ${entry.count}</span><span class="sr-only">${t("shell.group_count", { count: entry.count, label: entry.label })}</span></span>`)}</span>
     </summary>
     <ul class="group-items">
-      ${group.items.map((item) => html`<${Item} key=${item.key} item=${item} current=${isCurrent(item, route)} now=${now} />`)}
+      ${group.items.map((item) => html`<${Item} key=${item.key} item=${item} current=${isCurrent(item, route) || isCurrent(item, fresh)} now=${now} />`)}
     </ul>
   </details>`;
 }
@@ -123,7 +125,7 @@ function OfficeRow({ office, token, plan, mode }) {
 }
 
 export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
-  const [data, setData] = useState({ sessions: [], runs: [], hint: null, failed: [], loaded: false });
+  const [data, setData] = useState({ sessions: [], runs: [], launches: [], hint: null, failed: [], loaded: false });
   const [activityData, setActivityData] = useState({ projects: [], loaded: false, loading: false, failed: false });
   const [activitiesMode, setActivitiesMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -131,36 +133,52 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   const [noticeSeen, setNoticeSeen] = useState(readMoreNoticeSeen);
   const [moreOpen, setMoreOpen] = useState(false);
   const [now, setNow] = useState(Date.now());
-  const [lists, setLists] = useState({ offices: [], projects: [] });   // GUI4-T03: the rows of «Oficinas» and «Proyectos»
+  const [, setNotices] = useState(0);   // GUI5-T39c: a launch notice draws the list again, so `fresh` below reads the address as it is
+  const [lists, setLists] = useState({ offices: [], projects: [], folders: [] });   // GUI4-T03: the rows of «Oficinas» and «Proyectos»
   const ticket = useRef(0);
   const activityTicket = useRef(0);
   const start = useStartStatus(token);   // INI-T03: one shared request; «Inicio» leads the list while a step is missing
   useEffect(() => { refreshStart(token); }, [route.section]);
 
+  // GUI5-T39c: the launches of «Single session» are read with the sessions and the runs; a read that fails keeps the rows
+  // it had and adds no alert. The ages are counted from each read, so a launch made a moment ago says «ahora».
   async function load() {
     const mine = ++ticket.current;
-    const [sessions, runs] = await Promise.allSettled([
+    const [sessions, runs, launches] = await Promise.allSettled([
       apiGet("/gui/api/sessions?limit=" + SESSION_LIMIT, token),
       apiGet("/gui/api/runs?limit=" + RUN_LIMIT, token),
+      apiGet("/gui/api/executors/launches?limit=" + LAUNCH_LIMIT, token),
     ]);
     if (mine !== ticket.current) return;
     const ok = (result) => result.status === "fulfilled";
+    setNow(Date.now());
     setData((previous) => ({
       sessions: ok(sessions) ? sessions.value.sessions : previous.sessions,
       hint: ok(sessions) ? sessions.value.hint || null : previous.hint,
       runs: ok(runs) ? runs.value : previous.runs,
+      launches: ok(launches) && Array.isArray(launches.value?.launches) ? launches.value.launches : previous.launches,
       failed: [ok(sessions) ? "" : t("shell.sessions"), ok(runs) ? "" : t("shell.runs")].filter(Boolean),
       loaded: true,
     }));
   }
 
+  // GUI5-T39c: the registered folders name the groups of the launches and of the sessions inside them (sidebar-model.js).
+  async function loadFolders() {
+    try {
+      const answer = await apiGet(FOLDERS_PATH, token);
+      setLists((previous) => ({ ...previous, folders: folderRows(answer?.folders) }));
+    } catch (_) { /* the folders it had stay */ }
+  }
+
   // «Oficinas» and «Proyectos» are read from the same routes as their views; a list that cannot be read stays as it was.
   async function loadLists() {
+    loadFolders();
     const [offices, projects] = await Promise.allSettled([
       apiGet("/gui/api/offices", token),
       apiGet("/gui/api/projects", token),
     ]);
     setLists((previous) => ({
+      ...previous,
       offices: offices.status === "fulfilled" ? officeRows(offices.value?.offices) : previous.offices,
       projects: projects.status === "fulfilled" ? projectRows(projects.value?.projects) : previous.projects,
     }));
@@ -196,8 +214,12 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   useEffect(() => { if (status === "connected") { load(); loadLists(); } }, [status]);
   useEffect(() => {
     const refresh = debounce(load, EVENT_DEBOUNCE_MS);
-    const off = subscribe(() => refresh());
-    return () => { off(); refresh.cancel(); };
+    const refreshFolders = debounce(loadFolders, EVENT_DEBOUNCE_MS);   // GUI5-T39c: a launch may use a folder chosen just now
+    const off = subscribe((event) => {
+      refresh();
+      if (event && event.type === EXECUTOR_LAUNCH_EVENT) { refreshFolders(); setNotices((count) => count + 1); }
+    });
+    return () => { off(); refresh.cancel(); refreshFolders.cancel(); };
   }, [token]);
   useEffect(() => {
     const timer = setInterval(() => { setNow(Date.now()); load(); loadLists(); }, REFRESH_MS);
@@ -208,10 +230,14 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     else activityTicket.current += 1;
   }, [activitiesMode, token]);
 
-  const items = activitiesMode
-    ? activityItems(activityData.projects)
-    : sessionItems(data.sessions).concat(runItems(data.runs, mode));
+  // GUI5-T39c: each launch is a row in its folder's group; the app sessions its rows stand for are left out.
+  const historyItems = sessionItems(data.sessions, { launches: data.launches, folders: lists.folders })
+    .concat(launchItems(data.launches, lists.folders), runItems(data.runs, mode));
+  const items = activitiesMode ? activityItems(activityData.projects) : historyItems;
   const groups = buildGroups(items);
+  // GUI5-T39c: a launch puts its address in with history.replaceState, which fires no hashchange, so `route` (and the chat,
+  // which the route's counter keys) stay as they were. The row is current when the route OR the address as it is now says so.
+  const fresh = typeof location === "undefined" ? route : parseRoute(location.hash);
   const shown = groups.reduce((total, group) => total + group.items.length, 0);
   const [recentExpanded, setRecentExpanded] = useState(false);
   const recent = limitRows(latestFirst(groups.flatMap((group) => group.items)), recentExpanded);
@@ -285,7 +311,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     });
     return () => { active = false; };
   }, [paletteOpen, token, paletteOfficeIds]);
-  const paletteItems = itemEntries(sessionItems(data.sessions).concat(runItems(data.runs, mode)), mode, { recent: true, now });
+  const paletteItems = itemEntries(historyItems, mode, { recent: true, now });
   const paletteEntries = [
     ...sectionEntries(navigation, pendingTabs(registeredViews().filter((view) => visibleIn(view, mode)), [], false)
       .map((tab) => ({ ...tab, route: tabRoute(tab.id) })), mode, {
@@ -356,7 +382,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     ${!activitiesMode && data.failed.length > 0 && html`<p class="message error small" role="alert">${t("shell.list_read_failed", { kinds: data.failed.join(t("shell.or")) })}</p>`}
     ${!activitiesMode && data.loaded && data.hint && data.sessions.length === 0 && html`<p class="muted small">${t(sessionRootsHint(mode))}</p>`}
     <div class="side-groups">
-      ${recentGroups.map((group) => html`<${Group} key=${group.key} group=${group} route=${route} now=${now} />`)}
+      ${recentGroups.map((group) => html`<${Group} key=${group.key} group=${group} route=${route} fresh=${fresh} now=${now} />`)}
     </div>
         ${(recent.hidden > 0 || (recentExpanded && shown > LIST_LIMIT)) && html`<button type="button" class="show-list-more" data-help-exempt="navigation"
           aria-expanded=${recentExpanded ? "true" : "false"} onClick=${() => setRecentExpanded((value) => !value)}>${recentExpanded ? t("shell.show_fewer") : t("shell.show_more", { count: recent.hidden })}</button>`}

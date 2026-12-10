@@ -198,8 +198,11 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
     «Evaluación», «Equipos», «Planes», «Mapa» and «Personalizar», plus any extension view
     that declares no group. A section you pin in «Personalizar» moves from «Más» to the
     fixed rows. Each section appears once and keeps its own route, so nothing is removed;
-  - the sessions of Claude, Codex and Copilot plus the framework runs, grouped by project
-    (the folder name of a session, the project name of a run). The list header has
+  - the sessions of Claude, Codex and Copilot plus the framework runs, grouped by project:
+    a session inside a registered project folder (its folder or one inside it; on Windows case does
+    not count) takes that folder's registered name, other sessions the name of their folder; a run the
+    project name of its run; a «Single session» launch the registered name of its folder, or «No project».
+    The list header has
     «Actividades» (a toggle, `aria-pressed`, that lists open activities instead) and
     «Ver todas» (opens «Sesiones»). Each item has a status dot (working, finished, error;
     also written as text for screen readers) and each group counts its items per app;
@@ -210,7 +213,8 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
   Puedes fijarlas en la barra.» It goes away with «Entendido» or when «Más» is opened, and
   the browser remembers that. Without storage it shows on every load and can be closed.
 
-  The sidebar uses `/gui/api/sessions` and `/gui/api/runs`; the work map (`#map`, below)
+  The sidebar uses `/gui/api/sessions`, `/gui/api/runs`, `/gui/api/executors/launches` and
+  `/gui/api/project-folders`; a read that fails keeps the rows it had; the work map (`#map`, below)
   shows projects, stages and tasks. `GET /gui/api/sessions/counts` returns totals per
   source and status for other clients. Session readers keep a bounded per-file index (up
   to 5,000 entries) and reuse source listings for 2 seconds, so a transcript that only
@@ -450,6 +454,8 @@ last-attempt lines as a small bubble and the card only folds the raw values. Run
 or change the app's own settings.
 
 From the click, the address becomes the chat's own, `#new/exec/<task id>`, set with `history.replaceState`: no `hashchange`, and the chat does not move. A reload, Back or Forward to that address opens the same chat. It reads `GET /gui/api/executors/launch/{task_id}` once, then every 4 s until the task ends, and shows the person's text, the app's status bubble and the answer. The chat's heading is the launch's title. The pill (app · model · effort of the launch) is read-only and is hidden when the task has no routing, the box stays disabled, and «Start over» goes back to `#new`. Going to `#new` (the sidebar's «New session», a link or Back) from a live chat gives a fresh, empty composer; a run that is still going keeps running on the server. An address that is not a launch (`gui-executor-…`), or a launch that does not exist, shows «This chat was not found.» with a link to `#new`.
+
+Each launch is a row of «Recientes» on the left, with its title, app, age and status dot (the words of a run), in the group of its registered folder, or «No project» when it has none or the folder was removed. The page tells the sidebar at the click, at the first status read and at the end, so the row appears within about 2 s; the chat does not move. The app's own session for that launch is not a second row once it is linked to the task, or when it ran in the launch's work folder; while an app runs in a registered folder, its session may show as a second row in the same group until the attempt ends. A click on the row opens `#new/exec/<task id>` and marks it `aria-current` (also right after a launch, from the address as it is).
 
 **The chat follows the run.** After **Lanzar** or «Continuar una ejecución», the
 column stays in «Nueva sesión» and follows the run at `#new/run/<run id>`
@@ -1014,6 +1020,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/setup/console` | State of the latest console: `none`, `open`, `closed` (with the exit code and the new measurement) or `failed` (read only). |
 | `POST /gui/api/executors/launch` | Launch a «Sesión única» task with an executor; the body needs `confirmed: true` (otherwise 409 `confirmation_required`) and Copilot needs a `model`. It creates the task and calls the executor service with its checks. An optional `launch_ref` (32 lowercase hex) names the task `gui-executor-<launch_ref>`; a reused one answers 409 `launch_ref_used` and creates nothing, a malformed one 422. It grants nothing: the token and `confirmed: true` still decide. |
 | `GET /gui/api/executors/launch/{task_id}` | Status of that task and its attempts, for the follow-up in the chat, also while the launch request is open (404 until the task exists; read only). It also returns `request`: the title (a short one from the text when the task kept the old fixed title), the objective, and the `executor_id`, `model`, `effort` and `folder_id` the launch used, so its chat can be opened again. |
+| `GET /gui/api/executors/launches` | The «Single session» launches, newest first (`limit` 1–100, default 50; 422 above 100): `task_id`, `title`, `state`, `status`, `folder_id`, `executor_id` (the app the last attempt was routed to), `created_at`, `updated_at`. A launch refused before it started is left out. Read only; only the launch groups are read. |
 | `GET /gui/api/composer/executors` | Models and efforts that each enabled executor admits, for the executor choice. |
 | `GET /gui/api/runs/{id}/usage` | Token and cost details for the right panel. |
 | `GET /gui/api/runs/{id}/steps/{step_id}/attempts` | Completed attempts of one step (producer, input, output, review, tokens). |

@@ -9,6 +9,7 @@
 // without a valid proposal the words are compared with names and descriptions, and the chat says which one it used.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
+import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
 import { Help, helpFor } from "./help.js";
@@ -1318,6 +1319,21 @@ function SingleExecutorSession({
     };
   }, [reopenId]);
 
+  // GUI5-T39c: the history on the left hears of this launch at once (bus.js), not at its next minute: at the click and on a
+  // refusal (post below), when the first read of the launch answers (its task exists) and when it ends. A reopened chat only
+  // tells the end it sees. The notice only makes the sidebar read again: nothing here moves the chat or the address.
+  const announced = useRef({ id: "", state: null });   // the launch told about and the last state seen
+  useEffect(() => {
+    const seen = tracking.data?.task;
+    if (!followId || !seen || (seen.task_id && seen.task_id !== followId)) return;
+    const before = announced.current.id === followId ? announced.current.state : null;
+    announced.current = { id: followId, state: seen.state };
+    const ended = TRACK_FINAL_STATES.includes(seen.state);
+    if (before === null ? !reopenId : ended && !TRACK_FINAL_STATES.includes(before)) {
+      publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: followId });
+    }
+  }, [tracking.data, followId, reopenId]);
+
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
     const heading = t("new_session.single_executor_session");
@@ -1401,12 +1417,16 @@ function SingleExecutorSession({
     setBusy(true);
     setLaunchError(null);
     setLimitNotice(null);
+    const notice = { type: EXECUTOR_LAUNCH_EVENT, task_id: ref ? launchTaskId(ref) : null };   // GUI5-T39c
     try {
-      const result = await apiPost(
+      const request = apiPost(
         EXECUTOR_LAUNCH_PATH,
         token,
         executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id, ref),
       );
+      // GUI5-T39c: sent; the server makes the task before it starts the app, so the sidebar's read (debounced) finds it.
+      publishLocal(notice);
+      const result = await request;
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
       setLaunched({ task_id: result.task_id, launch: result.launch });
@@ -1421,6 +1441,7 @@ function SingleExecutorSession({
       setReady(false);
       setSentTask("");
       onTaskChange(text);
+      publishLocal(notice);                          // GUI5-T39c: a refused launch is no row of the history
     } finally {
       posting.current = false;
       setBusy(false);
