@@ -530,8 +530,8 @@ export default {
     "title": "Lanzar con un ejecutor",
     "hint": "Revisa ejecutor, modelo, esfuerzo y cuota antes de aprobar.",
     "more": [
-      "La tarea y la selección no inician nada; primero se muestra una confirmación con los ajustes y la cuota restante.",
-      "Solo «Aprobar y lanzar» envía la confirmación explícita al servidor.",
+      "Enviar lanza con lo que ves en «Dónde»: app, modelo, esfuerzo, cuota y carpeta. Tu envío es la aprobación.",
+      "Solo pide confirmar si la tarea puede editar la carpeta, si la cuota está casi agotada o si la app trae un aviso de cuota.",
       "Antigravity muestra su aviso y respeta el interruptor, el uso de créditos desactivado y sus pisos de cuota.",
       "El seguimiento consulta el estado de la tarea y enlaza su sesión en Sesiones."
     ]

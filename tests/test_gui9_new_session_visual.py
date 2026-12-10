@@ -754,10 +754,9 @@ def test_a_launch_saves_the_context_it_used_on_the_folder():
       await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("gpt-test"), 5000, "model");
       type(root, "Fix the page title");
       await pause();
-      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
-      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "executor confirmation");
       const executor = calls.length;
-      click(buttonNamed(byClass(root, "ns-confirm"), "Approve and launch"));
+      // GUI5-T38: a read-only folder and nothing else that asks: «↑» is the approval and launches at once.
+      byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
       await waitUntil(() => folderCalls(executor).length > 0, 5000, "context saved after the executor launch");
       console.log(JSON.stringify({ singleCalls, executorCalls: folderCalls(executor) }));
       render(null, root);

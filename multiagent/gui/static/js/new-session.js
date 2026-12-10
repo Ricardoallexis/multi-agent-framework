@@ -33,6 +33,7 @@ import {
   automaticEffortPreferences, limitTimeText, quotaRemainingLines, reduce, runBody, secretResendRequest, selectOrchestratorSuggestion,
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
   effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
+  launchConfirmLines, launchConfirmReasons,   // GUI5-T38
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -610,7 +611,8 @@ function FolderSessions({ folder, state }) {
 
 // GUI3-T06: the same task box is used by all three flows; its controls only choose or navigate.
 // GUI5-T26: the «Folder» row comes first; while the chosen folder cannot be reached, nothing is sent from the box.
-// GUI5-T30: a single session brings its own «↑» (sendControl, with its help in sendHelp): it opens the review, never a run.
+// GUI5-T30: a single session brings its own «↑» (sendControl, with its help in sendHelp): with a model it opens the review,
+// never a run; with an executor it is the approval and launches (GUI5-T38), unless a reason asks to confirm first.
 function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
   folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
@@ -754,11 +756,14 @@ function SinglePicker({ kind, id, popoverId, label, text, disabled = false, cont
 }
 
 // GUI5-T30: «Where» under the box of both single sessions, as in the Coordinator.
-function SingleWhere({ project, folder, folderText, mock }) {
-  return html`<div class="ns-where" role="status" aria-label=${t("new_session.where")}>
+// GUI5-T38: with an executor, `summary` is what a send approves, on one line. Where it does not fit (a phone) it is cut with
+// «…»; its title and the accessible name keep the whole line.
+function SingleWhere({ project, folder, folderText, mock, summary = "" }) {
+  return html`<div class="ns-where" role="status" aria-label=${summary ? t("new_session.where") + ": " + summary : t("new_session.where")}>
+      ${summary ? html`<span class="ns-where-line" title=${summary}><strong>${t("new_session.where")}:</strong> ${summary}</span>` : html`
       <span><strong>${t("new_session.where")}:</strong> ${project || t("new_session.no_office")}</span>
       ${folder && html`<span class="ns-where-separator" aria-hidden="true"></span>
-      <span title=${folder.path}>${folderText}</span>`}
+      <span title=${folder.path}>${folderText}</span>`}`}
       ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
       <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`;
@@ -1168,9 +1173,13 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
 
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
 // GUI5-T30: the same screen as the single session with a model. The executors, the model and the effort live in the pill's
-// popover; «↑» or Enter shows the task and the review card above the box, and only «Approve and launch» starts the executor.
-// The tracking card names the state and the last attempt in plain words; the raw values stay under «Technical details»
-// (open by default in advanced mode). The box stays; «Start over» clears the screen after a launch.
+// popover. The tracking card names the state and the last attempt in plain words; the raw values stay under «Technical
+// details» (open by default in advanced mode). The box stays; «Start over» clears the screen after a launch.
+// GUI5-T38: «Where» shows what a send approves (app · model · effort · quota · folder and its permission), and «↑» or Enter is
+// the approval: the text moves to the person's bubble, the box empties and the launch starts with the same body, token and
+// `confirmed: true` as «Approve and launch». The card still comes first, with one line per reason, when the task can edit the
+// folder, the quota is nearly used up or the app brings a quota warning (launchConfirmReasons). A refused launch gives
+// the text back to the box, and only one launch is posted at a time.
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
@@ -1190,6 +1199,8 @@ function SingleExecutorSession({
   const [launched, setLaunched] = useState(null);
   const [tracking, setTracking] = useState({ data: null, error: null });
   const [menuSeq, setMenuSeq] = useState(0);   // GUI5-T36: after tracking, so the seeded-hook tests keep their positions
+  const [sentTask, setSentTask] = useState("");   // GUI5-T38: the text in the person's bubble (last, for the same reason)
+  const posting = useRef(false);                   // GUI5-T38: one launch POST at a time (two clicks, a repeated Enter)
 
   useEffect(() => {
     let active = true;
@@ -1228,12 +1239,24 @@ function SingleExecutorSession({
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
   const models = selectedOption?.models || [];
   const efforts = selectedOption?.efforts || [];
-  const canReview = Boolean(task.trim() && selectedAvailable && models.includes(model) &&
-    (!efforts.length || effort === "" || efforts.includes(effort)) && !busy && !folderBlocked);   // "" = the app's default
+  const choiceReady = Boolean(selectedAvailable && models.includes(model) &&
+    (!efforts.length || effort === "" || efforts.includes(effort)) && !folderBlocked);   // "" = the app's default
+  const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
+  // GUI5-T38: why this launch asks first; with no reason, «↑» or Enter launches at once.
+  const confirmReasons = launchConfirmReasons({ folder, connection: selectedConnection, choice: selected });
 
   const updateTask = (value) => {
     onTaskChange(value);
   };
+
+  // GUI5-T38: a card closed without a launch gives the sent text back to the box.
+  function backToBox() {
+    if (ready && !launched && sentTask) {
+      onTaskChange(sentTask);
+      setSentTask("");
+    }
+    setReady(false);
+  }
 
   // GUI5-T36: the picker passes the model and effort it chose; otherwise the first model and the app's default effort.
   function chooseExecutor(id, nextModel = null, nextEffort = "") {
@@ -1241,13 +1264,13 @@ function SingleExecutorSession({
     setExecutorId(id);
     setModel(nextModel ?? (option?.models?.[0] || ""));
     setEffort(nextEffort);
-    setReady(false);
+    backToBox();
     setLaunchError(null);
     setLimitNotice(null);
   }
 
   function selectSuggestion(item) {
-    const next = selectSingleExecutorSuggestion(item, task);
+    const next = selectSingleExecutorSuggestion(item, task || sentTask);
     if (next.target === "single") {
       if (onSwitchModel) onSwitchModel(next.provider, next.task);
       return;
@@ -1256,22 +1279,24 @@ function SingleExecutorSession({
   }
 
   function edit() {
-    setReady(false);
+    backToBox();
     setLaunchError(null);
     setLimitNotice(null);
   }
 
-  async function launch() {
-    if (!ready || !canReview || busy) return;
+  // GUI5-T38: the launch POST, the same body as before. Only the card's button accepts agy's floor warning, as before; a
+  // refused launch (409, 422, a limit) shows today's error and gives the whole text back to the box.
+  async function post(text, acceptWarning) {
+    if (posting.current) return;
+    posting.current = true;
     setBusy(true);
     setLaunchError(null);
     setLimitNotice(null);
     try {
-      const acceptWarning = executorId === "antigravity_cli" && Boolean(selectedConnection?.warning);
       const result = await apiPost(
         EXECUTOR_LAUNCH_PATH,
         token,
-        executorLaunchBody(task, executorId, model, effort, acceptWarning, folder?.id),
+        executorLaunchBody(text, executorId, model, effort, acceptWarning, folder?.id),
       );
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
@@ -1282,13 +1307,38 @@ function SingleExecutorSession({
       const err = asError(failure);
       setLaunchError(err);
       if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, connections));
-    } finally { setBusy(false); }
+      setReady(false);
+      setSentTask("");
+      onTaskChange(text);
+    } finally {
+      posting.current = false;
+      setBusy(false);
+    }
+  }
+
+  async function launch() {   // the card's «Approve and launch»
+    if (!ready || !canReview || busy) return;
+    await post(sentTask, executorId === "antigravity_cli" && Boolean(selectedConnection?.warning));
+  }
+
+  // GUI5-T38: «↑» or Enter. The text moves to the bubble and the box empties; the card shows when a reason asks for it,
+  // otherwise this send is the approval and the launch starts now.
+  function send(value) {
+    const text = typeof value === "string" ? value : task;
+    if (!text.trim() || !choiceReady || busy || ready || launched || posting.current) return;
+    setSentTask(text);
+    onTaskChange("");
+    setLaunchError(null);
+    setLimitNotice(null);
+    if (confirmReasons.length > 0) setReady(true);
+    else post(text, false);
   }
 
   function startOver() {   // GUI5-T30: after a launch, a clean screen with the same executor, model and effort
     setLaunched(null);
     setTracking({ data: null, error: null });
     setReady(false);
+    setSentTask("");
     setLaunchError(null);
     setLimitNotice(null);
     onTaskChange("");
@@ -1311,8 +1361,9 @@ function SingleExecutorSession({
   };
   const activeLimit = limitNotice || (selectedConnection?.limit ? buildLimitNotice(selectedConnection.limit, connections) : null);
   const simple = currentMode() === "simple";
-  const welcome = !ready && !launched;
+  const welcome = !ready && !launched && !busy;
   const executorName = selected?.label || executorLabels[executorId] || executorId;
+  const reasonLines = launchConfirmLines(confirmReasons, { folder, connection: selectedConnection, app: executorName });
   // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
   const current = { executorId, model, effort };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
@@ -1330,8 +1381,11 @@ function SingleExecutorSession({
       quotaLines: quotaRemainingLines(connection?.quota), panel: executorPanel(context),
       pick: (kind, value) => pickExecutorChoice(context, kind, value) };
   });
-  const pillText = executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))].join(" · ")
-    : t("new_session.choose_executor");
+  const choiceParts = executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))] : [];
+  const pillText = executorId ? choiceParts.join(" · ") : t("new_session.choose_executor");
+  // GUI5-T38: «Where» names what a send approves; the quota only with a real figure («X % used (Y % left)»), never «0 %».
+  const whereSummary = [...choiceParts, executorQuotaShort(selectedConnection)?.text,
+    folder ? folderExecutorWhereText(folder) : t("new_session.where_folder_none")].filter(Boolean).join(" · ");
   const executorControl = html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
     label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched)} ownFocus=${true}
     onOpen=${() => setMenuSeq((value) => value + 1)} content=${(close, open) => html`<${ExecutorMenu} key=${menuSeq}
@@ -1366,13 +1420,16 @@ function SingleExecutorSession({
       <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
-    ${(ready || launched) && html`<${Messages} messages=${[{ id: "task", role: "user", text: task }]} />`}
+    ${(ready || launched || busy) && html`<${Messages} messages=${[{ id: "task", role: "user", text: sentTask || task }]} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
+    ${busy && !ready && html`<p class="muted small ns-launching" role="status">${t("new_session.launching")}</p>`}
     ${ready && !launched && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
       ${simple
         ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
         : html`<h4>${t("new_session.confirm_this_launch")}</h4>`}
+      ${reasonLines.length > 0 && html`<ul class="ns-confirm-reasons" aria-label=${t("new_session.confirm_reasons")}>
+        ${reasonLines.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
       <dl class="ns-answers">
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${executorName}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
@@ -1381,7 +1438,7 @@ function SingleExecutorSession({
         <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${folder
           ? html`<dd title=${folder.path}>${folder.name || folder.path} (${folderPermissionText(folder)})<span class="ns-folder-path">${folder.path}</span></dd>`
           : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
-        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${task}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${sentTask}</dd></div>
       </dl>
       ${selected?.warning && html`<p class="notice ns-picker-notice" role="status">${selected.warning}</p>`}
       ${selected?.agyNotice && html`<p class="notice ns-picker-notice">${selected.agyNotice}</p>`}
@@ -1423,7 +1480,7 @@ function SingleExecutorSession({
       })}
     </section>`}
     <${SessionBox} task=${task} onTask=${(value) => { updateTask(value); edit(); }}
-      onSubmit=${() => { if (canReview) setReady(true); }} disabled=${ready || busy || Boolean(launched)}
+      onSubmit=${send} disabled=${ready || busy || Boolean(launched)}
       label=${t("new_session.task")} placeholder=${t("new_session.task_placeholder")} rows=${5} maxLength=${4000} executorActive=${true}
       mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${executorControl}
@@ -1431,9 +1488,9 @@ function SingleExecutorSession({
       project=${project} projects=${projects} onProject=${onProject}
       showProject=${false} onExecutor=${() => {}} onForm=${onForm}
       sendControl=${html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
-        label=${t("new_session.review_and_launch")} topic="chat.executor_launch" />`}
+        label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
-    <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${mock} />
+    <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${mock} summary=${whereSummary} />
     ${welcome && followUp}
     ${mock && !simple && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${launched && html`<div class="ns-tools">

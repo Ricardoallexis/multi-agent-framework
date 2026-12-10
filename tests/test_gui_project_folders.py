@@ -601,11 +601,8 @@ def test_the_executor_session_launches_in_the_chosen_folder():
         const term = allElements(byClass(root, "ns-confirm")).find((node) => node.localName === "dt" && node.textContent === name);
         return term ? term.parentNode.childNodes.find((node) => node.localName === "dd") : null;
       };
-      submit();
-      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "confirmation without a folder");
-      const noFolder = row("Folder").textContent;
-      click(buttonNamed(byClass(root, "ns-confirm"), "Edit"));
-      await waitUntil(() => Boolean(byClass(root, "ns-folder-bar")), 5000, "the box again");
+      // GUI5-T38: without a folder (and nothing else that asks) «↑» would launch at once; «Where» names the folder first.
+      const noFolder = byClass(root, "ns-where-line").textContent;
       api.folders = [folder("fld-1", "site-web", { permission: "write" })];
       await chooseRow(root, 1, "site-web");
       const chosenPill = pill(root);
@@ -618,7 +615,7 @@ def test_the_executor_session_launches_in_the_chosen_folder():
       console.log(JSON.stringify({ noFolder, chosenPill, withFolder, launch }));
       render(null, root);
     """)
-    assert out["noFolder"] == "None: a new folder for this task"
+    assert out["noFolder"].endswith("Folder: none (a new one for this task)")
     assert out["chosenPill"] == "Can edit"
     assert out["withFolder"]["text"].startswith("site-web (Can edit)") and SITE in out["withFolder"]["text"]
     assert out["withFolder"]["title"] == SITE

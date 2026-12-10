@@ -382,4 +382,11 @@ export default {
   "new_session.view_usage": "Ver uso",
   "new_session.back": "Atrás",
   "new_session.models_of": "Modelos de {app}",
+  "new_session.send_and_launch": "Enviar y lanzar",
+  "new_session.where_folder_none": "Carpeta: ninguna (una nueva para esta tarea)",
+  "new_session.confirm_reasons": "Por qué este lanzamiento pide confirmar",
+  "new_session.confirm_reason_write": "La tarea puede editar archivos en {name}.",
+  "new_session.confirm_reason_quota": "La cuota está casi agotada: {quota}.",
+  "new_session.confirm_reason_quota_plain": "La cuota está casi agotada.",
+  "new_session.confirm_reason_warning": "{app} trae un aviso de cuota.",
 };

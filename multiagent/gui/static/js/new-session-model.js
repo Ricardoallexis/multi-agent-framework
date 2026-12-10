@@ -16,8 +16,10 @@
 // empty answer) falls back to the deterministic matching of names and descriptions, and the chat says which one it used.
 // Nothing here calls a model or the network, and nothing runs before «Lanzar».
 // GUI5-T36: the quota row of each app in the executor picker reuses the pure limits-chip model (no DOM either).
+// GUI5-T38: «nearly used up» is the «Uso» screen's threshold (usage-model.js, pure as well).
 import { formatQuotaLines, percentText } from "./quota-text.js";
 import { appLimitRows } from "./limits-chip-model.js";
+import { NEAR_LIMIT_PERCENT } from "./usage-model.js";
 import { currentLanguage, t } from "./i18n.js";
 
 export const COMMANDS = ["workflow", "continuar", "ayuda"];
@@ -216,6 +218,37 @@ export function executorQuotaShort(connection) {
   const row = appLimitRows({ connections: connection ? [connection] : [] })[0];
   if (!row) return null;
   return { used: row.used, text: t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) }) };
+}
+
+// GUI5-T38: with an executor, «↑» (or Enter) is the person's approval and launches at once. The confirmation card still shows
+// when at least one of these holds, in this order: the task can edit the chosen folder; a quota window of the app is at 90 % or
+// more, or at its limit; the app brings a quota warning (agy's 15 % floor). A fixed app notice (agy's «each launch requires
+// approval») is information, not a risk: the send is that approval. facts: { folder, connection (the row of GET /gui/api/connections), choice (the picker's row) }.
+const nearlyUsed = (item) => item?.state === "limit_reached"
+  || (typeof item?.used_percent === "number" && Number.isFinite(item.used_percent) && item.used_percent >= NEAR_LIMIT_PERCENT);
+
+export function launchConfirmReasons({ folder = null, connection = null, choice = null } = {}) {
+  const reasons = [];
+  if (folder && folder.available !== false && folder.permission === "write") reasons.push("folder_write");
+  const windows = Array.isArray(connection?.quota?.windows) ? connection.quota.windows : [];
+  if (windows.some(nearlyUsed)) reasons.push("quota_near");
+  if (connection?.warning || choice?.warning) reasons.push("app_warning");
+  return reasons;
+}
+
+export const needsLaunchConfirm = (facts) => launchConfirmReasons(facts).length > 0;
+
+// One plain line per reason, for the card. The quota line names the real figure («92 % used (8 % left)») or none at all.
+export function launchConfirmLines(reasons, { folder = null, connection = null, app = "" } = {}) {
+  const lines = {
+    folder_write: () => t("new_session.confirm_reason_write", { name: folder?.name || folder?.path || "" }),
+    quota_near: () => {
+      const quota = executorQuotaShort(connection);
+      return quota ? t("new_session.confirm_reason_quota", { quota: quota.text }) : t("new_session.confirm_reason_quota_plain");
+    },
+    app_warning: () => t("new_session.confirm_reason_warning", { app }),
+  };
+  return (Array.isArray(reasons) ? reasons : []).filter((code) => Object.hasOwn(lines, code)).map((code) => lines[code]());
 }
 
 // GUI5-T26: the «Folder» row of the box. The warning codes of a project folder are read here in plain words, and a code with

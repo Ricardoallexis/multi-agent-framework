@@ -30,7 +30,9 @@ def test_single_session_enters_through_one_box_and_executor_still_requires_revie
     assert 'option value="single">Sesión única</option>' in view
     assert view.count('<textarea id="ns-composer-input"') == 1
     assert "Usar un ejecutor" in view[view.index('class="ns-plus-menu"'):view.index('</div>`}', view.index('class="ns-plus-menu"'))]
-    assert 'onSubmit=${() => { if (canReview) setReady(true); }}' in view
+    # GUI5-T38: «↑» is the approval; the review card still comes first when a reason asks for it.
+    assert 'onSubmit=${send} disabled=${ready || busy || Boolean(launched)}' in view
+    assert "if (confirmReasons.length > 0) setReady(true);" in view
     assert 'disabled=${busy || !canReview}' in view
     assert 'onClick=${launch}>${busy ? "Lanzando…" : "Aprobar y lanzar"}' in view
 

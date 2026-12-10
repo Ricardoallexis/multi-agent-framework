@@ -62,9 +62,12 @@ one launch at a time.
   paid overage is allowed. Only an allow-list of quota fields is read from the cache and nothing else is read or stored
   (see [Limits in the GUI](GUI.md#limits-sin-comprobar-and-copilots-cache)). agy has no session check other than its
   `/usage` quota reading.
-- **Confirmation.** The GUI shows the executor, model, effort, remaining quota and, for agy, its notice. Only
-  **Aprobar y lanzar** sends `POST /gui/api/executors/launch` with `confirmed: true`; without it the route answers
-  `409 confirmation_required`. The route creates a task and calls `ExecutorServices.run_task`, so the checks above
+- **Confirmation.** Before sending, the GUI's «Where» line shows the executor, model, effort, quota and folder; for
+  agy, its notice. Sending the task (↑ or Enter) is the person's confirmation and sends
+  `POST /gui/api/executors/launch` with `confirmed: true`. A confirm card with **Aprobar y lanzar** comes first only
+  when the task can edit the folder, a quota window is at 90 % or more, or the app has a quota warning. Without
+  `confirmed: true` the route answers `409 confirmation_required`.
+  The route creates a task and calls `ExecutorServices.run_task`, so the checks above
   apply: `executor_disabled`, `model_required` for Copilot, and for agy the switches, quota floors and single running
   launch below. A refused launch cancels the task the route created. `GET /gui/api/executors/launch/{task_id}` follows the
   task.

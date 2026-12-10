@@ -426,10 +426,13 @@ egress policy, and the column follows it at `#new/run/<run id>` like any other r
 
 **Sesión única with an executor.** **Usar un ejecutor**, in the «＋» menu of the box, lists the four executors with
 the reason each one is not available, their remaining quota and, for agy, its notice.
-The models and efforts come from `GET /gui/api/composer/executors`. **Revisar
-lanzamiento** opens a confirmation with the executor, model, effort, remaining quota,
-the task and, for agy, its notice; only **Aprobar y lanzar** sends the launch, so every
-launch is approved one by one. Copilot is selectable only with a valid quota cache (see
+The models and efforts come from `GET /gui/api/composer/executors`. The «Where» line
+shows what the send approves: app, model, effort, quota and folder. The arrow or Enter
+launches with that. The confirmation card (**Aprobar y lanzar**) appears only when the
+task can edit the folder, a quota window is nearly used up (90 % or more) or the app
+brings a quota warning (agy's 15 % floor), and it lists each reason. On a send, the box
+empties and the text moves to the bubble; if the launch is refused, the text returns to
+the box. Copilot is selectable only with a valid quota cache (see
 above), and always needs a model. The server
 (`POST /gui/api/executors/launch`, with the token) refuses a request that lacks
 `"confirmed": true` (409 `confirmation_required`), creates a task and calls the same
@@ -1656,7 +1659,8 @@ and **Reintentar**, which opens «Nueva sesión» and relaunches nothing.
 **agy's floors are a warning.** When the plan has less than 15 % left in a window that
 applies, the connection row stays selectable and carries `warning`
 (`reason`, `remaining_percent`, `resets_at`); the picker shows «Quedan X %; bajo el
-piso del 15 %». **Aprobar y lanzar** is the person's confirmation: it sends
+piso del 15 %». **Aprobar y lanzar** is the person's confirmation (with no reason to confirm, the
+send itself is the confirmation): it sends
 `accept_quota_warning: true`, valid for that one new launch only (never for a resume or
 an automatic one). At 0 % the plan limit always stops the launch as «límite alcanzado»,
 and the framework never spends agy's AI credits. See

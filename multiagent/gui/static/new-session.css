@@ -53,6 +53,8 @@
 .ns-confirm { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ns-confirm:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .ns-confirm > p { margin: 0; }
+/* GUI5-T38: why an executor launch asks first, one reason per line. */
+.ns-confirm-reasons { display: flex; flex-direction: column; gap: 2px; margin: 0; padding-left: 1.25em; }
 .ns-answers { margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .ns-answer { display: flex; flex-direction: column; gap: 2px; }
 .ns-answer dt { color: var(--muted); font-size: .8125rem; font-weight: 600; }
@@ -410,6 +412,8 @@
   margin: 4px 4px 0; color: var(--muted); font-size: .8125rem; }
 .ns-where strong { color: var(--text); font-weight: 600; }
 .ns-where-separator { width: 1px; height: 16px; background: var(--line-strong); }
+/* GUI5-T38: the executor's «Where» is one line; where it does not fit it is cut with … (its title and label keep it whole). */
+.ns-where-line { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ns-office-workflows-toggle { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
   min-height: var(--target); padding: 8px 12px;
   border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);

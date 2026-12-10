@@ -382,4 +382,11 @@ export default {
   "new_session.view_usage": "View usage",
   "new_session.back": "Back",
   "new_session.models_of": "Models of {app}",
+  "new_session.send_and_launch": "Send and launch",
+  "new_session.where_folder_none": "Folder: none (a new one for this task)",
+  "new_session.confirm_reasons": "Why this launch asks you to confirm",
+  "new_session.confirm_reason_write": "The task can edit files in {name}.",
+  "new_session.confirm_reason_quota": "The quota is nearly used up: {quota}.",
+  "new_session.confirm_reason_quota_plain": "The quota is nearly used up.",
+  "new_session.confirm_reason_warning": "{app} brings a quota warning.",
 };

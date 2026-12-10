@@ -356,9 +356,7 @@ def test_mouse_the_chosen_app_is_first_with_a_mark_and_another_model_costs_two_c
       input.value = "Fix the page title";
       input.emit("input", { target: input, currentTarget: input });
       await waitUntil(() => !byClass("ns-send").disabled, 5000, "the arrow is ready");
-      byClass("ns-composer").emit("submit", { target: byClass("ns-composer") });
-      await waitUntil(() => Boolean(byClass("ns-confirm")), 5000, "review card");
-      click(buttonNamed(t("new_session.approve_and_launch")));
+      byClass("ns-composer").emit("submit", { target: byClass("ns-composer") });   // GUI5-T38: nothing asks, «↑» launches
       await waitUntil(() => calls.some((call) => call.path === "/gui/api/executors/launch"), 5000, "launch");
       seen.body = calls.find((call) => call.path === "/gui/api/executors/launch").body;
       console.log(JSON.stringify(seen));
@@ -552,8 +550,7 @@ def test_antigravity_panel_groups_its_models_and_launches_the_full_model_id():
       input.emit("input", { target: input, currentTarget: input });
       await waitUntil(() => !byClass("ns-send").disabled, 5000, "the arrow is ready");
       byClass("ns-composer").emit("submit", { target: byClass("ns-composer") });
-      await waitUntil(() => Boolean(byClass("ns-confirm")), 5000, "review card");
-      click(buttonNamed(t("new_session.approve_and_launch")));
+      // GUI5-T38: the fixed agy notice is information, not a reason: «↑» launches at once.
       await waitUntil(() => calls.some((call) => call.path === "/gui/api/executors/launch"), 5000, "launch");
       seen.body = calls.find((call) => call.path === "/gui/api/executors/launch").body;
       console.log(JSON.stringify(seen));

@@ -89,7 +89,8 @@ def test_single_session_uses_system_previews_and_the_box_arrow_as_its_only_submi
     assert "showSubmit = true" in raw_source
     executor = raw_source[raw_source.index("// SES-T04:"):raw_source.index("export function NewSession(")]
     assert "showSubmit" not in executor
-    assert 'label=${t("new_session.review_and_launch")} topic="chat.executor_launch"' in executor
+    # GUI5-T38: with an executor «↑» is the approval («Send and launch»); its card only shows when a reason asks for it.
+    assert 'label=${t("new_session.send_and_launch")} topic="chat.executor_launch"' in executor
     new_session = raw_source[raw_source.index("export function NewSession("):]
     assert "showSubmit" not in new_session
 
@@ -264,8 +265,10 @@ def test_single_session_picker_pill_opens_models_executors_status_and_connect_in
 @needs_node
 def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
     # GUI5-T30: the executor session keeps the same box (＋, pill, «↑», «Where»); the executors, model and effort live in the
-    # pill's popover; the launch still needs «Approve and launch»; the tracking card names the state in plain words and
-    # keeps the raw values folded under «Technical details»; the box stays and «Start over» clears the screen.
+    # pill's popover; the tracking card names the state in plain words and keeps the raw values folded under «Technical
+    # details»; the box stays and «Start over» clears the screen.
+    # GUI5-T38: «Where» shows the choice before sending, and with nothing that asks to confirm «↑» is the approval: one launch,
+    # no card, the text in the bubble and the box empty.
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     component = json.dumps((JS / "new-session.js").as_uri())
     shell_state = json.dumps((JS / "shell-state.js").as_uri())
@@ -351,22 +354,20 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       input.value = "Fix the page title";
       input.emit("input", {{ target: input, currentTarget: input }});
       await waitUntil(() => !byClass(root, "ns-send").disabled, 5000, "the arrow is ready");
+      const where = byClass(root, "ns-where-line").textContent;
       const form = byClass(root, "ns-composer");
       form.emit("submit", {{ target: form }});
-      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "review card");
-      const approve = () => allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === "Aprobar y lanzar");
-      const rows = allElements(byClass(root, "ns-confirm")).filter((node) => node.localName === "dd").map((node) => node.textContent);
-      const review = {{ bubble: byClass(root, "ns-user").textContent, rows, approve: Boolean(approve()),
-        launches: calls.filter((call) => call.path === "/gui/api/executors/launch").length }};
-      click(approve());
       await waitUntil(() => Boolean(byClass(root, "ns-executor-tracking")), 5000, "tracking");
+      const review = {{ bubble: byClass(root, "ns-user").textContent, where, card: Boolean(byClass(root, "ns-confirm")),
+        launches: calls.filter((call) => call.path === "/gui/api/executors/launch").length }};
       await waitUntil(() => allElements(byClass(root, "ns-executor-tracking")).some((node) => node.localName === "details"), 5000, "details");
       const tracking = byClass(root, "ns-executor-tracking");
       const details = allElements(tracking).find((node) => node.localName === "details");
       const outside = (node) => node === details ? "" : node.nodeType === 3 ? node.data : (node.childNodes || []).map(outside).join("");
       const launched = {{ body: calls.find((call) => call.path === "/gui/api/executors/launch").body,
         shown: outside(tracking), folded: details.textContent, open: details.hasAttribute("open"),
-        box: Boolean(byClass(root, "ns-composer")), typing: byId(root, "ns-composer-input").disabled }};
+        box: Boolean(byClass(root, "ns-composer")), typing: byId(root, "ns-composer-input").disabled,
+        text: byId(root, "ns-composer-input").value }};
       const restart = allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === t("new_session.start_over"));
       click(restart);
       await waitUntil(() => !byClass(root, "ns-executor-tracking"), 5000, "start over");
@@ -374,17 +375,17 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       console.log(JSON.stringify({{ box, pill, review, launched, after,
         expected: {{ state: t("plans.taskState.needsChanges"), outcome: t("new_session.attempt.quota_exhausted") }} }}));
     """)
-    assert out["box"] == {"composers": 1, "bar": ["ns-plus", "ns-executor-trigger", "btn ns-send"], "send": "Revisar y lanzar",
+    assert out["box"] == {"composers": 1, "bar": ["ns-plus", "ns-executor-trigger", "btn ns-send"], "send": "Enviar y lanzar",
                           "where": True, "hidden": True, "inside": [True, True, True], "back": True, "apps": True}
     assert out["pill"] == "Codex · gpt-test · Alto"            # GUI5-T36: the level's name, as in the panel
-    assert out["review"]["bubble"] == "Tú: Fix the page title" and out["review"]["approve"] is True
-    assert out["review"]["launches"] == 0 and "Alto" in out["review"]["rows"] and "gpt-test" in out["review"]["rows"]
+    assert out["review"]["bubble"] == "Tú: Fix the page title" and out["review"]["card"] is False
+    assert out["review"]["launches"] == 1 and "Codex · gpt-test · Alto" in out["review"]["where"]
     launched = out["launched"]
     assert launched["body"]["effort"] == "high" and launched["body"]["confirmed"] is True
     assert out["expected"]["state"] in launched["shown"] and out["expected"]["outcome"] in launched["shown"]
     for raw in ("needs_changes", "quota_exhausted"):
         assert raw not in launched["shown"] and raw in launched["folded"]
-    assert launched["open"] is False and launched["box"] is True and launched["typing"] is True
+    assert launched["open"] is False and launched["box"] is True and launched["typing"] is True and launched["text"] == ""
     assert out["after"] == {"typing": False, "text": ""}
 
 
@@ -436,7 +437,8 @@ def executor_scene(connections: str, executors: str, steps: str) -> dict:
 @needs_node
 def test_the_follow_up_note_shows_on_the_welcome_only_and_goes_once_the_executor_launched():
     # GUI5-T30 (review): as in the Coordinator, the «Follow-up draft ready» note belongs to the welcome. The executor session
-    # hides it while the review card is open, and after a launch it does not come back, not even after «Start over».
+    # hides it once the task is sent, and after a launch it does not come back, not even after «Start over».
+    # GUI5-T38: with nothing that asks to confirm, «↑» launches at once, so there is no card in between.
     out = executor_scene(
         '[{ id: "ollama", enabled: true, available: true }, { id: "codex_cli", enabled: true, available: true }]',
         '[{ executor_id: "codex_cli", available: true, models: ["gpt-test"], efforts: [] }]', """
@@ -459,10 +461,9 @@ def test_the_follow_up_note_shows_on_the_welcome_only_and_goes_once_the_executor
       click(model());
       await waitUntil(() => !byClass(root, "ns-send").disabled, 5000, "the arrow is ready");
       byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
-      await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "review card");
-      seen.review = note();
-      click(buttonNamed(root, t("new_session.approve_and_launch")));
       await waitUntil(() => Boolean(byClass(root, "ns-executor-tracking")), 5000, "tracking");
+      seen.card = Boolean(byClass(root, "ns-confirm"));
+      seen.launches = calls.filter((call) => call.path === "/gui/api/executors/launch").length;
       seen.launched = note();
       click(buttonNamed(root, t("new_session.start_over")));
       await waitUntil(() => !byClass(root, "ns-executor-tracking"), 5000, "start over");
@@ -470,8 +471,8 @@ def test_the_follow_up_note_shows_on_the_welcome_only_and_goes_once_the_executor
       console.log(JSON.stringify(seen));
       render(null, root);
     """)
-    assert out == {"single": True, "task": "Revisa el título", "executor": True, "review": False, "launched": False,
-                   "restarted": False}
+    assert out == {"single": True, "task": "Revisa el título", "executor": True, "card": False, "launches": 1,
+                   "launched": False, "restarted": False}
 
 
 @needs_node
