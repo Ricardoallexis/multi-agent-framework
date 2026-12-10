@@ -378,4 +378,8 @@ export default {
   "new_session.attempt.secret_review_required": "Esperando la revisión de un secreto",
   "new_session.attempt.waiting_turn": "Esperando su turno",
   "new_session.attempt.other": "Terminó; mira los detalles técnicos",
+  "new_session.app_default_effort": "Predeterminado de la app",
+  "new_session.view_usage": "Ver uso",
+  "new_session.back": "Atrás",
+  "new_session.models_of": "Modelos de {app}",
 };

@@ -322,8 +322,11 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor pill");
       const popover = () => byId(root, "ns-executor-popover");
       const inside = (node) => {{ for (let item = node; item; item = item.parentNode) if (item === popover()) return true; return false; }};
-      const radio = () => allElements(root).find((node) => node.localName === "input" && node.value === "codex_cli");
-      await waitUntil(() => radio() && !radio().disabled, 5000, "Codex can be chosen");
+      // GUI5-T36: Codex is a row of the executor menu; its models and effort are radios in the panel the row opens.
+      const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
+      const choice = (kind, value) => allElements(root).find((node) => node.localName === "input"
+        && node.getAttribute("data-kind") === kind && node.getAttribute("data-value") === value);
+      await waitUntil(() => radio() && radio().getAttribute("aria-disabled") !== "true", 5000, "Codex can be chosen");
       const bar = byClass(root, "ns-box-controls");
       const box = {{ composers: allElements(root).filter((node) => hasClass(node, "ns-composer")).length,
         bar: allElements(bar).filter((node) => ["button", "select"].includes(node.localName) && !hasClass(node, "help-toggle")
@@ -334,12 +337,15 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
         apps: allElements(popover()).some((node) => node.localName === "button" && node.textContent.includes(t("model_picker.connect_another", {{ count: 0 }}))) }};
       click(byId(root, "ns-executor-trigger"));
       await waitUntil(() => !popover().hidden, 5000, "open popover");
-      radio().emit("change", {{ target: radio(), currentTarget: radio() }});
-      await waitUntil(() => byId(root, "ns-executor-model")?.value === "gpt-test" && byId(root, "ns-executor-effort")?.value === "low",
-        5000, "model and effort");
+      click(radio());
+      await waitUntil(() => Boolean(choice("model", "gpt-test")), 5000, "Codex's panel");
+      click(choice("model", "gpt-test"));
+      await waitUntil(() => choice("model", "gpt-test").checked && choice("effort", "").checked, 5000,
+        "the model and the app's default effort");
       box.inside = [radio(), byId(root, "ns-executor-model"), byId(root, "ns-executor-effort")].map(inside);
-      change(byId(root, "ns-executor-effort"), "high");
-      await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("high"), 5000, "effort on the pill");
+      click(choice("effort", "high"));
+      await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes(t("model_picker.effort_high")), 5000,
+        "effort on the pill");
       const pill = byId(root, "ns-executor-trigger").textContent.trim();
       const input = byId(root, "ns-composer-input");
       input.value = "Fix the page title";
@@ -370,9 +376,9 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
     """)
     assert out["box"] == {"composers": 1, "bar": ["ns-plus", "ns-executor-trigger", "btn ns-send"], "send": "Revisar y lanzar",
                           "where": True, "hidden": True, "inside": [True, True, True], "back": True, "apps": True}
-    assert out["pill"] == "Codex · gpt-test · high"
+    assert out["pill"] == "Codex · gpt-test · Alto"            # GUI5-T36: the level's name, as in the panel
     assert out["review"]["bubble"] == "Tú: Fix the page title" and out["review"]["approve"] is True
-    assert out["review"]["launches"] == 0 and "high" in out["review"]["rows"] and "gpt-test" in out["review"]["rows"]
+    assert out["review"]["launches"] == 0 and "Alto" in out["review"]["rows"] and "gpt-test" in out["review"]["rows"]
     launched = out["launched"]
     assert launched["body"]["effort"] == "high" and launched["body"]["confirmed"] is True
     assert out["expected"]["state"] in launched["shown"] and out["expected"]["outcome"] in launched["shown"]
@@ -442,10 +448,15 @@ def test_the_follow_up_note_shows_on_the_welcome_only_and_goes_once_the_executor
       click(byClass(root, "ns-plus"));
       await waitUntil(() => Boolean(buttonNamed(root, t("new_session.use_executor"))), 5000, "executor entry");
       click(buttonNamed(root, t("new_session.use_executor")));
-      const radio = () => allElements(root).find((node) => node.localName === "input" && node.value === "codex_cli");
-      await waitUntil(() => radio() && !radio().disabled, 5000, "Codex can be chosen");
+      // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
+      const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
+      const model = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"
+        && node.getAttribute("data-value") === "gpt-test");
+      await waitUntil(() => radio() && radio().getAttribute("aria-disabled") !== "true", 5000, "Codex can be chosen");
       seen.executor = note();
-      radio().emit("change", { target: radio(), currentTarget: radio() });
+      click(radio());
+      await waitUntil(() => Boolean(model()), 5000, "Codex's models");
+      click(model());
       await waitUntil(() => !byClass(root, "ns-send").disabled, 5000, "the arrow is ready");
       byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
       await waitUntil(() => Boolean(byClass(root, "ns-confirm")), 5000, "review card");
@@ -477,14 +488,19 @@ def test_the_antigravity_notice_and_quota_warning_stay_in_the_popover_and_the_re
       await waitUntil(() => Boolean(buttonNamed(root, t("new_session.use_executor"))), 5000, "executor entry");
       click(buttonNamed(root, t("new_session.use_executor")));
       const popover = () => byId(root, "ns-executor-popover");
-      const radio = () => allElements(root).find((node) => node.localName === "input" && node.value === "antigravity_cli");
-      await waitUntil(() => radio() && !radio().disabled, 5000, "Antigravity can be chosen");
+      // GUI5-T36: the notice and the warning moved to the app's panel, above its models.
+      const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "antigravity_cli");
+      const model = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"
+        && node.getAttribute("data-value") === "gemini-test");
+      await waitUntil(() => radio() && radio().getAttribute("aria-disabled") !== "true", 5000, "Antigravity can be chosen");
       const notices = (scope) => allElements(scope).filter((node) => hasClass(node, "ns-picker-notice")).map((node) => node.textContent.trim());
       click(byId(root, "ns-executor-trigger"));
       await waitUntil(() => !popover().hidden, 5000, "open popover");
+      click(radio());
+      await waitUntil(() => Boolean(model()), 5000, "Antigravity's panel");
       const picker = notices(popover());
-      radio().emit("change", { target: radio(), currentTarget: radio() });
-      await waitUntil(() => byId(root, "ns-executor-model")?.value === "gemini-test", 5000, "model");
+      click(model());
+      await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("gemini-test"), 5000, "model");
       const input = byId(root, "ns-composer-input");
       input.value = "Resume el informe";
       input.emit("input", { target: input, currentTarget: input });

@@ -16,7 +16,7 @@ import { ComposerSendButton } from "./composer-send.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
-import { buildModelPicker } from "./model-picker-model.js";
+import { buildModelPicker, groupAgyModels } from "./model-picker-model.js";
 import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-question.js";
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
@@ -32,6 +32,7 @@ import {
   officeWorkflowGroups, hasAvailableLocalModel, parseCommand, plusMenuEntries, pickRuns, progress,
   automaticEffortPreferences, limitTimeText, quotaRemainingLines, reduce, runBody, secretResendRequest, selectOrchestratorSuggestion,
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
+  effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice,   // GUI5-T36
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -716,7 +717,9 @@ function HomeMark() {
 // GUI5-T30: the pill of a single session (as the Coordinator's model pill): one button in the bar that opens a popover with
 // every choice and its status. The popover content is always drawn (hidden while closed), so its controls keep their ids;
 // Esc closes it and gives the focus back to the pill, and a click outside closes it.
-function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content }) {
+// GUI5-T36: onOpen runs just before it opens (the executor menu starts fresh each time) and ownFocus leaves the first focus
+// to the content; content(close, open) also says whether the popover is open.
+function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content, onOpen = null, ownFocus = false }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const popover = useRef(null);
@@ -724,7 +727,7 @@ function SinglePicker({ kind, id, popoverId, label, text, disabled = false, cont
   useEffect(() => {
     if (!open) return undefined;
     const box = popover.current;
-    if (box && typeof box.querySelector === "function") {
+    if (!ownFocus && box && typeof box.querySelector === "function") {
       box.querySelector(".ns-auto-option:not(:disabled), input:not(:disabled), select:not(:disabled)")?.focus?.();
     }
     if (typeof document === "undefined" || typeof document.addEventListener !== "function") return undefined;
@@ -740,13 +743,13 @@ function SinglePicker({ kind, id, popoverId, label, text, disabled = false, cont
     <button type="button" id=${id} ref=${trigger} class="ns-auto-trigger" disabled=${disabled}
       aria-haspopup="dialog" aria-expanded=${open ? "true" : "false"} aria-controls=${popoverId}
       ...${kind === "executor" ? helpFor("chat.executor_launch", { scope: "picker" }) : helpFor("chat.single_model")}
-      onClick=${() => setOpen(!open)}>${text}</button>
+      onClick=${() => { if (!open && onOpen) onOpen(); setOpen(!open); }}>${text}</button>
     <div id=${popoverId} ref=${popover} class="ns-auto-popover popover-surface" role="dialog" aria-label=${label} hidden=${!open}
       onKeyDown=${(event) => {
         if (event.key !== "Escape" || event.defaultPrevented) return;
         event.preventDefault();
         close(true);
-      }}>${content(close)}</div>
+      }}>${content(close, open)}</div>
   </div></div>`;
 }
 
@@ -990,6 +993,179 @@ function ReportCard({ result, token }) {
   </div>`;
 }
 
+// GUI5-T36: the executor pill opens a menu of apps: the chosen one first with a mark, each with its «model · effort» in gray,
+// its quota in one line and a «›». Beside the row (on a phone, in the list's place with «‹ Back») a panel lists that app's
+// models and effort as radios. The panel lives inside the popover, so a click in it does not close it (SinglePicker closes
+// on a pointerdown outside). Keys: ↑ ↓ Home End between apps; → or Enter open the panel; in the panel ↑ ↓ move, Enter or
+// Space choose, ← or Esc go back to the list; Esc on the list closes the popover and gives the focus back to the pill.
+// rows: [{ id, label, openable, reason, warning, agyNotice, parts, quota, quotaLines, panel, pick(kind, value) }].
+const PANEL_ID = "ns-executor-panel";
+const narrowLayout = () => { try { return window.matchMedia("(max-width: 599.98px)").matches; } catch (_) { return false; } };
+const elementsIn = (root, test, found = []) => {
+  for (const node of root?.childNodes || []) {
+    if (node.nodeType !== 1) continue;
+    if (test(node)) found.push(node);
+    elementsIn(node, test, found);
+  }
+  return found;
+};
+const isChoiceRadio = (node) => node.localName === "input" && Boolean(node.getAttribute("data-kind")) && !node.disabled;
+const modelParts = (parts) => parts.map((part, index) => (index === 0 ? displayKnownModel(part) : part));
+
+const HOVER_INTENT_MS = 140;
+function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status, footer }) {
+  const narrow = narrowLayout();
+  const [firstId] = useState(selectedId);     // the order is kept while the menu is open, so the rows do not jump
+  const order = orderExecutorChoices(rows, firstId);
+  const opens = (id) => order.some((row) => row.id === id && row.openable);
+  const [panelId, setPanelId] = useState(() => (opens(selectedId) ? selectedId : ""));
+  const [want, setWant] = useState(() => (!active ? null
+    : narrow && opens(selectedId) ? { kind: "panel" } : { kind: "row", id: null }));
+  const listRef = useRef(null);
+  const panelRef = useRef(null);
+  const panelRow = order.find((row) => row.id === panelId && row.openable) || null;
+  const tabId = panelRow?.id || order[0]?.id;
+
+  useEffect(() => {   // a focus request waits until its row or radio is drawn
+    if (!want) return;
+    let target = null;
+    if (want.kind === "row") {
+      const items = elementsIn(listRef.current, (node) => node.getAttribute("role") === "menuitemradio");
+      target = want.id ? items.find((node) => node.getAttribute("data-executor") === want.id) : items[0];
+    } else {
+      const radios = elementsIn(panelRef.current, isChoiceRadio);
+      const group = want.kind === "effort" ? radios.filter((node) => node.getAttribute("data-kind") === "effort") : radios;
+      target = group.find((node) => node.checked) || group[0];
+    }
+    if (target) {
+      target.focus?.();
+      setWant(null);
+    }
+  });
+
+  const hoverTimer = useRef(null);
+  const dropHover = () => {
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+  };
+  useEffect(() => dropHover, []);
+  const hoverRow = (id) => {   // hover intent: the panel opens once the pointer rests on the row, so a diagonal move toward the panel does not switch rows
+    dropHover();
+    hoverTimer.current = setTimeout(() => { hoverTimer.current = null; openPanel(id, false); }, HOVER_INTENT_MS);
+  };
+  const openPanel = (id, focusInside) => {
+    dropHover();
+    if (!opens(id)) return;
+    setPanelId(id);
+    if (focusInside) setWant({ kind: "panel" });
+  };
+  const backToList = () => {
+    const id = panelId;
+    setPanelId("");
+    setWant({ kind: "row", id });
+  };
+  function choose(kind, value, keyboard = false) {
+    if (!panelRow || busy) return;
+    const result = panelRow.pick(kind, value);
+    if (!result) return;
+    onChoose(panelRow.id, result);
+    if (result.done) close(true);
+    else if (keyboard && kind === "model") setWant({ kind: "effort" });
+  }
+  function listKeys(event) {
+    const id = event.target?.getAttribute?.("data-executor");
+    if (!id) return;
+    const index = order.findIndex((row) => row.id === id);
+    const step = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: order.length - 1 }[event.key];
+    if (step !== undefined) {
+      event.preventDefault();
+      const next = order[(step + order.length) % order.length];
+      if (panelId !== next.id) setPanelId("");      // as a menu: moving to another app closes the open panel
+      elementsIn(listRef.current, (node) => node.getAttribute("data-executor") === next.id)[0]?.focus?.();
+    } else if (event.key === "ArrowRight" || event.key === "Enter") {
+      event.preventDefault();
+      openPanel(id, true);
+    }
+  }
+  function panelKeys(event) {
+    if (event.key === "ArrowLeft" || event.key === "Escape") {
+      event.preventDefault();      // here Esc goes back to the list; SinglePicker leaves a handled Esc alone
+      backToList();
+      return;
+    }
+    const target = event.target;
+    if (!target || !isChoiceRadio(target)) return;
+    const radios = elementsIn(panelRef.current, isChoiceRadio);
+    const index = radios.indexOf(target);
+    const step = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: radios.length - 1 }[event.key];
+    if (step !== undefined) {
+      event.preventDefault();      // a radio would also choose on an arrow: here the arrows only move
+      radios[(step + radios.length) % radios.length].focus?.();
+    } else if (event.key === "ArrowRight") {
+      event.preventDefault();
+    } else if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();      // Enter would also send the form around the box
+      choose(target.getAttribute("data-kind"), target.getAttribute("data-value"), true);
+    }
+  }
+
+  const choice = (kind, item) => html`<label key=${item.value || "app-default"} class="ns-executor-choice">
+    <input type="radio" name=${"ns-executor-" + kind + "-choice"} data-kind=${kind} data-value=${item.value}
+      checked=${item.checked} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
+      onClick=${() => choose(kind, item.value)} />
+    <span>${kind === "model" ? displayKnownModel(item.label) : item.label}</span>
+  </label>`;
+  const panelName = panelRow ? t("new_session.models_of", { app: panelRow.label }) : "";
+  return html`<div class=${"ns-executor-menu" + (panelRow ? " has-panel" : "")}>
+    <div class="ns-executor-list-col">
+      <section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
+        ${status}
+        <div class="ns-executor-picker" role="menu" aria-label=${t("new_session.connected_executors")} ref=${listRef}
+          onKeyDown=${listKeys}>
+          ${order.map((row) => {
+            const checked = row.id === selectedId;
+            const expanded = row.openable ? (panelRow?.id === row.id ? "true" : "false") : undefined;
+            return html`<button type="button" key=${row.id} role="menuitemradio" data-executor=${row.id}
+              class=${"ns-app-row" + (row.openable ? "" : " ns-picker-unavailable")} aria-checked=${checked ? "true" : "false"}
+              aria-disabled=${row.openable ? undefined : "true"} aria-expanded=${expanded}
+              aria-controls=${expanded === "true" ? PANEL_ID : undefined} tabindex=${row.id === tabId ? "0" : "-1"}
+              title=${row.openable ? t("new_session.models_of", { app: row.label }) : row.reason || undefined}
+              ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => openPanel(row.id, narrow)}
+              onpointerenter=${() => { if (!narrow && finePointer()) hoverRow(row.id); }} onpointerleave=${dropHover}>
+              <span class="ns-app-mark" aria-hidden="true">${checked ? "✓" : ""}</span>
+              <span class="ns-executor-facts"><strong>${row.label}</strong>
+                ${row.parts.length > 0 && html`<span class="ns-app-line">${modelParts(row.parts).join(" · ")}</span>`}
+                ${row.reason && html`<span class="ns-picker-reason">${row.reason}</span>`}
+                ${row.quota && html`<span class="ns-app-quota">${row.quota.text}</span>
+                  <progress class="limit-bar mini" max="100" value=${row.quota.used} aria-hidden="true"></progress>`}
+              </span>
+              ${row.openable && html`<span class="ns-app-chevron" aria-hidden="true">›</span>`}
+            </button>`;
+          })}
+        </div>
+      </section>
+      ${footer}
+    </div>
+    ${panelRow && html`<div class="ns-executor-panel" id=${PANEL_ID} ref=${panelRef} role="group" aria-label=${panelName}
+      onKeyDown=${panelKeys}>
+      <div class="ns-executor-panel-head">
+        <button type="button" class="ns-executor-back" ...${helpFor("chat.executor_launch", { scope: "picker" })}
+          onClick=${backToList}><span aria-hidden="true">‹</span> ${t("new_session.back")}</button>
+        <strong>${panelName}</strong>
+      </div>
+      ${panelRow.quotaLines.map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
+      ${panelRow.warning && html`<span class="ns-picker-notice">${panelRow.warning}</span>`}
+      ${panelRow.agyNotice && html`<span class="ns-picker-notice">${panelRow.agyNotice}</span>`}
+      <fieldset id="ns-executor-model"><legend>${t("new_session.model")}</legend>
+        ${panelRow.panel.models.map((item) => choice("model", item))}
+      </fieldset>
+      ${panelRow.panel.efforts.length > 0 && html`<fieldset id="ns-executor-effort"><legend>${t("new_session.effort")}</legend>
+        ${panelRow.panel.efforts.map((item) => choice("effort", item))}
+      </fieldset>`}
+    </div>`}
+  </div>`;
+}
+
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
 // GUI5-T30: the same screen as the single session with a model. The executors, the model and the effort live in the pill's
 // popover; «↑» or Enter shows the task and the review card above the box, and only «Approve and launch» starts the executor.
@@ -1013,6 +1189,7 @@ function SingleExecutorSession({
   const [limitNotice, setLimitNotice] = useState(null);
   const [launched, setLaunched] = useState(null);
   const [tracking, setTracking] = useState({ data: null, error: null });
+  const [menuSeq, setMenuSeq] = useState(0);   // GUI5-T36: after tracking, so the seeded-hook tests keep their positions
 
   useEffect(() => {
     let active = true;
@@ -1027,10 +1204,7 @@ function SingleExecutorSession({
   useEffect(() => {
     if (!executorId || model) return;
     const option = composer.options.find((item) => item.executor_id === executorId);
-    if (option) {
-      setModel(option.models?.[0] || "");
-      setEffort(option.efforts?.[0] || "");
-    }
+    if (option) setModel(option.models?.[0] || "");   // GUI5-T36: the effort stays at the app's default ("")
   }, [executorId, composer.options, model]);
 
   const taskState = tracking.data?.task?.state;
@@ -1055,17 +1229,18 @@ function SingleExecutorSession({
   const models = selectedOption?.models || [];
   const efforts = selectedOption?.efforts || [];
   const canReview = Boolean(task.trim() && selectedAvailable && models.includes(model) &&
-    (!efforts.length || efforts.includes(effort)) && !busy && !folderBlocked);
+    (!efforts.length || effort === "" || efforts.includes(effort)) && !busy && !folderBlocked);   // "" = the app's default
 
   const updateTask = (value) => {
     onTaskChange(value);
   };
 
-  function chooseExecutor(id) {
+  // GUI5-T36: the picker passes the model and effort it chose; otherwise the first model and the app's default effort.
+  function chooseExecutor(id, nextModel = null, nextEffort = "") {
     const option = composer.options.find((item) => item.executor_id === id);
     setExecutorId(id);
-    setModel(option?.models?.[0] || "");
-    setEffort(option?.efforts?.[0] || "");
+    setModel(nextModel ?? (option?.models?.[0] || ""));
+    setEffort(nextEffort);
     setReady(false);
     setLaunchError(null);
     setLimitNotice(null);
@@ -1138,59 +1313,44 @@ function SingleExecutorSession({
   const simple = currentMode() === "simple";
   const welcome = !ready && !launched;
   const executorName = selected?.label || executorLabels[executorId] || executorId;
-  const pillText = executorId ? [executorName, model && displayKnownModel(model), effort].filter(Boolean).join(" · ")
+  // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
+  const current = { executorId, model, effort };
+  const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
+    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
+  const menuRows = choices.map((item) => {
+    const option = composer.options.find((candidate) => candidate.executor_id === item.id);
+    const selectable = item.selectable && option?.available === true;
+    const reason = !item.selectable ? item.reason : !option
+      ? t("new_session.no_supported_models")
+      : !option.available ? t("new_session.no_model_effort_options") : null;
+    const connection = (connections?.connections || []).find((candidate) => candidate.id === item.id);
+    const context = contextOf(item.id, option);
+    return { id: item.id, label: item.label, openable: selectable && !busy, reason, warning: item.warning,
+      agyNotice: item.agyNotice, parts: selectable ? executorChoiceParts(context) : [], quota: executorQuotaShort(connection),
+      quotaLines: quotaRemainingLines(connection?.quota), panel: executorPanel(context),
+      pick: (kind, value) => pickExecutorChoice(context, kind, value) };
+  });
+  const pillText = executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))].join(" · ")
     : t("new_session.choose_executor");
   const executorControl = html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
-    label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched)} content=${(close) => html`
-    <section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
-      <div class="ns-executor-picker" role="radiogroup" aria-label=${t("new_session.connected_executors")}>
+    label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched)} ownFocus=${true}
+    onOpen=${() => setMenuSeq((value) => value + 1)} content=${(close, open) => html`<${ExecutorMenu} key=${menuSeq}
+      rows=${menuRows} selectedId=${executorId} busy=${busy} active=${open} close=${close}
+      onChoose=${(id, result) => chooseExecutor(id, result.model, result.effort)}
+      status=${html`
         ${connectionLoading && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}
         ${composer.loading && html`<p class="muted small" role="status">${t("new_session.loading_models_efforts")}</p>`}
-        ${choices.length === 0 && !connectionLoading && html`<p class="muted small" role="status">${t("new_session.no_connected_executors")}</p>`}
-        ${choices.map((item) => {
-          const option = composer.options.find((candidate) => candidate.executor_id === item.id);
-          const selectable = item.selectable && option?.available === true;
-          const reason = !item.selectable ? item.reason : !option
-            ? t("new_session.no_supported_models")
-            : !option.available ? t("new_session.no_model_effort_options") : null;
-          const connection = (connections?.connections || []).find((candidate) => candidate.id === item.id);
-          return html`<label key=${item.id} class=${"ns-executor-choice" + (selectable ? "" : " ns-picker-unavailable")}>
-            <input type="radio" name="single-executor" value=${item.id} checked=${executorId === item.id}
-              disabled=${busy || !selectable} ...${helpFor("chat.executor_launch", { scope: "picker" })} onChange=${() => chooseExecutor(item.id)} />
-            <span class="ns-executor-facts"><strong>${item.label}</strong>
-              ${reason && html`<span class="ns-picker-reason">${reason}</span>`}
-              ${quotaRemainingLines(connection?.quota).map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
-              ${item.warning && html`<span class="ns-picker-notice">${item.warning}</span>`}
-              ${item.agyNotice && html`<span class="ns-picker-notice">${item.agyNotice}</span>`}
-            </span>
-          </label>`;
-        })}
-      </div>
-    </section>
-    <div class="ns-executor-fields">
-      <label>${t("new_session.model")}
-        <select id="ns-executor-model" aria-label=${t("new_session.executor_model")} value=${model}
-          disabled=${!selectedAvailable || busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
-          onChange=${(event) => { setModel(event.target.value); edit(); }}><option value="">${t("new_session.choose_model")}</option>
-          ${models.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}</select>
-      </label>
-      ${efforts.length > 0 && html`<label>${t("new_session.effort")}
-        <select id="ns-executor-effort" value=${effort} disabled=${busy || !selectedAvailable}
-          ...${helpFor("chat.executor_launch", { scope: "picker" })}
-          onChange=${(event) => { setEffort(event.target.value); edit(); }}>
-          <option value="">${t("new_session.choose_effort")}</option>
-          ${efforts.map((value) => html`<option key=${value} value=${value}>${value}</option>`)}
-        </select>
-      </label>`}
-    </div>
-    ${onBack && html`<section class="ns-auto-group"><h3>${t("new_session.single_session")}</h3>
-      <button type="button" class="ns-auto-option" ...${helpFor("chat.executor_launch", { scope: "picker" })}
-        onClick=${() => { close(); onBack(); }}><span><strong>${t("new_session.back_to_model_session")}</strong></span></button>
-    </section>`}
-    <div class="ns-picker-details"><div class="ns-row"><button type="button" class="ns-auto-connect" ...${helpFor("chat.connect_other")}
-      onClick=${() => { close(); location.hash = routeHref("apps"); }}>
-      <span><strong>${t("model_picker.connect_another", { count: picker.disconnected.length })}</strong></span><span>${t("model_picker.apps_agents_link")}</span>
-    </button><${Help} topic="chat.connect_other" compact=${true} /></div></div>`} />`;
+        ${choices.length === 0 && !connectionLoading && html`<p class="muted small" role="status">${t("new_session.no_connected_executors")}</p>`}`}
+      footer=${html`<div class="ns-picker-details">
+        <a class="ns-auto-connect ns-view-usage" href=${routeHref("usage")} onClick=${() => close()}>
+          <span><strong>${t("new_session.view_usage")}</strong></span><span aria-hidden="true">›</span></a>
+        <div class="ns-row"><button type="button" class="ns-auto-connect" ...${helpFor("chat.connect_other")}
+          onClick=${() => { close(); location.hash = routeHref("apps"); }}>
+          <span><strong>${t("model_picker.connect_another", { count: picker.disconnected.length })}</strong></span><span>${t("model_picker.apps_agents_link")}</span>
+        </button><${Help} topic="chat.connect_other" compact=${true} /></div>
+        ${onBack && html`<button type="button" class="ns-auto-option" ...${helpFor("chat.executor_launch", { scope: "picker" })}
+          onClick=${() => { close(); onBack(); }}><span><strong>${t("new_session.back_to_model_session")}</strong></span></button>`}
+      </div>`} />`} />`;
 
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class="ns-intro">
@@ -1216,7 +1376,7 @@ function SingleExecutorSession({
       <dl class="ns-answers">
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${executorName}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(model)}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${effort || t("new_session.default")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${effort ? effortLabel(effort) : t("new_session.default")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(selectedConnection?.quota).join(" · ")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${folder
           ? html`<dd title=${folder.path}>${folder.name || folder.path} (${folderPermissionText(folder)})<span class="ns-folder-path">${folder.path}</span></dd>`

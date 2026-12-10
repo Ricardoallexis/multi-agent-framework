@@ -378,4 +378,8 @@ export default {
   "new_session.attempt.secret_review_required": "Waiting for a secret review",
   "new_session.attempt.waiting_turn": "Waiting for its turn",
   "new_session.attempt.other": "Ended; see the technical details",
+  "new_session.app_default_effort": "App default",
+  "new_session.view_usage": "View usage",
+  "new_session.back": "Back",
+  "new_session.models_of": "Models of {app}",
 };

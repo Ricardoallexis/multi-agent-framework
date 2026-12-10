@@ -585,10 +585,15 @@ def test_the_executor_session_launches_in_the_chosen_folder():
       click(byClass(root, "ns-plus"));
       await waitUntil(() => Boolean(buttonNamed(root, "Use an executor")), 5000, "executor entry");
       click(buttonNamed(root, "Use an executor"));
-      const radio = () => allElements(root).find((node) => node.localName === "input" && node.value === "codex_cli");
-      await waitUntil(() => radio() && !radio().disabled, 5000, "Codex can be chosen");
-      radio().emit("change", { target: radio(), currentTarget: radio() });
-      await waitUntil(() => byId(root, "ns-executor-model")?.value === "gpt-test", 5000, "model");
+      // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
+      const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
+      const codexModel = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"
+        && node.getAttribute("data-value") === "gpt-test");
+      await waitUntil(() => radio() && radio().getAttribute("aria-disabled") !== "true", 5000, "Codex can be chosen");
+      click(radio());
+      await waitUntil(() => Boolean(codexModel()), 5000, "Codex's models");
+      click(codexModel());
+      await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("gpt-test"), 5000, "model");
       type(root, "Fix the page title");
       await pause();
       const submit = () => byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
@@ -721,10 +726,15 @@ def test_a_folder_that_became_a_link_says_so_and_blocks_the_single_and_executor_
       click(byClass(root, "ns-plus"));
       await waitUntil(() => Boolean(buttonNamed(root, "Use an executor")), 5000, "executor entry");
       click(buttonNamed(root, "Use an executor"));
-      const radio = () => allElements(root).find((node) => node.localName === "input" && node.value === "codex_cli");
-      await waitUntil(() => radio() && !radio().disabled, 5000, "Codex can be chosen");
-      radio().emit("change", { target: radio(), currentTarget: radio() });
-      await waitUntil(() => byId(root, "ns-executor-model")?.value === "gpt-test", 5000, "model");
+      // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
+      const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
+      const codexModel = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"
+        && node.getAttribute("data-value") === "gpt-test");
+      await waitUntil(() => radio() && radio().getAttribute("aria-disabled") !== "true", 5000, "Codex can be chosen");
+      click(radio());
+      await waitUntil(() => Boolean(codexModel()), 5000, "Codex's models");
+      click(codexModel());
+      await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("gpt-test"), 5000, "model");
       type(root, "Fix the page title");
       await pause();
       byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });

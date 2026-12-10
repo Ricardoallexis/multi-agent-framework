@@ -15,7 +15,9 @@
 // that is in the catalog is shown as a card with its inputs prefilled; anything else (no model, an error, an invalid or
 // empty answer) falls back to the deterministic matching of names and descriptions, and the chat says which one it used.
 // Nothing here calls a model or the network, and nothing runs before «Lanzar».
-import { formatQuotaLines } from "./quota-text.js";
+// GUI5-T36: the quota row of each app in the executor picker reuses the pure limits-chip model (no DOM either).
+import { formatQuotaLines, percentText } from "./quota-text.js";
+import { appLimitRows } from "./limits-chip-model.js";
 import { currentLanguage, t } from "./i18n.js";
 
 export const COMMANDS = ["workflow", "continuar", "ayuda"];
@@ -95,6 +97,125 @@ export function executorLaunchBody(task, executorId, model, effort, acceptQuotaW
     ...(acceptQuotaWarning ? { accept_quota_warning: true } : {}),
     ...(folderId ? { folder_id: folderId } : {}),
   };
+}
+
+// GUI5-T36: the executor picker is a list of apps and, beside the row, a panel with that app's models and effort.
+// Effort levels go from the lightest to the heaviest; a value this list does not know goes last, in alphabetical order.
+export const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+const EFFORT_LABELS = {
+  low: "model_picker.effort_low", medium: "model_picker.effort_medium", high: "model_picker.effort_high",
+  xhigh: "model_picker.effort_xhigh", max: "model_picker.effort_max",
+};
+
+export function orderEfforts(efforts) {
+  const list = [...new Set((Array.isArray(efforts) ? efforts : []).filter((item) => typeof item === "string" && item))];
+  const rank = (value) => (EFFORT_ORDER.includes(value) ? EFFORT_ORDER.indexOf(value) : EFFORT_ORDER.length);
+  return list.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
+}
+
+// The level's name where there is one (Low, Standard, High…); otherwise the raw value.
+export const effortLabel = (value) => (Object.hasOwn(EFFORT_LABELS, value) ? t(EFFORT_LABELS[value]) : String(value));
+
+// The chosen app goes first; the others keep their order.
+export function orderExecutorChoices(choices, firstId) {
+  const list = Array.isArray(choices) ? choices : [];
+  return [...list.filter((item) => firstId && item?.id === firstId), ...list.filter((item) => !firstId || item?.id !== firstId)];
+}
+
+// agy puts the level inside the model id (`base-level`); variants come from groupAgyModels.
+function splitVariant(variants, model) {
+  for (const item of variants) {
+    if (model === item.base) return { base: item.base, level: "" };
+    for (const level of item.efforts) if (model === `${item.base}-${level}`) return { base: item.base, level };
+  }
+  return null;
+}
+
+// ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort } } for one app row.
+function pickerContext(ctx) {
+  const { executorId = "", models = [], efforts = [], variants = [], selected = {} } = ctx || {};
+  const grouped = Array.isArray(variants) && variants.length > 0;
+  const mine = Boolean(executorId) && selected?.executorId === executorId;
+  return {
+    grouped, mine, selected: selected || {}, variants: grouped ? variants : [],
+    models: Array.isArray(models) ? models : [], levels: orderEfforts(efforts),
+    current: grouped && mine ? splitVariant(variants, selected.model) : null,
+  };
+}
+
+// The panel of one app: { grouped, models: [{ value, label, checked }], efforts: [{ value, label, checked }] }.
+// An app with efforts gets «App default» first (sent as effort null). agy shows each base model once and the levels of
+// the chosen base, without a default: its id always carries a level.
+export function executorPanel(ctx) {
+  const c = pickerContext(ctx);
+  if (c.grouped) {
+    const base = c.current ? c.variants.find((item) => item.base === c.current.base) : null;
+    return {
+      grouped: true,
+      models: c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base })),
+      efforts: base ? orderEfforts(base.efforts).map((value) => ({ value, label: effortLabel(value), checked: value === c.current.level }))
+        : [],
+    };
+  }
+  return {
+    grouped: false,
+    models: c.models.map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model })),
+    efforts: c.levels.length
+      ? [{ value: "", label: t("new_session.app_default_effort"), checked: c.mine && !c.selected.effort },
+        ...c.levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === c.selected.effort }))]
+      : [],
+  };
+}
+
+// What a radio of the panel chooses: { model, effort, done } (done closes the picker) or null for a value it does not have.
+export function pickExecutorChoice(ctx, kind, value) {
+  const c = pickerContext(ctx);
+  if (c.grouped) {
+    if (kind === "model") {
+      const item = c.variants.find((entry) => entry.base === value);
+      if (!item) return null;
+      const levels = orderEfforts(item.efforts);
+      if (!levels.length) return { model: item.base, effort: "", done: true };
+      const level = c.current && levels.includes(c.current.level) ? c.current.level : levels[0];
+      return { model: `${item.base}-${level}`, effort: "", done: false };
+    }
+    const item = kind === "effort" && c.current ? c.variants.find((entry) => entry.base === c.current.base) : null;
+    return item && item.efforts.includes(value) ? { model: `${item.base}-${value}`, effort: "", done: true } : null;
+  }
+  if (kind === "model") {
+    if (!c.models.includes(value)) return null;
+    const effort = c.mine && c.levels.includes(c.selected.effort) ? c.selected.effort : "";
+    return { model: value, effort, done: !c.levels.length };
+  }
+  if (kind !== "effort" || !c.levels.length || (value !== "" && !c.levels.includes(value))) return null;
+  const model = c.mine && c.models.includes(c.selected.model) ? c.selected.model : c.models[0];
+  return model ? { model, effort: value, done: true } : null;
+}
+
+// The gray «model · effort» of a row and the end of the pill: the current choice, or the first model and the default.
+export function executorChoiceParts(ctx) {
+  const c = pickerContext(ctx);
+  if (c.grouped) {
+    const item = c.current || (() => {
+      const first = c.variants[0];
+      return { base: first.base, level: orderEfforts(first.efforts)[0] || "" };
+    })();
+    return item.level ? [item.base, effortLabel(item.level)] : [item.base];
+  }
+  const model = c.mine && c.models.includes(c.selected.model) ? c.selected.model : c.models[0];
+  if (!model) return [];
+  if (!c.levels.length) return [model];
+  const effort = c.mine && c.levels.includes(c.selected.effort) ? c.selected.effort : "";
+  return [model, effort ? effortLabel(effort) : t("new_session.default")];
+}
+
+// The short quota line of an app row, «72 % used (28 % left)», from the window closest to its limit (the limits chip's
+// rule). null only when the app reports no percentage (never an invented «0 %»); a limit still shows its real figure beside the
+// row's own limit text.
+export function executorQuotaShort(connection) {
+  const row = appLimitRows({ connections: connection ? [connection] : [] })[0];
+  if (!row) return null;
+  return { used: row.used, text: t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) }) };
 }
 
 // GUI5-T26: the «Folder» row of the box. The warning codes of a project folder are read here in plain words, and a code with

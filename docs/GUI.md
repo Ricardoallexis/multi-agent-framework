@@ -370,6 +370,8 @@ a project that only the model proposed is still checked in the summary. Limit no
 under the box, and «Estado de Gemini y Copilot» shows only in «Sesión única». Nothing is
 created until a launch button is pressed, and each mode keeps its own confirmation.
 The «＋» menu closes with a click outside, when typing, and when focus leaves it.
+
+"Single session with executor": the pill opens a list of the apps on your PC. The chosen app comes first with a check mark, and each row shows its model and effort in gray and its quota as "X % used (Y % left)". Hover (after a short pause) or click a row (or use the right arrow or Enter) to open its models and effort beside it. On a phone the panel takes the list's place, with "< Back". "App default" sends no effort, so the app uses its own default. "View usage >" opens Usage.
 **Folder warnings.** On a phone (under 600 px) the folder warnings start folded into one line ("N folder warnings: ..."); tapping the line opens them. On a desktop they start open. What the person opens or closes is kept while they stay on the screen.
 **Connected models and executors.** In the orchestrator flow the **Modelo** selector
 (`js/model-picker.js`, `model-picker-model.js`) lists the connected models (Gemini, OpenAI,
