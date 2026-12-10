@@ -40,6 +40,7 @@ from .bundle_scans_api import add_bundle_scan_routes
 from .connections_api import add_connection_routes
 from .composer_options_api import add_composer_options_routes
 from .document_alerts_api import add_document_alerts_routes
+from .effort_check_api import add_effort_check_routes
 from .executor_activations_api import add_executor_activation_routes
 from .executor_launch_api import add_executor_launch_routes
 from .evaluation_api import add_evaluation_routes
@@ -153,6 +154,7 @@ def mount_gui(app: FastAPI) -> None:
     add_connection_routes(api, services)  # SES-T01
     add_composer_options_routes(api, services)  # GUI4-T05
     add_executor_launch_routes(api, services)  # SES-T04
+    add_effort_check_routes(api, services)  # /gui/api/executors/{id}/effort-check (EXA-T20c)
     add_executor_activation_routes(api, services)  # /gui/api/executors/* "Activate" (EJE-T01)
     add_setup_routes(api, services)  # /gui/api/setup/* (INS-T05)
     add_project_routes(api, services)  # /gui/api/projects (PRY-T03)
