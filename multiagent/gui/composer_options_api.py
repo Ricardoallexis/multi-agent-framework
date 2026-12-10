@@ -44,6 +44,9 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
             "missing_step": row.get("missing_step"), "quota": row.get("quota"),
             "warning": row.get("warning"), "models": evidence.get("models", []),
             "efforts": evidence.get("efforts", []),
+            # EXA-T20b: ``{level: checked|unverified}`` and ``{model: [levels the app refused with it]}``.
+            "effort_states": evidence.get("effort_states", {}),
+            "effort_refused": evidence.get("effort_refused", {}),
         }
         context_window = evidence.get("context_window", row.get("context_window"))
         if context_window is not None:

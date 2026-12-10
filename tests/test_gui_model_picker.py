@@ -455,6 +455,36 @@ def test_codex_and_copilot_offer_the_usual_efforts_in_the_composer():
     assert "ultra" in options["codex_cli"]["efforts"]
 
 
+def test_the_composer_options_say_which_levels_are_unverified():
+    """EXA-T20b: ``effort_states`` marks each level (vendor documents: unverified) and ``effort_refused`` starts empty."""
+    from multiagent.executors.codex import CodexExecutorAdapter
+    from multiagent.executors.copilot import CopilotAdapter
+    from multiagent.gui.composer_options_api import composer_options
+
+    catalog = yaml.safe_load((ROOT / "catalog" / "models.yaml").read_text(encoding="utf-8"))
+    declared = validate_executor_config(catalog["executor_routing"])["executors"]
+    config = {"version": 1, "executors": {name: {**declared[name], "enabled": True}
+                                          for name in ("codex_cli", "copilot_cli")}}
+    registry = ExecutorRegistry(validate_executor_config(config), [CodexExecutorAdapter(), CopilotAdapter()])
+    service = ExecutorServices(SimpleNamespace(), registry=registry)
+    service.status = lambda: {"executors": [{"executor_id": "codex_cli", "available": True},
+                                            {"executor_id": "copilot_cli", "available": True}]}
+    options = {row["executor_id"]: row for row in service._composer_options()["executors"]}
+    for name in ("codex_cli", "copilot_cli"):
+        assert set(options[name]["effort_states"]) == set(options[name]["efforts"])
+        assert set(options[name]["effort_states"].values()) == {"unverified"}
+        assert options[name]["effort_refused"] == {}
+
+    class Connections:
+        def fresh_snapshot(self):
+            return {"connections": [{"id": "codex_cli", "kind": "executor", "enabled": True, "available": True}]}
+
+    joined = composer_options(SimpleNamespace(executors=service), connections=Connections())["options"]
+    (codex,) = joined
+    assert codex["efforts"] == options["codex_cli"]["efforts"]
+    assert codex["effort_states"] == options["codex_cli"]["effort_states"] and codex["effort_refused"] == {}
+
+
 
 def test_levels_read_from_the_help_do_not_change_the_composer_options(tmp_path):
     """EXA-T20a: the record of the help is kept, but the composer options stay as before (EXA-T20b changes them)."""

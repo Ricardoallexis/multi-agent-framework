@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- Executors learn effort levels from real runs: levels the app's help lists can be used (marked unverified), each attempt that carried a level records `executor.effort_observed` (accepted, or refused for that model and app version), and the composer options carry `effort_states` and `effort_refused`.
 - Recipes: `flag_reviews` reads each option's help line (including indented continuation lines and short-name aliases) and flags options that may skip confirmations, by name or by help phrase; advisory only, `validate_recipe` is unchanged.
 - A finished executor chat accepts a follow-up message in the same task: `POST /executors/launch` takes `follow_up_of` (and `follow_up_mode` resume|new_session), and `launch_status` returns the conversation as `turns`.
 - Executors: while Copilot, agy or Codex works, the framework now records `executor.progress` events with the step the app is on (one of eight fixed codes such as reading, editing, running a command or thinking) and, for agy, the tokens counted so far. It is written in both availability modes, at most one every 5 s and 300 per attempt, and never holds the prompt, the output, a path, a command or a tool name. The heartbeat is unchanged.

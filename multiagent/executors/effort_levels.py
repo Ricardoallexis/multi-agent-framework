@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import importlib
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
 LEVEL_SHAPE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
@@ -222,3 +222,77 @@ def levels_from_help(text: object, flags: Sequence[str], accepted: Sequence[str]
                      propose: Callable[[str], Iterable[object]] | None = None) -> tuple[str, ...]:
     """The kept levels of ``read_help_levels`` (empty when none passed the gate)."""
     return read_help_levels(text, flags, accepted, propose).levels
+
+
+# -------- EXA-T20b: the effective evidence (catalog + help + what real runs showed) --------
+OBSERVED_EVENT = "executor.effort_observed"
+CHECKED = "checked"                   # a run accepted it with this model, or the catalog has it from an operator test
+UNVERIFIED = "unverified"             # read from the app's help, or from the catalog's vendor documents: not run yet
+ACCEPTED = "accepted"
+REFUSED = "refused"
+OUTCOMES_OBSERVED = (ACCEPTED, REFUSED)
+CHECKED_PROVENANCES = ("operator_test",)
+MAX_OBSERVED_TEXT = 128               # ``level`` and ``model`` of an observation are cut to this many characters
+
+
+@dataclass(frozen=True)
+class EffortView:
+    """The levels one executor offers for one model in one app version, the state of each and the refused ones."""
+    levels: tuple[str, ...]
+    states: Mapping[str, str]
+    refused: tuple[str, ...] = ()
+
+
+def observed_record(payload: object) -> dict[str, object] | None:
+    """The four fields of a stored ``executor.effort_observed`` payload that count, or ``None`` when it is malformed."""
+    if not isinstance(payload, Mapping):
+        return None
+    model, level, version = payload.get("model"), payload.get("level"), payload.get("version")
+    if (not isinstance(model, str) or len(model) > MAX_OBSERVED_TEXT or not isinstance(level, str)
+            or LEVEL_SHAPE.fullmatch(level) is None or payload.get("outcome") not in OUTCOMES_OBSERVED
+            or not (version is None or isinstance(version, str))):
+        return None
+    return {"model": model, "level": level, "version": version, "outcome": payload["outcome"]}
+
+
+def effective_levels(catalog: Iterable[str] | None, catalog_provenance: str | None, help_levels: Iterable[str] | None,
+                     observations: Iterable[Mapping[str, object]], *, model: str | None,
+                     version: str | None) -> EffortView:
+    """The effort levels offered for ``model`` at app ``version``. Pure: the caller hands in everything it knows.
+
+    * Offered: the catalog's levels, then the help's, without repeats, minus the ones this model refused in this version.
+    * ``checked``: a run accepted it with this model (in any version), or it is in the catalog with an operator test.
+    * ``unverified``: it comes from the help, or from the catalog's vendor documents, and no run accepted it yet.
+    * ``refused``: the model's refusals that stand in this version, in the order they were seen. A refusal of another
+      version does not count (the level goes back to unverified); an acceptance always does. The latest word of a
+      model about a level wins.
+    ``observations`` are ``{model, level, version, outcome}`` in the order they were recorded.
+    """
+    wanted = model or ""
+    from_catalog = [level for level in (catalog or ()) if isinstance(level, str)]
+    levels = list(dict.fromkeys(from_catalog))
+    levels += [level for level in dict.fromkeys(help_levels or ()) if isinstance(level, str) and level not in levels]
+    latest: dict[str, str] = {}
+    for item in observations:
+        if (item.get("model") or "") != wanted:
+            continue
+        level, outcome = item.get("level"), item.get("outcome")
+        if not isinstance(level, str):
+            continue
+        if outcome == ACCEPTED:
+            latest[level] = ACCEPTED
+        elif outcome == REFUSED and item.get("version") == version:
+            latest[level] = REFUSED
+    refused = tuple(level for level in levels if latest.get(level) == REFUSED)
+    offered = tuple(level for level in levels if level not in refused)
+    operator_tested = catalog_provenance in CHECKED_PROVENANCES
+    states = {level: CHECKED if latest.get(level) == ACCEPTED or (operator_tested and level in from_catalog)
+              else UNVERIFIED for level in offered}
+    return EffortView(offered, states, refused)
+
+
+def refusal_in_text(text: object, level: str) -> bool:
+    """True when ``text`` names ``level`` as a whole word next to the word effort or reasoning. Read in memory only."""
+    if not isinstance(text, str) or not level:
+        return False
+    return _names(text.lower(), level.lower()) and re.search(r"effort|reasoning", text, re.IGNORECASE) is not None

@@ -380,3 +380,28 @@ def test_an_invented_effort_is_still_refused_with_409(tmp_path, monkeypatch, exe
         world.services.executors.run_task("T1", "fake_effort", None, "turbo")
     assert caught.value.details["reason"] == "effort_not_supported"
     assert world.adapters["fake_effort"].requests == []
+
+
+# -- EXA-T20b: a level the app's help lists is allowed (unverified); one no source lists is still refused -----
+
+def _record_help(world, executor_id, levels):
+    store = world.services.tasks.store
+    with store.transaction() as conn:
+        store.append_event(conn, "executor.effort_levels_read", actor="system:connections", ref=executor_id, cause="test",
+                           payload={"executor_id": executor_id, "version": "1.0", "levels": list(levels),
+                                    "outcome": "listed_in_help", "at": "2026-12-10T12:00:00+00:00"})
+
+
+@pytest.mark.parametrize("executor_id", ["codex_cli", "copilot_cli"])
+def test_a_level_the_help_lists_is_no_longer_refused_and_an_invented_one_still_is(tmp_path, monkeypatch, executor_id):
+    from multiagent.services import ServiceError
+
+    routing, world = _effort_world(tmp_path, monkeypatch, executor_id)
+    _record_help(world, "fake_effort", ["low", "xhigh"])
+    with pytest.raises(ServiceError) as caught:
+        world.services.executors.run_task("T1", "fake_effort", None, "turbo")
+    assert caught.value.status == 409 and caught.value.details["reason"] == "effort_not_supported"
+    out = world.services.executors.run_task("T1", "fake_effort", None, "xhigh")
+    assert out["effort"] == "xhigh"
+    (request,) = world.adapters["fake_effort"].requests
+    assert request.effort == "xhigh"

@@ -167,7 +167,9 @@ can take. The assignment preview shows the same selection for each executor (``d
 Events (team event log, no migration): ``executor.session_recorded`` (``ref`` is the session id),
 ``executor.routing_selected`` (``ref`` is the executor id: the model and effort of the attempt, where each came from,
 the routing profile, mode, step kind, level, price source, effort source and the candidates skipped for this executor),
-``executor.attempt_finished`` (outcome, exit code, usage, trimmed evidence), ``executor.heartbeat`` (``ref`` is the
+``executor.attempt_finished`` (outcome, exit code, usage, trimmed evidence), ``executor.effort_observed`` (EXA-T20b,
+``ref`` is the executor id: only ``executor_id``, ``model``, ``level``, ``version``, ``outcome`` ``accepted`` or ``refused``
+and ``at``, never text of the task or the output), ``executor.heartbeat`` (``ref`` is the
 executor id; a background attempt is alive), ``executor.progress`` (``ref`` is the executor id; the step code and the
 tokens so far of a running attempt, never content), ``executor.paused`` (``ref`` is the
 executor id; the limit class, ``reset_*`` and ``open_ended`` when a limit caused it), ``executor.pause_lifted`` (``ref``
@@ -205,6 +207,7 @@ import json
 import logging
 import os
 import re
+import sys
 import threading
 import time
 import uuid
@@ -221,7 +224,9 @@ from ..context.estimate import LEVEL_THRESHOLD
 from ..db.envelope_store import HARD_MAX_BLOB_BYTES
 from ..document_actions import Action, ActionKind, Approval
 from ..errors import MultiAgentError
-from ..executors import antigravity as _antigravity, codex as _codex, copilot as _copilot, launch_safety, process
+from ..executors import (
+    antigravity as _antigravity, codex as _codex, copilot as _copilot, effort_levels, launch_safety, process,
+)
 from ..executors.contract import ExecutorApplicationAdapter, ExecutorLaunchRequest, FailureKind, OpenTarget, Permission
 from ..executors.limits import utc_iso
 from ..executors.privacy import decide_privacy, resolve_model_privacy
@@ -280,6 +285,11 @@ TURN_EVENT = "executor.waiting_turn"        # PAR-T03: the launch waits for a tu
 EVENT_TYPES += (TURN_EVENT,)
 REJECTED_EVENT = "executor.result_rejected"  # ORQ-T69: submit_result refused the envelope; ``ref`` is where it is kept
 EVENT_TYPES += (REJECTED_EVENT,)
+OBSERVED_EVENT = effort_levels.OBSERVED_EVENT      # EXA-T20b: a real attempt accepted or refused an effort level
+HELP_READ_EVENT = "executor.effort_levels_read"    # EXA-T20a (written by ``connections``): the levels an app's help lists
+OBSERVED_ACTOR = "system:executors"
+# Why an attempt is not evidence about the level: a limit, the session, a permission, the clock or a person's cancel.
+_NOT_EVIDENCE_STATUS = ("launch_refused", "timeout", "cancelled", "quota_exhausted", "blocked_open_session")
 PROGRESS_EVENT = _progress.PROGRESS_EVENT    # UX-T17a: the live step of a running attempt; ``ref`` is the executor id
 EVENT_TYPES += (PROGRESS_EVENT,)
 WATCHER_ACTOR = "system:watcher"          # who records the end of a wait by condition (CNT-T12); it resumes as the assignee
@@ -430,15 +440,87 @@ def _launch_blocker(adapter: Any, workdir: Any = None) -> str | None:
     return reason if isinstance(reason, str) and reason else None
 
 
-def _check_support(evidence: CapabilityEvidence, value: str | None, what: str, executor_id: str) -> None:
-    """Refuse a model or effort the executor's evidence says it does not take; unknown evidence passes through."""
+def _check_support(evidence: CapabilityEvidence, value: str | None, what: str, executor_id: str, *,
+                   refused: Iterable[str] = (), model: str | None = None) -> None:
+    """Refuse a model or effort the executor's evidence says it does not take; unknown evidence passes through.
+
+    ``refused`` (EXA-T20b) are the levels the app already refused with ``model``: naming one is a conflict that says so."""
     if value is None:
         return
+    if value in refused:
+        raise _conflict(f"{what}_not_supported", f"{executor_id} refused {what} {value!r} with this model",
+                        executor_id=executor_id, refused_for_model=model or "")
     if evidence.status is SupportState.UNSUPPORTED:
         raise _conflict(f"{what}_not_supported", f"{executor_id} does not take a {what} per call", executor_id=executor_id)
     if evidence.status is SupportState.SUPPORTED and evidence.values is not None and value not in evidence.values:
         raise _conflict(f"{what}_not_supported", f"{executor_id} has no evidence for {what} {value!r}",
                         executor_id=executor_id, supported=sorted(evidence.values))
+
+
+class _EffortLedger:
+    """EXA-T20b: what the event log says about effort levels, loaded once and brought up to date on each read.
+
+    It keeps the levels the apps' help listed (``executor.effort_levels_read``, latest per executor) and the observations
+    of real attempts (``executor.effort_observed``, in order). Each read asks only for the events after the last one seen
+    (``seq`` is the key), so no call walks the table: ``team_events`` has no index by ``ref``.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._seq = 0
+        self._observed: dict[str, list[dict[str, Any]]] = {}
+        self._help: dict[str, tuple[str, ...]] = {}
+
+    def refresh(self, store: Any) -> None:
+        try:
+            with self._lock, store.db.connect() as conn:
+                rows = conn.execute("SELECT seq, type, ref, payload_json FROM team_events WHERE seq>? AND type IN (?,?) "
+                                    "ORDER BY seq", (self._seq, OBSERVED_EVENT, HELP_READ_EVENT)).fetchall()
+                for seq, kind, ref, encoded in rows:
+                    self._seq = max(self._seq, int(seq))
+                    try:
+                        payload = json.loads(encoded)
+                    except ValueError:
+                        continue
+                    if kind == OBSERVED_EVENT:
+                        record = effort_levels.observed_record(payload)
+                        if record is not None and payload.get("executor_id") == ref:
+                            self._observed.setdefault(ref, []).append(record)
+                    elif isinstance(payload, dict) and payload.get("executor_id") == ref:
+                        levels = effort_levels.valid_levels(payload.get("levels"))
+                        listed = payload.get("outcome") == effort_levels.LISTED_IN_HELP
+                        if levels is not None and isinstance(payload.get("version"), str):
+                            self._help[ref] = levels if listed else ()
+        except Exception:  # noqa: BLE001 - no store, or one that cannot be read, knows nothing: the catalog stands alone
+            _logger.debug("the effort ledger could not be read", exc_info=True)
+
+    def observations(self, executor_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            return list(self._observed.get(executor_id, ()))
+
+    def help_levels(self, executor_id: str) -> tuple[str, ...]:
+        with self._lock:
+            return self._help.get(executor_id, ())
+
+    def already(self, executor_id: str, model: str, level: str, outcome: str, version: str | None) -> bool:
+        """True when the latest record that counts for this model and level (in this version) already says ``outcome``."""
+        with self._lock:
+            for item in reversed(self._observed.get(executor_id, ())):
+                if item["model"] != model or item["level"] != level:
+                    continue
+                if item["outcome"] == effort_levels.ACCEPTED or item["version"] == version:
+                    return item["outcome"] == outcome
+        return False
+
+
+def _passes_effort(adapter: Any) -> bool:
+    """True when the adapter says where its help names the effort (``EFFORT_HELP_FLAGS``): it passes the level on."""
+    if getattr(adapter, "EFFORT_HELP_FLAGS", None):
+        return True
+    for owner in type(adapter).__mro__:
+        if getattr(sys.modules.get(owner.__module__), "EFFORT_HELP_FLAGS", None):
+            return True
+    return False
 
 
 @dataclass
@@ -708,6 +790,7 @@ class ExecutorServices:
         # A test sets ``clock`` to move time; every "until" and the 12 hour rule read it.
         self.clock: Callable[[], datetime] = clock or (lambda: datetime.now(timezone.utc))
         self._checkpoint_lock = threading.Lock()      # one checkpoint at a time: the second detection finds the first
+        self._effort_ledger = _EffortLedger()         # EXA-T20b: the help's levels and the observations, in memory
         # What a wait by condition cannot read from the task store (CNT-T12). A watcher process sets them to read the
         # integrations and the approvals wherever they are recorded; ``None`` means the service knows nothing of them.
         self.integration_source: Callable[[str, datetime], _waits.IntegrationFacts | None] | None = None
@@ -1110,6 +1193,99 @@ class ExecutorServices:
         declaration = (registry.config.get("executors", {}) or {}).get(executor_id, {})
         return descriptor, adapter, declaration if isinstance(declaration, Mapping) else {}
 
+    # -------- effort evidence (EXA-T20b) --------
+    def _app_version(self, executor_id: str) -> str | None:
+        """The version in the last Apps row of the executor, without measuring again (``None`` when it is not known)."""
+        connections = getattr(self._services, "connections", None)
+        rows = getattr(connections, "_last", None)
+        row = rows.get(executor_id) if isinstance(rows, Mapping) else None
+        version = row.get("version") if isinstance(row, Mapping) else None
+        return version if isinstance(version, str) and version else None
+
+    def _effort_view(self, executor_id: str, descriptor: Any, model: str | None, *,
+                     refusals: bool = True) -> effort_levels.EffortView | None:
+        """The levels offered for ``model`` and the state of each, or ``None`` when the descriptor's effort evidence is
+        not a closed list (then it is what it was: unknown passes, unsupported refuses). ``refusals=False`` ignores what
+        apps refused, for a check made before the model is known."""
+        evidence = descriptor.effort_support
+        if evidence.status is not SupportState.SUPPORTED or evidence.values is None:
+            return None
+        try:
+            store = self._store
+        except AttributeError:
+            store = None
+        ledger = self._effort_ledger
+        if store is not None:
+            ledger.refresh(store)
+        observations = ledger.observations(executor_id) if refusals else [
+            item for item in ledger.observations(executor_id) if item["outcome"] == effort_levels.ACCEPTED]
+        return effort_levels.effective_levels(sorted(evidence.values), evidence.provenance,
+                                              ledger.help_levels(executor_id), observations, model=model,
+                                              version=self._app_version(executor_id))
+
+    def _effort_evidence(self, executor_id: str, descriptor: Any, model: str | None, *,
+                         refusals: bool = True) -> CapabilityEvidence:
+        """What ``descriptor.effort_support`` was, now with the catalog's levels, the help's and what real runs showed,
+        for ``model`` in the app's current version. Evidence that is not a closed list is returned as it is."""
+        view = self._effort_view(executor_id, descriptor, model, refusals=refusals)
+        if view is None:
+            return descriptor.effort_support
+        return replace(descriptor.effort_support, values=frozenset(view.levels))
+
+    def _check_effort(self, executor_id: str, descriptor: Any, model: str | None, effort: str | None, *,
+                      refusals: bool = True) -> None:
+        """The check of ``_check_support`` for an effort, with the levels this model refused named in the conflict."""
+        view = self._effort_view(executor_id, descriptor, model, refusals=refusals)
+        if view is None:
+            _check_support(descriptor.effort_support, effort, "effort", executor_id)
+            return
+        _check_support(replace(descriptor.effort_support, values=frozenset(view.levels)), effort, "effort", executor_id,
+                       refused=view.refused, model=model)
+
+    def _without_refused_effort(self, selection: ExecutorSelection, executor_id: str, descriptor: Any) -> ExecutorSelection:
+        """An effort the app refused with the chosen model is never sent: the profile's is dropped with a note, the
+        person's is a conflict (it was checked before, with the model the person named)."""
+        if selection.effort is None:
+            return selection
+        view = self._effort_view(executor_id, descriptor, selection.model)
+        if view is None or selection.effort not in view.refused:
+            return selection
+        if selection.effort_source == SOURCE_USER:
+            self._check_effort(executor_id, descriptor, selection.model, selection.effort)
+        return replace(selection, effort=None, effort_source=None,
+                       notes=(*selection.notes, "effort_not_sent: refused_for_model"))
+
+    def _observe_attempt(self, plan: _Plan, attempt: _Attempt) -> None:
+        """Layer 2: an attempt that carried a level says whether the app took it. Only for an app that passes the level.
+
+        Accepted: it opened a session. Refused: no session, an ordinary failure, and the app's own error text names the
+        level next to the word effort or reasoning. Anything else (a limit, the session, a permission, the clock, a
+        cancel, a refusal of the framework itself) says nothing about the level. The text is read here and never kept."""
+        level = plan.effort
+        if level is None or not _passes_effort(plan.adapter):
+            return
+        if attempt.status in _NOT_EVIDENCE_STATUS or attempt.failure_kind not in (None, FailureKind.OTHER):
+            return
+        if attempt.session_id:
+            outcome = effort_levels.ACCEPTED
+        elif attempt.status == "failed" and effort_levels.refusal_in_text(attempt.evidence, level):
+            outcome = effort_levels.REFUSED
+        else:
+            return
+        self._observe_effort(plan.executor_id, plan.model or "", level, outcome, self._app_version(plan.executor_id))
+
+    def _observe_effort(self, executor_id: str, model: str, level: str, outcome: str, version: str | None) -> None:
+        """Write ``executor.effort_observed`` (six keys, no task and no text) unless the record says nothing new."""
+        model, level = model[:effort_levels.MAX_OBSERVED_TEXT], level[:effort_levels.MAX_OBSERVED_TEXT]
+        ledger = self._effort_ledger
+        ledger.refresh(self._store)
+        if ledger.already(executor_id, model, level, outcome, version):
+            return
+        self._append(OBSERVED_EVENT, actor=OBSERVED_ACTOR, ref=executor_id, cause=f"{executor_id}: {outcome}", payload={
+            "executor_id": executor_id, "model": model, "level": level, "version": version, "outcome": outcome,
+            "at": _iso(self.clock().astimezone(timezone.utc))})
+        ledger.refresh(self._store)
+
     def _routing_selection(self, decision: Mapping[str, Any] | None, model: str | None, effort: str | None, *,
                            executor_id: str, descriptor: Any, adapter: Any = None) -> ExecutorSelection:
         """Model and effort for the launch (ECO-T08): the caller's, else the routing decision's, within the executor's evidence.
@@ -1147,9 +1323,11 @@ class ExecutorServices:
         # What the caller named is checked against the executor's evidence and refused if it does not take it;
         # what the profile chose was already filtered by that evidence and is never an error.
         _check_support(descriptor.model_support, model, "model", executor_id)
-        _check_support(descriptor.effort_support, effort, "effort", executor_id)
+        # With no model named the profile may still choose one: what apps refused is checked once the model is known.
+        self._check_effort(executor_id, descriptor, model, effort, refusals=model is not None)
         selection = self._routing_selection(decision, model, effort, executor_id=executor_id, descriptor=descriptor,
                                             adapter=adapter)
+        selection = self._without_refused_effort(selection, executor_id, descriptor)
         if model and selection.model_source == SOURCE_USER and self._mode_saved():
             # PAR-T03: the model the person named wins over the level of Eco or Maximum; the notes say it is outside it.
             notices = self._services.assignment.mode_notices(model, step_kind)
@@ -1584,7 +1762,7 @@ class ExecutorServices:
         selection = select_for_resume(executor_id, model=model, effort=effort, recorded_model=session.get("model"),
                                       recorded_effort=session.get("effort"))
         _check_support(descriptor.model_support, selection.model, "model", executor_id)
-        _check_support(descriptor.effort_support, selection.effort, "effort", executor_id)
+        self._check_effort(executor_id, descriptor, selection.model, selection.effort)
         plan = _Plan(executor_id, descriptor, adapter, selection.model, selection.effort, declaration,
                      selection=selection)
         actor = _text("actor", actor or task.get("assignee") or f"executor:{executor_id}", maximum=100)
@@ -1968,6 +2146,10 @@ class ExecutorServices:
             **({"config_drift": reported} if reported else {})})
         if background is not None:
             background.attempt_recorded, background.outcome, background.run_status = True, outcome, attempt.status
+        try:
+            self._observe_attempt(plan, attempt)
+        except Exception:  # noqa: BLE001 - what a run teaches is never worth failing the run
+            _logger.warning("the effort observation of an attempt failed", exc_info=True)
         paused_until: str | None = None
         task_note: str | None = None
         saved: dict[str, Any] | None = None
@@ -2814,7 +2996,8 @@ class ExecutorServices:
         if recorded.get("model") is not None:
             current["model"] = recorded["model"] if _supports(descriptor.model_support, recorded["model"]) else None
         if recorded.get("effort") is not None:
-            current["effort"] = recorded["effort"] if _supports(descriptor.effort_support, recorded["effort"]) else None
+            current["effort"] = (recorded["effort"] if _supports(
+                self._effort_evidence(executor_id, descriptor, recorded.get("model")), recorded["effort"]) else None)
         folder = self._known_workdir(str(task["id"]), executor_id)
         if folder is not None:
             current["workdir"] = _workdir_id(folder)
@@ -4068,14 +4251,29 @@ class ExecutorServices:
                 continue
             models = descriptor.model_support
             efforts = descriptor.effort_support
+            names = sorted(models.values or ()) if models.status is SupportState.SUPPORTED else []
+            offered: set[str] = set()
+            states: dict[str, str] = {}
+            refused: dict[str, list[str]] = {}
+            if efforts.status is SupportState.SUPPORTED and efforts.values is not None:
+                for name in names or [""]:
+                    view = self._effort_view(executor_id, descriptor, name)
+                    offered.update(view.levels)
+                    for level, state in view.states.items():
+                        if states.get(level) != effort_levels.CHECKED:
+                            states[level] = state
+                    if view.refused:
+                        refused[name] = list(view.refused)
             options.append({
                 "executor_id": executor_id,
                 "surface": descriptor.surface,
                 "mode": descriptor.mode,
                 "available": bool(status_by_id.get(executor_id, {}).get("available"))
                     and models.status is SupportState.SUPPORTED and bool(models.values)
-                    and (efforts.status is not SupportState.SUPPORTED or bool(efforts.values)),
-                "models": sorted(models.values or ()) if models.status is SupportState.SUPPORTED else [],
-                "efforts": sorted(efforts.values or ()) if efforts.status is SupportState.SUPPORTED else [],
+                    and (efforts.status is not SupportState.SUPPORTED or bool(offered)),
+                "models": names,
+                "efforts": sorted(offered),
+                "effort_states": {level: states[level] for level in sorted(offered)},
+                "effort_refused": refused,
             })
         return {"executors": options}
