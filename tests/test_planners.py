@@ -161,7 +161,7 @@ def test_api_cli_parity(services, monkeypatch, capsys, tmp_path):
     request = deterministic()
     path = tmp_path / "request.yaml"
     path.write_text(yaml.safe_dump(request), encoding="utf-8")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         class ClientContext:
             def __enter__(self):
                 return client

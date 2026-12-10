@@ -162,7 +162,7 @@ def test_api_and_cli_parity(services, tmp_path, monkeypatch, capsys):
     document = make_plan(services)
     path = tmp_path / "plan.json"
     path.write_text(json.dumps(document), encoding="utf-8")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         class ClientContext:
             def __enter__(self):
                 return client
@@ -185,7 +185,7 @@ def test_api_and_cli_parity(services, tmp_path, monkeypatch, capsys):
 
 
 def test_api_reports_service_errors(services):
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         invalid = client.post("/api/v1/plans/status", json={"document": {"schema": "wrong"}})
         assert invalid.status_code == 422
         assert invalid.json()["detail"]["code"] == "invalid_request"

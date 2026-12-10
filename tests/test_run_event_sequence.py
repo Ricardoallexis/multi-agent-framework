@@ -32,7 +32,7 @@ def services(tmp_path: Path) -> ApplicationServices:
 
 @pytest.fixture
 def client(services):
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         yield client
 
 

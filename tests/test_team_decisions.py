@@ -156,7 +156,7 @@ def test_decision_record_failure_keeps_approval_and_rejection_valid(tmp_path: Pa
             raise ValueError("synthetic value failure")
 
         monkeypatch.setattr(services.decisions, "record_review", fail_value)
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             resp = client.post(
                 f"/api/v1/teams/versions/{v2['id']}/reject",
                 json={"actor": "user:bob", "note": "Not ready"},

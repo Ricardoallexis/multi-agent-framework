@@ -1164,7 +1164,7 @@ BODY = {"message_id": "m1", "kind": "interrupt", "text": "wait, let me look", "a
 def test_the_routes_post_and_read_messages_of_a_run_and_nothing_else_changes(tmp_path):
     services = make_stack(tmp_path / "local")
     run = services.runs.create(RunRequest(**GENERIC), bundle="team")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         url = f"/api/v1/runs/{run['id']}/messages"
         created = client.post(url, json=BODY)
         assert created.status_code == 201, created.text
@@ -1191,7 +1191,7 @@ def test_the_routes_post_and_read_messages_of_a_run_and_nothing_else_changes(tmp
 def test_the_routes_keep_the_validation_and_the_error_shape(tmp_path):
     services = make_stack(tmp_path / "local")
     run = services.runs.create(RunRequest(**GENERIC), bundle="team")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         url = f"/api/v1/runs/{run['id']}/messages"
         for broken in ({**BODY, "extra": 1}, {"kind": "note", "actor": ANA}, {**BODY, "kind": "approve"},
                        {**BODY, "actor": "system:watcher"}, {**BODY, "message_id": "has space"}, {**BODY, "text": 5}):
@@ -1207,7 +1207,7 @@ def test_the_routes_keep_the_validation_and_the_error_shape(tmp_path):
 def test_a_cross_site_or_foreign_host_request_never_reaches_the_inbox(tmp_path):
     services = make_stack(tmp_path / "local")
     run = services.runs.create(RunRequest(**GENERIC), bundle="team")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         url = f"/api/v1/runs/{run['id']}/messages"
         hostile = client.post(url, json=BODY, headers={"origin": "https://attacker.example"})
         assert hostile.status_code == 403 and hostile.json()["detail"]["code"] == "forbidden_origin"
@@ -1220,7 +1220,7 @@ def test_a_cross_site_or_foreign_host_request_never_reaches_the_inbox(tmp_path):
 def test_with_the_policy_off_the_routes_answer_409_and_write_nothing(tmp_path):
     services = make_stack(tmp_path / "local", enabled=False)
     run = services.runs.create(RunRequest(**GENERIC), bundle="team")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         response = client.post(f"/api/v1/runs/{run['id']}/messages", json=BODY)
         assert response.status_code == 409 and response.json()["detail"]["details"]["reason"] == "availability_disabled"
         assert client.get(f"/api/v1/runs/{run['id']}/messages").json() == []
@@ -1229,7 +1229,7 @@ def test_with_the_policy_off_the_routes_answer_409_and_write_nothing(tmp_path):
 def test_the_full_stack_an_interrupt_over_http_holds_the_bundle_run_until_the_person_approves(tmp_path):
     services = make_stack(tmp_path / "local")
     run = services.runs.create(RunRequest(**GENERIC), bundle="team")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         assert client.post(f"/api/v1/runs/{run['id']}/messages", json=BODY).status_code == 201
         process_bundle_run(services)
         held = client.get(f"/api/v1/runs/{run['id']}").json()
@@ -1255,7 +1255,7 @@ def test_the_full_stack_an_interrupt_over_http_holds_the_bundle_run_until_the_pe
 def test_a_cancel_over_http_ends_the_bundle_run_as_cancelled(tmp_path):
     services = make_stack(tmp_path / "local")
     run = services.runs.create(RunRequest(**GENERIC), bundle="team")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         client.post(f"/api/v1/runs/{run['id']}/messages", json={**BODY, "kind": "cancel", "text": ""})
         process_bundle_run(services)
         done = client.get(f"/api/v1/runs/{run['id']}").json()
@@ -1264,7 +1264,7 @@ def test_a_cancel_over_http_ends_the_bundle_run_as_cancelled(tmp_path):
 
 def test_the_task_routes_post_and_read(background):
     services = background.services
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         created = client.post("/api/v1/tasks/T1/messages", json={**BODY, "kind": "adjust"})
         assert created.status_code == 201 and created.json()["seq"] == 1
         assert client.post("/api/v1/tasks/T1/messages", json={**BODY, "kind": "adjust"}).status_code == 200
@@ -1277,7 +1277,7 @@ def test_the_task_routes_post_and_read(background):
 
 def test_the_facade_and_http_return_the_same_messages(background):
     services = background.services
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         client.post("/api/v1/tasks/T3/messages", json={**BODY, "message_id": "p1", "kind": "note", "text": "one"})
         client.post("/api/v1/tasks/T3/messages", json={**BODY, "message_id": "p2", "kind": "cancel", "text": ""})
         assert client.get("/api/v1/tasks/T3/messages").json() == services.inbox.messages("task", "T3")

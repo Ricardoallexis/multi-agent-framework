@@ -156,7 +156,7 @@ def test_http_and_cli_gates_with_api_double(tmp_path: Path, monkeypatch, capsys)
     bundle_dir = _copy_general(tmp_path)
     services = _services(tmp_path, bundles={"case": bundle_dir})
     try:
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             # HTTP: propose -> list -> show -> approve
             resp = client.post("/api/v1/teams/case/versions", json={"actor": "agent:codex", "draft": False})
             assert resp.status_code == 201
@@ -228,7 +228,7 @@ def test_only_user_actor_decides_and_decided_version_is_immutable(tmp_path: Path
     bundle_dir = _copy_general(tmp_path)
     services = _services(tmp_path, bundles={"case": bundle_dir})
     try:
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             v1 = services.teams.propose("case", actor="agent:codex/gpt", channel="python")
 
             for bad_actor in ("agent:codex/gpt", "person:ana", "executor:codex_cli", "invalid_actor"):

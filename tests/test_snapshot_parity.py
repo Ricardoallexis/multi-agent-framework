@@ -83,7 +83,7 @@ def invoke_cli(monkeypatch, capsys, client: TestClient, args: list[str]) -> tupl
 
 def test_snapshot_what_if_and_invalid_hash_do_not_persist(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         body = import_body()
         plan = client.post("/api/v1/task-snapshots/import", json={**body, "what_if": True})
         assert plan.status_code == 200, plan.text
@@ -116,7 +116,7 @@ def test_snapshot_accepts_native_dependency_thresholds(tmp_path):
             "requires": requires,
         }]
         body = import_body(f"orq4:fixture:native:{requires}", data=data)
-        with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
             response = client.post("/api/v1/task-snapshots/import", json=body)
             assert response.status_code == 200, response.text
             task = client.get(f"/api/v1/tasks/{dependent['id']}").json()
@@ -152,7 +152,7 @@ def test_cli_imports_and_rolls_back_b_release_facts_and_dependency(monkeypatch, 
         "kind": "legacy_release", "source_ref": "doc://fixtures/orq4/release-edge.md",
     }]
     body = import_body("orq4:fixture:b-release", data=data)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         snapshot_file = tmp_path / "b-release.json"
         snapshot_file.write_text(json.dumps({
             key: body[key] for key in ("snapshot", "source_key", "source_ref", "snapshot_sha256")
@@ -208,7 +208,7 @@ def test_cli_imports_and_rolls_back_b_release_facts_and_dependency(monkeypatch, 
 
 def test_cli_snapshot_import_show_and_rollback_are_http_backed(monkeypatch, capsys, tmp_path):
     services = make_services(tmp_path / "db")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         file_body = import_body("orq4:fixture:cli")
         snapshot_file = tmp_path / "snapshot.json"
         snapshot_file.write_text(json.dumps({
@@ -256,7 +256,7 @@ def test_cli_resume_sends_actor_domain_for_pending_workspace_lock(monkeypatch, c
     services = make_services(tmp_path)
     data = snapshot(state="paused", source_state="pendiente")
     body = import_body("orq4:fixture:paused", data=data, actor="agent:importer")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         imported = client.post("/api/v1/task-snapshots/import", json=body)
         assert imported.status_code == 200, imported.text
         task_id = data["tasks"][0]["id"]
@@ -271,7 +271,7 @@ def test_cli_resume_sends_actor_domain_for_pending_workspace_lock(monkeypatch, c
 
 def test_snapshot_validation_rejects_bad_context_refs_and_group_gate_without_writes(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         invalid_cases = []
         bad_context = snapshot()
         bad_context["tasks"][0]["context_refs"] = ["http://invalid.example/evidence"]
@@ -292,7 +292,7 @@ def test_snapshot_validation_rejects_bad_context_refs_and_group_gate_without_wri
 
 def test_snapshot_claimed_scope_conflict_blocks_plan_and_import_atomically(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         # ORQ-T70: no /api/v1 request authorizes a group (the person's click does), so it is made in process
         services.tasks.create_group("ORQ4-existing", "Existing lock", actor="agent:setup", authorized=True)
         existing_task = client.post("/api/v1/tasks", json={
@@ -324,7 +324,7 @@ def test_snapshot_claimed_scope_conflict_blocks_plan_and_import_atomically(tmp_p
 
 def test_snapshot_rollback_preserves_unrelated_group_activity(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         body = import_body("orq4:fixture:rollback-with-other-activity")
         imported = client.post("/api/v1/task-snapshots/import", json=body)
         assert imported.status_code == 200, imported.text

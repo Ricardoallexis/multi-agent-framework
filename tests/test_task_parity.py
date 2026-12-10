@@ -488,8 +488,8 @@ def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path
     through_cli = make_services(tmp_path / "cli")
     for services in (facade, http, through_cli):
         authorized_group(services)
-    with TestClient(create_app(services=http), base_url="http://127.0.0.1") as http_client, \
-            TestClient(create_app(services=through_cli), base_url="http://127.0.0.1") as cli_client:
+    with TestClient(create_app(services=http, gui=False), base_url="http://127.0.0.1") as http_client, \
+            TestClient(create_app(services=through_cli, gui=False), base_url="http://127.0.0.1") as cli_client:
         for step, (op, args) in enumerate(SCRIPT):
             def current_args(services):
                 resolved = dict(args)

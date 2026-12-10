@@ -195,7 +195,7 @@ def test_competing_writes_use_revision_cas(services):
 
 def test_api_waiting_panel_data_decision_and_validation(services):
     tasks = services.tasks
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         request = {"who": "user", "question": "<synthetic> choose?", "actor": "agent:a",
                    "expected_revision": tasks.get_task("A")["revision"], "reference": "synthetic:ref"}
         response = client.put("/api/v1/tasks/A/waiting", json=request)
@@ -217,7 +217,7 @@ def test_api_clear_is_withdrawal_and_stale_reply_cannot_clear_new_wait(services)
     tasks = services.tasks
     first = put(tasks)
     second = put(tasks, question="New question?")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         assert client.post("/api/v1/tasks/A/waiting/decision", json={**end_args(first), "decision": "late"}).status_code == 409
         reply = client.post("/api/v1/tasks/A/waiting/clear", json={**end_args(second), "actor": "agent:a"})
         assert reply.status_code == 200 and reply.json()["waiting"] is None

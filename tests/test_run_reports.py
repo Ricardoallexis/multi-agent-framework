@@ -45,7 +45,7 @@ def test_mock_run_report_matches_python_and_http(tmp_path):
                         mock_mode=True, gemini_api_key="", openai_api_key="", openai_enabled=False)
     bundle = Path(__file__).parent / "fixtures" / "bundles" / "spec_review"
     services = ApplicationServices.create(settings, bundles={"team": bundle})
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/runs", params={"bundle": "team"}, json={
             "project_name": "Synthetic", "workflow_id": "spec_review",
             "inputs": {"spec_text": "Synthetic private fixture"},

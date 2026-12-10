@@ -219,7 +219,7 @@ def test_stale_actor_and_bad_evidence(services):
 
 def test_api_and_cli(services, monkeypatch, capsys, tmp_path):
     run_id = waiting_run(services)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         class ClientContext:
             def __enter__(self):
                 return client
@@ -272,7 +272,7 @@ def test_native_bundle_review_of_model_step(tmp_path):
 def test_api_preview_and_confirm(services):
     run_id = waiting_run(services)
     url = f"/api/v1/runs/{run_id}/external-output"
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         prepared = client.post(url + "/preview", json={
             "output": CONTENT, "evidence": evidence(), "actor": "user:fixture", "channel": "api"})
         assert prepared.status_code == 200, prepared.text

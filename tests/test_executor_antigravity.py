@@ -802,7 +802,7 @@ def test_manual_agy_resume_after_an_accepted_launch_stays_unsupported(fake, tmp_
 def test_api_acceptance_reaches_one_agy_launch(fake, tmp_path):
     services, _ = agy_world(tmp_path, fake)
     fake.set(usage={"stdout": usage_text(gemini_week=12)}, run=service_run())
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/executors/run", json={
             "task_id": "T1", "executor_id": "antigravity_cli", "model": MODEL,
             "accept_quota_warning": True})

@@ -37,7 +37,7 @@ def env(tmp_path, monkeypatch):
     proposal_id = services.plan_proposals.save(document, actor="user:operator")["id"]
     calls = []
     monkeypatch.setattr(services.executors, "run_task", lambda *args, **kwargs: calls.append((args, kwargs)))
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         monkeypatch.setattr(cli, "api_client", lambda: _ClientContext(client))
         yield services, client, proposal_id, calls
     services.runs.close()

@@ -335,7 +335,7 @@ def test_metric5_without_offices_nothing_changes(service_factory, monkeypatch):
     assert services.runs._bundle_runtime("general").worker.process_once()
     assert services.runs.get(run["id"])["status"] == "completed"
     # The app's shutdown closes the services it was given, so the HTTP check goes last.
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         assert client.get("/api/v1/offices").json() == {"offices": []}
     assert not office_file.exists() and scene_calls == []
 

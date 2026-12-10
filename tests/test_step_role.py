@@ -234,7 +234,7 @@ def test_role_and_member_are_recorded_in_events_attempts_and_report(tmp_path, cl
     markdown = rt.services.runs.report(run_id, format="markdown")
     assert "| analyst | doc_analyst_agent |" in markdown and "| writer | writer_agent |" in markdown
 
-    with TestClient(create_app(services=rt.services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=rt.services, gui=False), base_url="http://localhost") as client:
         assert _role_fields(client.get(f"/api/v1/runs/{run_id}/steps/write_summary/attempts")
                             .json()["attempts"][0]) == writer
         http_steps = client.get(f"/api/v1/runs/{run_id}/report").json()["steps"]

@@ -199,7 +199,7 @@ def test_bundle_validation_api_returns_team_errors_in_422_details(tmp_path: Path
     workflow_file.write_text(yaml.safe_dump(workflow, sort_keys=False), encoding="utf-8")
     services = _services(tmp_path / "local", bundle)
     try:
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             response = client.post("/api/v1/bundles/case/validate")
 
         assert response.status_code == 422
@@ -229,7 +229,7 @@ def test_bundle_validation_api_returns_warnings_for_valid_team(tmp_path: Path):
     team_file.write_text(yaml.safe_dump(team, sort_keys=False), encoding="utf-8")
     services = _services(tmp_path / "local", bundle)
     try:
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             response = client.post("/api/v1/bundles/case/validate")
 
         assert response.status_code == 200

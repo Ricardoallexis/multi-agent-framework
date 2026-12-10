@@ -600,7 +600,7 @@ def test_http_preview_and_run_accept_the_step_kind(tmp_path):
     from multiagent.api import create_app
 
     world = make_world(tmp_path, ["fake_cli"])
-    app = create_app(services=world.services, operator_context_provider=lambda _: verified())
+    app = create_app(services=world.services, operator_context_provider=lambda _: verified(), gui=False)
     with TestClient(app, base_url="http://localhost") as client:
         preview = client.post("/api/v1/tasks/T1/assignment/preview", json={"profile_id": "auto", "step_kind": "review"})
         assert preview.status_code == 200, preview.text

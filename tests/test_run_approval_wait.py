@@ -133,7 +133,7 @@ def test_cancellation_race_rejects_stale_wait(system):
 def test_http_attention_and_explicit_human_approval(system):
     run = arm(system)
     system.test_clock[0] += timedelta(seconds=60)
-    with TestClient(create_app(system), base_url="http://localhost") as client:
+    with TestClient(create_app(system, gui=False), base_url="http://localhost") as client:
         response = client.get(f"/api/v1/runs/{run['id']}")
         assert response.status_code == 200
         assert response.json()["attention"]["overdue"] is True

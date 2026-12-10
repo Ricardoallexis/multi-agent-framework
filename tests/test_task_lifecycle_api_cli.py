@@ -34,7 +34,7 @@ def test_scope_and_group_lifecycle_http_and_cli(monkeypatch, capsys, tmp_path):
     tasks.transition("T", "submit", actor="agent:a")
     tasks.record_delivery_fact("T", delivery_ref="report://delivery", delivery_sha256="a" * 64,
                                has_patch=False, patchset_sha256="", actor="user")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         current = client.get("/api/v1/tasks/T").json()
         response = client.post("/api/v1/tasks/T/scope", json={
             "file_scope": ["src/b"], "actor": "user", "expected_revision": current["revision"]})

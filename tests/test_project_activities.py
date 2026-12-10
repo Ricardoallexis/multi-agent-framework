@@ -663,8 +663,8 @@ def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path
     for svc in (facade, http, through_cli):
         make_project(svc, "par")
     try:
-        with TestClient(create_app(services=http), base_url="http://127.0.0.1") as http_client, \
-                TestClient(create_app(services=through_cli), base_url="http://127.0.0.1") as cli_client:
+        with TestClient(create_app(services=http, gui=False), base_url="http://127.0.0.1") as http_client, \
+                TestClient(create_app(services=through_cli, gui=False), base_url="http://127.0.0.1") as cli_client:
             for step, (op, args) in enumerate(SCRIPT):
                 try:
                     expected: tuple[str, Any] = ("ok", normalize(run_facade(facade, op, args)))
@@ -697,7 +697,7 @@ def test_http_answers_201_for_a_new_activity_and_200_for_a_replayed_one(tmp_path
     svc = make_services(tmp_path / "local")
     try:
         make_project(svc)
-        with TestClient(create_app(services=svc), base_url="http://127.0.0.1") as client:
+        with TestClient(create_app(services=svc, gui=False), base_url="http://127.0.0.1") as client:
             body = {"title": "Review", "actor": OWNER, "idempotency_key": "chat-1"}
             first = client.post("/api/v1/projects/mkt/activities", json=body)
             again = client.post("/api/v1/projects/mkt/activities", json=body)

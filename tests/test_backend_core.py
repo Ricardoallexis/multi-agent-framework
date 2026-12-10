@@ -175,7 +175,7 @@ def test_asset_ingest_sha256_and_duplicate(tmp_path):
 
 def test_api_create_get_approve(tmp_path):
     s = settings_for(tmp_path); system = build_system(s, dry_run=True)
-    app = create_app(system)
+    app = create_app(system, gui=False)
     with TestClient(app, base_url="http://localhost") as client:
         r = client.post("/api/v1/runs", json={"project_name":"api-demo","objective":"Create an educational post","topic":"KNX"})
         assert r.status_code == 202
@@ -236,7 +236,7 @@ def test_semantic_rejection_fallback_preserves_usage_and_event_metadata(tmp_path
     )
     system.worker.process_once()
 
-    with TestClient(create_app(system), base_url="http://localhost") as client:
+    with TestClient(create_app(system, gui=False), base_url="http://localhost") as client:
         events = client.get(f"/api/v1/runs/{run['id']}/events").json()
         usage = client.get(f"/api/v1/runs/{run['id']}/usage").json()
     attempts = [event["payload"] for event in events if event["event_type"] == "model_attempt"]
@@ -269,7 +269,7 @@ def test_preflight_rejection_reaches_legacy_callback_without_usage_row(tmp_path)
     )
     system.worker.process_once()
 
-    with TestClient(create_app(system), base_url="http://localhost") as client:
+    with TestClient(create_app(system, gui=False), base_url="http://localhost") as client:
         events = client.get(f"/api/v1/runs/{run['id']}/events").json()
         usage = client.get(f"/api/v1/runs/{run['id']}/usage").json()
     attempts = [event["payload"] for event in events if event["event_type"] == "model_attempt"]

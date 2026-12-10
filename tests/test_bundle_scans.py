@@ -99,7 +99,7 @@ def test_pending_precedes_contract_import_and_safe_loads(setup):
 
 def test_run_api_returns_pending_before_contract_import(setup):
     services, _, marker = setup
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/runs", params={"bundle": "team"}, json={
             "project_name": "Synthetic", "workflow_id": "spec_review",
             "inputs": {"spec_text": "Synthetic input"},

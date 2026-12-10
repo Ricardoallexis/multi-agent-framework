@@ -71,7 +71,7 @@ def test_unregistered_surface_id_flows_through_registry_and_http_assignment(tmp_
     services, task, registry = _services(tmp_path)
     assert registry.resolve("review-executor") is not None
     assert registry.get("review-executor").surface == SURFACE
-    with TestClient(create_app(services=services, operator_context_provider=lambda _: _context()),
+    with TestClient(create_app(services=services, operator_context_provider=lambda _: _context(), gui=False),
                     base_url="http://localhost") as client:
         preview = client.post(f"/api/v1/tasks/{task['id']}/assignment/preview",
                               json={"profile_id": "review"})
@@ -109,7 +109,7 @@ def test_http_accept_uses_current_request_grants_instead_of_preview_authority(tm
     registry = ExecutorRegistry(config, [CloudAdapter()])
     services.assignment = AssignmentServices(services, registry=registry)
     contexts = iter((_context({"provider:cloud"}), _context()))
-    with TestClient(create_app(services=services, operator_context_provider=lambda _: next(contexts)),
+    with TestClient(create_app(services=services, operator_context_provider=lambda _: next(contexts), gui=False),
                     base_url="http://localhost") as client:
         preview = client.post(f"/api/v1/tasks/{task['id']}/assignment/preview",
                               json={"profile_id": "review"})
@@ -131,7 +131,7 @@ def test_http_accept_rejects_identity_substitution_between_requests(tmp_path):
         seen.append(request.url.path.rsplit("/", 1)[-1])
         return next(contexts)
 
-    with TestClient(create_app(services=services, operator_context_provider=provider),
+    with TestClient(create_app(services=services, operator_context_provider=provider, gui=False),
                     base_url="http://localhost") as client:
         preview = client.post(f"/api/v1/tasks/{task['id']}/assignment/preview",
                               json={"profile_id": "review"})

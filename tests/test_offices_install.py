@@ -525,7 +525,7 @@ def test_without_offices_nothing_changes(world):
     assert not (installed_dir(services) / ".offices").exists()
     assert services.installed.get("plain")["office"] is None
     assert start().offices.list() == [] and not (installed_dir(services) / OFFICES_FILE).exists()
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         assert client.get("/api/v1/offices").json() == {"offices": []}
         assert client.get("/api/v1/offices/demo").status_code == 409
     assert not (installed_dir(services) / OFFICES_FILE).exists()
@@ -614,7 +614,7 @@ def test_api_refuses_approval_fields(world):
     start, tmp = world
     services = start()
     root = write_office(tmp / "demo")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         for field, value in (("approve_teams", True), ("trust_functions", True), ("risk_ack", True)):
             response = client.post("/api/v1/offices", json={"folder": str(root), "actor": ACTOR, field: value})
             assert response.status_code == 422 and response.json()["detail"]["code"] == "invalid_request", field

@@ -56,7 +56,7 @@ def world(tmp_path: Path, monkeypatch):
     services.tasks.create_group("G", "Group", actor="user", authorized=True)
     services.tasks.create_task("G", "A", "Task A", actor="user", objective="Build A", file_scope=["src/a.py"])
     services.tasks.create_task("G", "B", "Task B", actor="user", depends_on=["A"], file_scope=["src/b.py"])
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as http:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as http:
         monkeypatch.setattr(cli, "api_client", lambda: _ClientContext(http))
 
         def run(*argv: str):

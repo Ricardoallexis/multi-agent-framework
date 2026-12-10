@@ -161,7 +161,7 @@ def test_api_cli_python_parity(services, tmp_path, monkeypatch, capsys):
     document = proposal(services)
     path = tmp_path / "proposal.json"
     path.write_text(json.dumps(document), encoding="utf-8")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         class ClientContext:
             def __enter__(self):
                 return client
@@ -188,7 +188,7 @@ def test_api_cli_python_parity(services, tmp_path, monkeypatch, capsys):
 
 def test_api_and_cli_edit_reject_paths(services, tmp_path, monkeypatch, capsys):
     document = proposal(services)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         class ClientContext:
             def __enter__(self):
                 return client

@@ -178,7 +178,7 @@ def invoke(monkeypatch, capsys, client, args):
 
 
 def test_python_http_cli_parity(services, monkeypatch, capsys):
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         created = invoke(monkeypatch, capsys, client, ["decision", "propose", "--title", "Plan", "--text", "Do it",
                                                       "--actor", "agent:codex", "--project", "demo"])
         assert created == services.decisions.get(created["id"])

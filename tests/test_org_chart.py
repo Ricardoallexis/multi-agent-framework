@@ -412,7 +412,7 @@ def test_org_chart_parity_python_http_and_cli(tmp_path: Path, monkeypatch, capsy
         _write_team_yaml(bundle_dir, data)
         v2 = services.teams.propose("case", actor="agent:codex", channel="python")
 
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             # Default (approved + pending v2)
             py_default = services.teams.org_chart("case")
             http_default = client.get("/api/v1/teams/case/org-chart")

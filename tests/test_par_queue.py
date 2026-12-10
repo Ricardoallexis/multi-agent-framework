@@ -57,7 +57,10 @@ def test_without_a_policy_the_worker_keeps_its_static_limits(tmp_path):
     store, _ = stores(tmp_path)
     for _ in range(3):
         queued(store, project="one")
-    worker = LocalWorker(store, BlockingEngine(store), concurrency=1, limit_source=lambda: None)
+    engine = BlockingEngine(store)
+    wait = engine.release.wait
+    engine.release.wait = lambda timeout=None: wait(0.05)     # CI-T04b: no release comes; a short limit, not 10 s
+    worker = LocalWorker(store, engine, concurrency=1, limit_source=lambda: None)
     assert worker._caps(worker._policy()) == (1, None, None)
     assert worker.process_once() is True                       # one run, as always (the engine here ends at once)
 

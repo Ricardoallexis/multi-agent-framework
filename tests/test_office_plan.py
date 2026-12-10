@@ -311,7 +311,7 @@ def test_plan_draft_route_and_cli_parity(world, monkeypatch, capsys):
     start, tmp = world
     services = start("parity")
     install_demo(services, tmp)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         expected = client.post("/api/v1/offices/demo/plan-draft",
                                json={"text": "Summarize the specification"}).json()
         assert client.post("/api/v1/offices/demo/plan-draft",

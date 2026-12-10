@@ -173,7 +173,7 @@ def test_api_stops_system_worker_before_closing_databases(tmp_path, monkeypatch)
     monkeypatch.setattr(worker, "stop", tracked_stop)
     monkeypatch.setattr(services.runs, "close", tracked_close)
 
-    with TestClient(create_app(services=services), base_url="http://localhost"):
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
         assert worker._thread is not None and worker._thread.is_alive()
         assert touched.wait(10), "the system worker should touch its database"
 
@@ -218,7 +218,7 @@ def test_run_finishing_after_api_shutdown_retires_its_database_handles(tmp_path,
     worker.on_finished = on_finished
     run_id = None
     try:
-        with TestClient(create_app(services=services), base_url="http://localhost"):
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
             run = services.runs.create(SocialPostRequest(
                 project_name="Late close", objective="Create an educational post", topic="KNX"))
             run_id = run["id"]

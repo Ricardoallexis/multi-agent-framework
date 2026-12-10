@@ -294,8 +294,8 @@ def test_api_and_cli_parity(world, monkeypatch, capsys):
     origin = make_data_bundle(tmp / "origin")
     via_api = start(root=tmp / "api-local")
     via_cli = start(root=tmp / "cli-local")
-    with TestClient(create_app(services=via_api), base_url="http://localhost") as http, \
-            TestClient(create_app(services=via_cli), base_url="http://localhost") as cli_client:
+    with TestClient(create_app(services=via_api, gui=False), base_url="http://localhost") as http, \
+            TestClient(create_app(services=via_cli, gui=False), base_url="http://localhost") as cli_client:
         created = http.post("/api/v1/installed", json={"name": "demo", "folder": str(origin), "actor": ACTOR,
                                                        "source_label": "synthetic"})
         assert created.status_code == 201, created.text
@@ -329,7 +329,7 @@ def test_api_refuses_trust_functions(world):
     start, tmp = world
     origin = make_data_bundle(tmp / "origin")
     services = start()
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         refused = client.post("/api/v1/installed", json={"name": "demo", "folder": str(origin), "actor": ACTOR,
                                                          "trust_functions": True})
         assert (refused.status_code, refused.json()["detail"]["code"]) == (422, "invalid_request")

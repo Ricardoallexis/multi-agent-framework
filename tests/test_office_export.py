@@ -190,7 +190,7 @@ def test_secret_blocks_export(world):
         f"First line.\nSecond line.\n{secret}\n", encoding="utf-8")
     services = start()
     services.offices.import_folder(source, actor=ACTOR)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/offices/demo/export", json={})
     assert response.status_code == 422
     assert response.json()["detail"]["details"]["reason"] == "export_secret_found"
@@ -320,7 +320,7 @@ def test_export_route_and_cli_parity(world, monkeypatch, capsys):
     services.offices.import_folder(write_office(tmp / "parity-office"), actor=ACTOR)
     monkeypatch.setattr("multiagent.offices.export.utcnow", lambda: "2026-11-24T00:00:00+00:00")
     output = tmp / "cli-export.zip"
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/offices/demo/export", json={})
         assert response.status_code == 200
         route_archive = base64.b64decode(response.json()["zip_base64"], validate=True)

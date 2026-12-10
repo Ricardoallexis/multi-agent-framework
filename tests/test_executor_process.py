@@ -534,7 +534,7 @@ def test_a_timeout_kills_the_program_and_its_grandchild(cli, workdir, tmp_path):
     pidfile = tmp_path / "pids" / "tree"
     pidfile.parent.mkdir()
     started = time.monotonic()
-    outcome = go(cli("tree", str(pidfile)), workdir, timeout=8)
+    outcome = go(cli("tree", str(pidfile)), workdir, timeout=3)   # CI-T04b: both pid files take ~0.3 s
     elapsed = time.monotonic() - started
     assert outcome.timed_out and not outcome.cancelled and elapsed < 40
     parent, grandchild = _read_pid(pidfile), _read_pid(Path(str(pidfile) + ".grandchild"))

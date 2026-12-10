@@ -960,7 +960,7 @@ def snapshot(world, task_id: str = "T1") -> tuple:
 def test_the_http_route_carries_out_only_a_decision_a_person_recorded(world):
     services = world.services
     hit_limit(world)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         before = snapshot(world)
         bad = client.post(HANDOFF, json={"task_id": "T1", "executor_id": "codex_cli", "actor": "executor:codex_cli"})
         assert bad.status_code == 409 and route_reason(bad) == "person_required"
@@ -986,7 +986,7 @@ def test_the_http_route_refuses_any_other_executor_than_the_recorded_one(tmp_pat
     services = world.services
     hit_limit(world)
     card_decides(world, "codex_cli")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         before = snapshot(world)
         other = client.post(HANDOFF, json={"task_id": "T1", "executor_id": "copilot_cli"})
         assert other.status_code == 409 and route_reason(other) == "person_required"
@@ -1006,7 +1006,7 @@ def test_the_http_route_carries_out_the_recorded_decision_and_a_repeat_returns_t
     services = world.services
     hit_limit(world)
     card_decides(world, "codex_cli", decision_id="decision-http-1")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         ok = client.post(HANDOFF, json={"task_id": "T1", "actor": "someone-else"})        # the executor is the recorded one
         assert ok.status_code == 200, ok.json()
         body = ok.json()
@@ -1026,7 +1026,7 @@ def test_the_http_route_carries_out_the_decision_of_a_person_for_an_executor_mar
     world = make_world(tmp_path, continuity_candidates="codex_cli=never")
     services = world.services
     hit_limit(world)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         refusal = client.post(HANDOFF, json={"task_id": "T1", "executor_id": "codex_cli"})       # nobody chose it
         assert refusal.status_code == 409 and route_reason(refusal) == "person_required"
         assert services.tasks.get_task("T1")["assignee"] == "executor:claude_cli"
@@ -1045,7 +1045,7 @@ def test_the_default_integration_hook_is_the_marker_of_the_watcher(world):
     out = services.executors.decide_holds()
     assert out["integration"] is True and out["skipped"] == [{"task_id": "T1", "why": "integration_in_progress"}]
     refused(lambda: services.executors.handoff_task("T1", "codex_cli"), "integration_in_progress")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         blocked = client.post(HANDOFF, json={"task_id": "T1"})
         assert blocked.status_code == 409 and route_reason(blocked) == "integration_in_progress"
         assert client.post("/api/v1/executors/decide-holds", json={"dry_run": True}).json()["integration"] is True
@@ -1266,7 +1266,7 @@ def test_a_held_task_is_not_run_by_another_executor_without_the_hand_off(tmp_pat
     world = make_world(tmp_path, continuity_candidates="codex_cli=never")
     services = world.services
     hit_limit(world)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         before = snapshot(world)
         for body in ({"task_id": "T1", "executor_id": "codex_cli", "actor": "executor:claude_cli", "wait": True},
                      {"task_id": "T1", "executor_id": "codex_cli", "wait": True}):
@@ -1282,7 +1282,7 @@ def test_unclaim_claim_and_run_is_not_a_way_around_the_hand_off_either(tmp_path)
     world = make_world(tmp_path, continuity_candidates="codex_cli=never")
     services = world.services
     hit_limit(world)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         for action, actor in (("unclaim", "user:mallory"), ("claim", "executor:codex_cli")):
             moved = client.post("/api/v1/tasks/T1/transitions", json={"action": action, "actor": actor})
             assert moved.status_code == 200, moved.json()

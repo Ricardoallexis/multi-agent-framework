@@ -245,7 +245,7 @@ def test_api_and_cli_pass_run_mode(tmp_path, monkeypatch, capsys):
         def __exit__(self, *args):
             return False
     try:
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             body = {"project_name": "Mode parity", "workflow_id": "social_post",
                     "operating_mode": "supervised"}
             response = client.post("/api/v1/runs", json=body)

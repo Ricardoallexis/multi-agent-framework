@@ -289,7 +289,7 @@ def test_the_api_purges_saved_conversations_past_retention_at_startup(tmp_path):
     past = time.time() - 31 * 24 * 3600
     os.utime(history.folder / f"{old}.jsonl", (past, past))
     assert (history.folder / f"{old}.jsonl").is_file()
-    with TestClient(create_app(services=services), base_url="http://localhost"):
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
         assert not (history.folder / f"{old}.jsonl").exists()
         assert (history.folder / f"{fresh}.jsonl").is_file()
     services.runs.close()

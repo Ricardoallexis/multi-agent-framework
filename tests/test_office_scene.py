@@ -358,7 +358,7 @@ def test_scene_route_and_cli_parity(world, monkeypatch, capsys):
     services, _ = world
     root = Path(__file__).resolve().parents[1]
     services.offices.import_folder(root / "examples" / "offices" / "cafe", actor="user:test")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.get("/api/v1/offices/cafe/scene")
         assert response.status_code == 200
         monkeypatch.setattr(cli, "api_client", lambda: _ClientContext(client))

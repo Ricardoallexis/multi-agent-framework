@@ -570,10 +570,10 @@ def test_a_run_after_the_shutdown_is_refused_before_the_task_changes(background)
 def test_the_api_opens_the_background_again_when_it_starts(background, patient):
     services = background.services
     services.executors.availability = patient
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         assert client.post("/api/v1/executors/run", json={"task_id": "T1", "executor_id": "claude_cli"}).status_code == 200
     refused(lambda: services.executors.run_task("T3", "claude_cli"), reason="background_closed")    # stopped: closed
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         assert client.post("/api/v1/executors/run", json={"task_id": "T3", "executor_id": "claude_cli"}).status_code == 200
 
 
@@ -674,7 +674,7 @@ def test_the_handle_sink_can_kill_a_program_started_through_run(tmp_path):
 def test_the_api_answers_202_running_and_200_when_the_attempt_ended(background, patient, policy):
     services = background.services
     background.fake.set("claude", sleep=SLOW, stdout=claude_out())
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         slow = client.post("/api/v1/executors/run", json={"task_id": "T1", "executor_id": "claude_cli"})
         assert slow.status_code == 202, slow.text
         body = slow.json()
@@ -699,7 +699,7 @@ def test_the_api_answers_202_running_and_200_when_the_attempt_ended(background, 
 
 
 def test_the_api_without_the_policy_is_unchanged(world):
-    with TestClient(create_app(services=world.services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=world.services, gui=False), base_url="http://127.0.0.1") as client:
         response = client.post("/api/v1/executors/run", json={"task_id": "T1", "executor_id": "claude_cli", "wait": False})
         assert response.status_code == 200 and response.json()["outcome"] == "submitted"
 
@@ -707,7 +707,7 @@ def test_the_api_without_the_policy_is_unchanged(world):
 def test_stopping_the_api_kills_the_programs_it_left_in_the_background(background):
     services = background.services
     background.fake.set("claude", sleep=LONG, stdout=claude_out())
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         response = client.post("/api/v1/executors/run", json={"task_id": "T1", "executor_id": "claude_cli"})
         assert response.status_code == 202
         handle = services.executors.background.get("T1")._handle

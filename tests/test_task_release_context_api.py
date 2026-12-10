@@ -44,7 +44,7 @@ def seed_release_graph(client: TestClient) -> None:
 
 def test_context_v2_preserves_v1_native_envelope_and_fails_closed_for_legacy(monkeypatch, capsys, tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         seed_release_graph(client)
         native_v1 = client.get("/api/v1/tasks/CTX-NATIVE/envelope")
         assert native_v1.status_code == 200, native_v1.text
@@ -125,7 +125,7 @@ def test_context_v2_preserves_v1_native_envelope_and_fails_closed_for_legacy(mon
 
 def test_invalid_release_fact_is_atomic(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         seed_release_graph(client)
         before_facts = client.get("/api/v1/tasks/CTX-PREREQ/release-facts").json()
         before_events = client.get("/api/v1/team-events").json()

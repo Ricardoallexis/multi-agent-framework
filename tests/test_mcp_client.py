@@ -218,7 +218,7 @@ def test_output_is_untrusted_and_capped(connected):
 
 def test_call_timeout_has_stable_error(server_script):
     registry = ToolRegistry()
-    with McpClient(config(server_script, call_timeout_s=1)) as client:
+    with McpClient(config(server_script, call_timeout_s=0.5)) as client:   # CI-T04b: 0.5 s, the call sleeps 4 s
         client.register(registry)
         with pytest.raises(McpClientError) as caught:
             client.call_tool("slow", {"seconds": 4})
@@ -249,7 +249,7 @@ def test_startup_failure_and_timeout():
         McpClient(bad).start()
     assert caught.value.code in {"mcp_start_failed", "mcp_startup_timeout"}
     hang = McpServerConfig(alias="hang", command=sys.executable, args=("-c", "import time; time.sleep(60)"),
-                           startup_timeout_s=1)
+                           startup_timeout_s=0.5)   # CI-T04b: it never starts, so a short limit is enough
     with pytest.raises(McpClientError) as caught:
         McpClient(hang).start()
     assert caught.value.code == "mcp_startup_timeout"

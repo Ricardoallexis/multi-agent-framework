@@ -99,7 +99,7 @@ def is_ready(client: TestClient, task_id: str) -> bool:
 def test_legacy_release_readiness_matrix_uses_current_evidence(
         mode, delivery, verdict, verdict_patchset, integrated, expected, tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         scenario = len(client.get("/api/v1/task-groups").json()) + 1
         prerequisite_id, dependent_id = add_scenario(client, scenario, mode)
         if delivery != "none":
@@ -127,7 +127,7 @@ def test_legacy_release_readiness_matrix_uses_current_evidence(
 
 def test_new_delivery_invalidates_prior_test_and_integration_facts(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         prerequisite_id, dependent_id = add_scenario(client, 1, "probada")
         record_delivery(client, prerequisite_id, has_patch=True, patchset="b" * 64)
         record_test(client, prerequisite_id, verdict="passed", patchset="b" * 64)
@@ -145,7 +145,7 @@ def test_new_delivery_invalidates_prior_test_and_integration_facts(tmp_path):
 
 def test_accepted_and_gate_pass_do_not_satisfy_a_legacy_dependency(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         prerequisite_id, dependent_id = add_scenario(client, 1, "probada")
         gate = client.put(f"/api/v1/tasks/{prerequisite_id}/gate", json={
             "checks": ["review"], "actor": "agent:fixture",
@@ -169,7 +169,7 @@ def test_accepted_and_gate_pass_do_not_satisfy_a_legacy_dependency(tmp_path):
 
 def test_task_create_rejects_invalid_legacy_edge_without_partial_native_edge_or_events(tmp_path):
     services = make_services(tmp_path)
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as client:
         group = client.post("/api/v1/task-groups", json={
             "id": "ATOMIC-G", "title": "Atomic create", "actor": "agent:fixture", "authorized": True,
         })

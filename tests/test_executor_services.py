@@ -992,8 +992,8 @@ def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path
     http = make_world(tmp_path / "http", bin_folder, enabled=enabled).services
     through_cli = make_world(tmp_path / "cli", bin_folder, enabled=enabled).services
     monkeypatch.setattr(cli, "api_client", lambda: _ClientContext(cli_client))
-    with TestClient(create_app(services=http), base_url="http://127.0.0.1") as http_client, \
-            TestClient(create_app(services=through_cli), base_url="http://127.0.0.1") as cli_client:
+    with TestClient(create_app(services=http, gui=False), base_url="http://127.0.0.1") as http_client, \
+            TestClient(create_app(services=through_cli, gui=False), base_url="http://127.0.0.1") as cli_client:
         for step, (op, args) in enumerate(SCRIPT):
             try:
                 expected = ("ok", normalize(run_facade(facade, op, args)))

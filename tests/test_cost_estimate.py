@@ -338,7 +338,7 @@ def test_failed_priced_attempt_and_unpriced_fallback_make_a_mixed_run(tmp_path):
 def test_usage_endpoint_exposes_the_cost_fields_and_per_model_totals(tmp_path):
     system, run_id = run_with_pricing(tmp_path, UsageAdapter(1000, 500), pricing(**FOREVER))
 
-    with TestClient(create_app(system), base_url="http://localhost") as client:
+    with TestClient(create_app(system, gui=False), base_url="http://localhost") as client:
         body = client.get(f"/api/v1/runs/{run_id}/usage").json()
 
     assert body["cost_is_estimate"] is True

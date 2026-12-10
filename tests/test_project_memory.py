@@ -187,7 +187,7 @@ def invoke_cli(monkeypatch, capsys, client, args):
 
 
 def test_cli_and_api_manage_the_memory_the_same_way(monkeypatch, capsys, services):
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         created = json.loads(invoke_cli(monkeypatch, capsys, client, [
             "memory", "add", "memo", "--kind", "decision", "--title", "Tone", "--text", "Plain and warm.",
             "--actor", "user:ana", "--confidence", "high", "--source-ref", "run:1"]))

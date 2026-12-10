@@ -87,7 +87,7 @@ def test_python_cli_http_share_report(services, monkeypatch, capsys):
     monkeypatch.setattr("multiagent.cli.get_settings", lambda: services.settings)
     main(["eval", "run", str(EXAMPLES / "agent.yaml")])
     cli = json.loads(capsys.readouterr().out)
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/evaluations/run", json=eval_set.model_dump(mode="json"))
     assert response.status_code == 200
     http = response.json()
@@ -112,7 +112,7 @@ def test_invalid_set_has_same_error_in_python_cli_http(services, monkeypatch, ca
     assert exit_info.value.code == 1
     cli_error = json.loads(capsys.readouterr().err)
 
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/evaluations/run", json=raw)
     assert response.status_code == 422
     assert expected == cli_error == response.json()["detail"]
@@ -120,7 +120,7 @@ def test_invalid_set_has_same_error_in_python_cli_http(services, monkeypatch, ca
 
 def test_live_agent_is_rejected_by_http(services):
     raw = load_eval_set(EXAMPLES / "agent.yaml").model_dump(mode="json")
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/evaluations/run", json={**raw, "live": True})
     assert response.status_code == 422
     assert response.json()["detail"]["code"] == "eval_live_target_unsupported"
@@ -140,7 +140,7 @@ def test_mock_does_not_touch_system_queue(services, monkeypatch, capsys, interfa
         main(["eval", "run", str(EXAMPLES / "workflow.yaml")])
         report = json.loads(capsys.readouterr().out)
     else:
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             response = client.post("/api/v1/evaluations/run", json=eval_set.model_dump(mode="json"))
         assert response.status_code == 200
         report = response.json()
@@ -161,7 +161,7 @@ def test_live_without_worker_creates_no_run(services):
     assert error.value.status == 409
     assert len(services.runs.list()) == before
 
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         response = client.post("/api/v1/evaluations/run",
                                json={**eval_set.model_dump(mode="json"), "live": True})
     assert response.status_code == 409

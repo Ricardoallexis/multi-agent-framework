@@ -628,13 +628,18 @@ class InboxMessageRequest(_Body):
 
 def create_app(system=None, *, services: ApplicationServices | None = None,
                bundles: Mapping[str, str | Path] | None = None,
-               operator_context_provider: Callable[[Request], Any] | None = None) -> FastAPI:
+               operator_context_provider: Callable[[Request], Any] | None = None,
+               gui: bool = True) -> FastAPI:
     """HTTP API over the application services; every route goes through the facade.
 
     Pass ``services`` to reuse a facade, or ``system`` (and optionally trusted
     ``bundles`` by name) to build one; with neither, the default system is built.
     Errors answer ``{"detail": {"code", "message", "details"}}`` with the
     status of the ``ServiceError``.
+
+    ``gui=False`` builds the API only: the operator GUI (``/gui``, ``/gui/api`` and its static files) is not
+    mounted, and every ``/api/v1`` route stays the same. It exists for tests that only call ``/api/v1``
+    (CI-T04b); the product always mounts the GUI.
     """
     if services is None:
         services = ApplicationServices(system or build_system(), bundles=bundles)
@@ -1623,5 +1628,6 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         """The server root opens the operator GUI, the one supported local interface."""
         return RedirectResponse("/gui/")
 
-    mount_gui(app)  # operator GUI at /gui (token-protected /gui/api, docs/GUI.md)
+    if gui:  # CI-T04b: gui=False is API only, for tests that never call /gui
+        mount_gui(app)  # operator GUI at /gui (token-protected /gui/api, docs/GUI.md)
     return app

@@ -1267,8 +1267,8 @@ def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path
         prepare(svc)
     digest = facade.projects.plan(PLAN, key="par")["plan_sha256"]
     try:
-        with TestClient(create_app(services=http), base_url="http://127.0.0.1") as http_client, \
-                TestClient(create_app(services=through_cli), base_url="http://127.0.0.1") as cli_client:
+        with TestClient(create_app(services=http, gui=False), base_url="http://127.0.0.1") as http_client, \
+                TestClient(create_app(services=through_cli, gui=False), base_url="http://127.0.0.1") as cli_client:
             for step, (op, raw) in enumerate(SCRIPT):
                 args = with_digest(raw, digest)
                 try:
@@ -1412,7 +1412,7 @@ def test_the_cli_reads_json_or_yaml_plan_files_and_creates_with_its_own_hash(mon
         "  - code: ONE\n    title: First\n    planned: {start: 2026-12-01, end: 2026-12-31}\n"
         "    tasks:\n      - {id: T01, title: Do it, due: 2026-12-15}\n", encoding="utf-8")
     try:
-        with TestClient(create_app(services=svc), base_url="http://127.0.0.1") as client:
+        with TestClient(create_app(services=svc, gui=False), base_url="http://127.0.0.1") as client:
             monkeypatch.setattr(cli, "api_client", lambda: _ClientContext(client))
             cli.main(["project", "create", str(yaml_file), "--key", "yml", "--actor", OWNER])
             created = json.loads(capsys.readouterr().out)
@@ -1439,7 +1439,7 @@ def test_the_cli_reads_json_or_yaml_plan_files_and_creates_with_its_own_hash(mon
 def test_the_http_labels_route_serves_the_same_map(tmp_path):
     svc = make_services(tmp_path / "local")
     try:
-        with TestClient(create_app(services=svc), base_url="http://127.0.0.1") as client:
+        with TestClient(create_app(services=svc, gui=False), base_url="http://127.0.0.1") as client:
             assert client.get("/api/v1/task-labels").json() == labels.load()
             assert client.get("/api/v1/projects").json() == []
             bad_body = client.post("/api/v1/projects/plan", json={"doc": PLAN})

@@ -28,7 +28,7 @@ def services(tmp_path: Path) -> ApplicationServices:
 
 @pytest.fixture
 def client(services):
-    with TestClient(create_app(services=services), base_url="http://localhost") as client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
         yield client
 
 
@@ -135,7 +135,7 @@ def test_assignment_provider_is_request_scoped_for_preview_and_accept(services):
                                        provenance="synthetic_test_provider", verified=True,
                                        trusted_data_class="sensitive", data_class_scope="group:ORQ")
 
-    with TestClient(create_app(services=services, operator_context_provider=provider),
+    with TestClient(create_app(services=services, operator_context_provider=provider, gui=False),
                     base_url="http://localhost") as app_client:
         preview = app_client.post(f"/api/v1/tasks/{task['id']}/assignment/preview",
                                   json={"profile_id": "unknown-profile", "data_class": "public"}).json()
@@ -150,7 +150,7 @@ def test_assignment_provider_is_request_scoped_for_preview_and_accept(services):
 def test_anonymous_assignment_preview_and_accept_are_manual(services):
     services.tasks.create_group("ORQ", "Authorized", actor="test", authorized=True)
     task = services.tasks.create_task("ORQ", "ORQ-ANON", "Anonymous", actor="test")
-    with TestClient(create_app(services=services), base_url="http://localhost") as app_client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as app_client:
         preview = app_client.post(f"/api/v1/tasks/{task['id']}/assignment/preview",
                                   json={"profile_id": "unknown-profile"}).json()
         accepted = app_client.post(f"/api/v1/tasks/{task['id']}/assignment/accept",
@@ -164,7 +164,7 @@ def test_anonymous_assignment_preview_and_accept_are_manual(services):
 def test_assignment_body_data_class_does_not_supply_trusted_privacy_class(services):
     services.tasks.create_group("ORQ", "Authorized", actor="test", authorized=True)
     task = services.tasks.create_task("ORQ", "ORQ-PRIVACY-ANON", "Privacy", actor="test")
-    with TestClient(create_app(services=services), base_url="http://localhost") as app_client:
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as app_client:
         response = app_client.post(f"/api/v1/tasks/{task['id']}/assignment/preview",
                                    json={"profile_id": "unknown-profile", "data_class": "non_sensitive"})
     assert response.status_code == 200

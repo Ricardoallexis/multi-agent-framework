@@ -80,7 +80,7 @@ def deliver(tasks, task_id: str, agent: str = "agent:a") -> None:
 
 def test_group_gate_drives_the_branch_over_http(tmp_path):
     services = make_services(tmp_path / "local")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as http:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as http:
         def post(path, body):
             response = http.post(path, json=body)
             return response.status_code, response.json()
@@ -131,7 +131,7 @@ def test_requests_cannot_bring_commands_and_unknown_names_do_not_run(tmp_path):
     tasks.create_task("G", "A", "A", actor="user")
     gates.set_task_gate("A", ["command:deploy"], actor="user")
     deliver(tasks, "A")
-    with TestClient(create_app(services=services), base_url="http://127.0.0.1") as http:
+    with TestClient(create_app(services=services, gui=False), base_url="http://127.0.0.1") as http:
         # A request cannot carry a command (criterion N) ...
         assert http.post("/api/v1/tasks/A/gate/run", json={"actor": "u", "argv": ["python", "-c", "1"]}).status_code == 422
         assert http.put("/api/v1/tasks/A/gate", json={"checks": ["python -c 1"], "actor": "u"}).status_code == 422
@@ -294,8 +294,8 @@ def test_facade_http_and_cli_give_the_same_gate_results(monkeypatch, capsys, tmp
     through_cli = make_services(tmp_path / "cli")
     for services in (facade, http, through_cli):
         setup_tasks(services)
-    with TestClient(create_app(services=http), base_url="http://127.0.0.1") as http_client, \
-            TestClient(create_app(services=through_cli), base_url="http://127.0.0.1") as cli_client:
+    with TestClient(create_app(services=http, gui=False), base_url="http://127.0.0.1") as http_client, \
+            TestClient(create_app(services=through_cli, gui=False), base_url="http://127.0.0.1") as cli_client:
         for step, (op, args) in enumerate(PARITY):
             expected = outcome_facade(facade, op, args)
             status, body = run_http(http_client, op, args)

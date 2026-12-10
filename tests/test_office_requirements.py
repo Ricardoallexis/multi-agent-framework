@@ -195,7 +195,7 @@ def test_requirements_route(tmp_path):
             if name != "ollama":
                 services.system.adapters[name] = CountingAdapter()
         _install_demo(services, tmp_path, overrides={"proposal": {"requires": ["model.text", "executor.code"]}})
-        client = TestClient(create_app(services=services), base_url="http://localhost")
+        client = TestClient(create_app(services=services, gui=False), base_url="http://localhost")
         response = client.get("/api/v1/offices/demo/requirements")
         assert response.status_code == 200, response.text
         body = response.json()

@@ -26,7 +26,7 @@ def make_client(tmp_path, *, hosts=None, base_url="http://localhost"):
         system=SimpleNamespace(settings=settings, worker=Mock(), catalog=Mock()),
         runs=runs, definitions=definitions,
     )
-    return TestClient(create_app(services=services), base_url=base_url), runs
+    return TestClient(create_app(services=services, gui=False), base_url=base_url), runs
 
 
 def assert_error(response, status, code):

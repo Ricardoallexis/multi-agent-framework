@@ -84,7 +84,7 @@ def test_api_rejects_invalid_comments_with_422(tmp_path, body):
     services = _make_services(tmp_path)
     try:
         run_id = _waiting_run(services)
-        with TestClient(create_app(services=services), base_url="http://localhost") as client:
+        with TestClient(create_app(services=services, gui=False), base_url="http://localhost") as client:
             response = client.post(f"/api/v1/runs/{run_id}/changes", json=body)
             assert response.status_code == 422, response.text
     finally:

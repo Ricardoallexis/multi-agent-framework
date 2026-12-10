@@ -157,7 +157,7 @@ def test_usage_reading_matches_http_facade(tmp_path):
     )
     expected = read_usage(system.store, run_id)
 
-    with TestClient(create_app(system), base_url="http://localhost") as client:
+    with TestClient(create_app(system, gui=False), base_url="http://localhost") as client:
         response = client.get(f"/api/v1/runs/{run_id}/usage")
 
     assert response.status_code == 200
