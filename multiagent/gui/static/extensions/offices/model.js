@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure view data helpers for Offices; no DOM, storage, or network access.
 import { t } from "../../js/i18n.js";
-import { sourceLabel } from "../../js/session-text.js";
+import { knownAppName } from "../../js/app-names.js";
 
 export const POLL_MS = 4000;
 export const LEVEL_TEXT = Object.freeze({
@@ -61,17 +61,12 @@ export function levelText(value) {
 }
 
 // GUI5-T31b: `member.worker` is the model id of the last step of the run (run_steps.model_id), not an executor id. The app is
-// read from the family the id starts with ("ollama:llama3" -> Ollama, "gemini-pro" -> Gemini). The names of the apps that have a
-// session are the ones the sessions screen already uses; the providers without a session use their own proper name.
-const PROVIDER_NAMES = Object.freeze({ gemini: "Gemini", openai: "OpenAI", gpt: "OpenAI", ollama: "Ollama" });
-const SESSION_APPS = ["claude", "codex", "copilot", "antigravity"];
-
+// read from the family the id starts with ("ollama:llama3" -> Ollama, "gemini-pro" -> Gemini). GUI5-T31c: the names come from the
+// shared map of js/app-names.js.
 // The name of the app that works, or "" when the id is not recognised, so the caller can show a plain label and never the id.
 export function appNameFromModel(modelId) {
   const family = /^[a-z]+/.exec(String(modelId || "").trim().toLowerCase());
-  if (!family) return "";
-  if (SESSION_APPS.includes(family[0])) return sourceLabel(family[0]);
-  return Object.hasOwn(PROVIDER_NAMES, family[0]) ? PROVIDER_NAMES[family[0]] : "";
+  return family ? knownAppName(family[0]) : "";
 }
 
 export function memberLine(member, mode = "advanced") {

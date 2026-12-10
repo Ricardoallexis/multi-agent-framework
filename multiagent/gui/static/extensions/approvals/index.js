@@ -10,6 +10,7 @@ import { registerHelp, registerView } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
 import { errorText, fmtDate } from "../../js/text.js";
 import { t } from "../../js/i18n.js";
+import { currentMode } from "../../js/gui-mode.js";   // GUI5-T31c
 import { HELP } from "./help.js";
 import {
   describeApproval,
@@ -30,7 +31,7 @@ const asError = (failure) => (failure instanceof ApiError ? failure : new ApiErr
 function ApprovalCard({ item, token, selected, sessionUnavailable, onSessionUnavailable, onDecided, onStale }) {
   const [busy, setBusy] = useState(false);
   const [cardError, setCardError] = useState(null);
-  const view = describeApproval(item);
+  const view = describeApproval(item, currentMode());
   const scope = scopeOf(view.id || "item");
   const titleId = "approvals-card-" + scope + "-title";
 

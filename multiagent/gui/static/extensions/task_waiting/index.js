@@ -7,15 +7,19 @@ import { useContentReport } from "../../js/context-report.js";
 import { registerHelp, registerSlot, registerView } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
+import { currentMode } from "../../js/gui-mode.js";   // GUI5-T31c
 import { useTaskWaiting, waitBadge, waitRecipient, waitingForUser, waitDate } from "../../js/task-waiting.js";
 import { HELP } from "./help.js";
+import { waitingTaskText } from "./model.js";
 
 registerHelp(HELP, "task_waiting");
 
 export function WaitingTask({ task }) {
   const wait = task.waiting;
+  const simple = currentMode() === "simple";
+  const text = waitingTaskText(task, simple ? "simple" : "advanced");
   return html`<li class="task-waiting-card">
-    <p class="task-waiting-title"><strong>${task.id} · ${task.title || task.id}</strong>
+    <p class="task-waiting-title"><strong>${text.title}</strong>
       <span class="task-waiting-badge">${waitBadge(wait)}</span></p>
     <p class="task-waiting-question">${wait.question}</p>
     <dl class="task-waiting-details">
@@ -23,7 +27,7 @@ export function WaitingTask({ task }) {
       <dt>${t("ext.task_waiting.since")}</dt><dd><time dateTime=${wait.since}>${waitDate(wait.since)}</time></dd>
       ${wait.reset_at && html`<dt>${t("ext.task_waiting.reset")}</dt><dd><time dateTime=${wait.reset_at}>${waitDate(wait.reset_at)}</time></dd>`}
       ${wait.reference && html`<dt>${t("ext.task_waiting.reference")}</dt><dd>${wait.reference}</dd>`}
-      <dt>${t("ext.task_waiting.task_state")}</dt><dd>${task.label?.text || task.state}</dd>
+      <dt>${t("ext.task_waiting.task_state")}</dt><dd>${simple ? text.state : task.label?.text || task.state}</dd>
     </dl>
   </li>`;
 }

@@ -39,6 +39,7 @@ export default {
   "shell.or": " ni de ",
   "shell.session_roots_hint": "Las sesiones de Claude, Codex y Copilot necesitan carpetas permitidas (gui_session_roots). En «Sesiones» se explica cómo.",
   "shell.session_roots_hint_simple": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nueva sesión».",
+  "app.name.unknown": "Otra app",
   "shell.workflows": "Workflows",
   "shell.no_project": "Sin proyecto",
   "shell.unassigned": "Sin asignar",

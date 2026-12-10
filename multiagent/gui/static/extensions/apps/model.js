@@ -4,6 +4,7 @@
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
 import { formatQuotaLines } from "../../js/quota-text.js";
+import { APP_NAMES } from "../../js/app-names.js";   // GUI5-T31c
 import { limitReachedText, quotaWarningText } from "../../js/new-session-model.js";
 import { activationView, manualEnableText } from "./activation-model.js";   // EJE-T02
 import { ACP_ID, acpView } from "./acp-model.js";   // ACP-T04
@@ -18,9 +19,9 @@ const LABELS = {
   codex_acp: "Codex ACP",
   copilot_cli: "GitHub Copilot CLI",
   antigravity_cli: "Antigravity (agy)",
-  gemini: "Gemini",
-  openai: "OpenAI",
-  ollama: "Ollama",
+  gemini: APP_NAMES.gemini,
+  openai: APP_NAMES.openai,
+  ollama: APP_NAMES.ollama,
 };
 
 const REASONS = {
@@ -45,6 +46,12 @@ const REASONS = {
   acp_probe_required: "ext.apps.reason.acp_probe_required",
   consent_required: "ext.apps.reason.consent_required",   // EXA-T05: nobody searched for the app yet
 };
+// GUI5-T31c: in simple mode the technical reasons say what to do, and a code nobody knows says «Not available right now.».
+const SIMPLE_REASONS = Object.fromEntries([
+  "notice_not_accepted", "session_unverifiable", "reachability_unknown", "tls_certificate",
+  "version_check_failed", "status_unknown", "quota_below_pause_floor", "quota_below_launch_floor",
+].map((reason) => [reason, "ext.apps.reason_simple." + reason]));
+const simpleReasonText = (reason) => t(REASONS[reason] && !SIMPLE_REASONS[reason] ? REASONS[reason] : SIMPLE_REASONS[reason] || "ext.apps.reason_simple.unknown");
 const reasonText = (reason) => REASONS[reason] ? t(REASONS[reason]) : t("ext.apps.reason.unavailable");
 
 export const agyNotice = () => t("ext.apps.agy_notice");
@@ -501,6 +508,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
     ? null
     : limited
       ? limitReachedText(row.limit || row.resets_at || row.paused_until)
+      : mode === "simple" ? simpleReasonText(row.reason)
       : (REASONS[row.reason] ? t(REASONS[row.reason]) : row.reason || t("ext.apps.reason.unavailable") + ".");
   const action = unsearched || blank ? null : missingAction(row, kind, setupStatus, mode);
   return {

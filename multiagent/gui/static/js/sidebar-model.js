@@ -5,8 +5,9 @@
 import { sessionTitle, statusInfo as sessionStatus } from "./session-text.js";
 import { statusInfo as runStatus } from "./text.js";
 import { DEFAULT_LABELS, labelEntry, labelSet, statusText } from "./ui/labels.js";
-import { visibleIn } from "./gui-mode.js";
+import { currentMode, visibleIn } from "./gui-mode.js";
 import { t } from "./i18n.js";
+import { APP_NAMES, knownAppName } from "./app-names.js";
 
 // GUI3-T03: one route per navigation section. Extensions with no group remain reachable in Más.
 // SIM-T02: in simple mode only the sections that say `mode: "simple"` are listed (a pinned advanced one stays pinned, it just is
@@ -40,14 +41,15 @@ export function navigationSections(builtins, extensions, pinned = [], mode = "ad
 
 // The kinds counted next to each project. "workflow" is a framework run; the three app ids are their own sessions.
 export const APPS = [
-  { id: "claude", label: "Claude" },
-  { id: "codex", label: "Codex" },
-  { id: "copilot", label: "Copilot" },
+  { id: "claude", label: APP_NAMES.claude },
+  { id: "codex", label: APP_NAMES.codex },
+  { id: "copilot", label: APP_NAMES.copilot },
   { id: "workflow", get label() { return t("shell.workflows"); } },
   { id: "activity", get label() { return t("shell.activities"); } },
 ];
 const APP_LABEL = Object.fromEntries(APPS.map((app) => [app.id, app.label]));
-export const appLabel = (id) => (id === "workflow" ? t("shell.workflows") : id === "activity" ? t("shell.activities") : APP_LABEL[id] || String(id));
+export const appLabel = (id, mode = currentMode()) => (id === "workflow" ? t("shell.workflows") : id === "activity" ? t("shell.activities") : APP_LABEL[id] || knownAppName(id)
+  || (mode !== "simple" ? String(id) : id === "framework" ? "Framework" : t("app.name.unknown")));   // GUI5-T31c: only simple mode hides a raw id
 
 // The three generic dot states used by sessions and runs; activity dots use their API-provided task labels.
 export const DOTS = Object.fromEntries(Object.keys(DEFAULT_LABELS.dot).map((dot) => [dot, DEFAULT_LABELS.dot[dot].text]));

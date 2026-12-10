@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
+import { appName, knownAppName } from "../../js/app-names.js";   // GUI5-T31c
 // Pure view-model and one-use challenge/decision protocol for the «Aprobaciones» extension (SEC-T04).
 // No DOM, no Preact, and no network calls: callers inject `post` so Node tests can run without fetch.
 
@@ -112,15 +113,18 @@ export function formatSecretTypes(secretTypes, kind) {
   return [t("ext.approvals.no_types")];
 }
 
-export function formatDestination(destination) {
-  if (typeof destination === "string") return destination.trim() || t("ext.approvals.no_destination");
+// GUI5-T31c: in simple mode the destination names the app («Copilot · model»), never the executor id; advanced shows what it showed.
+export function formatDestination(destination, mode = "advanced") {
+  if (typeof destination === "string") return (mode === "simple" && knownAppName(destination)) || destination.trim() || t("ext.approvals.no_destination");
   if (!destination || typeof destination !== "object" || Array.isArray(destination)) return t("ext.approvals.no_destination");
   if (destination.executor || destination.executor_id) {
-    const parts = [destination.executor || destination.executor_id, destination.model].filter(Boolean);
+    const who = destination.executor || destination.executor_id;
+    const parts = [mode === "simple" ? appName(who) : who, destination.model].filter(Boolean);
     if (parts.length > 0) return parts.join(" · ");
   }
   if (destination.provider || destination.model) {
-    const parts = [destination.provider, destination.model, destination.tier].filter(Boolean);
+    const provider = destination.provider && mode === "simple" ? appName(destination.provider) : destination.provider;
+    const parts = [provider, destination.model, destination.tier].filter(Boolean);
     if (parts.length > 0) return parts.join(" · ");
   }
   if (destination.host || destination.url) return String(destination.host || destination.url);
@@ -186,9 +190,10 @@ const groupCount = (location) => {
   return Number.isInteger(count) && count >= 0 ? count : null;
 };
 
-export function groupTitle(location, destination) {
+// GUI5-T31c: in simple mode the group id is never shown; a group without a title is «a task group».
+export function groupTitle(location, destination, mode = "advanced") {
   return cutText(plainObject(location).title, GROUP_TITLE_MAX)
-    || cleanText(plainObject(destination).group_id)
+    || (mode === "simple" ? "" : cleanText(plainObject(destination).group_id))
     || t("ext.approvals.group.untitled");
 }
 
@@ -200,8 +205,9 @@ export function groupReason(location) {
   return t("ext.approvals.reason.group_authorize", { count });
 }
 
-export function groupDestination(destination) {
+export function groupDestination(destination, mode = "advanced", location = null) {
   const id = cleanText(plainObject(destination).group_id);
+  if (id && mode === "simple") return cutText(plainObject(location).title, GROUP_TITLE_MAX) || t("ext.approvals.group.destination_simple");
   return id ? t("ext.approvals.group.destination", { id }) : formatDestination(destination);
 }
 
@@ -226,7 +232,7 @@ export function safeMaskedSample(sample) {
   return text.length > 160 ? text.slice(0, 159) + "…" : text;
 }
 
-export function describeApproval(item) {
+export function describeApproval(item, mode = "advanced") {
   const row = item && typeof item === "object" ? item : {};
   const kind = String(row.kind || "secret_send");
   const info = KIND_INFO[kind] || {
@@ -240,7 +246,7 @@ export function describeApproval(item) {
   const memory = MEMORY_KINDS.includes(kind);
   const recovery = kind === "result_recover";
   const conflict = kind === "memory_trust" ? memoryClash(row) : null;
-  const title = group ? t(info.label, { title: groupTitle(row.location, row.destination) })
+  const title = group ? t(info.label, { title: groupTitle(row.location, row.destination, mode) })
     : info.label.startsWith("ext.approvals.") ? t(info.label) : info.label;
   return {
     memory,
@@ -251,7 +257,7 @@ export function describeApproval(item) {
     title,
     reason: conflict ? clashReason() : group ? groupReason(row.location) : t(info.reason),
     destination: recovery ? recoveryDestination(row.destination)
-      : group ? groupDestination(row.destination) : formatDestination(row.destination),
+      : group ? groupDestination(row.destination, mode, row.location) : formatDestination(row.destination, mode),
     location: recovery ? recoveryOrigin(row.location) : group ? groupOrigin(row.location) : formatLocation(row.location),
     types,
     typesText: types.join(", "),

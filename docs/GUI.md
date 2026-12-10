@@ -1333,6 +1333,8 @@ draws what it always drew; the pure decisions live in `js/thread-model.js` (`sho
 
 **Names in simple mode.** Each office member line says "Working with {app}" (or "Working"), not the model id; unnamed offices show "Unnamed office"; tasks do not show their id; the work folder (Context panel) and the ACP folder show their name, with the path on hover; environment budgets show without id.
 
+**Plain app and task texts.** In simple mode: unavailable-app reasons say what to do; «Aprobaciones» names the app (not the executor id) and shows a task group's title; a waiting task shows only its title and a state in words. One app-name map lives in `js/app-names.js`.
+
 In «Apps y agentes» a step that edits a file (enable a model, an API key) is one line,
 «Este paso se hace en modo avanzado» (help key `apps.advanced_step`). API keys stay in advanced mode.
 

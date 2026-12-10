@@ -3,12 +3,13 @@
 // Texts and formatters of the sessions screen. The server sends codes and facts; the wording lives here.
 import { legacyInfo } from "./ui/labels.js";
 import { t, currentLanguage } from "./i18n.js";
+import { APP_NAMES } from "./app-names.js";
 
 export const SOURCES = [
-  { id: "claude", label: "Claude" },
-  { id: "codex", label: "Codex" },
-  { id: "copilot", label: "Copilot" },
-  { id: "antigravity", label: "Antigravity" },
+  { id: "claude", label: APP_NAMES.claude },
+  { id: "codex", label: APP_NAMES.codex },
+  { id: "copilot", label: APP_NAMES.copilot },
+  { id: "antigravity", label: APP_NAMES.antigravity },
   { id: "framework", label: "Framework" },
 ];
 
