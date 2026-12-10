@@ -7,6 +7,56 @@
   min-width: 0;
 }
 
+.offices-tabs {
+  min-width: 0;
+}
+
+.offices-area-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.offices-area-summary > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.offices-menu-wrap {
+  position: relative;
+  min-width: 0;
+}
+
+.offices-menu {
+  position: absolute;
+  right: 0;
+  z-index: 4;
+  display: grid;
+  min-width: 11rem;
+  max-width: min(18rem, calc(100vw - 32px));
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  box-shadow: var(--shadow);
+}
+
+.offices-menu button {
+  min-height: var(--target);
+  border: 0;
+  padding: 8px;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+}
+
+.offices-menu button:hover,
+.offices-menu button:focus-visible {
+  background: var(--hover);
+}
+
 .offices-list {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -250,6 +300,15 @@
 
 .offices-remove-confirm p {
   flex-basis: 100%;
+}
+
+/* The question to remove an area sits right after its fold, at the area's indent. */
+.offices-rows > .offices-remove-confirm {
+  margin: 0 0 10px 12px;
+}
+
+.offices-team-notices {
+  margin-top: 8px;
 }
 
 .offices-privacy,

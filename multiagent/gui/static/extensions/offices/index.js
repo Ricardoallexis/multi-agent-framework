@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // «Oficinas» (#offices): office scenes, fixes and import/export actions.
 import "./i18n.js";
-import { html, useEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "../../js/api.js";
 import { currentMode, onModeChange } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
-import { registerHelp, registerView } from "../../js/extensions.js";
+import { isRegisteredView, registerHelp, registerView, subscribeRegistry } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
-import { officeHref, planThreadHref, teamThreadHref } from "../../js/route.js";
+import { officeHref, planThreadHref, routeHref, teamThreadHref } from "../../js/route.js";
 import { HELP } from "./help.js";
 import { ImportOffice, exportOffice, hasRememberedStage } from "./import.js";
 import { ExportAssistant, assistantHeld } from "./export-assistant.js";
@@ -59,9 +59,40 @@ function OfficeAskButton({ officeId, area = null }) {
   </div>`;
 }
 
+function ActionMenu({ scope, items, disabled }) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef(null);
+  const firstItem = useRef(null);
+  // The menu opens with the focus on its first entry, so Esc and Tab work from the keyboard at once.
+  useLayoutEffect(() => { if (open) firstItem.current?.focus(); }, [open]);
+  const close = () => { setOpen(false); trigger.current?.focus(); };
+  // Esc closes the menu from «⋯» as well as from inside it, and the focus goes back to «⋯».
+  return html`<div class="offices-menu-wrap" onKeyDown=${(event) => {
+      if (event.key === "Escape" && open && !event.defaultPrevented) { event.preventDefault(); close(); }
+    }}>
+    <button ref=${trigger} type="button" class="btn secondary offices-more" disabled=${disabled}
+      aria-label=${t("ext.offices.more_actions")} aria-haspopup="menu" aria-expanded=${open ? "true" : "false"}
+      onClick=${() => setOpen((value) => !value)}>⋯</button>
+    ${open && html`<div class="offices-menu" role="menu">
+      ${items.map((item, index) => html`<button key=${item.label} ref=${index === 0 ? firstItem : null} type="button"
+        role="menuitem" disabled=${disabled} ...${helpFor(item.topic, { scope })}
+        onClick=${() => { close(); item.run(); }}>${item.label}</button>`)}
+    </div>`}
+  </div>`;
+}
+
+// One area and the question that removes it: the question sits after the fold, so folding the area does not hide it.
+function AreaBlock({ children }) {
+  return children;
+}
+
 function OfficeCard({ office, detail, detailError, scene, offline, token, onImport, onChanged, privacyOpenFor, mode }) {
   const rows = officeRows(scene, detail?.requirements, mode);
   const simple = mode === "simple";
+  // Simple mode: a team waiting for approval is said in plain words beside the office actions, outside the folded areas,
+  // with its «Approve the team» link when the scene gives one and as plain text when it does not.
+  const teamNotices = simple ? rows.filter((row) => row.kind === "area").flatMap((row) => row.degraded
+    .filter((entry) => entry.code === "team_not_approved").map((entry, index) => ({ key: row.id + ":" + index, entry }))) : [];
   const [busy, setBusy] = useState(false);
   const [includeCode, setIncludeCode] = useState(false);
   const [message, setMessage] = useState(null);
@@ -143,7 +174,29 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
             <${Help} topic="offices.member_state" compact=${true} />
           </div>`
         : row.kind === "area"
-          ? html`<div key=${row.key} class="offices-row offices-area">
+          ? simple ? html`<${AreaBlock} key=${row.key}><details class="offices-row offices-area">
+              <summary class="offices-area-summary"><strong>${row.name}</strong><span class="offices-state">${row.label}</span>
+                <${OfficeAskButton} officeId=${office.id} area=${row.id} />
+              </summary>
+              <p class="offices-meta">${t("ext.offices.level.label")}: ${row.level}</p>
+              <${Help} topic="offices.levels" compact=${true} />
+              ${row.requirementText && html`<p class="offices-meta">${row.requirementText}</p>`}
+              ${row.permissions && html`<p class="offices-meta">${row.permissions}</p><${Help} topic="offices.declared" compact=${true} />`}
+              <${ActionMenu} scope=${officeScope + "-" + row.id} items=${[
+                { label: t("ext.offices.export.area"), topic: "offices.export", run: () => doExport(row.id) },
+                { label: t("ext.offices.remove.button"), topic: "offices.remove", run: () => setRemoving("area:" + row.id) },
+              ]} disabled=${busy} />
+              ${row.degraded.some((entry) => entry.code !== "team_not_approved") && html`<ul class="offices-degraded-list">
+                ${row.degraded.filter((entry) => entry.code !== "team_not_approved").map((entry) => html`<${DegradedLine} key=${entry.code} entry=${entry} simple=${simple} />`)}
+              </ul>`}
+              ${rows.filter((member) => member.kind === "member" && member.key.startsWith("member:" + row.id + ":"))
+                .map((member) => html`<div key=${member.key} class="offices-row offices-member">
+                  <div class="offices-row-main"><strong>${member.name}</strong><span class="offices-state">${member.label}</span></div>
+                  <p class="offices-meta">${member.line}</p>
+                  <${Help} topic="offices.member_state" compact=${true} />
+                </div>`)}
+            </details>${removeConfirmation("area:" + row.id, row.id)}</${AreaBlock}>`
+          : html`<div key=${row.key} class="offices-row offices-area">
               <div class="offices-row-main">
                 <strong>${row.name}</strong><span class="offices-state">${row.label}</span>
               </div>
@@ -165,7 +218,7 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
                 ${row.degraded.map((entry) => html`<${DegradedLine} key=${entry.code} entry=${entry} simple=${simple} />`)}
               </ul>`}
             </div>`
-          : html`<div key=${row.key} class="offices-row offices-member">
+          : simple ? null : html`<div key=${row.key} class="offices-row offices-member">
               <div class="offices-row-main">
                 <strong>${row.name}</strong><span class="offices-state">${row.label}</span>
               </div>
@@ -174,7 +227,20 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
             </div>`)}
     </div>`}
     ${simple && scene && scene.truncated && html`<p class="muted small">${t("ext.offices.recent_data")}</p>`}
-    <div class="offices-actions offices-office-actions">
+    ${simple ? html`<div class="offices-actions offices-office-actions">
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: officeScope + "-add-area" })}
+        onClick=${() => onImport({ into: office.id })}>${t("ext.offices.add_area")}</button>
+      <${ActionMenu} scope=${officeScope} items=${[
+        { label: t("ext.offices.export.office"), topic: "offices.export", run: () => doExport() },
+        { label: t("ext.offices.xa.entry"), topic: "offices.export_assistant", run: () => setAssistantOpen((open) => !open) },
+        { label: t("ext.offices.reimport"), topic: "offices.import_office", run: () => onImport({ reimport: office.id }) },
+        { label: t("ext.offices.privacy.button"), topic: "offices.privacy", run: () => setPrivacyOpen((open) => !open) },
+        { label: t("ext.offices.remove.button"), topic: "offices.remove", run: () => setRemoving("office") },
+      ]} disabled=${busy} />
+    </div>
+    ${teamNotices.length > 0 && html`<ul class="offices-degraded-list offices-team-notices">
+      ${teamNotices.map(({ key, entry }) => html`<${DegradedLine} key=${key} entry=${entry} simple=${simple} />`)}
+    </ul>`}` : html`    <div class="offices-actions offices-office-actions">
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.export", { scope: officeScope })}
         onClick=${() => doExport()}>${t("ext.offices.export.office")}</button>
       <${Help} topic="offices.export" compact=${true} scope=${officeScope} />
@@ -193,7 +259,7 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
         onClick=${() => setRemoving("office")}>${t("ext.offices.remove.button")}</button>
       <${Help} topic="offices.privacy" compact=${true} scope=${officeScope} />
       <${Help} topic="offices.remove" compact=${true} scope=${officeScope} />
-    </div>
+    </div>`}
     ${privacyOpen && html`<${PrivacyPanel} token=${token} officeId=${office.id} areas=${detail?.areas || []}
       onClose=${() => setPrivacyOpen(false)} />`}
     ${assistantOpen && html`<${ExportAssistant} token=${token} officeId=${office.id}
@@ -212,6 +278,8 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
 
 export function OfficesView({ token, route }) {
   const [mode, setMode] = useState(currentMode);
+  const [planAvailable, setPlanAvailable] = useState(() => isRegisteredView("floor_plan"));
+  const emptyAutoOpened = useRef(false);
   const [offices, setOffices] = useState(null);
   const [details, setDetails] = useState({});
   const [detailErrors, setDetailErrors] = useState({});
@@ -224,6 +292,14 @@ export function OfficesView({ token, route }) {
   const privacyOpenFor = route?.id || null;
 
   useEffect(() => onModeChange(setMode), []);
+  useEffect(() => subscribeRegistry(() => setPlanAvailable(isRegisteredView("floor_plan"))), []);
+  useEffect(() => {
+    if (offices?.length > 0) emptyAutoOpened.current = false;
+    if (mode === "simple" && offices?.length === 0 && !emptyAutoOpened.current) {
+      emptyAutoOpened.current = true;
+      setImportTarget((target) => target === null ? {} : target);
+    }
+  }, [mode, offices]);
 
   useEffect(() => {
     let active = true;
@@ -299,8 +375,12 @@ export function OfficesView({ token, route }) {
     setRefreshKey((current) => current + 1);
   };
   return html`<section class="offices-view" aria-label=${t("ext.offices.title")}>
+    ${mode === "simple" && planAvailable && offices?.length > 0 && html`<nav class="floor-plan-tabs offices-tabs" aria-label=${t("ext.floor_plan.tabs")}>
+      <a class="btn floor-plan-tab is-current" href=${routeHref("offices")} aria-current="page">${t("ext.floor_plan.tab.list")}</a>
+      <a class="btn secondary floor-plan-tab" href=${routeHref("floor_plan", offices[0].id)}>${t("ext.floor_plan.tab.plan")}</a>
+    </nav>`}
     <div class="offices-actions offices-import-entry">
-      <button type="button" class="btn" ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => startImport()}>
+      <button type="button" class="btn" ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => mode === "simple" ? setImportTarget((target) => target === null ? {} : null) : startImport()}>
         ${t("ext.offices.import.button")}</button>
       <${Help} topic="offices.import_office" compact=${true} scope="import-office" />
     </div>

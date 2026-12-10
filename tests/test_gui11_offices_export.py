@@ -321,10 +321,14 @@ def test_the_buttons_of_today_stay_and_the_entry_sits_beside_them():
     assert index.count("onClick=${() => doExport()}") == 1 and index.count("onClick=${() => doExport(row.id)}") == 1
     assert "exportOffice({ token, officeId: office.id, area, includeCode, post: apiPost })" in index
     assert 'BASE + "/" + encodeURIComponent(officeId) + "/export"' in plain      # the direct route is untouched
-    assert index.count('t("ext.offices.xa.entry")') == 1 and index.count("<${ExportAssistant}") == 1
-    entry, export_button, reimport = (index.index(text) for text in (
-        't("ext.offices.xa.entry")', 'onClick=${() => doExport()}', 'scope: officeScope + "-reimport"'))
-    assert export_button < entry < reimport
+    assert index.count('t("ext.offices.xa.entry")') == 2 and index.count("<${ExportAssistant}") == 1
+    # UX-T15: simple mode lists the entry inside «⋯» first; advanced mode keeps the buttons of e44964a.
+    simple_entry, advanced_entry = index.index('t("ext.offices.xa.entry")'), index.rindex('t("ext.offices.xa.entry")')
+    export_button, reimport = index.index("onClick=${() => doExport()}"), index.index('scope: officeScope + "-reimport"')
+    assert export_button < advanced_entry < reimport                      # advanced: the order of e44964a
+    menu_export = index.index("run: () => doExport() }")
+    menu_reimport = index.index("run: () => onImport({ reimport: office.id }) }")
+    assert menu_export < simple_entry < menu_reimport < export_button    # simple: the same order inside «⋯»
     assert 'from "./export-assistant.js"' in index and index.count("ExportAssistant") == 2
 
 

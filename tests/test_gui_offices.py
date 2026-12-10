@@ -420,7 +420,22 @@ def test_simple_office_view_shows_each_area_level_in_plain_words_en_and_es():
               .map((node) => node.textContent.trim());
             return { meta, help: Boolean(help), actions, text: row.textContent };
           });
-          results[lang] = { areas, officeActions };
+          // UX-T15: the rarer actions sit in «⋯»; open each menu and read its enabled entries.
+          const menuItems = (scope) => allElements(allElements(scope).find((node) => hasClass(node, "offices-menu")))
+            .filter((node) => node.getAttribute("role") === "menuitem" && !node.disabled).map((node) => node.textContent.trim());
+          const openMenu = async (scope, label) => {
+            const more = allElements(scope).find((node) => node.getAttribute("aria-haspopup") === "menu");
+            more.emit("click");
+            await waitUntil(() => allElements(scope).some((node) => hasClass(node, "offices-menu")), 5000, label + " in " + lang);
+            const items = menuItems(scope);
+            more.emit("click");
+            await waitUntil(() => !allElements(scope).some((node) => hasClass(node, "offices-menu")), 5000, label + " closed in " + lang);
+            return items;
+          };
+          const officeMenu = await openMenu(allElements(root).find((node) => hasClass(node, "offices-office-actions")), "the office menu");
+          const areaMenus = [];
+          for (const row of areaRows()) areaMenus.push(await openMenu(row, "an area menu"));
+          results[lang] = { areas, officeActions, officeMenu, areaMenus };
         } finally {
           render(null, root);
         }
@@ -443,13 +458,15 @@ def test_simple_office_view_shows_each_area_level_in_plain_words_en_and_es():
     actions = {"en": ["Ask this area", "Export area", "Remove"], "es": ["Pedir a esta área", "Exportar área", "Quitar"]}
     privacy = {"en": "Privacy", "es": "Privacidad"}
     for lang in ("en", "es"):
-        # The office privacy button stays reachable and enabled in simple mode.
-        assert privacy[lang] in out[lang]["officeActions"], (lang, out[lang]["officeActions"])
+        # The office privacy button stays reachable and enabled in simple mode, inside «⋯» since UX-T15.
+        assert privacy[lang] in out[lang]["officeMenu"], (lang, out[lang]["officeMenu"])
+        assert out[lang]["officeActions"] == ["Add an area" if lang == "en" else "Añadir un área", "⋯"]
         rows = out[lang]["areas"]
         for row, level in zip(rows, levels[lang], strict=True):
             assert level in row["meta"], (lang, level, row["meta"])
-        for row in rows:
-            assert row["actions"] == actions[lang], (lang, row)
+        for row, menu in zip(rows, out[lang]["areaMenus"], strict=True):
+            assert row["actions"] == [actions[lang][0], "⋯"], (lang, row)
+            assert menu == actions[lang][1:], (lang, menu)  # «Export area» and «Remove» stay reachable and enabled
             assert row["help"], (lang, row)  # the levels help stays reachable next to each level
             for code in ("non_sensitive", "restricted", "data_class", "null", "undefined"):
                 assert code not in row["text"], (lang, code, row["text"])

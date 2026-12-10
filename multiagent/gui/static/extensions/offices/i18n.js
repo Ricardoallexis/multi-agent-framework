@@ -5,6 +5,7 @@ import { registerTranslations } from "../../js/i18n.js";
 
 const en = {
   "ext.offices.title": "Offices",
+  "ext.offices.more_actions": "More actions",
   "ext.offices.loading": "Loading offices...",
   "ext.offices.empty": "You do not have any offices yet",
   "ext.offices.offline": "Offline; trying again in 4 sec",
@@ -344,6 +345,7 @@ const en = {
 
 const es = {
   "ext.offices.title": "Oficinas",
+  "ext.offices.more_actions": "Más acciones",
   "ext.offices.loading": "Leyendo oficinas…",
   "ext.offices.empty": "Todavía no tienes oficinas",
   "ext.offices.offline": "Sin conexión; reintento en 4 s",

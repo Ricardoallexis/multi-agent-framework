@@ -95,6 +95,7 @@
   position: relative;
   width: 100%;
   max-width: 100%;
+  box-sizing: border-box;
   aspect-ratio: 3 / 2;
   min-height: 260px;
   max-height: 78vh;
@@ -127,6 +128,10 @@
   z-index: 2;
   display: flex;
   gap: 4px;
+  max-width: calc(100% - 16px);
+  box-sizing: border-box;
+  overflow-x: auto;
+  white-space: nowrap;
   padding: 4px;
   border: 1px solid var(--line);
   border-radius: 12px;
@@ -232,7 +237,7 @@
 }
 
 .floor-plan-svg .floor-plan-node-state {
-  font-size: 10.5px;
+  font-size: 12px;
   fill: var(--muted);
 }
 
