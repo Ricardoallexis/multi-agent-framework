@@ -326,6 +326,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Security
 
+- ORQ-T70: Authorizing a task group now takes the person's click in the GUI > Approvals. POST/PATCH /api/v1/task-groups with authorized: true, task-group create/update --authorized and snapshot imports through /api/v1 or the CLI only request a group_authorize approval; removing the authorization stays free. Known exceptions, for later cards: approving a plan with a user: actor, and the project activities group (POST /api/v1/projects/{id}/activities) still create authorized groups.
 - GUI token: a passing Windows DPAPI failure is no longer cached (no 401 until restart) and no longer replaces the token at start; a failing token-folder `mkdir` now raises a clear `TokenFileError`.
 - An ACP agent argument `file:` URL that names a network share with backslashes, literal or percent-encoded, is now refused like one written with forward slashes.
 - Copilot CLI launches and resumes disable built-in MCP servers and explicitly disable `computer-use` and `github-mcp-server` for both read and write permissions.

@@ -27,10 +27,9 @@ def add_scenario(client: TestClient, number: int, mode: str) -> tuple[str, str]:
     group_id = f"REL-G{number}"
     prerequisite_id = f"REL-P{number}"
     dependent_id = f"REL-D{number}"
-    group = client.post("/api/v1/task-groups", json={
-        "id": group_id, "title": "Synthetic release group", "actor": "agent:fixture", "authorized": True,
-    })
-    assert group.status_code == 201, group.text
+    # ORQ-T70: no /api/v1 request authorizes a group (the person's click does), so it is made in process
+    client.app.state.services.tasks.create_group(group_id, "Synthetic release group", actor="agent:fixture",
+                                                 authorized=True)
     for task_id in (prerequisite_id, dependent_id):
         task = client.post("/api/v1/tasks", json={
             "group_id": group_id, "id": task_id, "title": "Synthetic release task", "actor": "agent:fixture",

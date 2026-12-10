@@ -19,7 +19,8 @@ from .contracts import FeedbackRequest, HumanReviewRequest, HumanStepSubmission,
 from .run_request import RunRequest
 from .services import ApplicationServices, ServiceError
 from .services.availability import FOREGROUND_RUNNING, ORCHESTRATOR_SOURCE_CHOICES
-from .services.errors import INVALID_REQUEST
+from .services.errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND
+from .services.tasks import APPROVE_IN_GUI
 from .services.installed import ZIP_UPLOAD_MAX_BYTES
 from .gui import mount_gui
 from .version import __version__
@@ -983,10 +984,16 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
     def list_task_groups():
         return services.tasks.list_groups()
 
+    # ORQ-T70: no request authorizes a group. ``authorized: true`` asks the person, who decides with a click in the
+    # GUI > Approvals (``group_authorize``); removing the authorization stays free, since it is the safe side.
     @app.post("/api/v1/task-groups", status_code=201)
     def create_task_group(body: TaskGroupCreate):
-        return services.tasks.create_group(body.id, body.title, actor=body.actor, authorized=body.authorized,
-                                           default_requires=body.default_requires)
+        group = services.tasks.create_group(body.id, body.title, actor=body.actor, authorized=False,
+                                            default_requires=body.default_requires)
+        if not body.authorized:
+            return group
+        asked = services.tasks.request_group_authorization(group["id"], actor=body.actor)
+        return {**group, "authorization_approval_id": asked["approval_id"], "authorization_message": APPROVE_IN_GUI}
 
     @app.get("/api/v1/task-groups/{group_id}")
     def get_task_group(group_id: str):
@@ -994,8 +1001,16 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
 
     @app.patch("/api/v1/task-groups/{group_id}")
     def update_task_group(group_id: str, body: TaskGroupUpdate):
+        authorized = body.authorized
+        if authorized is True:
+            asked = services.tasks.request_group_authorization(group_id, actor=body.actor)
+            if asked["approval_id"] is not None:        # not authorized: nothing changes until the person's click
+                raise ServiceError(INVALID_STATE, f"Authorizing group {group_id} needs the person: {APPROVE_IN_GUI}",
+                                   status=409, details={"reason": "person_required", "group_id": group_id,
+                                                        "approval_id": asked["approval_id"], "where": APPROVE_IN_GUI})
+            authorized = None                           # already authorized: nothing to grant, the rest applies
         return services.tasks.update_group(group_id, actor=body.actor, title=body.title,
-                                           authorized=body.authorized, default_requires=body.default_requires)
+                                           authorized=authorized, default_requires=body.default_requires)
 
     @app.post("/api/v1/task-groups/{group_id}/state")
     def set_task_group_state(group_id: str, body: TaskGroupStateUpdate):
@@ -1008,9 +1023,27 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
 
     @app.post("/api/v1/task-snapshots/import")
     def import_task_snapshot(body: TaskSnapshotImportRequest):
-        operation = services.tasks.plan_snapshot if body.what_if else services.tasks.import_snapshot
-        return operation(body.snapshot, source_key=body.source_key, source_ref=body.source_ref,
+        arguments = dict(source_key=body.source_key, source_ref=body.source_ref,
                          snapshot_sha256=body.snapshot_sha256, actor=body.actor)
+        if body.what_if:
+            return services.tasks.plan_snapshot(body.snapshot, **arguments)
+        # ORQ-T70: a group the snapshot marks authorized is imported unauthorized and the person is asked
+        receipt = services.tasks.import_snapshot(body.snapshot, hold_authorization=True, **arguments)
+        marked = [group.get("id") for group in body.snapshot.get("groups") or []
+                  if isinstance(group, dict) and group.get("authorized") is True and group.get("id") in receipt["groups"]]
+        asked = []
+        for group_id in marked:
+            try:
+                request = services.tasks.request_group_authorization(group_id, actor=body.actor)
+            except ServiceError as exc:
+                if exc.code != NOT_FOUND:               # a rolled-back import has no group left to ask for
+                    raise
+                continue
+            if request["approval_id"] is not None:
+                asked.append({"group_id": group_id, "approval_id": request["approval_id"]})
+        if asked:
+            receipt = {**receipt, "authorization_approvals": asked, "authorization_message": APPROVE_IN_GUI}
+        return receipt
 
     @app.get("/api/v1/task-snapshots/{source_key}")
     def get_task_snapshot(source_key: str):

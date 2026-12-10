@@ -11,6 +11,7 @@ from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from ..services.errors import INVALID_STATE, ServiceError
+from ..services.user_approvals import GROUP_AUTHORIZE
 from .security import APPROVAL_COOKIE, APPROVAL_COOKIE_PATH, require_approval_session
 
 _logger = logging.getLogger(__name__)
@@ -64,6 +65,8 @@ def add_approval_routes(api: APIRouter, services: Any) -> None:
             raise ServiceError("risk_ack_required", message, status=422)
         request.app.state.approval_sessions.verify(approval_id, approval["sha256"], browser_session, body.code)
         decided = services.user_approvals.decide(approval_id, body.decision, risk_ack=body.risk_ack)
+        if decided.get("kind") == GROUP_AUTHORIZE:
+            return _authorize_group(services, decided)
         return _check_task_hold(services, decided)
 
 
@@ -76,6 +79,18 @@ def _with_clash(services: Any, item: dict[str, Any]) -> dict[str, Any]:
         return item
     pair = services.memory.conflict_pair(str(destination.get("memory")), str(location["conflicts_with"]))
     return {**item, "conflict": pair} if pair else item
+
+
+# ORQ-T70: the person's click on a group authorization applies it at once, in one transaction with the spend. A
+# group that changed since the request is not authorized and the answer says so (409 ``group_changed``).
+def _authorize_group(services: Any, decided: dict[str, Any]) -> dict[str, Any]:
+    if decided.get("state") != "approved":
+        return decided
+    destination = decided.get("destination") if isinstance(decided.get("destination"), dict) else {}
+    group = services.tasks.authorize_group_with_approval(str(destination.get("group_id") or ""), str(decided["id"]))
+    current = services.user_approvals.peek(str(decided["id"])) or decided
+    return {**current, "authorization": {"state": "authorized", "group_id": group["id"],
+                                         "revision": group["revision"]}}
 
 
 # SEC-T03: after the click, the task the gate held is checked at once instead of waiting for a watcher.

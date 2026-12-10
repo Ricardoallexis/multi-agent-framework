@@ -45,12 +45,28 @@ def _recovery_text(approval: dict[str, Any]) -> tuple[str, str]:
                    "to record it once for this task")
 
 
+def _group_text(approval: dict[str, Any]) -> tuple[str, str]:
+    """ORQ-T70: the title and reason of a ``group_authorize`` approval, from the group's title and its tasks."""
+    destination = approval.get("destination") if isinstance(approval.get("destination"), dict) else {}
+    location = approval.get("location") if isinstance(approval.get("location"), dict) else {}
+    name = location.get("title") if isinstance(location.get("title"), str) else ""
+    name = name.strip() or str(destination.get("group_id") or "")
+    count = location.get("tasks")
+    tasks = (f"Its {count} task will be able to start" if count == 1 else
+             f"Its {count} tasks will be able to start" if isinstance(count, int) and not isinstance(count, bool)
+             else "Its tasks will be able to start")
+    return ("Authorize the group" + (f": {name}" if name else ""),
+            f"{tasks}. Approve it in Approvals to authorize it once")
+
+
 def _approval_item(approval: dict[str, Any]) -> dict[str, Any]:
     approval_id = str(approval["id"])
     kind = str(approval["kind"])
     title, reason = "Approval required", kind
     if kind == "result_recover":
         title, reason = _recovery_text(approval)
+    if kind == "group_authorize":
+        title, reason = _group_text(approval)
     if kind in _MEMORY_REASONS:
         location = approval.get("location")
         entry = location.get("title") if isinstance(location, dict) else None

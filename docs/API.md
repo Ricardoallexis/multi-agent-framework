@@ -149,9 +149,9 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `GET` | `/api/v1/evaluations/baselines/{set_name}` | The baseline of a set (`404 not_found` when there is none). |
 | `POST` | `/api/v1/evaluations/compare` | Compare `{candidate_id, base_id?, threshold?}` (the base defaults to the baseline): each case is `regressed`, `improved`, `changed` or `unchanged`, with the cases found in only one run apart and what changed in the fingerprint. A regression answers `200` with `regression: true`. |
 | `GET` | `/api/v1/task-groups` | List task groups with task counts per status. |
-| `POST` | `/api/v1/task-groups` | Create a task group with `{"id", "title", "actor", "authorized"?, "default_requires"?}`. Returns `201 Created`. |
+| `POST` | `/api/v1/task-groups` | Create a task group with `{"id", "title", "actor", "authorized"?, "default_requires"?}`. Returns `201 Created`. The group is always created unauthorized: `authorized: true` asks the person and adds `authorization_approval_id` and `authorization_message` (see [Group authorization](#group-authorization)). |
 | `GET` | `/api/v1/task-groups/{group_id}` | Get a task group with task counts per status. |
-| `PATCH` | `/api/v1/task-groups/{group_id}` | Change `title`, `authorized`, or `default_requires`; requires `actor`. |
+| `PATCH` | `/api/v1/task-groups/{group_id}` | Change `title`, `authorized`, or `default_requires`; requires `actor`. `authorized: false` is free; `authorized: true` on a group that is not authorized changes nothing and answers `409` `person_required` with the `approval_id` (see [Group authorization](#group-authorization)). |
 | `PUT` | `/api/v1/task-groups/{group_id}/release-mode` | Set the legacy release policy to `terminada`, `probada`, or `integrada` with `{"mode", "actor"}`. |
 | `GET` | `/api/v1/tasks` | List tasks; optional `group`, `status`, and `assignee` query parameters. |
 | `POST` | `/api/v1/tasks` | Create a task with native `depends_on`, optional `release_dependencies` (`depends_on_id` plus provenance `source_ref`), context references, and other task fields. Returns `201 Created`. |
@@ -476,6 +476,26 @@ The browser asks its challenge, sends the decision with the session cookie and r
 `approval_id`; the route spends the approval and only then approves. A pending, spent, foreign or stale approval
 answers `409` with `details.cause` `approval_not_valid` and approves nothing. Every other wait (a review, an
 escalation, a content review, a person's message) is still approved with the GUI token alone.
+
+### Group authorization
+
+Authorizing a task group (letting its tasks start) is decided only by the person, with a click in the GUI >
+Approvals (ORQ-T70). `POST /api/v1/task-groups` with `authorized: true` creates the group unauthorized and answers
+`201` with `authorization_approval_id`. `PATCH /api/v1/task-groups/{group_id}` with `authorized: true` changes nothing
+and answers `409` `invalid_state` with `details.reason` `person_required`, `details.approval_id`, `details.group_id`
+and `details.where` `Approve it in the GUI > Approvals`; on a group that is already authorized it asks nothing and
+the other fields apply. `POST /api/v1/task-snapshots/import` imports a group the snapshot marks authorized as
+unauthorized and adds `authorization_approvals` (`[{group_id, approval_id}]`). The request is a one-use
+`group_authorize` approval, listed by `GET /gui/api/approvals` and `GET /gui/api/pending`; its SHA-256 covers the
+group id, its revision and its number of tasks. `POST /gui/api/approvals/{approval_id}/decision` with the approval
+session cookie and the one-time code applies it at once: the answer has `state` `consumed` and `authorization`
+`{state, group_id, revision}`, and the group is authorized by `user:operator`. A group that changed after the request
+answers `409` `group_changed` and stays unauthorized. A claim on an unauthorized group answers `409` with
+`details.reason` `group_not_authorized` and `details.next_step`. Removing the authorization (`authorized: false`)
+needs no approval. Known exception, left for a later card: `POST /api/v1/plan-proposals/{id}/approve` with an actor
+written as `user:…` creates the plan's group authorized. A second known exception, also left for a later card:
+`POST /api/v1/projects/{id}/activities` creates the "Activities" group already authorized and accepts `agent:`
+actors, so an agent can add tasks to an authorized group.
 
 The model planner (`POST /api/v1/plans/propose`) and the free-text reader of «Nueva sesión»
 (`POST /gui/api/new-session/interpret`) answer a held text with `409` `secret_review_required` (planner, in

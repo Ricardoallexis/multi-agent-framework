@@ -181,7 +181,10 @@ def test_cli_imports_and_rolls_back_b_release_facts_and_dependency(monkeypatch, 
         assert facts.json()["delivery_ref"] == "report://fixture-delivery"
         assert facts.json()["test_verdict"] == "passed"
         assert facts.json()["test_patchset_sha256"] == facts.json()["patchset_sha256"]
-        assert dependent["id"] in {task["id"] for task in client.get("/api/v1/tasks/ready").json()}
+        # ORQ-T70: the import holds the group's authorization until the person's click, so the dependent is ready
+        # but not listed among the ready tasks of authorized groups
+        assert group.json()["authorized"] is False and imported["authorization_approvals"]
+        assert client.get(f"/api/v1/tasks/{dependent['id']}").json()["status"] == "ready"
 
         code, receipt = invoke_cli(monkeypatch, capsys, client, [
             "task", "snapshot", "show", body["source_key"],
@@ -290,10 +293,8 @@ def test_snapshot_validation_rejects_bad_context_refs_and_group_gate_without_wri
 def test_snapshot_claimed_scope_conflict_blocks_plan_and_import_atomically(tmp_path):
     services = make_services(tmp_path)
     with TestClient(create_app(services=services), base_url="http://127.0.0.1") as client:
-        existing_group = client.post("/api/v1/task-groups", json={
-            "id": "ORQ4-existing", "title": "Existing lock", "actor": "agent:setup", "authorized": True,
-        })
-        assert existing_group.status_code == 201, existing_group.text
+        # ORQ-T70: no /api/v1 request authorizes a group (the person's click does), so it is made in process
+        services.tasks.create_group("ORQ4-existing", "Existing lock", actor="agent:setup", authorized=True)
         existing_task = client.post("/api/v1/tasks", json={
             "group_id": "ORQ4-existing", "id": "ORQ4-existing-T01", "title": "Existing claimed task",
             "actor": "agent:setup", "file_scope": ["src"],

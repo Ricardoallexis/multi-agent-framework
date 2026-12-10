@@ -11,9 +11,14 @@ from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 
 _HASH = re.compile(r"[0-9a-f]{64}\Z")
 KINDS = frozenset({"secret_send", "osv_query", "bundle_load", "executor_activate", "memory_trust", "memory_delete",
-                   "office_privacy_change", "office_install", "folder_write", "result_recover", "run_person_approve"})
+                   "office_privacy_change", "office_install", "folder_write", "result_recover", "run_person_approve",
+                   "group_authorize"})
 # ORQ-T69: ``result_recover`` (a person records a task result its executor produced and the framework did not) is
 # visible: it shows in "Approvals" and "Pending" and is decided there like any other.
+# ORQ-T70: ``group_authorize`` (a person lets the tasks of a group start) is visible too; the click applies it at once.
+GROUP_AUTHORIZE = "group_authorize"
+# A decision recorded by one of these actors is not a person's (ORQ-T69 uses the same prefixes).
+NOT_PERSONS = ("system:", "executor:", "agent:")
 # EJE-T01: decided only by the fixed note of "Activate", never listed in "Approvals" or "Pending" (Decision 20).
 # SEN-T01: lowering the privacy level of an office area is decided only in "Privacy" (Decision 14), also hidden.
 # OFI-T04: an office install is decided on its card, not in the general approval list.
@@ -193,9 +198,17 @@ class UserApprovalServices:
         return decided
 
     # SEC-T03: task approvals. The click only approves; the next check of the task's hold consumes it and launches once.
-    def peek(self, approval_id: str) -> dict[str, Any] | None:
+    def peek(self, approval_id: str, *, conn=None) -> dict[str, Any] | None:
         """One approval as the event log shows it, or ``None``; unlike ``status`` it never reads the run pauses."""
-        return self._all().get(approval_id)
+        return self._all(conn=conn).get(approval_id)
+
+    def decided_by(self, approval_id: str, *, conn=None) -> str:
+        """The actor of the newest decision of this approval, or ``""`` when nobody decided it (ORQ-T70)."""
+        actor = ""
+        for event in self._events(conn=conn):
+            if event["type"] == "user_approval.decided" and event["ref"] == approval_id:
+                actor = str(event.get("actor") or "")
+        return actor
 
     def for_task(self, task_id: str, *, sha256: str, destination: str | dict[str, str]) -> dict[str, Any] | None:
         """The newest ``secret_send`` of this task for this exact digest and destination that is still pending or approved."""
@@ -208,14 +221,23 @@ class UserApprovalServices:
                 found = item
         return found
 
-    def consume(self, approval_id: str, *, sha256: str, destination: str | dict[str, str]) -> bool:
-        """Atomically spend approval for one exact content digest and destination."""
-        with self._store.transaction() as conn:
-            item = self._all(conn=conn).get(approval_id)
-            if item is None or item["state"] != "approved":
-                return False
-            if not secrets.compare_digest(item["sha256"], sha256) or item["destination"] != destination:
-                return False
-            self._store.append_event(conn, "user_approval.consumed", actor="system:approval",
-                                     ref=approval_id, payload={})
-            return True
+    def consume(self, approval_id: str, *, sha256: str, destination: str | dict[str, str], conn=None) -> bool:
+        """Atomically spend approval for one exact content digest and destination.
+
+        ``conn`` spends it inside the caller's write transaction, so what the approval allows happens in the same one
+        (ORQ-T70); without it the spend is its own transaction.
+        """
+        if conn is not None:
+            return self._consume(conn, approval_id, sha256=sha256, destination=destination)
+        with self._store.transaction() as own:
+            return self._consume(own, approval_id, sha256=sha256, destination=destination)
+
+    def _consume(self, conn, approval_id: str, *, sha256: str, destination: str | dict[str, str]) -> bool:
+        item = self._all(conn=conn).get(approval_id)
+        if item is None or item["state"] != "approved":
+            return False
+        if not secrets.compare_digest(item["sha256"], sha256) or item["destination"] != destination:
+            return False
+        self._store.append_event(conn, "user_approval.consumed", actor="system:approval",
+                                 ref=approval_id, payload={})
+        return True

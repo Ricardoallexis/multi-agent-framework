@@ -85,7 +85,8 @@ def test_group_gate_drives_the_branch_over_http(tmp_path):
             response = http.post(path, json=body)
             return response.status_code, response.json()
 
-        assert post("/api/v1/task-groups", {"id": "ORQ", "title": "Gated", "actor": "user", "authorized": True})[0] == 201
+        # ORQ-T70: no /api/v1 request authorizes a group (the person's click does), so it is made in process
+        services.tasks.create_group("ORQ", "Gated", actor="user", authorized=True)
         assert http.put("/api/v1/task-groups/ORQ/gate", json={"checks": ["tests"], "actor": "user"}).status_code == 200
         post("/api/v1/tasks", {"group_id": "ORQ", "id": "T1", "title": "One", "actor": "user"})
         post("/api/v1/tasks", {"group_id": "ORQ", "id": "T2", "title": "Two", "actor": "user", "depends_on": ["T1"]})

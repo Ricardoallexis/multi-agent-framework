@@ -451,11 +451,22 @@ def cmd_task_group_show(args) -> None:
     pretty(_api_json("GET", f"/api/v1/task-groups/{_segment(args.group_id)}"))
 
 
+# ORQ-T70: --authorized asks the person; only a click in the GUI > Approvals authorizes the group. Stdout keeps one
+# JSON document for scripts; where to approve goes to stderr.
+def _approval_hint(approval_ids: list[str]) -> None:
+    for approval_id in approval_ids:
+        print(f"Approve it in the GUI > Approvals (approval {approval_id}); the group stays unauthorized until then.",
+              file=sys.stderr)
+
+
 def cmd_task_group_create(args) -> None:
-    pretty(_api_json("POST", "/api/v1/task-groups", json_body={
+    created = _api_json("POST", "/api/v1/task-groups", json_body={
         "id": args.group_id, "title": args.title, "actor": args.actor,
         "authorized": args.authorized, "default_requires": args.requires,
-    }))
+    })
+    pretty(created)
+    if created.get("authorization_approval_id"):
+        _approval_hint([created["authorization_approval_id"]])
 
 
 def cmd_task_group_state(args) -> None:
@@ -498,7 +509,21 @@ def cmd_task_group_update(args) -> None:
         body["authorized"] = args.authorized
     if args.requires is not None:
         body["default_requires"] = args.requires
-    pretty(_api_json("PATCH", f"/api/v1/task-groups/{_segment(args.group_id)}", json_body=body))
+    response = _api_response("PATCH", f"/api/v1/task-groups/{_segment(args.group_id)}", json_body=body)
+    try:
+        refused = response.json().get("detail") if response.status_code == 409 else None
+    except ValueError:
+        refused = None
+    details = refused.get("details") if isinstance(refused, dict) else None
+    if isinstance(details, dict) and details.get("reason") == "person_required" and details.get("approval_id"):
+        # Asked, not done: nothing changed. Exit 2, as for any wait for the person's click.
+        pretty({"group_id": args.group_id, "authorized": False, "approval_id": details["approval_id"],
+                "message": refused.get("message")})
+        _approval_hint([details["approval_id"]])
+        raise SystemExit(2)
+    if response.status_code >= 400:
+        raise RuntimeError(f"HTTP {response.status_code}: {_detail(response)}")
+    pretty(response.json())
 
 
 def cmd_tasks(args) -> None:
@@ -635,7 +660,9 @@ def cmd_task_snapshot(args) -> None:
         body["actor"] = args.actor
         if args.what_if:
             body["what_if"] = True
-        pretty(_api_json("POST", "/api/v1/task-snapshots/import", json_body=body))
+        receipt = _api_json("POST", "/api/v1/task-snapshots/import", json_body=body)
+        pretty(receipt)
+        _approval_hint([item["approval_id"] for item in receipt.get("authorization_approvals") or []])
     elif args.operation == "show":
         pretty(_api_json("GET", f"/api/v1/task-snapshots/{_segment(args.source_key)}"))
     else:
@@ -1708,11 +1735,14 @@ def build_parser() -> argparse.ArgumentParser:
     group = sub.add_parser("task-group", help="Show, create or update a task group").add_subparsers(dest="group_command", required=True)
     x = group.add_parser("show"); x.add_argument("group_id"); x.set_defaults(func=cmd_task_group_show)
     x = group.add_parser("create"); x.add_argument("group_id"); x.add_argument("--title", required=True)
-    x.add_argument("--authorized", action="store_true"); x.add_argument("--requires", choices=requires_choices, default="accepted")
+    x.add_argument("--authorized", action="store_true",
+                   help="Ask the person to authorize it: it is created unauthorized until a click in the GUI > Approvals")
+    x.add_argument("--requires", choices=requires_choices, default="accepted")
     x.add_argument("--actor", required=True); x.set_defaults(func=cmd_task_group_create)
     x = group.add_parser("update"); x.add_argument("group_id"); x.add_argument("--title")
-    x.add_argument("--authorized", dest="authorized", action="store_true", default=None)
-    x.add_argument("--not-authorized", dest="authorized", action="store_false")
+    x.add_argument("--authorized", dest="authorized", action="store_true", default=None,
+                   help="Ask the person to authorize it in the GUI > Approvals; nothing changes until then (exit 2)")
+    x.add_argument("--not-authorized", dest="authorized", action="store_false", help="Remove the authorization")
     x.add_argument("--requires", choices=requires_choices); x.add_argument("--actor", required=True)
     x.set_defaults(func=cmd_task_group_update)
     x = group.add_parser("gate", help="Set the group's default gate; no --check clears it")

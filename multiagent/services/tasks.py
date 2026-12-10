@@ -56,6 +56,7 @@ from ..tasks.envelopes import (EnvelopeError, MAX_CONTEXT_REFS, MAX_CONSTRAINTS,
                                MAX_REVIEW_RESULT_REFS, parse_reference, validate_reference)
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError, service_errors
 from .hold import continuity_of, merge_continuity
+from .user_approvals import GROUP_AUTHORIZE, NOT_PERSONS
 
 if TYPE_CHECKING:
     from . import ApplicationServices
@@ -121,6 +122,9 @@ EVENT_TYPES = (
 MAX_EVENT_PAYLOAD_BYTES = 2048
 
 _GROUP_ID = re.compile(r"^[A-Za-z][A-Za-z0-9_-]{0,63}$")
+# ORQ-T70: a group is authorized only by the person's click in "Approvals"; any channel may ask for it.
+APPROVE_IN_GUI = "Approve it in the GUI > Approvals"
+AUTHORIZED_BY = "user:operator"
 _TASK_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _SNAPSHOT_STATES = ("open", "claimed", "paused", "needs_changes", "submitted")
 _COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
@@ -829,7 +833,13 @@ class TaskServices:
 
     @service_errors
     def import_snapshot(self, snapshot: Mapping[str, Any], *, source_key: str, source_ref: str,
-                        snapshot_sha256: str, actor: str) -> dict[str, Any]:
+                        snapshot_sha256: str, actor: str, hold_authorization: bool = False) -> dict[str, Any]:
+        """Import the batch in one transaction; see the ORQ-4 A section of ``docs/TASKS.md``.
+
+        ``hold_authorization`` (ORQ-T70, what ``/api/v1`` and the CLI use) imports every group unauthorized, even one
+        the snapshot marks ``authorized``: only the person's click in "Approvals" authorizes it afterwards. The
+        ``snapshot.imported`` event then says ``authorization_held`` so a rollback compares with what was written.
+        """
         actor = _text("actor", actor, maximum=100)
         with self.store.transaction() as conn:
             prior = self.store.snapshot(source_key, conn=conn)
@@ -844,9 +854,11 @@ class TaskServices:
             raw_snapshot = _canonical_json({"groups": snapshot["groups"], "tasks": snapshot["tasks"],
                                             "dependencies": snapshot["dependencies"]})
             self._check_snapshot_collisions(conn, batch)
+            held = bool(hold_authorization) and any(group["authorized"] for group in batch["groups"])
             for group in batch["groups"]:
                 self.store.insert_group(conn, group["id"], group["title"], actor=actor,
-                                        authorized=group["authorized"], default_requires=group["default_requires"],
+                                        authorized=group["authorized"] and not held,
+                                        default_requires=group["default_requires"],
                                         default_gate=group["default_gate"],
                                         legacy_release_mode=group["legacy_release_mode"],
                                         lifecycle_state=group["lifecycle_state"])
@@ -866,10 +878,13 @@ class TaskServices:
             for dep in batch["legacy_dependencies"]:
                 self.store.insert_legacy_release_dependency(conn, dep["task_id"], dep["depends_on_id"],
                                                             dep["source_ref"])
+            imported_payload = {"source_key": source_key, "snapshot_sha256": digest,
+                                "groups": len(batch["groups"]), "tasks": len(batch["tasks"]),
+                                "dependencies": len(batch["dependencies"]) + len(batch["legacy_dependencies"])}
+            if held:
+                imported_payload["authorization_held"] = True
             seq = self.store.append_event(conn, "snapshot.imported", actor=actor, ref=source_ref,
-                                          payload={"source_key": source_key, "snapshot_sha256": digest,
-                                                   "groups": len(batch["groups"]), "tasks": len(batch["tasks"]),
-                                                   "dependencies": len(batch["dependencies"]) + len(batch["legacy_dependencies"])})
+                                          payload=imported_payload)
             self.store.insert_snapshot(conn, source_key=source_key, source_ref=source_ref,
                                        snapshot_sha256=digest, actor=actor, snapshot_json=raw_snapshot, event_seq=seq,
                                        contract_version=2)
@@ -979,10 +994,13 @@ class TaskServices:
                 if not untouched:
                     raise _conflict("Snapshot task differs from its import baseline; rollback is unsafe",
                                     source_key=source_key, task_id=expected["id"])
+            imported = conn.execute("SELECT payload_json FROM team_events WHERE seq=?",
+                                    (receipt["event_seq"],)).fetchone()
+            held = bool(imported and json.loads(imported["payload_json"]).get("authorization_held"))
             for expected in batch["groups"]:
                 current = self.store.get_group(expected["id"], conn=conn)
                 if (current is None or current["title"] != expected["title"]
-                        or current["authorized"] != expected["authorized"]
+                        or current["authorized"] != (expected["authorized"] and not held)
                         or current["default_requires"] != expected["default_requires"]
                         or current.get("default_gate", []) != expected["default_gate"]
                         or current.get("legacy_release_mode") != expected["legacy_release_mode"]
@@ -1091,6 +1109,97 @@ class TaskServices:
             if group["revision"] != prior["revision"]:
                 self.store.append_event(conn, "group.updated", actor=actor, group_id=group_id, payload=changes)
             return self._group_view(group, conn)  # type: ignore[arg-type]
+
+    # -------- the person's authorization of a group (ORQ-T70) --------
+    def _authorization_digest(self, group: Mapping[str, Any], conn: sqlite3.Connection) -> tuple[str, int]:
+        """What the person authorizes: the group's id, its revision and its number of tasks, as one SHA-256."""
+        count = int(conn.execute("SELECT COUNT(*) FROM tasks WHERE group_id=?", (group["id"],)).fetchone()[0])
+        body = {"group_id": group["id"], "revision": group["revision"], "tasks": count}
+        return hashlib.sha256(_canonical_json(body).encode("utf-8")).hexdigest(), count
+
+    @service_errors
+    def request_group_authorization(self, group_id: str, *, actor: str) -> dict[str, Any]:
+        """Ask the person to authorize the group in "Approvals"; the group does not change.
+
+        Whoever asks (an agent, a script, a person's name typed as ``actor``), only the person's click authorizes it,
+        through :meth:`authorize_group_with_approval`. The ``group_authorize`` approval shows the group's title, its
+        number of tasks, its revision and who asked; its SHA-256 covers the id, the revision and the number of tasks.
+        A pending request for the group as it is now is reused. A group already authorized needs nothing
+        (``approval_id`` is ``None``). Returns ``{group_id, authorized, approval_id, sha256, message}``.
+        Errors: ``not_found`` (group), ``invalid_request`` (actor).
+        """
+        actor = _text("actor", actor, maximum=100)
+        if not isinstance(group_id, str):
+            raise _invalid("group_id", "group_id must be text")
+        with self.store.db.connect() as conn:
+            group = self._group_or_missing(group_id, conn)
+            digest, count = self._authorization_digest(group, conn)
+        if group["authorized"]:
+            return {"group_id": group_id, "authorized": True, "approval_id": None, "sha256": None,
+                    "message": f"Group {group_id} is already authorized"}
+        approvals = self._services.user_approvals
+        destination = {"group_id": group_id}
+        item = approvals.pending_like(GROUP_AUTHORIZE, sha256=digest, destination=destination)
+        if item is None:
+            title = group["title"][:120]
+
+            def place(text: str) -> dict[str, Any]:
+                return {"title": text, "tasks": count, "revision": group["revision"], "requested_by": actor[:60]}
+
+            while title and len(str(place(title))) > 300:      # what an approval may describe (user_approvals)
+                title = title[:len(title) // 2]
+            item = approvals.request(kind=GROUP_AUTHORIZE, destination=destination, location=place(title),
+                                     sha256=digest)
+        return {"group_id": group_id, "authorized": False, "approval_id": item["id"], "sha256": digest,
+                "message": APPROVE_IN_GUI}
+
+    @service_errors
+    def authorize_group_with_approval(self, group_id: str, approval_id: str) -> dict[str, Any]:
+        """Authorize the group with the ``group_authorize`` approval the person approved, once.
+
+        In one transaction: the approval must be for this group, approved by a person (a decision recorded by a
+        ``system:``, ``agent:`` or ``executor:`` actor does not count) and the group must be as it was asked (same
+        revision and number of tasks). Then the approval is spent and the group authorized by ``user:operator``,
+        event ``group.updated`` with the ``approval_id``. The GUI calls it right after the click in "Approvals"; no
+        ``/api/v1`` route and no CLI command reach it. Errors: ``not_found`` (approval, group), ``invalid_state``
+        with ``details.reason`` ``approval_not_approved`` (pending, rejected, spent, or not decided by a person),
+        ``approval_mismatch`` (another group) or ``group_changed`` (nothing changes: ask again).
+        """
+        approval_id = _text("approval_id", approval_id, maximum=100)
+        if not isinstance(group_id, str):
+            raise _invalid("group_id", "group_id must be text")
+        approvals = self._services.user_approvals
+        destination = {"group_id": group_id}
+        with self.store.transaction() as conn:
+            item = approvals.peek(approval_id, conn=conn)
+            if item is None or item.get("kind") != GROUP_AUTHORIZE:
+                raise _missing("Approval", approval_id)
+            if item.get("destination") != destination:
+                raise _conflict(f"Approval {approval_id} is for another group", reason="approval_mismatch",
+                                approval_id=approval_id, group_id=group_id)
+            decider = approvals.decided_by(approval_id, conn=conn)
+            if item.get("state") != "approved" or not decider or decider.startswith(NOT_PERSONS):
+                raise _conflict(f"Approval {approval_id} is {item.get('state')}, not approved by a person; "
+                                f"{APPROVE_IN_GUI}", reason="approval_not_approved", approval_id=approval_id,
+                                state=item.get("state"), group_id=group_id)
+            group = self._group_or_missing(group_id, conn)
+            digest, count = self._authorization_digest(group, conn)
+            asked = item.get("location") if isinstance(item.get("location"), dict) else {}
+            if digest != item.get("sha256"):
+                raise _conflict(f"Group {group_id} changed after its authorization was asked, so it was not "
+                                "authorized. Ask again", reason="group_changed", approval_id=approval_id,
+                                group_id=group_id, asked_revision=asked.get("revision"), revision=group["revision"],
+                                asked_tasks=asked.get("tasks"), tasks=count)
+            if not approvals.consume(approval_id, sha256=digest, destination=destination, conn=conn):
+                raise _conflict(f"Approval {approval_id} cannot be used", reason="approval_not_approved",
+                                approval_id=approval_id, group_id=group_id)
+            updated = self.store.update_group(conn, group_id, authorized=True)
+            if updated is None:
+                raise _missing("Group", group_id)
+            self.store.append_event(conn, "group.updated", actor=AUTHORIZED_BY, group_id=group_id,
+                                    cause="approved in Approvals",
+                                    payload={"authorized": True, "approval_id": approval_id})
+            return self._group_view(updated, conn)
 
     @service_errors
     def set_group_state(self, group_id: str, state: str, *, actor: str, cause: str,
@@ -2021,7 +2130,13 @@ class TaskServices:
             group = self._group_or_missing(task["group_id"], conn)
             self._assert_project_active(conn, group)
             if not group["authorized"]:
-                raise _conflict(f"Group {group['id']} is not authorized", task_id=task_id, group_id=group["id"])
+                # ORQ-T70: say the next step; the request is made by anyone, the authorization only by the person
+                raise _conflict(f"Group {group['id']} is not authorized: ask for it with 'multiagent task-group "
+                                f"update {group['id']} --authorized --actor <you>' and approve it in the GUI > "
+                                "Approvals", task_id=task_id, group_id=group["id"], reason="group_not_authorized",
+                                next_step="Ask for the group's authorization (task-group update --authorized, or "
+                                          "PATCH /api/v1/task-groups/{id} with authorized: true), then "
+                                          + APPROVE_IN_GUI)
             conflicts = self._lock_conflicts(task["file_scope"], task, tasks.values(), actor=actor,
                                              actor_domain=actor_domain,
                                              requested_policy={"shared_scope": task["file_scope"], "workspace_scope": []},

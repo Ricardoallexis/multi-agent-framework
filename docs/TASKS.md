@@ -26,6 +26,58 @@ explicitly reopens it in the same transaction. Closing requires a non-empty
 group whose tasks are all `submitted` or `accepted` and whose current delivery
 evidence is valid; deliveries with patches also require verified integration.
 
+### Who authorizes a group
+
+Authorizing a group lets its tasks start, so only the person decides it, with a
+click in the GUI > Approvals, like «Activate» for an executor. An agent, a
+script or any `--actor` can ask for it, never grant it:
+
+- `POST /api/v1/task-groups` with `authorized: true` creates the group
+  **unauthorized** and answers `201` with `authorized: false`,
+  `authorization_approval_id` and `authorization_message`.
+- `PATCH /api/v1/task-groups/{id}` with `authorized: true` changes nothing in
+  the group (not even the other fields it carries) and answers `409`
+  `invalid_state` with `details.reason` `person_required`, the `approval_id`
+  and `details.where`. A pending request for the group as it is now is reused.
+  On a group that is already authorized, `authorized: true` asks nothing and
+  the other fields apply.
+- `task-group create --authorized` prints the group with its
+  `authorization_approval_id`; `task-group update --authorized` prints the
+  `approval_id` and exits with code `2`. Both say where to approve on stderr,
+  so stdout stays one JSON document.
+- A snapshot imported through `/api/v1` or the CLI that marks a group
+  `authorized` imports it unauthorized and asks for it (see
+  [ORQ-4 A](#orq-4-a-native-task-snapshots)).
+
+The request is a `group_authorize` approval: it shows in «Approvals» and
+«Pending» with the group's title, its number of tasks, its revision and who
+asked; its SHA-256 covers the group id, the revision and the number of tasks.
+The person's click (the approval session cookie and the one-time code) spends
+it once and authorizes the group in the same transaction, with actor
+`user:operator` and a `group.updated` event that carries the `approval_id`. If
+the group changed after the request (another revision or another number of
+tasks), the click authorizes nothing and answers `409` `group_changed`: ask
+again. A rejected request leaves the group as it was. Removing the
+authorization (`authorized: false`, `--not-authorized`) stays free, since it is
+the safe side.
+
+The framework's own code still creates authorized groups where a person
+already decided: the activities group of a project, the group of a «Single
+session» the person launches in the GUI, and the group of a plan a person
+approves. In Python, `services.tasks.create_group(..., authorized=True)`,
+`update_group` and `import_snapshot` are that in-process code: they do not ask.
+Known exception, left for a later card: approving a plan
+(`plan_proposals.approve`) accepts any actor written as `user:…`, and that
+approval creates the plan's group authorized.
+
+A second known exception, also left for a later card: `POST /api/v1/projects/{id}/activities`
+creates the project's "Activities" group already authorized, and it accepts `agent:` actors, so an
+agent can add tasks to a group that is authorized without a person's click.
+
+A claim on a group that is not authorized answers `409` `invalid_state` with
+`details.reason` `group_not_authorized`, the `group_id` and `details.next_step`:
+ask for the authorization and approve it in the GUI > Approvals.
+
 ## Task states
 
 Each task has a stored `state` and an effective `status`. An `open` task is
@@ -574,10 +626,13 @@ tasks.get_task("release")["blockers"]        # backend and docs, both open
 tasks.events(after=0)                        # the whole history, oldest first
 ```
 
-The same steps from the CLI (against a running server):
+The same steps from the CLI (against a running server). `--authorized` only
+asks: the tasks can be claimed once the person approves the group in the GUI >
+Approvals (see [Who authorizes a group](#who-authorizes-a-group)).
 
 ```bash
 multiagent task-group create launch --title "Product launch" --authorized --actor user
+# approve "Authorize the group" in the GUI > Approvals, then:
 multiagent task create launch plan --title "Write the plan" --actor user
 multiagent task create launch backend --title "Build the service" --depends-on plan --file service --actor user
 multiagent task create launch docs --title "Write the guide" --depends-on plan --file docs --actor user
@@ -598,10 +653,11 @@ multiagent team-events --after 0
 | Operation | Python (`services.tasks`) | HTTP | CLI |
 | --- | --- | --- | --- |
 | List groups | `list_groups()` | `GET /api/v1/task-groups` | `task-groups` |
-| Create a group | `create_group(id, title, actor=…)` | `POST /api/v1/task-groups` | `task-group create` |
+| Create a group | `create_group(id, title, actor=…)` | `POST /api/v1/task-groups` (`authorized: true` asks the person) | `task-group create` (`--authorized` asks) |
 | Show a group | `get_group(id)` | `GET /api/v1/task-groups/{id}` | `task-group show` |
 | Set group lifecycle | `set_group_state(id, state, actor=…, cause=…, expected_revision=…)` | `POST /api/v1/task-groups/{id}/state` | `task group state set ID open|closed --actor A --cause C --revision N` |
-| Update a group | `update_group(id, actor=…)` | `PATCH /api/v1/task-groups/{id}` | `task-group update` |
+| Update a group | `update_group(id, actor=…)` | `PATCH /api/v1/task-groups/{id}` (`authorized: true` asks the person: `409 person_required`) | `task-group update` (`--authorized` asks, exit `2`) |
+| Ask for or apply a group's authorization | `request_group_authorization(id, actor=…)` / `authorize_group_with_approval(id, approval_id)` | asked by `POST`/`PATCH` with `authorized: true`; applied only by the click in `/gui/api/approvals/{id}/decision` | asked by `--authorized`; never applied |
 | List tasks | `list_tasks(group_id=, status=, assignee=)` | `GET /api/v1/tasks?group=&status=&assignee=` | `tasks` |
 | Ready tasks | `ready_tasks(group_id=)` | `GET /api/v1/tasks/ready` | `tasks --ready` |
 | Create a task | `create_task(group, id, title, actor=…, context_refs=…, release_dependencies=…)` | `POST /api/v1/tasks` | `task create` (`--context-ref REF` and `--release-dep ID=SOURCE_REF` repeatable; closed group: add `--reopen-group --group-revision N --cause C`) |
@@ -639,8 +695,9 @@ multiagent team-events --after 0
 
 Errors use the shared format in [`API.md`](API.md#structured-errors):
 `not_found` (404), `invalid_request` (422, including cycles and malformed
-paths), and `invalid_state` (409, including locked files, unauthorized groups,
-and stale revisions).
+paths), and `invalid_state` (409, including locked files, unauthorized groups
+with `details.reason` `group_not_authorized`, a group authorization that needs
+the person with `person_required`, and stale revisions).
 
 ## ORQ-4 A: native task snapshots
 
@@ -652,6 +709,17 @@ separators). Repeating a source key and hash returns the original receipt;
 reusing a key with another hash conflicts. The receipt is available through
 `get_snapshot(source_key)` and remains after `rollback_snapshot(source_key,
 actor=…)`.
+
+Through `/api/v1` and the CLI an import never authorizes a group (ORQ-T70): a
+group the snapshot marks `authorized: true` is imported unauthorized, the
+`snapshot.imported` event says `authorization_held`, and the answer adds
+`authorization_approvals` (`[{group_id, approval_id}]`) and
+`authorization_message`. The person authorizes each group with a click in the
+GUI > Approvals. Importing the same snapshot again reuses the pending requests,
+and a rollback compares the groups with what was written. A script that
+imports authorized groups therefore waits for the person; the receipt and the
+snapshot SHA-256 do not change. In Python, `import_snapshot` keeps the
+snapshot's flag unless it is called with `hold_authorization=True`.
 
 Snapshots preserve only current native states `open`, `claimed`, `paused`,
 `needs_changes`, and `submitted`. They create one `snapshot.imported` event,

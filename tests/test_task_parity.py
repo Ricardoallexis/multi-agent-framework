@@ -152,8 +152,10 @@ class _ClientContext:
 
 # (operation, arguments); errors are part of the script.
 def snapshot_operation_args() -> dict[str, Any]:
+    # ORQ-T70: over HTTP and the CLI an import never authorizes a group (the person's click does), so the parity
+    # snapshot leaves its group unauthorized; tests/test_orq_t70.py covers an import that asks for it.
     snapshot = {
-        "groups": [{"id": "SNAP-G", "title": "Snapshot parity", "authorized": True}],
+        "groups": [{"id": "SNAP-G", "title": "Snapshot parity", "authorized": False}],
         "tasks": [{
             "id": "SNAP-T01", "group_id": "SNAP-G", "title": "Synthetic snapshot task",
             "objective": "Exercise snapshot operations across public interfaces.",
@@ -172,8 +174,10 @@ def snapshot_operation_args() -> dict[str, Any]:
 
 
 _SNAPSHOT_ARGS = snapshot_operation_args()
+# ORQ-T70: only the person's click in the GUI authorizes a group, so the authorized group "ORQ" is made in process
+# for every interface before the script runs (see authorized_group); the script creates the groups it can create.
 SCRIPT: list[tuple[str, dict[str, Any]]] = [
-    ("create_group", {"group_id": "ORQ", "title": "Orchestration", "actor": "user", "authorized": True}),
+    ("create_group", {"group_id": "AUX", "title": "Auxiliary", "actor": "user"}),
     ("create_group", {"group_id": "ORQ", "title": "Again", "actor": "user"}),
     ("create_task", {"group_id": "ORQ", "task_id": "T1", "title": "Contract", "actor": "user",
                      "file_scope": ["docs/contract.md"]}),
@@ -473,10 +477,17 @@ def outcome_facade(services: ApplicationServices, op: str, args: dict[str, Any])
         return "error", (error.status, error.code)
 
 
+def authorized_group(services: ApplicationServices) -> None:
+    """The authorized group of the script, made in process as a project or a person's approval makes it (ORQ-T70)."""
+    services.tasks.create_group("ORQ", "Orchestration", actor="user", authorized=True)
+
+
 def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path):
     facade = make_services(tmp_path / "facade")
     http = make_services(tmp_path / "http")
     through_cli = make_services(tmp_path / "cli")
+    for services in (facade, http, through_cli):
+        authorized_group(services)
     with TestClient(create_app(services=http), base_url="http://127.0.0.1") as http_client, \
             TestClient(create_app(services=through_cli), base_url="http://127.0.0.1") as cli_client:
         for step, (op, args) in enumerate(SCRIPT):
@@ -499,7 +510,13 @@ def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path
                 assert code == 1 and f"HTTP {expected[1][0]}: {expected[1][1]}:" in output, (step, op, output)
 
 
+# ORQ-T70: asked through POST/PATCH with ``authorized: true`` and applied only by the person's click in the GUI >
+# Approvals; neither has an /api/v1 route or a CLI command of its own, on purpose (tests/test_orq_t70.py).
+PERSON_ONLY = {"request_group_authorization", "authorize_group_with_approval"}
+
+
 def test_the_parity_script_covers_every_public_operation():
     operations = {op for op, _ in SCRIPT}
     public = {name for name, member in vars(TaskServices).items() if callable(member) and not name.startswith("_")}
-    assert operations == public
+    assert PERSON_ONLY <= public
+    assert operations == public - PERSON_ONLY

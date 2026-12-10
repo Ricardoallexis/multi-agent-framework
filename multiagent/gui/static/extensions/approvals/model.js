@@ -45,6 +45,12 @@ const KIND_INFO = {
     approveLabel: "ext.approvals.approve",
     rejectLabel: "ext.approvals.reject",
   },
+  group_authorize: {
+    label: "ext.approvals.kind.group_authorize",
+    reason: "ext.approvals.reason.group_authorize",
+    approveLabel: "ext.approvals.approve",
+    rejectLabel: "ext.approvals.reject",
+  },
 };
 
 export const MEMORY_KINDS = Object.freeze(["memory_trust", "memory_delete"]);
@@ -172,6 +178,46 @@ export function recoveryOrigin(location) {
   return parts.length > 0 ? parts.join(" · ") : t("ext.approvals.no_origin");
 }
 
+// ORQ-T70: authorizing a task group shows the group's title, its number of tasks, its revision and who asked.
+// They are data written by someone else: only ever shown as text, and the title is cut again here.
+const GROUP_TITLE_MAX = 120;
+const groupCount = (location) => {
+  const count = plainObject(location).tasks;
+  return Number.isInteger(count) && count >= 0 ? count : null;
+};
+
+export function groupTitle(location, destination) {
+  return cutText(plainObject(location).title, GROUP_TITLE_MAX)
+    || cleanText(plainObject(destination).group_id)
+    || t("ext.approvals.group.untitled");
+}
+
+export function groupReason(location) {
+  const count = groupCount(location);
+  if (count === 1) return t("ext.approvals.reason.group_authorize.one");
+  if (count === 0) return t("ext.approvals.reason.group_authorize.none");
+  if (count === null) return t("ext.approvals.reason.group_authorize.unknown");
+  return t("ext.approvals.reason.group_authorize", { count });
+}
+
+export function groupDestination(destination) {
+  const id = cleanText(plainObject(destination).group_id);
+  return id ? t("ext.approvals.group.destination", { id }) : formatDestination(destination);
+}
+
+export function groupOrigin(location) {
+  const row = plainObject(location);
+  const count = groupCount(location);
+  const revision = cleanText(row.revision);
+  const actor = cleanText(row.requested_by);
+  const parts = [
+    count === null ? "" : count === 1 ? t("ext.approvals.group.tasks_one") : t("ext.approvals.group.tasks", { count }),
+    revision ? t("ext.approvals.group.revision", { revision }) : "",
+    actor ? t("ext.approvals.group.requested_by", { actor }) : "",
+  ].filter(Boolean);
+  return parts.length > 0 ? parts.join(" · ") : t("ext.approvals.no_origin");
+}
+
 // Never display an unmasked string, even if malformed data arrives.
 export function safeMaskedSample(sample) {
   if (typeof sample !== "string" || !sample.trim()) return t("ext.approvals.no_sample");
@@ -189,24 +235,28 @@ export function describeApproval(item) {
     approveLabel: "ext.approvals.approve_send",
     rejectLabel: "ext.approvals.reject",
   };
-  const types = formatSecretTypes(row.secret_types, kind);
+  const group = kind === "group_authorize";
+  const types = group ? [t("ext.approvals.group.nothing_sent")] : formatSecretTypes(row.secret_types, kind);
   const memory = MEMORY_KINDS.includes(kind);
   const recovery = kind === "result_recover";
   const conflict = kind === "memory_trust" ? memoryClash(row) : null;
+  const title = group ? t(info.label, { title: groupTitle(row.location, row.destination) })
+    : info.label.startsWith("ext.approvals.") ? t(info.label) : info.label;
   return {
     memory,
     conflict,
     entryTitle: memory ? memoryEntryTitle(row.location) : "",
     id: String(row.id || ""),
     kind,
-    title: info.label.startsWith("ext.approvals.") ? t(info.label) : info.label,
-    reason: conflict ? clashReason() : t(info.reason),
-    destination: recovery ? recoveryDestination(row.destination) : formatDestination(row.destination),
-    location: recovery ? recoveryOrigin(row.location) : formatLocation(row.location),
+    title,
+    reason: conflict ? clashReason() : group ? groupReason(row.location) : t(info.reason),
+    destination: recovery ? recoveryDestination(row.destination)
+      : group ? groupDestination(row.destination) : formatDestination(row.destination),
+    location: recovery ? recoveryOrigin(row.location) : group ? groupOrigin(row.location) : formatLocation(row.location),
     types,
     typesText: types.join(", "),
-    // ORQ-T69: a recovered task result sends no secret, so its card has no masked-sample row.
-    showSample: !recovery,
+    // ORQ-T69: a recovered task result sends no secret, so its card has no masked-sample row; nor does a group (ORQ-T70).
+    showSample: !recovery && !group,
     maskedSample: safeMaskedSample(row.masked_sample),
     createdAt: typeof row.created_at === "string" ? row.created_at : "",
     sha256: typeof row.sha256 === "string" ? row.sha256 : "",
@@ -251,6 +301,10 @@ export function approvalErrorInfo(error) {
     return { sessionUnavailable: false, retryable: true, stale: false, message: expiredCodeNotice() };
   }
   const details = error && error.details && typeof error.details === "object" ? error.details : {};
+  if (details.reason === "group_changed") {
+    // ORQ-T70: the group changed after the request, so the click did not authorize it.
+    return { sessionUnavailable: false, retryable: false, stale: true, message: t("ext.approvals.group.changed") };
+  }
   if (details.reason === "already_decided" || (error && error.status === 404)) {
     return {
       sessionUnavailable: false,
