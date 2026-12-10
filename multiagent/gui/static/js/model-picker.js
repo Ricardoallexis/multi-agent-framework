@@ -3,7 +3,8 @@
 // The selector reads only connection facts. Launching belongs to the session flow.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { helpFor } from "./help.js";
-import { AUTO_EFFORTS, buildModelPicker, pickerGroups } from "./model-picker-model.js";
+import { currentMode } from "./gui-mode.js";
+import { AUTO_EFFORTS, buildModelPicker, orderedPickerGroups, pickerGroups, pickerListKeys } from "./model-picker-model.js";
 import { errorText, fmtDate } from "./text.js";
 import { t } from "./i18n.js";
 
@@ -21,6 +22,8 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
   const picker = buildModelPicker(connections, selectedId);
   const selected = picker.models.find((item) => item.id === picker.selectedId);
   const groups = pickerGroups(connections, composerOptions, query);
+  const sections = orderedPickerGroups(groups);
+  const advanced = currentMode() === "advanced";   // UX-T08: the repeated dropdown stays only in advanced mode
   const noConnected = !loading && picker.models.length === 0;
   useEffect(() => {
     if (!open || !hasNewPicker) return;
@@ -101,6 +104,7 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
         setOpen(false);
         triggerRef.current?.focus();
       }}>
+      <div class="ns-picker-menu"><div class="ns-picker-list-col" onKeyDown=${pickerListKeys}>
       ${hasAutoCallbacks && !noConnected && html`<div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong>
         <small>${t("model_picker.auto_description")}</small></div>
         ${typeof onAutoChange === "function" && html`<button type="button" class=${"switch" + (auto ? " on" : "")} role="switch"
@@ -116,14 +120,14 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
         <p class="ns-auto-note">${t("model_picker.auto_respects")}</p></div>`
       : html`<div class="ns-auto-off"><input type="search" value=${query} onInput=${(event) => setQuery(event.target.value)}
           aria-label=${t("model_picker.search")} placeholder=${t("model_picker.search")} ...${helpFor("chat.model_picker")} />
-        ${[["apps", "apps_pc"], ["local", "local_pc"], ["cloud", "cloud_services"]].map(([key, label]) =>
-          groups[key].length && html`<section class="ns-auto-group" key=${key}><h3>${t("model_picker." + label)}</h3>
-            ${groups[key].map((item) => item.kind === "executor" && (!onSelectExecutor || (item.id === "claude_cli" && !item.selectable))
+        ${sections.map((section) =>
+          html`<section class="ns-auto-group" key=${section.key}><h3>${t(section.title, { count: section.items.length })}</h3>
+            ${section.items.map((item) => item.kind === "executor" && (!onSelectExecutor || (!item.selectable && (!item.limited || item.id === "claude_cli")))
               ? html`<button type="button" key=${item.id} class="ns-auto-connect" disabled=${typeof onConnect !== "function"}
                   onClick=${onConnect} ...${helpFor("chat.connect_other")}>
                   <span><strong>${item.id === "claude_cli" ? t("model_picker.claude_code_name") : item.label}</strong>
                     <small>${item.reason || (item.selectable ? t("model_picker.ready") : t("model_picker.not_connected"))}</small></span>
-                  <span>${item.selectable && item.quota[0] ? item.quota[0] + " · " : ""}${t("model_picker.apps_agents_link")}</span></button>`
+                  <span>${item.selectable && item.quota[0] ? item.quota[0] + " · " : ""}${t(item.selectable || item.limited ? "model_picker.apps_agents_link" : "model_picker.connect_in_apps")}</span></button>`
               : html`<button type="button" key=${item.id} class="ns-auto-option"
               disabled=${!item.selectable || (item.kind === "executor" ? typeof onSelectExecutor !== "function" : typeof onSelect !== "function")}
               onClick=${() => choose(item)} ...${helpFor("chat.model_picker")}>
@@ -134,15 +138,16 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
                 : item.reason || t("model_picker.not_connected")}</small></span>
               <span class="ns-auto-quota">${item.selectable ? item.quota[0] || t("model_picker.ready") : ""}</span>
             </button>`)}</section>`)}
-        <select id="ns-model-select" value=${picker.selectedId || ""} ...${helpFor("chat.model_picker")}
+        ${advanced && html`<select id="ns-model-select" value=${picker.selectedId || ""} ...${helpFor("chat.model_picker")}
           aria-label=${t("model_picker.model")} onChange=${selectModel}>
       <option value="">${picker.models.length ? t("model_picker.choose_model") : t("model_picker.connect_model")}</option>
       ${picker.models.map((item) => html`<option key=${item.id} value=${item.id}>${item.label}${item.verificationLabel ? " · " + item.verificationLabel : ""}</option>`)}
       ${typeof onConnect === "function" && html`<option value="connect">${t("model_picker.connect_another", { count: picker.disconnected.length })}</option>`}
-        </select></div>`}
+        </select>`}</div>`}
       <div class="ns-picker-details">
         ${statusDetails}
       </div>
+      </div></div>
     </div>`}
     ${help.picker}${help.connect}
     ${!hasNewPicker && statusDetails}

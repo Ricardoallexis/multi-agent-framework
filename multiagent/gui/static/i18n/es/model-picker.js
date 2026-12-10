@@ -58,4 +58,6 @@ export default {
   "model_picker.claude_code_inactive": "Claude Code · No activo",
   "model_picker.claude_code_name": "Claude Code",
   "model_picker.apps_agents_link": "Apps y modelos ›",
+  "model_picker.single_effort": "Esta app solo admite {effort}",
+  "model_picker.connect_in_apps": "Conectar en Apps y modelos",
 };

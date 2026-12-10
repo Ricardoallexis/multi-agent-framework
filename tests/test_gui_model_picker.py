@@ -129,7 +129,7 @@ def test_quota_lines_translate_window_names_and_format_reset_without_raw_iso():
         {},
     )
     assert len(lines) == 1
-    assert lines[0].startswith("Copilot · Mes: 40 % usado · reinicia el ")
+    assert lines[0].startswith("Copilot · Mes: 40 % usado (queda 60 %) · reinicia el ")
     assert "monthly" not in lines[0]
     assert "2026-12-01T01:00:00Z" not in lines[0]
 

@@ -100,7 +100,7 @@ def test_all_three_models_use_same_spanish_name_for_monthly_and_formatted_reset(
         plain: [picker.quotaLines(plainMonthly)[0], apps.quotaLines(plainMonthly)[0], session.quotaRemainingLines(plainMonthly)[0]],
       }));
     """)
-    assert out["picker"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
+    assert out["picker"] == ["Copilot · Mes: 25 % usado (queda 75 %) · reinicia el 1 dic, 01:00"]
     assert out["apps"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
     assert out["session"] == ["Copilot · Mes: 25 % usado (queda 75 %) · reinicia el 1 dic, 01:00"]
     assert [line.split(":")[0] for line in out["plain"]] == ["Mes", "Mes", "Mes"]
@@ -153,12 +153,12 @@ def test_duda_10_simple_and_detail_quota_lines_in_en_and_es():
       }}
       console.log(JSON.stringify(result));
     """)
-    assert out["en"]["picker"] == ["Copilot · Month: 25 % used · resets Dec 1, 01:00"]
+    assert out["en"]["picker"] == ["Copilot · Month: 25 % used (75 % left) · resets Dec 1, 01:00"]
     assert out["en"]["apps"] == ["Copilot · Month: 25 % used · resets Dec 1, 01:00"]
     assert out["en"]["detail"] == ["Copilot · Month: 25 % used (75 % left) · resets Dec 1, 01:00"]
     assert out["en"]["unknownDetail"] == ["Claude · Usage: unknown"]
     assert out["en"]["emptyDetail"] == ["Quota: no data."]
-    assert out["es"]["picker"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
+    assert out["es"]["picker"] == ["Copilot · Mes: 25 % usado (queda 75 %) · reinicia el 1 dic, 01:00"]
     assert out["es"]["apps"] == ["Copilot · Mes: 25 % usado · reinicia el 1 dic, 01:00"]
     assert out["es"]["detail"] == ["Copilot · Mes: 25 % usado (queda 75 %) · reinicia el 1 dic, 01:00"]
     assert out["es"]["unknownDetail"] == ["Claude · Uso: desconocido"]

@@ -17,7 +17,7 @@ import { ComposerSendButton } from "./composer-send.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
-import { buildModelPicker, groupAgyModels } from "./model-picker-model.js";
+import { buildModelPicker, groupAgyModels, panelEfforts, pickerListKeys } from "./model-picker-model.js";
 import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-question.js";
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
@@ -914,9 +914,18 @@ export function SingleSession({
   const modelGroups = [["local_pc", choices.filter((choice) => choice.provider === "ollama")],
     ["cloud_services", choices.filter((choice) => choice.provider !== "ollama")]];
   const executors = onSwitchExecutor ? picker.executors : [];
+  const offApps = picker.disconnected.filter((item) => item.kind === "executor" && !item.limited);   // UX-T08: last, with a link and nothing else
   const chooseModel = (id, close) => { setModel(id); setConfirmCloud(false); edit(); close(true); };
   const modelControl = html`<${SinglePicker} kind="model" id="ns-single-model-trigger" popoverId="ns-single-popover"
-    label=${t("new_session.single_session_model")} text=${pillText} content=${(close) => html`
+    label=${t("new_session.single_session_model")} text=${pillText} content=${(close) => html`<div class="ns-picker-menu">
+    <div class="ns-picker-list-col" onKeyDown=${pickerListKeys}>
+    ${executors.length > 0 && html`<section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
+      ${executors.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option" ...${helpFor("chat.single_model")}
+        onClick=${() => { close(); onSwitchExecutor(item.id, task); }}>
+        <span><strong>${item.label}</strong><small>${t("new_session.use_executor")}</small></span>
+        <span class="ns-auto-quota">${item.quota[0] || t("model_picker.ready")}</span>
+      </button>`)}
+    </section>`}
     ${modelGroups.map(([group, items]) => items.length > 0 && html`<section key=${group} class="ns-auto-group"><h3>${t("model_picker." + group)}</h3>
       ${items.map((choice) => choice.models.length
         ? choice.models.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option"
@@ -927,11 +936,11 @@ export function SingleSession({
           <span><strong>${choiceLabel(choice)}</strong><small>${statusOf(choice) || t("model_picker.not_connected")}</small></span>
         </button>`)}
     </section>`)}
-    ${executors.length > 0 && html`<section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
-      ${executors.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option" ...${helpFor("chat.single_model")}
-        onClick=${() => { close(); onSwitchExecutor(item.id, task); }}>
-        <span><strong>${item.label}</strong><small>${t("new_session.use_executor")}</small></span>
-        <span class="ns-auto-quota">${item.quota[0] || t("model_picker.ready")}</span>
+    ${offApps.length > 0 && html`<section class="ns-auto-group"><h3>${t("model_picker.disconnected", { count: offApps.length })}</h3>
+      ${offApps.map((item) => html`<button type="button" key=${item.id} class="ns-auto-connect" ...${helpFor("chat.connect_other")}
+        onClick=${() => { close(); location.hash = routeHref("apps"); }}>
+        <span><strong>${item.label}</strong><small>${item.reason || t("model_picker.not_connected")}</small></span>
+        <span>${t("model_picker.connect_in_apps")}</span>
       </button>`)}
     </section>`}
     <div class="ns-box-select ns-single-model-select"><label class="sr-only" for="ns-single-model">${t("new_session.model")}</label><select id="ns-single-model" aria-label=${t("new_session.single_session_model")} value=${model}
@@ -954,7 +963,7 @@ export function SingleSession({
         onClick=${() => { close(); location.hash = routeHref("apps"); }}>
         <span><strong>${t("model_picker.connect_another", { count: disconnectedCount })}</strong></span><span>${t("model_picker.apps_agents_link")}</span>
       </button><${Help} topic="chat.connect_other" compact=${true} /></div>
-    </div>`} />`;
+    </div></div></div>`} />`;
   const welcome = !ready;
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class="ns-intro">${simple
@@ -1059,10 +1068,11 @@ const isChoiceRadio = (node) => node.localName === "input" && Boolean(node.getAt
 const modelParts = (parts) => parts.map((part, index) => (index === 0 ? displayKnownModel(part) : part));
 
 const HOVER_INTENT_MS = 140;
-function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status, footer }) {
+function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status, footer, models = [], onPickModel = null }) {
   const narrow = narrowLayout();
   const [firstId] = useState(selectedId);     // the order is kept while the menu is open, so the rows do not jump
-  const order = orderExecutorChoices(rows, firstId);
+  const order = orderExecutorChoices(rows.filter((row) => row.connected !== false), firstId);
+  const offRows = rows.filter((row) => row.connected === false);   // UX-T08: the apps that are not connected go last
   const opens = (id) => order.some((row) => row.id === id && row.openable);
   const [panelId, setPanelId] = useState(() => (opens(selectedId) ? selectedId : ""));
   const [want, setWant] = useState(() => (!active ? null
@@ -1162,8 +1172,11 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
     <span>${kind === "model" ? displayKnownModel(item.label) : item.label}</span>
   </label>`;
   const panelName = panelRow ? t("new_session.models_of", { app: panelRow.label }) : "";
-  return html`<div class=${"ns-executor-menu" + (panelRow ? " has-panel" : "")}>
-    <div class="ns-executor-list-col">
+  const effortView = panelEfforts(panelRow?.panel.efforts);   // UX-T08: the one place the effort list is read
+  const modelSections = [["local_pc", models.filter((item) => item.id === "ollama")],
+    ["cloud_services", models.filter((item) => item.id !== "ollama")]];
+  return html`<div class=${"ns-executor-menu ns-picker-menu" + (panelRow ? " has-panel" : "")}>
+    <div class="ns-executor-list-col ns-picker-list-col">
       <section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
         ${status}
         <div class="ns-executor-picker" role="menu" aria-label=${t("new_session.connected_executors")} ref=${listRef}
@@ -1190,9 +1203,23 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
           })}
         </div>
       </section>
+      ${onPickModel && html`<div onKeyDown=${pickerListKeys}>${modelSections.map(([group, items]) => items.length > 0
+        && html`<section key=${group} class="ns-auto-group"><h3>${t("model_picker." + group)}</h3>
+          ${items.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option" ...${helpFor("chat.single_model")}
+            onClick=${() => onPickModel(item.id)}>
+            <span><strong>${item.label}</strong><small>${item.verificationLabel || t("model_picker.connected")}</small></span>
+            <span class="ns-auto-quota">${item.quota[0] || t("model_picker.ready")}</span>
+          </button>`)}
+        </section>`)}</div>`}
+      ${offRows.length > 0 && html`<section class="ns-auto-group"><h3>${t("model_picker.disconnected", { count: offRows.length })}</h3>
+        <div onKeyDown=${pickerListKeys}>${offRows.map((row) => html`<button type="button" key=${row.id} class="ns-auto-connect"
+          ...${helpFor("chat.connect_other")} onClick=${() => { close(); location.hash = routeHref("apps"); }}>
+          <span><strong>${row.label}</strong><small>${row.reason || t("model_picker.not_connected")}</small></span>
+          <span>${t("model_picker.connect_in_apps")}</span></button>`)}</div>
+      </section>`}
       ${footer}
     </div>
-    ${panelRow && html`<div class="ns-executor-panel" id=${PANEL_ID} ref=${panelRef} role="group" aria-label=${panelName}
+    ${panelRow && html`<div class="ns-executor-panel ns-picker-side" id=${PANEL_ID} ref=${panelRef} role="group" aria-label=${panelName}
       onKeyDown=${panelKeys}>
       <div class="ns-executor-panel-head">
         <button type="button" class="ns-executor-back" ...${helpFor("chat.executor_launch", { scope: "picker" })}
@@ -1205,9 +1232,10 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
       <fieldset id="ns-executor-model"><legend>${t("new_session.model")}</legend>
         ${panelRow.panel.models.map((item) => choice("model", item))}
       </fieldset>
-      ${panelRow.panel.efforts.length > 0 && html`<fieldset id="ns-executor-effort"><legend>${t("new_session.effort")}</legend>
-        ${panelRow.panel.efforts.map((item) => choice("effort", item))}
+      ${effortView.items.length > 0 && html`<fieldset id="ns-executor-effort"><legend>${t("new_session.effort")}</legend>
+        ${effortView.items.map((item) => choice("effort", item))}
       </fieldset>`}
+      ${effortView.single && html`<p class="ns-picker-single-effort">${t("model_picker.single_effort", { effort: effortView.single.label })}</p>`}
     </div>`}
   </div>`;
 }
@@ -1548,7 +1576,7 @@ function SingleExecutorSession({
       : !option.available ? t("new_session.no_model_effort_options") : null;
     const connection = (connections?.connections || []).find((candidate) => candidate.id === item.id);
     const context = contextOf(item.id, option);
-    return { id: item.id, label: item.label, openable: selectable && !busy, reason, warning: item.warning,
+    return { id: item.id, label: item.label, connected: item.selectable || item.limited, openable: selectable && !busy, reason, warning: item.warning,
       agyNotice: item.agyNotice, parts: selectable ? executorChoiceParts(context) : [], quota: executorQuotaShort(connection),
       quotaLines: quotaRemainingLines(connection?.quota), panel: executorPanel(context),
       pick: (kind, value) => pickExecutorChoice(context, kind, value) };
@@ -1568,6 +1596,7 @@ function SingleExecutorSession({
     label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched || reopenId)} ownFocus=${true}
     onOpen=${() => setMenuSeq((value) => value + 1)} content=${(close, open) => html`<${ExecutorMenu} key=${menuSeq}
       rows=${menuRows} selectedId=${executorId} busy=${busy} active=${open} close=${close}
+      models=${picker.models} onPickModel=${onSwitchModel ? (provider) => { close(); onSwitchModel(provider, task); } : null}
       onChoose=${(id, result) => chooseExecutor(id, result.model, result.effort)}
       status=${html`
         ${connectionLoading && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}

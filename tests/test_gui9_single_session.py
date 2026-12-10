@@ -247,7 +247,7 @@ def test_single_session_picker_pill_opens_models_executors_status_and_connect_in
         && node.textContent.includes(t("model_picker.connect_another", {{ count: 1 }})));
       click(connect);
       console.log(JSON.stringify({{ closed, opened, chosen, escaped: escape.defaultPrevented, switched, hash: location.hash,
-        expected: {{ groups: [t("model_picker.local_pc"), t("model_picker.cloud_services"), t("model_picker.apps_pc")],
+        expected: {{ groups: [t("model_picker.apps_pc"), t("model_picker.local_pc"), t("model_picker.cloud_services"), t("model_picker.disconnected", {{ count: 1 }})],
           choose: t("model_picker.choose_model") }} }}));
     """)
     assert out["closed"] == {"expanded": "false", "controls": "ns-single-popover", "hidden": True, "role": "dialog",

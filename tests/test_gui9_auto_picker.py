@@ -187,9 +187,9 @@ def test_model_picker_renders_legacy_select_without_parent_callbacks_and_new_con
       const useRef = () => ({{current:null}});
       const useEffect = () => {{}};
       const render = new Function("html","useState","useRef","useEffect","helpFor","AUTO_EFFORTS",
-        "buildModelPicker","pickerGroups","errorText","fmtDate","t", source + "\\nreturn ModelPicker;")
+        "buildModelPicker","pickerGroups","orderedPickerGroups","pickerListKeys","currentMode","errorText","fmtDate","t", source + "\\nreturn ModelPicker;")
         (html,useState,useRef,useEffect,helpFor,pickerModel.AUTO_EFFORTS,pickerModel.buildModelPicker,
-          pickerModel.pickerGroups,errorText,fmtDate,t);
+          pickerModel.pickerGroups,pickerModel.orderedPickerGroups,pickerModel.pickerListKeys,() => "advanced",errorText,fmtDate,t);
       const draw = (props) => {{ stateIndex = 0; return flatten(render(props)); }};
       const data = {{connections:[
         {{id:"codex_cli",kind:"executor",enabled:true,available:true}},

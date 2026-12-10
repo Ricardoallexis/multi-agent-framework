@@ -134,6 +134,7 @@
 .ns-picker-unavailable { opacity: .75; }
 .ns-picker-reason { color: var(--muted); }
 .ns-picker-notice { font-size: .8125rem; line-height: 1.5; }
+.ns-picker-single-effort { margin: 0; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
 .ns-picker-disconnected { min-width: 0; }
 .ns-picker-disconnected summary { min-height: var(--target); cursor: pointer; }
 .ns-picker-choices { display: flex; flex-direction: column; gap: 8px; padding-top: 8px; }

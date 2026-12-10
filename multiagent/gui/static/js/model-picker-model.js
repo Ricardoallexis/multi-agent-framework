@@ -28,8 +28,10 @@ const REASONS = {
   local_only: "model_picker.local_only",
 };
 
+// UX-T08: «X % used (Y % left)» (the user's format); a row without quota windows shows no quota at all.
 export function quotaLines(quota) {
-  return formatQuotaLines(quota);
+  return Array.isArray(quota?.windows) && quota.windows.length
+    ? formatQuotaLines(quota, { remaining: true, emptyWhenMissing: true }) : [];
 }
 
 function choice(row) {
@@ -55,6 +57,7 @@ function choice(row) {
     warning: quotaWarningText(row.warning),
     reason,
     contextWindow: typeof contextWindow === "number" ? contextWindow : contextWindow?.tokens ?? null,
+    limited,
     agyNotice: id === "antigravity_cli"
       ? t("model_picker.agy_notice")
       : null,
@@ -119,6 +122,52 @@ export function pickerGroups(payload, composerOptions = null, query = "") {
       .some((part) => String(part).toLocaleLowerCase().includes(needle)));
   }
   return groups;
+}
+
+// UX-T08: the arrows, Home and End move between the buttons of a picker list (the same keys as the app list); Enter and Escape
+// keep their meaning. A key typed in the search box or the select stays theirs, except ↓ from the search box.
+const LIST_BUTTONS = ["ns-auto-option", "ns-auto-connect"];
+function listButtons(root, found = []) {
+  for (const node of root?.childNodes || []) {
+    if (node.nodeType !== 1) continue;
+    const classes = (node.getAttribute?.("class") || "").split(/\s+/);
+    if (node.localName === "button" && !node.disabled && LIST_BUTTONS.some((name) => classes.includes(name))) found.push(node);
+    listButtons(node, found);
+  }
+  return found;
+}
+export function pickerListKeys(event) {
+  const move = { ArrowDown: 1, ArrowUp: -1, Home: "first", End: "last" }[event.key];
+  if (move === undefined) return;
+  const items = listButtons(event.currentTarget);
+  if (!items.length) return;
+  const index = items.indexOf(event.target);
+  if (index < 0 && !(event.target?.type === "search" && move === 1)) return;
+  event.preventDefault();
+  const next = move === "first" ? 0 : move === "last" ? items.length - 1 : index < 0 ? 0 : (index + move + items.length) % items.length;
+  items[next].focus?.();
+}
+
+// UX-T08: the one order of the three pickers (Coordinator, single session with a model, app screen): the ready apps with their
+// quota, then the models on the PC, then the cloud services and, last, the apps that are not connected.
+export function orderedPickerGroups(groups) {
+  const apps = groups.apps || [];
+  return [
+    { key: "apps", title: "model_picker.apps_pc", items: apps.filter((item) => item.selectable || item.limited) },
+    { key: "local", title: "model_picker.local_pc", items: groups.local || [] },
+    { key: "cloud", title: "model_picker.cloud_services", items: groups.cloud || [] },
+    { key: "off", title: "model_picker.disconnected", items: apps.filter((item) => !item.selectable && !item.limited) },
+  ].filter((section) => section.items.length > 0);
+}
+
+// UX-T08: the effort list of an app panel is read here and only here. An app that admits one effort shows that one button
+// (it is also the app's default) and `single` names it so the panel can say why there is only one.
+// items/efforts: [{ value, label, checked }] as executorPanel builds them («App default» has the value "").
+export function panelEfforts(efforts) {
+  const list = Array.isArray(efforts) ? efforts : [];
+  const levels = list.filter((item) => item.value !== "");
+  if (levels.length === 1) return { items: [{ ...levels[0], checked: list.some((item) => item.checked) }], single: levels[0] };
+  return { items: list, single: null };
 }
 
 export function groupAgyModels(models) {
