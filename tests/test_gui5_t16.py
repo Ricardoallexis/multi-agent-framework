@@ -28,7 +28,7 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
       const { NewSession } = await import(__NEW_SESSION__);
       const reply = payload => ({ok:true,status:200,json:async () => payload});
       const results = [];
-      for (const mode of ["simple", "advanced"]) for (const office of [false, true]) {
+      for (const mode of ["advanced"]) for (const office of [false, true]) {   // UX-T07: simple has no mode select; its box is in test_ux_t07
         setCurrentMode(mode);
         location._hash = "#new";
         globalThis.fetch = async path => {
@@ -80,7 +80,7 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
                             text=True, encoding="utf-8", timeout=60, env=os.environ.copy())
     assert result.returncode == 0, result.stderr
     cases = json.loads(result.stdout)
-    assert len(cases) == 4
+    assert len(cases) == 2
     for case in cases:
         assert case["contextCount"] == (2 if case["office"] else 1)
         assert case["officePresent"] is case["office"]
@@ -492,7 +492,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
           help:allElements(part("ns-composer-help")).filter(node => hasClass(node,"hint-text")).map(node => node.id)};
       };
       const results = {};
-      for (const mode of ["simple","advanced"]) for (const office of [false,true]) {
+      for (const mode of ["advanced"]) for (const office of [false,true]) {   // UX-T07: simple has no mode select (test_ux_t07)
         setCurrentMode(mode);
         location._hash = "#new";
         globalThis.fetch = async path => {
@@ -556,7 +556,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
                             text=True, encoding="utf-8", timeout=60, env=os.environ.copy())
     assert result.returncode == 0, result.stderr
     cases = json.loads(result.stdout)
-    for key in ("simple", "simple-office", "advanced", "advanced-office"):
+    for key in ("advanced", "advanced-office"):
         context = ["ns-office-select", "ns-mode-select"] if key.endswith("office") else ["ns-mode-select"]
         single, executor = cases[key]["single"], cases[key]["executor"]
         assert single["context"] == context and executor["context"] == context, key
@@ -568,6 +568,6 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         assert executor["help"] == ["help-chat-composer-hint", "help-chat-box-menu-hint", "help-chat-executor-launch-picker-hint",
                                     "help-chat-executor-launch-hint"], key
     area = cases["officeArea"]
-    assert area["context"] == ["ns-office-select", "ns-mode-select"]
+    assert area["context"] == ["ns-office-select"]      # UX-T07: simple mode has no mode select
     assert area["bar"] == ["btn ns-send"]
     assert area["help"] == ["help-chat-composer-hint", "help-chat-send-hint"]

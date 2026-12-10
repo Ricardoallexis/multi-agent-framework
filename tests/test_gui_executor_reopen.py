@@ -276,7 +276,7 @@ def test_start_over_a_refused_launch_and_leaving_the_chat_give_back_the_new_addr
       await pause(100);
       result.refused = { hash: location.hash, changes: refused.hashChanges, box: box(refused.root).value };
       render(null, refused.root);
-      const left = await launchAndHold({ appearsAt: 0 });
+      const left = await launchAndHold({ appearsAt: 0, mode: "advanced" });   // UX-T07: only advanced has the mode select
       await advance(5000);
       await answer(left, finished(left));
       result.beforeLeaving = { hash: location.hash };

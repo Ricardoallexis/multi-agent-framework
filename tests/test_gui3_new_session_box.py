@@ -179,7 +179,7 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
       };
       const isButton = (node, label) => node.localName === "button" && node.textContent.trim() === label;
       const results = [];
-      for (const mode of ["simple", "advanced"]) {
+      for (const mode of ["advanced"]) {
         for (const starter of m.STARTERS) {
           setCurrentMode(mode);
           location._hash = "#new";
@@ -224,7 +224,7 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
         .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri())) \
         .replace("__MODEL__", json.dumps((JS / "new-session-model.js").as_uri()))
     results = run_node(script)
-    assert len(results) == 6
+    assert len(results) == 3
     for item in results:
         assert item["wrapHidden"] is False and item["menuClosed"] is True
         assert item["menu"] == ["Trabajar en un workflow", "Continuar una ejecución", "Ayuda"]
@@ -232,9 +232,9 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
         assert item["mockNotes"] == (1 if item["mode"] == "advanced" else 0)
         assert item["statusClass"] == ("sr-only" if item["mode"] == "simple" else "muted small")
     assert [(item["mode"], item["id"], item["phase"]) for item in results] == [
-        (mode, starter, phase) for mode in ("simple", "advanced")
+        (mode, starter, phase) for mode in ("advanced",)
         for starter, phase in (("workflow", "choose"), ("continuar", "continue"), ("ayuda", "welcome"))]
-    assert [item["cards"] for item in results if item["id"] == "workflow"] == [True, True]
+    assert [item["cards"] for item in results if item["id"] == "workflow"] == [True]
 
 
 @needs_node
@@ -255,7 +255,7 @@ def test_project_selector_in_plus_menu_keeps_selection_and_help_in_both_modes():
         throw new Error("Unexpected fake API request: " + path);
       };
       const results = [];
-      for (const mode of ["simple", "advanced"]) {
+      for (const mode of ["advanced"]) {   // UX-T07: only advanced has the Coordinator's «＋» with the board project at «#new»
         setCurrentMode(mode);
         location._hash = "#new";
         const root = document.createElement("div");
@@ -311,7 +311,7 @@ def test_project_selector_in_plus_menu_keeps_selection_and_help_in_both_modes():
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
         .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
     out = run_node(script)
-    assert len(out) == 2
+    assert len(out) == 1
     for item in out:
         assert item["closed"] and item["menuSelect"] and item["hiddenLabels"]
         assert item["described"] and item["help"]

@@ -577,14 +577,14 @@ def test_one_click_on_a_recent_folder_restores_its_context_and_lists_its_session
         5000, "resumed in the office area");
       await waitUntil(() => allByClass(root, "ns-folder-session").length === 2, 5000, "the folder's sessions");
       const rows = allByClass(root, "ns-folder-session").map((node) => ({ href: node.getAttribute("href"), text: node.textContent }));
-      const modeValue = byId(root, "ns-mode-select").value;
+      const modeValue = byId(root, "ns-mode-select")?.value ?? "single";   // UX-T07: simple mode has no mode select; an office area is a single session
       click(byClass(root, "ns-plus"));
       await waitUntil(() => Boolean(byId(root, "ns-project-select")), 5000, "project select");
       const resumed = { rows, modeValue, project: byId(root, "ns-project-select").value,
         recentFolders: cards(root).length, globalList: Boolean(byClass(root, "ns-recent")),
         where: byClass(root, "ns-where").textContent,
         sessions: calls.filter((call) => call.path.startsWith("/gui/api/sessions")).map((call) => call.path),
-        folderCalls: folderCalls(start), launches: calls.filter((call) => call.method === "POST").length };
+        folderCalls: folderCalls(start), launches: calls.filter((call) => call.method === "POST" && !call.path.endsWith("/preview")).length };   // UX-T07: the screen with a model reads its previews at once
       render(null, root);
       console.log(JSON.stringify({ listed, section, globalList, unavailable, resumed }));
     """)
@@ -638,12 +638,12 @@ def test_a_resumed_executor_folder_chooses_no_executor_and_a_missing_office_degr
       click(card(officeRoot, "archive"));
       await waitUntil(() => label(officeRoot) === "Folder: archive", 5000, "archive chosen");
       await pause(60);
-      const missing = { hash: location.hash, mode: byId(officeRoot, "ns-mode-select").value,
+      const missing = { hash: location.hash, mode: byId(officeRoot, "ns-mode-select")?.value ?? (byId(officeRoot, "ns-executor-trigger") || byId(officeRoot, "ns-single-model-trigger") ? "orchestrator" : "none"),   // UX-T07: no office in simple mode is the app session, not the Coordinator
         notes: allElements(officeRoot).filter((node) => hasClass(node, "message")).map((node) => node.textContent) };
       render(null, officeRoot);
       console.log(JSON.stringify({ executor, missing }));
     """)
-    assert out["executor"] == {"title": "Single session with executor", "checked": False, "hash": "#new", "posts": []}
+    assert out["executor"] == {"title": "Single session with executor", "checked": True, "hash": "#new", "posts": []}   # UX-T07: the box opens on an app already chosen (not turned on: nothing was posted)
     assert out["missing"]["hash"] == "#new" and out["missing"]["mode"] == "orchestrator"
     assert "That office is no longer available." in out["missing"]["notes"]
 
@@ -741,8 +741,8 @@ def test_a_launch_saves_the_context_it_used_on_the_folder():
       await waitUntil(() => folderCalls(single).length > 0, 5000, "context saved after the single session");
       const singleCalls = folderCalls(single);
       click(byClass(root, "ns-plus"));
-      await waitUntil(() => Boolean(buttonNamed(root, "Use an executor")), 5000, "executor entry");
-      click(buttonNamed(root, "Use an executor"));
+      await waitUntil(() => Boolean(buttonNamed(root, "Use an app")), 5000, "executor entry");   // UX-T07: plain name in simple mode
+      click(buttonNamed(root, "Use an app"));
       // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
       const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
       const codexModel = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"

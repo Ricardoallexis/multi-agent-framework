@@ -52,7 +52,7 @@ def test_single_office_area_route_keeps_project_only_plus_menu_keyboard_reachabl
       render(html`<${NewSession} token="fake" mock=${true} />`, root);
       await waitUntil(() => allElements(root).find((node) => node.id === "ns-office-select")?.value === "bakery", 5000, "office route");
       await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Front"), 5000, "area route");
-      const mode = allElements(root).find((node) => node.id === "ns-mode-select").value;
+      const mode = allElements(root).some((node) => node.id === "ns-mode-select") ? "select" : "none";   // UX-T07: simple mode has no mode select
       const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
       await waitUntil(() => plus.parentNode.hidden === false, 5000, "project only plus");
       plus.emit("click", { target: plus });
@@ -70,7 +70,7 @@ def test_single_office_area_route_keeps_project_only_plus_menu_keyboard_reachabl
         .replace("__I18N__", file_url(JS / "i18n.js")) \
         .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
         .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
-    assert run_node(script) == {"mode": "single", "route": "#new/office/bakery/front",
+    assert run_node(script) == {"mode": "none", "route": "#new/office/bakery/front",
                                 "menu": True, "hidden": False, "escape": True, "focused": 1}
 
 
@@ -127,13 +127,13 @@ def test_plus_menu_closes_when_office_route_has_no_available_entries():
         5000, "hidden plus and closed menu");
       console.log(JSON.stringify({ hidden: currentPlus()?.parentNode.hidden, expanded: currentPlus()?.getAttribute("aria-expanded"),
         menu: allElements(root).some((node) => hasClass(node, "ns-plus-menu")), route: location.hash,
-        mode: allElements(root).find((node) => node.id === "ns-mode-select")?.value }));
+        mode: allElements(root).some((node) => node.id === "ns-mode-select") ? "select" : "none" }));
       render(null, root);
     """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
         .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
         .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
     assert run_node(script) == {"hidden": True, "expanded": "false", "menu": False,
-                                "route": "#new/office/bakery/front", "mode": "single"}
+                                "route": "#new/office/bakery/front", "mode": "none"}
 
 
 @needs_node
@@ -428,7 +428,7 @@ def test_selector_hidden_without_offices():
     assert out == [{"value": "", "label": "Ninguna"}]
     source = ui_text((JS / "new-session.js"))
     assert "if (!Array.isArray(offices) || offices.length === 0) return null;" in source
-    assert '<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />' in source
+    assert '<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} officeArea=${officeArea} onSelect=${selectOffice} />' in source
 
 
 @needs_node
@@ -798,7 +798,7 @@ def test_office_chip_above_the_box_changes_the_route_without_starting_anything()
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
         .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
     out = run_node(script)
-    assert out["optionTexts"] == ["Oficina", "Bakery"]
+    assert out["optionTexts"] == ["Sin oficina", "Bakery"]   # UX-T07: the chip says «No office» in simple mode
     assert out["hash"] == "#new/office/bakery" and out["value"] == "bakery"
     assert out["writes"] == []
 

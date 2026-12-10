@@ -245,7 +245,7 @@ def test_closed_composer_has_no_inline_warnings_or_disconnected_list_and_popover
       let connectionFetches = 0;
       const runWithLanguage = async (lang) => {
         setLanguage(lang);
-        setCurrentMode("simple");
+        setCurrentMode("advanced"); // UX-T07: the Coordinator box; simple mode opens on an app
         location._hash = "#new";
         connectionFetches = 0;
         const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
@@ -335,7 +335,7 @@ def test_no_model_chip_also_shows_when_only_an_app_is_connected():
       const { setCurrentMode } = await import(__GUI_MODE__);
       const { render, html } = await import(__PREACT__);
       const { NewSession } = await import(__NEW_SESSION__);
-      setCurrentMode("simple");
+      setCurrentMode("advanced"); // UX-T07: the Coordinator box; simple mode opens on an app
       location._hash = "#new";
       const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
       globalThis.fetch = async (path) => {
@@ -391,7 +391,7 @@ def test_failed_connection_check_says_so_on_the_chip_and_keeps_the_alert_one_cli
       const { NewSession } = await import(__NEW_SESSION__);
       const runWithLanguage = async (lang) => {
         setLanguage(lang);
-        setCurrentMode("simple");
+        setCurrentMode("advanced"); // UX-T07: the Coordinator box; simple mode opens on an app
         location._hash = "#new";
         const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });
         globalThis.fetch = async (path) => {

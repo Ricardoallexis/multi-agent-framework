@@ -43,7 +43,8 @@ import {
   NEW_SECTION, execThreadHref, navigate, officeHref, parseRoute, replaceAddress, routeHref, threadHref, useRoute,
 } from "./route.js";
 import { appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
-import { readNewSessionFolder, readNewSessionMode, writeNewSessionFolder, writeNewSessionMode } from "./shell-state.js";
+import { readNewSessionExecutor, readNewSessionFolder, readNewSessionMode, writeNewSessionExecutor, writeNewSessionFolder,
+  writeNewSessionMode } from "./shell-state.js";
 import { statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»
 import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
@@ -110,15 +111,20 @@ function OfficeWorkflowPicker({ groups, areas, disabled, onPick }) {
   </section>`;
 }
 
-function OfficeSelector({ offices, officeId, onSelect }) {
+// UX-T07: in simple mode the chip says «No office», and an office without an area says «<office> · Coordinator»: the office
+// decides the mode, so there is no mode select.
+function OfficeSelector({ offices, officeId, officeArea = null, onSelect }) {
   if (!Array.isArray(offices) || offices.length === 0) return null;
-  const choices = officeOptions({ offices }, currentMode());
+  const simple = currentMode() === "simple";
+  const choices = officeOptions({ offices }, currentMode()).map((item) => !simple ? item
+    : item.value === "" ? { ...item, label: t("new_session.no_office_chip") }
+    : item.value === officeId && !officeArea ? { ...item, label: t("new_session.office_coordinator", { office: item.label }) } : item);
   return html`<div class="ns-box-select ns-office-select">
     <label class="sr-only" for="ns-office-select">${t("new_session.office")}</label>
     <select id="ns-office-select" aria-label=${t("new_session.office")} value=${officeId}
       ...${helpFor("chat.office", { scope: "office-select" })}
       onChange=${(event) => onSelect(event.target.value)}>
-      ${choices.map((item) => html`<option key=${item.value || "none"} value=${item.value}>${item.value === "" && !officeId
+      ${choices.map((item) => html`<option key=${item.value || "none"} value=${item.value}>${item.value === "" && !officeId && !simple
         ? t("new_session.office") : item.label}</option>`)}
     </select>
     <${Help} topic="chat.office" compact=${true} scope="office-select" />
@@ -640,13 +646,16 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
-  showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "" }) {
+  showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false }) {
   const onSubmit = folderBlocked ? () => {} : submitTask;
+  // UX-T07: simple mode has no mode select (the office decides the mode), plain names in «＋», and the board project only
+  // with an office chosen (only the Coordinator uses it).
+  const simpleBox = currentMode() === "simple";
   const [menuOpen, setMenuOpen] = useState(false);
   const menuButton = useRef(null);
   const menuBox = useRef(null);
   const lastResetKey = useRef(resetKey);
-  const projectAvailable = showProject && projects.length > 0;
+  const projectAvailable = showProject && projects.length > 0 && (!simpleBox || officeChosen);
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
   const menuAvailable = allowExecutor || formAvailable || showStarters || projectAvailable;
   useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
@@ -670,9 +679,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     ${folderControl}
     <div class="ns-composer-context">
       ${officeControl}
-      <div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
+      ${!simpleBox && html`<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
         onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
-        <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>
+        <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>`}
     </div>
     <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label></div>
@@ -699,17 +708,18 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
         ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}><span aria-hidden="true">＋</span></button>
         ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" ref=${menuBox} role="group" aria-label=${t("new_session.more_options")}>
-          ${allowExecutor && html`<button type="button" disabled=${executorActive} ...${helpFor("chat.executor_launch")}
-            onClick=${() => { setMenuOpen(false); onExecutor(); }}>${t("new_session.use_executor")}</button>
+          ${allowExecutor && html`<button type="button" disabled=${executorActive && !simpleBox} ...${helpFor("chat.executor_launch")}
+            onClick=${() => { setMenuOpen(false); onExecutor(); }}>${simpleBox
+              ? t(executorActive ? "new_session.use_model_instead" : "new_session.use_app_instead") : t("new_session.use_executor")}</button>
           <${Help} topic="chat.executor_launch" compact=${true} />`}
-          ${formAvailable && html`<button type="button" ...${helpFor("chat.form")} onClick=${() => { setMenuOpen(false); onForm(); }}>${t("new_session.view_as_form")}</button>
+          ${formAvailable && html`<button type="button" ...${helpFor("chat.form")} onClick=${() => { setMenuOpen(false); onForm(); }}>${t(simpleBox ? "new_session.fill_form" : "new_session.view_as_form")}</button>
             <${Help} topic="chat.form" compact=${true} />`}
           ${showStarters && STARTERS.map((starter) => html`<button key=${starter.id} type="button" disabled=${disabled}
             ...${helpFor("chat.starters")} onClick=${() => { setMenuOpen(false); onStarter(starter); }}>${starter.label}</button>`)}
           ${showStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
-          ${projectAvailable && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t("new_session.project")}</label><select id="ns-project-select" aria-label=${t("new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
+          ${projectAvailable && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t(simpleBox ? "new_session.board_project" : "new_session.project")}</label><select id="ns-project-select" aria-label=${t(simpleBox ? "new_session.board_project" : "new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
             ...${helpFor("chat.project_select")} onChange=${(event) => onProject(event.target.value)}>
-            <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t("new_session.project")}</option>
+            <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t(simpleBox ? "new_session.board_project" : "new_session.project")}</option>
             ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
             <${Help} topic="chat.project_select" compact=${true} /></div>`}
         </div>`}
@@ -806,6 +816,7 @@ export function SingleSession({
   initialProvider = "", onSwitchExecutor = null, officeControl = null, folder = null, folderControl = null,
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
   notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
+  noApp = false,   // UX-T07: no app is active, so this screen says where to activate one (the person does it)
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [model, setModel] = useState("");
@@ -953,6 +964,7 @@ export function SingleSession({
       <p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_session_system_lead")}</p>
     </div>
     ${notices}
+    ${simple && noApp && html`<p class="muted small ns-no-app" role="status"><a href=${routeHref("apps")}>${t("new_session.activate_an_app")}</a></p>`}
     ${welcome && start}
     ${ready && html`<${Messages} messages=${[{ id: "task", role: "user", text: task }]} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
@@ -981,6 +993,7 @@ export function SingleSession({
       officeControl=${officeControl} modelControl=${modelControl} modelHelp=${html`<${Help} topic="chat.single_model" compact=${true} />`}
       project=${project} projects=${projects} onProject=${onProject}
       onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0}
+      allowExecutor=${!(simple && noApp)}
       sendControl=${html`<${ComposerSendButton} type="submit" disabled=${ready || busy || !task.trim() || !selected || folderBlocked}
         label=${t("new_session.review_and_launch")} topic="chat.single_task" />`}
       sendHelp=${html`<${Help} topic="chat.single_task" compact=${true} />`} />
@@ -1218,6 +1231,7 @@ function SingleExecutorSession({
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
   notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
   reopenId = "",   // GUI5-T39b: the task of a launch whose chat is opened again from its address; it only reads
+  onNoApp = null,   // UX-T07: simple mode found no active app, so the screen with a model takes over
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(initialExecutorId);
@@ -1255,6 +1269,21 @@ function SingleExecutorSession({
     const option = composer.options.find((item) => item.executor_id === executorId);
     if (option) setModel(option.models?.[0] || "");   // GUI5-T36: the effort stays at the app's default ("")
   }, [executorId, composer.options, model]);
+
+  // UX-T07: in simple mode the box starts with an app already chosen: the app launched last in this browser (only its id is
+  // kept), or the first active one. A saved app that is no longer active is forgotten. Choosing never turns an app on; without
+  // an active app the screen with a model takes over and says where to activate one.
+  useEffect(() => {
+    if (currentMode() !== "simple" || reopenId || executorId) return;
+    if (connectionLoading || connectionError || !connections || composer.loading || composer.error) return;
+    const active = buildModelPicker(connections).executors.filter((item) => item.selectable
+      && composer.options.some((option) => option.executor_id === item.id && option.available === true));
+    const stored = readNewSessionExecutor();
+    if (stored && !active.some((item) => item.id === stored)) writeNewSessionExecutor("");
+    const hit = active.find((item) => item.id === stored) || active[0];
+    if (hit) chooseExecutor(hit.id);
+    else if (onNoApp) onNoApp();
+  }, [executorId, connections, connectionLoading, connectionError, composer.loading, composer.error, composer.options, reopenId]);
 
   // GUI5-T39a: the chat follows the launch from the click. While the POST is open it reads the task of the page's own
   // name (a 404 before the task exists, or any other error then, changes nothing on the screen); after it, the task the
@@ -1439,6 +1468,7 @@ function SingleExecutorSession({
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
       setLaunched({ task_id: result.task_id, launch: result.launch });
       setReady(false);
+      writeNewSessionExecutor(executorId);   // UX-T07: the next «New session» opens on this app
       if (onLaunched) onLaunched();
     } catch (failure) {
       const err = asError(failure);
@@ -1654,7 +1684,7 @@ function SingleExecutorSession({
       officeControl=${officeControl} modelControl=${reopenId && !choiceParts.length ? null : executorControl}
       modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
       project=${project} projects=${projects} onProject=${onProject}
-      showProject=${false} onExecutor=${() => {}} onForm=${onForm} allowExecutor=${!reopenId} allowForm=${!reopenId}
+      showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && (!simple || Boolean(onBack))} allowForm=${!reopenId}
       sendControl=${html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
         label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
@@ -1667,6 +1697,13 @@ function SingleExecutorSession({
       <${Help} topic="chat.restart" compact=${true} />
     </div>`}
   </div>`;
+}
+
+// UX-T07: what a screen without a chosen office starts as. Simple mode has no mode select: with no office the box is a
+// single session with an app (the office is what turns it into the Coordinator); advanced keeps the mode last chosen.
+function startKind(officeId, officeArea) {
+  if (officeId) return officeArea ? "single" : "orchestrator";
+  return currentMode() === "simple" ? "single-executor" : readNewSessionMode();
 }
 
 export function NewSession({ token, mock }) {
@@ -1701,8 +1738,7 @@ export function NewSession({ token, mock }) {
   const [connections, setConnections] = useState({ data: null, loading: true, error: null });
   const [composerOptions, setComposerOptions] = useState({ data: null, loading: true, error: null });
   const [selectedConnection, setSelectedConnection] = useState(null);
-  const [sessionKind, setSessionKind] = useState(restored ? restored.sessionKind
-    : officeId ? (officeArea ? "single" : "orchestrator") : readNewSessionMode());
+  const [sessionKind, setSessionKind] = useState(restored ? restored.sessionKind : startKind(officeId, officeArea));
   const [draft, setDraft] = useState(restored ? restored.draft : "");
   const [project, setProject] = useState("");
   const [folder, setFolder] = useState(null);                        // GUI5-T26: the project folder of «Folder»
@@ -1740,6 +1776,7 @@ export function NewSession({ token, mock }) {
   const [previewing, setPreviewing] = useState(false);
   const [launchError, setLaunchError] = useState(null);
   const [routingOverrides, setRoutingOverrides] = useState({});
+  const [noApp, setNoApp] = useState(false);   // UX-T07: simple mode found no active app
   const alive = useRef(true);
   const catalogRun = useRef(null);
   const officeCatalogRun = useRef(null);
@@ -1784,7 +1821,7 @@ export function NewSession({ token, mock }) {
   }
 
   function chooseExecutor(executorId = "") {
-    writeNewSessionMode("single");
+    if (currentMode() !== "simple") writeNewSessionMode("single");   // UX-T07: simple mode has no saved mode; advanced keeps the one it chose
     setAutomaticModel(true);
     setAutomaticEffort("medium");
     automaticPreferences.current = { workflowKey: "", effort: "", values: {} };
@@ -1868,8 +1905,9 @@ export function NewSession({ token, mock }) {
   function applyResume(plan) {
     setUnknownOfficeNotice(plan.officeGone);
     chooseProject(plan.project);
-    const kind = plan.officeId ? (plan.areaId || plan.mode !== "single" ? "" : "single") : plan.mode;
-    if (!plan.officeId && kind) writeNewSessionMode(kind === "orchestrator" ? "orchestrator" : "single");
+    const resumeMode = !plan.officeId && currentMode() === "simple" && plan.mode === "orchestrator" ? "single-executor" : plan.mode;   // UX-T07
+    const kind = plan.officeId ? (plan.areaId || plan.mode !== "single" ? "" : "single") : resumeMode;
+    if (!plan.officeId && kind) writeNewSessionMode(plan.mode === "orchestrator" ? "orchestrator" : "single");   // UX-T07: what advanced mode opens on, not what simple shows
     const target = plan.officeId ? officeHref(plan.officeId, plan.areaId || null) : "#new";
     const next = parseRoute(target);
     const nextKey = [next.kind, next.kind === "office" ? next.office : "", next.kind === "office" ? next.area : null].join("|");
@@ -2074,7 +2112,8 @@ export function NewSession({ token, mock }) {
     const resumed = resumeKind.current;   // GUI5-T27: the mode of a resumed folder, once
     resumeKind.current = null;
     if (resumed === "single-executor") setSingleExecutorId("");
-    setSessionKind(resumed || (route.kind === "office" ? (officeArea ? "single" : "orchestrator") : readNewSessionMode()));
+    setNoApp(false);
+    setSessionKind(resumed || startKind(officeId, officeArea));
     if (route.kind === "office") setUnknownOfficeNotice(false);
   }, [route.kind, officeId, officeArea]);
 
@@ -2098,7 +2137,7 @@ export function NewSession({ token, mock }) {
     setLaunchError(null);
     setView("chat");
     setFormInitial(null);
-    setSessionKind(readNewSessionMode() === "single" ? "single" : "orchestrator");
+    setSessionKind(currentMode() === "simple" ? "single-executor" : readNewSessionMode() === "single" ? "single" : "orchestrator");
     setDraft(followUp.followUpText || "");
     setProject(followUp.projectName || "");
     setFollowUpNotice(true);
@@ -2783,7 +2822,7 @@ export function NewSession({ token, mock }) {
       }} onCreated=${(run) => navigate("runs", run.id)} />`;
   }
   const projectChoices = project && !projects.includes(project) ? [project, ...projects] : projects;
-  const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} onSelect=${selectOffice} />`;
+  const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} officeArea=${officeArea} onSelect=${selectOffice} />`;
   const folderControl = html`<${FolderBar} token=${token} folder=${folder} onFolder=${chooseFolder}
     onList=${(folders) => setRecentFolders({ folders, error: null })} onRemoved=${forgetFolder} />`;
   const folderBlocked = Boolean(folder) && folder.available === false;
@@ -2799,7 +2838,8 @@ export function NewSession({ token, mock }) {
   // NewSession hands them its notices, the welcome lists (folders, then recent conversations) and the follow-up note.
   const singleStart = html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${currentMode() === "simple"} />`;
   const singleFollowUp = followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`;
-  const officeListNotice = officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`;
+  const officeListNotice = html`${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
+    ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;   // UX-T07: a resumed folder whose office is gone says so on the app screen too
   if (sessionKind === "single" && !officeId) return html`<${SingleSession} token=${token} mock=${mock} connections=${connections.data}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
     onMode=${chooseMode} onForm=${openForm} initialProvider=${singleProvider} officeControl=${officeControl}
@@ -2809,7 +2849,7 @@ export function NewSession({ token, mock }) {
     }}
     notices=${html`${officeListNotice}
       ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}`}
-    start=${singleStart} followUp=${singleFollowUp} />`;
+    start=${singleStart} followUp=${singleFollowUp} noApp=${noApp} />`;
   if (sessionKind === "single-executor" && !officeId) return html`<${SingleExecutorSession} key=${"live" + routeChanges.current} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
@@ -2818,6 +2858,7 @@ export function NewSession({ token, mock }) {
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
     }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")}
+    onNoApp=${() => { setNoApp(true); setSessionKind("single"); }}
     notices=${officeListNotice} start=${singleStart} followUp=${singleFollowUp} />`;
 
   const { n, total } = progress(conv);
@@ -2908,7 +2949,7 @@ export function NewSession({ token, mock }) {
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
       allowExecutor=${!officeId} allowForm=${!officeId}
-      showProject=${question?.source !== "project" && projectChoices.length > 0}
+      showProject=${question?.source !== "project" && projectChoices.length > 0} officeChosen=${Boolean(officeId)}
       error=${conv.error} describedBy=${describedBy} inputRef=${composer}
       onBack=${canBack ? () => dispatch({ type: "back" }) : null}
       onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} />

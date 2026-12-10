@@ -328,6 +328,14 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
     box.value = text;
     box.emit("input", { target: box, currentTarget: box });
   };
+  // UX-T07: in simple mode the box opens on an app (or, with none active, on the screen with a model), so the screen is
+  // settled once it shows the chosen app or the line that says to activate one.
+  const settle = async (root) => {
+    try {
+      await waitUntil(() => Boolean(byClass(root, "ns-no-app") || / · /.test(byId(root, "ns-executor-trigger")?.textContent || "")),
+        1500, "settled");
+    } catch (_) { /* an app that offers no model is not chosen either */ }
+  };
   const mount = async (lang, mode = "simple") => {
     setLanguage(lang);
     setCurrentMode(mode);
@@ -335,12 +343,22 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
     const root = document.createElement("div");
     render(html`<${NewSession} token="fake" mock=${true} />`, root);
     await waitUntil(() => Boolean(byClass(root, "ns-folder-bar")), 5000, "folder bar");
+    if (mode === "simple") await settle(root);
     return root;
   };
   const chooseMode = async (root, value) => {
     const select = byId(root, "ns-mode-select");
-    select.value = value;
-    select.emit("change", { target: select, currentTarget: select });
+    if (select) {
+      select.value = value;
+      select.emit("change", { target: select, currentTarget: select });
+      return;
+    }
+    // UX-T07: simple mode has no mode select; the single session with a model is «Use a model instead of an app».
+    if (value === "single" && !byId(root, "ns-single-model")) {
+      click(byClass(root, "ns-plus"));
+      await waitUntil(() => Boolean(buttonNamed(root, "Use a model instead of an app")), 5000, "model entry");
+      click(buttonNamed(root, "Use a model instead of an app"));
+    }
   };
 """
 
@@ -532,7 +550,7 @@ def test_can_edit_needs_the_persons_confirmation_and_goes_back_to_read_only_at_o
 @needs_node
 def test_an_unavailable_folder_blocks_sending_and_a_link_says_to_choose_the_real_folder():
     out = run_folder_scene(r"""
-      const root = await mount("en");
+      const root = await mount("en", "advanced");   // UX-T07: this is the Coordinator's box (simple mode has no app or model to send with here)
       api.folders = [folder("fld-9", "old-drive", { path: "E:\\old-drive", available: false,
         unavailable_reason: "drive_or_folder_missing" })];
       await chooseRow(root, 1, "old-drive");
@@ -580,11 +598,7 @@ def test_the_executor_session_launches_in_the_chosen_folder():
       api.routes["POST /gui/api/executors/launch"] = () => reply({ task_id: "task-1", launch: { outcome: "started" },
         status: { task: { state: "submitted", status: "queued", sessions: [], attempts: [] } } });
       const root = await mount("en");
-      await chooseMode(root, "single");
-      await waitUntil(() => Boolean(byId(root, "ns-single-model")), 5000, "single session");
-      click(byClass(root, "ns-plus"));
-      await waitUntil(() => Boolean(buttonNamed(root, "Use an executor")), 5000, "executor entry");
-      click(buttonNamed(root, "Use an executor"));
+      await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor session");   // UX-T07: simple opens on the app
       // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
       const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
       const codexModel = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"
@@ -723,8 +737,8 @@ def test_a_folder_that_became_a_link_says_so_and_blocks_the_single_and_executor_
       single.confirm = Boolean(byClass(root, "ns-confirm"));
       single.runs = calls.slice(before).filter((call) => call.path === "/gui/api/runs").length;
       click(byClass(root, "ns-plus"));
-      await waitUntil(() => Boolean(buttonNamed(root, "Use an executor")), 5000, "executor entry");
-      click(buttonNamed(root, "Use an executor"));
+      await waitUntil(() => Boolean(buttonNamed(root, "Use an app")), 5000, "executor entry");   // UX-T07: plain name in simple mode
+      click(buttonNamed(root, "Use an app"));
       // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
       const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
       const codexModel = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"

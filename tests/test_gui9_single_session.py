@@ -317,11 +317,7 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       const visible = (node) => {{ for (let item = node; item; item = item.parentNode) if (item.hidden) return false; return true; }};
       const root = document.createElement("div");
       render(html`<${{NewSession}} token="fake" mock=${{true}} />`, root);
-      await waitUntil(() => Boolean(byClass(root, "ns-plus")), 5000, "single session box");
-      click(byClass(root, "ns-plus"));
-      await waitUntil(() => allElements(root).some((node) => node.localName === "button"
-        && node.textContent.includes("Usar un ejecutor")), 5000, "executor entry");
-      click(allElements(root).find((node) => node.localName === "button" && node.textContent.includes("Usar un ejecutor")));
+      await waitUntil(() => Boolean(byClass(root, "ns-plus")), 5000, "single session box");   // UX-T07: simple opens on the app
       await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor pill");
       const popover = () => byId(root, "ns-executor-popover");
       const inside = (node) => {{ for (let item = node; item; item = item.parentNode) if (item === popover()) return true; return false; }};
@@ -453,9 +449,7 @@ def test_the_follow_up_note_shows_on_the_welcome_only_and_goes_once_the_executor
       const note = () => Boolean(byClass(root, "ns-followup-note"));
       await waitUntil(() => Boolean(byClass(root, "ns-plus")) && note(), 5000, "single session with the follow-up note");
       const seen = { single: note(), task: byId(root, "ns-composer-input").value };
-      click(byClass(root, "ns-plus"));
-      await waitUntil(() => Boolean(buttonNamed(root, t("new_session.use_executor"))), 5000, "executor entry");
-      click(buttonNamed(root, t("new_session.use_executor")));
+      await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor session");   // UX-T07: simple opens on the app
       // GUI5-T36: Codex is a row of the executor menu; its model is a radio in the panel the row opens.
       const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
       const model = () => allElements(root).find((node) => node.getAttribute?.("data-kind") === "model"
@@ -491,9 +485,7 @@ def test_the_antigravity_notice_and_quota_warning_stay_in_the_popover_and_the_re
         '[{ executor_id: "antigravity_cli", available: true, models: ["gemini-test"], efforts: [] }]', """
       render(html`<${NewSession} token="fake" mock=${true} />`, root);
       await waitUntil(() => Boolean(byClass(root, "ns-plus")), 5000, "single session box");
-      click(byClass(root, "ns-plus"));
-      await waitUntil(() => Boolean(buttonNamed(root, t("new_session.use_executor"))), 5000, "executor entry");
-      click(buttonNamed(root, t("new_session.use_executor")));
+      await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor session");   // UX-T07: simple opens on the app
       const popover = () => byId(root, "ns-executor-popover");
       // GUI5-T36: the notice and the warning moved to the app's panel, above its models.
       const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "antigravity_cli");

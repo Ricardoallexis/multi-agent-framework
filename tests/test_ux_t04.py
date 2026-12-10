@@ -84,7 +84,7 @@ SCENE = DOM_PRELUDE + r"""
   const { setLanguage, t } = await import(__I18N__);
   setLanguage("en");
   const { setCurrentMode } = await import(__MODE__);
-  setCurrentMode("simple");
+  setCurrentMode("advanced"); // UX-T07: the Coordinator box; simple mode opens on an app
   const { render, html } = await import(__PREACT__);
   const help = await import(__HELP__);
   const { Help, helpFor, installHoverHint } = help;
@@ -468,7 +468,7 @@ def _box_markup(lang: str) -> str:
       const { setLanguage } = await import(__I18N__);
       setLanguage(__LANG__);
       const { setCurrentMode } = await import(__MODE__);
-      setCurrentMode("simple");
+      setCurrentMode("advanced"); // UX-T07: the Coordinator box; simple mode opens on an app
       const { render, html } = await import(__PREACT__);
       const { NewSession } = await import(__NS__);
       const reply = (payload) => ({ ok: true, status: 200, json: async () => payload });

@@ -282,10 +282,7 @@ SCENE = DOM_PRELUDE + r"""
     return false; };
   const open = async () => { click(trigger()); await waitUntil(() => !popover().hidden && inMenu(), 5000, "open, focus in the menu"); };
   render(html`<${NewSession} token="fake" mock=${true} />`, root);
-  await waitUntil(() => Boolean(byClass("ns-plus")), 5000, "single session box");
-  click(byClass("ns-plus"));
-  await waitUntil(() => Boolean(buttonNamed(t("new_session.use_executor"))), 5000, "executor entry");
-  click(buttonNamed(t("new_session.use_executor")));
+  // UX-T07: simple mode opens on the first active app, so the pill is already there (Claude, the first of the list).
   await waitUntil(() => Boolean(trigger()), 5000, "executor pill");
   await waitUntil(() => rows().length === executors.length && !rows().some((node) => byClass("ns-picker-reason", node)
     && node.getAttribute("aria-disabled") !== "true"), 5000, "apps and their options");
@@ -363,7 +360,8 @@ def test_mouse_the_chosen_app_is_first_with_a_mark_and_another_model_costs_two_c
     """)
     first = out["firstOpen"]
     assert first["order"] == ["claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"]
-    assert first["panel"] is False and first["focus"] == "claude_cli" and set(first["checked"]) == {"false"}
+    # UX-T07: simple mode opens on the first active app, so the menu opens like a reopened one: its row marked, its panel open.
+    assert first["panel"] is True and first["focus"] == "claude_cli" and first["checked"] == ["true", "false", "false", "false"]
     assert out["codex"]["line"] == "gpt-a · Default" and out["codex"]["quota"] == "72 % used (28 % left)"
     assert out["codex"]["bar"] == {"value": 72, "hidden": "true", "cls": "limit-bar mini"}
     assert out["codex"]["title"] == "Models of Codex"
@@ -487,7 +485,7 @@ def test_on_a_phone_the_panel_replaces_the_list_with_back_and_a_limited_app_keep
         expanded: agy.getAttribute("aria-expanded") };
       click(agy);
       await pause();
-      seen.limitedPanel = Boolean(panel());
+      seen.limitedPanel = Boolean(panel()) && /Antigravity/.test(panel().getAttribute("aria-label") || "");   // UX-T07: Claude's panel may already be open
       click(rowOf("codex_cli"));
       await waitUntil(() => Boolean(panel()), 5000, "Codex's panel");
       await waitUntil(() => focused() === "model:gpt-a", 5000, "focus in the panel");
@@ -513,7 +511,7 @@ def test_on_a_phone_the_panel_replaces_the_list_with_back_and_a_limited_app_keep
       seen.left = focused();
       console.log(JSON.stringify(seen));
     """, narrow=True, connections=connections)
-    assert out["list"] == {"panel": False, "focus": "claude_cli"}
+    assert out["list"] == {"panel": True, "focus": "model:claude-m"}      # UX-T07: Claude is already chosen
     limited = out["limited"]
     assert limited["disabled"] == "true" and limited["expanded"] is None
     assert "limit reached" in limited["text"].lower() and "100 % used (0 % left)" in limited["text"]    # the limit text and the real figure
@@ -636,7 +634,7 @@ def _coordinator_markup() -> str:
       document.addEventListener = () => {};
       document.removeEventListener = () => {};
       const { setCurrentMode } = await import(__MODE__);
-      setCurrentMode("simple");
+      setCurrentMode("advanced");   // UX-T07: the Coordinator's menu; simple mode opens on an app or, with none, on a model
       const { setLanguage } = await import(__I18N__);
       setLanguage("en");
       const { render, html } = await import(__PREACT__);

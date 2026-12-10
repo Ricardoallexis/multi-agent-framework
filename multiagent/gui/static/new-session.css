@@ -465,6 +465,9 @@
 .first-step-action { flex: 0 0 auto; min-height: var(--target); max-width: 100%; }
 .first-step-confirm { flex: 1 1 100%; }
 .first-steps-all { align-self: flex-start; display: inline-flex; align-items: center; min-height: var(--target); }
+/* UX-T07: «Activate an app in Apps and models» when no app is active; one wrapped line, a full-height target. */
+.ns-no-app { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ns-no-app a { display: inline-flex; align-items: center; min-height: var(--target); }
 .ns-welcome { min-height: calc(100dvh - 48px); }
 .ns-welcome .ns-intro { align-items: center; text-align: center; padding-top: clamp(0px, 8vh, 72px); }
 .ns-home-mark { width: 64px; height: 64px; margin-block: clamp(12px, 4vh, 32px); color: var(--muted); }

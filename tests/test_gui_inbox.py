@@ -283,6 +283,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       const followControls = allElements(root).some((node) => hasClass(node, "ns-box-controls"));
       const followLabel = allElements(root).find((node) => hasClass(node, "thread-inbox"))?.getAttribute("aria-label");
       const followHelpFound = describedHere(followBtn);
+      setCurrentMode("advanced");   // UX-T07: the board project of the Coordinator's «＋» (simple mode shows it only with an office)
       followBtn.emit("click", {{ target: followBtn, currentTarget: followBtn }});
       await waitUntil(() => location.hash === "#new" && allElements(root).find((node) => node.id === "ns-composer-input")?.value === "Add Friday snacks", 5000, "navigate to #new");
       const nsTextarea = allElements(root).find((node) => node.id === "ns-composer-input");

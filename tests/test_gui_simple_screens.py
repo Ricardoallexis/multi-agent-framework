@@ -571,7 +571,7 @@ def test_plus_menu_has_no_form_in_simple():
 def test_new_session_draws_the_origin_and_the_menu_from_the_mode():
     source = read(JS / "new-session.js")
     assert "plusMenuEntries(currentMode())" in source and "cardOrigin(entry, currentMode())" in source
-    assert 'Usar un ejecutor</button>' in source   # «Usar un ejecutor» stays in both modes
+    assert 'Usar un ejecutor' in source and 'Usar un modelo en vez de una app' in source   # UX-T07: plain names in simple mode, «Usar un ejecutor» in advanced
     assert 'plusMenuEntries(currentMode()).includes("form")' in source
 
 

@@ -122,11 +122,14 @@ EXECUTOR = r"""
   const submit = (root) => byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
   const enter = (root) => box(root).emit("keydown", { key: "Enter" });
   const openExecutor = async (root, id, model, effort = null) => {
-    await chooseMode(root, "single");
-    await waitUntil(() => Boolean(byClass(root, "ns-plus")), 5000, "single session box");
-    click(byClass(root, "ns-plus"));
-    await waitUntil(() => Boolean(buttonNamed(root, t("new_session.use_executor"))), 5000, "executor entry");
-    click(buttonNamed(root, t("new_session.use_executor")));
+    if (byId(root, "ns-mode-select")) {   // advanced keeps the mode select and «Use an executor»
+      await chooseMode(root, "single");
+      await waitUntil(() => Boolean(byClass(root, "ns-plus")), 5000, "single session box");
+      click(byClass(root, "ns-plus"));
+      await waitUntil(() => Boolean(buttonNamed(root, t("new_session.use_executor"))), 5000, "executor entry");
+      click(buttonNamed(root, t("new_session.use_executor")));
+    }
+    await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor session");   // UX-T07: simple opens on the app
     const row = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === id);
     const choice = (kind, value) => allElements(root).find((node) => node.localName === "input"
       && node.getAttribute("data-kind") === kind && node.getAttribute("data-value") === value);

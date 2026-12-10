@@ -155,6 +155,20 @@ export function writeNewSessionFolder(id) {
   writeStored(NEW_SESSION_FOLDER_KEY, typeof id === "string" && FOLDER_ID.test(id) ? id : "");
 }
 
+// UX-T07: «New session» opens on the app used last in this browser. Only the app's id is kept (never a model or an effort);
+// the screen takes the model and effort the app starts with. "" forgets the choice (the app is no longer active).
+const NEW_SESSION_EXECUTOR_KEY = "multiagent.gui.new-session-executor";
+const EXECUTOR_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+export function readNewSessionExecutor() {
+  const value = readStored(NEW_SESSION_EXECUTOR_KEY);
+  return typeof value === "string" && EXECUTOR_ID.test(value) ? value : "";
+}
+
+export function writeNewSessionExecutor(id) {
+  writeStored(NEW_SESSION_EXECUTOR_KEY, typeof id === "string" && EXECUTOR_ID.test(id) ? id : "");
+}
+
 /* GUI3-T07 */
 // «Personalizar» changes three stored choices (the pinned sections, the modes of the cards, help mode). Whoever draws one of
 // them hears the change through onChoiceChange as { pinned } | { modes } | { help }: the value travels with the message, so the

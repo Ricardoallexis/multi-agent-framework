@@ -233,7 +233,10 @@ def test_effective_privacy_and_local_model_require_both_permissions():
 def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     new_session = json.dumps((JS / "new-session.js").as_uri())
+    gui_mode = json.dumps((JS / "gui-mode.js").as_uri())
     script = DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      setCurrentMode("advanced");   // UX-T07: this is the Coordinator at «#new»; simple mode opens on an app
       const { render, html } = await import(__PREACT__);
       const { NewSession } = await import(__NEW_SESSION__);
       const calls = [];
@@ -377,7 +380,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
         createdBeforeConfirm, previewBody: previewCall.body, createBody: createCall.body,
         originText: pendingText.includes("Origen del workflow") && pendingText.includes("Bundle «demo__inventory»"),
       }));
-    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", new_session)
+    """.replace("__PREACT__", preact).replace("__NEW_SESSION__", new_session).replace("__GUI_MODE__", gui_mode)
     out = run_node(script)
     assert out["composerHidden"] is True
     assert out["composerShellHidden"] is True
