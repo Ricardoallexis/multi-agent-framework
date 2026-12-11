@@ -377,7 +377,9 @@ def test_the_route_main_and_sidebar_change_only_where_the_card_says_and_the_help
         for key in keys:
             assert f'"shell.{key}":' in source, (language, key)
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
-    added = css[css.index("/* UX-T12"):]
+    start = css.index("/* UX-T12")
+    end = css.find("\n/* ", start + 1)
+    added = css[start:end if end != -1 else len(css)]  # only the UX-T12 block; later cards add their own
     selectors = [line.split("{")[0].strip() for line in added.splitlines() if "{" in line and not line.startswith(("/*", " "))]
     assert selectors and all(selector.startswith(".project-page") for selector in selectors), selectors
 
