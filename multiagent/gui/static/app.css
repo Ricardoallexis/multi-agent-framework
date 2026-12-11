@@ -1145,3 +1145,11 @@ select {
 .project-page-empty, .project-page-missing { overflow-wrap: anywhere; }
 .project-page .tab-panel, .project-page .project-view, .project-page .tasks-view { min-width: 0; max-width: 100%; }
 .project-page .help-block.compact:not(.open) { margin-inline-end: 10px; }   /* the 44 px touch target of a «?» at a line end stays inside the page */
+
+/* GUI5-T41: the chat's human review controls wrap within a narrow answer bubble. */
+.ns-accept-offer, .ns-accept-confirm, .ns-accept-actions { min-width: 0; max-width: 100%; }
+.ns-accept-offer { margin-top: 12px; overflow-wrap: anywhere; }
+.ns-accept-offer p { margin: 0 0 8px; }
+.ns-accept-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ns-accept-actions .btn { min-height: var(--target); white-space: normal; }
+.ns-accept-confirm { margin-top: 8px; }

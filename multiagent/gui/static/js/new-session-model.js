@@ -132,6 +132,15 @@ export function newLaunchRef(source = globalThis.crypto) {
 
 export const launchTaskId = (ref) => "gui-executor-" + ref;
 
+// GUI5-T41: mirror the tasks view's canReview predicate in this shared, pure model.
+export function acceptOffer(task) {
+  if (Boolean(task) && task.state === "submitted" && task.label?.key === "review") {
+    return { show: true, text: t("new_session.accept_prompt") };
+  }
+  if (task?.state === "accepted") return { show: true, text: t("new_session.accept_done") };
+  return { show: false, text: "" };
+}
+
 // UX-T16b: the chat goes on in the same task. A follow-up has up to 500 characters; the counter shows from 400.
 export const FOLLOW_UP_MAX = 500;
 export const FOLLOW_UP_COUNTER_FROM = 400;

@@ -38,6 +38,7 @@ import {
   recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
+  acceptOffer,   // GUI5-T41
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -1091,6 +1092,80 @@ export function SingleSession({
   </div>`;
 }
 
+// GUI5-T41: the chat reads the complete task for its review label, which launch_status does not include.
+// Opening the confirmation sends nothing. Only the person's confirmed click reads the current revision and accepts it.
+function AcceptOffer({ taskId, state, token, onRefresh }) {
+  const [task, setTask] = useState(null);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const posting = useRef(false);
+  const path = taskId ? "/gui/api/tasks/" + encodeURIComponent(taskId) : "";
+
+  useEffect(() => {
+    if (!path || !["submitted", "accepted"].includes(state)) return undefined;
+    let active = true;
+    apiGet(path, token).then((value) => { if (active) setTask(value); }, () => {});
+    return () => { active = false; };
+  }, [path, state, token]);
+
+  const offer = acceptOffer(task?.state === state ? task : null);
+  if (!offer.show && !error) return null;
+  const confirm = async () => {
+    if (posting.current) return;
+    posting.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      const fresh = await apiGet(path, token);
+      // A stale offer must not approve a result that the person has not reviewed.
+      if (!acceptOffer(fresh).show || fresh.state !== "submitted") {
+        setTask(fresh);
+        setError(t("new_session.accept_conflict"));
+        setConfirming(false);
+        await onRefresh();
+        return;
+      }
+      await apiPost(path + "/review", token, { action: "accept", expected_revision: fresh.revision });
+      setTask({ ...fresh, state: "accepted" });
+      setConfirming(false);
+      await onRefresh();
+    } catch (failure) {
+      if (failure?.status === 409) {
+        setError(t("new_session.accept_conflict"));
+        apiGet(path, token).then(setTask, () => {});
+        await onRefresh();
+      } else {
+        setError(failure?.message || errorText(failure));
+      }
+      setConfirming(false);
+    } finally {
+      posting.current = false;
+      setBusy(false);
+    }
+  };
+  return html`<div class="ns-accept-offer" role="status">
+    ${offer.show && html`<p>${offer.text}</p>`}
+    ${offer.show && task?.state === "submitted" && !confirming && html`<div class="ns-accept-actions">
+      <button type="button" class="btn secondary" disabled=${busy} aria-expanded="false"
+        ...${helpFor("thread.approve", { scope: "chat-accept" })} onClick=${() => { setError(null); setConfirming(true); }}>${t("new_session.accept")}</button>
+      <${Help} topic="thread.approve" compact=${true} scope="chat-accept" />
+    </div>`}
+    ${confirming && html`<div class="ns-accept-confirm" role="group" aria-label=${t("new_session.accept_confirm")}>
+      <p>${t("new_session.accept_confirm")}</p>
+      <div class="ns-accept-actions">
+        <button type="button" class="btn" disabled=${busy} ...${helpFor("thread.approve", { scope: "chat-accept-yes" })}
+          onClick=${confirm}>${t("new_session.accept_yes")}</button>
+        <${Help} topic="thread.approve" compact=${true} scope="chat-accept-yes" />
+        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("thread.approve", { scope: "chat-accept-cancel" })}
+          onClick=${() => setConfirming(false)}>${t("new_session.cancel")}</button>
+        <${Help} topic="thread.approve" compact=${true} scope="chat-accept-cancel" />
+      </div>
+    </div>`}
+    ${error && html`<p class="ns-accept-error message error" role="alert">${error}</p>`}
+  </div>`;
+}
+
 function ReportCard({ result, token }) {
   const [viewer, setViewer] = useState(null);
   const risks = Array.isArray(result?.risks) ? result.risks.filter((value) => typeof value === "string" && value.trim()) : [];
@@ -1886,10 +1961,16 @@ function SingleExecutorSession({
     progress: tracking.data?.progress ?? null }) : null;
   const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
+  const refreshAfterAccept = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
+    (data) => setTracking({ data, error: null }),
+    (failure) => setTracking((prev) => ({ ...prev, error: asError(failure) })),
+  );
   let answerBubble = null;
   if (answer) {
     answerBubble = { id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
-      <${ReportCard} key=${answer.ref} result=${answer} token=${token} />` };
+      <${ReportCard} key=${answer.ref} result=${answer} token=${token} />
+      <${AcceptOffer} key=${answer.ref + ":accept"} taskId=${followId} state=${taskState} token=${token}
+        onRefresh=${refreshAfterAccept} />` };
   }
   // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
   // keeps the report card and the «Done» line); a status without turns is drawn as before.
