@@ -62,6 +62,7 @@ export function ProjectPage({ token, folderId }) {
   const [linkError, setLinkError] = useState("");
   const [busy, setBusy] = useState(false);
   const ticket = useRef(0);
+  const moreButton = useRef(null);   // UX-T18: Esc closes the «⋯» menu and gives the focus back to it
 
   async function load() {
     const mine = ++ticket.current;
@@ -137,9 +138,14 @@ export function ProjectPage({ token, folderId }) {
       </div>
       <${Help} topic="shell.folder_new_chat" compact=${true} />
       <button type="button" class="btn project-page-new" ...${helpFor("shell.folder_new_chat")} onClick=${newChat}><span aria-hidden="true">+ </span>${t("shell.new_chat_here")}</button>
-      <div class="project-page-more">
+      <div class="project-page-more" onKeyDown=${(event) => {
+        if (event.key !== "Escape" || !menu.open || event.defaultPrevented) return;
+        event.preventDefault();
+        setMenu({ open: false, picking: false });
+        moreButton.current?.focus();
+      }}>
         <${Help} topic="shell.folder_more" compact=${true} />
-        <button type="button" class="btn secondary project-page-more-btn" ...${helpFor("shell.folder_more")} aria-label=${t("shell.folder_more")}
+        <button type="button" class="btn secondary project-page-more-btn" ref=${moreButton} ...${helpFor("shell.folder_more")} aria-label=${t("shell.folder_more")}
           title=${t("shell.folder_more")} aria-haspopup="true" aria-expanded=${menu.open ? "true" : "false"}
           onClick=${() => setMenu((previous) => ({ open: !previous.open, picking: false }))}><span aria-hidden="true">⋯</span></button>
         ${menu.open && html`<div class="project-page-menu" role="group" aria-label=${t("shell.folder_more")}>
