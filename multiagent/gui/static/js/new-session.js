@@ -35,6 +35,7 @@ import {
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
   effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, usableModel,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
+  recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
 } from "./new-session-model.js";
@@ -1565,7 +1566,9 @@ function SingleExecutorSession({
   }
 
   const picker = buildModelPicker(connections);
-  const choices = picker.executors.concat(picker.disconnected.filter((item) => item.kind === "executor"));
+  // EXA-T21c: the CLI recipes the person activated come last in the menu, in advanced mode only (their way in, as for «Apps»).
+  const recipes = currentMode() === "simple" ? [] : recipeChoices(composer);
+  const choices = picker.executors.concat(picker.disconnected.filter((item) => item.kind === "executor"), recipes);
   const selected = choices.find((item) => item.id === executorId) || null;
   const selectedOption = composer.options.find((item) => item.executor_id === executorId) || null;
   const selectedConnection = (connections?.connections || []).find((item) => item.id === executorId) || null;
@@ -1822,7 +1825,8 @@ function SingleExecutorSession({
   const chatApp = chatRequest?.executor_id
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
     : { executorId, model, effort };
-  const followAppName = (!reopenId && executorName) || executorLabels[chatApp.executorId] || appName(chatApp.executorId);
+  const followAppName = (!reopenId && executorName) || chatRequest?.executor_label || executorLabels[chatApp.executorId]
+    || appName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
   const cardApp = launched ? followAppName : executorName;
   const reasonLines = launchConfirmLines(confirmReasons, { folder: factsFolder, connection: factsConnection, app: cardApp });
   const menuRows = choices.map((item) => {
@@ -1840,7 +1844,7 @@ function SingleExecutorSession({
   });
   // GUI5-T39b: a reopened chat shows the app, model and effort its launch used, as the server read them; it chooses nothing.
   const request = tracking.data?.request || null;
-  const reopenedParts = request?.executor_id ? [executorLabels[request.executor_id] || appName(request.executor_id),
+  const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || appName(request.executor_id),
     ...(request.model ? [displayKnownModel(request.model)] : []), ...(request.effort ? [effortLabel(request.effort)] : [])] : [];
   const choiceParts = reopenId ? reopenedParts
     : executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))] : [];

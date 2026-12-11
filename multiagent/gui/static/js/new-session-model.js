@@ -257,6 +257,19 @@ export function orderEfforts(efforts) {
 // The level's name where there is one (Low, Standard, High…); otherwise the raw value.
 export const effortLabel = (value) => (Object.hasOwn(EFFORT_LABELS, value) ? t(EFFORT_LABELS[value]) : String(value));
 
+// EXA-T21c: the CLI recipes the person activated, as rows of the app menu: {id, label, kind: "executor", selectable}. They come from
+// the composer's list (``GET /gui/api/composer/executors``: only an app that is on has a row, and ``available`` says it has models and
+// levels); the name is the one the server gives (the recipe's own), or its id. Anything that is not a recipe row is left out.
+export function recipeChoices(composerOptions) {
+  const list = Array.isArray(composerOptions) ? composerOptions : composerOptions?.options;
+  if (!Array.isArray(list)) return [];
+  return list
+    .filter((row) => row && typeof row === "object" && row.surface === "recipe_cli" && row.available === true
+      && typeof row.executor_id === "string" && row.executor_id !== "")
+    .map((row) => ({ id: row.executor_id, label: typeof row.label === "string" && row.label.trim() ? row.label.trim() : row.executor_id,
+      kind: "executor", selectable: true }));
+}
+
 // The chosen app goes first; the others keep their order.
 export function orderExecutorChoices(choices, firstId) {
   const list = Array.isArray(choices) ? choices : [];

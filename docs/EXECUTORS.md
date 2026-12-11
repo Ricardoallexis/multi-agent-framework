@@ -264,8 +264,27 @@ skipped confirmations. The warning is advisory.
 A changed recipe, program path or program file pauses activation. Checking the help is another explicit click; a
 changed help digest also pauses activation. Removing the recipe forgets its activation. An unknown program runs with
 the person's user permissions and the quota of its own account. Read-only access cannot be enforced by the framework:
-it asks in the task prompt and adds the recipe's read flags. This card only covers creation and activation; launching
-a recipe from New session is handled separately.
+it asks in the task prompt and adds the recipe's read flags.
+
+#### Where an activated recipe is used
+
+- **In New chat, in advanced mode.** An activated, valid and unpaused recipe appears at the end of the app menu under its
+  own name, with its models and effort levels (those marked unchecked follow the same rule as the other apps). Each send is
+  a new launch: the recipe cannot continue a session. A chat reopened later shows the recipe's name, or its id if the recipe
+  was removed. The chat shows only the time when the program reports no token usage, and no quota.
+- **Only while it is on.** The registry declares every valid recipe, enabled only while the person's activation stands. A
+  recipe that is off, paused, changed or not valid is refused like any app; a not valid recipe makes no task at all.
+- **Never chosen by itself.** The profile selector never picks a recipe (its mode is `manual`), and a task held by a usage
+  limit is never handed to one: its continuity policy is `never`, whatever is stored for its id or surface. The decision
+  card does not offer a recipe as a delegate either, and `POST /api/v1/executors/handoff` refuses one (409 `recipe_gui_only`).
+- **Not outside the GUI.** `POST /api/v1/executors/run` and `/resume`, and so the `executors run` command, answer 409
+  `recipe_gui_only` for a `recipe_` id (and for the task of a recipe) before anything runs. `POST /api/v1/executors/resume-due`
+  leaves a recipe task held by a limit where it is (it reports it in `skipped` as `recipe_gui_only`), and the condition
+  watcher stops at a recipe's wait (`attention`, `recipe_gui_only`); only a person's approval in the GUI can release it. The
+  only callers of the launch methods are the GUI (the launch route, an effort check or a condition a person approves) and
+  that API, so a workflow step or a batch never starts a recipe. A launch from New
+  chat keeps every human-only gate: the GUI token, the confirmation, the folder write permission and the activation.
+- **Events.** No new event carries the task text or the program output.
 
 ### Turning an executor on by hand
 
