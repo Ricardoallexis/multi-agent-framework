@@ -26,7 +26,7 @@ from pathlib import Path
 
 import anyio
 from fastapi import APIRouter, Depends, FastAPI, Header, Query, Request
-from fastapi.responses import FileResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
 from ..services.errors import INVALID_REQUEST, ServiceError
@@ -64,6 +64,7 @@ from .teams_api import add_teams_routes
 from .threads_api import add_thread_routes
 from .usage_api import add_usage_routes
 from ..services.work_map import build_work_map
+from ..services.work_progress import build_work_progress
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 _INT_CURSOR = re.compile(r"[0-9]{1,15}")
@@ -149,6 +150,12 @@ def mount_gui(app: FastAPI) -> None:
     def work_map(project: str | None = Query(None, max_length=128),
                  only: str = Query("active", pattern="^(active|all)$")):
         return build_work_map(services, project_id=project, only=only)
+
+    @api.get("/work-progress")
+    def work_progress(project: str | None = Query(None, max_length=128),
+                      group: str | None = Query(None, max_length=128)):
+        return JSONResponse(build_work_progress(services, project_id=project, group_id=group),
+                            headers={"Cache-Control": "no-store"})
 
     add_session_routes(api, sessions, extra_children=lambda session_id: held_children(services, session_id))  # + held tasks (CNT-T06)
     add_usage_routes(api, usage)  # /gui/api/usage/{plans,tokens,costs} (USO-T02)

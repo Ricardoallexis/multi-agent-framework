@@ -1051,6 +1051,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/stream?session=<id>&only=children` | Lightweight child-change notices. |
 | `GET /gui/api/stream?project=<id>` | Sequence-only change notices for one active project. |
 | `GET /gui/api/map?project=<id>&only=active\|all` | Project, task and linked-session map. |
+| `GET /gui/api/work-progress?project=<id>` or `?group=<id>` | Read-only progress for segmented work (two or more tasks). Requires the GUI token. |
 | `POST /gui/api/projects/draft`, `/projects/plan`, `/projects/create` | Draft a project from a request (`gui_new_session_model`, once per draft), preview it with `projects.plan` and its `plan_sha256`, and create it only with that hash; the actor (`user:operator`) is fixed by the server. See [the API](API.md#gui-routes-local-token-protected). |
 | `POST /gui/api/offices/{office_id}/export/draft`, `/export/preview`, `/export/download` | Draft a screened export of an office from a request, check the chosen package, and build the `.zip` only on download. See [the API](API.md#gui-routes-local-token-protected). |
 | `GET /gui/api/offices/stage/{stage_id}/checks`, `POST /gui/api/offices/stage/{stage_id}/explain`, `/rehearse` | Read the fixed report of a staged package, ask a model to explain it from screened text, and rehearse its flows once in Mock in a disposable folder. While a package whose tools write files has not been rehearsed, `POST …/install` answers `409 rehearsal_required`. See [the API](API.md#gui-routes-local-token-protected). |
