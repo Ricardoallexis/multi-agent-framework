@@ -198,7 +198,7 @@ Statuses describe implementation in the current checkout; notes distinguish publ
 | Tools | MCP server (framework exposed as tools) | **not documented** | Planned over the same application services |
 | Tools | MCP client (use external MCP tools) | **not documented** | Planned through Microsoft Agent Framework or the official SDK |
 | Tools | A2A (remote agents) | **not documented** | Optional interoperability when a concrete need appears |
-| Tools | Shared-folder channel, desktop bridge, application gateway | **partial** | Applications can be opened with approval and task executors launched; there is no shared-folder channel or prompt clipboard flow |
+| Tools | Shared-folder channel, desktop bridge, application gateway | **partial** | Applications can be opened with approval and task executors launched; there is no shared-folder channel; the guided human step copies the prompt, with no automatic clipboard import |
 | Tools | Integrations with external applications (design, CAD/BIM, office, media, development) | **partial** | Three development-agent CLI adapters were included in 1.0; Antigravity was added under `[Unreleased]`; all are disabled by default ([executors](EXECUTORS.md), [changelog](../CHANGELOG.md)) |
 | Observability | Local usage telemetry | **available** | Usage records are stored locally |
 | Observability | OpenTelemetry | **partial** | Attaches when an execution backend is built; broader integration remains optional ([backends](BACKENDS.md)) |

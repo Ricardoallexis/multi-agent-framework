@@ -43,12 +43,12 @@ Read at the start together with REGLAS.md. It overrides ROADMAP.md, PROPUESTAS.m
 
 ## 3. Still frozen
 - Stages about the channel itself or sub-agent telemetry (`ORQ`, `RUT`, `FLU`, `USO`, `CNT`, `MIG`), except what the current goal authorizes.
-- CAP Wave 3 (embeddings, memory, RAG), image/video generation, A2A, external adapters and new checkboxes in `ROADMAP.md`.
+- CAP Wave 3 (embeddings, memory, RAG), image/video generation, A2A, external adapters and new checkboxes in `ROADMAP.md`. A recipe for an app's command line, authorized for Sprint 24, is not a new external adapter: it is reviewed data that the one generic CLI adapter follows.
 - New PowerShell scripts, except those a task of the current goal requires.
 
 ## 4. Current goal
 Run a private pilot's real work through the framework from the GUI: read-only review, writing in a registered project folder, and a review by another model chained to it, without the maintainer's own launch scripts. Each criterion passes or fails; new work must unblock one of them or fix something a person notices while using the app.
-- Delivered since Sprint 6: the "Offices" release was built in Sprints 7 and 8 and tested with real use on 2026-11-24, not yet cut. Sprints 9 to 22 added, among other things, ACP, executors with "Activate", the chat GUI, project folders and the desktop window. For the detail, see `CHANGELOG.md`.
+- Delivered since Sprint 6: the "Offices" release was built in Sprints 7 and 8 and tested with real use on 2026-11-24, not yet cut. Sprints 9 to 24 added, among other things, ACP, executors with "Activate", the chat GUI, project folders, the desktop window, the project page of a folder and recipes for app command lines. 1 of 5 destination criteria met (D1, a read-only task launched from the GUI). For the detail, see `CHANGELOG.md`.
 - Earlier sprints, closed and published: Sprints 2 to 5 (2026-11-18 to 2026-11-20).
 
 ## 5. Global Definition of Done and Cut Rule

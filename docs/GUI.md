@@ -69,6 +69,8 @@ without opening it, and with the one-use approval code added to the fragment
 and the browser that the command opens gets both (see [Approvals](#approvals)).
 The default port is `APP_PORT` (8000).
 
+**Own window and shortcut.** On Windows, with the optional `[desktop]` extra (pywebview) and Edge WebView2 installed, the GUI opens in a window of its own by default; otherwise it opens in the browser. `--desktop` asks for the window and stops with an error if it cannot open, and `--browser` forces the browser tab. `--install-shortcut` creates or updates a Start menu shortcut that opens the GUI in its own window, and `--remove-shortcut` deletes it; both then exit, and neither changes the registry or `PATH`. Closing the window stops the server.
+
 **The token file.** On Windows the launcher keeps the token encrypted with DPAPI
 for the current Windows user, as one `maf-dpapi-v1:` line: another Windows
 account, another computer, a backup or anyone who can only read the file cannot
