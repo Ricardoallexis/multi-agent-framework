@@ -1166,3 +1166,10 @@ select {
 .ns-review-reasons { margin: 0 0 8px; padding-inline-start: 20px; }
 .ns-review-answer { margin: 8px 0; padding-inline-start: 8px; border-inline-start: 3px solid var(--line); }
 .ns-review-decision, .ns-review-confirm { margin-top: 8px; }
+/* EXA-T22: «Stop» in the app's tracking line. */
+.ns-stop { min-width: 0; max-width: 100%; margin-top: 8px; overflow-wrap: anywhere; }
+.ns-stop-confirm { min-width: 0; max-width: 100%; }
+.ns-stop-confirm p { margin: 0 0 8px; }
+.ns-stop-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; max-width: 100%; }
+.ns-stop-actions .btn { min-height: var(--target); white-space: normal; }
+.ns-stop-error { margin: 8px 0 0; }

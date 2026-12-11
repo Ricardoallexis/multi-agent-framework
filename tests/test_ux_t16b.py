@@ -231,7 +231,7 @@ def test_a_follow_up_makes_one_post_with_the_task_and_its_text_and_the_box_is_le
     # While it works: the person's bubble is there at once, then «Working», the box is closed, one address.
     assert out["during"]["box"]["value"] == "" and out["during"]["box"]["disabled"] is True
     assert out["during"]["texts"][2] == you + "Add a test"
-    assert out["during"]["classes"][-1] == "ns-msg ns-bot ns-track" and out["during"]["state"].startswith("Working")
+    assert out["during"]["classes"][-2:] == ["ns-msg ns-bot ns-track", "ns-msg ns-bot ns-stop-line"] and out["during"]["state"].startswith("Working")
     assert out["during"]["hash"] == out["after"]["hash"] == "#new/exec/" + TASK_ID
     # Criterion 3: two turns of the person and two of the app, in order.
     assert out["after"]["classes"] == ["ns-msg ns-user", "ns-msg ns-bot ns-executor-response"] * 2

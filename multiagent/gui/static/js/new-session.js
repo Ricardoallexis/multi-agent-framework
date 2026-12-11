@@ -159,6 +159,55 @@ function TrackClock({ started }) {
   return html`<span class="ns-track-clock" aria-hidden="true"> · ${elapsedClock(now - started)}</span>`;
 }
 
+// EXA-T22: «Stop» in the app's tracking line, only while its task runs. It asks once; only «Yes, stop» sends the one POST (empty
+// body: the server knows who asks). A double click is one POST (the ref, as in the other confirmations). The reply
+// {stopped: false} (it had already ended) is no error: the chat goes on with what the next read says.
+function StopRun({ taskId, token, onStopped }) {
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
+  const posting = useRef(false);
+  const yes = useRef(null);
+  // The trigger leaves when the question opens: the focus moves to the first answer so keyboard and screen-reader users keep their place.
+  useEffect(() => { if (confirming) yes.current?.focus?.(); }, [confirming]);
+  const stop = async () => {
+    if (posting.current) return;
+    posting.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await apiPost(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId) + "/stop", token, {});
+      setConfirming(false);
+      onStopped();
+    } catch (failure) {
+      setError(failure?.message || errorText(failure));
+      setConfirming(false);
+    } finally {
+      posting.current = false;
+      setBusy(false);
+    }
+  };
+  return html`<div class="ns-stop">
+    ${!confirming && html`<div class="ns-stop-actions">
+      <button type="button" class="btn secondary" disabled=${busy} aria-expanded="false"
+        ...${helpFor("chat.executor_launch", { scope: "stop" })} onClick=${() => { setError(null); setConfirming(true); }}>${t("new_session.stop")}</button>
+      <${Help} topic="chat.executor_launch" compact=${true} scope="stop" />
+    </div>`}
+    ${confirming && html`<div class="ns-stop-confirm" role="group" aria-label=${t("new_session.stop_confirm")}>
+      <p>${t("new_session.stop_confirm")}</p>
+      <div class="ns-stop-actions">
+        <button type="button" class="btn" ref=${yes} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-yes" })}
+          onClick=${stop}>${t("new_session.stop_yes")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="stop-yes" />
+        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-cancel" })}
+          onClick=${() => setConfirming(false)}>${t("new_session.cancel")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="stop-cancel" />
+      </div>
+    </div>`}
+    ${error && html`<p class="ns-stop-error message error" role="alert">${error}</p>`}
+  </div>`;
+}
+
 // GUI5-T39a: a message may bring its own markup (body, built with html`` and so still text) and an extra class.
 function Messages({ messages }) {
   return html`<div class="ns-thread" role="log" aria-label=${t("new_session.conversation")}>
@@ -1832,6 +1881,9 @@ function SingleExecutorSession({
     }
   }, [tracking.data, followId, reopenId]);
 
+  // EXA-T22: the person stopped this run ({id, at}); last of the hooks, so the seeded-hook tests keep their positions.
+  const [stopped, setStopped] = useState(null);
+
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
     const heading = t("new_session.single_executor_session");
@@ -2163,9 +2215,14 @@ function SingleExecutorSession({
   const trackTask = tracking.data?.task && run?.follow
     ? { ...tracking.data.task, routings: (tracking.data.task.routings || []).filter((item) => Date.parse(item?.created_at) >= run.clickedAt) }
     : tracking.data?.task || null;
-  const trackLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
+  const stoppedNow = Boolean(stopped) && stopped.id === followId && !(run?.clickedAt >= stopped.at);   // a follow-up after it runs again
+  const baseLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
     failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage,
     progress: tracking.data?.progress ?? null }) : null;
+  // EXA-T22: after «Yes, stop» the line says «Stopped» until a new follow-up; the task is as the route left it (paused).
+  const trackLine = baseLine && stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)
+    ? { phase: "other", text: t("new_session.stopped"), clock: "" } : baseLine;
+  const stoppable = Boolean(followId) && taskState === "running" && !stoppedNow && ["working", "stalled", "approval"].includes(trackLine?.phase);
   const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
   const refreshAfterAccept = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
@@ -2208,6 +2265,11 @@ function SingleExecutorSession({
       body: html`<span class="ns-track-state" key=${trackLine.phase + (trackLine.step || "")}>${trackLine.announce || trackLine.text}</span>${trackLine.announce
         ? html`<span class="ns-track-tokens" aria-hidden="true">${trackLine.text.slice(trackLine.announce.length)}</span>` : null}${trackStarted !== null
         ? html`<${TrackClock} started=${trackStarted} />` : null}` });
+    // EXA-T22: «Stop» is the next piece of the app's line, not a child of the announced node (screen readers keep hearing the state alone).
+    if (stoppable) {
+      thread.push({ id: "stop", role: "bot", className: "ns-stop-line", body: html`<${StopRun} key=${followId} taskId=${followId} token=${token}
+        onStopped=${() => { setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />` });
+    }
   }
   // The plain «Status» and «Last attempt» lines a failed (or paused) run showed in simple mode stay, as a small bubble
   // under the app's (advanced mode has them in the card): only the session links and «waiting for the session» moved.

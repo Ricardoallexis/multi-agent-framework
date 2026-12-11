@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- GUI: an app's chat shows «Stop» while its task runs; it asks once, stops that one run through `…/launch/{task_id}/stop` and keeps what the app already wrote (EXA-T22, chat).
 - GUI: from an app's chat, ask another app (or the same app with another model) to review its result, follow the reviewer in the same chat and accept or ask for changes with one confirmed click; the plain «Accept» steps aside while a review is running or answered (GUI5-T40).
 - Executors: a GUI-token-protected `POST /gui/api/executors/launch/{task_id}/stop` cancels one active run, including an inline run with availability off, and `stop-all` now finds inline runs too. The attempt keeps its usual cancelled outcome, and a single stop leaves the app's activation and agy's kill switch alone (EXA-T22, server).
 - GUI: the server can ask another app, or the same app with another model, to review a launch (`POST /gui/api/executors/launch/{task_id}/review`) and record the person's decision (`…/review/decision`); a refused or cancelled reviewer can be asked again, only the current attempt counts, and the launch status reports its `review` (ORQ-T71b).
