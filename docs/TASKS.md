@@ -435,6 +435,50 @@ Read results with `get_result` (by reference or by task, latest attempt unless
 you pass `attempt`) and `list_results` (summaries of every attempt, newest
 first).
 
+### Asking another model to review
+
+`review_requests.request_review(task_id, actor=…)` creates the task in which
+another model reviews a submitted task, so nobody writes its context by hand.
+It launches nothing: the reviewer is an ordinary `open` task that an executor or
+a person picks up later.
+
+- The author must be `submitted` with a result of its current attempt.
+  Otherwise the answer is `invalid_state` (`details.reason`
+  `author_not_submitted` or `no_result`) and nothing is created.
+- There is one reviewer per attempt of the author: `<author>-review-<attempt>`,
+  or `review-<first 16 hex of the sha256 of the author id>-<attempt>` when that
+  is longer than 128 characters. Asking again for the same attempt returns the
+  same task with `"created": false` and changes nothing. After
+  `request_changes` and a new attempt, the next request creates
+  `<author>-review-2`.
+- The reviewer is in the author's group and depends on the author with
+  `requires: "submitted"`, so its envelope carries the author's `result_ref`.
+  Its `file_scope` is empty (read-only), its `context_refs` hold
+  `result://<author>/<attempt>`, and it keeps the author's registered folder
+  (`continuity.folder_id`) when there is one.
+- Its objective is a fixed English text that names the author's title. The
+  author's own text goes only to `constraints`: `Author summary: …` (one line,
+  cut), `Author verdict: …` when the result has one, and one
+  `Author changed: <path>` per file, up to 20 items of at most 200 characters.
+  As for any task, the executor's secret check reads them before a launch.
+- Nothing is authorized or reopened. In a group that is not authorized the
+  reviewer waits like the other tasks. It adds a task to the group, so an
+  authorization asked for the group before it existed no longer applies
+  (`group_changed`): ask for it again. A closed group answers `invalid_state`
+  (`group_closed`), and another task that already has the reviewer's id answers
+  `invalid_state` (`review_id_taken`).
+
+When a review then sends the author back (`request_changes`), the author's next
+attempt receives the reviewer's submitted result in `review_feedback`.
+
+```bash
+multiagent task review-request backend --actor user
+# {"review_task_id": "backend-review-1", "author_task_id": "backend", "author_attempt": 1, "created": true}
+```
+
+The HTTP route is `POST /api/v1/tasks/{task_id}/review-request` with
+`{"actor"}`. Without `--actor`, the command asks as `user`.
+
 ### References
 
 References are text with a fixed grammar. The core resolves `result:`, `blob:`
@@ -681,6 +725,7 @@ multiagent team-events --after 0
 | Abort a gate | `gates.abort_gate(id, actor=…, cause=…)` | `POST /api/v1/tasks/{id}/gate/abort` | `task gate abort` |
 | Gate results | `gates.results(id, attempt=)` | `GET /api/v1/tasks/{id}/gate/results` | `task gate results` |
 | Review | `gates.review(id, actor=…, approved=…)` | `POST /api/v1/tasks/{id}/reviews` | `task review` |
+| Ask another model to review | `review_requests.request_review(id, actor=…)` | `POST /api/v1/tasks/{id}/review-request` | `task review-request ID [--actor A]` |
 | Project commands | `gates.project_commands()` | `GET /api/v1/project-commands` | `project-commands` |
 | Set a task's context | `envelopes.set_task_context(id, actor=…)` | `PUT /api/v1/tasks/{id}/context` | `task context` |
 | Task envelope | `envelopes.get_envelope(id, known_hash=)` | `GET /api/v1/tasks/{id}/envelope` | `task envelope` |

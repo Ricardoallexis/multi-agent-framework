@@ -694,6 +694,10 @@ def cmd_task_review(args) -> None:
                      json_body={"actor": args.actor, "approved": args.approve, "comment": args.comment}))
 
 
+def cmd_task_review_request(args) -> None:
+    pretty(_api_json("POST", f"/api/v1/tasks/{_segment(args.task_id)}/review-request", json_body={"actor": args.actor}))
+
+
 def cmd_task_group_gate(args) -> None:
     pretty(_api_json("PUT", f"/api/v1/task-groups/{_segment(args.group_id)}/gate",
                      json_body={"checks": args.check or [], "actor": args.actor}))
@@ -1868,6 +1872,10 @@ def build_parser() -> argparse.ArgumentParser:
     decision.add_argument("--approve", dest="approve", action="store_true")
     decision.add_argument("--reject", dest="approve", action="store_false")
     x.add_argument("--actor", required=True); x.add_argument("--comment", default=""); x.set_defaults(func=cmd_task_review)
+    x = task.add_parser("review-request", help="Create a read-only task in which another model reviews the "
+                                               "current attempt of a submitted task; it launches nothing")
+    x.add_argument("task_id"); x.add_argument("--actor", default="user", help="Who asks (default: user)")
+    x.set_defaults(func=cmd_task_review_request)
     x = task.add_parser("context", help="Set a task's base commit, context references or constraints")
     x.add_argument("task_id"); x.add_argument("--actor", required=True); x.add_argument("--base-commit")
     x.add_argument("--context-ref", action="append", help="doc://, report://, rules@sha256:, result:// or blob:sha256:; repeatable")

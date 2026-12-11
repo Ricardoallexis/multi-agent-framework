@@ -187,6 +187,7 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `POST` | `/api/v1/tasks/{task_id}/gate/abort` | Return a task stuck in `validating` to `submitted` with `{"actor", "cause"}`. |
 | `GET` | `/api/v1/tasks/{task_id}/gate/results` | List stored check results; optional `attempt`. |
 | `POST` | `/api/v1/tasks/{task_id}/reviews` | Approve or reject the current attempt with `{"actor", "approved", "comment"?}`. |
+| `POST` | `/api/v1/tasks/{task_id}/review-request` | Create the read-only task in which another model reviews the current attempt of a submitted task, with `{"actor"}`; it answers `{"review_task_id", "author_task_id", "author_attempt", "created"}`. One reviewer per attempt: asking again answers the same task with `created: false`. It launches, authorizes and reopens nothing. An author that is not `submitted` with a result, or a closed group, is `409 invalid_state`. CLI: `multiagent task review-request ID [--actor A]`. See [`TASKS.md`](TASKS.md#asking-another-model-to-review). |
 | `GET` | `/api/v1/project-commands` | List configured project commands (names, timeouts, folders; never arguments). |
 | `PUT` | `/api/v1/tasks/{task_id}/context` | Set the task's `base_commit`, `context_refs`, and `constraints` with `{"actor", ...}`; only the given fields change. |
 | `GET` | `/api/v1/tasks/{task_id}/envelope` | Get the task envelope; optional `known_hash` returns `{"unchanged": true, ...}` when it still matches. |

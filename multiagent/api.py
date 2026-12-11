@@ -382,6 +382,10 @@ class ReviewRequest(_Body):
     comment: str = ""
 
 
+class TaskReviewRequestCreate(_Body):
+    actor: str
+
+
 class TaskTransitionRequest(_Body):
     action: str
     actor: str
@@ -1186,6 +1190,11 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
     @app.post("/api/v1/tasks/{task_id}/reviews")
     def review_task(task_id: str, body: ReviewRequest):
         return services.gates.review(task_id, actor=body.actor, approved=body.approved, comment=body.comment)
+
+    @app.post("/api/v1/tasks/{task_id}/review-request")
+    def request_task_review(task_id: str, body: TaskReviewRequestCreate):
+        """Create the read-only reviewer task of the current attempt (ORQ-T71a); it launches and authorizes nothing."""
+        return services.review_requests.request_review(task_id, actor=body.actor)
 
     @app.get("/api/v1/project-commands")
     def project_commands():

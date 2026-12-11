@@ -11,6 +11,7 @@ notebooks), so they all behave the same way::
     services.runs.approve(run["id"])
     services.tasks.ready_tasks(group_id="ORQ")
     services.envelopes.get_envelope("ORQ-T25")
+    services.review_requests.request_review("ORQ-T25", actor="user:ana")
     services.executors.run_task("ORQ-T25", "codex_cli", actor="executor:codex_cli")
     services.sessions.list_sessions(source="codex")
     services.projects.get("mkt")
@@ -63,6 +64,7 @@ from ..planning import PlanningServices
 from .project_folders import ProjectFolderServices
 from .projects import ProjectServices
 from .reports import build_run_report, render_run_report_markdown
+from .review_requests import ReviewRequestServices
 from .runs import RunServices
 from .sessions import SessionServices
 from .tasks import TaskServices
@@ -97,6 +99,7 @@ __all__ = [
     "ProjectServices",
     "build_run_report",
     "render_run_report_markdown",
+    "ReviewRequestServices",
     "RunServices",
     "ServiceError",
     "SessionServices",
@@ -139,6 +142,7 @@ class ApplicationServices:
         self.planning = PlanningServices(self)
         self.gates = GateServices(self)
         self.envelopes = EnvelopeServices(self)
+        self.review_requests = ReviewRequestServices(self)   # ORQ-T71a: creates a reviewer task, launches nothing
         self.evaluation = EvaluationServices(self)
         # The executor service goes first: its adapters (with its session guard) are what the assignment registry loads.
         self.executors = ExecutorServices(self)
