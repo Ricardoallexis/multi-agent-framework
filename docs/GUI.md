@@ -961,6 +961,17 @@ verb: Review, Verify, Reply or Unblock. A table lists each stage with its
 state, a small bar, and "n of m" tasks done; advanced mode adds the
 weighted progress, the plan and the date of the last change.
 
+**Segmented work progress.** When a project or a task group has two or
+more tasks, a read-only view reads `GET /gui/api/work-progress` (with
+`project=<id>` or `group=<id>`) and shows the goal, one piece per task, the
+weighted percent, what runs now (its app and elapsed time), what waits for
+the person, up to five next tasks, and a short note per task. In Overview it
+replaces the older bars only when it has segmented data; "What needs your
+attention" and its actions stay. Task groups show the same view above their
+task list. The project view refreshes on change notices; Tasks reads it every
+10 s while it is visible and does not redraw an unchanged sequence. Its links
+open Tasks or Approvals; the view never approves or starts work.
+
 **Hiding stages.** In long projects, each stage has a Hide button in the
 table and in the Stages tab. "Hidden stages (n) · Show" brings them all
 back, and "Hide finished stages" hides the closed ones in one tap. The

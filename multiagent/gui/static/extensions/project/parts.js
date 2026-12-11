@@ -10,6 +10,7 @@ import { Help, helpFor } from "../../js/help.js";
 import { currentMode, onModeChange } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { SegmentBar } from "../../js/segment-bar.js";
+import { WorkProgress } from "../../js/work-progress.js";
 import { readHiddenStages, writeHiddenStages } from "../../js/shell-state.js";
 import { Progress } from "../../js/ui/progress.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
@@ -185,6 +186,7 @@ function Timeline({ project, hidden }) {
 
 export function Overview({ project, costs = null, onOpen }) {
   const [hidden, setHidden] = useHiddenStages(project);
+  const [hasWorkProgress, setHasWorkProgress] = useState(false);
   const advanced = useMode() === "advanced";
   const bar = progressOf(project.progress);
   const pieces = projectSegments(project);
@@ -204,15 +206,17 @@ export function Overview({ project, costs = null, onOpen }) {
       <h4 id="project-progress-title">${t("ext.project.progress.title")}</h4><${Help} topic="project.progress" />
       <${Figures} project=${project} costs=${costs} />
       ${costs ? html`<p class="project-meta">${t("ext.project.cost.note")}</p>` : null}
-      <${Progress} label=${t("ext.project.progress.aria_label")} value=${bar.value} max=${bar.max} valueText=${bar.valueText} />
-      ${pieces.segments.length ? html`<${SegmentBar} segments=${pieces.segments} summary=${pieces.summary} className="project-segbar" />` : null}
-      ${pieces.unit === "stages" ? html`<p class="project-meta">${t("ext.project.segments.by_stage_note", { limit: SEGMENT_LIMIT })}</p>` : null}
+      ${hasWorkProgress ? null : html`<${Progress} label=${t("ext.project.progress.aria_label")} value=${bar.value} max=${bar.max} valueText=${bar.valueText} />`}
+      ${hasWorkProgress || !pieces.segments.length ? null : html`<${SegmentBar} segments=${pieces.segments} summary=${pieces.summary} className="project-segbar" />`}
+      ${hasWorkProgress || pieces.unit !== "stages" ? null : html`<p class="project-meta">${t("ext.project.segments.by_stage_note", { limit: SEGMENT_LIMIT })}</p>`}
       <ul class="project-counts" aria-label=${t("ext.project.status_counts")}>
         ${summary.map(({ label, count }) => html`<li key=${label.key} class="project-count">
           <${StatusChip} ...${chipOf(label)} /><span class="project-count-number">${count}</span>
         </li>`)}
       </ul>
     </section>
+
+    <${WorkProgress} project=${project.id} token=${loadToken()} onAvailable=${setHasWorkProgress} onOpenTask=${onOpen} />
 
     <section class="project-section" aria-labelledby="project-attention-title">
       <h4 id="project-attention-title">${t("ext.project.attention.title")}</h4><${Help} topic="project.attention" />

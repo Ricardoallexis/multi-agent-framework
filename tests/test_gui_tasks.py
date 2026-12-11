@@ -522,7 +522,9 @@ def test_a_decision_that_ends_after_the_address_changed_does_not_bring_the_old_f
       console.log(JSON.stringify(out));
     """.replace("__FOLDER__", FOLDER_ID).replace("__CAUSE__", CAUSE))
     assert out["scope"] == "All task groups, most recent first." and out["rows"] == 2
-    assert out["late"] == [] and out["detail"] is False and out["error"] is False
+    # PRY-T16b: the group's progress view may read its data once more; nothing else may be read late.
+    assert len(out["late"]) <= 1
+    assert all(call == "GET /gui/api/work-progress?group=CLI" for call in out["late"]) and out["detail"] is False and out["error"] is False
 
 
 @needs_node

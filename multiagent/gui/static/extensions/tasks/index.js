@@ -10,6 +10,7 @@ import { apiGet } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
 import { currentMode, onModeChange } from "../../js/gui-mode.js";
 import { Help, helpFor } from "../../js/help.js";
+import { WorkProgress } from "../../js/work-progress.js";
 import { t } from "../../js/i18n.js";
 import { fmtDate, reportArtifactUrl } from "../../js/text.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
@@ -184,7 +185,7 @@ function TaskDetail({ task, token, simple, loading, error, notice, review, refs,
   </section>`;
 }
 
-function GroupCard({ group, index, open, entry, filter, simple, selectedId, onToggle, onOpen }) {
+function GroupCard({ group, index, open, entry, filter, simple, selectedId, token, onToggle, onOpen }) {
   const listId = "tasks-group-list-" + index;
   const meta = [countText(group.counts), group.project_id ? t("ext.tasks.group.in_project") : "",
     group.last_activity_at ? t("ext.tasks.group.last_change", { date: fmtDate(group.last_activity_at) }) : ""].filter(Boolean);
@@ -208,6 +209,7 @@ function GroupCard({ group, index, open, entry, filter, simple, selectedId, onTo
       <dt>${t("ext.tasks.tech.counts")}</dt><dd>${Object.entries(group.counts || {}).map(([key, value]) => key + " " + value).join(" · ")}</dd>
     </dl>`}
     ${open ? html`<div id=${listId} class="tasks-group-body">
+      ${!group.project_id && entry?.tasks?.length >= 2 ? html`<${WorkProgress} group=${group.id} token=${token} onOpenTask=${onOpen} />` : null}
       ${entry?.error ? html`<p class="tasks-error" role="alert">${entry.error}</p>` : null}
       ${!entry || entry.tasks === null ? html`<p class="tasks-empty" role="status">${t("ext.tasks.group.tasks_loading")}</p>`
         : entry.tasks.length === 0 ? html`<p class="tasks-empty">${t("ext.tasks.group.tasks_empty")}</p>`
@@ -394,7 +396,7 @@ export function TasksView({ token, route, embedded = "" }) {
           : groups.length === 0 ? html`<p class="tasks-empty">${emptyText(filter)}</p>`
           : html`<ul class="tasks-group-list" aria-labelledby="tasks-groups-title">${list(groups).map((group, index) => html`
             <${GroupCard} key=${group.id} group=${group} index=${index} open=${open.has(group.id)} entry=${lists[group.id]}
-              filter=${filter} simple=${simple} selectedId=${taskId} onToggle=${toggle} onOpen=${openTask} />`)}</ul>`}
+              filter=${filter} simple=${simple} selectedId=${taskId} token=${token} onToggle=${toggle} onOpen=${openTask} />`)}</ul>`}
       </div>
       ${taskId ? html`<${TaskDetail} task=${task} token=${token} simple=${simple} loading=${taskLoading} error=${taskError}
         notice=${notice} review=${review} refs=${refs} onReview=${decide} onChange=${changeReview} onClose=${closeTask} />` : null}

@@ -819,3 +819,51 @@
     flex: 1 1 auto;
   }
 }
+
+/* PRY-T16b: one read-only progress view in both project and independent task groups. */
+.project-work-progress.work-progress {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.project-work-progress .work-progress-bar-wrap { position: relative; min-width: 0; }
+.project-work-progress .work-progress-piece-buttons { position: absolute; top: -16px; left: 0; display: flex; width: 100%; height: 44px; }
+.project-work-progress .work-progress-piece-buttons button { flex: 1 1 0; min-width: 0; height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.project-work-progress .work-progress-piece-buttons button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.project-work-progress .work-progress-head { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; min-width: 0; }
+.project-work-progress .work-progress-head h4 { margin: 0; min-width: 0; }
+.project-work-progress .work-progress-bar { display: flex; gap: 2px; width: 100%; min-width: 0; height: 12px; margin: 12px 0 4px; }
+.project-work-progress .work-progress-bar > [data-state] {
+  flex: 1 1 0; min-width: 1px; border: 1px solid var(--tone, var(--muted));
+  border-radius: 2px; background: var(--tone, var(--muted));
+}
+.project-work-progress .work-progress-bar > [data-state="ready"], .project-work-progress .work-progress-bar > [data-state="todo"] { background: transparent; }
+.project-work-progress .work-progress-bar > [data-state="unauthorized"] { --tone: var(--bad); }
+.project-work-progress .work-progress-pieces { display: flex; flex-direction: column; min-width: 0; }
+.project-work-progress .work-progress-item { display: flex; flex-direction: column; min-width: 0; }
+.project-work-progress .work-progress-row, .project-work-progress .work-progress-link {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  width: 100%; min-height: var(--target); min-width: 0; padding: 8px 12px;
+  border: 0; border-radius: 8px; background: transparent; color: var(--text);
+  font: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer;
+}
+.project-work-progress .work-progress-row:hover, .project-work-progress .work-progress-link:hover { background: var(--hover); }
+.project-work-progress .work-progress-meta { color: var(--muted); font-size: var(--fs-sm); }
+.project-work-progress .work-progress-note { display: block; padding: 4px 12px 12px; color: var(--muted); }
+.project-work-progress .work-progress-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 12px; min-width: 0; }
+.project-work-progress .work-progress-grid section { min-width: 0; }
+.project-work-progress .work-progress-grid h5 { margin: 12px 0 4px; font-size: var(--fs-md); }
+.project-work-progress .work-progress-grid ul { margin: 0; padding-left: 1.25rem; }
+.project-work-progress .work-progress-grid li { min-width: 0; overflow-wrap: anywhere; }
+.project-work-progress .work-progress-grid p { margin: 0; color: var(--muted); }
+@media (max-width: 599.98px) {
+  .project-work-progress .work-progress-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (forced-colors: active) {
+  .project-work-progress .work-progress-bar > [data-state] { border-color: CanvasText; background: Highlight; }
+  .project-work-progress .work-progress-bar > [data-state="ready"], .project-work-progress .work-progress-bar > [data-state="todo"] { background: Canvas; }
+}
