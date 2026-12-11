@@ -40,6 +40,7 @@ __all__ = [
 ]
 
 MAX_REVIEW_ID_CHARS = 128            # the longest task id (``services.tasks._TASK_ID``)
+MAX_REVIEW_ROUNDS = 20               # reviewers of one attempt that may be cancelled and asked again
 MAX_TITLE_CHARS = 200                # the longest task title (``services.tasks.create_task``)
 REVIEW_REQUIRES = "submitted"
 REVIEW_OBJECTIVE = ('Review the result of the task "{title}". Read the referenced result and the files it lists. '
@@ -66,13 +67,16 @@ def _cut_end(text: str, limit: int) -> str:
     return text if len(text) <= limit else text[:limit - len(CUT_MARK)].rstrip() + CUT_MARK
 
 
-def review_task_id(author_task_id: str, attempt: int) -> str:
-    """The id of the reviewer of one attempt: ``<author>-review-<attempt>``, or a short form when that is too long."""
-    plain = f"{author_task_id}-review-{attempt}"
+def review_task_id(author_task_id: str, attempt: int, round: int = 1) -> str:
+    """The id of the reviewer of one attempt: ``<author>-review-<attempt>``, or a short form when that is too long.
+
+    A reviewer that was cancelled is replaced by a new one of the same attempt: round 2 adds ``-2``, round 3 ``-3``."""
+    suffix = f"-{round}" if round > 1 else ""
+    plain = f"{author_task_id}-review-{attempt}{suffix}"
     if len(plain) <= MAX_REVIEW_ID_CHARS:
         return plain
     digest = hashlib.sha256(author_task_id.encode("utf-8")).hexdigest()[:_DIGEST_CHARS]
-    return f"review-{digest}-{attempt}"
+    return f"review-{digest}-{attempt}{suffix}"
 
 
 def _changed_files(result: Mapping[str, Any]) -> list[str]:
@@ -131,19 +135,19 @@ class ReviewRequestServices:
                 return None
             raise
 
-    def _existing(self, review_id: str, author_id: str, group_id: str) -> bool:
-        """Whether the reviewer of this attempt exists; ``invalid_state`` when the id belongs to another task."""
+    def _existing(self, review_id: str, author_id: str, group_id: str) -> dict[str, Any] | None:
+        """The reviewer with this id, or None; ``invalid_state`` when the id belongs to another task."""
         try:
             task = self._services.tasks.get_task(review_id)
         except ServiceError as error:
             if error.code == NOT_FOUND:
-                return False
+                return None
             raise
         reviews = any(dep["task_id"] == author_id and dep["requires"] == REVIEW_REQUIRES for dep in task["depends_on"])
         if task["group_id"] != group_id or not reviews:
             raise _conflict(f"Task {review_id} exists and is not the reviewer of {author_id}", "review_id_taken",
                             task_id=author_id, review_task_id=review_id)
-        return True
+        return task
 
     @service_errors
     def request_review(self, task_id: str, *, actor: str) -> dict[str, Any]:
@@ -166,11 +170,20 @@ class ReviewRequestServices:
         if result is None:
             raise _conflict(f"Task {task_id} has no result of attempt {attempt} to review", "no_result",
                             task_id=task_id, attempt=attempt)
-        review_id = review_task_id(task_id, attempt)
-        answer = {"review_task_id": review_id, "author_task_id": task_id, "author_attempt": attempt}
         group_id = author["group_id"]
-        if self._existing(review_id, task_id, group_id):
-            return {**answer, "created": False}
+        review_id = None
+        for number in range(1, MAX_REVIEW_ROUNDS + 1):
+            candidate = review_task_id(task_id, attempt, number)
+            found = self._existing(candidate, task_id, group_id)
+            if found is None:
+                review_id = candidate
+                break
+            if found["state"] != "cancelled":      # a cancelled reviewer is replaced by the next round; any other is returned
+                return {"review_task_id": candidate, "author_task_id": task_id, "author_attempt": attempt, "created": False}
+        if review_id is None:
+            raise _conflict(f"Task {task_id} has {MAX_REVIEW_ROUNDS} cancelled reviews for attempt {attempt}",
+                            "too_many_reviews", task_id=task_id, attempt=attempt)
+        answer = {"review_task_id": review_id, "author_task_id": task_id, "author_attempt": attempt}
         group = tasks.get_group(group_id)
         if group.get("lifecycle_state") == "closed":
             raise _conflict(f"Group {group_id} is closed; it is not reopened for a review", "group_closed",

@@ -72,6 +72,22 @@ one launch at a time.
   launch below. A refused launch cancels the task the route created. `GET /gui/api/executors/launch/{task_id}` follows the
   task.
 
+### Review by another app
+
+A person can ask another app, or the same app with another model, to review the result of a launch of the single
+session. `POST /gui/api/executors/launch/{task_id}/review` (GUI token, `confirmed: true`) makes the reviewer task with
+`review_requests.request_review` (ORQ-T71a) and launches it with `ExecutorServices.run_task`, so every check above
+applies: the executor must be on, Copilot needs a model, a quota warning needs `accept_quota_warning`, and a CLI recipe
+(`recipe_*`) is launched from the GUI only. The reviewer is read only (`file_scope=[]`), so no editable folder is
+asked for. The same app with the same model that ran the author is refused (422 `same_model_review`) and nothing is
+created. An app that is off, not activated or paused is refused before the reviewer exists, so nothing is created and it
+can be asked again; a refusal inside the start (quota, a busy agy) cancels only that reviewer, and asking again creates a new one for
+the same attempt (`…-review-1-2`). The author stays `submitted`. A second request for the same
+attempt launches nothing: it answers the reviewer's status. The person then decides with
+`POST /gui/api/executors/launch/{task_id}/review/decision`: `accept` accepts the reviewer and the author, and
+`request_changes` accepts the reviewer and sends the author back with the reviewer's result as feedback for its next
+attempt. Both are the person's click with the token, as `user:operator`; no agent or system actor launches or decides.
+
 ### Only a person turns an executor on
 
 Turning an executor on is the person's decision, made in the GUI, one executor at a time. The rules:

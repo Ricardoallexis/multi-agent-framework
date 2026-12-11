@@ -4,19 +4,23 @@
 from __future__ import annotations
 
 import json
+import re
 from uuid import uuid4
 
 import anyio
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from ..executors.effort_levels import valid_model_shape
 from ..executors.recipe import RECIPE_ID_PREFIX
+from ..services import tasks as task_services
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.executor_progress import MAX_TOKENS, PROGRESS_EVENT, STEP_CODES, UNKNOWN
 from ..services.executors import ROUTING_EVENT
 from ..services.limits import LIMIT_REASONS, limit_notice
+from ..services.review_requests import MAX_REVIEW_ROUNDS, REVIEW_REQUIRES, review_task_id
 from ..services.session_titles import short_title, task_title
+from ..tasks.envelopes import result_ref
 
 _EXECUTORS = frozenset({"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"})
 _SESSION_SOURCES = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot",
@@ -25,6 +29,8 @@ _SESSION_SOURCES = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli":
 LAUNCH_GROUP_PREFIX = "GuiExec-"
 LAUNCH_LIST_DEFAULT = 50
 LAUNCH_LIST_MAX = 100
+REVIEW_ACTOR = "user:operator"      # ORQ-T71b: who the token holder is for the services; never taken from the request
+_AUTHOR_ID = re.compile(r"^gui-executor-[0-9a-f]{32}$")
 
 
 class ExecutorLaunchBody(BaseModel):
@@ -43,6 +49,29 @@ class ExecutorLaunchBody(BaseModel):
     launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     follow_up_of: str | None = Field(default=None, pattern=r"^gui-executor-[0-9a-f]{32}$")
     follow_up_mode: str = Field(default="resume", pattern=r"^(resume|new_session)$")
+
+
+class ExecutorReviewBody(BaseModel):
+    """ORQ-T71b: ask another app (or the same app with another model) to review the result of a launch."""
+    model_config = ConfigDict(extra="forbid")
+
+    executor_id: str = Field(min_length=1, max_length=64)
+    model: str | None = Field(default=None, max_length=128)
+    effort: str | None = Field(default=None, max_length=32)
+    # The name the page gives this launch, as in ``ExecutorLaunchBody``. The reviewer's id comes from the author's, so it
+    # is only checked for its shape here; it grants nothing and names nothing.
+    launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    confirmed: StrictBool = False
+    accept_quota_warning: StrictBool = False
+
+
+class ExecutorReviewDecisionBody(BaseModel):
+    """ORQ-T71b: the person's decision on the author, with the reviewer's result in view. No actor: it is the token holder."""
+    model_config = ConfigDict(extra="forbid")
+
+    action: str = Field(pattern=r"^(accept|request_changes)$")
+    expected_revision: StrictInt = Field(ge=1)       # the author's revision the page showed
+    cause: str = Field(default="", max_length=500)
 
 
 def _launch_ref_used() -> ServiceError:
@@ -102,6 +131,55 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                         "at": row["created_at"]}
         return None
 
+    def _review_status(task_id: str, task: dict) -> dict | None:
+        """ORQ-T71b: ``{task_id, state, executor_id, verdict}`` of the author's latest reviewer, ``{reviews: <author>}`` on a
+        reviewer, else None. Read only. The reviewer of attempt N is ``<author>-review-N``; it counts only when it depends on
+        the author with ``requires="submitted"``, as ORQ-T71a makes it."""
+        reviewer = _newest_reviewer(task_id, task)
+        if reviewer is not None:
+            reviewer_id = reviewer["id"]
+            try:
+                verdict = services.envelopes.get_result(reviewer_id).get("verdict") or None
+            except ServiceError as exc:
+                if exc.status != 404:
+                    raise
+                verdict = None
+            with services.tasks.store.db.connect() as conn:
+                row = conn.execute("SELECT ref FROM team_events WHERE task_id=? AND type=? ORDER BY seq DESC LIMIT 1",
+                                   (reviewer_id, ROUTING_EVENT)).fetchone()
+            return {"task_id": reviewer_id, "state": reviewer["state"],
+                    "executor_id": row["ref"] if row else None, "verdict": verdict}
+        for dep in task.get("depends_on") or ():
+            if dep.get("requires") == REVIEW_REQUIRES and re.fullmatch(
+                    re.escape(str(dep.get("task_id"))) + r"-review-[0-9]+(-[0-9]+)?", task_id):
+                return {"reviews": dep["task_id"]}
+        return None
+
+    def _newest_reviewer(task_id: str, author: dict, *, current_only: bool = False) -> dict | None:
+        """The newest reviewer of the latest attempt that has one (a cancelled one is followed by ``-2``, ``-3``…).
+
+        ``current_only``: look at the author's current attempt only, never at an older one (the routes that launch or decide)."""
+        current = author.get("attempt") or 0
+        for number in range(current, current - 1 if current_only else 0, -1):
+            found = None
+            for round_ in range(1, MAX_REVIEW_ROUNDS + 1):
+                try:
+                    reviewer = services.tasks.get_task(review_task_id(task_id, number, round_))
+                except ServiceError as exc:
+                    if exc.status == 404:
+                        break
+                    raise
+                if not _reviews(reviewer, task_id, author):
+                    break
+                found = reviewer
+            if found is not None:
+                return found
+        return None
+
+    def _reviews(reviewer: dict, author_id: str, author: dict) -> bool:
+        return reviewer["group_id"] == author["group_id"] and any(
+            dep["task_id"] == author_id and dep["requires"] == REVIEW_REQUIRES for dep in reviewer["depends_on"])
+
     def launch_status(task_id: str):
         status = services.executors.status(task_id)
         all_results = services.envelopes.list_results(task_id, latest_only=False)
@@ -139,6 +217,7 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                              "executor_label": _executor_label(routing.get("executor_id"))}
         # UX-T17b: the step the app is on now (read only; null when the app gives none), for the line of the chat.
         status["progress"] = _progress(task_id, task.get("attempt"))
+        status["review"] = _review_status(task_id, task)      # ORQ-T71b: the reviewer of this task, or whom it reviews
         changes = _changes(task_id)
         turns = [{"by": "person", "text": task.get("objective") or "", "at": task["created_at"]}]
         attempts = {item.get("attempt"): item for item in status["task"]["attempts"]}
@@ -154,6 +233,84 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                      for change in changes)
         status["turns"] = turns
         return status
+
+    def _routing(executor_id: str, model: str | None, effort: str | None) -> tuple[str | None, str | None]:
+        """The app, model and effort of a launch, checked before any group or task exists: ``(model, effort)`` stripped."""
+        if executor_id not in _EXECUTORS and executor_id not in services.cli_recipes.ids():
+            # EXA-T21c: the four apps and the ids of the recipes the person saved. Whether a recipe is on, paused or valid is
+            # decided by ``run_task`` as for any app (it refuses with the reason; this route cancels the task it made).
+            raise ServiceError(INVALID_REQUEST, "Unknown executor", status=422,
+                               details={"field": "executor_id", "executor_id": executor_id})
+        if executor_id.startswith(RECIPE_ID_PREFIX):
+            services.cli_recipes.require_valid(executor_id)     # EXA-T21c: a recipe that is not valid makes no task
+        stripped = model.strip() if model is not None else None
+        effort = effort.strip() if effort is not None else None
+        if model is not None and not stripped:
+            raise ServiceError(INVALID_REQUEST, "model must not be empty", status=422, details={"field": "model"})
+        if effort is not None and not effort:
+            raise ServiceError(INVALID_REQUEST, "effort must not be empty", status=422, details={"field": "effort"})
+        if stripped is not None and not valid_model_shape(stripped):
+            # EXA-T20d: the shape of a model is checked before the group and the task exist, so a bad one leaves nothing.
+            raise ServiceError(INVALID_REQUEST, "model has the wrong shape", status=422, details={"field": "model"})
+        if executor_id == "copilot_cli" and not stripped:
+            raise ServiceError("model_required", "Copilot CLI requires an explicit model.", status=422,
+                               details={"executor_id": executor_id})
+        return stripped, effort
+
+    async def _start(task_id: str, executor_id: str, model: str | None, effort: str | None, accept_quota_warning: bool,
+                     *, only_unstarted: bool = False):
+        """Launch a task this route made and return the outcome. A refusal cancels only that task and reaches the page.
+
+        ``only_unstarted`` (the reviewer): when the start fails, the task is read again; one that another request started
+        in the meantime is left alone and the answer is None (its status is the answer), never a refusal."""
+        try:
+            result = await anyio.to_thread.run_sync(lambda: services.executors.run_task(
+                task_id, executor_id, model, effort, actor="user:operator",
+                accept_quota_warning=accept_quota_warning))
+        except ServiceError as exc:
+            # A refused launch (disabled executor, quota floor, agy busy) leaves no open task behind; the refusal and
+            # its reason still reach the page unchanged.
+            if only_unstarted:
+                now = services.tasks.get_task(task_id)
+                if now["state"] != "open" or now["attempt"] > 0:
+                    return None
+            try:
+                services.tasks.transition(task_id, "cancel", actor="user:operator",
+                                          cause=f"executor launch refused: {exc.code}")
+            except ServiceError:
+                pass
+            reason = str(exc.details.get("reason") or exc.details.get("code") or "")
+            if reason in LIMIT_REASONS or "quota" in reason:
+                raise ServiceError(exc.code, exc.message, status=exc.status,
+                                   details={**exc.details, "limit": limit_notice(services, executor_id)}) from exc
+            raise
+        if isinstance(result, dict) and result.get("outcome") == "waiting_turn":
+            # PAR-T03: no place for this launch now. The single-session task is born here and nothing started, so it is
+            # retired instead of left open; the page is told why and the person launches again when a place frees.
+            try:
+                services.tasks.transition(task_id, "cancel", actor="user:operator", cause="executor launch waiting for a turn")
+            except ServiceError:
+                pass
+            waiting = dict(result.get("waiting") or {})
+            raise ServiceError("waiting_turn", f"No free place now: {waiting.get('reason') or 'concurrency limit reached'}. "
+                               "Nothing was started; launch again when a running session ends.", status=409,
+                               details={"reason": "waiting_turn", "waiting": waiting, "task_id": None})
+        if isinstance(result, dict) and str(result.get("reason") or "") in LIMIT_REASONS:
+            raise ServiceError("limit_reached", "Executor limit reached.", status=409,
+                               details={"limit": limit_notice(services, executor_id)})
+        if isinstance(result, dict) and result.get("outcome") == "quota_exhausted" and any(
+            str(note).startswith("not_started:") for note in result.get("notes") or []
+        ):
+            try:
+                services.tasks.transition(task_id, "cancel", actor="user:operator",
+                                          cause="executor launch refused: limit_reached")
+            except ServiceError:
+                pass
+            raise ServiceError("limit_reached", "Executor limit reached.", status=409,
+                               details={"task_id": task_id,
+                                        "limit": limit_notice(services, executor_id,
+                                                              retry_at=(result.get("hold") or {}).get("reset_at"))})
+        return result
 
     async def _folder_scope(executor_id: str, folder_id: str | None) -> list[str]:
         if folder_id is None:
@@ -255,25 +412,7 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         if body.follow_up_mode != "resume":
             raise ServiceError(INVALID_REQUEST, "follow_up_mode requires follow_up_of", status=422,
                                details={"field": "follow_up_mode"})
-        if body.executor_id not in _EXECUTORS and body.executor_id not in services.cli_recipes.ids():
-            # EXA-T21c: the four apps and the ids of the recipes the person saved. Whether a recipe is on, paused or valid is
-            # decided by ``run_task`` as for any app (it refuses with the reason; this route cancels the task it made).
-            raise ServiceError(INVALID_REQUEST, "Unknown executor", status=422,
-                               details={"field": "executor_id", "executor_id": body.executor_id})
-        if body.executor_id.startswith(RECIPE_ID_PREFIX):
-            services.cli_recipes.require_valid(body.executor_id)     # EXA-T21c: a recipe that is not valid makes no task
-        model = body.model.strip() if body.model is not None else None
-        effort = body.effort.strip() if body.effort is not None else None
-        if body.model is not None and not model:
-            raise ServiceError(INVALID_REQUEST, "model must not be empty", status=422, details={"field": "model"})
-        if body.effort is not None and not effort:
-            raise ServiceError(INVALID_REQUEST, "effort must not be empty", status=422, details={"field": "effort"})
-        if model is not None and not valid_model_shape(model):
-            # EXA-T20d: the shape of a model is checked before the group and the task exist, so a bad one leaves nothing.
-            raise ServiceError(INVALID_REQUEST, "model has the wrong shape", status=422, details={"field": "model"})
-        if body.executor_id == "copilot_cli" and not model:
-            raise ServiceError("model_required", "Copilot CLI requires an explicit model.", status=422,
-                               details={"executor_id": body.executor_id})
+        model, effort = _routing(body.executor_id, body.model, body.effort)
 
         continuity: dict[str, str] = {"mode": "manual"}
         file_scope: list[str] = []
@@ -297,49 +436,7 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise
         services.tasks.create_task(group_id, task_id, title, actor="user:operator",
                                    objective=task, continuity=continuity, file_scope=file_scope)
-        try:
-            result = await anyio.to_thread.run_sync(lambda: services.executors.run_task(
-                task_id, body.executor_id, model, effort, actor="user:operator",
-                accept_quota_warning=body.accept_quota_warning))
-        except ServiceError as exc:
-            # A refused launch (disabled executor, quota floor, agy busy) leaves no open task behind; the refusal and
-            # its reason still reach the page unchanged.
-            try:
-                services.tasks.transition(task_id, "cancel", actor="user:operator",
-                                          cause=f"executor launch refused: {exc.code}")
-            except ServiceError:
-                pass
-            reason = str(exc.details.get("reason") or exc.details.get("code") or "")
-            if reason in LIMIT_REASONS or "quota" in reason:
-                raise ServiceError(exc.code, exc.message, status=exc.status,
-                                   details={**exc.details, "limit": limit_notice(services, body.executor_id)}) from exc
-            raise
-        if isinstance(result, dict) and result.get("outcome") == "waiting_turn":
-            # PAR-T03: no place for this launch now. The single-session task is born here and nothing started, so it is
-            # retired instead of left open; the page is told why and the person launches again when a place frees.
-            try:
-                services.tasks.transition(task_id, "cancel", actor="user:operator", cause="executor launch waiting for a turn")
-            except ServiceError:
-                pass
-            waiting = dict(result.get("waiting") or {})
-            raise ServiceError("waiting_turn", f"No free place now: {waiting.get('reason') or 'concurrency limit reached'}. "
-                               "Nothing was started; launch again when a running session ends.", status=409,
-                               details={"reason": "waiting_turn", "waiting": waiting, "task_id": None})
-        if isinstance(result, dict) and str(result.get("reason") or "") in LIMIT_REASONS:
-            raise ServiceError("limit_reached", "Executor limit reached.", status=409,
-                               details={"limit": limit_notice(services, body.executor_id)})
-        if isinstance(result, dict) and result.get("outcome") == "quota_exhausted" and any(
-            str(note).startswith("not_started:") for note in result.get("notes") or []
-        ):
-            try:
-                services.tasks.transition(task_id, "cancel", actor="user:operator",
-                                          cause="executor launch refused: limit_reached")
-            except ServiceError:
-                pass
-            raise ServiceError("limit_reached", "Executor limit reached.", status=409,
-                               details={"task_id": task_id,
-                                        "limit": limit_notice(services, body.executor_id,
-                                                              retry_at=(result.get("hold") or {}).get("reset_at"))})
+        result = await _start(task_id, body.executor_id, model, effort, body.accept_quota_warning)
         status = launch_status(task_id)
         if isinstance(result, dict) and result.get("outcome") == "running":
             response.status_code = 202
@@ -347,6 +444,104 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                 "limit": (limit_notice(services, body.executor_id,
                                        retry_at=(result.get("hold") or {}).get("reset_at"))
                           if isinstance(result, dict) and result.get("outcome") == "quota_exhausted" else None)}
+
+    def _launch_author(task_id: str) -> dict:
+        """The task of a launch of this page (``gui-executor-<hex>`` in its own ``GuiExec-<hex>`` group), else 404."""
+        missing = ServiceError("not_found", "Launch not found.", status=404)
+        if not _AUTHOR_ID.fullmatch(task_id):
+            raise missing
+        try:
+            task = services.tasks.get_task(task_id)
+        except ServiceError as exc:
+            if exc.status == 404:
+                raise missing from exc
+            raise
+        if task["group_id"] != LAUNCH_GROUP_PREFIX + task_id.removeprefix("gui-executor-"):
+            raise missing
+        return task
+
+    @api.post("/executors/launch/{task_id}/review")
+    async def request_launch_review(task_id: str, body: ExecutorReviewBody, response: Response):
+        """ORQ-T71b: have another app review the result of a launch. The person's click, with the token.
+
+        Makes (ORQ-T71a) and launches the reviewer, read only, in the author's group, and answers its status. The reviewer
+        must be another app, or the same app with another model: the same pair is a 422 ``same_model_review`` and makes
+        nothing. A reviewer that already ran or runs is not launched again (``launch`` is null). A refusal cancels only the
+        reviewer; the author stays ``submitted``. Nothing here decides the review: that is ``.../review/decision``."""
+        if body.confirmed is not True:
+            raise ServiceError("confirmation_required", "Confirm the executor, model and quota before launching.",
+                               status=409, details={"field": "confirmed"})
+        author = _launch_author(task_id)
+        model, effort = _routing(body.executor_id, body.model, body.effort)
+        reviewer = _newest_reviewer(task_id, author, current_only=True) if author["attempt"] else None
+        if reviewer is not None and reviewer["state"] != "cancelled" and (
+                reviewer["state"] != "open" or reviewer["attempt"] > 0 or (reviewer.get("continuity") or {}).get("hold")):
+            reviewer_id = reviewer["id"]
+            if reviewer["state"] == "running":
+                response.status_code = 202
+            return {"task_id": reviewer_id, "author_task_id": task_id, "created": False, "launch": None,
+                    "status": launch_status(reviewer_id), "limit": None}
+        routes = services.executors.status(task_id)["task"].get("routings") or []
+        if routes and (routes[-1].get("executor_id"), routes[-1].get("model") or None) == (body.executor_id, model or None):
+            raise ServiceError("same_model_review", "Pick another app, or another model, to review this result.",
+                               status=422, details={"field": "model", "executor_id": body.executor_id})
+        await _folder_scope(body.executor_id, (author.get("continuity") or {}).get("folder_id"))
+        # What is known before a task exists (app off, not activated, paused, without adapter) is refused here with the
+        # error ``run_task`` gives, so nothing is created: the reviewer's id is fixed per attempt and a cancelled one could
+        # never be asked again. Quota and a busy agy are only known by the start itself, which cancels the reviewer.
+        await anyio.to_thread.run_sync(lambda: services.executors._executor(body.executor_id))
+        asked = services.review_requests.request_review(task_id, actor=REVIEW_ACTOR)
+        result = await _start(asked["review_task_id"], body.executor_id, model, effort, body.accept_quota_warning,
+                              only_unstarted=True)
+        if (isinstance(result, dict) and result.get("outcome") == "running") or (
+                result is None and services.tasks.get_task(asked["review_task_id"])["state"] == "running"):
+            response.status_code = 202
+        return {"task_id": asked["review_task_id"], "author_task_id": task_id, "created": asked["created"],
+                "launch": result, "status": launch_status(asked["review_task_id"]),
+                "limit": (limit_notice(services, body.executor_id, retry_at=(result.get("hold") or {}).get("reset_at"))
+                          if isinstance(result, dict) and result.get("outcome") == "quota_exhausted" else None)}
+
+    @api.post("/executors/launch/{task_id}/review/decision")
+    def decide_launch_review(task_id: str, body: ExecutorReviewDecisionBody):
+        """ORQ-T71b: the person's decision on the author once the reviewer has answered; the token holder is the actor.
+
+        ``accept`` accepts the reviewer and then the author. ``request_changes`` accepts the reviewer (its work was read)
+        and sends the author back with the reviewer's result as feedback for its next attempt (ORQ-T68). Each step is its
+        own review event: if the second fails, the answer says the reviewer was accepted (``reviewer_accepted``) and the
+        first is not undone. A stale ``expected_revision`` (the author's) is a 409 before anything changes."""
+        author = _launch_author(task_id)
+        cause = body.cause.strip()
+        if body.action == "request_changes" and not cause:
+            raise ServiceError(INVALID_REQUEST, "Asking for changes needs the observations in cause", status=422,
+                               details={"field": "cause"})
+        reviewer = _newest_reviewer(task_id, author, current_only=True)
+        if reviewer is None or reviewer["state"] not in {"submitted", "accepted"} or author["state"] != "submitted":
+            raise ServiceError("invalid_state", "There is no finished review to decide on.", status=409,
+                               details={"reason": "review_not_ready", "task_id": task_id,
+                                        "review_task_id": reviewer["id"] if reviewer else None})
+        if author["revision"] != body.expected_revision:
+            raise ServiceError("invalid_state", "The task changed since it was shown; read it again.", status=409,
+                               details={"reason": "stale_revision", "revision": author["revision"]})
+        reviewer_id = reviewer["id"]
+        refs: list[str] = []
+        if body.action == "request_changes":
+            try:
+                refs = [result_ref(reviewer_id, services.envelopes.get_result(reviewer_id)["attempt"])]
+            except ServiceError as exc:
+                if exc.status != 404:
+                    raise
+                raise ServiceError("invalid_state", "The review has no result to send back.", status=409,
+                                   details={"reason": "review_not_ready", "review_task_id": reviewer_id}) from exc
+        if reviewer["state"] == "submitted":
+            task_services.review_task(services.tasks, reviewer_id, "accept", actor=REVIEW_ACTOR,
+                                      expected_revision=reviewer["revision"])
+        try:
+            task_services.review_task(services.tasks, task_id, body.action, actor=REVIEW_ACTOR, cause=cause,
+                                      expected_revision=body.expected_revision, result_refs=refs)
+        except ServiceError as exc:
+            raise ServiceError(exc.code, exc.message, status=exc.status,
+                               details={**exc.details, "reviewer_accepted": True, "review_task_id": reviewer_id}) from exc
+        return {"task_id": task_id, "review_task_id": reviewer_id, "action": body.action, "status": launch_status(task_id)}
 
     @api.get("/executors/launch/{task_id}")
     def get_launch_status(task_id: str):

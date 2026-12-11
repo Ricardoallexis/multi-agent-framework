@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- GUI: the server can ask another app, or the same app with another model, to review a launch (`POST /gui/api/executors/launch/{task_id}/review`) and record the person's decision (`…/review/decision`); a refused or cancelled reviewer can be asked again, only the current attempt counts, and the launch status reports its `review` (ORQ-T71b).
 - GUI: work split into two or more tasks shows a read-only progress view in the project's Overview and above a task group's list: one piece per task, the weighted percent, what runs now and on which app, what waits for the person, what is next and a short note per task (PRY-T16b).
 - GUI: an executor chat offers «Accept» under a submitted result that waits for review; one confirmation reads the task's current revision and accepts it, and a revision conflict shows a message and reads the task again instead of posting twice (GUI5-T41).
 - `multiagent task review-request` and `POST /api/v1/tasks/{id}/review-request` create the read-only reviewer task for the current attempt of a submitted task, with the author's `result://` and a short summary in its context; one reviewer per attempt, and nothing is launched, authorized or reopened.
