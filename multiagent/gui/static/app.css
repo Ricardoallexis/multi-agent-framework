@@ -1153,3 +1153,16 @@ select {
 .ns-accept-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ns-accept-actions .btn { min-height: var(--target); white-space: normal; }
 .ns-accept-confirm { margin-top: 8px; }
+
+/* GUI5-T40: review by another app. The panel, the reviewer's line and answer and the two decisions wrap inside a narrow bubble. */
+.ns-review, .ns-review-panel, .ns-review-choices, .ns-review-actions, .ns-review-decision, .ns-review-confirm, .ns-review-answer { min-width: 0; max-width: 100%; }
+.ns-review { margin-top: 12px; overflow-wrap: anywhere; }
+.ns-review p { margin: 0 0 8px; }
+.ns-review-panel { margin-bottom: 8px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ns-review-choices { margin: 0 0 8px; padding: 0; border: 0; }
+.ns-review-choices legend { margin-bottom: 4px; padding: 0; font-weight: 600; }
+.ns-review-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ns-review-actions .btn { min-height: var(--target); white-space: normal; }
+.ns-review-reasons { margin: 0 0 8px; padding-inline-start: 20px; }
+.ns-review-answer { margin: 8px 0; padding-inline-start: 8px; border-inline-start: 3px solid var(--line); }
+.ns-review-decision, .ns-review-confirm { margin-top: 8px; }

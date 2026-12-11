@@ -141,6 +141,69 @@ export function acceptOffer(task) {
   return { show: false, text: "" };
 }
 
+// GUI5-T40: review by another app. The apps are [{id, label, models, available}] in the order of «Apps»; the author is
+// {executorId, model}. An app that is off never reviews. The author's own app reviews only with another model; any other
+// app uses its first model (an app with no model list uses its own default, except Copilot, which needs a model).
+export function reviewChoices(apps, author) {
+  const list = Array.isArray(apps) ? apps : [];
+  const authorId = author?.executorId || "";
+  const authorModel = author?.model || "";
+  const choices = [];
+  for (const app of list) {
+    if (!app || !app.id || app.available === false) continue;
+    const known = (Array.isArray(app.models) ? app.models : []).filter((model) => typeof model === "string" && model);
+    if (app.id === authorId) {
+      const others = known.filter((model) => model !== authorModel);
+      if (others.length) choices.push({ id: app.id, label: app.label || app.id, models: others, model: others[0] });
+    } else if (known.length) {
+      choices.push({ id: app.id, label: app.label || app.id, models: known, model: known[0] });
+    } else if (app.id !== "copilot_cli") {
+      choices.push({ id: app.id, label: app.label || app.id, models: [], model: "" });
+    }
+  }
+  return choices;
+}
+
+export function defaultReviewer(apps, author) {
+  const choices = reviewChoices(apps, author);
+  const pick = choices.find((choice) => choice.id !== (author?.executorId || "")) || choices[0] || null;
+  return pick ? { executorId: pick.id, model: pick.model } : null;
+}
+
+// What the chat offers for an author's result and its review. `task` is the complete task (state and label) the chat read;
+// `review` is the author's `review` of launch_status: {task_id, state, executor_id, verdict}, or {reviews} on a reviewer.
+const REVIEW_WORKING = ["ready", "claimed", "running"];
+export function reviewOffer(task, review) {
+  const none = { ask: false, running: false, decide: false, line: false, failed: false };
+  if (!task || review?.reviews) return none;
+  const state = review?.state || "";
+  const open = task.state === "submitted" && task.label?.key === "review";
+  return {
+    ask: open && (!review || state === "open" || state === "cancelled"),
+    running: open && REVIEW_WORKING.includes(state),
+    decide: open && (state === "submitted" || state === "accepted"),
+    line: Boolean(review) && !["", "open", "cancelled"].includes(state),
+    failed: open && state === "failed",
+  };
+}
+
+// The reviewer's line: «Copilot is reviewing…», «Copilot finished its review · Verdict: Needs changes» or «The review did not
+// finish». `review` is {state, app, model, verdict}. The model shows only in advanced mode (simple = false).
+const REVIEW_VERDICTS = ["ready", "needs_changes", "blocked", "failed"];
+export function reviewLine(review, simple) {
+  if (!review || !review.state) return null;
+  const app = review.app || t("new_session.review_this_app");
+  const name = !simple && review.model ? `${app} (${review.model})` : app;
+  if (["failed", "cancelled"].includes(review.state)) return { phase: "failed", text: t("new_session.review_failed", { app: name }) };
+  if (review.state === "submitted" || review.state === "accepted") {
+    const verdict = typeof review.verdict === "string" && review.verdict
+      ? (REVIEW_VERDICTS.includes(review.verdict) ? t("new_session.report.verdict." + review.verdict) : review.verdict) : "";
+    const parts = [t("new_session.review_finished", { app: name }), verdict ? t("new_session.review_verdict", { verdict }) : ""];
+    return { phase: "done", text: parts.filter(Boolean).join(" · ") };
+  }
+  return { phase: "running", text: t("new_session.review_running", { app: name }) };
+}
+
 // UX-T16b: the chat goes on in the same task. A follow-up has up to 500 characters; the counter shows from 400.
 export const FOLLOW_UP_MAX = 500;
 export const FOLLOW_UP_COUNTER_FROM = 400;
