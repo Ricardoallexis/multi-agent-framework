@@ -506,7 +506,8 @@ def test_the_launch_status_brings_the_title_text_app_model_effort_and_folder_of_
     assert status.status_code == 200, status.text
     request = status.json()["request"]
     assert request == {"title": "Revisa el formulario de contacto", "objective": text, "executor_id": "codex_cli",
-                       "model": "gpt-6.1-sol", "effort": "high", "folder_id": folder_id}
+                       "model": "gpt-6.1-sol", "effort": "high", "folder_id": folder_id,
+                       "executor_label": None}                                  # EXA-T21c: only a CLI recipe has a name here
     assert posted == request                                                   # the POST's answer brings the same
     routing = status.json()["task"]["routings"][-1]                            # read from the attempt's routing
     assert (routing["executor_id"], routing["model"], routing["effort"]) == ("codex_cli", "gpt-6.1-sol", "high")
@@ -527,7 +528,8 @@ def test_a_launch_with_the_old_fixed_title_gets_a_short_title_from_its_text_and_
     assert status.status_code == 200, status.text
     assert status.json()["request"] == {"title": "Revisa el formulario de contacto",
                                         "objective": "Revisa el formulario de contacto",
-                                        "executor_id": None, "model": None, "effort": None, "folder_id": None}
+                                        "executor_id": None, "model": None, "effort": None, "folder_id": None,
+                                        "executor_label": None}
     assert _event_count(world) == before
     missing = world.client.get(GUI_LAUNCH + "/gui-executor-" + "cd" * 16, headers=world.auth)
     assert missing.status_code == 404                                          # the reopened chat says «not found»
@@ -591,3 +593,24 @@ def test_a_typed_name_the_catalog_has_for_another_provider_is_still_rejected_by_
     assert "provider_rejected" in json.dumps(response.json()), response.text
     assert world.fake_cli.calls("copilot") == []
     assert gui_tasks(world) and all(task["state"] == "cancelled" for task in gui_tasks(world))
+
+
+def test_a_recipe_id_is_unknown_to_the_closed_list_when_no_recipe_has_that_id(world):
+    """EXA-T21c: the list is the four apps plus the ids of the recipes the person saved; any other id is still a 422."""
+    before = world.services.tasks.list_groups()
+    for executor_id in ("recipe_fakeagent", "recipe_", "claude_cli ", "Recipe_fakeagent", "codex_acp"):
+        response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body(executor_id))
+        assert response.status_code == 422, executor_id
+        assert response.json()["detail"]["message"] == "Unknown executor"
+    assert world.services.tasks.list_groups() == before and gui_tasks(world) == []
+    assert world.fake_cli.calls() == [] and world.fake_agy.calls() == []
+
+
+def test_an_app_of_the_house_has_no_executor_label_in_its_status_or_its_launch_list(world):
+    world.configure({"claude_cli"})
+    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli"))
+    assert response.status_code == 200, response.text
+    task_id = response.json()["task_id"]
+    assert response.json()["status"]["request"]["executor_label"] is None
+    listed = world.client.get("/gui/api/executors/launches", headers=world.auth).json()["launches"]
+    assert [item["executor_label"] for item in listed if item["task_id"] == task_id] == [None]

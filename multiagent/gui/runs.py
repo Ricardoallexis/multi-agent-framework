@@ -594,7 +594,18 @@ def build_router(services) -> APIRouter:
     def composer_executors():
         """Enabled executor choices and only the model/effort values supported by evidence."""
         executors = getattr(services, "executors", None)
-        return executors._composer_options() if executors is not None else {"executors": []}
+        if executors is None:
+            return {"executors": []}
+        options = executors._composer_options()
+        recipes = getattr(services, "cli_recipes", None)
+        for row in options.get("executors", []):
+            if recipes is not None and row.get("surface") == "recipe_cli":
+                # EXA-T21c: the person's own name for the CLI recipe (its id when the file cannot be read)
+                try:
+                    row["label"] = recipes.name_of(row["executor_id"])
+                except Exception:  # noqa: BLE001
+                    row["label"] = row["executor_id"]
+        return options
 
 
     @router.post("/runs", status_code=202)

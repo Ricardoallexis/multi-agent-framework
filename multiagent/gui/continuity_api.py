@@ -127,6 +127,8 @@ def _checkpoint(services: Any, task_id: str, hold: Mapping[str, Any]) -> dict[st
 
 def _candidate_policy(policies: Mapping[str, str], executor_id: str, surface: Any) -> str:
     """``no_ask``, ``ask`` or ``never`` as the policy in force says it: by the executor id, else by its surface, else ``ask``."""
+    if surface == "recipe_cli":      # EXA-T21c: a CLI recipe is never a delegate, whatever is stored
+        return "never"
     found = policies.get(executor_id) or policies.get(str(surface))
     return found if found in CANDIDATE_POLICIES else "ask"
 
@@ -141,6 +143,8 @@ def _candidates(services: Any, hold: Mapping[str, Any], continuity: Mapping[str,
     for row in statuses:
         executor_id = str(row["executor_id"])
         if executor_id in chain or row.get("enabled") is not True:
+            continue
+        if row.get("surface") == "recipe_cli":          # EXA-T21c: a CLI recipe is never a delegate, not even by choice
             continue
         model, level = _suggest_model(services.executors.registry.get(executor_id), level_of, ceiling)
         found.append({"executor_id": executor_id, "app": _app_of(row.get("surface"), executor_id)[0], "model": model,

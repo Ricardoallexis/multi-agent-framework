@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from .bootstrap import build_system
 from .contracts import FeedbackRequest, HumanReviewRequest, HumanStepSubmission, SocialPostRequest
+from .executors.recipe import RECIPE_ID_PREFIX
 from .run_request import RunRequest
 from .services import ApplicationServices, ServiceError
 from .services.availability import FOREGROUND_RUNNING, ORCHESTRATOR_SOURCE_CHOICES
@@ -1512,6 +1513,18 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         """Executors with an adapter (enabled, paused until) and, with ``task``, its sessions and attempts."""
         return services.executors.status(task)
 
+    def _recipe_gui_only() -> ServiceError:
+        return ServiceError("recipe_gui_only", "A CLI recipe is launched from the GUI only.", status=409,
+                            details={"reason": "recipe_gui_only"})
+
+    def _routed_to_recipe(task_id: str) -> bool:
+        """EXA-T21c: the task's last routing went to a CLI recipe. A task that does not exist answers for itself."""
+        try:
+            routings = services.executors.status(task_id)["task"].get("routings") or []
+        except ServiceError:
+            return False
+        return bool(routings) and str(routings[-1].get("executor_id") or "").startswith(RECIPE_ID_PREFIX)
+
     @app.post("/api/v1/executors/run")
     async def run_executor_task(body: ExecutorRunRequest, request: Request, response: Response):
         """Launch a task in an executor application.
@@ -1519,7 +1532,12 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         Without the availability policy it waits for the attempt, so it can take minutes. With the policy on (AVA-T02)
         the attempt runs in the background and this waits at most ``max_wait_seconds``: an attempt that ended answers 200
         as always, one that is still going answers 202 with ``outcome`` ``running`` (its heartbeat and end are team events).
+
+        A CLI recipe (an id that starts with ``recipe_``) is launched from the GUI only in this version: 409
+        ``recipe_gui_only``, before anything runs (EXA-T21c).
         """
+        if (body.executor_id or "").startswith(RECIPE_ID_PREFIX):
+            raise _recipe_gui_only()
         operator_context = operator_context_provider(request) if operator_context_provider else None
         if inspect.isawaitable(operator_context):
             operator_context = await operator_context
@@ -1533,15 +1551,44 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
 
     @app.post("/api/v1/executors/resume")
     async def resume_executor_task(body: ExecutorResumeRequest):
-        """Continue the session the framework created for the task (never one opened in an app in the last 12 hours)."""
+        """Continue the session the framework created for the task (never one opened in an app in the last 12 hours).
+
+        The task of a CLI recipe is never continued here: 409 ``recipe_gui_only`` (EXA-T21c)."""
+        if await anyio.to_thread.run_sync(_routed_to_recipe, body.task_id):
+            raise _recipe_gui_only()
         return await anyio.to_thread.run_sync(lambda: services.executors.resume_task(
             body.task_id, body.model, body.effort, body.actor, timeout_seconds=body.timeout_seconds))
 
     @app.post("/api/v1/executors/resume-due")
     async def resume_due_executor_tasks(body: ExecutorResumeDueRequest):
-        """Resume the tasks held by a usage limit whose time has come (CNT-T04); waits for every attempt it makes."""
-        return await anyio.to_thread.run_sync(lambda: services.executors.resume_due(
-            task_id=body.task_id, limit=body.limit, dry_run=body.dry_run, timeout_seconds=body.timeout_seconds))
+        """Resume the tasks held by a usage limit whose time has come (CNT-T04); waits for every attempt it makes.
+
+        A task held on a CLI recipe is never resumed here: it is reported in ``skipped`` with ``why`` ``recipe_gui_only``
+        and stays held (a recipe is launched by a person from the GUI only; EXA-T21c).
+        """
+        def resume() -> dict[str, Any]:
+            probe = services.executors.resume_due(task_id=body.task_id, dry_run=True)
+            if not any(str(item.get("executor_id") or "").startswith(RECIPE_ID_PREFIX) for item in probe["due"]):
+                return services.executors.resume_due(task_id=body.task_id, limit=body.limit, dry_run=body.dry_run,
+                                                     timeout_seconds=body.timeout_seconds)
+            services.executors.resume_due(task_id=body.task_id, limit=body.limit, dry_run=True)    # the service's own 422 for a bad limit
+            out: dict[str, Any] = {**probe, "dry_run": bool(body.dry_run), "due": [], "resumed": []}
+            for item in probe["due"]:
+                if str(item.get("executor_id") or "").startswith(RECIPE_ID_PREFIX):
+                    out["skipped"].append({**item, "why": "recipe_gui_only",
+                                           "message": "A CLI recipe is launched from the GUI only."})
+                elif body.limit is not None and len(out["due"]) >= body.limit:
+                    out["waiting"].append({**item, "why": "limit"})
+                elif body.dry_run:
+                    out["due"].append(item)
+                else:
+                    one = services.executors.resume_due(task_id=str(item["task_id"]), dry_run=False,
+                                                        timeout_seconds=body.timeout_seconds)
+                    for key in ("due", "resumed", "waiting", "skipped"):
+                        out[key].extend(one[key])
+            return out
+
+        return await anyio.to_thread.run_sync(resume)
 
     @app.post("/api/v1/executors/handoff")
     async def hand_off_executor_task(body: ExecutorHandoffRequest):
@@ -1549,8 +1596,11 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
 
         This route has no token and ``actor`` is only a claim, so it executes nothing but a decision a person already
         recorded (the executor must be the one the hold records, else ``person_required``). Choosing the executor, any of
-        them, is the card's job (``/gui/api``, with the token).
+        them, is the card's job (``/gui/api``, with the token). A CLI recipe is never a delegate: 409
+        ``recipe_gui_only`` (EXA-T21c; the card never offers one either).
         """
+        if (body.executor_id or "").startswith(RECIPE_ID_PREFIX):
+            raise _recipe_gui_only()
         return await anyio.to_thread.run_sync(lambda: services.executors.handoff_task(
             body.task_id, body.executor_id, decision_id=body.decision_id, expected_revision=body.expected_revision,
             actor=body.actor or "user", run=body.run, timeout_seconds=body.timeout_seconds, recorded_only=True))

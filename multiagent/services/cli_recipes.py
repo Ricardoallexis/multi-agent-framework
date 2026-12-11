@@ -12,12 +12,12 @@ import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from pydantic import ValidationError
 
 from ..contracts import CliRecipeProposal, ModelTier
-from ..executors import effort_levels, process, recipe
+from ..executors import defaults, effort_levels, generic_cli, process, recipe
 from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 
@@ -161,6 +161,72 @@ class CliRecipeServices:
     def ids(self) -> list[str]:
         return sorted(self._read())
 
+    @staticmethod
+    def _recipe_of(row: Mapping[str, Any]) -> recipe.CliRecipe:
+        """The ``CliRecipe`` of a stored row that passed every offline gate (``_offline_reason``); never reads any help.
+
+        The help the recipe was checked against is not kept (it is process-local, see the module text); the digest of
+        the row (``recipe_sha256``) already proved that nothing changed since the person saved it, and the activation
+        pauses when it does.
+        """
+        argv, _used = recipe._check_argv(row["argv"])
+        read, write = recipe._check_permission_args(row.get("permission_args"))
+        models = recipe._check_evidence(row.get("models"), "models", recipe.MODEL_PROVENANCE, recipe.MAX_MODELS)
+        efforts = recipe._check_evidence(row.get("efforts"), "efforts", recipe.EFFORT_PROVENANCE, recipe.MAX_EFFORTS)
+        output = recipe._check_output(row.get("output"))
+        success = recipe._check_success(row.get("success"), output)
+        return recipe.CliRecipe(
+            id=recipe._check_id(row["id"]), name=recipe._check_name(row["name"]), program=recipe._check_program(row["program"]),
+            argv=argv, prompt=row["prompt"], help_sha256=row["help_sha256"], read_args=read, write_args=write,
+            models=models, efforts=efforts, success=success, output=output, usage=recipe._check_usage(row.get("usage")))
+
+    def _valid_recipes(self) -> list[recipe.CliRecipe]:
+        """The recipes that are valid now. One that cannot be built is left out; this never raises (the registry loads it)."""
+        found: list[recipe.CliRecipe] = []
+        try:
+            rows = self._read()
+        except Exception:  # noqa: BLE001 - an unreadable file reads as no recipes
+            return found
+        for row in rows.values():
+            if not row.get("valid"):
+                continue
+            try:
+                found.append(self._recipe_of(row))
+            except (recipe.RecipeError, KeyError, TypeError, ValueError):
+                continue
+        return found
+
+    def adapters(self) -> list[Any]:
+        """EXA-T21c: one generic CLI adapter per valid recipe, for the assignment registry. Nothing is probed or started.
+
+        An invalid recipe has no adapter. A recipe whose adapter cannot be built is left out alone: it never takes the
+        others, or the apps of the house, with it.
+        """
+        found: list[Any] = []
+        for item in self._valid_recipes():
+            try:
+                found.extend(defaults.recipe_adapters([item]))
+            except (recipe.RecipeError, TypeError, ValueError):
+                continue
+        return found
+
+    def declarations(self, active: Iterable[str] = ()) -> dict[str, dict[str, Any]]:
+        """EXA-T21c: the routing declaration of each valid recipe. ``enabled`` is true only for an id in ``active``.
+
+        ``active`` comes from the person's activation (``active_recipe_ids``: activated, not paused, valid). The profile
+        selector never picks a recipe: its adapter describes it as ``manual``.
+        """
+        on = set(active)
+        return {item.id: {"surface": generic_cli.SURFACE, "adapter_id": item.id, "enabled": item.id in on,
+                          "transports": ["cli"]}
+                for item in self._valid_recipes()}
+
+    def _reload(self) -> None:
+        """A recipe changed: the registry loads the adapters again on its next use (the adapter holds the recipe)."""
+        assignment = getattr(self._services, "assignment", None)
+        if assignment is not None:
+            assignment.reset_registry()
+
     def get(self, identifier: str) -> dict[str, Any]:
         row = self._read().get(identifier)
         if row is None:
@@ -255,6 +321,7 @@ class CliRecipeServices:
             self._help.pop(identifier, None)
             self._main_help.pop(identifier, None)
             self._help_request.pop(identifier, None)
+        self._reload()
         if path != previous:
             self._services.executor_activations.pause_for_new_path(identifier, path)
         self._event("cli_recipe.program_chosen", identifier)
@@ -353,6 +420,7 @@ class CliRecipeServices:
                                    "created_at": old["created_at"], "created_by": old["created_by"],
                                    "updated_at": _now(), "updated_by": USER}
             self._write(entries)
+        self._reload()
         if before != digest:
             self._services.executor_activations.pause_agent(identifier,
                 [{"field": "recipe", "from": before, "to": digest}])
@@ -371,6 +439,7 @@ class CliRecipeServices:
             self._help.pop(identifier, None)
             self._main_help.pop(identifier, None)
             self._help_request.pop(identifier, None)
+        self._reload()
         self._services.executor_activations.forget_agent(identifier)
         self._event("cli_recipe.removed", identifier)
         return {"id": identifier, "removed": True}

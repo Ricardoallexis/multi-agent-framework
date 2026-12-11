@@ -499,7 +499,23 @@ class ExecutorActivationServices:
             for executor_id in self.active_ids():
                 if isinstance(declared.get(executor_id), dict):
                     declared[executor_id]["enabled"] = True
+            self._declare_recipes(declared)
         return result
+
+    def _declare_recipes(self, declared: dict[str, Any]) -> None:
+        """EXA-T21c: each valid CLI recipe is declared (``recipe_cli``), ``enabled`` only while the person's activation stands.
+
+        An id the catalog already declares is never replaced. A failure here leaves the catalog's own executors as they are.
+        """
+        recipes = getattr(self._services, "cli_recipes", None)
+        if recipes is None:
+            return
+        try:
+            found = recipes.declarations(self.active_recipe_ids())
+        except Exception:  # noqa: BLE001 - recipes never keep the apps of the house from loading
+            return
+        for identifier, entry in found.items():
+            declared.setdefault(identifier, entry)
 
     # -------- Activate --------
     def request(self, executor_id: str) -> dict[str, Any]:

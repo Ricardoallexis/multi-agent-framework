@@ -142,7 +142,10 @@ class ApplicationServices:
         self.evaluation = EvaluationServices(self)
         # The executor service goes first: its adapters (with its session guard) are what the assignment registry loads.
         self.executors = ExecutorServices(self)
-        self.assignment = AssignmentServices(self, adapters=self.executors.build_adapters)
+        # EXA-T21c: the adapters of the CLI recipes the person saved join the four apps' (read when the registry loads;
+        # ``cli_recipes`` exists by then, and an invalid recipe has no adapter).
+        self.assignment = AssignmentServices(
+            self, adapters=lambda: [*self.executors.build_adapters(), *self.cli_recipes.adapters()])
         self.sessions = SessionServices(self)
         self.project_folders = ProjectFolderServices(self)
         self.projects = ProjectServices(self)

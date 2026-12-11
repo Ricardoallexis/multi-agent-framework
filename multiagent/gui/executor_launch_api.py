@@ -11,6 +11,7 @@ from fastapi import APIRouter, Query, Response
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..executors.effort_levels import valid_model_shape
+from ..executors.recipe import RECIPE_ID_PREFIX
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.executor_progress import MAX_TOKENS, PROGRESS_EVENT, STEP_CODES, UNKNOWN
 from ..services.executors import ROUTING_EVENT
@@ -60,6 +61,16 @@ def _task_exists(services, task_id: str) -> bool:
 
 
 def add_executor_launch_routes(api: APIRouter, services) -> None:
+    def _executor_label(executor_id: object) -> str | None:
+        """EXA-T21c: the name of a CLI recipe for the chat and the history; its id once the recipe is gone. None for any app of
+        the house (the page already knows their names). The recipes are read at each call, never kept."""
+        if not isinstance(executor_id, str) or not executor_id.startswith(RECIPE_ID_PREFIX):
+            return None
+        try:
+            return services.cli_recipes.name_of(executor_id)
+        except ServiceError:
+            return executor_id
+
     def _changes(task_id: str) -> list[dict]:
         with services.tasks.store.db.connect() as conn:
             return [dict(row) for row in conn.execute(
@@ -124,7 +135,8 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         continuity = status["task"].get("continuity") or {}
         status["request"] = {"title": task_title(task), "objective": task.get("objective") or "",
                              "executor_id": routing.get("executor_id"), "model": routing.get("model"),
-                             "effort": routing.get("effort"), "folder_id": continuity.get("folder_id")}
+                             "effort": routing.get("effort"), "folder_id": continuity.get("folder_id"),
+                             "executor_label": _executor_label(routing.get("executor_id"))}
         # UX-T17b: the step the app is on now (read only; null when the app gives none), for the line of the chat.
         status["progress"] = _progress(task_id, task.get("attempt"))
         changes = _changes(task_id)
@@ -243,9 +255,13 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         if body.follow_up_mode != "resume":
             raise ServiceError(INVALID_REQUEST, "follow_up_mode requires follow_up_of", status=422,
                                details={"field": "follow_up_mode"})
-        if body.executor_id not in _EXECUTORS:
+        if body.executor_id not in _EXECUTORS and body.executor_id not in services.cli_recipes.ids():
+            # EXA-T21c: the four apps and the ids of the recipes the person saved. Whether a recipe is on, paused or valid is
+            # decided by ``run_task`` as for any app (it refuses with the reason; this route cancels the task it made).
             raise ServiceError(INVALID_REQUEST, "Unknown executor", status=422,
                                details={"field": "executor_id", "executor_id": body.executor_id})
+        if body.executor_id.startswith(RECIPE_ID_PREFIX):
+            services.cli_recipes.require_valid(body.executor_id)     # EXA-T21c: a recipe that is not valid makes no task
         model = body.model.strip() if body.model is not None else None
         effort = body.effort.strip() if body.effort is not None else None
         if body.model is not None and not model:
@@ -360,8 +376,9 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             task = services.tasks.get_task(task_id)
             continuity = task.get("continuity") or {}
             hold = continuity.get("hold") if isinstance(continuity.get("hold"), dict) else {}
+            executor_id = routed.get(task_id) or hold.get("executor_id") or None
             launches.append({"task_id": task_id, "title": task_title(task), "state": task["state"], "status": task["status"],
                              "folder_id": continuity.get("folder_id"),
-                             "executor_id": routed.get(task_id) or hold.get("executor_id") or None,
+                             "executor_id": executor_id, "executor_label": _executor_label(executor_id),
                              "created_at": task["created_at"], "updated_at": task["updated_at"]})
         return {"launches": launches}

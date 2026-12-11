@@ -75,6 +75,8 @@ MAX_HANDOFFS = 3                                 # contract section 7: up to thr
 # The apps the framework drives through their official CLI with the user's own subscription (ORQ-6). Any other surface is
 # treated as a paid API: it is never handed a task without asking.
 SUBSCRIPTION_SURFACES = ("claude_cli", "codex_cli", "copilot_cli")
+# EXA-T21c: the surface of the person's own CLI recipes. A recipe is launched by name from the GUI and is never handed a task.
+RECIPE_SURFACE = "recipe_cli"
 _MODE_RANK = {"manual": 0, "semi_auto": 1, "auto": 2}
 _POLICY_RANK = {"never": 0, "ask": 1, "no_ask": 2}
 
@@ -94,7 +96,12 @@ class Policy:
         return timedelta(hours=self.wait_threshold_hours)
 
     def candidate_policy(self, executor_id: str, surface: str | None = None) -> str:
-        """``no_ask``, ``ask`` or ``never`` for an executor: by its id, else by its surface, else ``ask``."""
+        """``no_ask``, ``ask`` or ``never`` for an executor: by its id, else by its surface, else ``ask``.
+
+        A CLI recipe (surface ``recipe_cli``) is always ``never``, before any stored policy is read (EXA-T21c).
+        """
+        if surface == RECIPE_SURFACE:
+            return "never"
         found = self.candidates.get(executor_id)
         if found is None and surface:
             found = self.candidates.get(surface)

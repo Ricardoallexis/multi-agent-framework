@@ -18,6 +18,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from ..executors.recipe import RECIPE_ID_PREFIX
 from .waits import check_token
 
 ACTOR = "system:watcher"
@@ -234,6 +235,8 @@ class WatcherProcess:
             executor_id = str(wait.get("executor_id") or "")
             if not executor_id:
                 return self._finish("attention", "executor_missing")
+            if executor_id.startswith(RECIPE_ID_PREFIX):     # EXA-T21c: a CLI recipe runs from the GUI only, never here
+                return self._finish("attention", "recipe_gui_only")
             lease = self.root / ("executor-" + _key(executor_id) + ".lock")
             try:
                 handle = lease.open("x", encoding="utf-8")
