@@ -139,9 +139,9 @@ export function simpleHeader(summary, now = Date.now()) {
   };
 }
 
-// Simple mode: the conversation only. System notes, token usage and records the viewer does not know are hidden and counted
-// (`hidden`); a message without text is dropped; the prompt the framework wrote is marked to show folded.
-const HIDDEN_IN_SIMPLE = new Set(["system", "usage"]);
+// Simple mode: the conversation only. System notes, token usage, subagent and compaction records, and unknown records
+// are hidden and counted (`hidden`); a message without text is dropped; the framework prompt is marked to show folded.
+const HIDDEN_IN_SIMPLE = new Set(["system", "usage", "subagent", "compaction"]);
 const KNOWN_KINDS = new Set(["user_message", "assistant_message", "reasoning_omitted", "tool_call", "tool_result",
   "system", "subagent", "compaction", "usage"]);
 
