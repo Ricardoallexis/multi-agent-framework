@@ -187,10 +187,33 @@ export function trackStart(task, clickedAt) {
   return stampOf(routings[routings.length - 1]?.created_at) ?? (Number.isFinite(clickedAt) ? clickedAt : null);
 }
 
+// UX-T17b: the step codes of ``executor.progress`` (closed list) and how old a progress may be to still say «now».
+const STEP_KEYS = {
+  reading: "new_session.step.reading", editing: "new_session.step.editing", running_command: "new_session.step.running_command",
+  searching: "new_session.step.searching", thinking: "new_session.step.thinking", writing_answer: "new_session.step.writing_answer",
+  waiting_approval: "new_session.step.waiting_approval",
+};
+export const PROGRESS_FRESH_MS = 60000;
+
+// The live step of the status (``progress``: {step, tokens_in, tokens_out, at}) as {step, name, tokens}, or null when there is none,
+// it is older than a minute, or the code is «unknown» or not on the list. The words come only from the fixed names, never from the
+// event: nothing the app printed can reach the line. A figure that is not a number is no figure.
+export function liveStep(progress, now) {
+  if (!progress || typeof progress !== "object" || Array.isArray(progress)) return null;
+  const { step } = progress;
+  if (typeof step !== "string" || !Object.hasOwn(STEP_KEYS, step)) return null;
+  const at = stampOf(progress.at);
+  if (at === null || !(now - at < PROGRESS_FRESH_MS)) return null;
+  return { step, name: t(STEP_KEYS[step]), tokens: attemptTokensText({ input_tokens: progress.tokens_in, output_tokens: progress.tokens_out }) };
+}
+
 // The line of the app's bubble: {phase, text, clock}. The time counts from the attempt's start (the last routing) or,
 // before the task exists, from the click; «Done» adds how long it took and the tokens when there is a figure. A failure
-// is today's sentence (failed); a state that is neither working nor done says its plain name.
-export function executorTrackLine({ task = null, launch = null, failed = "", clickedAt = null, now = Date.now(), usage = null } = {}) {
+// is today's sentence (failed); a state that is neither working nor done says its plain name. UX-T17b: while it works and the
+// status brings a fresh ``progress``, the text is «Working · Reading files · 12 k tokens»; ``step`` and ``announce`` («Working ·
+// Reading files», what a screen reader hears) come only then. Approval and a stalled run win over the step.
+export function executorTrackLine({ task = null, launch = null, failed = "", clickedAt = null, now = Date.now(), usage = null,
+  progress = null } = {}) {
   if (failed) return { phase: "failed", text: failed, clock: "" };
   const attempts = Array.isArray(task?.attempts) ? task.attempts : [];
   const started = trackStart(task, clickedAt);
@@ -210,7 +233,11 @@ export function executorTrackLine({ task = null, launch = null, failed = "", cli
     const minutes = Math.max(1, Math.floor((now - quiet) / 60000));
     return { phase: "stalled", text: t("new_session.track_stalled", { minutes }), clock: "" };
   }
-  return { phase: "working", text: t("new_session.track_working"), clock: started === null ? "" : elapsedClock(now - started) };
+  const clock = started === null ? "" : elapsedClock(now - started);
+  const live = liveStep(progress, now);
+  if (live === null) return { phase: "working", text: t("new_session.track_working"), clock };
+  const announce = t("new_session.track_working") + " · " + live.name;
+  return { phase: "working", text: live.tokens ? announce + " · " + live.tokens : announce, clock, step: live.step, announce };
 }
 
 // GUI5-T36: the executor picker is a list of apps and, beside the row, a panel with that app's models and effort.

@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- The executor chat shows the app's current step and the tokens used so far («Working · Reading files · 12 k tokens»), from the new read-only `progress` field of the launch status (UX-T17b). Screen readers announce the line only when the step changes.
 - UX-T16b: A finished executor chat takes a follow-up in the same task (up to 500 characters). The box comes back after "Done", the chat draws the turns of the launch, and a refused resume says why and offers "Continue in a new session" only on the person's click.
 - Added a person-initiated "Check efforts" panel in Apps for active Codex and Copilot executors: quota plan, one-use approval, Stop between levels, and per-level results.
 - Added human-reviewed CLI recipes for unknown command-line apps, with guarded help reading, optional AI drafts and one-use activation.

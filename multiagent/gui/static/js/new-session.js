@@ -1878,7 +1878,8 @@ function SingleExecutorSession({
     ? { ...tracking.data.task, routings: (tracking.data.task.routings || []).filter((item) => Date.parse(item?.created_at) >= run.clickedAt) }
     : tracking.data?.task || null;
   const trackLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
-    failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage }) : null;
+    failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage,
+    progress: tracking.data?.progress ?? null }) : null;
   const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
   let answerBubble = null;
@@ -1909,7 +1910,8 @@ function SingleExecutorSession({
   }
   if (trackLine && !(turns && trackLine.phase === "done")) {
     thread.push({ id: "track", role: "bot", className: "ns-track" + (trackLine.phase === "failed" ? " ns-track-failed" : ""),
-      body: html`<span class="ns-track-state" key=${trackLine.phase}>${trackLine.text}</span>${trackStarted !== null
+      body: html`<span class="ns-track-state" key=${trackLine.phase + (trackLine.step || "")}>${trackLine.announce || trackLine.text}</span>${trackLine.announce
+        ? html`<span class="ns-track-tokens" aria-hidden="true">${trackLine.text.slice(trackLine.announce.length)}</span>` : null}${trackStarted !== null
         ? html`<${TrackClock} started=${trackStarted} />` : null}` });
   }
   // The plain «Status» and «Last attempt» lines a failed (or paused) run showed in simple mode stay, as a small bubble

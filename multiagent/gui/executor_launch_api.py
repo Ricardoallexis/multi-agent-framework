@@ -3,6 +3,7 @@
 """Token-protected, explicitly approved launches from "Single session"."""
 from __future__ import annotations
 
+import json
 from uuid import uuid4
 
 import anyio
@@ -11,6 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from ..executors.effort_levels import valid_model_shape
 from ..services.errors import INVALID_REQUEST, ServiceError
+from ..services.executor_progress import MAX_TOKENS, PROGRESS_EVENT, STEP_CODES, UNKNOWN
 from ..services.executors import ROUTING_EVENT
 from ..services.limits import LIMIT_REASONS, limit_notice
 from ..services.session_titles import short_title, task_title
@@ -64,6 +66,31 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                 "SELECT seq, cause, created_at FROM team_events WHERE task_id=? AND type=? ORDER BY seq",
                 (task_id, "task.changes_requested"))]
 
+    def _progress(task_id: str, attempt: object) -> dict | None:
+        """UX-T17b: the last ``executor.progress`` of the attempt in course, as ``{step, tokens_in, tokens_out, at}``, or None.
+
+        Read only. The step is one code of the closed list and the tokens are whole numbers in range; anything else is
+        passed on as ``unknown`` or null, never as it came. The event's own fields are never copied.
+        """
+        def _tokens(value: object) -> int | None:
+            return value if type(value) is int and 0 <= value <= MAX_TOKENS else None
+
+        with services.tasks.store.db.connect() as conn:
+            rows = conn.execute("SELECT payload_json, created_at FROM team_events WHERE task_id=? AND type=? ORDER BY seq DESC",
+                                (task_id, PROGRESS_EVENT))
+            for row in rows:
+                try:
+                    payload = json.loads(row["payload_json"])
+                except ValueError:
+                    continue
+                if not isinstance(payload, dict) or payload.get("attempt") != attempt:
+                    continue
+                step = payload.get("step")
+                return {"step": step if step in STEP_CODES else UNKNOWN,
+                        "tokens_in": _tokens(payload.get("tokens_in")), "tokens_out": _tokens(payload.get("tokens_out")),
+                        "at": row["created_at"]}
+        return None
+
     def launch_status(task_id: str):
         status = services.executors.status(task_id)
         all_results = services.envelopes.list_results(task_id, latest_only=False)
@@ -98,6 +125,8 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         status["request"] = {"title": task_title(task), "objective": task.get("objective") or "",
                              "executor_id": routing.get("executor_id"), "model": routing.get("model"),
                              "effort": routing.get("effort"), "folder_id": continuity.get("folder_id")}
+        # UX-T17b: the step the app is on now (read only; null when the app gives none), for the line of the chat.
+        status["progress"] = _progress(task_id, task.get("attempt"))
         changes = _changes(task_id)
         turns = [{"by": "person", "text": task.get("objective") or "", "at": task["created_at"]}]
         attempts = {item.get("attempt"): item for item in status["task"]["attempts"]}
