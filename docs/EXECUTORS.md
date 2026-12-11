@@ -125,6 +125,13 @@ Turning an executor on is the person's decision, made in the GUI, one executor a
 The routes are `GET /gui/api/executors/activations`, `POST /gui/api/executors/{id}/activation`, `.../activate`,
 `.../deactivate` and `POST /gui/api/executors/stop-all` (see [Operator GUI](GUI.md#views)).
 
+**Stopping one run.** `POST /gui/api/executors/launch/{task_id}/stop` requires the GUI token and an empty JSON body. It
+asks the task's active executor attempt to cancel, whether the availability policy is on or not, and answers
+`{"stopped": false}` when no program is running. The existing process runner stops the process tree without a shell. The
+attempt records its usual `cancelled` outcome and the task is left paused; work already written stays. A single stop
+neither pauses the app nor writes agy's kill switch. **Apagar todos** (`stop-all`) also finds the runs that are not in
+the background and keeps its pause and kill switch.
+
 ## The secret gate before a launch
 
 Every launch and every resume of a task passes the [secret gate](security/secret-gate.md) first, whatever the

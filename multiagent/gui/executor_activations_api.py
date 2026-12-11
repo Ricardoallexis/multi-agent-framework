@@ -36,6 +36,10 @@ def add_executor_activation_routes(api: APIRouter, services: Any) -> None:
     async def stop_all(body: EmptyBody):
         return await anyio.to_thread.run_sync(activations().stop_all)
 
+    @api.post("/executors/launch/{task_id}/stop")
+    async def stop_one(task_id: str, body: EmptyBody):
+        return await anyio.to_thread.run_sync(activations().stop_one, task_id)
+
     @api.post("/executors/{executor_id}/activation")
     async def request_activation(executor_id: str, body: EmptyBody):
         result = await anyio.to_thread.run_sync(activations().request, executor_id)

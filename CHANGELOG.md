@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- Executors: a GUI-token-protected `POST /gui/api/executors/launch/{task_id}/stop` cancels one active run, including an inline run with availability off, and `stop-all` now finds inline runs too. The attempt keeps its usual cancelled outcome, and a single stop leaves the app's activation and agy's kill switch alone (EXA-T22, server).
 - GUI: the server can ask another app, or the same app with another model, to review a launch (`POST /gui/api/executors/launch/{task_id}/review`) and record the person's decision (`…/review/decision`); a refused or cancelled reviewer can be asked again, only the current attempt counts, and the launch status reports its `review` (ORQ-T71b).
 - GUI: work split into two or more tasks shows a read-only progress view in the project's Overview and above a task group's list: one piece per task, the weighted percent, what runs now and on which app, what waits for the person, what is next and a short note per task (PRY-T16b).
 - GUI: an executor chat offers «Accept» under a submitted result that waits for review; one confirmation reads the task's current revision and accepts it, and a revision conflict shows a message and reads the task again instead of posting twice (GUI5-T41).

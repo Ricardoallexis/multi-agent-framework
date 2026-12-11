@@ -652,6 +652,10 @@ class ExecutorActivationServices:
         if callable(close_all):
             close_all()
 
+    def stop_one(self, task_id: str) -> dict[str, bool]:
+        """Stop one active attempt, leaving its app activation and kill switch alone."""
+        return {"stopped": self._services.executors.background.cancel(task_id)}
+
     def stop_all(self) -> dict[str, Any]:
         """"Turn all off": stop what runs, pause every activation and write the agy kill switch."""
         paused: list[str] = []
@@ -669,7 +673,7 @@ class ExecutorActivationServices:
                         reason="stopped_by_person")
         self._close_acp_sessions()
         background = self._services.executors.background
-        stopped = [item["task_id"] for item in background.active() if background.cancel(item["task_id"])]
+        stopped = [item["task_id"] for item in background.active() if self.stop_one(item["task_id"])["stopped"]]
         kill = self._write_kill_switch()
         return {"stopped_tasks": stopped, "paused": paused, "kill_switch": kill}
 

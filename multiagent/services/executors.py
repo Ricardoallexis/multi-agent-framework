@@ -677,6 +677,7 @@ class BackgroundAttempts:
         self._limit = limit
         self._lock = threading.Lock()
         self._active: dict[str, BackgroundAttempt] = {}
+        self._inline: set[str] = set()
         self._closed = False
         _REGISTRIES.add(self)
 
@@ -689,17 +690,28 @@ class BackgroundAttempts:
             if task_id in self._active:
                 raise _conflict("background_attempt_active", f"{task_id} already has an attempt in the background",
                                 task_id=task_id)
-            if len(self._active) >= self._limit:
+            if len(self._active) - len(self._inline) >= self._limit:
                 raise _conflict("background_capacity", f"{self._limit} attempts already run in the background; "
                                 "wait for one to end", limit=self._limit)
             attempt = BackgroundAttempt(task_id, executor_id)
             self._active[task_id] = attempt
             return attempt
 
+    def track_inline(self, task_id: str, executor_id: str) -> BackgroundAttempt:
+        """Keep an inline run cancellable without applying the background capacity or closed state."""
+        with self._lock:
+            if task_id in self._active:
+                raise _conflict("background_attempt_active", f"{task_id} already has an active attempt", task_id=task_id)
+            attempt = BackgroundAttempt(task_id, executor_id)
+            self._active[task_id] = attempt
+            self._inline.add(task_id)
+            return attempt
+
     def release(self, attempt: BackgroundAttempt) -> None:
         with self._lock:
             if self._active.get(attempt.task_id) is attempt:
                 del self._active[attempt.task_id]
+                self._inline.discard(attempt.task_id)
 
     def get(self, task_id: str) -> BackgroundAttempt | None:
         with self._lock:
@@ -1994,7 +2006,8 @@ class ExecutorServices:
         self._preflight(plan, request, resume_session)
         cause = f"executor {mode} in {plan.executor_id}"
         # A place in the background is taken before the task changes, so a refusal leaves the task as it was.
-        background = self.background.reserve(task_id, plan.executor_id) if policy is not None else None
+        background = (self.background.reserve(task_id, plan.executor_id) if policy is not None
+                      else self.background.track_inline(task_id, plan.executor_id))
         try:
             view = self._enter_running(task, actor, cause, hold=held, mode=mode, trigger=trigger, drift=drift,
                                        executor_id=plan.executor_id)
@@ -2006,6 +2019,7 @@ class ExecutorServices:
         except BaseException:
             if background is not None:
                 self.background.release(background)
+                background.done.set()
             raise
 
         def call(launch_request: ExecutorLaunchRequest) -> _Attempt:
@@ -2019,8 +2033,13 @@ class ExecutorServices:
                          recorded=recorded, trigger=trigger, prior=prior, permission=permission, workdir=workdir,
                          request=request, claude_session_id=claude_session_id, cause=cause, mode=mode, view=view,
                          call=call)
-        if background is None or policy is None:
-            return self._finish_attempt(launch, self._call_with_watch(launch))
+        if policy is None:
+            background.attempt = int(view["attempt"])
+            try:
+                return self._finish_attempt(launch, self._call_with_watch(launch, background=background))
+            finally:
+                self.background.release(background)
+                background.done.set()
         if isinstance(turn, _TurnToken):
             turn.handed = True                     # PAR-T03: the attempt in the background gives the place back when it ends
             launch.turn = turn
