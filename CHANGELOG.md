@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- ORQ-T72a: When another app reviews a launch, the author now reads that review in read-only mode and sums up what it found and what it recommends. You confirm the chain once and decide at the end; Stop ends it (a step already running in another window finishes and keeps its result, but nothing starts after it), and nothing starts again on its own after a restart. Switching apps for quota applies to the reviewer and the analysis, never to the author.
 - GUI5-T53: «More tools» in Settings has a pin toggle per tool, in simple and advanced mode; pinned tools show once under a «Pinned» section of the sidebar at once, share the «Sidebar» block's storage and are released by «Reset».
 - GUI: the test-model badge says «Test» («Prueba») and its title explains that only framework models are synthetic; the GUI keeps reading real Copilot and agy quota signals in that mode, so an activated Copilot can be offered for review (GUI5-T44).
 - GUI: Apps and models can save Gemini and OpenAI API keys to the local environment file in both modes, with explicit OpenAI activation and a restart notice; simple mode names no setting or file (GUI5-T43).

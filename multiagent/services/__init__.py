@@ -65,6 +65,7 @@ from .project_folders import ProjectFolderServices
 from .projects import ProjectServices
 from .reports import build_run_report, render_run_report_markdown
 from .review_requests import ReviewRequestServices
+from .review_chain import ReviewChainServices
 from .runs import RunServices
 from .sessions import SessionServices
 from .tasks import TaskServices
@@ -143,6 +144,7 @@ class ApplicationServices:
         self.gates = GateServices(self)
         self.envelopes = EnvelopeServices(self)
         self.review_requests = ReviewRequestServices(self)   # ORQ-T71a: creates a reviewer task, launches nothing
+        self.review_chain = ReviewChainServices(self)
         self.evaluation = EvaluationServices(self)
         # The executor service goes first: its adapters (with its session guard) are what the assignment registry loads.
         self.executors = ExecutorServices(self)

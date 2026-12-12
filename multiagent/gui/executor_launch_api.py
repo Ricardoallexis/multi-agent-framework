@@ -62,6 +62,7 @@ class ExecutorReviewBody(BaseModel):
     # is only checked for its shape here; it grants nothing and names nothing.
     launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     confirmed: StrictBool = False
+    analyze: StrictBool = False
     accept_quota_warning: StrictBool = False
 
 
@@ -218,6 +219,13 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         # UX-T17b: the step the app is on now (read only; null when the app gives none), for the line of the chat.
         status["progress"] = _progress(task_id, task.get("attempt"))
         status["review"] = _review_status(task_id, task)      # ORQ-T71b: the reviewer of this task, or whom it reviews
+        status["chain"] = services.review_chain.status(task_id)
+        parent = services.review_chain._author_of(task_id)
+        if parent:
+            parent_chain = services.review_chain.status(parent)
+            if parent_chain and parent_chain["analysis_task_id"] == task_id:
+                status["review"] = {"analyzes": parent,
+                                    "review": parent_chain["plan"]["reviewer"]["task_id"]}
         changes = _changes(task_id)
         turns = [{"by": "person", "text": task.get("objective") or "", "at": task["created_at"]}]
         attempts = {item.get("attempt"): item for item in status["task"]["attempts"]}
@@ -490,9 +498,22 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         # error ``run_task`` gives, so nothing is created: the reviewer's id is fixed per attempt and a cancelled one could
         # never be asked again. Quota and a busy agy are only known by the start itself, which cancels the reviewer.
         await anyio.to_thread.run_sync(lambda: services.executors._executor(body.executor_id))
+        if body.analyze:
+            services.review_chain.plan(task_id, review_task_id(task_id, author["attempt"]),
+                                       body.executor_id, model, actor=REVIEW_ACTOR, confirmed_ref=body.launch_ref)
+            if not services.review_requests.enforces_read_only(body.executor_id):
+                services.review_chain.stop_reason(task_id, "no_read_only")
+                raise ServiceError("no_read_only", "This executor cannot enforce a read-only review.", status=409)
         asked = services.review_requests.request_review(task_id, actor=REVIEW_ACTOR)
-        result = await _start(asked["review_task_id"], body.executor_id, model, effort, body.accept_quota_warning,
-                              only_unstarted=True)
+        try:
+            result = await _start(asked["review_task_id"], body.executor_id, model, effort, body.accept_quota_warning,
+                                  only_unstarted=True)
+        except ServiceError as exc:
+            if body.analyze:
+                services.review_chain.stop_reason(task_id, "start_refused", exc.code)
+            raise
+        if body.analyze and services.tasks.get_task(asked["review_task_id"])["attempt"] == 0:
+            services.review_chain.stop_reason(task_id, "start_refused")
         if (isinstance(result, dict) and result.get("outcome") == "running") or (
                 result is None and services.tasks.get_task(asked["review_task_id"])["state"] == "running"):
             response.status_code = 202
@@ -532,6 +553,10 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                     raise
                 raise ServiceError("invalid_state", "The review has no result to send back.", status=409,
                                    details={"reason": "review_not_ready", "review_task_id": reviewer_id}) from exc
+            chain = services.review_chain.status(task_id)
+            if chain and chain.get("analysis_result"):
+                analysis = chain["analysis_result"]
+                refs.append(result_ref(chain["analysis_task_id"], analysis["attempt"]))
         if reviewer["state"] == "submitted":
             task_services.review_task(services.tasks, reviewer_id, "accept", actor=REVIEW_ACTOR,
                                       expected_revision=reviewer["revision"])
@@ -542,6 +567,11 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise ServiceError(exc.code, exc.message, status=exc.status,
                                details={**exc.details, "reviewer_accepted": True, "review_task_id": reviewer_id}) from exc
         return {"task_id": task_id, "review_task_id": reviewer_id, "action": body.action, "status": launch_status(task_id)}
+
+    @api.post("/executors/launch/{task_id}/chain/stop")
+    def stop_launch_chain(task_id: str):
+        _launch_author(task_id)
+        return services.review_chain.stop(task_id)
 
     @api.get("/executors/launch/{task_id}")
     def get_launch_status(task_id: str):
@@ -572,7 +602,16 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             continuity = task.get("continuity") or {}
             hold = continuity.get("hold") if isinstance(continuity.get("hold"), dict) else {}
             executor_id = routed.get(task_id) or hold.get("executor_id") or None
+            parent_task_id = services.review_chain._author_of(task_id)
+            chain = services.review_chain.status(parent_task_id) if parent_task_id else None
+            role = ("review" if chain and chain["plan"]["reviewer"]["task_id"] == task_id else
+                    "analysis" if chain else None)
+            if role is None:
+                match = re.fullmatch(r"(.+)-review-[0-9]+(?:-[0-9]+)?", task_id)
+                if match and _task_exists(services, match.group(1)):
+                    parent_task_id, role = match.group(1), "review"
             launches.append({"task_id": task_id, "title": task_title(task), "state": task["state"], "status": task["status"],
+                             "parent_task_id": parent_task_id, "role": role,
                              "folder_id": continuity.get("folder_id"),
                              "executor_id": executor_id, "executor_label": _executor_label(executor_id),
                              "created_at": task["created_at"], "updated_at": task["updated_at"]})

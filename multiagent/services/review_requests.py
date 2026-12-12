@@ -125,6 +125,23 @@ class ReviewRequestServices:
     def __init__(self, services: ApplicationServices):
         self._services = services
 
+    def enforces_read_only(self, executor_id: str) -> bool:
+        """Whether the selected built-in adapter enforces a read-only run.
+
+        Generic recipes are deliberately excluded: their flags have no verified
+        semantics. A prompt alone is likewise insufficient evidence.
+        """
+        from ..executors.antigravity import AntigravityAdapter
+        from ..executors.claude import ClaudeAdapter
+        from ..executors.codex import CodexExecutorAdapter
+        from ..executors.copilot import CopilotAdapter
+
+        try:
+            _descriptor, adapter, _declaration = self._services.executors._executor(executor_id)
+        except ServiceError:
+            return False
+        return type(adapter) in (AntigravityAdapter, ClaudeAdapter, CodexExecutorAdapter, CopilotAdapter)
+
     def _result(self, task_id: str, attempt: int) -> dict[str, Any] | None:
         if attempt < 1:
             return None

@@ -1837,6 +1837,8 @@ class ExecutorServices:
                                  accept_quota_warning=accept_quota_warning, turn=turn)
         finally:
             self._turns.release(turn)
+            if turn is None or not turn.handed:
+                self._services.review_chain.after_attempt(task_id)
 
     @service_errors
     def resume_task(self, task_id: str, model: str | None = None, effort: str | None = None,
@@ -1902,6 +1904,8 @@ class ExecutorServices:
                                    trigger=trigger, drift=drift, turn=turn)
         finally:
             self._turns.release(turn)
+            if turn is None or not turn.handed:
+                self._services.review_chain.after_attempt(task_id)
         result["context_handoff"] = handoff
         return result
 
@@ -2171,6 +2175,7 @@ class ExecutorServices:
                 _logger.exception("the inbox could not finish the interrupt of %s", launch.task["id"])
             self.background.release(background)
             self._turns.release(launch.turn, final=True)
+            self._services.review_chain.after_attempt(launch.task["id"])
             background.done.set()
 
     def _record_background_failure(self, launch: _Launch, background: BackgroundAttempt,
