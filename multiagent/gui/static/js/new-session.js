@@ -488,7 +488,7 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
   };
   const close = () => { setOpen(false); button.current?.focus(); };
   async function load() {
-    setList({ folders: null, error: null });
+    setList((current) => ({ ...current, error: null }));
     try {
       const data = await apiGet(FOLDERS_PATH, token);
       if (!alive.current) return;
@@ -497,7 +497,7 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
       if (onList) onList(folders);
       // The chosen folder is shown as the list has it now (moved, unplugged or gone from the list).
       if (folder) onFolder(folders.find((item) => item.id === folder.id) || null);
-    } catch (failure) { if (alive.current) setList({ folders: [], error: asError(failure) }); }
+    } catch (failure) { if (alive.current) setList((current) => ({ folders: current.folders || [], error: asError(failure) })); }
   }
   function toggle() {
     if (open) { setOpen(false); return; }
@@ -780,6 +780,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   // with an office chosen (only the Coordinator uses it).
   const simpleBox = currentMode() === "simple";
   const [menuOpen, setMenuOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [overLimit, setOverLimit] = useState(false);
+  const textarea = useRef(null);
   const menuButton = useRef(null);
   const menuBox = useRef(null);
   const lastResetKey = useRef(resetKey);
@@ -788,6 +791,13 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
   const plusStarters = showStarters && !simpleBox;
   const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable;
+  useEffect(() => {
+    const box = textarea.current;
+    if (!box) return;
+    const line = typeof getComputedStyle === "function" ? Number.parseFloat(getComputedStyle(box).lineHeight) || 24 : 24;
+    const limit = Math.min(line * 8 + 8, (window.innerHeight || 720) * .4);
+    setOverLimit(box.scrollHeight > limit + 1);
+  }, [task, expanded]);
   useEffect(() => { if (hidden || !menuAvailable) setMenuOpen(false); }, [hidden, menuAvailable]);
   // GUI5-T37: the open «＋» menu also closes with a press outside it and its button (the same pattern as SinglePicker).
   useEffect(() => {
@@ -815,13 +825,16 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     </div>
     <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label></div>
-    <textarea id="ns-composer-input" ref=${inputRef} rows=${rows} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
+    <textarea id="ns-composer-input" ref=${(node) => { textarea.current = node; if (inputRef) inputRef.current = node; }}
+      class=${expanded ? "ns-composer-expanded" : ""} rows=${2} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
       aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
       onInput=${(event) => { setMenuOpen(false); onTask(event.target.value); }} onKeyDown=${(event) => {
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
           event.preventDefault(); if (!event.repeat) onSubmit(event.currentTarget.value);
         }
       }}></textarea>
+    ${overLimit && !expanded && html`<button type="button" class="ns-composer-expand"
+      title=${t("new_session.composer_expand_help")} ...${helpFor("chat.composer")} onClick=${() => setExpanded(true)}>${t("new_session.composer_expand")}</button>`}
     ${error && html`<p id="ns-composer-error" class="field-error" role="alert">${error}</p>`}
     <div class="ns-box-controls">
       <div class="ns-control-slot ns-plus-slot" hidden=${!menuAvailable} onKeyDown=${(event) => {
@@ -1446,9 +1459,10 @@ function ReportCard({ result, token }) {
       ? t("new_session.report.verdict." + verdict) : verdict}</strong></p>` : null}
     ${risks.length ? html`<div><strong>${t("new_session.report.risks")}</strong><ul>${risks.map((risk) => html`<li>${risk}</li>`)}</ul></div>` : null}
     ${usage.length ? html`<div><strong>${t("new_session.report.usage")}</strong><dl>${usage.map(([key, value]) => html`<dt>${key}</dt><dd>${value}</dd>`)}</dl></div>` : null}
-    ${paths.length ? html`<div><strong>${t("new_session.report.paths")}</strong><ul>${paths.map((path, index) => html`<li key=${index}>${path}
-      <button type="button" class="btn secondary" disabled=${!reportArtifactUrl(path, result.task_id)}
-        ...${helpFor("chat.executor_launch", { scope: "report-" + index })} onClick=${() => read(path)}>${t("new_session.report.open")}</button>
+    ${paths.length ? html`<div><strong>${t("new_session.report.paths")}</strong><ul>${paths.map((path, index) => html`<li key=${index}>
+      <a class="ns-report-link" href=${reportArtifactUrl(path, result.task_id) || "#"}
+        ...${helpFor("chat.executor_launch", { scope: "report-" + index })}
+        onClick=${(event) => { event.preventDefault(); read(path); }}>${path}</a>
       <${Help} topic="chat.executor_launch" scope=${"report-" + index} compact=${true} /></li>`)}</ul></div>` : null}
     ${viewer ? html`<div role="status"><strong>${viewer.path}</strong>
       ${viewer.loading ? html`<p>${t("new_session.report.loading")}</p>` : viewer.error ? html`<p>${t("new_session.report.unavailable")}</p>`
@@ -1730,6 +1744,7 @@ function SingleExecutorSession({
   const followGate = useRef(null);                 // UX-T16b: the attempt a running follow-up started from; a late read of it is ignored
   const posting = useRef(false);                   // GUI5-T38: one launch POST at a time (two clicks, a repeated Enter)
   const ownAddress = useRef("");                   // GUI5-T39b: the chat's address this screen put in the bar
+  const [choiceInfoOpen, setChoiceInfoOpen] = useState(false);
 
   useEffect(() => {
     if (reopenId) return undefined;                // GUI5-T39b: a reopened chat chooses nothing
@@ -2119,6 +2134,7 @@ function SingleExecutorSession({
   }
 
   function startOver() {   // GUI5-T30: after a launch, a clean screen with the same executor, model and effort
+    setChoiceInfoOpen(false);
     if (reopenId) { navigate(NEW_SECTION); return; }   // GUI5-T39b: a reopened chat goes back to «#new»
     setLaunched(null);
     setRun(null);
@@ -2187,7 +2203,11 @@ function SingleExecutorSession({
   // GUI5-T39b: a reopened chat approves nothing: «Where» names only what its launch used, with no quota.
   const whereSummary = reopenId ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
     folder ? folderExecutorWhereText(folder) : t("new_session.where_folder_none")].filter(Boolean).join(" · ");
-  const executorControl = html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
+  const executorControl = launched ? html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
+    <button type="button" id="ns-executor-trigger" class="ns-auto-trigger"
+      title=${t("new_session.chat_choice_locked")} aria-expanded=${choiceInfoOpen ? "true" : "false"} ...${helpFor("chat.executor_launch")}
+      onClick=${() => setChoiceInfoOpen((value) => !value)}>${pillText}</button>
+    </div></div>` : html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
     label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched || reopenId)} ownFocus=${true}
     onOpen=${() => setMenuSeq((value) => value + 1)} content=${(close, open) => html`<${ExecutorMenu} key=${menuSeq}
       rows=${menuRows} selectedId=${executorId} busy=${busy} active=${open} close=${close}
@@ -2355,6 +2375,20 @@ function SingleExecutorSession({
         })}
       </details>`}
     </section>`}
+    ${canFollow && html`<div class="ns-follow-meta">
+      <a href=${NEW_ADDRESS} onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.follow_up_long")}</a>
+      ${followText.length >= FOLLOW_UP_COUNTER_FROM && html`<p class=${"ns-follow-counter muted small" + (followText.length >= FOLLOW_UP_MAX ? " ns-follow-counter-full" : "")}
+        aria-live="polite">${t("new_session.follow_up_counter", { used: followText.length, max: FOLLOW_UP_MAX })}</p>`}
+    </div>`}
+    ${launched && choiceInfoOpen && html`<p class="ns-chat-choice-note" role="status">
+      ${t("new_session.chat_choice_locked")} <a href=${NEW_ADDRESS}
+        ...${helpFor("chat.restart")} onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.exec_new_session")}</a>
+      <${Help} topic="chat.restart" compact=${true} /></p>`}
+    ${launched && html`<div class="ns-tools">
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
+        onClick=${startOver}>${t("new_session.start_over")}</button>
+      <${Help} topic="chat.restart" compact=${true} />
+    </div>`}
     <${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
       onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
       label=${t("new_session.task")} placeholder=${canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
@@ -2370,19 +2404,8 @@ function SingleExecutorSession({
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
-    ${canFollow && html`<div class="ns-follow-meta">
-      <a href=${NEW_ADDRESS} onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.follow_up_long")}</a>
-      ${followText.length >= FOLLOW_UP_COUNTER_FROM && html`<p class=${"ns-follow-counter muted small" + (followText.length >= FOLLOW_UP_MAX ? " ns-follow-counter-full" : "")}
-        aria-live="polite">${t("new_session.follow_up_counter", { used: followText.length, max: FOLLOW_UP_MAX })}</p>`}
-    </div>`}
-    <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${mock} summary=${whereSummary} />
+    <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${false} summary=${whereSummary} />
     ${welcome && followUp}
-    ${mock && !simple && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
-    ${launched && html`<div class="ns-tools">
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
-        onClick=${startOver}>${t("new_session.start_over")}</button>
-      <${Help} topic="chat.restart" compact=${true} />
-    </div>`}
   </div>`;
 }
 

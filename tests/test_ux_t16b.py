@@ -356,7 +356,7 @@ def test_a_reopened_submitted_chat_can_go_on_and_a_running_one_cannot():
     assert out["submitted"]["classes"] == ["ns-msg ns-user", "ns-msg ns-bot ns-executor-response"]
     assert out["submitted"]["body"] == {"task": "Add a test", "executor_id": "codex_cli", "model": "gpt-test",
                                         "effort": None, "confirmed": True, "follow_up_of": TASK_ID}
-    assert out["submitted"]["pill"] is True                          # the app stays read-only: no change of app or model
+    assert out["submitted"]["pill"] is False                         # the chip explains how to start a new chat; no app or model change
     assert out["working"]["box"]["disabled"] is True and out["working"]["state"].startswith("Working")
     assert out["working"]["startOver"] is True and out["working"]["counter"] is False
     assert out["console"] == []

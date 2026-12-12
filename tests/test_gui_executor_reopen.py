@@ -138,7 +138,7 @@ def test_a_finished_launch_reopens_with_the_persons_text_done_and_the_answer_and
     assert out["later"] == {"reads": 0, "writes": 0, "first": 1}               # it ended: no polling, nothing written
     # The chat is named by its title; the pill shows the app, model and effort of the launch and cannot be opened.
     assert out["heading"] == "Fix the page title"
-    assert out["pill"] == "Codex · gpt-test · " + words["high"] and out["pillDisabled"] is True
+    assert out["pill"] == "Codex · gpt-test · " + words["high"] and out["pillDisabled"] is False
     assert out["where"].endswith("Codex · gpt-test · " + words["high"]) and "%" not in out["where"]   # no quota figure
     assert out["box"] == "" and out["typing"] is False and out["send"] is True   # UX-T16b: a submitted chat takes a follow-up; no text, no arrow
     assert out["startOver"] is True and out["welcome"] is False
@@ -329,7 +329,7 @@ def test_new_session_from_a_live_chat_gives_a_fresh_composer_and_its_address_ope
     assert fresh["replaced"] == [out["live"]["hash"]] and fresh["posts"] == out["posts"] == 1   # no second launch
     assert fresh["readsAfter"] == 0
     again = out["again"]
-    assert again["state"] == out["words"]["working"] and again["you"].endswith("and check the footer.") and again["box"] is True and again["pill"] is True
+    assert again["state"] == out["words"]["working"] and again["you"].endswith("and check the footer.") and again["box"] is True and again["pill"] is False
     assert out["console"] == []
 
 
