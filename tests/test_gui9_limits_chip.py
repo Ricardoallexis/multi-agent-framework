@@ -70,28 +70,26 @@ def test_rows_come_from_apps_that_report_a_percentage_and_the_chip_shows_the_clo
 
 
 @needs_node
-def test_detail_text_in_spanish_keeps_used_left_reset_and_age_and_says_limit_reached():
+def test_popover_bar_names_in_spanish_include_window_and_reset():
     out = run_node("""
       const rows = Object.fromEntries(m.appLimitRows(PAYLOAD).map((r) => [r.id, r]));
-      console.log(JSON.stringify({ copilot: m.rowDetail(rows.copilot_cli, NOW), agy: m.rowDetail(rows.antigravity_cli, NOW),
-        aria: m.rowAria(rows.copilot_cli), now: m.ageText("2026-10-11T12:00:00Z", NOW), hours: m.ageText("2026-10-11T09:00:00Z", NOW),
-        days: m.ageText("2026-10-08T12:00:00Z", NOW), unknown: m.ageText("not a date", NOW) }));
+      console.log(JSON.stringify({ copilot: m.barAria(rows.copilot_cli, rows.copilot_cli.bars[0]),
+        agy: m.barAria(rows.antigravity_cli, rows.antigravity_cli.bars[0]), aria: m.rowAria(rows.copilot_cli) }));
     """)
-    assert out["copilot"] == "72 % usado (queda 28 %) · reinicia el 11 oct, 21:00 · comprobado hace 4 min"
-    assert out["agy"] == "Límite alcanzado · comprobado hace 3 h"
+    assert out["copilot"] == "Copilot CLI, mes: 72 % usado, se reinicia a las 21:00"
+    assert out["agy"] == "Antigravity (agy), Gemini, 5 horas: 100 % usado"
     assert out["aria"] == "Copilot CLI: 72 % usado"
-    assert out["now"] == "comprobado hace un momento"
-    assert out["hours"] == "comprobado hace 3 h" and out["days"] == "comprobado hace 3 d" and out["unknown"] == ""
 
 
 @needs_node
-def test_detail_text_follows_the_active_language():
+def test_popover_bar_names_follow_the_active_language():
     out = run_node("""
       const rows = Object.fromEntries(m.appLimitRows(PAYLOAD).map((r) => [r.id, r]));
-      console.log(JSON.stringify({ copilot: m.rowDetail(rows.copilot_cli, NOW), agy: m.rowDetail(rows.antigravity_cli, NOW) }));
+      console.log(JSON.stringify({ copilot: m.barAria(rows.copilot_cli, rows.copilot_cli.bars[0]),
+        agy: m.barAria(rows.antigravity_cli, rows.antigravity_cli.bars[0]) }));
     """, lang="en-US")
-    assert out["copilot"] == "72 % used (28 % left) · resets Oct 11, 21:00 · checked 4 min ago"
-    assert out["agy"] == "Limit reached · checked 3 h ago"
+    assert out["copilot"] == "Copilot CLI, month: 72 % used, resets at 21:00"
+    assert out["agy"] == "Antigravity (agy), Gemini, 5 hours: 100 % used"
 
 
 @needs_node
@@ -148,7 +146,7 @@ def test_slot_mounts_the_chip_and_the_chip_only_reads():
 
 def test_the_chip_bars_are_progress_elements_with_a_spoken_percentage():
     chip = (JS / "limits-chip.js").read_text(encoding="utf-8")
-    assert chip.count("<progress") == 2 and chip.count("aria-label=${rowAria(") == 2
+    assert chip.count("<progress") == 2 and chip.count("aria-label=${rowAria(") == 1 and "aria-label=${label} title=${label}" in chip
     css = (STATIC_DIR / "panels.css").read_text(encoding="utf-8")
     block = css[css.index("/* GUI4-T10"):]
     assert ".limits-popover" in block and "100dvh" in block and "CanvasText" in block and "var(--panel)" in block and "min-height: var(--target)" in block and "style=" not in block
@@ -181,7 +179,6 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
       document.removeEventListener = () => {};
       const { setLanguage } = await import(__I18N__);
       const { setCurrentMode } = await import(__MODE__);
-      const { rowDetail } = await import(__LIMITS_MODEL__);
       const { LimitsChip } = await import(__LIMITS_CHIP__);
       const { render, html } = await import(__PREACT__);
       const payload = { connections: [
@@ -207,13 +204,11 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
           await waitUntil(() => !allElements(root).find((node) => hasClass(node, "limits-popover")).hidden,
             5000, "limits popover in " + lang + " " + mode);
           const title = allElements(root).find((node) => hasClass(node, "quota-title"));
-          bars[mode] = { value, row: title.childNodes.filter((node) => node.localName === "span")[1].textContent.trim() };
+          bars[mode] = { value, row: title.childNodes.filter((node) => node.localName === "span")[0].textContent.trim() };
           render(null, root);
         }
-        const detail = rowDetail({ id: "copilot_cli", used: 72, remaining: 28, resetsAt: "2026-10-11T21:00:00Z",
-          checkedAt: "2026-10-11T11:56:00Z", limitReached: false }, Date.parse("2026-10-11T12:00:00Z"));
         results[lang] = { barVal: bars.advanced.value, simpleVal: bars.simple.value,
-          rowVal: bars.advanced.row, simpleRowVal: bars.simple.row, detail };
+          rowVal: bars.advanced.row, simpleRowVal: bars.simple.row };
       }
       console.log(JSON.stringify(results));
     """.replace("__PREACT__", preact).replace("__LIMITS_CHIP__", limits_chip) \
@@ -226,7 +221,5 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
     assert out["es"]["barVal"] == "72 % usado (queda 28 %)"
     assert out["en"]["simpleVal"] == "72 % used (28 % left)"          # UX-T01a: simple mode, the default
     assert out["es"]["simpleVal"] == "72 % usado (queda 28 %)"
-    assert out["en"]["rowVal"] == out["en"]["simpleRowVal"] == "72 % used (28 % left)"
-    assert out["es"]["rowVal"] == out["es"]["simpleRowVal"] == "72 % usado (queda 28 %)"
-    assert out["en"]["detail"] == "72 % used (28 % left) · resets Oct 11, 21:00 · checked 4 min ago"
-    assert out["es"]["detail"] == "72 % usado (queda 28 %) · reinicia el 11 oct, 21:00 · comprobado hace 4 min"
+    assert out["en"]["rowVal"] == out["en"]["simpleRowVal"] == "Copilot CLI"
+    assert out["es"]["rowVal"] == out["es"]["simpleRowVal"] == "Copilot CLI"

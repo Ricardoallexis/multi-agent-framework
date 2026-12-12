@@ -52,6 +52,9 @@
 .limit-bar::-webkit-progress-bar { background: var(--hover); }
 .limit-bar::-webkit-progress-value { background: var(--accent); border-radius: 999px; }
 .limit-bar::-moz-progress-bar { background: var(--accent); border-radius: 999px; }
+.limits-popover .limit-bar.warn { color: var(--warn); }
+.limits-popover .limit-bar.warn::-webkit-progress-value { background: var(--warn); }
+.limits-popover .limit-bar.warn::-moz-progress-bar { background: var(--warn); }
 .limit-bar.full { color: var(--bad); }
 .limit-bar.full::-webkit-progress-value { background: var(--bad); }
 .limit-bar.full::-moz-progress-bar { background: var(--bad); }
@@ -62,7 +65,10 @@
 .limits-popover .popover-head strong { flex: 1 1 auto; min-width: 0; }
 .limits-popover .icon-only { min-width: var(--target); justify-content: center; padding: 0; }
 .quota-row { padding: 10px 0; border-top: 1px solid var(--line); }
-.quota-title { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-weight: 500; }
+.quota-title { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
+.quota-row .limit-bar { min-width: 0; margin-top: 6px; }
+.quota-group { margin-top: 8px; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
+.quota-limit { margin: 6px 0 0; color: var(--bad); font-size: var(--fs-sm); }
 .quota-detail { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .limits-popover .btn.text { width: 100%; }
 .limit-chip:focus-visible, .limits-popover .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -127,6 +127,8 @@ class ConnectionServices:
         self._paths_cache: tuple[tuple[Any, ...], dict[str, dict[str, Any]]] | None = None
         self._acp_probe = acp_probe
         self._last: dict[str, dict[str, Any]] = {}
+        # Raw detector facts stay in process memory briefly so activation status can verify fingerprints without rerunning detection.
+        self._detected_facts: dict[str, tuple[datetime, dict[str, Any]]] = {}
         # GUI5-T35: one ``list()`` at a time (two at once measured the same apps twice), and one ``check()`` per row at a
         # time. Checks of different rows run together: the page asks for them in parallel.
         self._list_lock = threading.Lock()
@@ -690,6 +692,7 @@ class ConnectionServices:
         except Exception:
             fact = {}
         if fact:
+            self._detected_facts[app] = (self.clock().astimezone(timezone.utc), dict(fact))
             self._record_help(identifier, fact)
         row["executable_found"] = fact.get("executable_found", fact.get("detection") == "detected") if fact else None
         row["installed"] = row["executable_found"]

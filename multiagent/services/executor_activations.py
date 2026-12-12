@@ -411,16 +411,45 @@ class ExecutorActivationServices:
             return False
         return (connections._acp_probe_result or {}).get("status") != "compatible" or not fresh
 
+    def _recent_connection_report(self, *, require_fingerprints: bool = False) -> Mapping[str, Any] | None:
+        """Reuse recent detection facts; inactive apps can also use the summarized connection rows."""
+        connections = self._services.connections
+        now = connections.clock().astimezone(timezone.utc)   # same clock that stamped the rows and the facts
+        facts = []
+        for executor_id, app in _APPS.items():
+            row = connections._last.get(executor_id)
+            if not row or row.get("installed") is None:
+                return None
+            try:
+                age = (now - datetime.fromisoformat(row["checked_at"])).total_seconds()
+            except (KeyError, TypeError, ValueError):
+                return None
+            if age < 0 or age >= 60:
+                return None
+            cached = connections._detected_facts.get(app)
+            if cached and 0 <= (now - cached[0]).total_seconds() < 60:
+                facts.append(dict(cached[1]))
+            elif require_fingerprints:
+                return None
+            else:
+                facts.append({"app": app, "detection": "detected" if row["installed"] else "not_detected",
+                              "version": row.get("version"), "session": {"state": row.get("session", "unknown")}})
+        return {"contexts": {"packaged_process": {"apps": facts}}}
+
     def status(self) -> list[dict[str, Any]]:
         entries = self._read()
         searched = self._discovery_allowed()
         # GUI5-T35: one detection serves every check below (before, each active app and the missing ones measured again).
         report: Mapping[str, Any] | None = None
         if searched and any(executor_id not in entries or entries[executor_id]["paused"] is None for executor_id in _APPS):
-            try:
-                report = self._detect(self._chosen())
-            except Exception:  # noqa: BLE001
-                report = {}
+            # Active fingerprints need raw path/account facts. Inactive cards only need installed/session.
+            active_app = any(app in entries and entries[app]["paused"] is None for app in _APPS)
+            report = self._recent_connection_report(require_fingerprints=active_app)
+            if report is None:
+                try:
+                    report = self._detect(self._chosen())
+                except Exception:  # noqa: BLE001
+                    report = {}
         # A status refresh must expose drift even when no new launch was attempted.
         for executor_id, entry in entries.items():
             if entry["paused"] is None:

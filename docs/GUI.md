@@ -1497,6 +1497,8 @@ in simple mode they are one line, «Este paso se hace en modo avanzado» (help k
 `apps.advanced_step`). Simple mode shows no setting names, file names, or copy commands
 for these steps.
 
+**Apps and models loads fast; Usage limits shows bars (GUI5-T46).** Apps and models paints the cached connection snapshot immediately. Rows being checked show Checking until each check finishes. Recent checks less than 60 seconds old are reused when the page opens; Refresh and Check again always check again. Executor cards wait for activation status before offering Activate. If activation status cannot be loaded, the page says so and shows the connection based fallback. The Usage limits popover shows each app's usage bars, with five hours above weekly and grouped bars for agy. Bar names and reset times are available to assistive technology and on hover. A short Limit reached notice appears at the limit; View all shows the details. The footer chip keeps its used and left summary.
+
 ## Adding a view, a panel section or help texts
 
 Tasks that add to the GUI in parallel do not edit shared files (`index.html`,

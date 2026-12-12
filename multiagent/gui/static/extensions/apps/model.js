@@ -507,15 +507,15 @@ function tlsButton(button) {
   return { trust: button.trust, label: button.label };
 }
 
-// GUI5-T35: which rows the page measures after painting the snapshot: the ones nobody measured (`measured: false`) and the ones
-// measured before the page opened (`checked_at` older than `openedAt`). Same order as the payload.
-export function rowsToCheck(payload, openedAt) {
+// Which rows the page measures after painting the snapshot: unmeasured rows and checks at least 60 seconds old.
+// A person pressing Refresh forces every row. Same order as the payload.
+export function rowsToCheck(payload, openedAt, force = false) {
   const rows = Array.isArray(payload?.connections) ? payload.connections : [];
   const opened = Date.parse(openedAt);
   return rows.filter((row) => row && (EXECUTOR_IDS.includes(row.id) || MODEL_IDS.includes(row.id))).filter((row) => {
     if (row.measured === false) return true;
     const checked = Date.parse(row.checked_at);
-    return Number.isNaN(checked) || Number.isNaN(opened) || checked < opened;
+    return force || Number.isNaN(checked) || Number.isNaN(opened) || opened - checked >= 60000;
   }).map((row) => row.id);
 }
 
@@ -553,7 +553,7 @@ export function markRows(payload, ids, state) {
   }) };
 }
 
-function buildEntry(row, kind, setupStatus, mode, activation = null) {
+function buildEntry(row, kind, setupStatus, mode, activation = null, activationsLoaded = true) {
   const checking = row.ui_state === "checking";
   const checkFailed = row.ui_state === "failed";
   const blank = row.measured === false;   // GUI5-T35: nothing is known about this row yet, so nothing of it is drawn
@@ -562,7 +562,8 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
   const activationRow = kind === "executor" ? activation : null;
   const unsearched = isUnsearched(row);   // EXA-T05: «Not searched yet» says nothing about the app: no activation state is drawn
   const notMeasured = wasNotMeasured(row) && kind === "executor";
-  const activationViewModel = kind === "executor" && !unsearched && !blank ? activationView(row, activationRow) : null;
+  const activationPending = kind === "executor" && !activationsLoaded && !unsearched;
+  const activationViewModel = kind === "executor" && activationsLoaded && !unsearched && !blank ? activationView(row, activationRow) : null;
   const conflict = activationViewModel?.state === "ready" &&
     (row.installed === false || ["probe_failed", "timed_out", "uninterpretable"].includes(row.version_result));
   const view = conflict
@@ -571,7 +572,9 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
   // Without the answer of the server the chip stays what it was: an executor enabled by hand is «Listo», not «Listo para activar».
   // ACP-T04: an adapter that is installed but not probed is waiting for «Comprobar», not «Listo para activar».
   const acpProbing = row.id === ACP_ID && view?.state === "ready" && (row.missing_step === "probe" || activationRow?.probe_required === true);
-  const chip = checking
+  const chip = activationPending
+    ? { status: "checking", label: t("ext.apps.checking") }
+    : checking
     ? (blank ? { status: "checking", label: t("ext.apps.checking") } : { status: "updating", label: t("ext.apps.updating") })
     : checkFailed && blank
       ? { status: "unknown", label: t("ext.apps.status.unknown") }
@@ -583,20 +586,21 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
       ? limitReachedText(row.limit || row.resets_at || row.paused_until)
       : mode === "simple" ? simpleReasonText(row.reason)
       : (REASONS[row.reason] ? t(REASONS[row.reason]) : row.reason || t("ext.apps.reason.unavailable") + ".");
-  const action = unsearched || blank ? null : missingAction(row, kind, setupStatus, mode);
+  const action = unsearched || blank || activationPending ? null : missingAction(row, kind, setupStatus, mode);
   return {
     unsearched,
     checking,
     checkFailed,
+    activationPending,
     id: row.id,
     kind,
     label: LABELS[row.id] || row.id,
     available: row.available === true,
     defaultOpen: mode === "simple" ? false : isPendingStep(row),
-    simpleState: simpleState(row, view, limited, acpProbing),
-    simpleStep: simpleStep(row, view, limited, acpProbing),
+    simpleState: activationPending ? t("ext.apps.checking") : simpleState(row, view, limited, acpProbing),
+    simpleStep: activationPending ? "" : simpleStep(row, view, limited, acpProbing),
     simpleQuota: simpleQuota(row.quota),
-    missingLine: missingSummaryLine(row, action, chip, reasonText),
+    missingLine: activationPending ? null : missingSummaryLine(row, action, chip, reasonText),
     chip,
     installed: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : installedLabel(row, kind),
     version: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : row.version || (kind === "model" && row.id !== "ollama"
@@ -621,13 +625,13 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
   };
 }
 
-export function buildAppsView(connectionsPayload, setupStatus = null, mode = "advanced", activationsPayload = null) {
+export function buildAppsView(connectionsPayload, setupStatus = null, mode = "advanced", activationsPayload = null, activationsLoaded = true) {
   const rows = Array.isArray(connectionsPayload?.connections) ? connectionsPayload.connections : [];
   const byId = new Map(rows.map((row) => [row.id, row]));
   const activationRows = Array.isArray(activationsPayload?.executors) ? activationsPayload.executors : [];
   const activationById = new Map(activationRows.map((item) => [item.id, item]));
   const executors = EXECUTOR_IDS.map((id) => byId.get(id)).filter(Boolean)
-    .map((row) => buildEntry(row, "executor", setupStatus, mode, activationById.get(row.id) || null));
+    .map((row) => buildEntry(row, "executor", setupStatus, mode, activationById.get(row.id) || null, activationsLoaded));
   const models = MODEL_IDS.map((id) => byId.get(id)).filter(Boolean).map((row) => buildEntry(row, "model", setupStatus, mode));
   const modelGroups = groupModelsByType(models);
   return {

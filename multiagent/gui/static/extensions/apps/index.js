@@ -606,7 +606,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
           <dt>${t("ext.apps.field.checked")}</dt><dd>${item.checkedAt ? fmtDate(item.checkedAt) : t("ext.apps.no_date")}</dd>
         </dl>
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
-        ${!(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${item} allowLaunch=${allowLaunch}
+        ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${item} allowLaunch=${allowLaunch}
           consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} />`}
         ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
@@ -701,6 +701,8 @@ export function AppsView({ token }) {
   const [setupWarning, setSetupWarning] = useState(null);
   const [consoleBusy, setConsoleBusy] = useState(false);
   const [activations, setActivations] = useState(null);
+  const [activationsLoaded, setActivationsLoaded] = useState(false);
+  const [activationWarning, setActivationWarning] = useState(false);
   const [composerOptions, setComposerOptions] = useState(null);
   const [optionsWarning, setOptionsWarning] = useState(null);
   const [tab, setTab] = useState("apps");
@@ -717,18 +719,20 @@ export function AppsView({ token }) {
     setOptionsWarning(asError(failure));
   });
 
-  // GUI5-T35: the page paints what the server already knows, then every row that was not measured (or was measured before the page
-  // opened) says «Checking…» and asks for its own check, four at a time. A row updates by itself when its answer arrives.
-  async function loadAll() {
+  // Paint what the server already knows, then check unmeasured or stale rows four at a time.
+  // Each checking row updates by itself when its answer arrives.
+  async function loadAll(force = false) {
     const mine = ++generation.current;
     const openedAt = new Date().toISOString();
     setLoading(true);
     setError(null);
     setSetupWarning(null);
     setOptionsWarning(null);
+    setActivationsLoaded(false);
+    setActivationWarning(false);
+    setActivations(null);
     // Each block paints when its own answer arrives and fails with its own notice.
     apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch((failure) => setSetupWarning(asError(failure)));
-    apiGet("/gui/api/executors/activations", token).then(setActivations).catch(() => setActivations(null));   // EJE-T02
     apiGet(DISCOVERY_PATH, token).then(setDiscovery).catch(() => setDiscovery(null));   // EXA-T05: reading the answer measures nothing
     let snapshot = null;
     try {
@@ -737,15 +741,11 @@ export function AppsView({ token }) {
       setError(asError(failure));
     }
     if (mine !== generation.current) return;
-    const ids = snapshot ? rowsToCheck(snapshot, openedAt) : [];
+    const ids = snapshot ? rowsToCheck(snapshot, openedAt, force) : [];
     if (snapshot) setConnections(markRows(snapshot, ids, "checking"));   // each of these rows says «Checking…» until its answer
     setLoading(false);
     if (snapshot) setUpdatedAt(new Date());
-    if (ids.length === 0) {
-      readOptions();
-      return;
-    }
-    await runRowChecks(ids, (id) => apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check`, token, {}), {
+    if (ids.length > 0) await runRowChecks(ids, (id) => apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check`, token, {}), {
       limit: 4,
       onDone: (row) => {
         if (mine === generation.current) mergeRow(row);
@@ -755,8 +755,13 @@ export function AppsView({ token }) {
       },
     });
     if (mine !== generation.current) return;
-    apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch(() => {});
+    if (ids.length > 0) apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch(() => {});
     readOptions();   // after the checks, so the server answers from the rows it just measured
+    apiGet("/gui/api/executors/activations", token).then((value) => {
+      if (mine === generation.current) { setActivations(value); setActivationsLoaded(true); }
+    }).catch(() => {
+      if (mine === generation.current) { setActivationWarning(true); setActivationsLoaded(true); }
+    });
   }
 
   useEffect(() => { loadAll(); }, [token]);
@@ -771,7 +776,14 @@ export function AppsView({ token }) {
       apiGet("/gui/api/setup/status", token),
       apiGet("/gui/api/composer/options", token),
     ]);
-    if (activationRes.status === "fulfilled") setActivations(activationRes.value);
+    if (activationRes.status === "fulfilled") {
+      setActivations(activationRes.value);
+      setActivationsLoaded(true);
+      setActivationWarning(false);
+    } else {
+      setActivationsLoaded(true);
+      setActivationWarning(true);
+    }
     if (setupRes.status === "fulfilled") setSetupStatus(setupRes.value);
     if (optionsRes.status === "fulfilled") setComposerOptions(optionsRes.value);
   }
@@ -796,6 +808,8 @@ export function AppsView({ token }) {
   async function handleActivationChanged(executorId) {
     try {
       setActivations(await apiGet("/gui/api/executors/activations", token));
+      setActivationsLoaded(true);
+      setActivationWarning(false);
     } catch (_) { /* the next «Actualizar» reads it again */ }
     if (!executorId) {
       loadAll();
@@ -808,10 +822,14 @@ export function AppsView({ token }) {
 
   // EXA-T17: a new program file pauses an active executor; only the states are read again (the card already has its row).
   function reloadActivations() {
-    apiGet("/gui/api/executors/activations", token).then(setActivations).catch(() => {});
+    apiGet("/gui/api/executors/activations", token).then((value) => {
+      setActivations(value);
+      setActivationsLoaded(true);
+      setActivationWarning(false);
+    }).catch(() => {});
   }
 
-  const view = buildAppsView(connections, setupStatus, currentMode(), activations);
+  const view = buildAppsView(connections, setupStatus, currentMode(), activations, activationsLoaded);
   const busy = loading || (Array.isArray(connections?.connections) && connections.connections.some((row) => row.ui_state === "checking"));
   const mode = currentMode();
   const modelGroups = groupModelsByType(view.models, composerOptions);
@@ -826,7 +844,7 @@ export function AppsView({ token }) {
   return html`<section class="apps-view" aria-label=${t("ext.apps.view")} aria-busy=${busy ? "true" : "false"}>
     ${mode !== "simple" && html`<div class="apps-head">
       <div class="apps-toolbar">
-        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.refresh")} onClick=${loadAll}>
+        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.refresh")} onClick=${() => loadAll(true)}>
           ${busy ? t("ext.apps.refreshing") : t("ext.apps.refresh")}
         </button>
         <${Help} topic="apps.refresh" compact=${true} />
@@ -837,11 +855,12 @@ export function AppsView({ token }) {
     ${mode === "simple" && html`<div class="apps-updated">
       <span>${t("ext.apps.updated_ago", { minutes: updatedAt ? Math.max(0, Math.floor((now - updatedAt.getTime()) / 60000)) : 0 })}</span>
       <button type="button" class="btn secondary" disabled=${busy} aria-label=${t("ext.apps.reload_aria")}
-        ...${helpFor("apps.refresh")} onClick=${loadAll}>↻</button>
+        ...${helpFor("apps.refresh")} onClick=${() => loadAll(true)}>↻</button>
       <${Help} topic="apps.refresh" compact=${true} />
     </div>`}
     ${error && html`<p class="message error" role="alert">${t("ext.apps.read_connections_failed")}: ${errorText(error)}</p>`}
     ${setupWarning && html`<p class="message" role="status">${t("ext.apps.read_templates_failed")}: ${errorText(setupWarning)}</p>`}
+    ${activationWarning && html`<p class="message" role="status">${t("ext.apps.activation.fallback")}</p>`}
     ${optionsWarning && html`<p class="message" role="status">${t("ext.apps.read_options_failed")}: ${errorText(optionsWarning)}</p>`}
     ${loading && !connections && html`<p class="muted" role="status">${t("ext.apps.loading")}</p>`}
     ${!loading && !error && view.empty && html`<p class="muted">${t("ext.apps.empty")}</p>`}

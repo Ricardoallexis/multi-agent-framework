@@ -11,7 +11,7 @@ import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
 import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
-import { appLimitRows, appName, chipRow, rowAria, rowDetail } from "./limits-chip-model.js";
+import { appLimitRows, appName, barAria, chipRow, rowAria } from "./limits-chip-model.js";
 import { percentText } from "./quota-text.js";
 import { navigate } from "./route.js";
 import { Icon } from "./ui/icon.js";
@@ -19,10 +19,18 @@ import { Icon } from "./ui/icon.js";
 const helpEntry = () => ({ title: t("limits.help_title"), hint: t("limits.help_hint"), more: [t("limits.help_more_1"), t("limits.help_more_2")] });
 
 function QuotaRow({ row }) {
+  let group = null;
   return html`<div class="quota-row">
-    <div class="quota-title"><span>${appName(row.id)}</span><span>${t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) })}</span></div>
-    <progress class=${"limit-bar" + (row.limitReached ? " full" : "")} max="100" value=${row.used} aria-label=${rowAria(row)}>${percentText(row.used)}</progress>
-    <p class="quota-detail">${rowDetail(row)}</p>
+    <div class="quota-title"><span>${appName(row.id)}</span></div>
+    ${row.bars.map((bar) => {
+      const showGroup = bar.group && bar.group !== group;
+      group = bar.group;
+      const label = barAria(row, bar);
+      return html`${showGroup && html`<div class="quota-group">${bar.group}</div>`}
+        <progress class=${"limit-bar" + (bar.limitReached ? " full" : bar.warning ? " warn" : "")} max="100" value=${bar.used}
+          aria-label=${label} title=${label}></progress>`;
+    })}
+    ${row.limitReached && html`<p class="quota-limit">${t("limits.limit_reached")}</p>`}
   </div>`;
 }
 
