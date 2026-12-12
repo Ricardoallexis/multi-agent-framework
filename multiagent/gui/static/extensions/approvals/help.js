@@ -12,6 +12,30 @@ export const HELP = {
       "A process running as you could read browser cookies or console output. Open this page yourself, and reject if unsure."
     ]
   },
+  "approvals.back": {
+    "title": "Back",
+    "hint": "Return to the chat you came from, or to Pending.",
+    "more": [
+      "This does not approve or reject anything: the request keeps waiting for your decision.",
+      "If you opened this page directly, it takes you to Pending."
+    ]
+  },
+  "approvals.recent": {
+    "title": "Decided recently",
+    "hint": "The approvals you decided in the last 7 days, up to 20.",
+    "more": [
+      "It shows only a masked sample, never the full value.",
+      "An older one leaves this list but not the record of events."
+    ]
+  },
+  "approvals.chat_link": {
+    "title": "Open the chat",
+    "hint": "Open the chat that caused this approval.",
+    "more": [
+      "It only goes to the chat: it does not approve or reject anything.",
+      "Use the browser's back button to return to this request."
+    ]
+  },
   "approvals.refresh": {
     "title": "Refresh approvals",
     "hint": "Read pending requests from the local server again.",

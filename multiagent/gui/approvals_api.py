@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import logging
+import os
 import threading
+import time
 from typing import Any, Literal
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
 
 from ..services.errors import INVALID_STATE, ServiceError
-from ..services.user_approvals import GROUP_AUTHORIZE
+from ..services.user_approvals import GROUP_AUTHORIZE, RECENT_DAYS, RECENT_LIMIT
 from .security import APPROVAL_COOKIE, APPROVAL_COOKIE_PATH, require_approval_session
 
 _logger = logging.getLogger(__name__)
@@ -32,7 +34,12 @@ def add_approval_routes(api: APIRouter, services: Any) -> None:
 
     @api.get("/approvals")
     def pending():
-        return {"items": [_with_clash(services, item) for item in services.user_approvals.pending()]}
+        return {"items": [_with_hint(services, _with_clash(services, item)) for item in services.user_approvals.pending()]}
+
+    # GUI5-T51: the approvals decided in the last 7 days, 20 at most, for «Decided recently». Read only: it writes nothing.
+    @api.get("/approvals/recent")
+    def recent():
+        return {"items": services.user_approvals.recent(), "days": RECENT_DAYS, "limit": RECENT_LIMIT}
 
     @api.post("/approvals/session")
     def session(body: SessionBody, request: Request, response: Response):
@@ -68,6 +75,65 @@ def add_approval_routes(api: APIRouter, services: Any) -> None:
         if decided.get("kind") == GROUP_AUTHORIZE:
             return _authorize_group(services, decided)
         return _check_task_hold(services, decided)
+
+
+# GUI5-T51: a hint only. When the masked sample of a held send (its first and last three characters) fits the start and the end
+# of the path of a file in the project folder of the task, the card says so. The approval stays pending and is decided the
+# same way; the full value is never stored, so only the sample and the file names are compared and no name is sent back.
+_HINT_FILES = 5000
+_HINT_SECONDS = 0.5
+_HINT_SKIP = frozenset({".git", "node_modules", "__pycache__", ".venv", "venv", ".mypy_cache"})
+
+
+def _sample_edges(sample: str) -> list[tuple[str, str]]:
+    edges = []
+    for entry in str(sample or "").split("; "):
+        head, mark, tail = entry.split(": ", 1)[-1].partition("…")
+        if mark and len(head) == 3 and len(tail) == 3:
+            edges.append((head, tail))
+    return edges
+
+
+def _project_paths(root: str):
+    """The paths below ``root`` (as written with ``/`` and ``\\``, with and without the extension), bounded."""
+    deadline, seen = time.monotonic() + _HINT_SECONDS, 0
+    for base, dirs, files in os.walk(root, followlinks=False):
+        seen += 1 + len(dirs)                    # directories count too, so a tree of empty folders is bounded as well
+        if seen > _HINT_FILES or time.monotonic() > deadline:
+            return
+        dirs[:] = [name for name in dirs if name not in _HINT_SKIP]
+        for name in files:
+            seen += 1
+            if seen > _HINT_FILES or time.monotonic() > deadline:
+                return
+            relative = os.path.relpath(os.path.join(base, name), root).replace("\\", "/")
+            stem = relative.rsplit(".", 1)[0] if "." in name else relative
+            for candidate in {relative, stem}:
+                yield candidate
+                yield candidate.replace("/", "\\")
+
+
+def _looks_like_project_file(services: Any, item: dict[str, Any]) -> bool:
+    location = item.get("location")
+    if item.get("kind") != "secret_send" or not isinstance(location, dict) or location.get("source") != "task":
+        return False
+    edges = _sample_edges(item.get("masked_sample", ""))
+    if not edges:
+        return False
+    try:
+        task = services.tasks.get_task(str(location.get("task_id") or ""))
+        folder_id = (task.get("continuity") or {}).get("folder_id")
+        root = services.project_folders.resolve_for_launch(folder_id)["path"] if folder_id else ""
+        return bool(root) and any(len(path) >= 9 and path.startswith(head) and path.endswith(tail)
+                                  for path in _project_paths(root) for head, tail in edges)
+    except Exception:  # noqa: BLE001 - a hint only: without it the card is the same
+        return False
+
+
+def _with_hint(services: Any, item: dict[str, Any]) -> dict[str, Any]:
+    if item.get("kind") != "secret_send":
+        return item
+    return {**item, "looks_like_project_file": _looks_like_project_file(services, item)}
 
 
 # MEM-T02: the card of a memory_trust that clashes with an entry the person confirmed shows both, read by id

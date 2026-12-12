@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import secrets
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
@@ -30,12 +31,21 @@ HIDDEN_KINDS = frozenset({"executor_activate", "office_privacy_change", "office_
 # MEM-T01: a person confirms the trust and the deletion of a memory entry; both show in "Pending"
 MEMORY_KINDS = frozenset({"memory_trust", "memory_delete"})
 EVENTS = frozenset({"user_approval.requested", "user_approval.decided", "user_approval.consumed"})
+# GUI5-T51: the list of decided approvals shows the last 7 days, 20 at most. Only the list is cut; the log is not.
+RECENT_DAYS = 7
+RECENT_LIMIT = 20
 ACTOR = "user:gui"
 
 
 def _approval_error(reason: str, approval_id: str = "") -> ServiceError:
     return ServiceError(INVALID_STATE, "Approval is no longer valid", status=409,
                         details={"reason": reason, "approval_id": approval_id})
+
+
+def _utc(stamp: str) -> str:
+    """The same instant as an ISO string in UTC, so two stamps compare as text."""
+    value = datetime.fromisoformat(stamp)
+    return (value if value.tzinfo else value.replace(tzinfo=timezone.utc)).astimezone(timezone.utc).isoformat()
 
 
 def _new_id() -> str:
@@ -114,6 +124,32 @@ class UserApprovalServices:
                 if event["type"] == "user_approval.decided":
                     result[approval_id]["risk_ack"] = payload.get("risk_ack", False)
         return result
+
+    def recent(self, *, now: datetime | None = None, days: int = RECENT_DAYS,
+               limit: int = RECENT_LIMIT) -> list[dict[str, Any]]:
+        """GUI5-T51: the approvals decided in the last ``days`` days, newest decision first, ``limit`` at most. Read only.
+
+        It never reads the run pauses (``_sync_run_reviews`` writes) and never returns the digest: only what the person saw
+        (kind, destination, location, masked sample) and what happened (decision, when, whether it was used).
+        """
+        cutoff = ((now or datetime.now(timezone.utc)) - timedelta(days=days)).isoformat()
+        rows: dict[str, dict[str, Any]] = {}
+        for event in self._events():
+            approval_id, payload = event["ref"], event["payload"]
+            if event["type"] == "user_approval.requested":
+                rows[approval_id] = {
+                    "id": approval_id, "kind": payload.get("kind"), "destination": payload.get("destination"),
+                    "location": payload.get("location"), "secret_types": payload.get("secret_types", []),
+                    "masked_sample": payload.get("masked_sample", ""), "created_at": event["created_at"],
+                    "state": "pending", "decided_at": None, "consumed": False, "consumed_at": None}
+            elif approval_id in rows and event["type"] == "user_approval.decided":
+                rows[approval_id].update(state=payload["decision"], decided_at=event["created_at"])
+            elif approval_id in rows:
+                rows[approval_id].update(consumed=True, consumed_at=event["created_at"])
+        shown = [row for row in rows.values() if row["decided_at"] and row["kind"] not in HIDDEN_KINDS
+                 and _utc(row["decided_at"]) >= cutoff]
+        shown.sort(key=lambda row: row["decided_at"], reverse=True)
+        return shown[:limit]
 
     def request(self, *, kind: str, destination: str | dict[str, str], location: str | dict[str, str],
                 secret_types: list[str] | tuple[str, ...] = (), masked_sample: str = "",

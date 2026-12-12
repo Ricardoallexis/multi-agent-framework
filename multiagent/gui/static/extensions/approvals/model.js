@@ -113,8 +113,25 @@ export function formatSecretTypes(secretTypes, kind) {
   return [t("ext.approvals.no_types")];
 }
 
+// GUI5-T51: «Copilot (gemini-3.8-flash)»: the app and its model, never `executor:copilot_cli`. «default» is no model.
+const executorOf = (destination) => {
+  const row = destination && typeof destination === "object" && !Array.isArray(destination) ? destination : {};
+  const fromId = typeof row.model_id === "string" && row.model_id.startsWith("executor:") ? row.model_id.slice(9) : "";
+  return String(row.executor || row.executor_id || fromId || "").trim();
+};
+// Only the form `{ model_id: "executor:<id>", model }` (what a held send names) reads «App (model)»; `{ executor_id, model }` keeps
+// the «App · model» of the shared map (GUI5-T31c).
+const modelIdOnly = (destination) => executorOf(destination) !== "" && !(destination.executor || destination.executor_id);
+export function appDestination(destination) {
+  const who = executorOf(destination);
+  if (!who) return formatDestination(destination, "simple");
+  const model = String(destination.model || "").trim();
+  return appName(who) + (model && model !== "default" ? " (" + model + ")" : "");
+}
+
 // GUI5-T31c: in simple mode the destination names the app («Copilot · model»), never the executor id; advanced shows what it showed.
 export function formatDestination(destination, mode = "advanced") {
+  if (mode === "simple" && modelIdOnly(destination)) return appDestination(destination);
   if (typeof destination === "string") return (mode === "simple" && knownAppName(destination)) || destination.trim() || t("ext.approvals.no_destination");
   if (!destination || typeof destination !== "object" || Array.isArray(destination)) return t("ext.approvals.no_destination");
   if (destination.executor || destination.executor_id) {
@@ -224,6 +241,71 @@ export function groupOrigin(location) {
   return parts.length > 0 ? parts.join(" · ") : t("ext.approvals.no_origin");
 }
 
+// GUI5-T51: «← Back» returns to the chat the person came from (the previous address of this GUI) or to «Pending». An address
+// that is empty, or is an approvals view itself, is no place to go back to.
+export function backAction(previousHash) {
+  const hash = typeof previousHash === "string" ? previousHash.trim() : "";
+  return hash && hash !== "#" && !/^#\/?approvals(?:\/|$)/.test(hash) ? "history" : "pending";
+}
+
+// GUI5-T51: the chat of an approval, by the task it names: found in the list of launches, or by the chat a review belongs to
+// (`<chat>-review-N`). Its title is data: only ever text. `null` when the list has no such chat.
+export function chatFor(item, launches) {
+  const location = plainObject(item && item.location);
+  const taskId = cleanText(location.task_id || location.task);
+  if (!taskId || !Array.isArray(launches)) return null;
+  const byId = new Map(launches.filter((row) => row && typeof row.task_id === "string").map((row) => [row.task_id, row]));
+  const parentId = taskId.replace(/-review-\d+(?:-\d+)?$/, "");
+  const found = byId.get(taskId) || (parentId !== taskId ? byId.get(parentId) : null);
+  const title = found ? cutText(found.title, 120) : "";
+  return found && title ? { taskId: found.task_id, title, href: "#new/exec/" + encodeURIComponent(found.task_id) } : null;
+}
+
+const isReview = (item) => /-review-\d+(?:-\d+)?$/.test(cleanText(plainObject(item && item.location).task_id));
+const SAMPLE_KINDS = ["long_token", "private_key", "secret_key", "bearer"];
+
+// «long_token: SIT…dex; long_token: abc…xyz» → { long_token: 2 }. Only the kinds and how many samples there are.
+function foundKinds(row) {
+  const counts = {};
+  const samples = typeof row.masked_sample === "string" ? row.masked_sample.split("; ") : [];
+  let entries = 0;
+  for (const entry of samples) {
+    const at = entry.indexOf(": ");
+    if (at <= 0) continue;
+    const kind = entry.slice(0, at).trim();
+    counts[kind] = (counts[kind] || 0) + 1;
+    entries += 1;
+  }
+  if (entries === 0 && Array.isArray(row.secret_types)) {
+    for (const kind of row.secret_types) counts[String(kind)] = (counts[String(kind)] || 0) + 1;
+    entries = row.secret_types.length;
+  }
+  return { counts, entries };
+}
+
+// GUI5-T51: what is going to whom, why it stopped, the risk and how to decide, in plain words. The sample holds three findings
+// at most, so three or more are said as «at least».
+function plainRisk(row, chat, mode) {
+  const appFull = appDestination(row.destination);
+  const appOnly = executorOf(row.destination) ? appName(executorOf(row.destination)) : appFull;
+  const what = chat
+    ? t(isReview(row) ? "ext.approvals.plain.what_review" : "ext.approvals.plain.what_work", { app: appFull, title: chat.title })
+    : t("ext.approvals.plain.what_generic", { app: appFull });
+  const { counts, entries } = foundKinds(row);
+  const parts = Object.keys(counts).map((kind) => {
+    const known = SAMPLE_KINDS.includes(kind) ? kind : "other";
+    return t("ext.approvals.plain.found." + known + (counts[kind] === 1 ? ".one" : ".many"), { count: counts[kind] });
+  });
+  const found = parts.length === 0 ? t("ext.approvals.plain.found.other.many", { count: "" }).trim() : parts.join(", ");
+  return {
+    what,
+    why: t(entries === 1 ? "ext.approvals.plain.why_one" : "ext.approvals.plain.why", { found: entries >= 3 ? t("ext.approvals.plain.at_least", { found }) : found }),
+    risk: t("ext.approvals.plain.risk", { app: appOnly }),
+    decide: t("ext.approvals.plain.decide"),
+    hint: row.looks_like_project_file === true ? t("ext.approvals.plain.hint") : "",
+  };
+}
+
 // Never display an unmasked string, even if malformed data arrives.
 export function safeMaskedSample(sample) {
   if (typeof sample !== "string" || !sample.trim()) return t("ext.approvals.no_sample");
@@ -232,8 +314,9 @@ export function safeMaskedSample(sample) {
   return text.length > 160 ? text.slice(0, 159) + "…" : text;
 }
 
-export function describeApproval(item, mode = "advanced") {
+export function describeApproval(item, mode = "advanced", context = {}) {
   const row = item && typeof item === "object" ? item : {};
+  const chat = chatFor(row, context && context.launches);
   const kind = String(row.kind || "secret_send");
   const info = KIND_INFO[kind] || {
     label: kind,
@@ -248,7 +331,12 @@ export function describeApproval(item, mode = "advanced") {
   const conflict = kind === "memory_trust" ? memoryClash(row) : null;
   const title = group ? t(info.label, { title: groupTitle(row.location, row.destination, mode) })
     : info.label.startsWith("ext.approvals.") ? t(info.label) : info.label;
+  // GUI5-T51: in simple mode a task is the title of its chat, never its id.
+  const taskBound = mode === "simple" && cleanText(plainObject(row.location).task_id || plainObject(row.location).task) !== "";
+  const origin = recovery ? recoveryOrigin(row.location) : group ? groupOrigin(row.location) : formatLocation(row.location);
   return {
+    chat,
+    plain: kind === "secret_send" ? plainRisk(row, chat, mode) : null,
     memory,
     conflict,
     entryTitle: memory ? memoryEntryTitle(row.location) : "",
@@ -258,7 +346,7 @@ export function describeApproval(item, mode = "advanced") {
     reason: conflict ? clashReason() : group ? groupReason(row.location) : t(info.reason),
     destination: recovery ? recoveryDestination(row.destination)
       : group ? groupDestination(row.destination, mode, row.location) : formatDestination(row.destination, mode),
-    location: recovery ? recoveryOrigin(row.location) : group ? groupOrigin(row.location) : formatLocation(row.location),
+    location: taskBound && !recovery && !group ? (chat ? chat.title : t("ext.approvals.location.chat_unknown")) : origin,
     types,
     typesText: types.join(", "),
     // ORQ-T69: a recovered task result sends no secret, so its card has no masked-sample row; nor does a group (ORQ-T70).
@@ -269,6 +357,25 @@ export function describeApproval(item, mode = "advanced") {
     state: String(row.state || "pending"),
     approveLabel: t(info.approveLabel),
     rejectLabel: t(info.rejectLabel),
+  };
+}
+
+// GUI5-T51: one row of «Decided recently»: what and to whom, the decision, whether it was used, the masked sample, the chat.
+export function describeRecent(row, mode = "simple", context = {}) {
+  const item = row && typeof row === "object" ? row : {};
+  const view = describeApproval(item, mode, context);
+  const approved = item.state === "approved";
+  return {
+    id: view.id,
+    what: view.kind === "secret_send" && view.chat
+      ? t("ext.approvals.recent.what_chat", { title: view.chat.title, app: formatDestination(item.destination, "simple") })
+      : view.title + " · " + view.destination,
+    decision: t(approved ? "ext.approvals.recent.approved" : "ext.approvals.recent.rejected"),
+    approved,
+    decidedAt: typeof item.decided_at === "string" ? item.decided_at : "",
+    used: approved ? t(item.consumed ? "ext.approvals.recent.used" : "ext.approvals.recent.not_used") : "",
+    sample: view.showSample ? view.maskedSample : "",
+    chat: view.chat,
   };
 }
 

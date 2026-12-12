@@ -44,6 +44,16 @@ function itemHref(href) {
   return ["#continuity", "#task_waiting", "#map", "#" + ALERTS_VIEW].includes(href) ? href : "#";
 }
 
+// GUI5-T51: the whole card of an approval is its link (a stretched anchor, see approvals/style.css), because «Review» is its only
+// action. Enter follows an anchor by itself; Space does the same here, and the name says what it opens.
+const isApproval = (item) => item.type === "approval";
+const cardClass = (item) => (isApproval(item) ? " approvals-pending-card" : "");
+const openName = (title) => { const name = t("ext.approvals.pending_open", { title }); return name === "ext.approvals.pending_open" ? title : name; };
+const cardLink = (item, title) => (isApproval(item) ? {
+  "aria-label": openName(title),
+  onKeyDown: (event) => { if (event.key === " ") { event.preventDefault(); window.location.hash = itemHref(item.href); } },
+} : {});
+
 function formatSince(value) {
   if (!value) return t("pending.no_date");
   const date = new Date(value);
@@ -182,7 +192,7 @@ function PendingSimple() {
       </div>`}
       ${error && html`<p class="pending-error" role="alert">${t("pending.error_prefix")}${error.message}</p>`}
       ${shown.length ? html`<ul class="pending-items">
-        ${shown.map((item) => html`<li class="pending-item" key=${item.id} data-type=${item.type}>
+        ${shown.map((item) => html`<li class=${"pending-item" + cardClass(item)} key=${item.id} data-type=${item.type}>
           <div class="pending-item-main">
             <span class="pending-type">${TYPE_LABELS[item.type] || t("pending.item")}</span>
             <span class="pending-title">${itemTitle(item, true)}</span>
@@ -192,7 +202,7 @@ function PendingSimple() {
             </time>
           </div>
           <a class="btn secondary small pending-review" href=${itemHref(item.href)}
-            ...${helpFor("pending.open", { scope: item.id })}>${t("pending.review_button")}</a>
+            ...${cardLink(item, itemTitle(item, true))} ...${helpFor("pending.open", { scope: item.id })}>${t("pending.review_button")}</a>
           <${Help} topic="pending.open" compact=${true} scope=${item.id} />
         </li>`)}
       </ul>` : !loading && !error && html`<p class="pending-empty">${t("pending.no_items")}</p>`}
@@ -217,10 +227,11 @@ function PendingAll() {
       ${notice && html`<p class="pending-notice" role="status">${notice}</p>`}
       ${error && html`<p class="pending-error" role="alert">${t("pending.error_prefix")}${error.message}</p>`}
       ${items.length ? html`<ul class="pending-items">
-        ${items.map((item) => html`<li class="pending-item" key=${item.id}>
+        ${items.map((item) => html`<li class=${"pending-item" + cardClass(item)} key=${item.id}>
           <div class="pending-item-main">
             <span class="pending-type">${TYPE_LABELS[item.type] || t("pending.item")}</span>
-            <a href=${itemHref(item.href)} ...${helpFor("pending.open", { scope: item.id })}>
+            <a href=${itemHref(item.href)}
+              ...${cardLink(item, item.title)} ...${helpFor("pending.open", { scope: item.id })}>
               ${item.title}
             </a>
             ${item.reason && html`<span class="pending-reason">${reasonText(item)}</span>`}

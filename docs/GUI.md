@@ -1848,6 +1848,8 @@ shows the secret. **Aprobar este envío** authorizes that exact text for that de
 closes the request so nothing goes out. There is no «remember» and no «approve all», and a different text
 asks again. Opening or refreshing the view only lists the requests; it never decides or spends one.
 
+**Reading an approval.** An approval says, in plain words, what will be sent and to whom (the app and its model, and the chat it came from as a link), why it was stopped, the risk, and how to decide. When the masked sample of a held send fits the start and the end of the path of a file in the project folder, one line says so; this is information only and the approval still waits for your decision. «← Back» returns to the chat you came from, or to Pending. In Pending, the whole card of an approval opens it. Below the pending approvals, «Decided recently» lists the ones decided in the last 7 days, 20 at most, newest first, with the decision, whether it was used and the masked sample, never the full value (read-only `GET /gui/api/approvals/recent`, with the GUI token). Leaving the list does not delete the record of events.
+
 How the click is protected:
 
 - **Startup code.** `multiagent gui` makes a random code at each start. The browser it opens receives it in the

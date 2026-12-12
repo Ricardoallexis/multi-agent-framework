@@ -77,6 +77,118 @@
   color: var(--text);
 }
 
+.approvals-plain {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.approvals-plain p {
+  margin: 0;
+}
+
+.approvals-plain-what {
+  font-weight: 600;
+}
+
+.approvals-plain-risk {
+  padding-left: 10px;
+  border-left: 3px solid var(--warn);
+}
+
+.approvals-plain-hint {
+  color: var(--muted);
+}
+
+.approvals-chat-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  overflow-wrap: anywhere;
+}
+
+.approvals-recent {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.approvals-recent-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.approvals-recent-title,
+.approvals-recent-note,
+.approvals-recent-none,
+.approvals-recent-what,
+.approvals-recent-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.approvals-recent-list {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.approvals-recent-item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.approvals-recent-decision {
+  font-weight: 600;
+}
+
+/* «Pending»: the whole card of an approval is its link. The link stretches over the card; the help buttons stay above it. */
+.approvals-pending-card {
+  cursor: pointer;
+}
+
+.approvals-pending-card:hover {
+  background: var(--accent-soft);
+}
+
+.approvals-pending-card .help-block {
+  position: relative;
+  z-index: 1;
+}
+
+.approvals-pending-card .pending-review::after,
+.approvals-pending-card .pending-item-main a::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+}
+
+.approvals-pending-card .pending-review:focus-visible,
+.approvals-pending-card .pending-item-main a:focus-visible {
+  outline: none;
+}
+
+.approvals-pending-card .pending-review:focus-visible::after,
+.approvals-pending-card .pending-item-main a:focus-visible::after {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .approvals-facts {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
