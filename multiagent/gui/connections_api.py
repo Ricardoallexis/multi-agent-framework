@@ -3,6 +3,8 @@
 """Token-protected connection checks, and the program file the person chooses for a CLI (EXA-T17)."""
 from __future__ import annotations
 
+import asyncio
+from contextlib import asynccontextmanager
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
@@ -14,6 +16,7 @@ from starlette.exceptions import HTTPException
 from ..services.connections import ConnectionServices
 from ..services.errors import ServiceError
 from ..services.provider_credentials import save_key
+from ..setup.detect import detect
 
 
 class ProviderKeyBody(BaseModel):
@@ -104,6 +107,30 @@ class EmptyExecutableBody(BaseModel):
 def add_connection_routes(api: APIRouter, services) -> None:
     connections = getattr(services, "connections", None) or ConnectionServices(services)
 
+    # GUI5-T54b: at server start the apps are measured once in the background (it does not delay the start), so the page finds
+    # them measured or half way. FastAPI joins the lifespan of this router with the one of the app; it runs only when the
+    # server runs (``with TestClient(app)`` too), never for an app that is only built.
+    previous = api.lifespan_context
+
+    @asynccontextmanager
+    async def measure_apps_at_start(app):
+        async with previous(app) as state:
+            if getattr(connections, "background_check_wanted", lambda: False)():
+                activations = getattr(services, "executor_activations", None)
+                if activations is not None and activations.detector is detect:
+                    # the activation asks for the same measurement: it takes the one made here, with its raw facts (no second run)
+                    activations.detector = connections.shared_detector(detect)
+                connections.start_background_check()
+            try:
+                yield state
+            finally:
+                # the server ends: the measurement is marked cancelled (its result is dropped) and waited for at most 1 s
+                cancel = getattr(connections, "cancel_background_check", None)
+                if cancel is not None:
+                    await asyncio.to_thread(cancel, 1.0)
+
+    api.lifespan_context = measure_apps_at_start
+
     key_api = APIRouter(route_class=_NoStoreRoute)
 
     @key_api.put("/connections/{connection_id}/key")
@@ -140,8 +167,8 @@ def add_connection_routes(api: APIRouter, services) -> None:
         return connections.set_discovery(body.answer)
 
     @api.post("/connections/{connection_id}/check")
-    def check_connection(connection_id: str):
-        return connections.check(connection_id)
+    def check_connection(connection_id: str, retry: bool = Query(False)):
+        return connections.check(connection_id, retry=True) if retry else connections.check(connection_id)
 
     @api.post("/connections/{connection_id}/probe")
     def probe_connection(connection_id: str):    # explicit provider probe; the person requested it

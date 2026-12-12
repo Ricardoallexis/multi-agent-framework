@@ -56,6 +56,7 @@ const REASONS = {
   no_access: "ext.apps.reason.no_access",
   limit_reached: "ext.apps.reason.limit_reached",
   status_unknown: "ext.apps.reason.status_unknown",
+  detection_timed_out: "ext.apps.reason.detection_timed_out",   // GUI5-T54b
   version_check_failed: "ext.apps.reason.version_check_failed",
   session_unverifiable: "ext.apps.reason.session_unverifiable",
   reachability_unknown: "ext.apps.reason.reachability_unknown",
@@ -71,7 +72,7 @@ const REASONS = {
 // GUI5-T31c: in simple mode the technical reasons say what to do, and a code nobody knows says «Not available right now.».
 const SIMPLE_REASONS = Object.fromEntries([
   "notice_not_accepted", "session_unverifiable", "reachability_unknown", "tls_certificate",
-  "version_check_failed", "status_unknown", "quota_below_pause_floor", "quota_below_launch_floor",
+  "version_check_failed", "status_unknown", "detection_timed_out", "quota_below_pause_floor", "quota_below_launch_floor",
 ].map((reason) => [reason, "ext.apps.reason_simple." + reason]));
 const simpleReasonText = (reason) => t(REASONS[reason] && !SIMPLE_REASONS[reason] ? REASONS[reason] : SIMPLE_REASONS[reason] || "ext.apps.reason_simple.unknown");
 const reasonText = (reason) => REASONS[reason] ? t(REASONS[reason]) : t("ext.apps.reason.unavailable");
@@ -102,6 +103,8 @@ export function simpleQuota(quota) {
 function simpleKind(row, activation, limited, acpProbing) {
   if (limited) return "limit";
   if (activation?.state === "paused") return "paused";
+  // GUI5-T54b: an app that did not answer in time is neither «not installed» nor «sign in»: nothing is known, so «Retry».
+  if (row.detection_timed_out === true) return "timed_out";
   if (row.installed === false || activation?.state === "not_installed") return "install";
   if (acpProbing) return "probe";
   if (activation?.state === "no_session") return "signin";
@@ -119,7 +122,7 @@ export function simpleStep(row, activation, limited, acpProbing = false) {
   const kind = simpleKind(row, activation, limited, acpProbing);
   if (kind === "paused") return activation.actions?.includes("review") ? "resume" : "";
   if (kind === "activate") return activation.actions?.includes("activate") ? "activate" : "";
-  return ["install", "probe", "signin", "check"].includes(kind) ? kind : "";
+  return ["install", "probe", "signin", "check"].includes(kind) ? kind : "";   // «timed_out»: the card's «Retry» button is the step
 }
 
 export function defaultModelEffort(item, payload) {
@@ -507,13 +510,23 @@ function tlsButton(button) {
   return { trust: button.trust, label: button.label };
 }
 
+// GUI5-T54b: how long ago an ISO time was, as «{n} min», «{n} h» or «{n} d»; "" when it cannot be read.
+export function ageText(iso, nowMs = Date.now()) {
+  const then = Date.parse(iso);
+  if (Number.isNaN(then)) return "";
+  const minutes = Math.max(1, Math.floor((nowMs - then) / 60000));
+  if (minutes < 60) return t("ext.apps.age.minutes", { n: minutes });
+  if (minutes < 1440) return t("ext.apps.age.hours", { n: Math.floor(minutes / 60) });
+  return t("ext.apps.age.days", { n: Math.floor(minutes / 1440) });
+}
+
 // Which rows the page measures after painting the snapshot: unmeasured rows and checks at least 60 seconds old.
 // A person pressing Refresh forces every row. Same order as the payload.
 export function rowsToCheck(payload, openedAt, force = false) {
   const rows = Array.isArray(payload?.connections) ? payload.connections : [];
   const opened = Date.parse(openedAt);
   return rows.filter((row) => row && (EXECUTOR_IDS.includes(row.id) || MODEL_IDS.includes(row.id))).filter((row) => {
-    if (row.measured === false) return true;
+    if (row.measured === false || row.saved === true) return true;   // GUI5-T54b: a saved result is drawn at once, then measured again
     const checked = Date.parse(row.checked_at);
     return force || Number.isNaN(checked) || Number.isNaN(opened) || opened - checked >= 60000;
   }).map((row) => row.id);
@@ -572,10 +585,16 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
   // Without the answer of the server the chip stays what it was: an executor enabled by hand is «Listo», not «Listo para activar».
   // ACP-T04: an adapter that is installed but not probed is waiting for «Comprobar», not «Listo para activar».
   const acpProbing = row.id === ACP_ID && view?.state === "ready" && (row.missing_step === "probe" || activationRow?.probe_required === true);
-  const chip = activationPending
+  // GUI5-T54b: a saved result shows its age while it is measured again, and an app that timed out says so, even before the
+  // states of the activations arrive.
+  const savedWhileChecking = checking && !blank && row.saved === true;
+  const chip = activationPending && !savedWhileChecking && row.detection_timed_out !== true
     ? { status: "checking", label: t("ext.apps.checking") }
     : checking
-    ? (blank ? { status: "checking", label: t("ext.apps.checking") } : { status: "updating", label: t("ext.apps.updating") })
+    ? (blank || row.detection_timed_out === true ? { status: "checking", label: t("ext.apps.checking") }   // a retry of a timed-out app is «Checking…»
+      : { status: "updating", label: row.saved && ageText(row.checked_at) ? t("ext.apps.updating_age", { age: ageText(row.checked_at) }) : t("ext.apps.updating") })
+    : row.detection_timed_out === true
+      ? { status: "timed_out", label: t("ext.apps.status.timed_out") }   // GUI5-T54b: the app did not answer in time; «Retry»
     : checkFailed && blank
       ? { status: "unknown", label: t("ext.apps.status.unknown") }
       : statusChipFor(row, activationRow && !acpProbing ? view : null);
@@ -591,14 +610,20 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     unsearched,
     checking,
     checkFailed,
+    timedOut: row.detection_timed_out === true,
     activationPending,
     id: row.id,
     kind,
     label: LABELS[row.id] || row.id,
     available: row.available === true,
     defaultOpen: mode === "simple" ? false : isPendingStep(row),
-    simpleState: activationPending ? t("ext.apps.checking") : simpleState(row, view, limited, acpProbing),
-    simpleStep: activationPending ? "" : simpleStep(row, view, limited, acpProbing),
+    // GUI5-T54b: an app nothing is known of yet (no fact, check running) is never «Install needed» or «Sign in needed»:
+    // it is «Checking…» while it is measured, and «Did not respond in time · Retry» after the time limit.
+    simpleState: activationPending ? t("ext.apps.checking")
+      : blank ? blankText()
+      : checking && row.detection_timed_out === true ? t("ext.apps.checking")
+      : simpleState(row, view, limited, acpProbing),
+    simpleStep: activationPending || blank || checking && row.detection_timed_out === true ? "" : simpleStep(row, view, limited, acpProbing),
     simpleQuota: simpleQuota(row.quota),
     missingLine: activationPending ? null : missingSummaryLine(row, action, chip, reasonText),
     chip,

@@ -5,19 +5,27 @@
 EXA-T17: the one thing written here besides settings is the program file the person chose for a CLI in the native file
 dialog (``<LOCAL_DIR>/cli-rutas.json``). It is checked with ``--version`` before it is saved, detection and the executors
 use it, and a change of it pauses an active executor until the person activates it again.
+
+GUI5-T54b: the apps are measured once at server start in the background (``start_background_check``), each app is complete
+as soon as its own measurement ends, a request for an app that is being measured waits for that measurement instead of
+starting another one, and the last result is saved (``apps-last-result.json``, the rows the GUI already shows) so the
+page can draw it at once, with its age, while the new measurement runs.
 """
 from __future__ import annotations
 
+import copy
+import inspect
 import json
 import os
 import re
 import sys
 import tempfile
 import threading
+import time
 from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Iterable, Mapping
 
 from ..adapters.tls import effective_tls_trust, is_tls_failure, provider_ssl_context
 from ..executors import acp_probe, effort_levels, process
@@ -41,6 +49,19 @@ LABELS = {"gemini": "Gemini", "openai": "OpenAI", "ollama": "Ollama", "claude_cl
           "codex_acp": "Codex ACP", "copilot_cli": "GitHub Copilot CLI", "antigravity_cli": "Antigravity (agy)"}
 # GUI5-T35: how old a measured row may be for the composer options to use the snapshot instead of measuring again.
 SNAPSHOT_MAX_AGE_SECONDS = 30.0
+# GUI5-T54b: the time one app may take to be measured (measured on 2026-12-12: the slowest app took 2.2 s, a hung command is
+# cut by the process layer at 8 s, so two of them in a row take 16 s): after this, that app reads «did not respond in time»
+# and the others are not held back. A request for an app already being measured waits at most the limit plus a margin.
+APP_TIME_LIMIT_SECONDS = 12.0
+FLIGHT_WAIT_SECONDS = APP_TIME_LIMIT_SECONDS + 5.0
+# A check that arrives this soon after the automatic measurement of that same app takes its row instead of measuring again
+# (the page asked for the row a moment before the measurement ended).
+JOIN_GRACE_SECONDS = 5.0
+# How long the raw facts of a measurement may be reused by the activation (the same 60 s it applies to the connection rows).
+SHARED_REPORT_SECONDS = 60.0
+# The last result, saved in the local folder: only the rows the GUI already shows (never the raw facts of the detector).
+LAST_RESULT_FILE = "apps-last-result.json"
+LAST_RESULT_SCHEMA = "maf.apps-last-result/1"
 # How a person installs the Codex ACP adapter. It is shown as read-only data (row ``install``); the product never runs it.
 # Revalidated by the orchestrator on 2026-11-26 against registry.npmjs.org: 2.12.0 exists and is Apache-2.0;
 # 2.12.1, published the same day, is not adopted yet.
@@ -102,6 +123,29 @@ def _reject(reason: str, message: str, *, status: int = 422, code: str = INVALID
     return ServiceError(code, message, status=status, details={"reason": reason, **details})
 
 
+def _accepts(function: Callable[..., Any], *names: str) -> bool:
+    """True when ``function`` takes every keyword in ``names`` (a ``**kwargs`` takes any)."""
+    try:
+        parameters = inspect.signature(function).parameters
+    except (TypeError, ValueError):
+        return False
+    return (any(item.kind is inspect.Parameter.VAR_KEYWORD for item in parameters.values())
+            or all(name in parameters for name in names))
+
+
+class _Flight:
+    """GUI5-T54b: one measurement of the apps that is running (or just ended): who is done, with which row, and the report."""
+
+    def __init__(self, options: Mapping[str, Any], generation: int = 0):
+        self.generation = generation        # the consent generation it started under: a result of an older one is dropped
+        self.events = {identifier: threading.Event() for identifier in APPS}
+        self.rows: dict[str, tuple[float, dict[str, Any]]] = {}     # identifier -> (when, row), set before the event
+        self.finished = threading.Event()
+        self.finished_at: float | None = None
+        self.report: dict[str, Any] | None = None
+        self.paths = dict(options.get("configured_paths") or {})
+
+
 class ConnectionServices:
     """Inspect fixed, non-generating signals; never return credentials or raw command output."""
 
@@ -129,16 +173,36 @@ class ConnectionServices:
         self._last: dict[str, dict[str, Any]] = {}
         # Raw detector facts stay in process memory briefly so activation status can verify fingerprints without rerunning detection.
         self._detected_facts: dict[str, tuple[datetime, dict[str, Any]]] = {}
-        # GUI5-T35: one ``list()`` at a time (two at once measured the same apps twice), and one ``check()`` per row at a
-        # time. Checks of different rows run together: the page asks for them in parallel.
-        self._list_lock = threading.Lock()
-        self._row_locks: dict[str, threading.RLock] = {}
-        self._row_locks_guard = threading.Lock()
         self._probed: dict[str, str] = {}      # the outcome of the last "Test connection" of each provider
         self._acp_probe_result: dict[str, Any] | None = None
         self._acp_probe_path: str | None = None
         self._agent_probe: Callable[..., dict[str, Any]] = probe_codex_acp    # EXA-T06: the probe of an own agent (doubles replace it)
         self._agent_probes: dict[str, dict[str, Any]] = {}
+        # GUI5-T54b: the measurement at server start. ``None``: it starts only with the real detector (a test that replaced the
+        # detector is not measured behind its back); a test that wants it with its own detector sets ``True``.
+        self.background_check_on_start: bool | None = None
+        self._flight: _Flight | None = None
+        self._saved_rows: dict[str, dict[str, Any]] | None = None     # the rows of the last result, read once from the file
+        # GUI5-T54b, two locks only, never held together:
+        #  * ``_state_lock``: ALL in-memory state (the consent and its generation, the flights, the probes that run, the rows,
+        #    the saved rows, ``_closing`` and the save sequence). It is held to decide and to publish, never while waiting
+        #    on a flight, an event or a probe, never during a detection, and never during a file read or a serialization.
+        #    The one file access under it is the small settings file (the consent), so «read the consent, then publish» is
+        #    one step; nothing in it ever calls back into this class.
+        #  * ``_commit_lock``: only «check closing and the sequence, then ``os.replace``» of the saved file; the end of the
+        #    server takes it once as a barrier, so no write lands after it.
+        # Every answer to the consent (and the end of the server) starts a new generation. A measurement that began under an
+        # older one is never stored, saved or shown.
+        self._generation = 0
+        self._row_generation: dict[str, int] = {}      # the generation each stored app row was measured under
+        self._state_lock = threading.RLock()
+        self._commit_lock = threading.Lock()
+        self._closing = False
+        self._probing: dict[str, threading.Event] = {}  # apps one check (or one inline measurement) is probing right now
+        self._save_seq = 0                             # the n-th result to save; the file takes only newer ones than it has
+        self._written_seq = 0
+        # The last real fact of each app (never a timed-out one): what an activation compares with when an app does not answer.
+        self._known_facts: dict[str, dict[str, Any]] = {}
 
     # -------- EXA-T05: the consent to search for apps --------
     def discovery_guarded(self, detector: Callable[..., dict] | None = None) -> bool:
@@ -282,16 +346,37 @@ class ConnectionServices:
 
     def set_discovery(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
         """Save the person's answer. ``accepted`` makes the first measurement now; ``declined`` (also a withdrawal) stops them."""
-        self._services.gui_settings.set_app_discovery(answer, actor=actor, channel=channel)
-        for identifier in APPS:
-            self._last.pop(identifier, None)       # the next list() measures again, or says "not searched yet"
+        self._read_saved()                         # (the file is read before the lock: nothing below reads it)
+        # The settings file is written FIRST, with no lock held (the end of the server never waits for it). Then, in one hold of
+        # the lock, the new generation and the rows that fall are published from what the file says now: two answers that race
+        # leave the last write in the file, and the state published by each is read from that file.
+        for attempt in range(50):                  # (on Windows the replace fails while another thread is reading that file)
+            try:
+                self._services.gui_settings.set_app_discovery(answer, actor=actor, channel=channel)
+                break
+            except PermissionError:
+                if attempt == 49:
+                    raise
+                time.sleep(0.02)
+        with self._state_lock:
+            self._generation += 1                  # (a measurement that began before this answer is dropped when it ends)
+            allowed = self.discovery_allowed()
+            for identifier in APPS:
+                row = self._last.get(identifier)
+                # every app is measured again after an answer (or shows «not searched yet»); only a row measured after the
+                # answer began (a check that came in meanwhile, under the new generation) stays
+                if row is not None and (not allowed or row.get("discovery") == CONSENT_REQUIRED
+                                        or self._row_generation.get(identifier, -1) < self._generation):
+                    self._last.pop(identifier, None)
+            self._forget_saved_apps()              # GUI5-T54b: a saved row of an app is never shown without the person's yes
+        self._save_last()                          # (the file is written outside the lock)
         return {"discovery": self.discovery(), **self.list()}
 
-    def _app_unmeasured(self, identifier: str) -> bool:
+    def _app_unmeasured(self, identifier: str, allowed: bool | None = None) -> bool:
         row = self._last.get(identifier)
         if row is None:
             return True
-        return (row.get("discovery") == CONSENT_REQUIRED) == self.discovery_allowed()
+        return (row.get("discovery") == CONSENT_REQUIRED) == (self.discovery_allowed() if allowed is None else allowed)
 
     def _detection_observed_at(self) -> str | None:
         return max(
@@ -306,11 +391,20 @@ class ConnectionServices:
         A row nobody measured yet comes as ``{id, kind, label, measured: false}``; a measured one as it was, plus
         ``measured: true``. It never waits for ``list()`` or ``check()``: it copies ``_last``.
         """
-        known = dict(self._last)
+        saved_rows = self._read_saved()        # (read once from the file, never under the state lock)
+        with self._state_lock:                 # the consent is read once, and every branch below uses that same value
+            allowed = self.discovery_allowed()
+            known = dict(self._last)
+        saved = {identifier: row for identifier, row in saved_rows.items() if allowed or identifier not in APPS}
         rows = []
         for identifier in IDS:
             row = known.get(identifier)
-            if row is None:
+            if row is not None and identifier in APPS and not allowed and row.get("discovery") != CONSENT_REQUIRED:
+                row = None                       # the yes was withdrawn: what was measured is not shown any more
+            if row is None and identifier in saved:
+                # GUI5-T54b: the result of the last run, with its own age (``checked_at``); the page measures it again.
+                rows.append({**saved[identifier], "measured": True, "saved": True})
+            elif row is None:
                 kind = "executor" if identifier in APPS or identifier == ACP_CONNECTION_ID else "model"
                 rows.append({"id": identifier, "kind": kind, "label": LABELS[identifier], "measured": False})
             else:
@@ -334,6 +428,419 @@ class ConnectionServices:
                 return None
         return self.snapshot()
 
+    # -------- GUI5-T54b: the last result, saved so the page can draw it at once --------
+    @property
+    def _last_file(self) -> Path | None:
+        local_dir = getattr(getattr(self._services, "settings", None), "local_dir", None)
+        return Path(local_dir) / LAST_RESULT_FILE if local_dir else None
+
+    def _read_saved(self) -> dict[str, dict[str, Any]]:
+        """The rows of the saved result by id (read once). A missing, broken or foreign file reads as none.
+
+        The file is read with no lock held, so a stuck read never holds anything up but the caller. Callers that take
+        ``_state_lock`` call this first."""
+        with self._state_lock:
+            if self._saved_rows is not None:
+                return dict(self._saved_rows)
+        rows = self._load_saved_file()
+        with self._state_lock:
+            if self._saved_rows is None:
+                self._saved_rows = rows
+            return dict(self._saved_rows)
+
+    def _load_saved_file(self) -> dict[str, dict[str, Any]]:
+        rows: dict[str, dict[str, Any]] = {}
+        try:
+            raw = json.loads(self._last_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict) and raw.get("schema") == LAST_RESULT_SCHEMA and isinstance(raw.get("rows"), list):
+                for row in raw["rows"]:
+                    if (isinstance(row, dict) and row.get("id") in IDS and isinstance(row.get("checked_at"), str)
+                            and row.get("discovery") != CONSENT_REQUIRED):
+                        rows[row["id"]] = row
+        except (OSError, ValueError, AttributeError):
+            rows = {}
+        return rows
+
+    def _save_last(self) -> None:
+        """Write the rows measured now (what the GUI already shows, no raw detector facts). Atomic; a failure is ignored."""
+        target = self._last_file
+        if target is None or self._closing:
+            return
+        self._read_saved()                         # the file is read first, with no lock held (memory only below)
+        with self._state_lock:
+            if self._closing:
+                return
+            allowed = self.discovery_allowed()
+            merged = self._read_saved()            # (in memory now) what was saved stays until the new measurement of that row replaces it
+            for identifier in IDS:
+                row = self._last.get(identifier)
+                if identifier in APPS and not allowed:
+                    merged.pop(identifier, None)   # without the person's yes no app row is written
+                elif row is not None and row.get("discovery") != CONSENT_REQUIRED:
+                    merged[identifier] = dict(row)
+                elif row is not None:
+                    merged.pop(identifier, None)   # «not searched yet» is not a result
+            rows = [merged[identifier] for identifier in IDS if identifier in merged]
+            self._saved_rows = {row["id"]: row for row in rows}
+            self._save_seq += 1
+            sequence = self._save_seq
+        self._write_saved(target, rows, sequence)    # the file I/O is outside the lock: the end of the server never waits for it
+
+    def _write_saved(self, target: Path, rows: list[dict[str, Any]], sequence: int) -> None:
+        """Serialize to a temporary file with no lock held, then commit it: under ``_commit_lock`` (only the check and the
+        ``os.replace``) it is dropped when the server ended or a newer result was written meanwhile."""
+        name = None
+        try:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            handle, name = tempfile.mkstemp(prefix=LAST_RESULT_FILE + ".", suffix=".tmp", dir=target.parent)
+            with os.fdopen(handle, "w", encoding="utf-8") as stream:
+                json.dump({"schema": LAST_RESULT_SCHEMA, "saved_at": self.clock().astimezone(timezone.utc).isoformat(),
+                           "rows": rows}, stream, indent=1, sort_keys=True, default=str)
+                stream.write("\n")
+            with self._commit_lock:
+                if self._closing or sequence <= self._written_seq:
+                    return                           # the server ended, or a newer result is in the file already
+                os.replace(name, target)
+                self._written_seq = sequence
+                name = None
+        except Exception:  # noqa: BLE001 - a result that cannot be saved never fails a check
+            return
+        finally:
+            if name is not None:
+                try:
+                    os.unlink(name)
+                except OSError:
+                    pass
+
+    def _forget_saved_apps(self) -> None:
+        """The consent changed: no saved app row stays (the file is written again from the rows measured now). Called with
+        ``_state_lock`` held."""
+        self._saved_rows = {identifier: row for identifier, row in (self._saved_rows or {}).items() if identifier not in APPS}
+
+    # -------- GUI5-T54b: the measurement at server start, and who waits for it --------
+    def background_check_wanted(self) -> bool:
+        if self.background_check_on_start is not None:
+            return bool(self.background_check_on_start)
+        return self.detector is detect
+
+    def _detector_events(self, on_app_done: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        """The extra keywords of the detector for the notice per app and the time limit (only when it takes them)."""
+        extra: dict[str, Any] = {}
+        if _accepts(self.detector, "on_app_done"):
+            extra["on_app_done"] = on_app_done
+        extra.update(self._time_limit())
+        return extra
+
+    def _time_limit(self) -> dict[str, Any]:
+        return {"app_timeout_seconds": APP_TIME_LIMIT_SECONDS} if _accepts(self.detector, "app_timeout_seconds") else {}
+
+    def start_background_check(self) -> bool:
+        """Measure the apps once, in a thread of its own, and return at once. ``True`` when a measurement was started.
+
+        Nothing starts without the person's yes to the search, while one is running, or when every app is measured already.
+        Each app gets its row (``_last``) as soon as its own measurement ends.
+        """
+        return self._begin_flight(wait=False)[1]      # server start never waits for anything
+
+    # The one gate to start a probe. Every path that measures (server start, check, retry, list, the activation) decides here,
+    # in one hold of ``_state_lock``: the consent, the generation, ``_closing``, the flight that runs, the checks that run and
+    # the cut-off probes that still run (read from the detector). Waiting for a blocker happens outside the lock.
+    _POLL = object()
+
+    def _blocker(self, identifiers: Iterable[str]) -> Any:
+        """Called with ``_state_lock`` held: what keeps these apps from being probed now. ``None``: nothing; an ``Event``: wait
+        for it; ``_POLL``: a cut-off probe still runs (the detector has no event for it)."""
+        flight = self._flight
+        live = flight is not None and not flight.finished.is_set()
+        old = self._old_probes()
+        for identifier in identifiers:
+            event = self._probing.get(identifier)
+            if event is not None:
+                return event
+            if live and not flight.events[identifier].is_set():
+                return flight.events[identifier]
+            if APPS[identifier] in old:
+                return self._POLL
+        return None
+
+    def _wait_blocker(self, blocker: Any, deadline: float) -> bool:
+        """Outside the lock. ``False``: the time is up (or the server ended); ``True``: look again."""
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or self._closing:
+            return False
+        if blocker is self._POLL:
+            time.sleep(min(0.02, remaining))
+        else:
+            blocker.wait(min(remaining, 0.5))
+        return True
+
+    def _begin_flight(self, only: str | None = None, wait: bool = True) -> tuple[_Flight | None, bool]:
+        """The one measurement of the apps: ``(flight, started)``. Every path that needs the apps measured (server start, the
+        answer to the consent, a check of an app nobody measured, the composer options, the activation) comes here, so a
+        running measurement is joined and never repeated. ``flight`` is ``None`` when there is nothing to measure (or the
+        apps cannot be probed yet: a cut-off probe still runs and ``wait`` ran out). ``only``: the app that needs it."""
+        options = self._detect_options()           # the chosen files are read here, before the lock
+        deadline = time.monotonic() + FLIGHT_WAIT_SECONDS
+        while True:
+            with self._state_lock:
+                if self._closing:
+                    return None, False
+                running = self._flight
+                live = running is not None and not running.finished.is_set()
+                if live and running.generation == self._generation:
+                    return running, False
+                allowed = self.discovery_allowed()
+                if not allowed or not any(self._app_unmeasured(identifier, allowed)
+                                          for identifier in ((only,) if only else APPS)):
+                    return None, False
+                blocker = running.finished if live else self._blocker(APPS)     # (a flight of an older answer ends first)
+                if blocker is None:
+                    flight = _Flight(options, self._generation)
+                    self._flight = flight
+                    threading.Thread(target=self._run_flight, args=(flight, options), name="connections-first-check",
+                                     daemon=True).start()
+                    return flight, True
+            if not wait or not self._wait_blocker(blocker, deadline):
+                return None, False
+
+    def _claim_probe(self, identifiers: tuple[str, ...], needed: Callable[[bool], bool] | None = None) -> threading.Event | None:
+        """Admit one direct probe of these apps (a check, or the inline measurement of all): ``None`` when it must not run (the
+        server ended, no yes, ``needed`` says no, or a blocker did not end in time). The caller ends it with ``_release_probe``."""
+        deadline = time.monotonic() + FLIGHT_WAIT_SECONDS
+        while True:
+            with self._state_lock:
+                if self._closing:
+                    return None
+                allowed = self.discovery_allowed()
+                if not allowed or (needed is not None and not needed(allowed)):
+                    return None
+                blocker = self._blocker(identifiers)
+                if blocker is None:
+                    token = threading.Event()
+                    token.generation = self._generation          # what this probe began under (it is dropped if that changes)
+                    for identifier in identifiers:
+                        self._probing[identifier] = token
+                    return token
+            if not self._wait_blocker(blocker, deadline):
+                return None
+
+    def _release_probe(self, identifiers: tuple[str, ...], token: threading.Event) -> None:
+        with self._state_lock:
+            for identifier in identifiers:
+                if self._probing.get(identifier) is token:
+                    del self._probing[identifier]
+        token.set()
+
+    def cancel_background_check(self, timeout: float = 1.0) -> None:
+        """The server ends: nothing new starts, what is running is dropped when it ends (never stored or saved), and this
+        waits for it at most ``timeout`` seconds. The measuring thread is a daemon: it never holds the process."""
+        with self._state_lock:                     # decided in the same step that every gate reads
+            self._closing = True
+            self._generation += 1
+            flight = self._flight
+        with self._commit_lock:                    # barrier: a write that already checked finishes; none starts after this
+            pass
+        if flight is not None and not flight.finished.is_set():
+            flight.finished.wait(max(0.0, timeout))
+
+    def _run_flight(self, flight: _Flight, options: Mapping[str, Any]) -> None:
+        if self._closing:                           # the server ended before this thread began: nothing is measured
+            for event in flight.events.values():
+                event.set()
+            flight.finished_at = time.monotonic()
+            flight.finished.set()
+            return
+        plans_box: dict[str, Any] = {}
+        reader = threading.Thread(target=lambda: plans_box.update(plans=self._read_plans()), name="connections-plans", daemon=True)
+        reader.start()                      # the quota files are read while the apps are measured, once for every row
+        builders: list[threading.Thread] = []
+
+        def plans_now() -> dict[str, Any]:
+            reader.join(APP_TIME_LIMIT_SECONDS)
+            return plans_box.get("plans") or {"apps": []}
+
+        def build(identifier: str, batch: dict[str, Any]) -> None:
+            try:
+                row = self._check_row(identifier, batch, plans_now(), flight.generation)
+                flight.rows[identifier] = (time.monotonic(), row)
+            except Exception:  # noqa: BLE001 - one row never stops the others
+                pass
+            finally:
+                flight.events[identifier].set()
+
+        def one_done(fact: dict[str, Any]) -> None:
+            identifier = next((key for key, value in APPS.items() if value == fact.get("app")), None)
+            if identifier is None or flight.events[identifier].is_set():
+                return
+            batch = {"observed_at": self.clock().astimezone(timezone.utc).isoformat(),
+                     "contexts": {"packaged_process": {"apps": [fact]}}}
+            worker = threading.Thread(target=build, args=(identifier, batch), name="connections-row", daemon=True)
+            builders.append(worker)         # a slow quota read of one app never holds back the notice of the next
+            worker.start()
+
+        try:
+            try:
+                report = self.detector(cwd=Path.cwd(), context="packaged_process", include_antigravity=True,
+                                       parallel_apps=True, include_requirements=False,
+                                       **self._detector_events(one_done), **options)
+            except Exception:  # noqa: BLE001
+                report = {}
+            for worker in list(builders):
+                worker.join(FLIGHT_WAIT_SECONDS)
+            for identifier in APPS:         # a detector that does not tell app by app: every row from its one report
+                if not flight.events[identifier].is_set():
+                    build(identifier, report if isinstance(report, dict) else {})
+            flight.report = report if self._shareable(report) else None
+            self._remember_facts(report, flight.generation)
+        finally:
+            for event in flight.events.values():
+                event.set()
+            flight.finished_at = time.monotonic()
+            self._save_last()
+            flight.finished.set()
+
+    def _join_flight(self, identifier: str, retry: bool = False) -> dict[str, Any] | None:
+        """The row of an app that is being measured by the background check (waiting for it), or one it made a moment ago.
+
+        ``None`` when nothing runs for it: the caller measures it itself, as before. An explicit check later than
+        ``JOIN_GRACE_SECONDS`` after the automatic one is a new measurement. ``retry`` (the person pressed «Retry» or
+        «Check again») joins a measurement that is still running but never takes the row of one that ended: it measures.
+        """
+        with self._state_lock:
+            flight = self._flight
+            if flight is None or identifier not in flight.events or flight.generation != self._generation:
+                return None
+        entry = flight.rows.get(identifier)
+        if retry and (entry is not None or flight.finished.is_set()):
+            return None                        # that app already answered (or the measurement ended): a retry measures again
+        if entry is None and not flight.finished.is_set():
+            flight.events[identifier].wait(FLIGHT_WAIT_SECONDS)
+            entry = flight.rows.get(identifier)
+        if entry is None or time.monotonic() - entry[0] >= JOIN_GRACE_SECONDS:
+            return None
+        with self._state_lock:                 # the wait may have crossed a path change or a withdrawal: the row is of an old answer
+            if flight.generation != self._generation or self._closing:
+                return None
+        return dict(entry[1])
+
+    @staticmethod
+    def _shareable(report: Any) -> bool:
+        """A report the activation may reuse: it has the facts of the apps. A fact of an app that did not answer in time is
+        in it as ``timed_out`` and is replaced when the activation takes the report (``_known_for_unknown``)."""
+        try:
+            facts = report["contexts"]["packaged_process"]["apps"]
+        except (KeyError, TypeError):
+            return False
+        return bool(facts) and all(isinstance(fact, dict) for fact in facts)
+
+    def _remember_facts(self, report: Any, generation: int | None = None) -> None:
+        """Keep the last real fact of each app (a timed-out one is not a fact about the app). ``generation``: the one the
+        measurement began under; the facts are published under ``_state_lock`` only while it is still the current one."""
+        try:
+            facts = report["contexts"]["packaged_process"]["apps"]
+        except (KeyError, TypeError):
+            return
+        with self._state_lock:
+            if self._closing or (generation is not None and generation != self._generation):
+                return
+            for fact in facts:
+                if isinstance(fact, dict) and fact.get("app") and fact.get("detection") in {"detected", "not_detected"}:
+                    self._known_facts[fact["app"]] = dict(fact)
+
+    def _previous_fact(self, app: str) -> dict[str, Any] | None:
+        """What was known of an app before it did not answer: its last real fact, else (cold process) the file, major version
+        and account of the active executor's own activation. Its session reads ``unknown``."""
+        known = self._known_facts.get(app)
+        if known is not None:
+            return {**known, "session": {"state": "unknown"}}
+        activations = getattr(self._services, "executor_activations", None)
+        try:
+            for identifier, name in APPS.items():
+                entry = activations._read().get(identifier) if name == app else None
+                fingerprint = entry.get("fingerprint") if isinstance(entry, dict) and entry.get("paused") is None else None
+                if isinstance(fingerprint, dict) and isinstance(fingerprint.get("path"), str):
+                    major = fingerprint.get("major")
+                    return {"app": app, "detection": "detected", "path": fingerprint["path"],
+                            "version": major if isinstance(major, str) else None,
+                            "account": fingerprint.get("account"), "session": {"state": "unknown"}}
+        except Exception:  # noqa: BLE001 - nothing known reads as nothing known
+            return None
+        return None
+
+    def _known_for_unknown(self, report: Any, generation: int | None = None) -> Any:
+        """The report for the activation: an app that did not answer in time is replaced by what was known of it before, so
+        a slow app never changes a fingerprint (it keeps its activation as it was and never pauses it). An app with no
+        previous knowledge stays as measured."""
+        try:
+            facts = report["contexts"]["packaged_process"]["apps"]
+        except (KeyError, TypeError):
+            return report
+        self._remember_facts(report, generation)
+        for index, fact in enumerate(facts):
+            if isinstance(fact, dict) and fact.get("detection") == "timed_out":
+                previous = self._previous_fact(fact.get("app"))
+                if previous is not None:
+                    facts[index] = previous
+        return report
+
+    def _join_whole_flight(self) -> None:
+        with self._state_lock:
+            flight = self._flight
+            allowed = self.discovery_allowed()
+        if flight is not None and not flight.finished.is_set() and allowed:     # a withdrawal never waits
+            flight.finished.wait(FLIGHT_WAIT_SECONDS)
+
+    def shared_detector(self, original: Callable[..., dict]) -> Callable[..., dict]:
+        """A detector for the activation: the same call, but a full measurement of the apps that the background check is
+        making (or made less than 60 s ago, with the same chosen files) is reused, so the apps are not measured twice.
+
+        The report is the detector's own raw one (files, versions, accounts, sessions): the fingerprint of an activation still
+        reads real facts of this run, never the saved rows. Any other call goes to ``original``.
+        """
+        def not_measured(identifiers: tuple[str, ...], context: Any) -> dict:
+            skipped = [detect_module._timed_out_app(APPS[identifier], context or "packaged_process") for identifier in identifiers]
+            return self._known_for_unknown({"contexts": {"packaged_process": {"state": "not_measured", "apps": skipped}}})
+
+        def stale(generation: int) -> bool:
+            with self._state_lock:
+                return generation != self._generation or self._closing
+
+        def detector(**kwargs: Any) -> dict:
+            if "app" not in kwargs and kwargs.get("parallel_apps"):
+                with self._state_lock:
+                    flight = self._flight
+                if flight is None or flight.finished.is_set():
+                    flight = self._begin_flight()[0] or flight       # apps nobody measured: one measurement, shared with the rest
+                with self._state_lock:
+                    current = flight is not None and flight.generation == self._generation
+                if current and dict(kwargs.get("configured_paths") or {}) == flight.paths:
+                    if not flight.finished.is_set():
+                        flight.finished.wait(FLIGHT_WAIT_SECONDS)
+                    if (flight.report is not None and flight.finished_at is not None
+                            and time.monotonic() - flight.finished_at < SHARED_REPORT_SECONDS):
+                        if stale(flight.generation):           # the answer changed while this waited: nothing of it is handed on
+                            return not_measured(tuple(APPS), kwargs.get("context"))
+                        return self._known_for_unknown(copy.deepcopy(flight.report), flight.generation)
+            # The activation measures by itself: through the one gate like everything else. If the gate says no (no yes, the
+            # server ended, or a probe of these apps still runs), nothing is probed: the apps read «did not answer» and
+            # ``_known_for_unknown`` gives back what the activation knew, so nothing is paused or changed.
+            identifiers = tuple(key for key, value in APPS.items() if value == kwargs["app"]) if kwargs.get("app") else ()
+            identifiers = identifiers or tuple(APPS)
+            token = self._claim_probe(identifiers)
+            if token is None:
+                return not_measured(identifiers, kwargs.get("context"))
+            try:
+                if "app_timeout_seconds" not in kwargs and _accepts(original, "app_timeout_seconds"):
+                    kwargs["app_timeout_seconds"] = APP_TIME_LIMIT_SECONDS
+                report = original(**kwargs)
+                if stale(token.generation):                    # withdrawn or the path changed while it measured: not handed on
+                    return not_measured(identifiers, kwargs.get("context"))
+                return self._known_for_unknown(report, token.generation)
+            finally:
+                self._release_probe(identifiers, token)
+
+        return detector
+
     def _read_plans(self) -> dict[str, Any]:
         """The plan usage of every app, read once; a failed read is an empty one (a row then shows no quota)."""
         try:
@@ -341,44 +848,142 @@ class ConnectionServices:
         except Exception:
             return {"apps": []}
 
-    def _row_lock(self, identifier: str) -> threading.RLock:
-        with self._row_locks_guard:
-            return self._row_locks.setdefault(identifier, threading.RLock())
-
     def list(self) -> dict[str, Any]:
-        with self._list_lock:
-            allowed = self.discovery_allowed()
-            batch = plans = None
-            if allowed and any(self._app_unmeasured(identifier) for identifier in APPS):
-                try:
-                    batch = self.detector(cwd=Path.cwd(), context="packaged_process",
-                                          include_antigravity=True, parallel_apps=True,
-                                          include_requirements=False, **self._detect_options())
-                except Exception:
-                    batch = {}
-                plans = self._read_plans()      # once for every row, not once per app
-            for identifier in IDS:
-                if identifier in {"gemini", ACP_CONNECTION_ID} or identifier not in self._last or (
-                        identifier in APPS and self._app_unmeasured(identifier)):
-                    self.check(identifier, batch=batch, plans=plans)
-            # A complete snapshot gives every limited row the same eligible alternatives.
-            for identifier in IDS:
-                row = self._last[identifier]
-                if row.get("limit") or row.get("reason") in LIMIT_REASONS or any(
-                    window.get("used_percent") is not None and window["used_percent"] >= 100
-                    for window in (row.get("quota") or {}).get("windows") or []
-                ):
-                    row["limit"] = limit_notice(self._services, identifier, rows=self._last.values())
-            return {"connections": [dict(self._last[identifier]) for identifier in IDS],
-                    "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
+        self._join_whole_flight()           # GUI5-T54b: the apps are being measured already: wait for that, do not measure again
+        # Nothing below holds a lock while it waits or measures; ``_state_lock`` is taken only to decide and to publish.
+        with self._state_lock:
+            wanted = self.discovery_allowed() and any(self._app_unmeasured(identifier) for identifier in APPS)
+        if wanted:
+            if self.background_check_wanted():
+                flight = self._begin_flight()[0]     # one measurement for everybody: join the running one, or make it
+                if flight is not None:
+                    flight.finished.wait(FLIGHT_WAIT_SECONDS)
+            else:
+                # one inline measurement of every app at a time (two lists at once measure them once: the second one is
+                # not admitted because the first still probes, and by then the rows are there)
+                token = self._claim_probe(tuple(APPS), lambda allowed: any(self._app_unmeasured(i, allowed) for i in APPS))
+                if token is not None:
+                    try:
+                        try:
+                            batch = self.detector(cwd=Path.cwd(), context="packaged_process",
+                                                  include_antigravity=True, parallel_apps=True,
+                                                  include_requirements=False, **self._time_limit(), **self._detect_options())
+                        except Exception:
+                            batch = {}
+                        plans = self._read_plans()      # once for every row, not once per app
+                        for identifier in IDS:
+                            if identifier in APPS and self._app_unmeasured(identifier):
+                                self._check_row(identifier, batch, plans, token.generation, remeasure=False)
+                    finally:
+                        self._release_probe(tuple(APPS), token)
+        for identifier in IDS:
+            if identifier in {"gemini", ACP_CONNECTION_ID} or identifier not in self._last or (
+                    identifier in APPS and self._app_unmeasured(identifier)):
+                self.check(identifier)
+        with self._state_lock:
+            originals = dict(self._last)
+        rows = {identifier: dict(row) for identifier, row in originals.items()}
+        for identifier in IDS:
+            if identifier not in rows:                # the consent changed while this ran, or a probe still runs: not measured
+                rows[identifier] = {"id": identifier, "measured": False}
+        # A complete snapshot gives every limited row the same eligible alternatives.
+        for identifier in IDS:
+            row = rows[identifier]
+            if row.get("limit") or row.get("reason") in LIMIT_REASONS or any(
+                window.get("used_percent") is not None and window["used_percent"] >= 100
+                for window in (row.get("quota") or {}).get("windows") or []
+            ):
+                row["limit"] = limit_notice(self._services, identifier, rows=rows.values())
+                if identifier in originals:
+                    originals[identifier]["limit"] = row["limit"]
+        return {"connections": [rows[identifier] for identifier in IDS],
+                "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def check(self, identifier: str, *, batch: dict[str, Any] | None = None,
-              plans: dict[str, Any] | None = None) -> dict[str, Any]:
-        """Measure one row. ``batch`` and ``plans`` are what ``list()`` already measured and read for every row."""
+              plans: dict[str, Any] | None = None, retry: bool = False) -> dict[str, Any]:
+        """Measure one row. ``batch`` and ``plans`` are what ``list()`` already measured and read for every row.
+        ``retry``: the person asked for this app again, so a measurement that already ended is never taken for the answer."""
         if identifier not in IDS:
             raise ServiceError(NOT_FOUND, "Connection not found", status=404, details={"id": identifier})
-        with self._row_lock(identifier):
-            return self._check(identifier, batch, plans)
+        if identifier not in APPS or batch is not None:
+            return self._check_row(identifier, batch, plans, None)
+        if self.background_check_wanted():
+            self._begin_flight(only=identifier)         # nobody measured it: the apps are measured once, for this check too
+        joined = self._join_flight(identifier, retry)    # GUI5-T54b: being measured by the background check: take its row
+        if joined is not None:
+            return joined
+        if not self.discovery_allowed():
+            return self._check_row(identifier, batch, plans, None)      # «not searched yet»: nothing to wait for
+        token = self._claim_probe((identifier,))
+        if token is None:
+            # a cut-off probe, another check or a flight still probes this app (or the server ended): no second probe starts
+            with self._state_lock:
+                known = self._last.get(identifier)
+            return dict(known) if known is not None else {**self._blank_row(identifier), "measured": False}
+        try:
+            return self._check_row(identifier, batch, plans, token.generation, remeasure=True)
+        finally:
+            self._release_probe((identifier,), token)
+
+    def _old_probes(self) -> frozenset[str]:
+        """The apps whose probe was cut off by the time limit and still runs (the detector tells; none that does not)."""
+        reader = getattr(self.detector, "timed_out_probes_running", None)
+        if reader is None and self.detector is detect:
+            reader = detect_module.timed_out_probes_running
+        try:
+            return frozenset(reader()) if reader is not None else frozenset()
+        except Exception:  # noqa: BLE001
+            return frozenset()
+
+    def _check_row(self, identifier: str, batch: dict[str, Any] | None, plans: dict[str, Any] | None,
+                   generation: int | None, remeasure: bool | None = None) -> dict[str, Any]:
+        """Measure one row and store it, unless the consent changed while it ran (then it is dropped: what is stored, saved
+        or shown never outlives the person's answer). ``generation`` is the one the measurement began under (a flight's own, or
+        the one the probe was admitted under). ``remeasure``: when it is dropped because the answer changed and stands, ask the
+        one measurement again (default: only a check that fixed no generation)."""
+        fixed = (generation is not None) if remeasure is None else not remeasure
+        began = generation if generation is not None else self._generation
+        row = self._check(identifier, batch, plans)
+        effects = row.pop("_effects", None)          # what the measurement learned: published with the row, or dropped with it
+        with self._state_lock:
+            # the generation and the person's yes are read again here, in the same step that stores the row
+            stored = identifier not in APPS or (began == self._generation and not self._closing and (
+                row.get("discovery") == CONSENT_REQUIRED or self.discovery_allowed()))
+            if stored:
+                self._last[identifier] = row
+                self._row_generation[identifier] = began
+                if effects is not None:
+                    effect_id, effect_app, effect_fact = effects
+                    self._detected_facts[effect_app] = (self.clock().astimezone(timezone.utc), effect_fact)
+                    for key in ("detected", "not_detected"):
+                        if effect_fact.get("detection") == key:
+                            self._known_facts[effect_app] = dict(effect_fact)
+        if stored:
+            if effects is not None:
+                self._record_help(effects[0], effects[2])    # (the record is a database write: after the lock, only if stored)
+            self._save_last()
+            return dict(row)
+        if not self.discovery_allowed():
+            return self._unsearched_row(identifier)      # withdrawn meanwhile: nothing measured is returned or kept
+        if fixed or self._closing:
+            return dict(row)                             # a flight of an older answer (or the end of the server): not stored
+        return self.check(identifier)                    # the answer changed and stands: through the one measurement again
+
+    def _unsearched_row(self, identifier: str) -> dict[str, Any]:
+        row = self._blank_row(identifier)
+        self._unsearched(row, APPS[identifier])
+        row["available"] = row["reason"] is None
+        return row
+
+    def _blank_row(self, identifier: str) -> dict[str, Any]:
+        now = self.clock().astimezone(timezone.utc).isoformat()
+        return {"id": identifier,
+                "kind": "executor" if identifier in APPS or identifier == ACP_CONNECTION_ID else "model",
+                "installed": None, "version": None, "session": "not_applicable",
+                "key_configured": None, "key_setting": None, "key_file": None,
+                "reachable": None, "enabled": True, "quota": None,
+                "available": False, "reason": None, "missing_step": None,
+                "checked_at": now}
 
     def _check(self, identifier: str, batch: dict[str, Any] | None, plans: dict[str, Any] | None) -> dict[str, Any]:
         now = self.clock().astimezone(timezone.utc).isoformat()
@@ -401,8 +1006,7 @@ class ConnectionServices:
             for window in (row.get("quota") or {}).get("windows") or []
         ):
             row["limit"] = limit_notice(self._services, identifier, rows=[*self._last.values(), row])
-        self._last[identifier] = row
-        return dict(row)
+        return row
 
     def acp_probe_state(self) -> tuple[str | None, bool, dict[str, Any]]:
         """``(resolved executable, probe is of that executable, the probe evidence that still applies)``.
@@ -552,7 +1156,9 @@ class ConnectionServices:
         with store.transaction() as conn:
             store.append_event(conn, event, actor=actor, ref=identifier, cause=f"{identifier}: {program}",
                                payload={"connection_id": identifier, "program": program, "version": version})
-        self._last.pop(identifier, None)
+        with self._state_lock:                     # a measurement that began under the old path is dropped when it ends
+            self._generation += 1
+            self._last.pop(identifier, None)
         assignment = getattr(self._services, "assignment", None)
         if assignment is not None and hasattr(assignment, "reset_registry"):
             assignment.reset_registry()
@@ -686,14 +1292,15 @@ class ConnectionServices:
         try:
             observed = batch if batch is not None else self.detector(
                 cwd=Path.cwd(), context="packaged_process", include_antigravity=True, app=app,
-                include_requirements=False, **self._detect_options())
+                include_requirements=False, **self._time_limit(), **self._detect_options())
             apps = observed["contexts"]["packaged_process"].get("apps", [])
             fact = next((item for item in apps if item.get("app") == app), {})
         except Exception:
             fact = {}
-        if fact:
-            self._detected_facts[app] = (self.clock().astimezone(timezone.utc), dict(fact))
-            self._record_help(identifier, fact)
+        if fact and fact.get("detection") != "timed_out":
+            # A fact of an app that did not answer in time is not a fact about the app: the fingerprint of an activation is
+            # never compared with it (that would pause an active app for being slow), so it is not kept for that use.
+            row["_effects"] = (identifier, app, dict(fact))      # ``_check_row`` publishes it with the row, or drops it
         row["executable_found"] = fact.get("executable_found", fact.get("detection") == "detected") if fact else None
         row["installed"] = row["executable_found"]
         row["version"] = fact.get("version")
@@ -704,6 +1311,8 @@ class ConnectionServices:
                                         fact.get("observed_at") or
                                         (observed.get("observed_at") if fact else None) or row["checked_at"])
         row["session"] = (fact.get("session") or {}).get("state", "unknown")
+        if fact.get("detection") == "timed_out":
+            row["detection_timed_out"] = True       # GUI5-T54b: «did not respond in time · retry»
         if app == "copilot":
             row["session"] = "unknown"
             row["session_note"] = "Cannot check the Copilot session without spending model quota."
@@ -720,7 +1329,9 @@ class ConnectionServices:
         if app == "agy":
             row["notice_id"] = NOTICE_ID
             row["notice_accepted"] = settings.antigravity_notice_accepted == NOTICE_ID
-        if row["installed"] is False:
+        if fact.get("detection") == "timed_out":
+            row["reason"] = "detection_timed_out"       # GUI5-T54b: nothing is known about the app: not «disabled», not «missing»
+        elif row["installed"] is False:
             row.update(reason="not_installed", missing_step="install")
         elif not row["enabled"] or app == "agy" and not row["notice_accepted"]:
             row.update(reason="notice_not_accepted" if app == "agy" and not row["notice_accepted"] else "disabled",

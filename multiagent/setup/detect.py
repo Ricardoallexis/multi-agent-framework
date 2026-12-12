@@ -15,6 +15,10 @@ evidence: descriptor/adapter versions must not be treated as CLI versions.
 Each app is looked for in a fixed order (EXA-T16): the declared path, the safe ``PATH``,
 then the bounded known places of ``executors.acp_probe.known_places``. The report names the
 kind of place (``origin``) and the places searched, never the path itself.
+
+GUI5-T54b (speed only): every step reports how long it took (``elapsed_seconds`` in the evidence of ``after_step``), an
+app can be given a time limit (``app_timeout_seconds``: an app that does not finish in time is reported as ``timed_out``
+and the others are not held back) and ``on_app_done`` is told about each app as soon as its own measurement ends.
 """
 from __future__ import annotations
 
@@ -22,7 +26,9 @@ import json
 import os
 import platform
 import re
-from concurrent.futures import ThreadPoolExecutor
+import threading
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from datetime import datetime, timezone
 from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
@@ -68,9 +74,11 @@ class _Steps:
                 "human_acceptance": "not_required_read_only", **plan_fields}
         if self.before:
             self.before(dict(plan))
+        started = time.perf_counter()
         result = operation()
         if self.after:
-            self.after({**plan, "observed_at": datetime.now(timezone.utc).isoformat(), "result": result})
+            self.after({**plan, "observed_at": datetime.now(timezone.utc).isoformat(),
+                        "elapsed_seconds": round(time.perf_counter() - started, 3), "result": result})
         return result
 
 
@@ -286,6 +294,48 @@ def _failed_app(app: str, context: str, declared_path: str | None = None) -> dic
     }
 
 
+_RUNNING_AFTER_LIMIT: dict[str, int] = {}
+_RUNNING_GUARD = threading.Lock()
+
+
+def timed_out_probes_running() -> frozenset[str]:
+    """GUI5-T54b: the apps whose probe was cut off by a time limit and is still running (a new measurement of one of them
+    should wait for it to end, so probes of a hung app never pile up). Thread-safe."""
+    with _RUNNING_GUARD:
+        return frozenset(name for name, count in _RUNNING_AFTER_LIMIT.items() if count > 0)
+
+
+def _left_running(name: str, future: Any) -> None:
+    with _RUNNING_GUARD:
+        _RUNNING_AFTER_LIMIT[name] = _RUNNING_AFTER_LIMIT.get(name, 0) + 1
+
+    def ended(_finished: Any) -> None:
+        with _RUNNING_GUARD:
+            left = _RUNNING_AFTER_LIMIT.get(name, 0) - 1
+            if left > 0:
+                _RUNNING_AFTER_LIMIT[name] = left
+            else:
+                _RUNNING_AFTER_LIMIT.pop(name, None)
+
+    future.add_done_callback(ended)        # runs at once when it already ended
+
+
+def _timed_out_app(app: str, context: str, declared_path: str | None = None, limit: float | None = None) -> dict[str, Any]:
+    """GUI5-T54b: the answer for an app that did not finish within its time limit. Nothing is claimed about the app."""
+    return {**_failed_app(app, context, declared_path), "detection": "timed_out", "version_result": "timed_out",
+            "time_limit_seconds": limit, "next_step": "The app did not answer in time; check it again."}
+
+
+def _announce(on_app_done: Callable[[dict[str, Any]], None] | None, fact: dict[str, Any]) -> None:
+    """GUI5-T54b: tell the caller that one app is done. A failing listener never changes the measurement."""
+    if on_app_done is None:
+        return
+    try:
+        on_app_done(dict(fact))
+    except Exception:  # noqa: BLE001
+        pass
+
+
 def _requirements(cwd: Path, steps: _Steps) -> list[dict[str, Any]]:
     def check(name, minimum):
         requirement: dict[str, Any] = {"name": name, "minimum_major": minimum, "state": "missing",
@@ -335,7 +385,9 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
            system: str | None = None, before_step: Callable | None = None,
            after_step: Callable | None = None, include_codex_acp: bool = False,
            configured_paths: Mapping[str, str] | None = None, read_effort_help: bool = False,
-           effort_help_recorded: Mapping[str, Iterable[str]] | None = None) -> dict[str, Any]:
+           effort_help_recorded: Mapping[str, Iterable[str]] | None = None,
+           app_timeout_seconds: float | None = None,
+           on_app_done: Callable[[dict[str, Any]], None] | None = None) -> dict[str, Any]:
     """Measure one explicitly identified context; never claim to have measured another.
 
     No credential store, account usage reader, catalog writer or executor-enabling
@@ -350,6 +402,12 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
 
     EXA-T20a: ``read_effort_help`` is ``True`` only when the person agreed, on the Apps card, to read the help of the
     apps; ``effort_help_recorded`` maps an app name to the versions whose help is already recorded (read once each).
+
+    GUI5-T54b: ``app_timeout_seconds`` is the time one app may take (all apps start together, so it counts from the start);
+    an app that is not done by then is reported with ``detection`` ``timed_out`` and its work is left to end by itself (each
+    command has its own bounded time). A limit runs the apps on threads and only applies when no step hook is given.
+    ``on_app_done(fact)`` is called from the calling thread with the fact of each app as soon as it is done, in the order
+    they finish; an exception in it is ignored.
     """
     if context not in CONTEXTS:
         raise ValueError("context must be user_console or packaged_process")
@@ -382,17 +440,41 @@ def detect(*, cwd: Path | str | None = None, context: str = "user_console",
             lambda: _app(app_name, folder, declared.get(app_name), steps),
         )
 
-    if parallel_apps and before_step is None and after_step is None and len(apps) > 1:
-        with ThreadPoolExecutor(max_workers=len(apps), thread_name_prefix="setup-detect") as workers:
+    limit = app_timeout_seconds if isinstance(app_timeout_seconds, (int, float)) and app_timeout_seconds > 0 else None
+    if before_step is None and after_step is None and ((parallel_apps and len(apps) > 1) or limit is not None):
+        workers = ThreadPoolExecutor(max_workers=len(apps), thread_name_prefix="setup-detect")
+        by_name: dict[str, dict[str, Any]] = {}
+        try:
             futures = {name: workers.submit(measure_app, name) for name in apps}
-            app_results = []
-            for name in apps:
-                try:
-                    app_results.append(futures[name].result())
-                except Exception:
-                    app_results.append(_failed_app(name, context, declared.get(name)))
+            pending = list(apps)
+            started = time.monotonic()
+            while pending:
+                remaining = None if limit is None else limit - (time.monotonic() - started)
+                if remaining is not None and remaining <= 0:
+                    break
+                done, _ = wait([futures[name] for name in pending], timeout=remaining, return_when=FIRST_COMPLETED)
+                if not done:
+                    break
+                for name in [name for name in pending if futures[name] in done]:
+                    pending.remove(name)
+                    try:
+                        by_name[name] = futures[name].result()
+                    except Exception:
+                        by_name[name] = _failed_app(name, context, declared.get(name))
+                    _announce(on_app_done, by_name[name])
+            for name in pending:      # not done within the limit: reported as such, the others were not held back
+                _left_running(name, futures[name])
+                by_name[name] = _timed_out_app(name, context, declared.get(name), limit)
+                _announce(on_app_done, by_name[name])
+        finally:
+            # Never wait for a slow app: each of its commands ends by itself within its own bounded time.
+            workers.shutdown(wait=False, cancel_futures=True)
+        app_results = [by_name[name] for name in apps]
     else:
-        app_results = [measure_app(name) for name in apps]
+        app_results = []
+        for name in apps:
+            app_results.append(measure_app(name))
+            _announce(on_app_done, app_results[-1])
     requirements = _requirements(folder, steps) if include_requirements and app is None else []
     contexts[context] = {"state": "measured", "apps": app_results, "requirements": requirements}
     return report

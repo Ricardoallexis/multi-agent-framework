@@ -23,7 +23,7 @@ import { DISCOVERY_PATH } from "./discovery-model.js";
 
 registerHelp(HELP, "apps");
 
-const chipLabels = () => ({
+const chipLabels = (chip = null) => ({
   ok: { text: t("ext.apps.status.ready"), tone: "success", shape: "disc", explanation: t("ext.apps.chip.ready") },
   waiting: { text: t("ext.apps.status.missing_step"), tone: "warning", shape: "diamond", explanation: t("ext.apps.chip.missing_step") },
   unknown: { text: t("ext.apps.status.unknown"), tone: "neutral", shape: "ring", explanation: t("ext.apps.chip.unknown") },
@@ -34,7 +34,9 @@ const chipLabels = () => ({
   unsearched: { text: t("ext.apps.discovery.chip"), tone: "neutral", shape: "ring", explanation: t("ext.apps.chip.unsearched") },   // EXA-T05
   // GUI5-T35: a row nobody measured yet says «Checking…»; a row measured before the page opened says «Updating…».
   checking: { text: t("ext.apps.checking"), tone: "neutral", shape: "ring", pulse: true, explanation: t("ext.apps.chip.checking") },
-  updating: { text: t("ext.apps.updating"), tone: "neutral", shape: "ring", pulse: true, explanation: t("ext.apps.chip.updating") },
+  // GUI5-T54b: a saved result says how old it is while it is measured again; an app that did not answer in time says so.
+  updating: { text: chip && chip.status === "updating" ? chip.label : t("ext.apps.updating"), tone: "neutral", shape: "ring", pulse: true, explanation: t("ext.apps.chip.updating") },
+  timed_out: { text: t("ext.apps.status.timed_out"), tone: "warning", shape: "diamond", explanation: t("ext.apps.chip.timed_out") },
   connected: { text: t("ext.apps.status.connected"), tone: "success", shape: "disc", explanation: t("ext.apps.chip.connected") },
   key_invalid: { text: t("ext.apps.status.key_invalid"), tone: "danger", shape: "square", explanation: t("ext.apps.chip.key_invalid") },
   no_access: { text: t("ext.apps.status.no_access"), tone: "danger", shape: "square", explanation: t("ext.apps.chip.no_access") },
@@ -528,7 +530,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
     setChecking(true);
     setCheckError(null);
     try {
-      const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/check`, token, {});
+      const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/check?retry=1`, token, {});   // GUI5-T54b: the person asked again
       onRowUpdated(updated);
     } catch (failure) {
       setCheckError(asError(failure));
@@ -589,7 +591,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
         ${simple && t("ext.apps.details")}
         ${!simple && html`<span class="apps-card-head">
           <strong class="apps-card-name">${item.label}</strong>
-          <${StatusChip} status=${item.chip.status} labels=${chipLabels()} variant="inline" />
+          <${StatusChip} status=${item.chip.status} labels=${chipLabels(item.chip)} variant="inline" />
         </span>`}
         ${!simple && item.missingLine && html`<span class="apps-card-missing">${item.missingLine}</span>`}
       </summary>
@@ -633,7 +635,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
         ${item.checkFailed && !checkError && html`<p class="message error apps-status-line" role="alert">${t("ext.apps.check_failed")}</p>`}
         <div class="apps-card-foot">
           <button type="button" class="btn secondary" disabled=${checking || item.checking} ...${helpFor("apps.recheck", { scope: item.id })}
-            onClick=${recheck}>${checking || item.checking ? t("ext.apps.checking") : t("ext.apps.recheck")}</button>
+            onClick=${recheck}>${checking || item.checking ? t("ext.apps.checking") : item.timedOut ? t("ext.apps.retry") : t("ext.apps.recheck")}</button>
           <${Help} topic="apps.recheck" compact=${true} scope=${item.id} />
           ${item.canProbe && html`<button type="button" class="btn secondary" disabled=${checking || item.checking} ...${helpFor("apps.probe", { scope: item.id })}
             onClick=${probe}>${checking ? t("ext.apps.probing") : t("ext.apps.probe")}</button>
