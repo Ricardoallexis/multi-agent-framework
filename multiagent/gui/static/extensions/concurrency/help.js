@@ -1,10 +1,10 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
-// Help texts of the «Work at once» card (PAR-T04). Spanish copies live in the extension dictionary.
+// Help texts of the «Jobs at once» card (PAR-T04). Spanish copies live in the extension dictionary.
 
 export const HELP = {
   "concurrency.view": {
-    "title": "Work at once",
+    "title": "Jobs at once",
     "hint": "How many jobs run at the same time and how fast the quota is spent.",
     "more": [
       "In Auto the number comes from the quota that is left and the time until it renews.",

@@ -860,6 +860,8 @@ they are tabs. Each section has an address: `#usage/plans`, `#usage/global`,
 `#usage/costs` and `#usage/continuity`. `#usage` alone opens the first tab in
 the advanced mode and leaves every detail folded in the simple mode.
 
+**Usage and Jobs at once.** The Usage page has two tabs: **Usage** (`#usage`) and **Jobs at once** (`#usage/at-once`, the same card as before, under one name in its tab, title and help). The tab is in the address, so Back returns to the other one, and the sidebar keeps Usage marked on both; the old `#concurrency` address opens the second tab. Each app is one card with its windows (for example Codex with «Five hours» and «Week»), each with its reset: «today at 18:00» or the date. A line above the cards names the window closest to its limit, only when it is past 50 %. «More detail» is a button that opens the plans, overall and cost sections.
+
 In API and budget you set a monthly amount in USD for each API provider and
 choose Warn or Cut. An empty amount means no budget; 0 means do not spend. Cut
 pauses calls to that provider until a person approves each one. In Continuity

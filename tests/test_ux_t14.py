@@ -66,27 +66,25 @@ def test_simple_usage_headline_bars_missing_data_and_folds_in_both_languages(nod
         const view = expand(SimpleUsage({ plans: value, refresh: () => {} }));
         return { text: text(view), bars: all(view).filter((n) => n.props?.role === "progressbar")
           .map((n) => n.props["aria-valuetext"]),
-          folds: all(view).filter((n) => n.type === "details")
-            .map((n) => ({ open: Boolean(n.props.open), summary: text(all(n).find((item) => item.type === "summary")) })),
+          folds: all(view).filter((n) => n.type === "details").map((n) => ({ open: Boolean(n.props.open) })),
+          buttons: all(view).filter((n) => n.type === "button").map((n) => text(n)),
           links: all(view).filter((n) => n.type === "a").map((n) => n.props.href) };
       };
       setLanguage("en"); const en = draw(plans); const empty = draw({ apps: [plans.apps[2]] });
       setLanguage("es"); const es = draw(plans); const emptyEs = draw({ apps: [plans.apps[2]] });
       console.log(JSON.stringify({ en, es, empty, emptyEs }));
     """)
-    assert "Claude: 62 % used (38 % left)." in out["en"]["text"]
-    assert "Claude: 62 % usado (queda 38 %)." in out["es"]["text"]
-    assert "Renews at " in out["en"]["text"] and "Se renueva a las " in out["es"]["text"]
+    assert "Closest to the limit: Claude (Five hours), 62 % used." in out["en"]["text"]   # GUI5-T50: one line, only the closest window
+    assert "Más cerca del límite: Claude (Cinco horas), 62 % usado." in out["es"]["text"]
+    assert "Renews " in out["en"]["text"] and "Se renueva " in out["es"]["text"]
     assert len(out["en"]["bars"]) == len(out["es"]["bars"]) == 3
     assert all("used (" in value and "left)" in value for value in out["en"]["bars"])
     assert all("usado (queda" in value for value in out["es"]["bars"])
     for sample in (out["empty"], out["emptyEs"]):
         assert sample["bars"] == []
         assert "%" not in sample["text"] and "No data" not in sample["text"] and "Sin datos" not in sample["text"]
-        assert len(sample["folds"]) == 2 and all(not fold["open"] for fold in sample["folds"])
-        assert sample["links"] == ["#concurrency"]
-    assert "More detail" in out["en"]["folds"][0]["summary"]
-    assert "Más detalle" in out["es"]["folds"][0]["summary"]
+        assert sample["folds"] == [] and sample["links"] == []   # GUI5-T50: no «Work at the same time» fold or link any more
+    assert any("More detail" in text for text in out["en"]["buttons"]) and any("Más detalle" in text for text in out["es"]["buttons"])
 
 
 @needs_node
@@ -104,8 +102,8 @@ def test_simple_refresh_is_secondary_and_calls_refresh_once(node_root):
         aria: node.props["aria-label"] })), text: text(view) }));
     """)
     assert out["calls"] == 1
-    assert len(out["buttons"]) == 1
-    assert "secondary" in out["buttons"][0]["className"]
+    assert len(out["buttons"]) == 2   # the reload and, since GUI5-T50, the «More detail» disclosure button
+    assert all("secondary" in button["className"] for button in out["buttons"])
     assert out["buttons"][0]["text"] == "↻" and out["buttons"][0]["aria"]
     assert "Updated 2 min ago" in out["text"]
     assert "Refresh" not in out["text"]
@@ -137,6 +135,8 @@ def test_usage_mount_keeps_advanced_tabs_and_folds_simple_sections(node_root):
             && !hasClass(node, "secondary") && !hasClass(node, "text")).map((node) => node.textContent),
           details: nodes.filter((node) => node.localName === "details")
             .map((node) => ({ open: node.hasAttribute("open"), summary: node.childNodes[0]?.textContent })),
+          moreToggle: nodes.filter((node) => node.localName === "button" && node.textContent.includes("More detail"))
+            .map((node) => node.getAttribute("aria-expanded")),
           tablist: nodes.some((node) => node.getAttribute("role") === "tablist") });
         render(null, root);
       }
@@ -145,9 +145,8 @@ def test_usage_mount_keeps_advanced_tabs_and_folds_simple_sections(node_root):
     simple, advanced = out
     assert simple["mode"] == "simple" and advanced["mode"] == "advanced"
     assert simple["primary"] == [] and "Refresh" not in simple["text"]
-    assert [fold["summary"] for fold in simple["details"]] == ["More detail", "Work at the same time"]
-    assert all(not fold["open"] for fold in simple["details"])
-    assert simple["tablist"] is False
+    assert simple["details"] == [] and simple["moreToggle"] == ["false"]   # GUI5-T50: «More detail» is a button with aria-expanded
+    assert simple["tablist"] is True   # GUI5-T50: the two pages («Usage», «Jobs at once») are tabs in both modes
     assert advanced["primary"] == ["Refresh"] and advanced["tablist"] is True
     assert "More detail" not in advanced["text"]
 

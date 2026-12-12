@@ -1,6 +1,6 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
-// Entry module of the extension «concurrency» (PAR-T04): the card «Trabajo a la vez» (#concurrency), reached from «Apps y agentes».
+// Entry module of the extension «concurrency» (PAR-T04): the card «Jobs at once» (#concurrency, and the second tab of «Usage»), reached from «Apps y agentes».
 // It reads GET /gui/api/settings/concurrency (the cap in force and why), GET /gui/api/settings (the levels already confirmed)
 // and GET /gui/api/usage/costs (the budget line, read only). It writes only PUT /gui/api/settings/concurrency, and only
 // when the person presses «Guardar»: never when it loads. Money and what happens at a limit are changed in «Uso» (#usage);
@@ -213,6 +213,12 @@ export function ConcurrencyView({ token }) {
   }
 
   useEffect(() => { load(); }, [token]);
+
+  // GUI5-T50: the card lives in the second tab of «Usage». The old address (#concurrency, still linked from «More tools») is
+  // replaced, not pushed, so Back does not return to it and loop.
+  useEffect(() => {
+    if (typeof location !== "undefined" && /^#\/?concurrency\/?$/.test(location.hash)) location.replace("#usage/at-once");
+  }, []);
 
   // The only write: the fields the person changed, when the person presses «Guardar».
   async function save() {

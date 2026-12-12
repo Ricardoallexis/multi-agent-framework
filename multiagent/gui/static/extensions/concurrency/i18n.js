@@ -4,8 +4,8 @@
 import { registerTranslations } from "../../js/i18n.js";
 
 const en = {
-  "ext.concurrency.view": "Work at once",
-  "ext.concurrency.link": "Work at once",
+  "ext.concurrency.view": "Jobs at once",
+  "ext.concurrency.link": "Jobs at once",
   "ext.concurrency.intro": "How many jobs run at the same time, and how fast the quota is spent. Nothing changes until you press Save.",
   "ext.concurrency.loading": "Reading the current setting...",
   "ext.concurrency.read_failed": "The current setting could not be read",
@@ -86,8 +86,8 @@ const en = {
 };
 
 const es = {
-  "ext.concurrency.view": "Trabajo a la vez",
-  "ext.concurrency.link": "Trabajo a la vez",
+  "ext.concurrency.view": "Tareas a la vez",
+  "ext.concurrency.link": "Tareas a la vez",
   "ext.concurrency.intro": "Cuántos trabajos corren al mismo tiempo y qué tan rápido se gasta la cuota. Nada cambia hasta que pulses Guardar.",
   "ext.concurrency.loading": "Leyendo el ajuste actual...",
   "ext.concurrency.read_failed": "No se pudo leer el ajuste actual",
@@ -166,7 +166,7 @@ const es = {
   "ext.concurrency.budget.unavailable": "El presupuesto no se informa aquí. Míralo en Uso.",
   "ext.concurrency.budget.change": "Cambiar en Uso",
   "help.concurrency.view": {
-    title: "Trabajo a la vez",
+    title: "Tareas a la vez",
     hint: "Cuántos trabajos corren al mismo tiempo y qué tan rápido se gasta la cuota.",
     more: [
       "En Auto el número sale de la cuota que queda y de cuánto falta para que se renueve.",

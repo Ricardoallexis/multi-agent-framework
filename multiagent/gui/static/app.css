@@ -423,11 +423,17 @@ code.command { font: var(--fs-md) var(--mono); overflow-wrap: anywhere; }
 .usage-simple { display: grid; gap: 12px; }
 .usage-updated { display: flex; align-items: center; gap: 8px; }
 .usage-reload { min-width: var(--target); min-height: var(--target); }
-.usage-headline { margin: 0; font-weight: 600; }
 .usage-simple-bars { display: grid; gap: 12px; }
 .usage-simple-row { display: grid; gap: 4px; }
 .usage-simple-row strong { font-weight: 500; }
-.usage-concurrency a { display: inline-flex; align-items: center; min-height: var(--target); }
+.usage-app-card { display: grid; gap: 8px; align-content: start; }
+.usage-app-card h4 { margin: 0; }
+.usage-renews { margin: 0; overflow-wrap: anywhere; }
+.usage-nearest { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.usage-more-detail { display: grid; gap: 8px; min-width: 0; }
+.usage-more-toggle { justify-self: start; max-width: 100%; min-height: var(--target); white-space: normal; text-align: left; }
+.usage-more-body { min-width: 0; }
+.usage-at-once { min-width: 0; }
 .usage-window p, .usage-credit { margin: 4px 0; }
 .usage-no-bar { padding: 8px 12px; border: 0; border-radius: 8px; background: var(--bg); color: var(--muted); }
 .usage-disclosure { display: flex; align-items: flex-start; flex-wrap: wrap; gap: 4px 12px; margin: 8px 0; }

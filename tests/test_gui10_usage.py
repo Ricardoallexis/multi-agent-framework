@@ -176,7 +176,8 @@ def test_both_modes_keep_every_tab_and_drive_the_address():
     usage = source(JS / "usage.js")
     assert 'tabs=${tabs}' in usage and 'class="usage-folds"' in usage and 'aria-expanded=' in usage
     assert 'mode === "advanced"' in usage and "onModeChange" in usage
-    assert usage.count('navigate("usage"') == 2 and "usageTabFromHash" in usage
+    # the tab strip of the advanced mode, the fold toggles, «More detail» (GUI5-T50) and the page tabs of «Usage» / «Jobs at once»
+    assert usage.count('navigate("usage"') == 4 and "usageTabFromHash" in usage
     for part in ("<${Plans}", "<${Global}", "<${Costs}", "extraSection.component", "<${PaceSentences}", "<${BudgetSettings}"):
         assert part in usage, part
     # nothing was taken out of the old tabs

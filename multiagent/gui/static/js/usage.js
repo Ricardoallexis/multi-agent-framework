@@ -5,7 +5,7 @@ import { html, useEffect, useState } from "../vendor/htm-preact-standalone.modul
 import { ApiError, apiGet, apiPut } from "./api.js";
 import { Help, helpFor } from "./help.js";
 import { t, currentLanguage } from "./i18n.js";
-import { registeredUsageSections } from "./extensions.js";
+import { registeredUsageSections, registeredViews } from "./extensions.js";
 import { appLimitRows, chipRow } from "./limits-chip-model.js";
 import { percentText } from "./quota-text.js";
 import { currentMode, onModeChange } from "./gui-mode.js";
@@ -92,20 +92,50 @@ function simpleLimitRows(plans) {
     return (Array.isArray(app.windows) ? app.windows : []).flatMap((window) => {
       if (window.state !== "current" && window.state !== "limit_reached") return [];
       const rows = appLimitRows({ connections: [{ id: app.app + "_cli", quota: { windows: [window] } }] });
-      return rows.map((row) => ({ ...row, name: APPS[app.app], window: window.window }));
+      return rows.map((row) => ({ ...row, app: app.app, name: APPS[app.app], window: window.window }));
     });
   });
 }
 
-const renewalTime = (value) => {
-  if (!value) return "";
+const dateOf = (value) => {
+  if (!value) return null;
   const date = new Date(value);
-  return Number.isNaN(date.valueOf()) ? "" : new Intl.DateTimeFormat(locale(), {
-    hour: "2-digit", minute: "2-digit", hourCycle: "h23",
-  }).format(date);
+  return Number.isNaN(date.valueOf()) ? null : date;
 };
+const timeOf = (date) => new Intl.DateTimeFormat(locale(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(date);
+const dayOf = (date) => new Intl.DateTimeFormat(locale(), { day: "numeric", month: "short" }).format(date);
+const isToday = (date) => {
+  const now = new Date();
+  return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+};
+const windowName = (window) => WINDOW_LABEL[window] ? t(WINDOW_LABEL[window]) : window || t("usage.window");
+// «Renews today at 18:00» for a reset of today, «Renews Dec 31 at 18:00» for any other day (GUI5-T50).
+export function renewalLine(value) {
+  const date = dateOf(value);
+  if (!date) return "";
+  return isToday(date) ? t("usage.renews_today", { time: timeOf(date) }) : t("usage.renews_dated", { date: dayOf(date), time: timeOf(date) });
+}
+// Only the window closest to its limit, and only when it is past half: the bars below say the rest.
+export const NEAREST_FROM_PERCENT = 50;
+export function nearestLine(top) {
+  if (!top || !(top.used > NEAREST_FROM_PERCENT)) return "";
+  const params = { name: top.name, window: windowName(top.window), used: percentText(top.used) };
+  const date = dateOf(top.resetsAt);
+  if (!date) return t("usage.nearest_no_reset", params);
+  return isToday(date) ? t("usage.nearest_today", { ...params, time: timeOf(date) }) : t("usage.nearest", { ...params, date: dayOf(date) });
+}
 
-export function SimpleUsage({ plans, refresh, detail = null }) {
+// A measured window groups under its app: one card per app, the windows inside it.
+function groupByApp(rows) {
+  const groups = new Map();
+  for (const row of rows) {
+    if (!groups.has(row.app)) groups.set(row.app, { app: row.app, name: row.name, rows: [] });
+    groups.get(row.app).rows.push(row);
+  }
+  return [...groups.values()];
+}
+
+export function SimpleUsage({ plans, refresh, detail = null, moreOpen = false, onMore = () => {} }) {
   const rows = simpleLimitRows(plans);
   const top = chipRow(rows);
   const checked = Date.parse(plans?.generated_at || "");
@@ -113,20 +143,27 @@ export function SimpleUsage({ plans, refresh, detail = null }) {
   const summary = (row) => t("limits.detail_summary", {
     used: percentText(row.used), left: percentText(row.remaining),
   });
-  const renews = top && renewalTime(top.resetsAt);
+  const nearest = nearestLine(top);
   return html`<div class="usage-simple">
     <div class="usage-updated muted small">${minutes === null ? null : t("usage.updated_ago", { n: minutes })}
       <button type="button" class="btn secondary usage-reload" aria-label=${t("usage.reload_aria")} ...${helpFor("usage.refresh")} onClick=${refresh}>↻</button><${Help} topic="usage.refresh" compact=${true} /></div>
-    ${top && html`<p class="usage-headline">${t("usage.headline", { name: top.name,
-      used: percentText(top.used), left: percentText(top.remaining) })}${renews ? " " + t("usage.renews_at", { time: renews }) : ""}</p>`}
-    <div class="usage-simple-bars">${rows.map((row, index) => html`<div class="usage-simple-row" key=${row.id + "-" + index}>
-      <strong>${row.name} · ${WINDOW_LABEL[row.window] ? t(WINDOW_LABEL[row.window]) : row.window || t("usage.window")}</strong>
-      <${Progress} label=${row.name} value=${row.used} valueText=${summary(row)} tone=${row.limitReached ? "danger" : "active"} />
-    </div>`)}</div>
-    <details class="usage-more-detail"><summary>${t("usage.more_detail")}</summary>${detail}</details>
-    <details class="usage-concurrency"><summary>${t("usage.concurrency_fold")}</summary>
-      <p>${t("usage.concurrency_explain")}</p><a href="#concurrency">${t("usage.concurrency_open")}</a>
-    </details>
+    ${nearest && html`<p class="usage-nearest">${nearest}</p>`}
+    <div class="usage-simple-bars">${groupByApp(rows).map((group) => html`<article class="usage-card usage-app-card" key=${group.app}
+        aria-labelledby=${"usage-app-" + group.app}>
+      <h4 id=${"usage-app-" + group.app}>${group.name}</h4>
+      ${group.rows.map((row, index) => {
+        const renews = renewalLine(row.resetsAt);
+        return html`<div class="usage-simple-row" key=${row.id + "-" + index}>
+          <${Progress} label=${windowName(row.window)} value=${row.used} valueText=${summary(row)} tone=${row.limitReached ? "danger" : "active"} />
+          ${renews && html`<p class="muted small usage-renews">${renews}</p>`}
+        </div>`;
+      })}
+    </article>`)}</div>
+    <div class="usage-more-detail">
+      <button type="button" class="btn secondary usage-more-toggle" aria-expanded=${moreOpen ? "true" : "false"} aria-controls="usage-more-body"
+        ...${helpFor("usage.view")} onClick=${onMore}>${moreOpen ? "▾" : "▸"} ${t("usage.more_detail")}</button><${Help} topic="usage.view" compact=${true} />
+      <div id="usage-more-body" class="usage-more-body" hidden=${!moreOpen}>${moreOpen ? detail : null}</div>
+    </div>
   </div>`;
 }
 
@@ -297,22 +334,37 @@ function Costs({ data, token }) {
 
 // The tab comes from the address: #usage/plans, #usage/global, #usage/costs, #usage/continuity. #usage alone opens the first tab
 // in the advanced mode and leaves every detail folded in the simple mode.
+export const AT_ONCE = "at-once";
+// «#usage/at-once» is the second page (Jobs at once); every other «#usage…» address is the first.
+export const usagePageFromHash = (hash) => /^#\/?usage\/at-once$/.test(String(hash || "")) ? AT_ONCE : "usage";
+
 function useUsageTab() {
-  const read = () => typeof location === "undefined" ? "" : usageTabFromHash(location.hash);
-  const [tab, setTab] = useState(read);
+  const read = () => typeof location === "undefined" ? { tab: "", page: "usage" }
+    : { tab: usageTabFromHash(location.hash), page: usagePageFromHash(location.hash) };
+  const [state, setState] = useState(read);
   useEffect(() => {
-    const update = () => setTab(read());
+    const update = () => setState(read());
     window.addEventListener("hashchange", update);
     update();
     return () => window.removeEventListener("hashchange", update);
   }, []);
-  return tab;
+  return state;
+}
+
+// The second page is the card of the «concurrency» extension; the extension keeps its own address (#concurrency) too.
+function AtOnce({ token }) {
+  const entry = registeredViews().find((item) => item.id === "concurrency");
+  return html`<section class="usage-at-once" aria-label=${t("usage.tab_at_once")}>
+    ${entry ? html`${entry.topic && html`<${Help} topic=${entry.topic} />`}<${entry.component} token=${token} />`
+      : html`<p class="muted" role="status">${t("usage.at_once_missing")}</p>`}
+  </section>`;
 }
 
 export function Usage({ token }) {
   const [data, setData] = useState({ loading: true, plans: null, today: null, week: null, costs: null, errors: [] });
   const [period, setPeriod] = useState("today");
-  const addressed = useUsageTab();
+  const { tab: addressed, page } = useUsageTab();
+  const [moreOpen, setMoreOpen] = useState(false);
   const [mode, setMode] = useState(currentMode);
   useEffect(() => onModeChange(setMode), []);
   const [refreshing, setRefreshing] = useState(false);
@@ -344,14 +396,16 @@ export function Usage({ token }) {
   ];
   const advanced = mode === "advanced";
   const view = openTab(mode, addressed, tabs.map((tab) => tab.id));
+  const moreShown = moreOpen || view !== "";   // an address that names a section opens «More detail» too
+  const toggleMore = () => {
+    if (moreShown) { setMoreOpen(false); if (view) navigate("usage", ""); } else setMoreOpen(true);
+  };
   const body = (id) => {
     const extraSection = extra.find((section) => section.id === id);
     return id === "plans" ? html`<${Plans} data=${data.plans} />` : id === "global" ? html`<${Global} today=${data.today} week=${data.week} period=${period} setPeriod=${setPeriod} />`
       : extraSection ? html`<${extraSection.component} token=${token} />` : html`<${Costs} data=${data.costs} token=${token} />`;
   };
-  return html`<div class="usage-view">
-    <h3 id="usage-title">${t("usage.title")}</h3><${Help} topic="usage.section" always=${true} />
-    <div class="usage-title-row"><p class="muted">${t("usage.intro")}</p>
+  const usageBody = html`<div class="usage-title-row"><p class="muted">${t("usage.intro")}</p>
       ${advanced && html`<div class="usage-refresh-control" role="group" aria-label=${t("usage.refresh_aria")}>
         <button type="button" class="btn" disabled=${refreshing} ...${helpFor("usage.refresh")} onClick=${refresh}>${refreshing ? t("usage.refreshing") : t("usage.refresh")}</button>
         <${Help} topic="usage.refresh" compact=${true} />
@@ -363,7 +417,7 @@ export function Usage({ token }) {
       ${advanced ? html`<${Tabs} id="usageview" label=${t("usage.sections")} tabs=${tabs} selected=${view} onSelect=${(id) => navigate("usage", id)}
         ...${helpFor("usage.view")} after=${html`<${Help} topic="usage.view" compact=${true} />`}>
         ${body(view)}
-       <//>` : html`<${SimpleUsage} plans=${data.plans} refresh=${refresh} detail=${html`<div class="usage-folds" role="group" aria-label=${t("usage.sections")}>
+       <//>` : html`<${SimpleUsage} plans=${data.plans} refresh=${refresh} moreOpen=${moreShown} onMore=${toggleMore} detail=${html`<div class="usage-folds" role="group" aria-label=${t("usage.sections")}>
         ${tabs.map((tab) => {
           const open = view === tab.id;
           return html`<section class="usage-fold" key=${tab.id}>
@@ -373,7 +427,13 @@ export function Usage({ token }) {
             <div id=${"usage-fold-" + tab.id} class="usage-fold-body" hidden=${!open}>${open ? body(tab.id) : null}</div>
           </section>`;
         })}
-        <${Help} topic="usage.view" compact=${true} />
-      </div>`} />`}`}
+      </div>`} />`}`}`;
+  const pageTabs = [{ id: "usage", label: t("usage.tab_usage") }, { id: AT_ONCE, label: t("usage.tab_at_once") }];
+  return html`<div class="usage-view">
+    <h3 id="usage-title">${t("usage.title")}</h3><${Help} topic="usage.section" always=${true} />
+    <${Tabs} id="usagepage" label=${t("usage.pages")} tabs=${pageTabs} selected=${page} ...${helpFor("usage.section")}
+      onSelect=${(id) => navigate("usage", id === AT_ONCE ? AT_ONCE : "")}>
+      ${page === AT_ONCE ? html`<${AtOnce} token=${token} />` : usageBody}
+    <//>
   </div>`;
 }
