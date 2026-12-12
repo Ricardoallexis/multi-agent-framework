@@ -434,6 +434,8 @@ class SessionServices:
             tasks = {}
         for summary in external:
             task = tasks.get(summary.native_id)
+            if task and task.get("task_id") and task["task_id"] not in summary.task_ids:
+                summary.task_ids.append(task["task_id"])   # GUI5-T48: the task that recorded this chat IS its link (same lookup, no new query)
             title = task_title(task) if task else ""
             if title:
                 summary.title = title

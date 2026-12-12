@@ -369,7 +369,7 @@ def test_the_route_main_and_sidebar_change_only_where_the_card_says_and_the_help
     main = (JS / "main.js").read_text(encoding="utf-8")
     assert "FOLDER_SECTION" in main and "ProjectPage" in main and "folderPage" in main
     sidebar = (JS / "sidebar.js").read_text(encoding="utf-8")
-    assert "folderIdOfGroup(group, folders)" in sidebar and "routeHref(FOLDER_SECTION, folderId)" in sidebar
+    assert "group.folderId" in sidebar and "routeHref(FOLDER_SECTION, folderId)" in sidebar   # GUI5-T48: by id, not by name
     keys = ["folder_page", "folder_tab_chats", "folder_tab_progress", "folder_tab_tasks", "new_chat_here", "link_board", "unlink_board",
             "folder_more"]
     for language in ("en", "es"):

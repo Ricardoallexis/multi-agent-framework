@@ -101,7 +101,7 @@ def test_more_disclosure_and_notice_remain_accessible():
     assert 'if (!noticeSeen) dismissNotice()' in sidebar
     assert 'route.section !== "sessions" && navigation.more.some((section) => section.id === route.section)' in sidebar
     assert 'aria-current=${s.id === route.section ? "page" : null}' in sidebar
-    assert sidebar.count('data-help-exempt="navigation"') == 12   # GUI4-T03: the 3 of before + 6 (section toggle and «+», «Ver más» twice, office and area «+»); UX-T11: + 3 (simple mode's «Ver N más» twice and «Ver todo»)
+    assert sidebar.count('data-help-exempt="navigation"') == 15   # GUI5-T48: + 3 (the «+» of each project, the counter of nested reviews and «Show more» of the projects); GUI4-T03: the 3 of before + 6 (section toggle and «+», «Ver más» twice, office and area «+»); UX-T11: + 3 (simple mode's «Ver N más» twice and «Ver todo»)
 
 
 def test_sidebar_footer_and_the_pending_row_stay_reachable_on_desktop():

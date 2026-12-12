@@ -101,7 +101,7 @@ export function ProjectPage({ token, folderId }) {
   const name = mine?.name || folder.name || folder.path || folder.id;
   const items = sessionItems(chats.sessions, { launches: chats.launches, folders: registered })
     .concat(launchItems(chats.launches, registered), runItems(chats.runs, "simple"));
-  const group = buildGroups(items).find((entry) => entry.key === plain(name));
+  const group = buildGroups(items).find((entry) => entry.folderId === folder.id);   // GUI5-T48: groups of a registered folder are keyed by its id
   const rows = group ? group.items : [];
 
   const linked = typeof folder.project_name === "string" ? folder.project_name.trim() : "";

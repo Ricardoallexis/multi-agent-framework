@@ -221,16 +221,19 @@ def test_every_row_of_simple_mode_opens_a_chat_and_none_opens_the_run_list():
 
 
 @needs_node
-def test_the_plus_of_projects_opens_new_chat_and_keeps_the_boards_plus_for_a_new_board():
+def test_the_plus_of_projects_adds_a_project_and_keeps_the_boards_plus_for_a_new_board():   # GUI5-T48: it no longer opens a chat
     data = {**BASIC, "boards": [{"id": "p1", "name": "Board one"}]}
     out = run_scene(r"""
   await settle();
   const plus = one("side-mini", section("folders"));
   const label = plus.getAttribute("aria-label");
+  const before = location.hash;
+  globalThis.multiagentDesktop = { pickFolder: async () => ({ cancelled: true, folder: null }) };
   click(plus);
-  console.log(JSON.stringify({ label, hash: location.hash }));
+  await pause(100);
+  console.log(JSON.stringify({ label, same: location.hash === before }));
 """, data=data)
-    assert out == {"label": "Choose a folder", "hash": "#new"}
+    assert out == {"label": "Add a project", "same": True}
 
 
 @needs_node
@@ -246,7 +249,7 @@ def test_simple_mode_marks_the_open_chat_and_a_launch_of_an_unregistered_folder_
   console.log(JSON.stringify({ marked, groups: hist().groups.map((group) => group.name), recent: hist().recentTitles }));
 """, data=data)
     assert out["marked"] == ["Launch c"]
-    assert out["groups"] == ["alpha"] and out["recent"] == ["Launch d"]
+    assert out["groups"] == ["alpha", "beta"] and out["recent"] == ["Launch d"]   # GUI5-T48: «beta» is registered, so it shows with no chat
 
 
 @needs_node

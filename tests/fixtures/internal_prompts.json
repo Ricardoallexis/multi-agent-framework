@@ -3,7 +3,8 @@
     "Read maf-prompt-PIL-03-2.md in the current folder and do exactly what it says.",
     "  Read maf-prompt-abc123.md in the current folder and do exactly what it says.",
     "You are executing one task for the multi-agent framework. This run is not a conversation: nobody can\nanswer questions, so do not ask any; if something is unclear, say so in your result.",
-    "You are running one task of a multi-agent framework, non-interactively, in the working folder you were started in.\nDo only the task described by the task envelope below."
+    "You are running one task of a multi-agent framework, non-interactively, in the working folder you were started in.\nDo only the task described by the task envelope below.",
+    "<environment_context>\n  <cwd>D:/work/alpha</cwd>\n</environment_context>"
   ],
   "person": [
     "hola, revisa el menu de la web",

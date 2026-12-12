@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // What the left sidebar lists (GUI2-T02), as plain functions with no DOM: sessions, framework runs and open activities
 // become items; items become project groups with a status dot and a count per kind. Only API fields are read.
-import { sessionTitle, statusInfo as sessionStatus } from "./session-text.js";
+import { isInternalPrompt, sessionTitle, statusInfo as sessionStatus } from "./session-text.js";
 import { statusInfo as runStatus } from "./text.js";
 import { DEFAULT_LABELS, labelEntry, labelSet, statusText } from "./ui/labels.js";
 import { currentMode, visibleIn } from "./gui-mode.js";
@@ -181,7 +181,8 @@ export function inFolder(path, root) {
 // GET /gui/api/project-folders -> {id, path, name} of each registered folder. Names and paths are untrusted text.
 export function folderRows(folders) {
   return (Array.isArray(folders) ? folders : []).filter((folder) => folder && typeof folder.id === "string" && folder.id)
-    .map((folder) => ({ id: folder.id, path: String(folder.path || ""), name: String(folder.name || "").trim() || folderName(folder.path) }));
+    .map((folder) => ({ id: folder.id, path: String(folder.path || ""), name: String(folder.name || "").trim() || folderName(folder.path),
+      openedAt: String(folder.last_opened_at || folder.openedAt || "") }));
 }
 
 // The registered folder (a folderRows row) that holds `cwd`, the innermost one; null when none does.
@@ -193,28 +194,52 @@ export function folderOf(cwd, folders) {
   return found;
 }
 
-// A launch with no folder works in «<local_dir>/executor_runs/task-gui-executor-<hex>» (services/executors.py).
-const LAUNCH_WORKDIR = /(?:^|[\\/])task-gui-executor-[0-9a-f]+[\\/]*$/i;
+// A launch with no folder works in «<local_dir>/executor_runs/task-<task id>» (services/executors.py), the id being gui-executor-<hex>.
 
 // The app's own session of a launch the history lists already: its `task_ids` names a listed launch, or its `cwd` is the
 // work folder of a launch with no folder (before the app's session is linked to the task).
-export const isLaunchSession = (session, launchIds) => LAUNCH_WORKDIR.test(String(session.cwd || ""))
-  || (Array.isArray(session.task_ids) && session.task_ids.some((id) => launchIds.has(id)));
+// GUI5-T48: the work folder counts only when the task it names (`task-<task id>`) is a listed launch; otherwise the chat stays.
+const LAUNCH_WORKDIR_TASK = /(?:^|[\\/])task-(gui-executor-[0-9a-f]+)[\\/]*$/i;
+export const isLaunchSession = (session, launchIds) => {
+  const folder = LAUNCH_WORKDIR_TASK.exec(String(session.cwd || ""));
+  return Boolean(folder && launchIds.has(folder[1]))
+    || (Array.isArray(session.task_ids) && session.task_ids.some((id) => launchIds.has(id)));
+};
+
+// GUI5-T48: one send leaves ONE row. The app's own session of a launch is left out when it is the launch's: the same app, in the
+// launch's registered folder, born from the launch until NATIVE_WINDOW_MS after it (NATIVE_SLACK_MS of clock slack before), AND
+// still titled with the framework's own prompt (title_internal: its first message is not the person's). A title that merely equals
+// the task's is NOT an identity: a separate chat of the person with the same title keeps its row. The only other link is a listed
+// launch in `task_ids` (isLaunchSession). In doubt both rows stay. An older session, another app or another folder stays listed.
+export const NATIVE_WINDOW_MS = 2 * 60 * 1000;
+export const NATIVE_SLACK_MS = 5000;
+
+export function standsForLaunch(session, launch, registered) {
+  const app = appKey(launch?.executor_id);
+  if (!app || app !== appKey(session?.source)) return false;
+  const folder = launch.folder_id ? (registered || []).find((row) => row.id === launch.folder_id) : null;
+  if (!folder || !inFolder(session.cwd, folder.path)) return false;
+  const gap = Date.parse(session.created_at) - Date.parse(launch.created_at);
+  if (Number.isNaN(gap) || gap < -NATIVE_SLACK_MS || gap > NATIVE_WINDOW_MS) return false;
+  return Boolean(session.title_internal) || isInternalPrompt(session.title);
+}
 
 // sessions: the "sessions" array of GET /gui/api/sessions. Framework runs that appear there are left out (the runs
 // list has them with their real status), and so are subagents (they belong to their parent session).
-// GUI5-T39c: `launches` (GET /gui/api/executors/launches) leaves out the sessions their rows stand for (isLaunchSession),
-// and `folders` (GET /gui/api/project-folders) gives a session in a registered folder that folder's name (folderOf).
+// GUI5-T39c: `launches` (GET /gui/api/executors/launches) leaves out the sessions their rows stand for (isLaunchSession,
+// standsForLaunch), and `folders` (GET /gui/api/project-folders) gives a session in a registered folder that folder's name (folderOf).
 export function sessionItems(sessions, { launches = [], folders = [] } = {}) {
-  const launchIds = new Set((Array.isArray(launches) ? launches : []).map((launch) => launch?.task_id).filter(Boolean));
+  const launchList = (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id);
+  const launchIds = new Set(launchList.map((launch) => launch.task_id));
   const registered = folderRows(folders);
   return (sessions || [])
-    .filter((session) => session.source !== "framework" && !session.parent_id && !isLaunchSession(session, launchIds))
+    .filter((session) => session.source !== "framework" && !session.parent_id && !isLaunchSession(session, launchIds)
+      && !launchList.some((launch) => standsForLaunch(session, launch, registered)))
     .map((session) => {
       const dot = sessionDot(session.status);
       const home = folderOf(session.cwd, registered);
       return {
-        key: session.id, kind: "session", app: session.source, title: sessionTitle(session),
+        key: session.id, kind: "session", app: session.source, title: sessionTitle(session), folderId: home?.id || "",
         project: home?.name || folderName(session.cwd) || noProjectLabel(), folder: session.cwd || "",
         dot, detail: sessionStatus(session.status).label, updatedAt: session.updated_at || session.created_at || null,
         route: ["sessions", session.id],
@@ -230,6 +255,18 @@ const LAUNCH_RUN_STATUS = {
 export const launchRunStatus = (launch) => LAUNCH_RUN_STATUS[launch?.status] || LAUNCH_RUN_STATUS[launch?.state]
   || String(launch?.status || launch?.state || "");
 
+// GUI5-T48: a review or an analysis a chat asked for is a subagent of that chat, not a conversation of its own. The task is
+// `<parent>-review-N` or `<parent>-analysis-N` (a cancelled one is replaced by `-N-2`, `-N-3`); when the launch list brings
+// `parent_task_id` and `role` they win. The short id the server makes for a very long parent has no parent in it: that row stays alone.
+const SUBAGENT_ID = /^(.+)-(review|analysis)-\d+(?:-\d+)?$/;
+export function launchParent(launch) {
+  const id = String(launch?.task_id || "");
+  const found = SUBAGENT_ID.exec(id);
+  const role = launch?.role === "analysis" || launch?.role === "review" ? launch.role : found ? found[2] : "";
+  const parent = typeof launch?.parent_task_id === "string" && launch.parent_task_id ? launch.parent_task_id : found ? found[1] : "";
+  return parent && parent !== id ? { parent, role: role || "review" } : null;
+}
+
 // launches: the "launches" of GET /gui/api/executors/launches; folders: the registered folders. Each launch is a row with
 // its title, the app it ran in (the app-names.js key), its registered folder's name (folderOf's rule) and the address of
 // its chat, «#new/exec/<task id>».
@@ -240,12 +277,14 @@ export function launchItems(launches, folders = []) {
       const folder = (launch.folder_id && byId.get(launch.folder_id)) || null;
       const status = launchRunStatus(launch);
       const executor = launch.executor_id;
+      const sub = launchParent(launch);
       return {
         key: "launch:" + launch.task_id, kind: "launch", app: appKey(executor) || (executor ? String(executor) : "executor"),
-        title: String(launch.title || "").trim() || t("new_session.single_executor_session"),
+        title: String(launch.title || "").trim() || t("new_session.single_executor_session"), folderId: folder?.id || "",
         project: folder?.name || noProjectLabel(), folder: folder ? folder.path : "",
         dot: runDot(status), detail: runStatus(status).label, updatedAt: launch.updated_at || launch.created_at || null,
         route: ["new/exec", launch.task_id],
+        ...(sub ? { parentKey: "launch:" + sub.parent, role: sub.role } : {}),
       };
     });
 }
@@ -298,26 +337,90 @@ export function matches(item, query) {
   return words.every((word) => haystack.includes(word));
 }
 
+// GUI5-T48: the items that carry a `parentKey` whose parent is in the list leave the top level and become the parent's `children`
+// (oldest first), however deep: a subagent never counts as a conversation and goes where its chat goes, shown or folded. A child
+// whose parent is not in the list at all (older than what was read) has nowhere to nest and stays a row of its own.
+export function nestChildren(items) {
+  const list = Array.isArray(items) ? items : [];
+  const byKey = new Map(list.map((item) => [item.key, item]));
+  const rootOf = (item) => {
+    let current = item;
+    for (let depth = 0; depth < 8 && current.parentKey && current.parentKey !== current.key && byKey.has(current.parentKey); depth += 1) current = byKey.get(current.parentKey);
+    return current;
+  };
+  const children = new Map();
+  const top = [];
+  for (const item of list) {
+    const root = item.parentKey ? rootOf(item) : item;
+    if (root === item) top.push(item);
+    else children.set(root.key, [...(children.get(root.key) || []), item]);
+  }
+  if (!children.size) return top;
+  return top.map((item) => (children.has(item.key)
+    ? { ...item, children: children.get(item.key).sort((a, b) => stamp(a.updatedAt) - stamp(b.updatedAt)) } : item));
+}
+
+// «1 review», «2 analyses», «1 review, 1 analysis»: what the folded subagents of a chat say, and whether one still works.
+export function subagentSummary(children) {
+  const list = Array.isArray(children) ? children : [];
+  const reviews = list.filter((child) => child.role !== "analysis").length;
+  const analyses = list.length - reviews;
+  const parts = [];
+  if (reviews) parts.push(reviews === 1 ? t("shell.subagent_count_review_one") : t("shell.subagent_count_review_other", { count: reviews }));
+  if (analyses) parts.push(analyses === 1 ? t("shell.subagent_count_analysis_one") : t("shell.subagent_count_analysis_other", { count: analyses }));
+  return { text: parts.join(", "), working: list.some((child) => child.dot === "working") };
+}
+
 // items -> groups by project (the folder name of a session, the project name of a run; same name = same group),
-// newest first, with the count of each app among the items that match the query.
+// newest first, with the count of each app among the items that match the query (a subagent counts for its chat only).
 export function buildGroups(items, query = "") {
   const byProject = new Map();
-  for (const item of items) {
-    if (!matches(item, query)) continue;
-    const id = plain(item.project);
+  for (const item of nestChildren(items)) {
+    if (!matches(item, query) && !(item.children || []).some((child) => matches(child, query))) continue;
+    // GUI5-T48: a registered folder is its own group by id (two folders may share a name); the others group by name.
+    const id = item.folderId ? FOLDER_KEY + item.folderId : plain(item.project);
     if (!byProject.has(id)) {
-      byProject.set(id, { key: id, name: item.project, folders: [], items: [], counts: {}, latest: 0, unfiled: id === plain(noProjectLabel()) });
+      byProject.set(id, { key: id, name: item.project, folderId: item.folderId || "", folders: [], items: [], counts: {}, latest: 0,
+        unfiled: !item.folderId && id === plain(noProjectLabel()) });
     }
     const group = byProject.get(id);
     group.items.push(item);
     if (item.folder && !group.folders.includes(item.folder)) group.folders.push(item.folder);
     group.counts[item.app] = (group.counts[item.app] || 0) + 1;
-    group.latest = Math.max(group.latest, stamp(item.updatedAt));
+    group.latest = Math.max(group.latest, stamp(item.updatedAt), ...(item.children || []).map((child) => stamp(child.updatedAt)));
   }
   const groups = [...byProject.values()];
   for (const group of groups) group.items.sort((a, b) => stamp(b.updatedAt) - stamp(a.updatedAt));
-  groups.sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
-  return groups;
+  return sortGroups(groups);
+}
+
+// The key buildGroups gives the group of a project name: the same name in another case or with accents is one group.
+export const groupKey = (name) => plain(name);
+const FOLDER_KEY = "fld:";
+export const folderGroupKey = (folderId) => FOLDER_KEY + folderId;
+
+// The name of the folder that holds `path`: tells two registered folders of the same name apart («work» and «old» for work/site, old/site).
+const parentName = (path) => folderName(String(path || "").replace(/[\\/]+[^\\/]*[\\/]*$/, ""));
+
+const sortGroups = (groups) => groups.sort((a, b) => b.latest - a.latest || a.name.localeCompare(b.name));
+
+// GUI5-T48: a registered folder is a project even before it has a chat, so «Proyectos» shows it: every registered folder whose
+// name no group has gets an empty group (the same key buildGroups gives, so a chat that comes later lands in it).
+// Groups that share a name (two registered folders called alike) get a `hint`, the name of the folder that holds each one.
+export function withRegisteredFolders(groups, folders) {
+  const list = Array.isArray(groups) ? groups : [];
+  const have = new Set(list.map((group) => group.key));
+  const extra = [];
+  for (const folder of folderRows(folders)) {
+    const key = FOLDER_KEY + folder.id;
+    if (!folder.name || have.has(key)) continue;
+    have.add(key);
+    extra.push({ key, name: folder.name, folderId: folder.id, folders: [folder.path], items: [], counts: {}, latest: stamp(folder.openedAt), unfiled: false });
+  }
+  const all = extra.length ? sortGroups([...list, ...extra]) : list;
+  const seen = new Map();
+  for (const group of all) if (!group.unfiled) seen.set(plain(group.name), (seen.get(plain(group.name)) || 0) + 1);
+  return all.map((group) => (!group.unfiled && seen.get(plain(group.name)) > 1 ? { ...group, hint: parentName(group.folders[0]) } : group));
 }
 
 /* UX-T11 */

@@ -29,10 +29,13 @@ export const statusInfo = (id) => legacyInfo("session", id);
 
 // The prompts the framework writes for an app (executors/*.py). The app keeps the first one as the title of the chat, but a
 // person never wrote it. Same rules as services/session_titles.py; both run against tests/fixtures/internal_prompts.json.
-const INTERNAL_PROMPT_STARTS = [
+// GUI5-T48: Codex also opens a chat with `<environment_context>`, a block of its own; simple mode hides it (simpleItems).
+export const ENVIRONMENT_CONTEXT = "<environment_context>";
+export const INTERNAL_PROMPT_STARTS = [
   "Read maf-prompt-",
   "You are executing one task for the multi-agent framework",
   "You are running one task of a multi-agent framework",
+  ENVIRONMENT_CONTEXT,
 ];
 const LINE_BREAK = /\r\n|[\n\r\v\f\u001c-\u001e\u0085\u2028\u2029]/;
 
@@ -141,6 +144,7 @@ export function simpleHeader(summary, now = Date.now()) {
 
 // Simple mode: the conversation only. System notes, token usage, subagent and compaction records, and unknown records
 // are hidden and counted (`hidden`); a message without text is dropped; the framework prompt is marked to show folded.
+// GUI5-T48: a user message that opens with `<environment_context>` is the app's own block, never the person's: it is hidden and counted.
 const HIDDEN_IN_SIMPLE = new Set(["system", "usage", "subagent", "compaction"]);
 const KNOWN_KINDS = new Set(["user_message", "assistant_message", "reasoning_omitted", "tool_call", "tool_result",
   "system", "subagent", "compaction", "usage"]);
@@ -151,6 +155,7 @@ export function simpleItems(items) {
   for (const item of items || []) {
     if (HIDDEN_IN_SIMPLE.has(item.kind) || !KNOWN_KINDS.has(item.kind)) { hidden += 1; continue; }
     if ((item.kind === "user_message" || item.kind === "assistant_message") && !item.text) continue;
+    if (item.kind === "user_message" && typeof item.text === "string" && item.text.trimStart().startsWith(ENVIRONMENT_CONTEXT)) { hidden += 1; continue; }
     shown.push(item.kind === "user_message" && isInternalPrompt(item.text) ? { ...item, internal_prompt: true } : item);
   }
   return { items: shown, hidden };

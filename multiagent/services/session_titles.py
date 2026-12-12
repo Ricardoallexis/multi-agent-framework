@@ -21,6 +21,7 @@ INTERNAL_PROMPT_STARTS = (
     "Read maf-prompt-",
     "You are executing one task for the multi-agent framework",
     "You are running one task of a multi-agent framework",
+    "<environment_context>",  # GUI5-T48: the block Codex adds as its first user message
 )
 
 
