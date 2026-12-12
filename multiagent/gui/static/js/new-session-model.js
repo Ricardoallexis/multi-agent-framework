@@ -380,6 +380,36 @@ export function chainLine(chain, names = {}) {
 export const FOLLOW_UP_MAX = 500;
 export const FOLLOW_UP_COUNTER_FROM = 400;
 
+// The observed section is the last heading that reached the reading line.
+export function readingTopicAt(headings, initialTopic) {
+  const visible = [...headings].filter((heading) => heading.getBoundingClientRect().top <= 100);
+  return visible.length ? visible[visible.length - 1].textContent.trim() : initialTopic;
+}
+
+// GUI5-T52: a visible name starts each consecutive run of an app. A topic heading starts only when the topic changes.
+export const chatAppColor = (id) => ({ codex_cli: "codex", copilot_cli: "copilot", claude_cli: "claude",
+  agy: "agy", agy_cli: "agy", antigravity_cli: "agy" })[id] || "other";
+
+export function chatMessageSections(messages) {
+  let previousApp = "";
+  let previousTopic = "";
+  return messages.map((message) => {
+    if (message.role === "user") {
+      previousApp = "";
+      const topicStart = Boolean(previousTopic && message.topic && previousTopic !== message.topic);
+      if (message.topic) previousTopic = message.topic;
+      return { ...message, showName: false, topicStart, colorKey: "" };
+    }
+    const appId = message.appId || "";
+    const topic = message.topic || "";
+    const topicStart = Boolean(previousTopic && topic && previousTopic !== topic);
+    const showName = Boolean(message.appName) && (previousApp !== appId || topicStart);
+    previousApp = appId;
+    if (topic) previousTopic = topic;
+    return { ...message, showName, topicStart, colorKey: chatAppColor(appId) };
+  });
+}
+
 // The turns of launch_status in order: [{role: "user", text} | {role: "bot", attempt, outcome, summary}], or null when the
 // status has none (a chat read before turns existed is drawn as before).
 export function followUpTurns(turns) {

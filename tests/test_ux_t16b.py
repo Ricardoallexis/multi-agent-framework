@@ -136,9 +136,9 @@ FOLLOW = r"""
     api.routes["GET " + STATUS_PATH] = () => reply(statusOf(state, turns));
   };
   const follows = () => launches().slice(1);
-  const bubbleClasses = (root) => (byClass(root, "ns-thread")?.childNodes || []).filter((node) => node.nodeType === 1)
+  const bubbleClasses = (root) => (byClass(root, "ns-thread")?.childNodes || []).filter((node) => node.nodeType === 1 && node.getAttribute("class")?.includes("ns-msg"))
     .map((node) => node.getAttribute("class"));
-  const bubbleTexts = (root) => (byClass(root, "ns-thread")?.childNodes || []).filter((node) => node.nodeType === 1)
+  const bubbleTexts = (root) => (byClass(root, "ns-thread")?.childNodes || []).filter((node) => node.nodeType === 1 && node.getAttribute("class")?.includes("ns-msg"))
     .map((node) => node.textContent);
   const sendBox = (root) => ({ disabled: box(root).disabled, max: box(root).getAttribute("maxlength"), placeholder: box(root).getAttribute("placeholder"),
     value: box(root).value, send: byClass(root, "ns-send")?.disabled });

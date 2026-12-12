@@ -80,7 +80,7 @@ def test_tracking_puts_explanation_before_collapsed_diagnostics():
     component = source.split("function SingleExecutorSession(", 1)[1].split("export function NewSession(", 1)[0]
     # GUI5-T39a: the explanation is the app's bubble in the chat (executorTrackLine's «failed»), above the card's details.
     assert component.index("failed: failureText") < component.index("${displayExecutorEvidence(")
-    assert component.index("<${Messages} messages=${thread} />") < component.index("${displayExecutorEvidence(")
+    assert component.index("<${Messages} messages=${thread}") < component.index("${displayExecutorEvidence(")
     assert 't("new_session.technical_details")' in component
 
 

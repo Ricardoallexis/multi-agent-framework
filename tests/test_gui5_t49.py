@@ -717,7 +717,8 @@ def test_the_authors_analysis_is_a_message_with_its_recommendations_and_the_gray
       render(null, root);
     """.replace("__MODE__", json.dumps(mode)))
     shown = out["shown"]
-    assert shown["reviewed"].startswith("Copilot (gpt-6-luna) revisó: Necesita cambios") and shown["verdict"] == "Necesita cambios"
+    assert shown["reviewed"].startswith(("Copilot revisó: Necesita cambios" if mode == "simple"
+                                          else "Copilot (gpt-6-luna) revisó: Necesita cambios")) and shown["verdict"] == "Necesita cambios"
     assert shown["links"] == [{"href": "#new/exec/gui-executor-0123456789abcdef0123456789abcdef-review-1", "text": "Ver la revisión completa"}]
     assert shown["summary"] == "The reviewer found two problems in the footer. I recommend fixing both."
     assert shown["decisions"] == ["Fix the footer link: it is broken.", "Rename the page title: it is too long."]
@@ -904,8 +905,8 @@ def test_another_server_coordinating_is_said_in_one_line_and_never_retried():
 @needs_node
 @pytest.mark.parametrize("step,expected", [
     ("analyzing", "Codex está leyendo la revisión…"),
-    ("reviewing", "Vuelta 1 de 2: Copilot (gpt-6-luna) revisa otra vez…"),
-    ("applying", "Vuelta 1 de 2: Codex aplica lo que pidió Copilot (gpt-6-luna)…"),
+    ("reviewing", "Vuelta 1 de 2: Copilot revisa otra vez…"),
+    ("applying", "Vuelta 1 de 2: Codex aplica lo que pidió Copilot…"),
     ("stopped", "Se detuvo. Nada más empieza solo. Si Codex estaba aplicando cambios, el trabajo de esa vuelta quedó cancelado."),
 ])
 def test_a_reopened_chat_shows_the_step_of_its_chain_and_asks_nothing(step, expected):

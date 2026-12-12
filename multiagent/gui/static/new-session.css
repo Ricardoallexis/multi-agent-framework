@@ -23,6 +23,26 @@
 .ns-msg { max-width: 85%; padding: 8px 16px; border-radius: 16px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.55; }
 .ns-user { align-self: flex-end; background: var(--hover); border: 0; }
 .ns-bot { align-self: flex-start; }
+/* GUI5-T52: app colors are cues beside real speaker names. The review verdict alone uses semantic colors. */
+.ns-chat-log { min-width: 0; }
+.ns-chat-log [data-app="codex"], .ns-chat-log .ns-app-codex { --ns-app-color: var(--ns-codex); }
+.ns-chat-log [data-app="copilot"], .ns-chat-log .ns-app-copilot { --ns-app-color: var(--ns-copilot); }
+.ns-chat-log [data-app="claude"], .ns-chat-log .ns-app-claude { --ns-app-color: var(--ns-claude); }
+.ns-chat-log [data-app="agy"], .ns-chat-log .ns-app-agy { --ns-app-color: var(--ns-agy); }
+.ns-chat-log [data-app="other"], .ns-chat-log .ns-app-other { --ns-app-color: var(--ns-other); }
+.ns-chat-log .ns-msg.ns-bot { border-inline-start: 3px solid var(--ns-app-color); border-start-start-radius: 0; border-end-start-radius: 0; }
+.ns-speaker { align-self: flex-start; margin-bottom: -8px; color: var(--ns-app-color); font-weight: 600; overflow-wrap: anywhere; }
+.ns-reading { position: sticky; top: var(--bar-h); z-index: 2; min-width: 0; padding: 8px 12px; background: var(--panel);
+  border-bottom: 1px solid var(--line); color: var(--text); font-weight: 600; overflow-wrap: anywhere; }
+.ns-topic-heading { align-self: stretch; min-width: 0; margin: 4px 0 0; padding: 8px 0 0; border-top: 1px solid var(--line-strong);
+  color: var(--text); font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }
+.ns-review .ns-topic-heading { margin-top: 12px; }
+.ns-review-reviewed, .ns-review-line, .ns-review-answer { border-inline-start: 3px solid var(--ns-app-color); border-radius: 0; padding-inline-start: 10px; }
+.ns-review-verdict { display: inline-block; padding: 2px 6px; border: 1px solid currentColor; border-radius: 4px; font-weight: 600; }
+.ns-verdict-ready { color: var(--ok); }
+.ns-verdict-needs_changes { color: var(--warn); }
+.ns-verdict-blocked { color: var(--bad); }
+@media (prefers-reduced-motion: reduce) { .ns-reading, .ns-topic-heading { transition: none; } }
 .ns-end { scroll-margin-bottom: 9rem; }
 
 /* Workflow cards and runs */

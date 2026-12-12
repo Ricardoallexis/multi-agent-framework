@@ -41,6 +41,7 @@ import {
   acceptOffer,   // GUI5-T41
   defaultReviewer, reviewChoices, reviewLine, reviewOffer,   // GUI5-T40
   chainLine, chainPlanText, chainRunning, decisionIntent, reviewRequest, reviewSuggestion,   // GUI5-T49
+  chatAppColor, chatMessageSections, readingTopicAt,   // GUI5-T52
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -211,11 +212,41 @@ function StopRun({ taskId, token, onStopped, chain = false }) {
 }
 
 // GUI5-T39a: a message may bring its own markup (body, built with html`` and so still text) and an extra class.
-function Messages({ messages }) {
-  return html`<div class="ns-thread" role="log" aria-label=${t("new_session.conversation")}>
-    ${messages.map((message) => html`<div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
-      + (message.className ? " " + message.className : "")}>
-      <span class="sr-only">${message.role === "user" ? t("new_session.you_prefix") : t("new_session.assistant_prefix")}</span>${message.body}${message.text}</div>`)}
+function Messages({ messages, initialTopic = "", hasReviewTopic = false }) {
+  const logRef = useRef(null);
+  const [reading, setReading] = useState(initialTopic);
+  useEffect(() => {
+    if (!initialTopic || !logRef.current || typeof IntersectionObserver === "undefined") return undefined;
+    let headings = [];
+    const update = () => {
+      const next = readingTopicAt(headings, initialTopic);
+      setReading((current) => current === next ? current : next);
+    };
+    const observer = new IntersectionObserver(update, { rootMargin: "-100px 0px -75% 0px" });
+    const watch = () => {
+      observer.disconnect();
+      headings = [...logRef.current.querySelectorAll(".ns-topic-heading")];
+      headings.forEach((heading) => observer.observe(heading));
+      update();
+    };
+    const changes = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
+    changes?.observe(logRef.current, { childList: true, subtree: true });
+    watch();
+    return () => { changes?.disconnect(); observer.disconnect(); };
+  }, [initialTopic]);
+  const rows = initialTopic ? chatMessageSections(messages) : messages;
+  const hasTopic = hasReviewTopic || rows.some((message) => message.topicStart);
+  return html`<div class="ns-chat-log">
+    ${initialTopic && hasTopic && html`<div class="ns-reading" aria-hidden="true">${t("new_session.chat_reading", { topic: reading || initialTopic })}</div>`}
+    <div class="ns-thread" role="log" aria-label=${t("new_session.conversation")} ref=${logRef}>
+      ${rows.map((message) => html`
+        ${message.topicStart && html`<h4 class="ns-topic-heading">${message.topic}</h4>`}
+        ${message.showName && html`<span class="ns-speaker" data-app=${message.colorKey}>${message.appName}</span>`}
+        <div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
+          + (message.className ? " " + message.className : "")} data-app=${message.role === "user" ? null : message.colorKey}>
+          <span class="sr-only">${message.role === "user" ? t("new_session.you_prefix") : message.showName ? "" : t("new_session.assistant_prefix")}</span>${message.body}${message.text}
+        </div>`) }
+    </div>
   </div>`;
 }
 
@@ -1279,7 +1310,7 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
 // (onHint). The steps and the stop of a chain are lines of this chat; they ask nothing and launch nothing. In simple mode
 // the buttons of before are entries of «＋» (hub.run); advanced mode keeps them in the bubble.
 function ReviewOffer({ task, taskId, state, review, author, connections, token, simple, onRefresh, onActive = null,
-  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null }) {
+  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null, title = "" }) {
   const [made, setMade] = useState(null);                   // the reviewer this chat asked for: {id, at, executorId, model}
   const [rstatus, setRstatus] = useState(null);             // that reviewer's launch status
   const [panel, setPanel] = useState({ open: false, loading: false, options: null, connections: null, pick: null });
@@ -1345,7 +1376,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const reviewerModel = route?.model || current?.request?.model || planned?.model || made?.model || "";
   const verdict = current?.latest_result?.verdict || review?.verdict || "";
   const reviewerLabel = reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app");
-  const reviewerFull = reviewerModel ? `${reviewerLabel} (${reviewerModel})` : reviewerLabel;   // a chain names the model it confirmed
+  const reviewerFull = reviewerModel && (!simple || showModels) ? `${reviewerLabel} (${reviewerModel})` : reviewerLabel;
   const line = offer.line ? reviewLine({ state: reviewerState, app: reviewerApp ? appName(reviewerApp) : "",
     model: reviewerModel, verdict }, simple) : null;
   const started = line?.phase === "running" ? trackStart(current?.task, made?.at ?? null) : null;
@@ -1358,8 +1389,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const sensitive = chain && chain.stop !== "sensitive_path" && Array.isArray(chain.sensitive)
     ? chain.sensitive.filter((item) => typeof item === "string" && item) : [];
   const folded = Boolean(chain) && line?.phase === "done";      // a chain shows the verdict on one line; the whole review is its chat
-  const verdictText = verdict ? (["ready", "needs_changes", "blocked", "failed"].includes(verdict)
-    ? t("new_session.report.verdict." + verdict) : verdict) : "";
+  const verdictText = verdict ? (verdict === "ready" ? t("new_session.chat_verdict_ready")
+    : ["needs_changes", "blocked", "failed"].includes(verdict) ? t("new_session.report.verdict." + verdict) : verdict) : "";
 
   // The panel: the apps and models that can review this author's result. A reopened chat has no connections: the panel reads them.
   const connectionData = connections || panel.connections || known?.connections || null;
@@ -1576,6 +1607,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   };
   const draftReasons = draft ? reasonsFor(draft.executorId, draft.label) : [];
   return html`<div class="ns-review">
+    ${reviewerId && (line || chainRow || analysis) && html`<h4 class="ns-topic-heading">${t("new_session.chat_review_topic", { title: title || t("new_session.single_executor_session") })}</h4>`}
     ${suggestReview && !draft && html`<p class="ns-decision-reason" role="status">${t("new_session.decision_suggest", { app: proposal.label,
       reason: rule.reason === "asked" ? t("new_session.decision_reason_asked")
         : t(rule.files === 1 ? "new_session.decision_reason_file" : "new_session.decision_reason_files", { files: rule.files, minutes: rule.minutes }) })}</p>`}
@@ -1622,13 +1654,13 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     ${noneShown && html`<p class="ns-review-none" role="status">${noneApp ? t("new_session.review_none_app", { app: noneApp })
       : t("new_session.review_none")} <a href=${routeHref("apps")} ...${helpFor("chat.connect_other", { scope: "review-none" })}>${t("new_session.apps_agents")}</a></p>
       <${Help} topic="chat.connect_other" compact=${true} scope="review-none" />`}
-    ${line && !folded && !(chainRow?.phase === "running" && chain.step === "reviewing") && html`<p class=${"ns-review-line" + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
+    ${line && !folded && !(chainRow?.phase === "running" && chain.step === "reviewing") && html`<p class=${"ns-review-line ns-app-" + chatAppColor(reviewerApp) + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
       <span key=${line.phase}>${line.text}</span>${started !== null ? html`<${TrackClock} started=${started} />` : null}</p>`}
-    ${folded && html`<p class="ns-review-reviewed" role="status">${t("new_session.review_reviewed", { app: reviewerFull })} <strong>${verdictText}</strong><span
+    ${folded && html`<p class=${"ns-review-reviewed ns-app-" + chatAppColor(reviewerApp)} role="status">${t("new_session.review_reviewed", { app: reviewerFull })} <strong class=${"ns-review-verdict ns-verdict-" + (verdict || "unknown")}>${verdictText}</strong><span
       aria-hidden="true"> · </span><a class="ns-review-full" href=${execThreadHref(reviewerId)}
       ...${helpFor("chat.executor_launch", { scope: "review-full" })}>${t("new_session.review_full")}</a></p>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-full" />`}
-    ${result && (!chain || (!chainBusy && !analysis)) && html`<div class="ns-review-answer" aria-label=${t("new_session.review_answer")}>
+    ${result && (!chain || (!chainBusy && !analysis)) && html`<div class=${"ns-review-answer ns-app-" + chatAppColor(reviewerApp)} aria-label=${t("new_session.review_answer")}>
       <p>${result.summary}</p>
       <${ReportCard} key=${result.ref} result=${result} token=${token} />
     </div>`}
@@ -2520,7 +2552,7 @@ function SingleExecutorSession({
         onRefresh=${refreshAfterAccept} renderExtra=${(authorTask, setReviewActive, plain) => html`<${ReviewOffer} key=${answer.ref + ":review"} task=${authorTask} onActive=${setReviewActive}
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}
-          chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain}
+          chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain} title=${request?.title || ""}
           token=${token} simple=${simple} onRefresh=${refreshAfterAccept} />`} />` };
   }
   // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
@@ -2563,6 +2595,19 @@ function SingleExecutorSession({
       ${attemptOutcome && html`<span class="ns-track-line">${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</span>`}` });
   }
   if (answer && !turns) thread.push(answerBubble);
+  const workTopic = t("new_session.chat_work_topic", { title: request?.title || t("new_session.single_executor_session") });
+  // The round cause is emitted by the review chain (review_chain.py); the changes start at its first round. An ordinary
+  // question has no reliable review timestamp here, so it stays in the work topic.
+  const changeTurn = chain?.round > 0 && turns
+    ? turns.findIndex((turn) => turn.role === "user" && /^Round \d+ of \d+, confirmed by the person at /.test(turn.text || "")) : -1;
+  let pastChangeTurn = false;
+  thread.forEach((message) => {
+    if (changeTurn >= 0 && message.id === "turn-" + changeTurn) pastChangeTurn = true;
+    message.topic = pastChangeTurn ? t("new_session.chat_changes_topic") : workTopic;
+    if (message.role !== "bot") return;
+    message.appId = chatApp.executorId;
+    message.appName = followAppName;
+  });
 
   // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
   const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
@@ -2582,7 +2627,7 @@ function SingleExecutorSession({
       <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
-    ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} />`}
+    ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
     ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}

@@ -213,7 +213,7 @@ CLOCK = r"""
   const alerts = (root) => allElements(root).filter((node) => node.getAttribute?.("role") === "alert").map((node) => node.textContent);
   const statuses = (root) => allElements(root).filter((node) => node.getAttribute?.("role") === "status").map((node) => node.textContent);
   const thread = (root) => byClass(root, "ns-thread");
-  const bubbles = (root) => (thread(root)?.childNodes || []).filter((node) => node.nodeType === 1)
+  const bubbles = (root) => (thread(root)?.childNodes || []).filter((node) => node.nodeType === 1 && node.getAttribute("class")?.includes("ns-msg"))
     .map((node) => node.getAttribute("class"));
   const sessionLinks = (root) => allElements(root).filter((node) => node.localName === "a"
     && (node.getAttribute("href") || "").startsWith("#sessions"));
