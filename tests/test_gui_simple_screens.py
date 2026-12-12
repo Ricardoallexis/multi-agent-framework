@@ -678,7 +678,7 @@ def test_apps_view_passes_the_mode_and_keeps_certificate_and_probe_in_both():
 
 def test_apps_view_reads_the_mode_and_draws_the_advanced_step():
     index = read(APPS / "index.js")
-    assert "buildAppsView(connections, setupStatus, currentMode(), activations)" in index
+    assert "buildAppsView(connections, setupStatus, currentMode(), activations, activationsLoaded)" in index   # GUI5-T46
     assert 'action.kind === "advanced_only"' in index and 'topic="apps.advanced_step"' in index
     assert '"apps.advanced_step": {' in read(APPS / "help.js")
 

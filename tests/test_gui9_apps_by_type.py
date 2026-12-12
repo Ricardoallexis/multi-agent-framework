@@ -149,7 +149,8 @@ def test_tabs_open_pending_cards_fold_others_and_refresh_activation_conflicts(tm
         ["advanced", "cloud", false],
       ]) {{
         globalThis.__mode = mode;
-        globalThis.__states = [data, {{}}, loading, null, null, false, activations, options, null, tab];
+        // GUI5-T46: activationsLoaded and activationWarning follow activations in AppsView's hook order.
+        globalThis.__states = [data, {{}}, loading, null, null, false, activations, true, false, options, null, tab];
         globalThis.__hook = 0;
         const tree = mod.AppsView({{token: "test"}});
         const found = nodes(tree);
