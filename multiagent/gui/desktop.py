@@ -7,8 +7,9 @@ GUI as the browser tab. Three things differ from the tab:
 
 - the start-up token and approvals code never travel in the address: the page takes them once from :class:`Bridge`
   (``consume_bootstrap``), which answers only the GUI's own origin, and only the first time;
-- the folder and program dialogs are the window's own (``create_file_dialog``), plugged in behind the same
-  ``desktop_picker`` contract the server dialog uses: an empty request body, no path from the page, ``cancelled`` on cancel;
+- the folder and program dialogs are plugged in behind the same ``desktop_picker`` contract the server dialog uses: an
+  empty request body, no path from the page, ``cancelled`` on cancel. They open as the COM dialog with a topmost owner
+  (in front, at once); the window's own ``create_file_dialog`` is only the fallback when that dialog cannot open (GUI5-T47);
 - closing the window stops the server.
 
 Without pywebview, WebView2 or Windows the GUI opens in the browser as before (``--desktop`` makes that an error instead).
@@ -34,6 +35,7 @@ from typing import Any
 from urllib.parse import urlsplit
 
 from ..config import PROJECT_ROOT
+from ..services.errors import ServiceError
 from . import desktop_picker
 
 PYWEBVIEW_REQUIREMENT = "pywebview==6.2.1"   # the [desktop] extra of pyproject.toml (a test keeps both the same)
@@ -248,6 +250,68 @@ def file_dialog(window: Any, webview: Any) -> Callable[..., str | None]:
     return pick
 
 
+_WINDOW_OPEN = False
+
+
+@contextlib.contextmanager
+def _window_in_front(window: Any):
+    """Put the app window above the others while its own dialog is open and give it back after (best effort)."""
+    previous = False
+    try:
+        previous = bool(getattr(window, "on_top", False))
+        window.on_top = True
+    except Exception:  # noqa: BLE001 - the dialog still opens, only maybe behind
+        pass
+    try:
+        yield
+    finally:
+        try:
+            window.on_top = previous
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def in_front(native: Callable[..., str | None], window_backend: Callable[..., str | None],
+             window: Any = None) -> Callable[..., str | None]:
+    """A dialog backend that asks ``native`` first and the window's own dialog only when ``native`` cannot open (GUI5-T47).
+
+    ``native`` is the ``desktop_picker`` COM dialog: it runs on a thread of its own with a hidden topmost owner brought to
+    the front, and never opens with no owner (``set_require_owner``). When it cannot open, the window's dialog
+    (``create_file_dialog``) is the fallback, and the window is put on top while it is open. Once the window is closing,
+    nothing falls back: the answer is «cancelled»."""
+    def pick(**given: Any) -> str | None:
+        try:
+            return native(**given)
+        except ServiceError as exc:
+            if exc.details.get("reason") != "desktop_dialog_unavailable":
+                raise
+            if not _WINDOW_OPEN:
+                return None
+            with _window_in_front(window):
+                return window_backend(**given)
+    return pick
+
+
+def install_dialog_backends(window: Any, webview: Any) -> None:
+    """Plug the window's folder and program dialogs behind ``desktop_picker``, the dialog in front first."""
+    global _WINDOW_OPEN
+    _WINDOW_OPEN = True
+    desktop_picker.allow_dialogs()
+    desktop_picker.set_require_owner(True)
+    desktop_picker.set_folder_backend(in_front(desktop_picker.folder_picker, folder_dialog(window, webview), window))
+    desktop_picker.set_file_backend(in_front(desktop_picker.file_picker, file_dialog(window, webview), window))
+
+
+def remove_dialog_backends() -> None:
+    """The window is closing: no new dialog, and a dialog open right now is closed with its owner."""
+    global _WINDOW_OPEN
+    _WINDOW_OPEN = False
+    desktop_picker.set_folder_backend(None)    # no dialog of a window that is gone
+    desktop_picker.set_file_backend(None)
+    desktop_picker.set_require_owner(False)
+    desktop_picker.close_active_dialogs()
+
+
 # ---------------------------------------------------------------- the server on its own thread, the window on main
 class ServerThread:
     """The local server on a thread of its own, so the window can have the main thread (pywebview needs it there)."""
@@ -350,8 +414,7 @@ def run_window(app: Any, *, host: str, port: int, base_url: str, token: str, app
             window = webview.create_window(WINDOW_TITLE, base_url, js_api=bridge, width=WINDOW_SIZE[0],
                                            height=WINDOW_SIZE[1], min_size=WINDOW_MIN_SIZE, text_select=True)
             bridge._window = window
-            desktop_picker.set_folder_backend(folder_dialog(window, webview))
-            desktop_picker.set_file_backend(file_dialog(window, webview))
+            install_dialog_backends(window, webview)
             with _ctrl_c_closes(window):
                 # private_mode=False keeps the GUI's own choices (language, panels) between windows, in local_dir;
                 # the token lives in sessionStorage only and is gone when the window closes.
@@ -361,13 +424,13 @@ def run_window(app: Any, *, host: str, port: int, base_url: str, token: str, app
         except Exception as exc:  # noqa: BLE001 - any failure of the window: the browser, or the error with --desktop
             failure = exc
         finally:
-            desktop_picker.set_folder_backend(None)    # no dialog of a window that is gone
-            desktop_picker.set_file_backend(None)
+            remove_dialog_backends()
         if failure is None:
             return "window"
         detail = str(failure) or type(failure).__name__
         if strict:
             raise RuntimeError(strict_message("start_failed", detail)) from None
+        desktop_picker.allow_dialogs()     # no window closes now: the browser's folder and program pickers work as before
         print(fallback_message("start_failed", detail))
         if open_browser is not None:
             open_browser(browser_url)

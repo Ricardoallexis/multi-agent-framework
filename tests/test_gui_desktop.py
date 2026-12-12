@@ -379,9 +379,17 @@ def _settings(tmp_path: Path) -> Settings:
                     gui_token_file=tmp_path / "token" / "gui-token")
 
 
+@pytest.fixture(autouse=True)
+def _dialogs_reopen_after_each_window():
+    yield
+    desktop_picker.allow_dialogs()      # run_window ends in the closing state; later tests open dialogs again
+
+
 @pytest.fixture
 def folder_app(tmp_path, monkeypatch):
     monkeypatch.setattr(desktop, "ServerThread", FakeServer)
+    # GUI5-T47: with an interactive desktop the window's dialogs are the COM ones; these tests drive the window's own.
+    monkeypatch.setattr(desktop_picker, "_is_interactive_desktop", lambda: False)
     settings = _settings(tmp_path)
     services = ApplicationServices.create(settings, dry_run=True)
     token = ensure_token(settings.gui_token_file)

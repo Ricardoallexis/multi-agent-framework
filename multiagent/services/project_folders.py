@@ -11,6 +11,7 @@ import re
 import stat
 import tempfile
 import threading
+import time
 import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePath, PureWindowsPath
@@ -24,6 +25,13 @@ if TYPE_CHECKING:
     from . import ApplicationServices
 
 FOLDERS_FILE = "carpetas-proyecto.json"
+CHECK_TTL_SECONDS = 30.0     # GUI5-T47: how long the list reuses the check of a folder; choosing and launching never do
+
+
+def _clock() -> float:
+    return time.monotonic()
+
+
 FOLDERS_SCHEMA = "maf.project-folders/1"
 PERMISSION_READ = "read"
 PERMISSION_WRITE = "write"
@@ -414,6 +422,9 @@ class ProjectFolderServices:
     def __init__(self, services: ApplicationServices) -> None:
         self._services = services
         self._lock = threading.RLock()
+        self._checks: dict[str, tuple[float, int, bool, str | None, list[dict[str, str]]]] = {}
+        self._checks_lock = threading.Lock()
+        self._checks_generation = 0      # bumped on every invalidation: a check that began before it is not stored
 
     @property
     def _file(self) -> Path:
@@ -531,6 +542,7 @@ class ProjectFolderServices:
         return out
 
     def _write_raw(self, entries: Mapping[str, Mapping[str, Any]]) -> None:
+        self._invalidate_checks()      # every change to the registry (add, reopen, remove, permission) drops the cached checks
         folder = self._file.parent
         folder.mkdir(parents=True, exist_ok=True)
         payload = {
@@ -550,9 +562,54 @@ class ProjectFolderServices:
                 pass
             raise
 
-    def _present(self, entry: Mapping[str, Any], *, roots: list[str] | None = None) -> dict[str, Any]:
-        """Decorate a persisted record with live availability and warnings without mutating storage."""
+    def _recent_check(self, raw_path: str) -> tuple[bool, str | None, list[dict[str, str]]] | None:
+        """The last check of ``raw_path`` when it is under ``CHECK_TTL_SECONDS`` old and the folder's mtime is unchanged."""
+        with self._checks_lock:
+            saved = self._checks.get(raw_path)
+        if saved is None or _clock() - saved[0] >= CHECK_TTL_SECONDS:
+            return None
+        try:
+            if os.stat(raw_path).st_mtime_ns != saved[1]:
+                return None
+        except OSError:
+            return None
+        return saved[2], saved[3], [dict(item) for item in saved[4]]
+
+    def _remember_check(self, raw_path: str, available: bool, reason: str | None, warnings: list[dict[str, str]],
+                        generation: int) -> None:
+        try:
+            mtime = os.stat(raw_path).st_mtime_ns
+        except OSError:
+            mtime = None
+        now = _clock()
+        with self._checks_lock:
+            if generation != self._checks_generation:
+                return                             # the registry changed while this check ran: do not store it
+            if mtime is None:
+                self._checks.pop(raw_path, None)
+                return
+            for key in [key for key, saved in self._checks.items() if now - saved[0] >= CHECK_TTL_SECONDS]:
+                del self._checks[key]              # expired entries are dropped, so removed paths do not pile up
+            self._checks[raw_path] = (now, mtime, available, reason, [dict(item) for item in warnings])
+
+    def _invalidate_checks(self) -> None:
+        with self._checks_lock:
+            self._checks_generation += 1
+            self._checks.clear()
+
+    def _present(self, entry: Mapping[str, Any], *, roots: list[str] | None = None,
+                 cached: bool = False, generation: int | None = None) -> dict[str, Any]:
+        """Decorate a persisted record with live availability and warnings without mutating storage.
+
+        ``cached`` (the list only) reuses a check under ``CHECK_TTL_SECONDS`` old; choosing and launching never do."""
         raw_path = str(entry["path"])
+        if generation is None:
+            generation = self._checks_generation
+        if cached:
+            recent = self._recent_check(raw_path)
+            if recent is not None:
+                return self._shape(entry, path=raw_path, available=recent[0], unavailable_reason=recent[1],
+                                   warnings=recent[2])
         available = True
         unavailable_reason: str | None = None
         warnings: list[dict[str, str]] = []
@@ -565,6 +622,8 @@ class ProjectFolderServices:
                 unavailable_reason = exc.details.get("unavailable_reason") or "drive_or_folder_missing"
             else:
                 unavailable_reason = str(reason or "folder_unavailable")
+        if cached:
+            self._remember_check(raw_path, available, unavailable_reason, warnings, generation)
         return self._shape(entry, path=raw_path, available=available, unavailable_reason=unavailable_reason,
                            warnings=warnings)
 
@@ -589,10 +648,11 @@ class ProjectFolderServices:
 
     def list(self, *, available_only: bool = False) -> list[dict[str, Any]]:
         """List registered project folders, most recently opened first."""
+        generation = self._checks_generation       # before the registry is read: a later change makes these checks stale
         with self._lock:
             entries = self._read_raw()
         roots = self._framework_forms() if entries else []
-        items = [self._present(entry, roots=roots) for entry in entries.values()]
+        items = [self._present(entry, roots=roots, cached=True, generation=generation) for entry in entries.values()]
         if available_only:
             items = [item for item in items if item["available"]]
         items.sort(key=lambda item: (item.get("last_opened_at") or "", item.get("created_at") or "", item["id"]), reverse=True)

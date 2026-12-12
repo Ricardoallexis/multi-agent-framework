@@ -55,6 +55,11 @@ _IID_IFILE_OPEN_DIALOG = "{D57C7288-D4AD-4768-BE02-9D969532D960}"
 _DIALOG_LOCK = threading.Lock()
 _CUSTOM_FOLDER_BACKEND: Callable[..., str | Path | None] | None = None
 _CUSTOM_FILE_BACKEND: Callable[..., str | Path | None] | None = None
+_WM_CLOSE = 0x0010
+_REQUIRE_OWNER = False                    # GUI5-T47: the app window asks for «never open the dialog with no owner»
+_ACTIVE_OWNERS: set[int] = set()          # the owner windows of the dialogs open right now
+_ACTIVE_LOCK = threading.Lock()
+_CLOSING = False                          # the app window is closing: no new owner is registered (under _ACTIVE_LOCK)
 DEFAULT_FILE_TITLE = "Select a program"
 
 
@@ -182,6 +187,8 @@ def _user32():
     user32.BringWindowToTop.restype = wintypes.BOOL
     user32.DestroyWindow.argtypes = [wintypes.HWND]
     user32.DestroyWindow.restype = wintypes.BOOL
+    user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+    user32.PostMessageW.restype = wintypes.BOOL
     return user32
 
 
@@ -224,10 +231,22 @@ def _foreground_owner():
     if not owner:
         yield None
         return
+    with _ACTIVE_LOCK:
+        refused = _CLOSING                 # registering and the close snapshot share this lock: none slips between
+        if not refused:
+            _ACTIVE_OWNERS.add(int(owner))
+    if refused:
+        try:
+            user32.DestroyWindow(owner)
+        except Exception:  # noqa: BLE001
+            pass
+        raise _unavailable()               # the window is closing: the caller answers «cancelled»
     try:
         _bring_to_front(user32, owner)
         yield owner
     finally:
+        with _ACTIVE_LOCK:
+            _ACTIVE_OWNERS.discard(int(owner))
         try:
             user32.DestroyWindow(owner)
         except Exception:  # noqa: BLE001 - the window ends with the thread anyway
@@ -293,6 +312,8 @@ def _open_windows_dialog_sta(title: str, *, pick_folders: bool,
             if title:
                 set_title(dialog, title)
             with _foreground_owner() as owner:
+                if owner is None and (_REQUIRE_OWNER or _CLOSING):
+                    raise _unavailable()      # never open with no owner: the caller falls back to another dialog
                 show_hr = show_dialog(dialog, owner)
             if (show_hr & 0xFFFFFFFF) == _ERROR_CANCELLED:
                 return None
@@ -364,6 +385,37 @@ def file_picker(*, title: str = DEFAULT_FILE_TITLE, filters: Sequence[tuple[str,
     if not _is_interactive_desktop():
         raise _unavailable("No interactive desktop file dialog is available")
     return _open_windows_file_dialog(title, filters)
+
+
+def allow_dialogs() -> None:
+    """A new app window opened: dialogs may register their owners again (the closing state ends only here)."""
+    global _CLOSING
+    with _ACTIVE_LOCK:
+        _CLOSING = False
+
+
+def set_require_owner(required: bool) -> None:
+    """With ``required`` the COM dialog is never shown without its topmost owner (it reports «unavailable» instead)."""
+    global _REQUIRE_OWNER
+    _REQUIRE_OWNER = bool(required)
+
+
+def close_active_dialogs() -> None:
+    """Ask every open dialog's owner window to close, which ends the dialog it owns (the app window is closing).
+
+    The owner is closed from its own thread (``WM_CLOSE`` is posted), so the dialog is never left with a topmost owner."""
+    global _CLOSING
+    with _ACTIVE_LOCK:
+        _CLOSING = True                    # from here on no dialog may register an owner
+        owners = list(_ACTIVE_OWNERS)
+    if not owners:
+        return
+    try:
+        user32 = _user32()
+        for owner in owners:
+            user32.PostMessageW(owner, _WM_CLOSE, 0, 0)
+    except Exception:  # noqa: BLE001 - the dialog ends with the process anyway
+        pass
 
 
 def set_folder_backend(backend: Callable[..., str | Path | None] | None) -> None:
