@@ -596,6 +596,11 @@ export const HELP = {
     "hint": "Add this section to the pinned items in the sidebar.",
     "more": ["Select it again to unpin it and move it under “More”.", "Unpinning does not remove the section. It remains under “More” and in search."]
   },
+  "customize.pin_tool": {
+    "title": "Pin tool to the sidebar",
+    "hint": "Show this tool under “Pinned” in the sidebar, in simple and advanced mode.",
+    "more": ["Select it again to remove it from the sidebar.", "Unpinning does not delete the tool. It stays here, under “More tools”, and in search. It is the same choice as the “Sidebar” block of advanced mode."]
+  },
   "customize.card": {
     "title": "When to show the card",
     "hint": "Automatic: when it has content. Always: even when empty. Never: hidden.",

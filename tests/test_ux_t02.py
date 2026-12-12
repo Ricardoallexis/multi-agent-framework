@@ -110,7 +110,7 @@ CUSTOMIZE = r"""
       titles: byClass("customize-title").map(text),
       sections: sectionNodes.map((node) => node.getAttribute("aria-label")),
       resetLast: Boolean(reset) && !inSection(reset) && everything.indexOf(reset) > everything.indexOf(sectionNodes.at(-1)),
-      pins: buttons().filter((node) => /^(Pin|Fijar) /.test(node.getAttribute("aria-label") || ""))
+      pins: buttons().filter((node) => /^(Pin|Fijar) /.test(node.getAttribute("aria-label") || "") && !/(to the sidebar| en la barra lateral)$/.test(node.getAttribute("aria-label")))   // GUI5-T53: the toggles of «More tools» are not the block's pins
         .map((node) => [node.getAttribute("aria-label"), node.getAttribute("aria-pressed")]),
       cardRadios: everything.filter((node) => node.localName === "input" && /^card-/.test(node.getAttribute("name") || "")).length,
       tokensNever: everything.some((node) => node.getAttribute?.("name") === "card-tokens" && node.value === "never" && node.checked),

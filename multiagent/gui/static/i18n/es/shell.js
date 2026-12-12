@@ -73,6 +73,7 @@ export default {
   "shell.projects_folders": "Proyectos",
   "shell.recent_chats": "Recientes",
   "shell.boards_heading": "Tableros",
+  "shell.pinned_heading": "Fijadas",
   "shell.see_more_in_group": "Ver {count} más",
   "shell.see_all": "Ver todo",
   "shell.add_folder": "Agregar un proyecto",
@@ -724,6 +725,14 @@ export default {
     "more": [
       "Vuelve a pulsar para soltarla: pasa otra vez a «Más».",
       "Soltarla no quita la sección: sigue en «Más» y en la búsqueda."
+    ]
+  },
+  "help.customize.pin_tool": {
+    "title": "Fijar herramienta en la barra lateral",
+    "hint": "Muestra esta herramienta en «Fijadas», en la barra lateral, en modo simple y en modo avanzado.",
+    "more": [
+      "Vuelve a pulsar para quitarla de la barra lateral.",
+      "Quitarla no la borra: sigue aquí, en «Más herramientas», y en la búsqueda. Es la misma elección del bloque «Barra lateral» del modo avanzado."
     ]
   },
   "help.customize.card": {

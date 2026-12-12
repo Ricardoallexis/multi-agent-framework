@@ -36,6 +36,28 @@ export function togglePinned(pinned, id) {
   return list.includes(id) ? list.filter((value) => value !== id) : [...list, id];
 }
 
+/* GUI5-T53 */
+// «Más herramientas»: the screens with no row of their own, in this order. «Paquetes» is a built-in screen; the other three are
+// extension views. A tool is offered only when its screen is in `sections`, an extension view is registered (`isView`) and the
+// screen is visible in the mode. Settings lists them; the sidebar draws the pinned ones (one rule, two readers).
+export const MORE_TOOLS = ["packages", "tasks", "floor_plan", "concurrency"];
+const BUILT_IN_TOOLS = new Set(["packages"]);
+
+export function moreToolRows(sections, mode = "advanced", isView = () => true) {
+  const list = Array.isArray(sections) ? sections : [];
+  return MORE_TOOLS.map((id) => list.find((section) => section && section.id === id))
+    .filter((section) => section && (BUILT_IN_TOOLS.has(section.id) || isView(section.id)) && visibleIn(section, mode))
+    .map((section) => ({ id: section.id, label: section.label, icon: section.icon, mode: section.mode }));
+}
+
+// The tools that are pinned (the same `pinned` ids as the «Sidebar» block), in the order of «Más herramientas», each once. `drawn`
+// holds the ids a row of the bar already draws (advanced mode puts a pin among the bar's rows), so a tool never shows twice.
+export function pinnedToolRows(sections, pinned, mode = "advanced", drawn = [], isView = () => true) {
+  const ids = new Set(Array.isArray(pinned) ? pinned : []);
+  const skip = new Set(Array.isArray(drawn) ? drawn : []);
+  return moreToolRows(sections, mode, isView).filter((tool) => ids.has(tool.id) && !skip.has(tool.id));
+}
+
 // The four cards of the panel and the ones extensions registered, each with the mode in effect.
 export const OWN_CARDS = [
   { name: "changes", get title() { return t("customize.card_changes"); } },

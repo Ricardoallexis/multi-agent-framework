@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- GUI5-T53: «More tools» in Settings has a pin toggle per tool, in simple and advanced mode; pinned tools show once under a «Pinned» section of the sidebar at once, share the «Sidebar» block's storage and are released by «Reset».
 - GUI: the test-model badge says «Test» («Prueba») and its title explains that only framework models are synthetic; the GUI keeps reading real Copilot and agy quota signals in that mode, so an activated Copilot can be offered for review (GUI5-T44).
 - GUI: Apps and models can save Gemini and OpenAI API keys to the local environment file in both modes, with explicit OpenAI activation and a restart notice; simple mode names no setting or file (GUI5-T43).
 - GUI: an app's chat shows «Stop» while its task runs; it asks once, stops that one run through `…/launch/{task_id}/stop` and keeps what the app already wrote (EXA-T22, chat).

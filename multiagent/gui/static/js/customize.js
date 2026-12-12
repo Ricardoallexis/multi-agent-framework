@@ -8,7 +8,7 @@
 // so and the choices last while the page stays open. The blocks change what is shown, never what can be done: nothing is
 // removed from the application, and simple mode does not change what the advanced blocks keep.
 import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
-import { ACCENTS, LANGUAGE_CHOICES, cardRows, pinnableSections, togglePinned, withCardMode } from "./customize-model.js";
+import { ACCENTS, LANGUAGE_CHOICES, cardRows, moreToolRows, pinnableSections, togglePinned, withCardMode } from "./customize-model.js";
 import { CARD_MODES } from "./context-model.js";
 import { Help, helpFor } from "./help.js";
 import { isRegisteredView, registeredSlots } from "./extensions.js";
@@ -21,15 +21,9 @@ import { Icon } from "./ui/icon.js";
 import { languageChoice, setLanguage, t } from "./i18n.js";
 
 // UX-T02: «Más herramientas», in this order. «Paquetes» is a built-in screen; the other three are extension views. A link is
-// drawn only when its screen is in `sections`, an extension view is registered, and the screen is visible in the mode.
-const MORE_TOOLS = ["packages", "tasks", "floor_plan", "concurrency"];
-const BUILT_IN_TOOLS = new Set(["packages"]);
-
-function moreTools(sections, mode) {
-  const list = Array.isArray(sections) ? sections : [];
-  return MORE_TOOLS.map((id) => list.find((section) => section && section.id === id))
-    .filter((section) => section && (BUILT_IN_TOOLS.has(section.id) || isRegisteredView(section.id)) && visibleIn(section, mode));
-}
+// drawn only when its screen is in `sections`, an extension view is registered, and the screen is visible in the mode (the rule
+// lives in customize-model.js, where the sidebar reads it too). GUI5-T53: each row also has a toggle that pins it to the sidebar.
+const moreTools = (sections, mode) => moreToolRows(sections, mode, isRegisteredView).filter((tool) => visibleIn(tool, mode));
 
 // The line under the notifications switch when the browser cannot be asked: the same texts the switch says after a click.
 const PERMISSION_NOTES = { denied: "pending.notifications_denied", unsupported: "pending.notifications_unsupported" };
@@ -109,7 +103,7 @@ export function Customize({ token, sections, mode = "advanced" }) {
     ${tools.length > 0 && html`<section class="customize-block" aria-label=${t("customize.more_tools")}>
       <h3 class="customize-title">${t("customize.more_tools")}</h3>
       <ul class="customize-tools">
-        ${tools.map((tool) => html`<li key=${tool.id}>
+        ${tools.map((tool) => html`<li key=${tool.id} class="customize-row">
           <a class="customize-tool" href=${routeHref(tool.id)}>
             <${Icon} name=${tool.icon} />
             <span class="customize-tool-text">
@@ -117,6 +111,10 @@ export function Customize({ token, sections, mode = "advanced" }) {
               <span class="customize-tool-info">${t("customize.more_tools_info." + tool.id)}</span>
             </span>
           </a>
+          <button type="button" class="btn secondary" aria-pressed=${pinned.includes(tool.id) ? "true" : "false"}
+            aria-label=${t(pinned.includes(tool.id) ? "customize.unpin_tool_label" : "customize.pin_tool_label", { name: tool.label })}
+            ...${helpFor("customize.pin_tool", { scope: tool.id })} onClick=${() => writePinnedSections(togglePinned(pinned, tool.id))}>${pinned.includes(tool.id) ? t("customize.unpin") : t("customize.pin")}</button>
+          <${Help} topic="customize.pin_tool" scope=${tool.id} compact=${true} />
         </li>`)}
       </ul>
     </section>`}

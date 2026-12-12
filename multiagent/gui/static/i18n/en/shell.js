@@ -73,6 +73,7 @@ export default {
   "shell.projects_folders": "Projects",
   "shell.recent_chats": "Recent",
   "shell.boards_heading": "Boards",
+  "shell.pinned_heading": "Pinned",
   "shell.see_more_in_group": "See {count} more",
   "shell.see_all": "See all",
   "shell.add_folder": "Add a project",

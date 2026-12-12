@@ -235,6 +235,12 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
   «Ajustes › Más herramientas»; «Ayuda» and «Guía rápida» from the «?» menu. Every one
   is also in Ctrl+K and keeps its address.
 
+  Each row of «Más herramientas» has a pin button beside its link (a toggle with its own name, for example
+  «Pin Floor plan to the sidebar»). A pinned tool appears under «Pinned» in the sidebar, with its icon and name,
+  in simple and advanced mode, at once and only once. It is the same choice as the «Barra lateral» block of
+  advanced mode, so a pin made in one place shows in the other, and «Restablecer» releases it. Unpinning never
+  removes the tool: it stays in «Más herramientas» and in Ctrl+K.
+
   In advanced mode, the first time, a short note under «Más» says: «Las demás secciones están en «Más».
   Puedes fijarlas en la barra.» It goes away with «Entendido» or when «Más» is opened, and
   the browser remembers that. Without storage it shows on every load and can be closed.

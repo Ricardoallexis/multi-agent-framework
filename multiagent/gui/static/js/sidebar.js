@@ -13,6 +13,7 @@ import { requestQuickGuide } from "./quick-guide-model.js";   // GUI4-T06
 import { navigate, officeHref, parseRoute, routeHref, FOLDER_SECTION, NEW_SECTION } from "./route.js";
 import { CommandPalette } from "./command-palette.js";
 import { helpEntries, isPaletteKey, itemEntries, sectionEntries } from "./command-palette-model.js";
+import { pinnedToolRows } from "./customize-model.js";   // GUI5-T53
 import { isRegisteredView, registeredViews } from "./extensions.js";
 import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
@@ -287,6 +288,10 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   const hasFloorPlan = isRegisteredView("floor_plan");
   const navigation = navigationSections(sections.filter((s) => !s.group), sections.filter((s) => s.group), pinned, mode, inStartSidebar(start.status));
   const simple = mode === "simple";   // UX-T01a
+  // GUI5-T53: the tools pinned from «More tools» (Settings) are rows of «Pinned», in simple mode too. Advanced mode already draws a
+  // pin as a row of the bar (navigationSections), so a tool the bar draws is left out here: it is drawn once.
+  const barList = simple ? barRows(navigation, { mode, sections, startPending: inStartSidebar(start.status) }) : navigation.primary;
+  const pinnedTools = pinnedToolRows(sections, pinned, mode, barList.map((row) => row.id), isRegisteredView);
   const dismissNotice = () => { setNoticeSeen(true); writeMoreNoticeSeen(); };
   useEffect(() => {
     if (!simple && route.section !== "sessions" && navigation.more.some((section) => section.id === route.section)) {
@@ -403,6 +408,12 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
       </div>
     </div>
     <div class="side-scroll">
+      ${pinnedTools.length > 0 && html`<${SideSection} id="pinned" title=${t("shell.pinned_heading")} count=${pinnedTools.length}>
+        <div class="side-list">
+          ${pinnedTools.map((tool) => html`<a key=${tool.id} class="side-item" href=${routeHref(tool.id)} aria-current=${tool.id === route.section ? "page" : null}>
+            <${Icon} name=${tool.icon} /><span class="side-text"><span class="side-title">${tool.label}</span></span></a>`)}
+        </div>
+      </${SideSection}>`}
       ${!simple && isRegisteredView("offices") && html`<${SideSection} id="offices" title=${t("shell.offices_heading")} count=${lists.offices.length}
         addLabel=${t("shell.add_office")} onAdd=${() => navigate("offices")}>
         ${lists.offices.length === 0 ? html`<p class="muted small side-empty">${t("shell.no_offices")}</p>`
