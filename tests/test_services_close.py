@@ -21,6 +21,7 @@ from multiagent.contracts import SocialPostRequest
 from multiagent.run_request import RunRequest
 from multiagent.services import ApplicationServices
 from multiagent.services.errors import ServiceError
+from multiagent.services.review_chain import ReviewChainServices
 
 
 GENERAL = Path(__file__).resolve().parents[1] / "examples" / "bundles" / "general"
@@ -238,3 +239,20 @@ def test_run_finishing_after_api_shutdown_retires_its_database_handles(tmp_path,
     local = tmp_path / "local"
     shutil.rmtree(local)
     assert not local.exists()
+
+
+def test_the_review_chain_lock_goes_with_the_app_and_comes_back_with_the_next(tmp_path):
+    """ORQ-T72a: the coordinator lock is the app's; another server may take it once the app stops."""
+    services = make_services(tmp_path)
+    lock = Path(services.settings.db_path).parent / "review-chain.lock"
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
+        assert services.review_chain.coordinator and lock.exists()
+    assert not services.review_chain.coordinator
+    other = ReviewChainServices(services)
+    assert other.start() is True
+    other.close()
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
+        assert services.review_chain.coordinator
+    assert not services.review_chain.coordinator
+    lock.unlink()
+    assert not lock.exists()

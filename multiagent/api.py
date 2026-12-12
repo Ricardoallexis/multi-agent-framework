@@ -674,6 +674,8 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
             await anyio.to_thread.run_sync(bundle_scans.close)
         system_obj.worker.stop()
         services.runs.close()
+        if review_chain is not None:   # the coordinator lock goes with the app, so its folder can be removed and reopened
+            review_chain.close()
 
     app = FastAPI(title="Multi-Agent Framework API", version=__version__, lifespan=lifespan)
     app.add_middleware(LocalAPISecurityMiddleware, allowed_hosts=system_obj.settings.api_allowed_hosts)

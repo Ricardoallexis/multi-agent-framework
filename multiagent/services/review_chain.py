@@ -87,10 +87,12 @@ class ReviewChainServices:
         return True
 
     def close(self) -> None:
+        """Release the OS lock; services that outlive one app may take it again at the next start."""
         if self._descriptor is not None:
             unlock_file(self._descriptor)
             os.close(self._descriptor)
             self._descriptor = None
+        self._started = False
 
     def start_and_reconcile(self) -> None:
         if self.start():
