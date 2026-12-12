@@ -40,6 +40,7 @@ import {
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
   acceptOffer,   // GUI5-T41
   defaultReviewer, reviewChoices, reviewLine, reviewOffer,   // GUI5-T40
+  chainLine, chainPlanText, chainRunning, decisionIntent, reviewRequest, reviewSuggestion,   // GUI5-T49
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -162,7 +163,8 @@ function TrackClock({ started }) {
 // EXA-T22: «Stop» in the app's tracking line, only while its task runs. It asks once; only «Yes, stop» sends the one POST (empty
 // body: the server knows who asks). A double click is one POST (the ref, as in the other confirmations). The reply
 // {stopped: false} (it had already ended) is no error: the chat goes on with what the next read says.
-function StopRun({ taskId, token, onStopped }) {
+// GUI5-T49: while a review chain runs, the same button stops the chain (`chain`): its own POST, and no later step starts.
+function StopRun({ taskId, token, onStopped, chain = false }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -176,7 +178,7 @@ function StopRun({ taskId, token, onStopped }) {
     setBusy(true);
     setError(null);
     try {
-      await apiPost(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId) + "/stop", token, {});
+      await apiPost(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId) + (chain ? "/chain/stop" : "/stop"), token, {});
       setConfirming(false);
       onStopped();
     } catch (failure) {
@@ -193,8 +195,8 @@ function StopRun({ taskId, token, onStopped }) {
         ...${helpFor("chat.executor_launch", { scope: "stop" })} onClick=${() => { setError(null); setConfirming(true); }}>${t("new_session.stop")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="stop" />
     </div>`}
-    ${confirming && html`<div class="ns-stop-confirm" role="group" aria-label=${t("new_session.stop_confirm")}>
-      <p>${t("new_session.stop_confirm")}</p>
+    ${confirming && html`<div class="ns-stop-confirm" role="group" aria-label=${t(chain ? "new_session.chain_stop_confirm" : "new_session.stop_confirm")}>
+      <p>${t(chain ? "new_session.chain_stop_confirm" : "new_session.stop_confirm")}</p>
       <div class="ns-stop-actions">
         <button type="button" class="btn" ref=${yes} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-yes" })}
           onClick=${stop}>${t("new_session.stop_yes")}</button>
@@ -770,11 +772,15 @@ function WelcomeAfter({ token, disabled, onPick, children }) {
 // never a run; with an executor it is the approval and launches (GUI5-T38), unless a reason asks to confirm first.
 // UX-T04: the «?» of the box (the message, «＋», the model, «↑», then Back and Skip) sit in one row under it, in the order of their
 // controls and shown only with help on; each control keeps its aria-describedby, and the «?» inside the «＋» menu stay in the menu.
+// GUI5-T49: `suggestion` is the gray text of the empty box (its placeholder, and a line under it that the box is described by):
+// Right arrow or Tab writes it, Enter then sends it like any text, and typing anything else takes it away. `extraMenu` are
+// entries the chat adds to «＋» ([{id, label, run}]), each with its help.
 function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
   folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
-  showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false }) {
+  showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false,
+  suggestion = "", suggestionHint = "", extraMenu = null }) {
   const onSubmit = folderBlocked ? () => {} : submitTask;
   // UX-T07: simple mode has no mode select (the office decides the mode), plain names in «＋», and the board project only
   // with an office chosen (only the Coordinator uses it).
@@ -790,7 +796,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
   // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
   const plusStarters = showStarters && !simpleBox;
-  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable;
+  const extras = Array.isArray(extraMenu) ? extraMenu : [];
+  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0;
+  const ghost = suggestion && !task && !disabled ? suggestion : "";
   useEffect(() => {
     const box = textarea.current;
     if (!box) return;
@@ -826,15 +834,20 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label></div>
     <textarea id="ns-composer-input" ref=${(node) => { textarea.current = node; if (inputRef) inputRef.current = node; }}
-      class=${expanded ? "ns-composer-expanded" : ""} rows=${2} maxlength=${maxLength} value=${task} placeholder=${placeholder} disabled=${disabled}
-      aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
+      class=${expanded ? "ns-composer-expanded" : ""} rows=${2} maxlength=${maxLength} value=${task} placeholder=${ghost || placeholder} disabled=${disabled}
+      data-suggestion=${ghost || null}
+      aria-invalid=${error ? "true" : null} ...${helpFor("chat.composer", { also: [describedBy, ghost ? "ns-composer-suggestion" : "", error ? "ns-composer-error" : ""].filter(Boolean).join(" ") })}
       onInput=${(event) => { setMenuOpen(false); onTask(event.target.value); }} onKeyDown=${(event) => {
+        if (ghost && !event.currentTarget.value && !event.shiftKey && !event.isComposing && (event.key === "ArrowRight" || event.key === "Tab")) {
+          event.preventDefault(); onTask(ghost); return;
+        }
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
           event.preventDefault(); if (!event.repeat) onSubmit(event.currentTarget.value);
         }
       }}></textarea>
     ${overLimit && !expanded && html`<button type="button" class="ns-composer-expand"
       title=${t("new_session.composer_expand_help")} ...${helpFor("chat.composer")} onClick=${() => setExpanded(true)}>${t("new_session.composer_expand")}</button>`}
+    ${ghost && html`<p id="ns-composer-suggestion" class="ns-suggestion-hint">${suggestionHint || t("new_session.decision_hint", { text: ghost })}</p>`}
     ${error && html`<p id="ns-composer-error" class="field-error" role="alert">${error}</p>`}
     <div class="ns-box-controls">
       <div class="ns-control-slot ns-plus-slot" hidden=${!menuAvailable} onKeyDown=${(event) => {
@@ -851,6 +864,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
         ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}><span aria-hidden="true">＋</span></button>
         ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" ref=${menuBox} role="group" aria-label=${t("new_session.more_options")}>
+          ${extras.map((item) => html`<button key=${item.id} type="button" ...${helpFor("chat.box_menu", { scope: "decision-" + item.id })}
+            onClick=${() => { setMenuOpen(false); item.run(); }}>${item.label}</button>
+          <${Help} topic="chat.box_menu" compact=${true} scope=${"decision-" + item.id} />`)}
           ${allowExecutor && html`<button type="button" disabled=${executorActive && !simpleBox} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${simpleBox
               ? t(executorActive ? "new_session.use_model_instead" : "new_session.use_app_instead") : t("new_session.use_executor")}</button>
@@ -1157,8 +1173,13 @@ export function SingleSession({
 
 // GUI5-T41: the chat reads the complete task for its review label, which launch_status does not include.
 // Opening the confirmation sends nothing. Only the person's confirmed click reads the current revision and accepts it.
-function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null }) {
+// GUI5-T49: in simple mode the question is answered in the box («yes» and Enter are the confirmation), so «Accept» is an
+// entry of «＋» there; advanced mode keeps the button. The chat of a review or of an analysis (`review.reviews`,
+// `review.analyzes`) decides nothing: its line names the chat of the work and links to it.
+function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simple = false, review = null }) {
   const [task, setTask] = useState(null);
+  const [parentTitle, setParentTitle] = useState("");
+  const parentId = (typeof review?.reviews === "string" && review.reviews) || (typeof review?.analyzes === "string" && review.analyzes) || "";
   const [reviewActive, setReviewActive] = useState(false);   // GUI5-T40: a review that is not cancelled decides instead of this button
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -1173,9 +1194,15 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null }) {
     return () => { active = false; };
   }, [path, state, token]);
 
+  useEffect(() => {
+    if (!parentId) return undefined;
+    let active = true;
+    apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(parentId), token).then(
+      (value) => { if (active && typeof value?.request?.title === "string") setParentTitle(value.request.title.trim()); }, () => {});
+    return () => { active = false; };
+  }, [parentId, token]);
+
   const offer = acceptOffer(task?.state === state ? task : null);
-  const extra = renderExtra ? renderExtra(task?.state === state ? task : null, setReviewActive) : null;   // GUI5-T40: the review controls follow
-  if (!offer.show && !error && !extra) return null;
   const confirm = async () => {
     if (posting.current) return;
     posting.current = true;
@@ -1209,9 +1236,20 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null }) {
       setBusy(false);
     }
   };
+  if (parentId) {
+    return html`<div class="ns-accept-offer">
+      <p class="ns-review-parent" role="status">${parentTitle ? t("new_session.review_parent", { title: parentTitle }) : t("new_session.review_parent_untitled")}
+        ${" "}<a href=${execThreadHref(parentId)} ...${helpFor("thread.approve", { scope: "review-parent" })}>${t("new_session.review_parent_link")}</a></p>
+      <${Help} topic="thread.approve" compact=${true} scope="review-parent" />
+    </div>`;
+  }
+  const open = offer.show && task?.state === "submitted" && !reviewActive;
+  const extra = renderExtra ? renderExtra(task?.state === state ? task : null, setReviewActive,
+    { can: open, confirming, accept: confirm, open: () => { setError(null); setConfirming(true); } }) : null;   // GUI5-T40: the review controls follow
+  if (!offer.show && !error && !extra) return null;
   const box = html`<div class="ns-accept-offer" role="status">
     ${offer.show && !(reviewActive && task?.state === "submitted") && html`<p>${offer.text}</p>`}
-    ${offer.show && task?.state === "submitted" && !confirming && !reviewActive && html`<div class="ns-accept-actions">
+    ${open && !confirming && !simple && html`<div class="ns-accept-actions">
       <button type="button" class="btn secondary" disabled=${busy} aria-expanded="false"
         ...${helpFor("thread.approve", { scope: "chat-accept" })} onClick=${() => { setError(null); setConfirming(true); }}>${t("new_session.accept")}</button>
       <${Help} topic="thread.approve" compact=${true} scope="chat-accept" />
@@ -1235,7 +1273,13 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null }) {
 // GUI5-T40: ask another app to review the result, read its line and answer in this chat and decide with one click. Nothing
 // here starts by itself: «Start review» and the two decisions are the person's clicks (the decisions ask once). The panel
 // proposes the first active app other than the author's (or the same app with another model); the person may change it.
-function ReviewOffer({ task, taskId, state, review, author, connections, token, simple, onRefresh, onActive = null }) {
+// GUI5-T49: the same decisions are written in the box (hub.handle): «yes» accepts, «have Copilot review it» shows one line
+// with what it covers and its confirmation launches the review chain (analyze, and the rounds the text asked for), and after
+// a review any other text asks for changes with that text as the cause. The gray suggestion of the box comes from here
+// (onHint). The steps and the stop of a chain are lines of this chat; they ask nothing and launch nothing. In simple mode
+// the buttons of before are entries of «＋» (hub.run); advanced mode keeps them in the bubble.
+function ReviewOffer({ task, taskId, state, review, author, connections, token, simple, onRefresh, onActive = null,
+  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null }) {
   const [made, setMade] = useState(null);                   // the reviewer this chat asked for: {id, at, executorId, model}
   const [rstatus, setRstatus] = useState(null);             // that reviewer's launch status
   const [panel, setPanel] = useState({ open: false, loading: false, options: null, connections: null, pick: null });
@@ -1243,103 +1287,183 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [decided, setDecided] = useState("");
+  const [draft, setDraft] = useState(null);                 // GUI5-T49: the review a typed request asked for, before its confirmation
+  const [note, setNote] = useState(null);                   // a line about a request that launched nothing: {kind: "line" | "none", text, app}
+  const [known, setKnown] = useState(null);                 // the apps read for a typed request: {options, connections}
+  const [showModels, setShowModels] = useState(false);      // simple mode lists the models only when asked
   const posting = useRef(false);
+  const knownRead = useRef(null);
+  const analyzingSince = useRef(0);
   const path = EXECUTOR_STATUS_PATH + encodeURIComponent(taskId);
-  const reviewerId = made?.id || review?.task_id || "";
+  const reviewerId = chain?.reviewer_task_id || made?.id || review?.task_id || "";
   const current = reviewerId && rstatus?.task?.task_id === reviewerId ? rstatus : null;
   const reviewerState = current?.task?.state || (made ? "running" : review?.state || "");
 
   // The reviewer is read once (a reopened chat) and then every 4 s until it ends, as the author's own chat does.
+  // GUI5-T49: the read that sees the end stops the timer itself. The cleanup of the next draw runs a moment later, and a tick
+  // in between read the finished reviewer once more (seen on Linux, where short timers are exact).
   useEffect(() => {
     if (!reviewerId || TRACK_FINAL_STATES.includes(current?.task?.state)) return undefined;
     let active = true;
+    let timer = null;
     const read = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(reviewerId), token).then(
-      (data) => { if (active) setRstatus(data); }, () => {});
+      (data) => {
+        if (!active) return;
+        if (TRACK_FINAL_STATES.includes(data?.task?.state)) { active = false; clearInterval(timer); }
+        setRstatus(data);
+      }, () => {});
     if (!current) read();
-    const timer = setInterval(read, TRACK_POLL_MS);
+    timer = setInterval(read, TRACK_POLL_MS);
     return () => { active = false; clearInterval(timer); };
   }, [reviewerId, current?.task?.state, token]);
 
+  // GUI5-T49: while a chain runs and the author's own task rests, the author's status is read every 4 s: it brings the step.
+  const chainBusy = chainRunning(chain);
+  useEffect(() => {
+    if (!chainBusy || !TRACK_FINAL_STATES.includes(state)) return undefined;
+    const timer = setInterval(() => { onRefresh(); }, TRACK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [chainBusy, state]);
+
   // While this author's review is running, submitted or accepted only its decision remains: the plain «Accept» of the chat hides.
-  const reviewing = !review?.reviews && Boolean(review || made) && !decided
+  const side = Boolean(review?.reviews || review?.analyzes);   // a reviewer's or an analysis's own chat has no review of its own
+  const reviewing = !side && Boolean(review || made) && !decided
     && ["ready", "claimed", "running", "submitted", "accepted"].includes(reviewerState || "running");
   useEffect(() => {
     if (onActive) onActive(reviewing);
     return () => { if (onActive) onActive(false); };
   }, [reviewing]);
 
-  if (review?.reviews || decided === "request_changes") return null;   // a reviewer's own chat has no review; the author goes on
+  const gone = side || decided === "request_changes";         // the author goes on
   const offer = reviewOffer(task?.state === state ? task : null, review || made
     ? { ...(review || {}), state: reviewerState || "running" } : null);
-  const decide = offer.decide && !decided;
-  const ask = offer.ask && !decided && (!made || reviewerState === "cancelled");
+  const decide = offer.decide && !decided && !chainBusy;
+  const ask = offer.ask && !decided && !chainBusy && (!made || reviewerState === "cancelled");
   const route = (current?.task?.routings || []).slice(-1)[0] || null;
-  const reviewerApp = route?.executor_id || current?.request?.executor_id || review?.executor_id || made?.executorId || "";
-  const reviewerModel = route?.model || current?.request?.model || made?.model || "";
+  const planned = chain?.plan?.reviewer || null;
+  const reviewerApp = route?.executor_id || current?.request?.executor_id || planned?.executor_id || review?.executor_id || made?.executorId || "";
+  const reviewerModel = route?.model || current?.request?.model || planned?.model || made?.model || "";
   const verdict = current?.latest_result?.verdict || review?.verdict || "";
+  const reviewerLabel = reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app");
+  const reviewerFull = reviewerModel ? `${reviewerLabel} (${reviewerModel})` : reviewerLabel;   // a chain names the model it confirmed
   const line = offer.line ? reviewLine({ state: reviewerState, app: reviewerApp ? appName(reviewerApp) : "",
     model: reviewerModel, verdict }, simple) : null;
   const started = line?.phase === "running" ? trackStart(current?.task, made?.at ?? null) : null;
   const result = current?.latest_result && ["submitted", "accepted"].includes(reviewerState) ? current.latest_result : null;
+  const analysis = chain?.analysis_result && typeof chain.analysis_result === "object" ? chain.analysis_result : null;
+  const analysisNotes = analysis && Array.isArray(analysis.decisions)
+    ? analysis.decisions.filter((item) => typeof item === "string" && item.trim()) : [];
+  const chainRow = gone ? null : chainLine(chain, { author: authorName, reviewer: reviewerFull });
+  if (chainRow?.clock && !analyzingSince.current) analyzingSince.current = Date.now();
+  const sensitive = chain && chain.stop !== "sensitive_path" && Array.isArray(chain.sensitive)
+    ? chain.sensitive.filter((item) => typeof item === "string" && item) : [];
+  const folded = Boolean(chain) && line?.phase === "done";      // a chain shows the verdict on one line; the whole review is its chat
+  const verdictText = verdict ? (["ready", "needs_changes", "blocked", "failed"].includes(verdict)
+    ? t("new_session.report.verdict." + verdict) : verdict) : "";
 
   // The panel: the apps and models that can review this author's result. A reopened chat has no connections: the panel reads them.
-  const connectionData = connections || panel.connections;
-  const pickerApps = buildModelPicker(connectionData).executors;
-  const apps = (pickerApps || []).map((item) => {
-    const option = (panel.options || []).find((candidate) => candidate.executor_id === item.id);
-    return { id: item.id, label: item.label, models: option?.models || [], available: item.selectable === true && option?.available === true };
-  });
+  const connectionData = connections || panel.connections || known?.connections || null;
+  const optionRows = panel.options || known?.options || null;
+  const appsOf = (rows, options) => {
+    const picker = buildModelPicker(rows);
+    const active = (picker.executors || []).map((item) => {
+      const option = (options || []).find((candidate) => candidate.executor_id === item.id);
+      return { id: item.id, label: item.label, models: option?.models || [], available: item.selectable === true && option?.available === true };
+    });
+    // GUI5-T49: the apps that are off are known by name, so a request that names one can say so; they never review.
+    const off = (picker.disconnected || []).filter((item) => item.kind === "executor")
+      .map((item) => ({ id: item.id, label: item.label, models: [], available: false }));
+    return { picker, apps: active.concat(off) };
+  };
+  const { picker: pickerData, apps } = appsOf(connectionData, optionRows);
+  const pickerApps = pickerData.executors;
   const choices = reviewChoices(apps, author);
   const fallback = defaultReviewer(apps, author);
   const picked = panel.pick && choices.some((choice) => choice.id === panel.pick.executorId) ? panel.pick : fallback;
   const chosen = picked ? choices.find((choice) => choice.id === picked.executorId) || null : null;
   const chosenModel = chosen ? (chosen.models.includes(picked.model) ? picked.model : chosen.model) : "";
-  const chosenRow = chosen ? (connectionData?.connections || []).find((item) => item.id === chosen.id) || null : null;
-  const chosenItem = chosen ? (pickerApps || []).find((item) => item.id === chosen.id) || null : null;
-  const reasons = chosen ? launchConfirmLines(launchConfirmReasons({ connection: chosenRow, choice: chosenItem }),
-    { connection: chosenRow, app: chosen.label }) : [];
+  const rowOf = (id) => (connectionData?.connections || []).find((item) => item.id === id) || null;
+  const reasonsFor = (id, label) => launchConfirmLines(launchConfirmReasons({ connection: rowOf(id),
+    choice: (pickerApps || []).find((item) => item.id === id) || null }), { connection: rowOf(id), app: label });
+  const chosenRow = chosen ? rowOf(chosen.id) : null;
+  const reasons = chosen ? reasonsFor(chosen.id, chosen.label) : [];
 
+  const readApps = () => {
+    if (!knownRead.current) {
+      knownRead.current = Promise.allSettled([apiGet("/gui/api/composer/executors", token),
+        connections ? Promise.resolve(connections) : apiGet("/gui/api/connections", token)]).then(([options, rows]) => {
+        const value = { options: options.status === "fulfilled" ? options.value?.executors || [] : [],
+          connections: rows.status === "fulfilled" ? rows.value : null };
+        // A read that failed is no empty list of apps: it is told as an error and the next request reads again.
+        const failed = [options, rows].find((item) => item.status === "rejected");
+        if (failed) { knownRead.current = null; return { ...value, failed: failed.reason }; }
+        setKnown(value);
+        return value;
+      });
+    }
+    return knownRead.current;
+  };
+  const closedPanel = { open: false, loading: false, options: null, connections: null, pick: null };
   const openPanel = () => {
     setError(null);
+    setNote(null);
+    setDraft(null);
+    setShowModels(false);
     setPanel({ open: true, loading: true, options: null, connections: null, pick: null });
     Promise.allSettled([apiGet("/gui/api/composer/executors", token), connections ? Promise.resolve(connections) : apiGet("/gui/api/connections", token)])
       .then(([options, rows]) => {
-        setPanel((value) => ({ ...value, loading: false, options: options.status === "fulfilled" ? options.value?.executors || [] : [],
-          connections: rows.status === "fulfilled" ? rows.value : null }));
+        const read = { options: options.status === "fulfilled" ? options.value?.executors || [] : [],
+          connections: rows.status === "fulfilled" ? rows.value : null };
         const failed = [options, rows].find((item) => item.status === "rejected");
+        const found = appsOf(connections || read.connections, read.options).apps;
+        // GUI5-T49: with no app or model that can review there is no empty panel: one line says where to turn one on.
+        if (!failed && !defaultReviewer(found, author)) {
+          setPanel(closedPanel);
+          setNote({ kind: "none", text: "", app: found.find((app) => app.available === false && app.id !== (author?.executorId || ""))?.label || "" });
+          return;
+        }
+        setPanel((value) => ({ ...value, loading: false, ...read }));
         if (failed) setError(errorText(failed.reason));
       });
   };
-  const launchReview = async () => {
-    if (posting.current || !chosen) return;
+  // The one POST of a review. `plan` is the confirmed line of a typed request, or the line the panel shows above its
+  // «Start review» (no rounds): that one confirmation covers the whole chain, so it travels with analyze and its rounds.
+  const startReview = async (reviewer, plan) => {
+    if (posting.current || !reviewer) return;
     posting.current = true;
     setBusy(true);
     setError(null);
     try {
-      const warned = chosen.id === "antigravity_cli" && Boolean(chosenRow?.warning);
-      const result = await apiPost(path + "/review", token, { confirmed: true, executor_id: chosen.id,
-        ...(chosenModel ? { model: chosenModel } : {}), ...(warned ? { accept_quota_warning: true } : {}) });
+      const warned = reviewer.executorId === "antigravity_cli" && Boolean(rowOf(reviewer.executorId)?.warning);
+      const result = await apiPost(path + "/review", token, { confirmed: true, executor_id: reviewer.executorId,
+        ...(reviewer.model ? { model: reviewer.model } : {}), ...(plan ? { analyze: true, rounds: plan.rounds } : {}),
+        ...(warned ? { accept_quota_warning: true } : {}) });
       const refused = result?.launch?.outcome && !["running", "submitted"].includes(result.launch.outcome);
-      setMade({ id: result.task_id, at: Date.now(), executorId: chosen.id, model: chosenModel });
+      setMade({ id: result.task_id, at: Date.now(), executorId: reviewer.executorId, model: reviewer.model });
       setRstatus(result.status || null);
-      setPanel({ open: false, loading: false, options: null, connections: null, pick: null });
+      setPanel(closedPanel);
+      setDraft(null);
       if (refused) setError(executorOutcomeText(result.launch.outcome));
       publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: result.task_id });
+      if (plan) await onRefresh();                         // the author's status now brings the chain
     } catch (failure) {
       const err = asError(failure);
       const notice = err.details?.limit ? buildLimitNotice(err.details.limit, connectionData) : null;
-      setError(notice?.text || errorText(err));
+      if (plan) setDraft(null);
+      // Another window of the program coordinates the chains: one plain line, and nothing is tried again.
+      setError(err.code === "chain_coordinator_busy" ? t("new_session.chain_busy_elsewhere") : notice?.text || errorText(err));
     } finally {
       posting.current = false;
       setBusy(false);
     }
   };
-  const confirm = async () => {
-    if (posting.current || !confirming) return;
+  const launchReview = () => startReview(chosen ? { executorId: chosen.id, model: chosenModel } : null, { rounds: 0 });
+  const launchDraft = () => startReview(draft, draft);
+  const sendDecision = async (action, cause) => {
+    if (posting.current || !action) return;
     posting.current = true;
     setBusy(true);
     setError(null);
-    const action = confirming;
     try {
       const fresh = await apiGet("/gui/api/tasks/" + encodeURIComponent(taskId), token);
       // A stale offer must not decide on a result that changed since the person read it.
@@ -1350,7 +1474,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         return;
       }
       await apiPost(path + "/review/decision", token, { action, expected_revision: fresh.revision,
-        ...(action === "request_changes" ? { cause: t("new_session.review_cause", { app: reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app") }) } : {}) });
+        ...(action === "request_changes" ? { cause } : {}) });
       setDecided(action);
       setConfirming(null);
       await onRefresh();
@@ -1364,14 +1488,98 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       setBusy(false);
     }
   };
+  const reviewCause = t("new_session.review_cause", { app: reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app") });
+  const confirm = () => sendDecision(confirming, reviewCause);
 
-  if (!ask && !panel.open && !line && !error && !decide) return null;
+  // GUI5-T49: what the box means now. A typed request is read against every known app; what it understood waits as one line.
+  const baseStage = gone ? "" : chainBusy ? "busy" : decide ? "decide" : plain?.can && !reviewing ? "result" : "";
+  const stage = draft && baseStage !== "busy" && !gone ? "confirm" : baseStage;
+  const rule = reviewSuggestion(facts || {});
+  const proposal = fallback ? { ...fallback, label: apps.find((app) => app.id === fallback.executorId)?.label || fallback.executorId } : null;
+  useEffect(() => {
+    if (baseStage === "result" && rule.review && ask) readApps();   // the suggestion names the app that can review
+  }, [baseStage, rule.review, ask]);
+  const suggestReview = baseStage === "result" && rule.review && ask && Boolean(proposal);
+  const finalVerdict = analysis?.verdict || verdict;
+  const applyText = t("new_session.decision_apply");
+  const suggestion = stage === "confirm" ? t("new_session.decision_confirm")
+    : stage === "decide" ? (finalVerdict === "ready" ? t("new_session.decision_yes") : finalVerdict === "needs_changes" ? applyText : "")
+      : stage === "result" ? (suggestReview ? t("new_session.decision_review", { app: proposal.label }) : t("new_session.decision_yes")) : "";
+  const requestReview = async (text) => {
+    setNote(null);
+    setDraft(null);
+    setPanel(closedPanel);
+    const read = await readApps();
+    if (read.failed) { setError(errorText(read.failed)); return; }   // not "there is no other app": the list could not be read
+    const found = reviewRequest(text, appsOf(read.connections, read.options).apps, author);
+    if (found.ok) {
+      setDraft({ executorId: found.executorId, model: found.model, label: found.label, rounds: found.rounds,
+        defaulted: found.defaulted, capped: found.capped });
+      return;
+    }
+    if (found.problem === "none") { setNote({ kind: "none", app: found.name, text: "" }); return; }
+    const said = found.problem === "two_reviewers" ? t("new_session.decision_two_reviewers")
+      : t("new_session.decision_" + found.problem, { name: found.name });
+    setNote({ kind: "line", app: "", text: said + " " + t("new_session.decision_try",
+      { text: t("new_session.decision_review", { app: found.propose.label }) }) });
+  };
+  const handle = (text) => {
+    const intent = decisionIntent(text, stage);
+    if (intent === "message") {                               // any other text goes to the app, as before
+      if (draft) setDraft(null);
+      if (note) setNote(null);
+      return false;
+    }
+    setError(null);
+    if (intent === "confirm") { launchDraft(); return true; }
+    if (stage === "busy") { setNote({ kind: "line", app: "", text: t("new_session.decision_busy") }); return true; }
+    if (intent === "review") {
+      if (!ask) return false;
+      requestReview(text);
+      return true;
+    }
+    if (draft) setDraft(null);
+    setNote(null);
+    if (intent === "accept") {                                // the person's Enter is the confirmation
+      if (baseStage === "decide") { sendDecision("accept", ""); return true; }
+      if (baseStage === "result" && plain?.can) { plain.accept(); return true; }
+      return false;
+    }
+    const words = String(text).trim();                        // "changes": after a review, the text is the cause
+    const suggested = words.toLowerCase() === applyText.toLowerCase();
+    sendDecision("request_changes", suggested ? (analysis ? t("new_session.decision_apply_cause") : reviewCause) : words.slice(0, 500));
+    return true;
+  };
+  const menuKeys = !simple || gone ? "" : [plain?.can && !reviewing && !plain.confirming ? "accept" : "", ask && !panel.open ? "review" : "",
+    decide && !confirming ? "decide-accept" : "", decide && !confirming ? "decide-changes" : ""].filter(Boolean).join(",");
+  const run = (key) => {
+    setError(null);
+    if (key === "accept") plain?.open();
+    else if (key === "review") openPanel();
+    else if (key === "decide-accept") setConfirming("accept");
+    else if (key === "decide-changes") setConfirming("request_changes");
+  };
+  // Enter on the empty box is the confirmation of the line that waits (it says so under the box); otherwise it does nothing.
+  const enter = () => { if (stage !== "confirm") return false; launchDraft(); return true; };
+  if (hub) hub.current = gone ? null : { handle, run, enter };
+  const hintText = stage === "confirm" ? t("new_session.decision_confirm_hint") : "";
+  useEffect(() => { if (onHint) onHint({ text: busy ? "" : suggestion, menu: menuKeys, hint: hintText }); }, [suggestion, menuKeys, busy, hintText]);
+  useEffect(() => () => { if (onHint) onHint(null); if (hub) hub.current = null; }, []);
+
+  const noneShown = note?.kind === "none";
+  const noneApp = noneShown ? note.app : "";
+  if (gone) return null;   // a reviewer's own chat has no review; after «request changes» the author goes on
+  if (!ask && !panel.open && !line && !error && !decide && !chainRow && !draft && !note && !analysis && !suggestReview) return null;
   const appText = (choice) => {
     const shown = choice.id === chosen?.id ? chosenModel : choice.model;
     return !simple && shown ? `${choice.label} · ${shown}` : choice.label;
   };
+  const draftReasons = draft ? reasonsFor(draft.executorId, draft.label) : [];
   return html`<div class="ns-review">
-    ${ask && !panel.open && html`<div class="ns-review-actions">
+    ${suggestReview && !draft && html`<p class="ns-decision-reason" role="status">${t("new_session.decision_suggest", { app: proposal.label,
+      reason: rule.reason === "asked" ? t("new_session.decision_reason_asked")
+        : t(rule.files === 1 ? "new_session.decision_reason_file" : "new_session.decision_reason_files", { files: rule.files, minutes: rule.minutes }) })}</p>`}
+    ${ask && !panel.open && !simple && html`<div class="ns-review-actions">
       <button type="button" class="btn secondary" aria-expanded="false" ...${helpFor("chat.executor_launch", { scope: "review-ask" })}
         onClick=${openPanel}>${t("new_session.review_ask")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-ask" />
@@ -1379,7 +1587,6 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     ${panel.open && html`<section class="ns-review-panel" aria-label=${t("new_session.review_panel")}>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-panel" />
       ${panel.loading && html`<p class="muted small" role="status">${t("new_session.review_loading")}</p>`}
-      ${!panel.loading && !chosen && html`<p class="ns-review-none" role="status">${t("new_session.review_no_other_app")}</p>`}
       ${chosen && html`<fieldset class="ns-review-choices">
         <legend>${t("new_session.review_app")}</legend>
         ${choices.map((choice) => html`<label key=${choice.id} class="ns-executor-choice">
@@ -1387,7 +1594,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
             disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "review-panel" })} onClick=${() => setPanel((value) => ({ ...value, pick: { executorId: choice.id, model: choice.model } }))} />
           <span>${appText(choice)}</span></label>`)}
       </fieldset>`}
-      ${chosen && !simple && chosen.models.length > 0 && html`<fieldset class="ns-review-choices">
+      ${chosen && (!simple || showModels) && chosen.models.length > 0 && html`<fieldset class="ns-review-choices">
         <legend>${t("new_session.review_model")}</legend>
         ${chosen.models.map((model) => html`<label key=${model} class="ns-executor-choice">
           <input type="radio" name="ns-review-model" data-kind="review-model" data-value=${model} checked=${model === chosenModel}
@@ -1397,22 +1604,45 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       ${chosen?.id === author?.executorId && html`<p class="ns-review-hint">${t("new_session.review_same_app", { app: chosen.label })}</p>`}
       ${reasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${reasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
+      ${chosen && html`<p class="ns-chain-plan" role="status">${chainPlanText({ reviewer: chosenModel && (!simple || showModels) ? `${chosen.label} (${chosenModel})` : chosen.label,
+        author: authorName || t("new_session.review_this_app"), rounds: 0 })}</p>`}
       <div class="ns-review-actions">
         ${chosen && html`<button type="button" class="btn" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "review-launch" })}
           onClick=${launchReview}>${t("new_session.review_start")}</button>
         <${Help} topic="chat.executor_launch" compact=${true} scope="review-launch" />`}
+        ${chosen && simple && !showModels && chosen.models.length > 0 && html`<button type="button" class="btn secondary ns-review-model-toggle"
+          disabled=${busy} aria-expanded="false" ...${helpFor("chat.executor_launch", { scope: "review-models" })}
+          onClick=${() => setShowModels(true)}>${t("new_session.review_model_choose")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="review-models" />`}
         <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "review-cancel" })}
-          onClick=${() => setPanel({ open: false, loading: false, options: null, connections: null, pick: null })}>${t("new_session.cancel")}</button>
+          onClick=${() => setPanel(closedPanel)}>${t("new_session.cancel")}</button>
         <${Help} topic="chat.executor_launch" compact=${true} scope="review-cancel" />
       </div>
     </section>`}
-    ${line && html`<p class=${"ns-review-line" + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
+    ${noneShown && html`<p class="ns-review-none" role="status">${noneApp ? t("new_session.review_none_app", { app: noneApp })
+      : t("new_session.review_none")} <a href=${routeHref("apps")} ...${helpFor("chat.connect_other", { scope: "review-none" })}>${t("new_session.apps_agents")}</a></p>
+      <${Help} topic="chat.connect_other" compact=${true} scope="review-none" />`}
+    ${line && !folded && !(chainRow?.phase === "running" && chain.step === "reviewing") && html`<p class=${"ns-review-line" + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
       <span key=${line.phase}>${line.text}</span>${started !== null ? html`<${TrackClock} started=${started} />` : null}</p>`}
-    ${result && html`<div class="ns-review-answer" aria-label=${t("new_session.review_answer")}>
+    ${folded && html`<p class="ns-review-reviewed" role="status">${t("new_session.review_reviewed", { app: reviewerFull })} <strong>${verdictText}</strong><span
+      aria-hidden="true"> · </span><a class="ns-review-full" href=${execThreadHref(reviewerId)}
+      ...${helpFor("chat.executor_launch", { scope: "review-full" })}>${t("new_session.review_full")}</a></p>
+      <${Help} topic="chat.executor_launch" compact=${true} scope="review-full" />`}
+    ${result && (!chain || (!chainBusy && !analysis)) && html`<div class="ns-review-answer" aria-label=${t("new_session.review_answer")}>
       <p>${result.summary}</p>
       <${ReportCard} key=${result.ref} result=${result} token=${token} />
     </div>`}
-    ${decide && !confirming && html`<div class="ns-review-decision"><div class="ns-review-actions">
+    ${analysis && !chainBusy && html`<div class="ns-analysis" role="group" aria-label=${t("new_session.chain_analysis", { author: authorName })}>
+      ${typeof analysis.summary === "string" && analysis.summary && html`<p>${analysis.summary}</p>`}
+      ${analysisNotes.length > 0 && html`<ul class="ns-analysis-decisions">${analysisNotes.map((item, index) => html`<li key=${index}>${item}</li>`)}</ul>`}
+    </div>`}
+    ${sensitive.length > 0 && html`<p class="ns-review-note" role="status">${t("new_session.chain_sensitive", { paths: sensitive.join(", ") })}</p>`}
+    ${chainRow && html`<p class=${"ns-chain-line" + (chainRow.phase === "stopped" ? " ns-chain-stopped" : "")} role="status">
+      <span key=${chainRow.text}>${chainRow.text}</span>${chainRow.clock ? html`<${TrackClock} started=${analyzingSince.current} />` : null}</p>`}
+    ${chainBusy && state !== "running" && html`<${StopRun} key=${taskId + ":chain"} taskId=${taskId} token=${token} chain=${true}
+      onStopped=${() => { onRefresh(); }} />`}
+    ${decide && !confirming && html`<p class="ns-decision-prompt">${t("new_session.decision_work_prompt", { author: authorName || t("new_session.review_this_app") })}</p>`}
+    ${decide && !confirming && !simple && html`<div class="ns-review-decision"><div class="ns-review-actions">
       <button type="button" class="btn" disabled=${busy} aria-expanded="false" ...${helpFor("thread.approve", { scope: "review-accept" })}
         onClick=${() => { setError(null); setConfirming("accept"); }}>${t("new_session.review_accept")}</button>
       <${Help} topic="thread.approve" compact=${true} scope="review-accept" />
@@ -1431,6 +1661,21 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         <${Help} topic="thread.approve" compact=${true} scope="review-no" />
       </div>
     </div></div>`}
+    ${draft && html`<div class="ns-chain-plan" role="group" aria-label=${t("new_session.chain_plan_label")}>
+      <p>${chainPlanText({ reviewer: draft.model ? `${draft.label} (${draft.model})` : draft.label, author: authorName || t("new_session.review_this_app"),
+        rounds: draft.rounds, defaulted: draft.defaulted, capped: draft.capped, analyze: true })}</p>
+      ${draftReasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
+        ${draftReasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
+      <div class="ns-review-actions">
+        <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-confirm" })}
+          onClick=${launchDraft}>${t("new_session.decision_confirm")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="chain-confirm" />
+        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-cancel" })}
+          onClick=${() => setDraft(null)}>${t("new_session.cancel")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="chain-cancel" />
+      </div>
+    </div>`}
+    ${note?.kind === "line" && html`<p class="ns-review-note" role="status">${note.text}</p>`}
     ${error && html`<p class="ns-review-error message error" role="alert">${error}</p>`}
   </div>`;
 }
@@ -1898,6 +2143,10 @@ function SingleExecutorSession({
 
   // EXA-T22: the person stopped this run ({id, at}); last of the hooks, so the seeded-hook tests keep their positions.
   const [stopped, setStopped] = useState(null);
+  // GUI5-T49: what the finished chat offers in its box ({text, menu}: the gray suggestion and the entries of «＋») and the
+  // way to it (the review section reads a sent text first and runs the entries); after `stopped`, for the same reason.
+  const [offerUi, setOfferUi] = useState(null);
+  const decisionHub = useRef(null);
 
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
@@ -2116,9 +2365,11 @@ function SingleExecutorSession({
   function send(value) {
     if (canFollow) {   // UX-T16b: the box of a finished chat sends a follow-up (the same approval rules as the first send)
       const followUp = (typeof value === "string" ? value : followText).trim();
-      if (!followUp || followUp.length > FOLLOW_UP_MAX || posting.current) return;
+      if (!followUp) { decisionHub.current?.enter(); return; }   // GUI5-T49: Enter alone confirms the review line that waits
+      if (followUp.length > FOLLOW_UP_MAX || posting.current) return;
       setFollowText("");
       setFollowNotice("");
+      if (decisionHub.current?.handle(followUp)) return;   // GUI5-T49: an answer to «do you accept it?» is no message for the app
       if (confirmReasons.length > 0) setFollowDraft(followUp);
       else postFollow(followUp, "resume", false);
       return;
@@ -2245,6 +2496,17 @@ function SingleExecutorSession({
   const stoppable = Boolean(followId) && taskState === "running" && !stoppedNow && ["working", "stalled", "approval"].includes(trackLine?.phase);
   const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
+  // GUI5-T49: the facts of the rule that suggests a review: the folder's permission, the files of the report, the minutes and
+  // tokens of the last attempt and the person's own message.
+  const chain = tracking.data?.chain || null;
+  const attemptEnd = Date.parse(latestAttempt?.created_at);
+  const attemptStart = (tracking.data?.task?.routings || []).map((item) => Date.parse(item?.created_at))
+    .filter((time) => Number.isFinite(time) && time <= attemptEnd).pop();
+  const reviewFacts = { permission: factsFolder?.permission || "", files: (Array.isArray(answer?.paths) ? answer.paths : []).length,
+    minutes: Number.isFinite(attemptEnd) && Number.isFinite(attemptStart) ? (attemptEnd - attemptStart) / 60000 : 0,
+    tokens: Number(latestAttempt?.usage?.total_tokens ?? answer?.usage?.total_tokens) || 0,
+    request: typeof chatRequest?.objective === "string" ? chatRequest.objective : sentTask };
+  const showOffer = (next) => setOfferUi((prev) => (prev?.text === next?.text && prev?.menu === next?.menu && prev?.hint === next?.hint ? prev : next));
   const refreshAfterAccept = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
     (data) => setTracking({ data, error: null }),
     (failure) => setTracking((prev) => ({ ...prev, error: asError(failure) })),
@@ -2253,10 +2515,12 @@ function SingleExecutorSession({
   if (answer) {
     answerBubble = { id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
       <${ReportCard} key=${answer.ref} result=${answer} token=${token} />
-      <${AcceptOffer} key=${answer.ref + ":accept"} taskId=${followId} state=${taskState} token=${token}
-        onRefresh=${refreshAfterAccept} renderExtra=${(authorTask, setReviewActive) => html`<${ReviewOffer} key=${answer.ref + ":review"} task=${authorTask} onActive=${setReviewActive}
+      <${AcceptOffer} key=${answer.ref + ":accept"} taskId=${followId} state=${taskState} token=${token} simple=${simple}
+        review=${tracking.data?.review || null}
+        onRefresh=${refreshAfterAccept} renderExtra=${(authorTask, setReviewActive, plain) => html`<${ReviewOffer} key=${answer.ref + ":review"} task=${authorTask} onActive=${setReviewActive}
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}
+          chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain}
           token=${token} simple=${simple} onRefresh=${refreshAfterAccept} />`} />` };
   }
   // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
@@ -2288,7 +2552,7 @@ function SingleExecutorSession({
     // EXA-T22: «Stop» is the next piece of the app's line, not a child of the announced node (screen readers keep hearing the state alone).
     if (stoppable) {
       thread.push({ id: "stop", role: "bot", className: "ns-stop-line", body: html`<${StopRun} key=${followId} taskId=${followId} token=${token}
-        onStopped=${() => { setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />` });
+        chain=${chainRunning(chain)} onStopped=${() => { setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />` });
     }
   }
   // The plain «Status» and «Last attempt» lines a failed (or paused) run showed in simple mode stay, as a small bubble
@@ -2403,6 +2667,10 @@ function SingleExecutorSession({
           label=${t("new_session.send")} topic="chat.executor_launch" />`
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
+      suggestion=${canFollow && answer && offerUi?.text ? offerUi.text : ""} suggestionHint=${offerUi?.hint || ""}
+      extraMenu=${answer && offerUi?.menu ? offerUi.menu.split(",").map((id) => ({ id, run: () => decisionHub.current?.run(id),
+        label: t({ accept: "new_session.accept", review: "new_session.review_ask", "decide-accept": "new_session.review_accept",
+          "decide-changes": "new_session.review_changes" }[id]) })) : null}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
     <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${false} summary=${whereSummary} />
     ${welcome && followUp}

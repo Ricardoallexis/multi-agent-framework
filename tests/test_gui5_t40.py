@@ -205,11 +205,17 @@ SCENE = REOPEN.replace("__REF__", json.dumps(REF)) + r"""
   const reviewText = (root) => (byClass(root, "ns-review") ? plain(byClass(root, "ns-review")) : "");
   const open = async (opts = { lang: "es" }) => {
     ES = opts.lang === "es";
-    const root = await reopen("#new/exec/" + TASK_ID, opts);
+    const root = await reopen("#new/exec/" + TASK_ID, { mode: MODE, ...opts });
     await waitUntil(() => Boolean(byClass(root, "ns-executor-response")), 5000, "the answer");
     return root;
   };
   let ES = true;
+  // GUI5-T49: the buttons these scenes press are in the bubble in advanced mode; simple mode has them in «＋» and answers in the box.
+  let MODE = "advanced";
+  const openPlusMenu = async (root) => {
+    click(byClass(root, "ns-plus"));
+    await waitUntil(() => Boolean(byClass(root, "ns-plus-menu")), 5000, "the + menu");
+  };
 """
 
 
@@ -250,6 +256,7 @@ def test_panel_proposes_copilot_to_a_codex_author_and_the_person_can_change_it(m
       api.connections = [codexRow, copilotRow];
       api.executors = options("codex_cli", "copilot_cli");
       const root = await open({ lang: "es", mode: __MODE__ });
+      if (__MODE__ === "simple") await openPlusMenu(root);
       await waitUntil(() => Boolean(ask(root)), 5000, "the ask button");
       click(ask(root));
       await waitUntil(() => Boolean(panel(root)) && Boolean(radio(root, "review-app", "copilot_cli")), 5000, "the panel");
@@ -291,13 +298,13 @@ def test_with_only_the_authors_app_the_panel_proposes_another_model_or_says_ther
       const alone = await open({ lang: "es" });
       await waitUntil(() => Boolean(ask(alone)), 5000, "the ask button");
       click(ask(alone));
-      await waitUntil(() => Boolean(byClass(alone, "ns-review-none")), 5000, "the empty panel");
+      await waitUntil(() => Boolean(byClass(alone, "ns-review-none")), 5000, "the line that says where to turn an app on");
       console.log(JSON.stringify({ same, none: byClass(alone, "ns-review-none").textContent,
         launch: Boolean(buttonNamed(alone, "Lanzar revisión")), posts: askPosts().length }));
       render(null, alone);
     """)
     assert out["same"] == {"app": True, "model": True, "author": True}
-    assert out["none"] == "No hay otra app ni otro modelo"
+    assert out["none"] == "Para pedir una revisión, activa otra app en Apps y modelos"      # GUI5-T49: a line with the link, no empty panel
     assert out["launch"] is False and out["posts"] == 0
 
 
@@ -330,7 +337,8 @@ def test_start_review_sends_one_post_even_with_a_double_click_and_the_line_count
       render(null, root);
     """)
     assert out["during"]["posts"] == 1
-    assert out["body"] == {"confirmed": True, "executor_id": "copilot_cli", "model": "gpt-6-luna"}
+    # GUI5-T49: the panel's click also asks for the author's analysis (no rounds), as a typed request does.
+    assert out["body"] == {"confirmed": True, "executor_id": "copilot_cli", "model": "gpt-6-luna", "analyze": True, "rounds": 0}
     assert "Copilot (gpt-6-luna) está revisando…" in out["shown"]["text"] and out["shown"]["clock"] is True
     assert out["shown"]["panel"] is False and out["shown"]["ask"] is False
     assert "1 min 20 s" in out["later"]["text"] and out["later"]["posts"] == 1
@@ -373,6 +381,9 @@ def test_the_reviewers_answer_arrives_with_its_report_card_and_then_the_decision
       await waitUntil(() => Boolean(buttonNamed(root, "Lanzar revisión")), 5000, "the launch button");
       click(buttonNamed(root, "Lanzar revisión"));
       await waitUntil(() => Boolean(line(root)), 5000, "the review line");
+      // GUI5-T49: the poll's timer starts in an effect, a moment after the line is drawn. Without this wait a fast machine
+      // (Linux: exact short timers) moved the fake clock first, so the timer was set late and ticked once more after the end.
+      await pause(150);
       const working = { answer: Boolean(rvAnswer(root)), decision: Boolean(decision(root)), reads: calls.filter((c) => c.path === REVIEWER_PATH).length };
       reviewerState = "submitted";
       await advance(8000);
@@ -463,7 +474,7 @@ def test_a_reopened_chat_shows_the_review_with_its_state(state):
       review = { task_id: REVIEWER, state: __STATE__, executor_id: "copilot_cli", verdict: __STATE__ === "submitted" ? "needs_changes" : null };
       reviewerState = __STATE__;
       reviewerAt = Date.now() - 125000;
-      const root = await open({ lang: "es" });
+      const root = await open({ lang: "es", mode: __STATE__ === "running" ? "simple" : "advanced" });   // GUI5-T49: the decision's button is in the bubble in advanced
       await waitUntil(() => Boolean(line(root)), 5000, "the review line");
       if (__STATE__ === "submitted") await waitUntil(() => Boolean(rvAnswer(root)), 5000, "the answer");
       await pause(60);
@@ -500,6 +511,7 @@ def test_basic_mode_shows_no_ids_models_or_the_word_executor_and_advanced_shows_
       api.connections = [codexRow, copilotRow];
       api.executors = options("codex_cli", "copilot_cli");
       const root = await open({ lang: "en", mode: __MODE__ });
+      if (__MODE__ === "simple") await openPlusMenu(root);
       await waitUntil(() => Boolean(ask(root)), 5000, "the ask button");
       click(ask(root));
       await waitUntil(() => Boolean(buttonNamed(root, "Start review")), 5000, "the panel");
@@ -578,7 +590,7 @@ def test_the_plain_accept_hides_while_a_review_is_not_cancelled(state, hidden):
       await pause(250);
       console.log(JSON.stringify({ plain: Boolean(buttonNamed(root, "Dar por bueno")), ask: Boolean(ask(root)),
         decide: Boolean(buttonNamed(root, "Dar por bueno con esta revisión")),
-        question: root.textContent.includes("¿Lo das por bueno?") }));
+        question: root.textContent.includes("¿Lo aceptas?") }));
       render(null, root);
     """.replace("__STATE__", json.dumps(state)))
     assert out["plain"] is (not hidden)

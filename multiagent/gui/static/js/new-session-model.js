@@ -204,6 +204,178 @@ export function reviewLine(review, simple) {
   return { phase: "running", text: t("new_session.review_running", { app: name }) };
 }
 
+// GUI5-T49: the decision is written in the box. Everything here is deterministic: the rule that suggests a review, what a
+// typed sentence means, who reviews (app and model), how many rounds were asked for and the lines of a review chain.
+const DECISION_MARKS = /[\u0300-\u036f]/g;
+const plainWords = (text) => String(text == null ? "" : text).normalize("NFD").replace(DECISION_MARKS, "").toLowerCase()
+  .replace(/[«»"“”'‘’¡!¿?;()]/g, " ").replace(/,/g, " , ").replace(/\.(?=\s|$)/g, " ").replace(/\s+/g, " ").trim();
+const wordsOnly = (text) => plainWords(text).replace(/ , /g, " ").replace(/^, | ,$/g, "").replace(/\s+/g, " ").trim();
+const ACCEPT_WORDS = new Set(["si", "si lo acepto", "lo acepto", "acepto", "si acepto", "yes", "yes i accept it", "yes i accept",
+  "i accept it", "i accept", "accept", "accept it"]);
+const CONFIRM_WORDS = new Set(["confirmar", "confirmo", "si confirmar", "si confirmo", "si", "confirm", "yes confirm", "yes"]);
+// Only an explicit request asks for a review: "I have nothing to review" or "let me review the plan" stay messages to the app.
+// The request opens the sentence, after polite words at most: "The review with Copilot was helpful" is no request.
+const REVIEW_ASK = new RegExp("^(?:(?:please|por favor|could you|can you|would you|puedes|podrias|quiero|me gustaria) )*"
+  + "(?:que (?:lo|la) revisen?|revisalo|revisenlo|revisarlo"
+  + "|(?:pedirle|pidele|pide|pedir) (?:a [^ ]+ )?(?:una revision|revision|que (?:lo|la) revisen?)"
+  + "|review (?:it |this )?(?:with|by)|review (?:it|this) (?:between you|among yourselves)|revis\\w+ (?:[^ ]+ ){0,3}entre ustedes"
+  + "|(?:have|let) (?!me |us |to |i )(?:[^ ]+ ){1,3}review (?:it|this)"
+  + "|ask (?!me |us )(?:[^ ]+ ){1,3}to review (?:it|this))\\b");
+// A negation before the review verb is no request ("No quiero que lo revisen", "don't have Copilot review it").
+const REVIEW_DENIED = /\b(?:no|not|don t|dont|never|nunca|ni|sin)\b.*\b(?:revis|review)/;
+const asksReview = (words) => REVIEW_ASK.test(words) && !REVIEW_DENIED.test(words);
+// A question after a review asks the app something; it is no request for changes.
+const QUESTION_START = /^(?:qué|cómo|por qué|cuál|cuáles|cuándo|dónde|quién|what|why|how|which|when|where|who)(?=\s|$)/;
+const isQuestion = (text) => {
+  const raw = String(text == null ? "" : text).trim().toLowerCase();
+  return raw.endsWith("?") || raw.startsWith("¿") || QUESTION_START.test(raw);
+};
+const REVIEW_REQUEST_WORDS = /\b(?:revisa\w*|revision\w*|revise\w*|review\w*)\b/;
+const ROUND_NUMBER = [/\b(?:hasta|maximo|max|up to|at most|maximum)\s+(\d+)\b/, /\b(\d+)\s+(?:vueltas?|veces|revisiones|rounds?|times|reviews)\b/];
+const ROUND_PHRASE = /\b(?:entre ustedes|between you|among yourselves|vueltas?|veces|rounds?)\b/;
+const ROUND_CUT = /\b(?:hasta|maximo|max|up to|at most|maximum|entre ustedes|between you|among yourselves)\b|\b\d+\s+(?:vueltas?|veces|revisiones|rounds?|times|reviews)\b|,/;
+const MODEL_CONNECTORS = new Set(["con", "with", "using", "usando", "modelo", "model", "el", "the", "y", "and", "su", "its"]);
+const NO_TARGET = new Set(["alguien", "otro", "otra", "otros", "alguna", "algun", "another", "someone", "somebody", "anyone", "una", "un",
+  "app", "entre", "hasta", "maximo", "max", "up", "at", "it", "this", "por", "please", "ustedes", "con", "with", "a", "an", "the"]);
+export const REVIEW_ROUNDS_MAX = 5;
+// The causes a review chain stops for (multiagent/services/review_chain.py and the review route); each has its sentence.
+export const CHAIN_STOP_REASONS = ["sensitive_path", "quota", "permission", "out_of_plan", "no_read_only", "restart", "start_refused",
+  "reviewer_blocked", "reviewer_failed", "reviewer_unknown", "author_blocked", "author_failed", "stopped_by_person", "failed"];
+const CHAIN_RUNNING_STEPS = ["reviewing", "analyzing", "applying"];
+export const chainRunning = (chain) => Boolean(chain) && !chain.stop && CHAIN_RUNNING_STEPS.includes(chain.step);
+
+// A review is suggested only when the folder could be edited, the app changed files and the work was long or large
+// (10 minutes, a million tokens or five files of its report), or when the person's own message asked for a review.
+export function reviewSuggestion({ permission = "", files = 0, minutes = 0, tokens = 0, request = "" } = {}) {
+  const count = Number.isFinite(files) ? files : 0;
+  const time = Number.isFinite(minutes) ? Math.floor(minutes) : 0;
+  if (permission === "write" && count > 0 && (time >= 10 || tokens >= 1000000 || count >= 5)) {
+    return { review: true, reason: "work", files: count, minutes: time };
+  }
+  if (REVIEW_REQUEST_WORDS.test(plainWords(request))) return { review: true, reason: "asked", files: count, minutes: time };
+  return { review: false, reason: "", files: count, minutes: time };
+}
+
+// What a typed sentence is at each moment: "result" (the app finished), "decide" (its review is back), "confirm" (a review
+// waits for its one confirmation) or "busy" (a chain runs). "message" goes to the app as before.
+export function decisionIntent(text, stage) {
+  const words = wordsOnly(text);
+  if (!words || !stage) return "message";
+  if (stage === "confirm" && CONFIRM_WORDS.has(words)) return "confirm";
+  // After a review a question goes to the app, unless it is an explicit request in polite form ("Could you have ... review it?").
+  if (stage === "decide" && isQuestion(text) && !asksReview(words)) return "message";
+  if (ACCEPT_WORDS.has(words)) return "accept";
+  if (stage === "decide") return "changes";
+  return asksReview(words) ? "review" : "message";
+}
+
+// The rounds a sentence asks for: a number from 1 to 5, 1 when it names rounds without a number, 0 when it names none.
+export function reviewRounds(text) {
+  const words = wordsOnly(text);
+  for (const pattern of ROUND_NUMBER) {
+    const found = pattern.exec(words);
+    if (found) {
+      const asked = Number(found[1]);
+      return { rounds: Math.min(REVIEW_ROUNDS_MAX, Math.max(1, asked)), defaulted: false, capped: asked > REVIEW_ROUNDS_MAX };
+    }
+  }
+  return ROUND_PHRASE.test(words) ? { rounds: 1, defaulted: true, capped: false } : { rounds: 0, defaulted: false, capped: false };
+}
+
+const appAliases = (app) => {
+  const names = new Set(String(app.label || "").toLowerCase().normalize("NFD").replace(DECISION_MARKS, "").split(/[^a-z0-9]+/)
+    .filter((word) => word.length >= 3));
+  const base = String(app.id).toLowerCase().replace(/[_-](cli|acp)$/, "");
+  if (base.length >= 3) names.add(base);
+  return [...names];
+};
+const escapeWord = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Who a typed request names. `apps` are [{id, label, models, available}] (every known app, also the ones that are off) and
+// `author` is {executorId, model}. It answers {ok: true, executorId, model, label, rounds, defaulted, capped}, or
+// {ok: false, problem, name, propose} with the app that can review instead (propose is null when there is none).
+export function reviewRequest(text, apps, author) {
+  const words = plainWords(text);
+  const list = (Array.isArray(apps) ? apps : []).filter((app) => app && app.id);
+  const choices = reviewChoices(list, author);
+  const labelOf = (id) => list.find((app) => app.id === id)?.label || id;
+  const fallback = defaultReviewer(list, author);
+  const propose = fallback ? { executorId: fallback.executorId, model: fallback.model, label: labelOf(fallback.executorId) } : null;
+  const inactive = list.find((app) => app.available === false && app.id !== (author?.executorId || ""))?.label || "";
+  const fail = (problem, name = "") => (propose ? { ok: false, problem, name, propose } : { ok: false, problem: "none", name: inactive, propose: null });
+  const rounds = reviewRounds(text);
+  const named = [];
+  for (const app of list) {
+    let at = -1;
+    let length = 0;
+    for (const alias of appAliases(app)) {
+      const found = new RegExp("(?:^| )" + escapeWord(alias) + "(?= |$)").exec(words);
+      if (found && (at < 0 || found.index < at)) { at = found.index; length = found[0].length; }
+    }
+    if (at >= 0) named.push({ app, at, end: at + length });
+  }
+  named.sort((a, b) => a.at - b.at);
+  if (named.length > 1) return fail("two_reviewers");
+  if (!named.length) {
+    const target = /\b(?:que (?:lo|la) revisen?|revisalo con|revisenlo con|review (?:it |this )?(?:with|by)|have|ask) ([^ ,]+)/.exec(words);
+    if (target && !NO_TARGET.has(target[1]) && !/^\d+$/.test(target[1])) return fail("unknown_app", target[1]);
+    return propose ? { ok: true, ...propose, ...rounds } : fail("none");
+  }
+  const { app, end } = named[0];
+  const choice = choices.find((item) => item.id === app.id);
+  if (!choice) return fail(app.available === false ? "app_unavailable" : "same_model", app.label || app.id);
+  const rest = words.slice(end).split(ROUND_CUT)[0].trim().split(" ").filter(Boolean);
+  let asked = false;
+  while (rest.length && MODEL_CONNECTORS.has(rest[0])) { asked = asked || ["con", "with", "using", "usando", "modelo", "model"].includes(rest[0]); rest.shift(); }
+  let model = choice.model;
+  const known = (Array.isArray(app.models) ? app.models : []).filter((item) => typeof item === "string" && item);
+  // A model may follow the app with no connector ("Copilot gpt-9"): a word with a digit or a hyphen, or part of a listed model.
+  const shaped = (word) => /[\d-]/.test(word);
+  const wanted = asked ? rest : rest.filter((word) => shaped(word) || (word.length >= 3 && known.some((item) => item.toLowerCase().includes(word))));
+  if (wanted.length) {
+    const joined = [wanted.join(" "), wanted.join("-")];
+    const exact = known.filter((item) => joined.includes(item.toLowerCase()));
+    const partial = known.filter((item) => wanted.every((word) => item.toLowerCase().includes(word)));
+    const hit = exact.length === 1 ? exact[0] : partial.length === 1 ? partial[0] : "";
+    if (hit && !choice.models.includes(hit)) return fail("same_model", app.label || app.id);
+    if (hit) model = hit;
+    else if (asked || wanted.some(shaped)) return fail("unknown_model", wanted.join(" "));   // a model the app does not list launches nothing
+  }
+  return { ok: true, executorId: app.id, model, label: app.label || app.id, ...rounds };
+}
+
+// What a chain may spend: one turn for the review, one for the author's analysis and two for each round.
+export const chainTurns = (analyze, rounds) => 1 + (analyze ? 1 : 0) + 2 * Math.max(0, Number(rounds) || 0);
+
+// The one line a person confirms: who reviews, what happens after and the most it can spend.
+export function chainPlanText({ reviewer = "", author = "", rounds = 0, defaulted = false, capped = false, analyze = true } = {}) {
+  const facts = { reviewer, author, rounds, turns: chainTurns(analyze, rounds) };
+  return [
+    t(rounds > 1 ? "new_session.chain_plan_rounds" : rounds === 1 ? "new_session.chain_plan_round" : "new_session.chain_plan", facts),
+    defaulted ? t("new_session.chain_plan_defaulted") : "",
+    capped ? t("new_session.chain_plan_capped", { max: REVIEW_ROUNDS_MAX }) : "",
+    t("new_session.chain_plan_turns", facts),
+  ].filter(Boolean).join(" ");
+}
+
+// Why a chain stopped and what the person can do, in plain words. An unknown cause reads as the general failure.
+export function chainStopText(chain, { author = "", reviewer = "" } = {}) {
+  const reason = CHAIN_STOP_REASONS.includes(chain?.stop) ? chain.stop : "failed";
+  const path = reason === "sensitive_path" ? (typeof chain?.detail === "string" && chain.detail) || (chain?.sensitive || [])[0] || "" : "";
+  return t("new_session.chain_stop." + (reason === "sensitive_path" && !path ? "sensitive_path_unnamed" : reason), { author, reviewer, path });
+}
+
+// The line of an automatic step, or of the stop. `clock` says the step counts its time on the page.
+export function chainLine(chain, names = {}) {
+  if (!chain || !chain.step) return null;
+  if (chain.stop || chain.step === "stopped") return { phase: "stopped", text: chainStopText(chain, names), clock: false };
+  const facts = { author: names.author || "", reviewer: names.reviewer || "", round: chain.round || 0, rounds: chain.rounds || 0 };
+  if (chain.step === "analyzing") return { phase: "running", text: t("new_session.chain_analyzing", facts), clock: true };
+  if (chain.step === "applying") return { phase: "running", text: t("new_session.chain_applying", facts), clock: false };
+  if (chain.step === "reviewing" && facts.round > 0) return { phase: "running", text: t("new_session.chain_reviewing_again", facts), clock: false };
+  return null;
+}
+
 // UX-T16b: the chat goes on in the same task. A follow-up has up to 500 characters; the counter shows from 400.
 export const FOLLOW_UP_MAX = 500;
 export const FOLLOW_UP_COUNTER_FROM = 400;

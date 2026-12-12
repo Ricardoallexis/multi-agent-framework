@@ -195,6 +195,16 @@
 /* UX-T16b: the box comes back under a finished chat. Counter, link and the resume notice stay inside the column. */
 .ns-follow-meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 12px; min-width: 0; margin: 0; }
 .ns-follow-meta a { display: inline-flex; align-items: center; min-height: 44px; overflow-wrap: anywhere; }
+/* GUI5-T49: the decision written in the box (the gray suggestion and its line) and the lines of a review chain in the chat. */
+.ns-suggestion-hint { min-width: 0; margin: 0; padding: 0 12px 4px; color: var(--muted); overflow-wrap: anywhere; }
+.ns-chain-plan, .ns-analysis, .ns-review-note, .ns-review-none, .ns-review-reviewed, .ns-review-parent, .ns-chain-line,
+.ns-decision-reason, .ns-decision-prompt { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ns-chain-plan { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+.ns-analysis { margin: 8px 0; }
+.ns-analysis-decisions { margin: 0 0 8px; padding-inline-start: 20px; }
+.ns-chain-line, .ns-decision-reason, .ns-review-reviewed { color: var(--muted); }
+.ns-chain-line.ns-chain-stopped { color: var(--text); }
+.ns-review-none a, .ns-review-full, .ns-review-parent a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .ns-follow-counter { margin: 0; font-variant-numeric: tabular-nums; }
 .ns-follow-counter-full { color: var(--bad); }
 .ns-follow-resume { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }

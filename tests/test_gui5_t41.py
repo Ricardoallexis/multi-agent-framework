@@ -47,7 +47,7 @@ def test_accept_offer_uses_the_tasks_review_rule_and_localized_text():
         assert offered["show"] is True and offered["text"]
         assert accepted["show"] is True and accepted["text"]
         assert all(item["show"] is False for item in hidden)
-    assert output["es"][0]["text"] == "La app terminó. ¿Lo das por bueno?"
+    assert output["es"][0]["text"] == "La app terminó. ¿Lo aceptas?"
     assert output["es"][1]["text"] == "Dado por bueno"
 
 
@@ -81,6 +81,10 @@ def test_person_confirms_once_and_the_post_uses_the_fresh_revision(mode):
       const root = await reopen("#new/exec/" + TASK_ID, { lang: "es", mode: __MODE__ });
       await waitUntil(() => Boolean(offer(root)), 5000, "the review offer");
       const before = { prompt: offer(root).textContent, calls: reviewCalls().map((c) => c.method), posts: reviewPosts().length };
+      if (__MODE__ === "simple") {   // GUI5-T49: simple mode answers in the box; the button is an entry of «＋»
+        click(byClass(root, "ns-plus"));
+        await waitUntil(() => Boolean(buttonNamed(root, "Dar por bueno")), 5000, "Accept in the + menu");
+      }
       click(buttonNamed(root, "Dar por bueno"));
       await waitUntil(() => Boolean(confirm(root)), 5000, "confirmation");
       const opened = { calls: reviewCalls().map((c) => c.method), text: confirm(root).textContent };
@@ -102,7 +106,7 @@ def test_person_confirms_once_and_the_post_uses_the_fresh_revision(mode):
 @needs_node
 def test_cancel_and_conflict_never_retry_the_post_without_a_new_confirmation():
     out = scene(r"""
-      const root = await reopen("#new/exec/" + TASK_ID, { lang: "es" });
+      const root = await reopen("#new/exec/" + TASK_ID, { lang: "es", mode: "advanced" });   // GUI5-T49: the button of the bubble
       await waitUntil(() => Boolean(offer(root)), 5000, "the review offer");
       click(buttonNamed(root, "Dar por bueno"));
       await waitUntil(() => Boolean(confirm(root)), 5000, "first confirmation");
@@ -146,7 +150,7 @@ def test_reopened_chat_only_offers_a_submitted_review(state, label, expected):
 @needs_node
 def test_another_server_error_keeps_the_offer_and_shows_its_message():
     out = scene(r"""
-      const root = await reopen("#new/exec/" + TASK_ID, { lang: "es" });
+      const root = await reopen("#new/exec/" + TASK_ID, { lang: "es", mode: "advanced" });   // GUI5-T49: the button of the bubble
       await waitUntil(() => Boolean(offer(root)), 5000, "the review offer");
       reviewError = 422;
       click(buttonNamed(root, "Dar por bueno"));
