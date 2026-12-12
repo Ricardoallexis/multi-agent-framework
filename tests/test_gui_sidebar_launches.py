@@ -30,7 +30,8 @@ JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 LAUNCHES = "/gui/api/executors/launches"
-FIELDS = {"task_id", "title", "state", "status", "folder_id", "executor_id", "executor_label", "created_at", "updated_at"}
+FIELDS = {"task_id", "title", "state", "status", "folder_id", "executor_id", "executor_label", "created_at", "updated_at",
+          "parent_task_id", "role"}   # ORQ-T72a: a review or analysis step names its author; a plain launch has None
 LAUNCH_A = "gui-executor-" + "0123456789abcdef" * 2
 LAUNCH_B = "gui-executor-" + "89abcdef01234567" * 2
 
@@ -92,6 +93,7 @@ def test_the_route_lists_each_launch_newest_first_with_its_title_state_folder_an
         assert (item["state"], item["status"]) == (task["state"], task["status"])
         assert (item["created_at"], item["updated_at"]) == (task["created_at"], task["updated_at"])
         assert item["executor_label"] is None          # only a CLI recipe has a label (EXA-T21c); the page names the house apps
+        assert (item["parent_task_id"], item["role"]) == (None, None)
     assert launches[0]["title"] == "Fix the page title"
     assert launches[0]["folder_id"] == folder_id and launches[0]["executor_id"] == "codex_cli"
     assert launches[1]["title"] == "Summarize the current project."
