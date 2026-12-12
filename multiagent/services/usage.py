@@ -561,7 +561,7 @@ class UsageServices:
     def _plan_copilot(self, config: SessionsConfig, now: datetime) -> dict[str, Any]:
         settings = self._services.settings
         cache_path = settings.usage_copilot_cache_file
-        if cache_path is None and not settings.mock_mode and os.environ.get("LOCALAPPDATA"):
+        if cache_path is None and (settings.apps_signals_real or not settings.mock_mode) and os.environ.get("LOCALAPPDATA"):
             cache_path = Path(os.environ["LOCALAPPDATA"]) / "copilot" / "copilot-user-cache.json"
         cache = sources.read_copilot_quota_cache(cache_path, now) if cache_path is not None else None
         if cache is not None:
@@ -620,7 +620,7 @@ class UsageServices:
 
         The command spends no model. Any failure (agy missing, a timeout, odd output) is a note, never an error.
         """
-        if self._services.settings.mock_mode:
+        if self._services.settings.mock_mode and not self._services.settings.apps_signals_real:
             return self._entry("antigravity", None, [], list(self._AGY_MISSING),
                                ["source_unavailable: mock mode does not start agy"], data=False)
         cached = self._agy_cache

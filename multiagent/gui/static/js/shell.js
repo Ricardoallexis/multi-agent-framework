@@ -1,7 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // App shell (GUI2-T02): the three zones around the views and the keyboard and responsive behaviour that goes with them.
-//   banner   the brand corner: menu button (narrow screens), short title and MOCK badge
+//   banner   the brand corner: menu button (narrow screens), short title and test-model badge
 //   nav      the left sidebar with connection and help; below ~900 px it is a drawer (Esc and the scrim close it)
 //   main     the view of the current route
 //   aside    the «Contexto» panel; closed by default, offered only with a session or run open, and the choice is remembered (shell-state.js)
@@ -153,7 +153,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
     watcher.observe(app, { attributes: true, attributeFilter: ["style"] });
     return () => watcher.disconnect();
   }, []);
-  // UX-T01c: with the normal sidebar the magnifier stays on top, unless the brand corner has no room for it (a long instance label, MOCK).
+  // UX-T01c: with the normal sidebar the magnifier stays on top, unless the brand corner has no room for it (a long instance label, test-model badge).
   // The corner is crowded when its contents, the magnifier block and the 10 px reach of the touch targets on both sides do not fit.
   const [crowded, setCrowded] = useState(false);
   const [, setWidthTick] = useState(0);   // the corner is measured again whenever the window is resized
@@ -366,7 +366,7 @@ export function Shell({ status, statusText, mock, sidebar, panel, hasSubject = f
       </div>
       <h1>Multi-Agent</h1>
       ${label && html`<span class="badge instance" title=${label}>${label}</span><${Help} topic="shell.instance_label" entry=${labelHelpEntry} compact=${true} />`}
-      ${mock && html`<span class="badge mock" title=${t("shell.mock_title")}>MOCK</span>`}
+      ${mock && html`<span class="badge mock" title=${t("shell.mock_title")}>${t("shell.mock_badge")}</span>`}
       ${simple && narrow && html`<${TopPending} />`}
       ${simple && !searchInSide && html`<div class="panel-tool top-search"><button type="button" class="tool-btn top-search-btn" aria-label=${t("shell.search_icon")}
         aria-keyshortcuts="Control+K" ...${helpFor("shell.search", { scope: "top" })} onClick=${() => requestPalette()}><${Icon} name="search" /></button>

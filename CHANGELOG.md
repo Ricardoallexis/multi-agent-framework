@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- GUI: the test-model badge says «Test» («Prueba») and its title explains that only framework models are synthetic; the GUI keeps reading real Copilot and agy quota signals in that mode, so an activated Copilot can be offered for review (GUI5-T44).
 - GUI: Apps and models can save Gemini and OpenAI API keys to the local environment file in both modes, with explicit OpenAI activation and a restart notice; simple mode names no setting or file (GUI5-T43).
 - GUI: an app's chat shows «Stop» while its task runs; it asks once, stops that one run through `…/launch/{task_id}/stop` and keeps what the app already wrote (EXA-T22, chat).
 - GUI: from an app's chat, ask another app (or the same app with another model) to review its result, follow the reviewer in the same chat and accept or ask for changes with one confirmed click; the plain «Accept» steps aside while a review is running or answered (GUI5-T40).

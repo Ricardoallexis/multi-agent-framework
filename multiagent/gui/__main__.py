@@ -94,8 +94,8 @@ def run(*, port: int = 0, real: bool = False, no_browser: bool = False,
 
         real = load_file(Settings().local_dir).get("models") == "real"
     if not real:
-        os.environ["MOCK_MODE"] = "true"  # synthetic fixtures, no model calls or API keys
-    settings = Settings()
+        os.environ["MOCK_MODE"] = "true"  # framework models return synthetic results
+    settings = Settings(apps_signals_real=not real)
     host = settings.app_host
     if host.strip().lower().strip("[]") not in LOOPBACK_HOSTS:
         raise RuntimeError(

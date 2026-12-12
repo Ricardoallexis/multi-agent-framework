@@ -355,6 +355,8 @@ class Settings(BaseSettings):
     # A case regresses when its score drops by more than this (0 to 1); 0 flags any drop.
     eval_regression_threshold: float = Field(default=0.0, ge=0, le=1, allow_inf_nan=False)
     mock_mode: bool = False
+    # The person's GUI can use test framework models while reading real app quota signals.
+    apps_signals_real: bool = False
 
     @field_validator("instance_label")
     @classmethod

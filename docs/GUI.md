@@ -191,7 +191,7 @@ contract in `SAMPLE_OUTPUTS` so Mock runs work.
 The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3-T04):
 
 - **Left sidebar** (`nav`). On a desktop there is no top bar: the brand («Multi-Agent»,
-  and «MOCK» when the server uses Mock) sits in the sidebar corner. Top to bottom in
+  and «Test» when the server uses Mock) sits in the sidebar corner. Top to bottom in
   advanced mode (simple mode is shorter, see below):
   - «+ Nuevo chat» (the task box at `#new`, see Views);
   - a «Buscar» row that opens Ctrl+K (see Views);
@@ -283,7 +283,11 @@ Below about 900 px the sidebar becomes a drawer opened by the «Menú» button (
 click outside closes it; so does choosing a route, also with Intro in Ctrl+K) and the
 «Contexto» panel opens over the content from its button in the top bar (the same button,
 Esc or a click outside closes it). A minimal bar keeps «Menú», the brand and
-«MOCK». Shared UI components in `js/ui/` provide status chips, progress bars, tabs, level
+«Test». The «Test» badge («Prueba»; its title explains it) refers only to the framework's own models, which return
+synthetic results. Codex, Copilot, Claude and agy still run as real apps and use their own quotas, so in
+this mode the GUI reads Copilot's local quota cache and agy's `/usage` signal, and an activated app can be
+offered for review once its session and quota are verified (GUI5-T44). The default settings used by tests
+keep those machine reads off. Shared UI components in `js/ui/` provide status chips, progress bars, tabs, level
 badges and `icon.js`, 24 inline SVG icons drawn in the page (decorative, with no icon
 package and nothing from the network). Status text accompanies color; tabs support arrow
 keys, Home and End, and progress indicators expose their values accessibly. The interface
@@ -1932,7 +1936,7 @@ use the readers' normal locations.
 
 `INSTANCE_LABEL` names the instance you have open, for example `Prueba A`. When it is set:
 
-- the header shows a badge with the label next to «Multi-Agent» and the MOCK badge;
+- the header shows a badge with the label next to «Multi-Agent» and the «Test» badge;
 - the browser tab title becomes `Prueba A · Multi-Agent Framework`, or `(3) Prueba A · Multiagent` while three items wait in «Pendientes».
 
 Empty, the default, leaves the header and the title as they were.
