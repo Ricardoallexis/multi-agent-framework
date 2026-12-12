@@ -506,5 +506,37 @@ export const HELP = {
       "You are asked to confirm before anything is removed.",
       "The program file on your computer is never deleted."
     ]
+  },
+  "apps.guide_me": {
+    "title": "Guide me",
+    "hint": "Show a short step-by-step guide with automatic checks.",
+    "more": [
+      "Follow three or four short steps, one at a time.",
+      "After each step, the app checks again and offers official help if it is still missing."
+    ]
+  },
+  "apps.guide_next": {
+    "title": "Next step",
+    "hint": "Check the app again and move to the next step.",
+    "more": [
+      "Each press runs the existing check for this app.",
+      "At the end, if it is still not ready, you get a link to the official support page."
+    ]
+  },
+  "apps.where_to_ask": {
+    "title": "Where to ask",
+    "hint": "Open the official support or documentation page for this app in your browser.",
+    "more": [
+      "Links only point to the official vendor website.",
+      "Nothing on this button sends data or runs commands."
+    ]
+  },
+  "apps.install_catalog": {
+    "title": "Starter catalog",
+    "hint": "Install any missing assistant or local runner from the default list.",
+    "more": [
+      "Each card tells you whether it has a free plan or is paid, which account it uses, and any Windows notes.",
+      "Nothing installs until you confirm “Do it for me” or follow “Guide me”."
+    ]
   }
 };

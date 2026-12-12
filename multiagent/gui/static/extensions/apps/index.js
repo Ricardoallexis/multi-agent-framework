@@ -12,7 +12,7 @@ import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, defaultModelEffort, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, markRows, rowsToCheck, runRowChecks, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, defaultModelEffort, doItForMeSummary, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel, AcpProbeButton } from "./acp.js";   // ACP-T04
@@ -93,7 +93,16 @@ function CopyBlock({ label, text, scope, statusText }) {
   </div>`;
 }
 
-function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange }) {
+function technicalPlanFor(item, action, setupStatus) {
+  const plan = action?.step ? setupStatus?.plans?.[item.id]?.[action.step] : null;
+  const commandText = (Array.isArray(plan?.command) && plan.command.length ? plan.command.join(" ") : null)
+    || item.technicalCommand || action?.commandText || null;
+  const source = plan?.source || item.technicalSource || action?.source || null;
+  const sourceDate = plan?.source_date || item.technicalSourceDate || action?.sourceDate || null;
+  return { commandText, source, sourceDate };
+}
+
+function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true }) {
   const [phase, setPhase] = useState("idle"); // idle | confirm | running
   const [result, setResult] = useState(null);
   const [ranStep, setRanStep] = useState(null);   // EXA-T05: the step that was launched, whatever the row says afterwards
@@ -159,53 +168,155 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
   }
 
   const canOpen = allowLaunch && consoleSupported;
-  return html`<div class="apps-step">
-    <p class="apps-step-title">${action.title}</p>
-    <p class="apps-step-text">${action.detail}</p>
+  const scopeId = item.id + (compact ? "-quick" : "");
+  const tech = technicalPlanFor(item, action, setupStatus);
+  const summary = doItForMeSummary(item.id, action.step, item.label);
+  const sourceHref = safeHttpsUrl(tech.source);
+  return html`<div class=${compact ? "apps-console-inline" : "apps-step"}>
+    ${!compact && html`<p class="apps-step-title">${action.title}</p>
+    <p class="apps-step-text">${action.detail}</p>`}
     ${!canOpen && html`
       <p class="apps-status-line muted">${!allowLaunch
         ? t("ext.apps.console.disabled")
         : t("ext.apps.console.windows_only")}</p>
-      ${action.commandText && html`<${CopyBlock} label=${t("ext.apps.console.official_command_terminal")} text=${action.commandText} scope=${item.id + "-cmd"} />`}
+      ${!compact && tech.commandText && html`<${CopyBlock} label=${t("ext.apps.console.official_command_terminal")} text=${tech.commandText} scope=${scopeId + "-cmd"} />`}
     `}
     ${canOpen && phase === "idle" && html`<div class="apps-actions">
-      <button type="button" class="btn" disabled=${busyAny} ...${helpFor("apps.open_console", { scope: item.id })}
-        onClick=${() => { setError(null); setResult(null); setPhase("confirm"); }}>${action.step === "install" ? t("ext.apps.install.button", { name: item.label }) : t("ext.apps.console.open")}</button>
-      <${Help} topic="apps.open_console" compact=${true} scope=${item.id} />
+      <button type="button" class="btn" disabled=${busyAny} ...${helpFor("apps.open_console", { scope: scopeId })}
+        onClick=${() => { setError(null); setResult(null); setPhase("confirm"); }}>${t("ext.apps.do_it_for_me")}</button>
+      <${Help} topic="apps.open_console" compact=${true} scope=${scopeId} />
     </div>`}
     ${canOpen && phase !== "idle" && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.console.confirm_label", { name: item.label })}>
-      <p>${t("ext.apps.console.confirm_before")}${action.commandText ? html` ${t("ext.apps.console.command")} <code>${action.commandText}</code>` : ""}.
-        ${action.source ? ` (${t("ext.apps.console.source")}: ${action.source}${action.sourceDate ? ", " + action.sourceDate : ""}).` : ""}
-        ${t("ext.apps.console.confirm_after")}</p>
+      <p class="apps-confirm-summary">${summary}</p>
       <div class="apps-actions">
         <button type="button" class="btn" ref=${confirmRef} data-help-exempt="confirm" disabled=${phase === "running"} onClick=${launch}>
-          ${phase === "running" ? t("ext.apps.console.opened") : t("ext.apps.console.confirm_open")}
+          ${phase === "running" ? t("ext.apps.do_it.running") : t("ext.apps.do_it.confirm")}
         </button>
         <button type="button" class="btn secondary" data-help-exempt="confirm" disabled=${phase === "running"}
           onClick=${() => setPhase("idle")}>${t("ext.apps.cancel")}</button>
       </div>
     </div>`}
+    ${showTechnical && tech.commandText && html`<details class="apps-tech-details">
+      <summary>${t("ext.apps.console.technical_details")}</summary>
+      <div class="apps-tech-body">
+        <${CopyBlock} label=${t("ext.apps.console.official_command")} text=${tech.commandText} scope=${scopeId + "-techcmd"} />
+        ${tech.source && html`<p class="apps-step-text muted">${t("ext.apps.console.source")}: ${sourceHref
+          ? html`<a href=${sourceHref}>${tech.source}</a>` : tech.source}${tech.sourceDate ? ` (${tech.sourceDate})` : ""}</p>`}
+      </div>
+    </details>`}
     ${result && html`<p class="message ok apps-status-line" role="status">
       ${t("ext.apps.console.closed", { code: result.console_exit_code ?? 0 })}
     </p>`}
     ${showSignInAfterConsole(ranStep, result) && html`<p class="apps-step-text">${t("ext.apps.install.sign_in_yourself")}</p>`}
     ${error && html`<div role="alert">
       <p class="message error apps-status-line">${consoleErrorText(error)}</p>
-      ${action.commandText && html`      <${CopyBlock} label=${t("ext.apps.console.official_command")} text=${action.commandText} scope=${item.id + "-errcmd"} />`}
+      ${!compact && tech.commandText && html`<${CopyBlock} label=${t("ext.apps.console.official_command")} text=${tech.commandText} scope=${scopeId + "-errcmd"} />`}
     </div>`}
   </div>`;
 }
 
-function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, busyAny, onBusyChange }) {
+function GuideMePanel({ item, action = null, token, setupStatus = null, onRecheck, scopePrefix = "" }) {
+  const [open, setOpen] = useState(false);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const [resolved, setResolved] = useState(false);
+  const [error, setError] = useState(null);
+
+  const guide = guideMeView({ ...item, action: action || item.action }, setupStatus);
+  const scopeId = `${scopePrefix}${item.id}`;
+  const helpHref = guide.helpUrl || helpUrlFor(item.id, setupStatus);
+
+  if (item.id === "ollama" && action?.kind === "guide") {
+    return html`<div class="apps-guide-wrap"><a class="btn secondary" href=${helpHref} ...${helpFor("apps.guide_me", { scope: scopeId })}>${t("ext.apps.guide_me")}</a></div>`;
+  }
+
+  function startGuide() {
+    setStepIndex(0);
+    setResolved(false);
+    setError(null);
+    setOpen(true);
+  }
+
+  async function nextStep() {
+    if (checking) return;
+    setChecking(true);
+    setError(null);
+    try {
+      const updated = await onRecheck();
+      const nowOk = Boolean(updated && (updated.available === true
+        || (guide.step === "install" && updated.installed === true && updated.missing_step !== "install")
+        || (guide.step === "notice" && updated.notice_accepted === true)));
+      if (nowOk) {
+        setResolved(true);
+        setStepIndex(guide.steps.length);
+      } else {
+        setStepIndex((idx) => Math.min(idx + 1, guide.steps.length));
+      }
+    } catch (failure) {
+      setError(asError(failure));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  return html`<div class="apps-guide-wrap">
+    ${!open && html`<div class="apps-actions">
+      <button type="button" class="btn secondary" ...${helpFor("apps.guide_me", { scope: scopeId })} onClick=${startGuide}>
+        ${t("ext.apps.guide_me")}
+      </button>
+      <${Help} topic="apps.guide_me" compact=${true} scope=${scopeId} />
+    </div>`}
+    ${open && html`<div class="apps-guide" role="region" aria-label=${t("ext.apps.guide.title")}>
+      <p class="apps-guide-head"><strong>${t("ext.apps.guide.title")}</strong></p>
+      ${stepIndex < guide.steps.length ? html`
+        <p class="apps-guide-count muted">${t("ext.apps.guide.step_of", { current: stepIndex + 1, total: guide.steps.length })}</p>
+        <p class="apps-guide-step">${guide.steps[stepIndex]}</p>
+        <div class="apps-actions">
+          <button type="button" class="btn" disabled=${checking} ...${helpFor("apps.guide_next", { scope: scopeId })} onClick=${nextStep}>
+            ${checking ? t("ext.apps.guide.checking") : t("ext.apps.guide.next")}
+          </button>
+          <${Help} topic="apps.guide_next" compact=${true} scope=${scopeId} />
+          <button type="button" class="btn secondary" data-help-exempt="confirm" disabled=${checking} onClick=${() => setOpen(false)}>
+            ${t("ext.apps.guide.close")}
+          </button>
+        </div>
+      ` : html`
+        ${resolved || item.available
+          ? html`<p class="message ok apps-status-line" role="status">${t("ext.apps.guide.resolved")}</p>`
+          : html`<p class="apps-step-text">${t("ext.apps.guide.unresolved")}</p>`}
+        <div class="apps-actions">
+          ${!(resolved || item.available) && helpHref && html`
+            <a class="btn secondary" href=${helpHref} ...${helpFor("apps.where_to_ask", { scope: scopeId })}>${t("ext.apps.where_to_ask")}</a>
+            <${Help} topic="apps.where_to_ask" compact=${true} scope=${scopeId} />
+          `}
+          <button type="button" class="btn secondary" data-help-exempt="confirm" onClick=${() => setOpen(false)}>
+            ${t("ext.apps.guide.close")}
+          </button>
+        </div>
+      `}
+      ${error && html`<p class="message error apps-status-line" role="alert">${errorText(error)}</p>`}
+    </div>`}
+  </div>`;
+}
+
+function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, busyAny, onBusyChange, setupStatus = null }) {
   const action = item.action;
   if (!action) {
     if (!canShowAllReady(item)) return null;
     return html`<p class="apps-status-line message ok">${t("ext.apps.all_ready")}</p>`;
   }
   if (action.kind === "acp_install" || action.kind === "acp_probe") return null;   // ACP-T04: the card draws them (acp.js)
+  if (action.kind === "guide") {
+    return html`<div class="apps-step-group">
+      <${GuideMePanel} item=${item} action=${action} token=${token} setupStatus=${setupStatus} onRecheck=${onRecheck} scopePrefix="details-" />
+    </div>`;
+  }
   if (action.kind === "console") {
-    return html`<${ConsoleStep} item=${item} action=${action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
-      token=${token} onDone=${onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} />`;
+    return html`<div class="apps-step-group">
+      <${ConsoleStep} item=${item} action=${action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
+        token=${token} onDone=${onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} />
+      <${GuideMePanel} item=${item} action=${action} token=${token} setupStatus=${setupStatus} onRecheck=${onRecheck} scopePrefix="details-" />
+    </div>`;
   }
   if (action.kind === "advanced_only") {   // SIM-T03: simple mode, no lines to paste and no «Copiar»
     return html`<div class="apps-step">
@@ -520,20 +631,22 @@ function EffortCheckPanel({ item, models, token, onChecked }) {
   </div>`;
 }
 
-function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange, mode = "advanced" }) {
+function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange, mode = "advanced", setupStatus = null }) {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState(null);
   const [open, setOpen] = useState(Boolean(item.defaultOpen));
 
   async function recheck() {
-    if (checking) return;
+    if (checking) return null;
     setChecking(true);
     setCheckError(null);
     try {
       const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/check?retry=1`, token, {});   // GUI5-T54b: the person asked again
       onRowUpdated(updated);
+      return updated;
     } catch (failure) {
       setCheckError(asError(failure));
+      return null;
     } finally {
       setChecking(false);
     }
@@ -567,18 +680,28 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
   }
 
   const simple = mode === "simple";
+  const hasQuickConsole = item.action && item.action.kind === "console";
   return html`<li class="apps-card">
     ${simple && html`<div class="apps-simple-summary">
       <strong class="apps-card-name">${item.label}</strong>
       <span class="apps-simple-state">${item.simpleState}</span>
       ${item.simpleQuota && html`<span class="apps-simple-quota">${item.simpleQuota}</span>`}
       ${defaultModelEffort(item, composerOptions) && html`<span class="apps-simple-default">${defaultModelEffort(item, composerOptions)}</span>`}
-      ${item.simpleStep === "install" && html`<button type="button" class="btn secondary" ...${helpFor("apps.install_step", { scope: item.id })}
+      ${hasQuickConsole && html`<div class="apps-simple-guided">
+        <${ConsoleStep} item=${item} action=${item.action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
+          token=${token} onDone=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
+          compact=${true} showTechnical=${false} />
+        <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
+      </div>`}
+      ${item.action?.kind === "guide" && item.simpleStep === "install" && html`<div class="apps-simple-guided">
+        <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
+      </div>`}
+      ${!hasQuickConsole && item.action?.kind !== "guide" && item.simpleStep === "install" && html`<button type="button" class="btn secondary" ...${helpFor("apps.install_step", { scope: item.id })}
         onClick=${() => setOpen(true)}>${t("ext.apps.step.install")}</button>`}
-      ${item.simpleStep === "install" && html`<${Help} topic="apps.install_step" compact=${true} scope=${item.id} />`}
-      ${item.simpleStep === "signin" && html`<button type="button" class="btn secondary" ...${helpFor("apps.signin_step", { scope: item.id })}
+      ${!hasQuickConsole && item.action?.kind !== "guide" && item.simpleStep === "install" && html`<${Help} topic="apps.install_step" compact=${true} scope=${item.id} />`}
+      ${!hasQuickConsole && item.simpleStep === "signin" && html`<button type="button" class="btn secondary" ...${helpFor("apps.signin_step", { scope: item.id })}
         onClick=${() => setOpen(true)}>${t("ext.apps.step.signin")}</button>`}
-      ${item.simpleStep === "signin" && html`<${Help} topic="apps.signin_step" compact=${true} scope=${item.id} />`}
+      ${!hasQuickConsole && item.simpleStep === "signin" && html`<${Help} topic="apps.signin_step" compact=${true} scope=${item.id} />`}
       ${item.simpleStep === "check" && html`<button type="button" class="btn secondary" ...${helpFor("apps.details", { scope: item.id + "-step" })}
         onClick=${() => setOpen(true)}>${t("ext.apps.step.check")}</button>`}
       ${item.simpleStep === "check" && html`<${Help} topic="apps.details" compact=${true} scope=${item.id + "-step"} />`}
@@ -609,7 +732,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
         </dl>
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
         ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${item} allowLaunch=${allowLaunch}
-          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} />`}
+          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
         ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
@@ -693,6 +816,42 @@ const foldedCard = (item) => ({ ...item, defaultOpen: Boolean(item.defaultOpen) 
 
 function RecipeSectionSlot({ mode, token }) {
   return html`<${RecipeSection} mode=${mode} token=${token} />`;
+}
+
+function InstallCatalogSection({ items, allowLaunch, consoleSupported, token, setupStatus, onRecheckRow, busyAny, onBusyChange }) {
+  if (!items || items.length === 0) return null;
+  return html`<section class="apps-section apps-catalog" aria-label=${t("ext.apps.catalog.title")}>
+    <h4 id="apps-install-catalog">${t("ext.apps.catalog.title")}</h4>
+    <${Help} topic="apps.install_catalog" compact=${true} />
+    <p class="muted apps-catalog-lead">${t("ext.apps.catalog.lead")}</p>
+    <ul class="apps-catalog-list">
+      ${items.map((entry) => {
+        const checkOne = () => onRecheckRow(entry.id);
+        const sourceHref = safeHttpsUrl(entry.technicalSource);
+        return html`<li key=${entry.id} class="apps-catalog-card">
+          <div class="apps-catalog-head">
+            <strong class="apps-card-name">${entry.label}</strong>
+            <span class="apps-catalog-meta">${entry.priceLabel} · ${entry.accountLabel}</span>
+          </div>
+          <p class="apps-catalog-line">${entry.summaryLine}</p>
+          <div class="apps-simple-guided">
+            ${entry.action.kind === "console" && html`<${ConsoleStep} item=${entry} action=${entry.action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
+              token=${token} onDone=${checkOne} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
+              compact=${true} showTechnical=${false} />`}
+            <${GuideMePanel} item=${entry} action=${entry.action} token=${token} setupStatus=${setupStatus} onRecheck=${checkOne} scopePrefix="catalog-" />
+          </div>
+          <details class="apps-catalog-details">
+            <summary>${t("ext.apps.details")}</summary>
+            <div class="apps-catalog-tech">
+              ${entry.technicalCommand && html`<${CopyBlock} label=${t("ext.apps.console.official_command")} text=${entry.technicalCommand} scope=${"catalog-" + entry.id} />`}
+              ${entry.technicalSource && html`<p class="apps-step-text muted">${t("ext.apps.console.source")}: ${sourceHref
+                ? html`<a href=${sourceHref}>${entry.technicalSource}</a>` : entry.technicalSource}${entry.technicalSourceDate ? ` (${entry.technicalSourceDate})` : ""}</p>`}
+            </div>
+          </details>
+        </li>`;
+      })}
+    </ul>
+  </section>`;
 }
 
 export function AppsView({ token }) {
@@ -831,6 +990,16 @@ export function AppsView({ token }) {
     }).catch(() => {});
   }
 
+  async function recheckById(id) {
+    try {
+      const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check?retry=1`, token, {});
+      handleRowUpdated(updated);
+      return updated;
+    } catch (_) {
+      return null;
+    }
+  }
+
   const view = buildAppsView(connections, setupStatus, currentMode(), activations, activationsLoaded);
   const busy = loading || (Array.isArray(connections?.connections) && connections.connections.some((row) => row.ui_state === "checking"));
   const mode = currentMode();
@@ -867,13 +1036,16 @@ export function AppsView({ token }) {
     ${loading && !connections && html`<p class="muted" role="status">${t("ext.apps.loading")}</p>`}
     ${!loading && !error && view.empty && html`<p class="muted">${t("ext.apps.empty")}</p>`}
     ${discovery && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} />`}
+    ${!loading && !error && view.installCatalog.length > 0 && html`<${InstallCatalogSection} items=${view.installCatalog}
+      allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
+      onRecheckRow=${recheckById} busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`}
     ${!view.empty && html`
       ${mode !== "simple" && view.executors.length > 0 && view.canStopAll && html`<${StopAll} token=${token} onChanged=${() => handleActivationChanged(null)} />`}
       ${mode === "simple" && html`<section class="apps-section" aria-label=${t("ext.apps.tab.apps.simple")}>
         <h4>${t("ext.apps.tab.apps.simple")}</h4>
         <ul class="apps-grid">${view.executors.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
           composerOptions=${composerOptions} onEffortChecked=${readOptions} allowLaunch=${view.allowLaunch}
-          consoleSupported=${view.consoleSupported} token=${token} onRowUpdated=${handleRowUpdated}
+          consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus} onRowUpdated=${handleRowUpdated}
           onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
           busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>
         <${AgentsSection} mode=${mode} token=${token} />
@@ -883,12 +1055,12 @@ export function AppsView({ token }) {
         <section class="apps-section" aria-label=${t("ext.apps.other_local")}><h4>${t("ext.apps.other_local")}</h4>
           <ul class="apps-grid">${modelGroups.localModels.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
             composerOptions=${composerOptions} allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported}
-            token=${token} onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged}
+            token=${token} setupStatus=${setupStatus} onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged}
             busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul></section>
         <section class="apps-section" aria-label=${t("ext.apps.other_cloud")}><h4>${t("ext.apps.other_cloud")}</h4>
           <ul class="apps-grid">${modelGroups.cloudModels.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
             composerOptions=${composerOptions} allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported}
-            token=${token} onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged}
+            token=${token} setupStatus=${setupStatus} onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged}
             busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul></section>
       </details>
       <${Help} topic="apps.other_services" compact=${true} />
@@ -902,7 +1074,7 @@ export function AppsView({ token }) {
           ${items.length > 0 ? html`<ul class="apps-grid">
             ${items.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)}
               composerOptions=${composerOptions} onEffortChecked=${readOptions}
-              allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token}
+              allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
               onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
               busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}
           </ul>` : html`<p class="muted">${t("ext.apps.empty_group")}</p>`}

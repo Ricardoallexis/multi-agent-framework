@@ -22,14 +22,26 @@ from ..setup import guided
 TOOL_TO_APP = {
     "claude_cli": "claude",
     "codex_cli": "codex",
+    "codex_acp": "codex-acp",
     "copilot_cli": "copilot",
     "antigravity_cli": "agy",
 }
 APP_STEPS: dict[str, tuple[str, ...]] = {
     "claude_cli": ("install", "login"),
     "codex_cli": ("install", "login"),
+    "codex_acp": ("install",),
     "copilot_cli": ("install", "login"),
-    "antigravity_cli": ("login",),
+    "antigravity_cli": ("install", "login", "notice"),
+}
+HELP_LINKS: dict[str, str] = {
+    "claude_cli": "https://code.claude.com/docs",
+    "codex_cli": "https://developers.openai.com/codex/quickstart?setup=cli",
+    "codex_acp": "https://www.npmjs.com/package/@agentclientprotocol/codex-acp",
+    "copilot_cli": "https://docs.github.com/en/copilot/how-tos/copilot-cli",
+    "antigravity_cli": "https://antigravity.google/docs/cli",
+    "ollama": "https://docs.ollama.com/windows",
+    "gemini": "https://ai.google.dev/gemini-api/docs",
+    "openai": "https://help.openai.com",
 }
 
 
@@ -39,7 +51,7 @@ class ConsoleStepRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=64)
-    step: Literal["install", "login"]
+    step: Literal["install", "login", "notice"]
 
 
 def _settings_of(services: Any) -> Any:
@@ -122,6 +134,7 @@ def add_setup_routes(api: APIRouter, services: Any) -> None:
             "console_supported": _console_supported(services),
             "permissions": permission_status(root),
             "plans": setup_plans(),
+            "help_links": dict(HELP_LINKS),
         }
 
     @api.get("/setup/console")

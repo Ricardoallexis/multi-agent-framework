@@ -84,7 +84,7 @@ def test_the_card_draws_the_facts_in_place_of_the_generic_rows_and_does_not_keep
 
 @needs_node
 @pytest.mark.parametrize("fields, activation, step, kind", [
-    ({"installed": False, "compatible": False, "missing_step": "install", "reason": "not_installed"}, None, "install", "acp_install"),
+    ({"installed": False, "compatible": False, "missing_step": "install", "reason": "not_installed"}, None, "install", "console"),
     ({"compatible": False, "missing_step": "probe", "reason": "acp_probe_required"}, None, "probe", "acp_probe"),
     ({}, None, "enable", "enable_executor"),
     ({"activated": True, "enabled": True, "available": True, "reason": None, "missing_step": None}, None, None, None),
@@ -155,13 +155,14 @@ def test_install_panel_never_runs_the_command_and_checks_with_the_probe_route():
 
 
 @needs_node
-def test_the_install_step_is_advanced_only_in_simple_mode_because_it_holds_a_command_to_copy():
+def test_the_install_step_offers_do_it_for_me_console_without_exposing_command_in_simple_mode():
     result = node(f"""
       const source = {json.dumps(row(installed=False, compatible=False, missing_step="install", reason="not_installed"))};
-      const simple = model.buildAppsView({{ connections: [source] }}, null, "simple", null).executors[0];
-      console.log(JSON.stringify([simple.action.kind, simple.action.text.includes("advanced mode")]));
+      const plans = {{ codex_acp: {{ install: {{ command: ["npm", "install", "-g", "@agentclientprotocol/codex-acp@2.12.0"], source: "https://example.invalid", source_date: "2026-12-12" }} }} }};
+      const simple = model.buildAppsView({{ connections: [source] }}, {{ plans }}, "simple", null).executors[0];
+      console.log(JSON.stringify([simple.action.kind, simple.action.step, "commandText" in simple.action, Boolean(simple.technicalCommand)]));
     """)
-    assert result == ["advanced_only", True]
+    assert result == ["console", "install", False, True]
 
 
 # --- the consent of the area -------------------------------------------------------------------------------------------

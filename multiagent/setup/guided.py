@@ -40,12 +40,29 @@ STEPS = {
                     "https://github.com/openai/codex/blob/main/README.md"),
         "login": (("codex", "login"), "https://github.com/openai/codex/blob/main/README.md"),
     },
+    "codex-acp": {
+        "install": (("npm", "install", "-g", "@agentclientprotocol/codex-acp@2.12.0"),
+                    "https://www.npmjs.com/package/@agentclientprotocol/codex-acp"),
+    },
     "copilot": {
         "install": (("winget", "install", "GitHub.Copilot"),
                     "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/install-copilot-cli"),
         "login": (("copilot", "login"),
                   "https://docs.github.com/en/copilot/how-tos/copilot-cli/set-up-copilot-cli/authenticate-copilot-cli"),
     },
+    "agy": {
+        "install": (("powershell", "-NoProfile", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"),
+                    "https://antigravity.google/docs/getting-started?tab=cli"),
+        "login": (("agy", "login"), "https://antigravity.google/docs/cli/install"),
+        "notice": (("agy",), "https://antigravity.google/docs/cli/install"),
+    },
+}
+STEP_DATE_2026_12 = "2026-12-12"
+STEP_DATES: dict[tuple[str, str], str] = {
+    ("codex-acp", "install"): STEP_DATE_2026_12,
+    ("agy", "install"): STEP_DATE_2026_12,
+    ("agy", "login"): STEP_DATE_2026_12,
+    ("agy", "notice"): STEP_DATE_2026_12,
 }
 
 
@@ -88,14 +105,11 @@ def _print_npm_failure(text: str | None) -> None:
 
 def step_plan(app: str, step: str) -> dict:
     """Return only dated, fixed commands; there is no caller supplied command."""
-    if app == "agy" and step == "login":
-        return {"app": app, "step": step, "command": None,
-                "message": "Sign in to agy yourself; its session cannot be checked without spending credits."}
-    if app not in STEPS or step not in {"install", "login"}:
+    if app not in STEPS or step not in STEPS[app]:
         raise ValueError("Unsupported app or setup step")
     command, source = STEPS[app][step]
     return {"app": app, "step": step, "command": list(command),
-            "source": source, "source_date": SOURCE_DATE}
+            "source": source, "source_date": STEP_DATES.get((app, step), SOURCE_DATE)}
 
 
 def console_step(app: str, step: str, *, wait=input, run=subprocess.run,
@@ -106,7 +120,7 @@ def console_step(app: str, step: str, *, wait=input, run=subprocess.run,
         print(plan["message"], flush=True)
         return 0
     command = plan["command"]
-    print(f"{app} · {step}\nSource ({SOURCE_DATE}): {plan['source']}", flush=True)
+    print(f"{app} · {step}\nSource ({plan['source_date']}): {plan['source']}", flush=True)
     print("Command: " + " ".join(command), flush=True)
     wait("Press Enter to run this command here, or close this window to cancel... ")
     executable = find(command[0])
@@ -116,9 +130,11 @@ def console_step(app: str, step: str, *, wait=input, run=subprocess.run,
         else:
             print(f"{command[0]} is not on PATH. Install the prerequisite and try again.", flush=True)
         return 1
-    # These sources are winget/npm packages and official CLI commands, never
-    # remote scripts. A script source would require a pinned SHA-256 first.
-    # npm keeps its errors on stderr: they are read here so a failure can be explained, then printed as they were.
+    # Sources are official package installs (winget/npm), official CLI subcommands and, only
+    # where the vendor documents no package, the vendor's own install script from its official
+    # page (agy: Google's Quickstart). Such a script is fixed and dated here, shown with its
+    # source before it runs, and runs only after the person presses Enter.
+    # npm errors on stderr are read here so known failure families can be explained.
     captured = {"stderr": subprocess.PIPE, "text": True, "errors": "replace"} if command[0] == "npm" else {}
     result = run([executable, *command[1:]], cwd=str(Path.home()),
                  env=launch_safety.launch_environment(), shell=False, check=False, **captured)
@@ -237,7 +253,7 @@ def _open_console(plan: dict, launcher):
 def _wait_and_recheck(plan: dict, handle, child, detector, context: str) -> dict:
     with handle:
         exit_code = child.wait()
-        report = detector(context=context, include_antigravity=False)
+        report = detector(context=context, include_antigravity=(plan["app"] == "agy"))
         handle.write(json.dumps({"console_exit_code": exit_code, "recheck": report}, ensure_ascii=False) + "\n")
         handle.flush()
     return {"plan": plan, "console_exit_code": exit_code, "recheck": report}

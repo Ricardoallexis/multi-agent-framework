@@ -605,10 +605,12 @@ def test_apps_simple_hides_copy_lines():
             assert not any(token in action["detail"] for token in
                            ("GEMINI_API_KEY", "OPENAI_API_KEY", "OPENAI_ENABLED", ".local/.env", ".env")), name
             continue
+        if name == "acp":
+            assert action["kind"] == "console" and action["step"] == "install" and "commandText" not in action
+            continue
         assert action["kind"] == "advanced_only", name
         assert action["title"] and action["text"], name
-        if name != "acp":
-            assert action["text"] == result["text"], name
+        assert action["text"] == result["text"], name
         assert set(action) == {"kind", "title", "text"}, name   # no copyText, catalogLines, envLines, line, setting or detail
 
 

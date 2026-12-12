@@ -150,7 +150,7 @@ def test_simple_and_advanced_show_key_form_while_file_steps_stay_advanced():
     assert output.returncode == 0, output.stderr
     kinds = json.loads(output.stdout.strip().splitlines()[-1])
     assert kinds == {"geminiSimple": "key", "openaiSimple": "key", "geminiAdvanced": "key",
-                     "enableModel": "advanced_only", "acpInstall": "advanced_only"}
+                     "enableModel": "advanced_only", "acpInstall": "console"}
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node is unavailable")

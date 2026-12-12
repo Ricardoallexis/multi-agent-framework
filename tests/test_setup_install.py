@@ -160,12 +160,18 @@ def test_unsupported_steps_never_open_console():
     def forbidden(*args, **kwargs):
         pytest.fail("No console may open")
 
-    for app, step in (("agy", "install"), ("unknown", "login"), ("claude", "remove")):
+    for app, step in (("ollama", "install"), ("ollama", "login"), ("unknown", "login"), ("claude", "remove")):
         with pytest.raises(ValueError):
             guided.guide_step(app, step, launcher=forbidden, detector=forbidden, system="Windows")
-    result = guided.guide_step("agy", "login", launcher=forbidden, detector=forbidden, system="Windows")
-    assert "Sign in to agy yourself" in result["plan"]["message"]
-    assert result["recheck"] is None
+    for app, step, expected_cmd in (
+        ("agy", "install", ["powershell", "-NoProfile", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"]),
+        ("agy", "login", ["agy", "login"]),
+        ("agy", "notice", ["agy"]),
+        ("codex-acp", "install", ["npm", "install", "-g", "@agentclientprotocol/codex-acp@2.12.0"]),
+    ):
+        plan = guided.step_plan(app, step)
+        assert plan["command"] == expected_cmd and plan["source"].startswith("https://")
+        assert plan["source_date"] == guided.STEP_DATE_2026_12
 
 
 def test_non_windows_never_opens_console():

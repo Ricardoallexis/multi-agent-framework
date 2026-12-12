@@ -207,7 +207,7 @@ def test_each_install_has_its_own_confirmation_and_then_a_separate_sign_in_step(
     console_step = index[index.index("function ConsoleStep"):index.index("function MissingStep")]
     assert 'setPhase("confirm")' in console_step and "data-help-exempt=\"confirm\" disabled=${phase === \"running\"} onClick=${launch}" in console_step
     assert 'apiPost("/gui/api/setup/console"' in console_step and console_step.count("apiPost(") == 1
-    assert 'action.step === "install" ? t("ext.apps.install.button"' in console_step
+    assert 't("ext.apps.do_it_for_me")' in console_step
     assert 't("ext.apps.install.sign_in_yourself")' in console_step
     assert "DISCOVERY_PATH" not in console_step                              # the search answer never stands for an install
     assert "showSignInAfterConsole(ranStep, result)" in console_step         # the line follows the launched step and the exit code
@@ -242,7 +242,7 @@ def test_search_once_does_not_read_everything_again():
 
 def test_the_controls_of_today_are_still_there():
     index = (APPS / "index.js").read_text(encoding="utf-8")
-    for key in ("ext.apps.refresh", "ext.apps.recheck", "ext.apps.activation.stop_all.button", "ext.apps.console.open",
+    for key in ("ext.apps.refresh", "ext.apps.recheck", "ext.apps.activation.stop_all.button", "ext.apps.do_it_for_me",
                 "ext.apps.activation.activate", "ext.apps.probe"):
         assert key in index, key
     assert 'href="#concurrency"' in index and "<${ActivationPanel}" in index and "<${AcpPanel}" in index and "<${StopAll}" in index

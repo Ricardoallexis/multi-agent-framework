@@ -61,9 +61,15 @@ export function changesText(changes) {
   return parts.join(" · ");
 }
 
-// «2026-11-22T03:03:00+00:00» -> «2026-11-22 03:03»: no locale and no timezone maths in a pure module.
+// Convert an ISO timestamp (typically UTC) to the computer's local YYYY-MM-DD HH:MM.
 function shortDate(value) {
-  const match = typeof value === "string" ? /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(value) : null;
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = new Date(value);
+  if (!Number.isNaN(parsed.getTime())) {
+    const pad = (number) => String(number).padStart(2, "0");
+    return `${parsed.getFullYear()}-${pad(parsed.getMonth() + 1)}-${pad(parsed.getDate())} ${pad(parsed.getHours())}:${pad(parsed.getMinutes())}`;
+  }
+  const match = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(value);
   return match ? `${match[1]} ${match[2]}` : null;
 }
 

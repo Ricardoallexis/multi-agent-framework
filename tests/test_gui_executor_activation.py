@@ -6,6 +6,7 @@ The pure modules run in Node (skipped without it), with a fake ``post`` that not
 button of the note, starts a GUI or a browser, or calls a real CLI: ``activateExecutor`` only talks to the fake."""
 from __future__ import annotations
 
+from datetime import datetime
 import json
 import os
 import re
@@ -83,7 +84,8 @@ def test_five_states():
     assert result["out"]["paused"]["actions"] == ["review"]
     assert result["out"]["no_session"]["actions"] == ["login"]
     assert result["out"]["not_installed"]["actions"] == []
-    assert result["out"]["active"]["detail"] == "Activado por ti el 2026-11-22 03:03"
+    expected_local = datetime.fromisoformat("2026-11-22T03:03:00+00:00").astimezone().strftime("%Y-%m-%d %H:%M")
+    assert result["out"]["active"]["detail"] == f"Activado por ti el {expected_local}"
     assert result["out"]["paused"]["detail"] == "El ejecutor cambió: Cambió la versión 2 → 3. Revísalo en Apps y modelos."
 
 

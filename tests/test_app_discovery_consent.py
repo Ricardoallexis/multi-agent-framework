@@ -251,10 +251,16 @@ def test_the_discovery_route_gives_the_fixed_presets_and_what_is_read(world):
     assert world.detector.calls == 0
 
 
-def test_agy_has_no_install_command():
-    with pytest.raises(ValueError):
-        guided.step_plan("agy", "install")
-    assert "agy" not in guided.STEPS
+def test_agy_has_fixed_dated_setup_steps():
+    install = guided.step_plan("agy", "install")
+    login = guided.step_plan("agy", "login")
+    notice = guided.step_plan("agy", "notice")
+    assert install["command"] == ["powershell", "-NoProfile", "-Command", "irm https://antigravity.google/cli/install.ps1 | iex"]
+    assert login["command"] == ["agy", "login"]
+    assert notice["command"] == ["agy"]
+    assert "agy" in guided.STEPS
+    assert all(p["source"].startswith("https://antigravity.google/") and p["source_date"] == "2026-12-12"
+               for p in (install, login, notice))
 
 
 @pytest.mark.parametrize("text, family", [

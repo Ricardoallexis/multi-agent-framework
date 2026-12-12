@@ -76,9 +76,9 @@ def test_setup_routes_require_token_and_never_accept_commands(tmp_path):
     bad_tool = client.post("/gui/api/setup/console", headers=headers, json={"id": "gemini", "step": "install"})
     assert bad_tool.status_code == 400
 
-    bad_agy_install = client.post("/gui/api/setup/console", headers=headers,
-                                  json={"id": "antigravity_cli", "step": "install"})
-    assert bad_agy_install.status_code == 400
+    bad_unsupported = client.post("/gui/api/setup/console", headers=headers,
+                                  json={"id": "ollama", "step": "login"})
+    assert bad_unsupported.status_code == 400
 
 
 def test_permission_status_is_read_only_and_reflects_templates(tmp_path):
@@ -240,8 +240,8 @@ def test_console_route_respects_allow_launch_and_non_windows_and_agy_info(tmp_pa
 
     agy = linux_client.post("/gui/api/setup/console", headers=headers,
                             json={"id": "antigravity_cli", "step": "login"})
-    assert agy.status_code == 200  # nothing to open, so nothing to wait for
-    assert "Sign in to agy yourself" in agy.json()["plan"]["message"]
+    assert agy.status_code == 409
+    assert agy.json()["detail"]["code"] == "launch_unsupported"
 
 
 def test_apps_extension_is_discovered_and_served_on_real_app(tmp_path):
@@ -395,7 +395,8 @@ def test_apps_pure_model_handles_agy_uninstalled_and_ollama_tls():
     view = _run_node(script, data)
     agy = view["executors"][0]
     ollama = view["models"][0]
-    assert agy["action"]["kind"] == "info"
+    assert agy["action"]["kind"] == "console"
+    assert agy["action"]["step"] == "install"
     assert ollama["action"]["kind"] == "info"
     assert "No se pudo verificar el certificado TLS" in ollama["action"]["detail"]
     assert "TLS certificate" not in ollama["action"]["detail"]

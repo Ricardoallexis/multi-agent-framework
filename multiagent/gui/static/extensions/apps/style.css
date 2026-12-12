@@ -383,6 +383,130 @@
   padding-top: 4px;
 }
 
+/* GUI5-T54a: «Do it for me», «Guide me» and the starter catalog. Variables of app.css only. */
+.apps-simple-guided {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.apps-console-inline,
+.apps-guide-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.apps-step-group {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.apps-confirm-summary,
+.apps-guide-step,
+.apps-catalog-line,
+.apps-catalog-meta {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.apps-guide {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  min-width: 0;
+}
+
+.apps-guide-head,
+.apps-guide-count {
+  margin: 0;
+}
+
+.apps-tech-details summary,
+.apps-catalog-details summary {
+  cursor: pointer;
+  min-height: var(--target);
+  display: inline-flex;
+  align-items: center;
+  font-weight: 500;
+}
+
+.apps-tech-body,
+.apps-catalog-tech {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  min-width: 0;
+}
+
+.apps-catalog-lead {
+  margin: 0;
+}
+
+.apps-catalog-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(270px, 1fr));
+  gap: 12px;
+}
+
+.apps-catalog-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.apps-catalog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.apps-catalog-card .btn,
+.apps-guide .btn,
+.apps-simple-guided .btn {
+  min-height: var(--target);
+}
+
+@media (max-width: 599.98px) {
+  .apps-catalog-list {
+    grid-template-columns: 1fr;
+  }
+
+  .apps-simple-guided,
+  .apps-console-inline,
+  .apps-guide-wrap {
+    width: 100%;
+  }
+
+  .apps-simple-guided .btn,
+  .apps-guide .btn,
+  .apps-catalog-card .btn {
+    width: 100%;
+  }
+}
+
 /* EXA-T05: the card «Search for apps on this computer». Variables of app.css only. */
 .apps-discovery {
   margin-bottom: 12px;

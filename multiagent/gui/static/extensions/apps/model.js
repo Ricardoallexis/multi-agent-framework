@@ -3,6 +3,7 @@
 // Pure view-model for «Apps y agentes» (#apps): transforms /gui/api/connections and /gui/api/setup/status without DOM or network.
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
+import { fmtDate } from "../../js/text.js";
 import { formatQuotaLines } from "../../js/quota-text.js";
 import { APP_NAMES } from "../../js/app-names.js";   // GUI5-T31c
 import { limitReachedText, quotaWarningText } from "../../js/new-session-model.js";
@@ -98,6 +99,14 @@ export function simpleQuota(quota) {
   return t("ext.apps.effort_check.quota", { used: number(used), left: number(100 - used) });
 }
 
+function isAgyNoticePending(row, activation = null) {
+  if (!row || row.id !== "antigravity_cli" || row.installed === false || row.available === true) return false;
+  if (row.session === "signed_out") return false;
+  const noticePending = row.reason === "notice_not_accepted" || row.notice_accepted === false;
+  if (!noticePending) return false;
+  return row.session === "signed_in" || activation?.state === "active" || row.enabled === true;
+}
+
 // One word for the closed card and the step that follows it. A row that is not available never reads «Ready»: with no other
 // known cause it needs a session or a key, and its console step sits in «Details».
 function simpleKind(row, activation, limited, acpProbing) {
@@ -107,6 +116,7 @@ function simpleKind(row, activation, limited, acpProbing) {
   if (row.detection_timed_out === true) return "timed_out";
   if (row.installed === false || activation?.state === "not_installed") return "install";
   if (acpProbing) return "probe";
+  if (isAgyNoticePending(row, activation)) return "notice";
   if (activation?.state === "no_session") return "signin";
   if (activation?.state === "ready") return "activate";
   // A model (local or cloud) that is not available has no session to sign in to: its Details say what is missing.
@@ -122,7 +132,7 @@ export function simpleStep(row, activation, limited, acpProbing = false) {
   const kind = simpleKind(row, activation, limited, acpProbing);
   if (kind === "paused") return activation.actions?.includes("review") ? "resume" : "";
   if (kind === "activate") return activation.actions?.includes("activate") ? "activate" : "";
-  return ["install", "probe", "signin", "check"].includes(kind) ? kind : "";   // «timed_out»: the card's «Retry» button is the step
+  return ["install", "notice", "probe", "signin", "check"].includes(kind) ? kind : "";   // «timed_out»: the card's «Retry» button is the step
 }
 
 export function defaultModelEffort(item, payload) {
@@ -210,10 +220,10 @@ function consoleAction(row, step, title, detail, setupStatus, { optional = false
 }
 
 // SIM-T03: simple mode never shows a line to paste or a command to copy. File steps stay advanced, except provider keys,
-// which the person can now save through the GUI. Console steps keep their button and lose the command text.
+// which the person can now save through the GUI. Console steps work via «Do it for me» in both modes; technical details live in Details.
 export const advancedStepText = () => t("ext.apps.advanced_step");
 // EJE-T02: «Activar» is not a file edit, so an executor keeps its button in both modes.
-const ADVANCED_STEP_KINDS = ["enable_model", "acp_install"];   // ACP-T04: a command to copy is advanced too
+const ADVANCED_STEP_KINDS = ["enable_model"];
 
 export function missingAction(row, kind, setupStatus, mode = "advanced") {
   const action = advancedAction(row, kind, setupStatus);
@@ -241,19 +251,16 @@ export function missingAction(row, kind, setupStatus, mode = "advanced") {
 function advancedAction(row, kind, setupStatus) {
   if (row.available === true) return null;
   const step = row.missing_step;
-  if (row.id === ACP_ID && (step === "install" || step === "probe")) {   // ACP-T04: the card draws these two steps itself (acp.js)
+  if (row.id === ACP_ID && (step === "install" || step === "probe")) {   // ACP-T04: install runs fixed console command; probe stays in acp.js
     return step === "install"
-      ? { kind: "acp_install", title: t("ext.apps.acp.install.title"), detail: t("ext.apps.acp.install.detail") }
+      ? consoleAction(row, "install", t("ext.apps.acp.install.title"), t("ext.apps.acp.install.detail"), setupStatus)
       : { kind: "acp_probe", title: t("ext.apps.acp.probe.title"), detail: t("ext.apps.acp.probe.detail") };
   }
+  if (isAgyNoticePending(row)) {
+    return consoleAction(row, "notice", t("ext.apps.notice.agy.title"), t("ext.apps.notice.agy.detail"), setupStatus);
+  }
   if (step === "install") {
-    if (row.id === "antigravity_cli") {
-      return {
-        kind: "info",
-        title: t("ext.apps.install.agy.title"),
-        detail: t("ext.apps.install.agy.detail"),
-      };
-    }
+    if (row.id === "ollama") return { kind: "guide", title: t("ext.apps.install.title"), detail: t("ext.apps.guide.install.2_ollama") };
     return consoleAction(
       row,
       "install",
@@ -283,13 +290,6 @@ function advancedAction(row, kind, setupStatus) {
     };
   }
   if (step === "session") {
-    if (row.id === "antigravity_cli") {
-      return {
-        kind: "info",
-        title: t("ext.apps.login.agy.title"),
-        detail: t("ext.apps.login.agy.detail"),
-      };
-    }
     return consoleAction(
       row,
       "login",
@@ -370,7 +370,7 @@ function advancedAction(row, kind, setupStatus) {
     kind: "info",
     title: reasonText(row.reason),
     detail: row.paused_until
-      ? t("ext.apps.paused_until", { when: row.paused_until })
+      ? t("ext.apps.paused_until", { when: fmtDate(row.paused_until) })
       : t("ext.apps.recheck_detail"),
   };
 }
@@ -606,6 +606,8 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
       : mode === "simple" ? simpleReasonText(row.reason)
       : (REASONS[row.reason] ? t(REASONS[row.reason]) : row.reason || t("ext.apps.reason.unavailable") + ".");
   const action = unsearched || blank || activationPending ? null : missingAction(row, kind, setupStatus, mode);
+  const plan = action?.kind === "console" ? setupStatus?.plans?.[row.id]?.[action.step] || null : null;
+  const technicalCommand = Array.isArray(plan?.command) && plan.command.length ? plan.command.join(" ") : (action?.commandText || null);
   return {
     unsearched,
     checking,
@@ -647,7 +649,114 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     reasonText,
     checkedAt: row.detection_observed_at || row.checked_at || null,
     action,
+    technicalCommand,
+    technicalSource: plan?.source || action?.source || null,
+    technicalSourceDate: plan?.source_date || action?.sourceDate || null,
+    helpUrl: helpUrlFor(row.id, setupStatus),
   };
+}
+
+export function safeHttpsUrl(value) {
+  return typeof value === "string" && /^https:\/\/[^\s]+$/i.test(value) ? value : "";
+}
+
+export function helpUrlFor(id, setupStatus = null) {
+  return safeHttpsUrl(setupStatus?.help_links?.[id]);
+}
+
+// Plain 2-3 sentence confirmation summary before opening the fixed-command console.
+export function doItForMeSummary(id, step, label = LABELS[id] || id) {
+  if (id === "antigravity_cli" && step === "install") return t("ext.apps.do_it.summary.agy_install");
+  if (id === "antigravity_cli" && step === "notice") return t("ext.apps.do_it.summary.agy_notice");
+  if (id === "antigravity_cli" && step === "login") return t("ext.apps.do_it.summary.agy_login");
+  if (id === "codex_acp" && step === "install") return t("ext.apps.do_it.summary.codex_acp_install");
+  if (step === "install") return t("ext.apps.do_it.summary.install", { name: label });
+  return t("ext.apps.do_it.summary.login", { name: label });
+}
+
+// Guided wizard steps (3-4 short one-sentence steps) plus official help URL ("Where to ask").
+export function guideMeView(item, setupStatus = null) {
+  const id = item?.id || "";
+  const step = item?.action?.step || (item?.simpleStep === "notice" ? "notice" : item?.simpleStep === "signin" ? "login" : "install");
+  const name = item?.label || LABELS[id] || id;
+  let steps;
+  if (step === "notice") {
+    steps = [
+      t("ext.apps.guide.notice.1"),
+      t("ext.apps.guide.notice.2"),
+      t("ext.apps.guide.notice.3"),
+    ];
+  } else if (step === "login") {
+    const pageKey = id === "copilot_cli" ? "ext.apps.guide.login.2_github"
+      : id === "antigravity_cli" ? "ext.apps.guide.login.2_google"
+      : id === "codex_cli" ? "ext.apps.guide.login.2_chatgpt"
+      : "ext.apps.guide.login.2_account";
+    steps = [
+      t("ext.apps.guide.login.1", { name }),
+      t(pageKey),
+      t("ext.apps.guide.login.3"),
+    ];
+  } else {
+    const howKey = id === "antigravity_cli" ? "ext.apps.guide.install.2_agy"
+      : id === "ollama" ? "ext.apps.guide.install.2_ollama"
+      : id === "codex_acp" ? "ext.apps.guide.install.2_acp"
+      : "ext.apps.guide.install.2_default";
+    steps = [
+      t("ext.apps.guide.install.1"),
+      t(howKey, { name }),
+      t("ext.apps.guide.install.3"),
+      t("ext.apps.guide.install.4"),
+    ];
+  }
+  return { step, steps: steps.slice(0, 4), helpUrl: helpUrlFor(id, setupStatus) };
+}
+
+const DEFAULT_CATALOG = [
+  { id: "claude_cli", kind: "executor", price: "paid", account: "claude" },
+  { id: "antigravity_cli", kind: "executor", price: "free_plan", account: "google" },
+  { id: "copilot_cli", kind: "executor", price: "free_plan", account: "github" },
+  { id: "codex_cli", kind: "executor", price: "free_plan", account: "chatgpt" },
+  { id: "ollama", kind: "model", price: "free_plan", account: "none" },
+];
+
+export function installCatalogView(connectionsPayload, setupStatus = null) {
+  if (!connectionsPayload || !Array.isArray(connectionsPayload.connections)) return [];
+  const rows = connectionsPayload.connections;
+  if (rows.length > 0 && rows.every((row) => row.measured === false || row.ui_state === "checking")) return [];
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  const items = [];
+  for (const spec of DEFAULT_CATALOG) {
+    const row = byId.get(spec.id);
+    const missing = rows.length === 0
+      || !row
+      || (row.detection_timed_out !== true && row.measured !== false && !isUnsearched(row)
+        && (row.installed === false || (spec.id === "ollama" && row.reachable === false && row.reason === "unreachable")));
+    if (!missing) continue;
+    const description = t(`ext.apps.catalog.desc.${spec.id}`);
+    const priceLabel = t(`ext.apps.catalog.price.${spec.price}`);
+    const accountLabel = t(`ext.apps.catalog.account.${spec.account}`);
+    const summaryLine = [description, priceLabel, accountLabel].join(" · ");
+    const targetRow = row || { id: spec.id, kind: spec.kind, installed: false, available: false, missing_step: "install" };
+    const action = spec.id === "ollama"
+      ? { kind: "guide", step: "install", title: t("ext.apps.install.title"), detail: t("ext.apps.guide.install.2_ollama") }
+      : consoleAction(targetRow, "install", t("ext.apps.install.title"), description, setupStatus);
+    const plan = setupStatus?.plans?.[spec.id]?.install || null;
+    items.push({
+      id: spec.id,
+      kind: spec.kind,
+      label: LABELS[spec.id],
+      description,
+      priceLabel,
+      accountLabel,
+      summaryLine,
+      action,
+      technicalCommand: Array.isArray(plan?.command) && plan.command.length ? plan.command.join(" ") : (action.commandText || null),
+      technicalSource: plan?.source || action.source || null,
+      technicalSourceDate: plan?.source_date || action.sourceDate || null,
+      helpUrl: helpUrlFor(spec.id, setupStatus),
+    });
+  }
+  return items;
 }
 
 export function buildAppsView(connectionsPayload, setupStatus = null, mode = "advanced", activationsPayload = null, activationsLoaded = true) {
@@ -659,10 +768,12 @@ export function buildAppsView(connectionsPayload, setupStatus = null, mode = "ad
     .map((row) => buildEntry(row, "executor", setupStatus, mode, activationById.get(row.id) || null, activationsLoaded));
   const models = MODEL_IDS.map((id) => byId.get(id)).filter(Boolean).map((row) => buildEntry(row, "model", setupStatus, mode));
   const modelGroups = groupModelsByType(models);
+  const installCatalog = installCatalogView(connectionsPayload, setupStatus);
   return {
     executors,
     models,
     ...modelGroups,
+    installCatalog,
     allowLaunch: setupStatus ? Boolean(setupStatus.allow_launch) : true,
     consoleSupported: setupStatus ? Boolean(setupStatus.console_supported) : true,
     empty: executors.length === 0 && models.length === 0,
