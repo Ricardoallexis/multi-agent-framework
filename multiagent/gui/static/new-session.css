@@ -612,15 +612,23 @@
    is cut with an ellipsis instead of wrapping the bar. The pill's popover hangs from the box (its containing block is the
    sticky .ns-composer-shell, so 100% below is the box's height) and stops below the top of the screen. */
 .ns-model-slot:has(> .ns-single-picker) { max-width: calc(100% - 2 * var(--target) - 12px); }
-.ns-picker-slot .ns-auto-popover { max-height: min(34rem, calc(100dvh - 100% - var(--bar-h) - 10rem)); }
+.ns-picker-slot .ns-auto-popover { max-height: min(34rem, calc(100dvh - 100% - var(--bar-h) - 6rem)); }
+.ns-picker-slot .ns-auto-popover:has(> .ns-executor-menu) { max-height: min(34rem, calc(100dvh - 100% - var(--bar-h) - 10rem)); }
 .ns-auto-popover .ns-box-select select, .ns-auto-popover .ns-executor-fields select { width: 100%; max-width: 100%;
   min-height: var(--target); border-radius: 8px; }
+/* GUI5-T45b: the model menus keep the 6rem reserve (only the app popover needs 10rem, above) and their search stays pinned
+   at the top of the scrolling list, so the person can always type to filter. */
+.ns-auto-popover .ns-picker-list-col:not(.ns-executor-list-col), .ns-auto-popover .ns-auto-off { display: contents; }  /* the search pins against the whole menu */
+.ns-auto-popover .ns-auto-off > * { margin-top: 10px; }
+.ns-auto-popover .ns-auto-off > :first-child { margin-top: 12px; }
+.ns-auto-popover .ns-auto-off > input[type="search"] { position: sticky; top: 0; z-index: 1; background: var(--panel); }
 .ns-auto-popover .ns-executor-picker { margin-bottom: 4px; }
 .ns-auto-popover .ns-executor-fields { margin: 8px 0; }
 .ns-auto-popover .ns-row > .ns-auto-connect { flex: 1 1 auto; width: auto; min-width: 0; }
 .ns-executor-details > summary { min-height: var(--target); padding-block: 10px; cursor: pointer; }
 @media (max-width: 599.98px) {
-  .ns-single-picker .ns-auto-popover { max-height: min(28rem, calc(100dvh - 100% - var(--bar-h) - 10rem)); }
+  .ns-single-picker .ns-auto-popover { max-height: min(28rem, calc(100dvh - 100% - var(--bar-h) - 6rem)); }
+  .ns-single-picker .ns-auto-popover:has(> .ns-executor-menu) { max-height: min(28rem, calc(100dvh - 100% - var(--bar-h) - 10rem)); }
 }
 
 /* GUI5-T36: the executor pill opens a list of apps and, beside the row, a panel with that app's models and effort. Both
