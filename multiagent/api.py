@@ -657,7 +657,9 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         background = getattr(getattr(services, "executors", None), "background", None)
         if background is not None:
             background.reopen()
-        services.review_chain.start_and_reconcile()
+        review_chain = getattr(services, "review_chain", None)
+        if review_chain is not None:   # ORQ-T72a: services built without the chain (tests, tools) start as before
+            review_chain.start_and_reconcile()
         services.runs.reopen()   # CER-T01: services that outlive one app build package runtimes again
         acp = getattr(services.runs, "acp", None)
         if acp is not None:      # ACP-T05: saved conversations past their retention go at every start
