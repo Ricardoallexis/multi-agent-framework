@@ -113,7 +113,15 @@ const en = {
   "ext.apps.reason.session_missing": "You are not signed in.",
   "ext.apps.reason.key_missing": "No API key is configured.",
   "ext.apps.key_missing.title": "No API key is configured",
-  "ext.apps.key_missing.detail": "Add {setting} in {file}, restart the app, and click “Check again”. Never write the key here.",
+  "ext.apps.key_missing.detail": "Enter {setting} below to save it in {file}. Restart the app before checking again.",
+  "ext.apps.key_missing.simple_detail": "Your {provider} key is missing. Enter it here; it stays on this computer and is never shown again. Restart the app to use it.",
+  "ext.apps.key_form.label": "Provider API key",
+  "ext.apps.key_form.storage": "The key stays on this computer and is never shown again. Restart the app to use it.",
+  "ext.apps.key_form.enable_openai": "Enable OpenAI",
+  "ext.apps.key_form.enable_note": "Leave this unchecked to keep the current OpenAI setting. If OpenAI is off, enable it here to use the key after restarting.",
+  "ext.apps.key_form.save": "Save key",
+  "ext.apps.key_form.saving": "Saving…",
+  "ext.apps.key_form.saved": "Saved; restart the app to use the key.",
   "ext.apps.reason.key_invalid": "Invalid key.",
   "ext.apps.reason.no_access": "No access.",
   "ext.apps.reason.limit_reached": "Limit reached · reset time unknown",
@@ -152,6 +160,8 @@ const en = {
   "ext.apps.session.unreachable": "Not responding",
   "ext.apps.session.key_configured": "Key configured ({setting} in {file})",
   "ext.apps.session.key_missing": "Key missing ({setting} in {file})",
+  "ext.apps.session.key_configured_simple": "Key saved on this computer",
+  "ext.apps.session.key_missing_simple": "Key missing",
   "ext.apps.session.signed_in_usage": "Signed in (from /usage)",
   "ext.apps.session.signed_in": "Signed in",
   "ext.apps.session.signed_out": "Not signed in",
@@ -187,8 +197,10 @@ const en = {
   "ext.apps.reachability_unknown.title": "Access not checked",
   "ext.apps.reachability_unknown.detail": "The key is configured. Access is not tested without using quota.",
   "ext.apps.tls_certificate.detail": "Could not verify the TLS certificate. An antivirus or proxy may be changing certificates. If you trust this computer, use the system certificates button. In advanced mode, you can also choose a .pem file with PROVIDER_TLS_TRUST=file:PATH in .local/.env.",
+  "ext.apps.tls_certificate.simple_detail": "Could not verify the connection certificate. An antivirus or proxy may be changing it. If you trust this computer, use the system certificates button.",
   "ext.apps.unreachable.detail": "Ollama did not respond to its check. Check the local service and click “Check again”.",
-  "ext.apps.key_invalid.detail": "The provider rejected {setting} in {file}. Check the key, restart the app, and click “Check again”. Never enter the key here.",
+  "ext.apps.key_invalid.detail": "The provider rejected {setting} in {file}. Enter a corrected key below, restart the app, and click “Check again”.",
+  "ext.apps.key_invalid.simple_detail": "{provider} rejected the saved key. Enter a corrected key here, restart the app, and click “Check again”.",
   "ext.apps.no_access.detail": "Could not connect to the provider. Check your connection or certificates, then click “Check again”.",
   "ext.apps.limit_reached.detail": "{limit}. Then click “Check again”.",
   "ext.apps.paused_until": "Paused until {when}. Then click “Check again”.",
@@ -660,7 +672,15 @@ const es = {
   "ext.apps.reason.session_missing": "Falta iniciar sesión.",
   "ext.apps.reason.key_missing": "Falta configurar la clave.",
   "ext.apps.key_missing.title": "Falta configurar la clave",
-  "ext.apps.key_missing.detail": "Añade {setting} en {file}, reinicia la aplicación y pulsa «Volver a comprobar». Nunca escribas la clave aquí.",
+  "ext.apps.key_missing.detail": "Escribe {setting} abajo para guardarla en {file}. Reinicia la aplicación antes de volver a comprobar.",
+  "ext.apps.key_missing.simple_detail": "Falta tu clave de {provider}. Escríbela aquí; se guarda solo en este equipo y no vuelve a mostrarse. Reinicia la aplicación para usarla.",
+  "ext.apps.key_form.label": "Clave API del proveedor",
+  "ext.apps.key_form.storage": "La clave se guarda solo en este equipo y no vuelve a mostrarse. Reinicia la aplicación para usarla.",
+  "ext.apps.key_form.enable_openai": "Activar OpenAI",
+  "ext.apps.key_form.enable_note": "Deja esta casilla sin marcar para conservar el ajuste actual de OpenAI. Si está apagado, actívalo aquí para usar la clave después de reiniciar.",
+  "ext.apps.key_form.save": "Guardar clave",
+  "ext.apps.key_form.saving": "Guardando…",
+  "ext.apps.key_form.saved": "Guardada; reinicia la aplicación para usar la clave.",
   "ext.apps.reason.key_invalid": "Clave inválida.",
   "ext.apps.reason.no_access": "Sin acceso.",
   "ext.apps.reason.limit_reached": "Límite alcanzado · sin hora conocida",
@@ -699,6 +719,8 @@ const es = {
   "ext.apps.session.unreachable": "No responde",
   "ext.apps.session.key_configured": "Clave configurada ({setting} en {file})",
   "ext.apps.session.key_missing": "Falta clave ({setting} en {file})",
+  "ext.apps.session.key_configured_simple": "Clave guardada en este equipo",
+  "ext.apps.session.key_missing_simple": "Falta la clave",
   "ext.apps.session.signed_in_usage": "Iniciada (por /usage)",
   "ext.apps.session.signed_in": "Iniciada",
   "ext.apps.session.signed_out": "No iniciada",
@@ -734,8 +756,10 @@ const es = {
   "ext.apps.reachability_unknown.title": "Acceso sin comprobar",
   "ext.apps.reachability_unknown.detail": "La clave está configurada; el acceso no se prueba sin gastar cuota.",
   "ext.apps.tls_certificate.detail": "No se pudo verificar el certificado TLS. Un antivirus o un proxy puede estar cambiando los certificados. Si confías en este equipo, usa el botón de certificados del sistema. En modo avanzado también puedes elegir tu propio archivo .pem con PROVIDER_TLS_TRUST=file:RUTA en .local/.env.",
+  "ext.apps.tls_certificate.simple_detail": "No se pudo verificar el certificado de conexión. Un antivirus o un proxy puede estar cambiándolo. Si confías en este equipo, usa el botón de certificados del sistema.",
   "ext.apps.unreachable.detail": "Ollama no respondió a su comprobación. Comprueba el servicio local y pulsa «Volver a comprobar».",
-  "ext.apps.key_invalid.detail": "El proveedor rechazó {setting} en {file}. Revisa la clave, reinicia la aplicación y pulsa «Volver a comprobar». Nunca escribas la clave aquí.",
+  "ext.apps.key_invalid.detail": "El proveedor rechazó {setting} en {file}. Escribe una clave corregida abajo, reinicia la aplicación y pulsa «Volver a comprobar».",
+  "ext.apps.key_invalid.simple_detail": "{provider} rechazó la clave guardada. Escribe una clave corregida aquí, reinicia la aplicación y pulsa «Volver a comprobar».",
   "ext.apps.no_access.detail": "No se pudo conectar con el proveedor. Revisa tu conexión o certificados y pulsa «Volver a comprobar».",
   "ext.apps.limit_reached.detail": "{limit}. Después pulsa «Volver a comprobar».",
   "ext.apps.paused_until": "En pausa hasta {when}. Después pulsa «Volver a comprobar».",
@@ -883,7 +907,7 @@ const es = {
     "more": [
       "Muestra si cada herramienta está instalada, con sesión o clave, habilitada y sus plantillas de permisos.",
       "En modo simple, cada tarjeta muestra su estado y su paso; abre Detalles para los datos técnicos.",
-      "Nunca pide ni escribe claves secretas. Un ejecutor solo se activa cuando lo pulsas tú."
+      "Puedes guardar aquí una clave de Gemini u OpenAI. Un ejecutor solo se activa cuando lo pulsas tú."
     ]
   },
   "help.apps.refresh": {
@@ -906,7 +930,7 @@ const es = {
     "title": "Modelos",
     "hint": "Proveedores Gemini, OpenAI y Ollama con el mismo esquema.",
     "more": [
-      "Para Gemini y OpenAI indica el nombre del ajuste en el archivo local, nunca el valor de la clave.",
+      "Para Gemini y OpenAI puedes guardar una clave en este equipo. Su valor nunca se vuelve a cargar en la página.",
       "Para Ollama muestra si el servicio local responde y su versión."
     ]
   },
@@ -942,16 +966,31 @@ const es = {
     "more": [
       "Un antivirus o un proxy que inspecciona TLS hace fallar la verificación. Con los certificados del sistema, la conexión usa el almacén de este equipo.",
       "Es una decisión tuya y queda registrada. Vale para todos los proveedores; no cambia a los ejecutores.",
-      "«Volver a los certificados de siempre» deja los que traen los clientes. Elegir un archivo .pem propio es del modo avanzado, en .local/.env."
+      "«Volver a los certificados de siempre» deja los que traen los clientes. Elegir tu propio archivo de certificados es una opción avanzada."
     ]
   },
   "help.apps.advanced_step": {
     "title": "Pasos del modo avanzado",
     "hint": "Este paso edita un archivo de configuración, y eso se hace en modo avanzado.",
     "more": [
-      "Habilitar un modelo y poner una clave de API son cambios en archivos de este equipo.",
-      "Activa el modo avanzado en «Ajustes» para ver las líneas exactas. El visor nunca edita esos archivos por ti."
+      "Habilitar un modelo cambia un archivo de este equipo.",
+      "Activa el modo avanzado en «Ajustes» para ver la línea exacta. Las claves de proveedor se pueden guardar aquí en ambos modos."
     ]
+  },
+  "help.apps.provider_key": {
+    "title": "Clave API del proveedor",
+    "hint": "Escribe una clave de Gemini u OpenAI para guardarla en este equipo.",
+    "more": ["La clave se guarda en este equipo y la aplicación nunca la devuelve.", "Se borra del campo al guardarla o cerrar la tarjeta. Reinicia la aplicación para usarla."]
+  },
+  "help.apps.enable_openai": {
+    "title": "Activar OpenAI",
+    "hint": "Elige expresamente si guardar esta clave también activa OpenAI.",
+    "more": ["Si dejas esta opción apagada, se conserva el ajuste actual de OpenAI. Actívala para habilitar OpenAI al guardar.", "Reinicia la aplicación después de guardar."]
+  },
+  "help.apps.save_provider_key": {
+    "title": "Guardar clave",
+    "hint": "Guarda la clave escrita en este equipo.",
+    "more": ["Solo cambia la clave del proveedor elegido. Después de guardarla, la clave no se vuelve a mostrar.", "Reinicia la aplicación antes de comprobar la conexión."]
   },
   "help.apps.copy": {
     "title": "Copiar líneas",

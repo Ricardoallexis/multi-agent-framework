@@ -624,10 +624,10 @@ button. The technical data and the other actions sit in **Detalles**; local and 
 *What each card shows.* Whether the app is installed and its version, its session, its
 state (enabled, disabled, or for agy also whether the notice is accepted), the
 permission templates, the quota the usage plans report, the reason it is not ready, and
-when it was checked. For a model, the session line is whether its key is set, shown only
-as the setting name and the file, for example `GEMINI_API_KEY` in `.local/.env`; the
-value is never read, shown or asked for, and Ollama shows whether its local service
-answers. The templates line is read only: it says whether the template of Claude Code
+when it was checked. For Gemini and OpenAI, the session line says whether a key is saved.
+In simple mode it shows no setting or file name; advanced mode may show both. Open the
+card to enter a key. The value is never returned to the page after saving. Ollama shows
+whether its local service answers. The templates line is read only: it says whether the template of Claude Code
 (`docs/permissions/claude-settings.template.json`) or of Codex
 (`docs/permissions/codex-config.template.toml`) is present and whether it is active
 (`.claude/settings.json`, `.codex/config.toml`), and that Copilot uses options for each
@@ -758,8 +758,11 @@ Gemini, OpenAI and Ollama, not the executors; see
 - **Copy instead of open.** Where the console is not available, the card shows the same
   command with **Copiar** to run in your own terminal: on a system that is not Windows,
   when `GUI_ALLOW_LAUNCH` (`gui_allow_launch`) is `false`, and after a refusal.
-- **Key.** The card names the setting and the file (for example `OPENAI_API_KEY` in
-  `.local/.env`) with **Copiar** for the name. It never accepts or writes the value.
+- **Key.** In simple and advanced modes, open the Gemini or OpenAI card, enter the
+  provider key, and select **Save key**. The GUI saves it in the local `.env` file read by
+  `Settings`; the API never returns its value. Restart the app before checking the
+  connection. OpenAI keeps its current enabled setting unless you explicitly select
+  **Enable OpenAI** when saving. Advanced users may still edit `.local/.env` directly.
 - **Enable.** The card shows the exact lines to add, with **Copiar**: for an executor,
   `enabled: true` under `executor_routing` in `catalog/models.yaml` and, for agy, the
   notice line in `.local/.env` with the notice text; for OpenAI, `OPENAI_ENABLED=true`.
@@ -1481,8 +1484,12 @@ draws what it always drew; the pure decisions live in `js/thread-model.js` (`sho
 
 **Plain app and task texts.** In simple mode: unavailable-app reasons say what to do; «Aprobaciones» names the app (not the executor id) and shows a task group's title; a waiting task shows only its title and a state in words. One app-name map lives in `js/app-names.js`.
 
-In «Apps y modelos» a step that edits a file (enable a model, an API key) is one line,
-«Este paso se hace en modo avanzado» (help key `apps.advanced_step`). API keys stay in advanced mode.
+In Apps and models, the Gemini and OpenAI key form is available in both modes and uses
+plain language in simple mode. The steps to enable a model or install the ACP adapter
+remain available only in advanced mode, where their file lines and commands can be shown;
+in simple mode they are one line, «Este paso se hace en modo avanzado» (help key
+`apps.advanced_step`). Simple mode shows no setting names, file names, or copy commands
+for these steps.
 
 ## Adding a view, a panel section or help texts
 

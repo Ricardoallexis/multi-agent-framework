@@ -587,6 +587,7 @@ def test_apps_simple_hides_copy_lines():
         executor: m0.missingAction(%s, "executor", status, "simple"),
         agy: m0.missingAction(%s, "executor", status, "simple"),
         model: m0.missingAction({id: "openai", available: false, missing_step: "enable"}, "model", status, "simple"),
+        acp: m0.missingAction({id: "codex_acp", available: false, missing_step: "install"}, "executor", status, "simple"),
         key: m0.missingAction({id: "gemini", available: false, missing_step: "key"}, "model", status, "simple"),
         invalid: m0.missingAction({id: "gemini", available: false, reason: "key_invalid"}, "model", status, "simple"),
       };
@@ -598,8 +599,16 @@ def test_apps_simple_hides_copy_lines():
             assert action["kind"] == "enable_executor", name
             assert not {"copyText", "catalogLines", "envLines", "manualText"} & set(action), name
             continue
+        if name in ("key", "invalid"):
+            assert action["kind"] == "key", name
+            assert set(action) == {"kind", "title", "detail"}, name
+            assert not any(token in action["detail"] for token in
+                           ("GEMINI_API_KEY", "OPENAI_API_KEY", "OPENAI_ENABLED", ".local/.env", ".env")), name
+            continue
         assert action["kind"] == "advanced_only", name
-        assert action["text"] == result["text"] and action["title"], name
+        assert action["title"] and action["text"], name
+        if name != "acp":
+            assert action["text"] == result["text"], name
         assert set(action) == {"kind", "title", "text"}, name   # no copyText, catalogLines, envLines, line, setting or detail
 
 

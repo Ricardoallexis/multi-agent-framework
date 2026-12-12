@@ -6,9 +6,37 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Query, Request
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
+from fastapi.routing import APIRoute
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError, model_validator
+from starlette.exceptions import HTTPException
 
 from ..services.connections import ConnectionServices
+from ..services.errors import ServiceError
+from ..services.provider_credentials import save_key
+
+
+class ProviderKeyBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: StrictStr
+    enable_openai: StrictBool | None = None
+
+
+class _NoStoreRoute(APIRoute):
+    """Keep token and content-type errors for this credential route out of caches too."""
+
+    def get_route_handler(self):
+        handler = super().get_route_handler()
+
+        async def no_store(request: Request):
+            try:
+                response = await handler(request)
+            except HTTPException as error:
+                response = JSONResponse({"detail": error.detail}, status_code=error.status_code, headers=error.headers)
+            response.headers["Cache-Control"] = "no-store"
+            return response
+
+        return no_store
 
 
 class TlsTrustBody(BaseModel):
@@ -75,6 +103,27 @@ class EmptyExecutableBody(BaseModel):
 
 def add_connection_routes(api: APIRouter, services) -> None:
     connections = getattr(services, "connections", None) or ConnectionServices(services)
+
+    key_api = APIRouter(route_class=_NoStoreRoute)
+
+    @key_api.put("/connections/{connection_id}/key")
+    async def save_provider_key(connection_id: str, request: Request):
+        headers = {"Cache-Control": "no-store"}
+        try:
+            raw = await request.json()
+            body = ProviderKeyBody.model_validate(raw)
+            if connection_id != "openai" and isinstance(raw, dict) and "enable_openai" in raw:
+                raise ServiceError("invalid_request", "OpenAI activation is only available for OpenAI", status=422)
+            result = save_key(connection_id, body.key, enable_openai=body.enable_openai)
+            return JSONResponse(result, headers=headers)
+        except (ValueError, ValidationError):
+            return JSONResponse({"detail": {"code": "invalid_request", "message": "Invalid provider key request", "details": {}}},
+                                status_code=422, headers=headers)
+        except ServiceError as error:
+            return JSONResponse({"detail": error.to_payload()}, status_code=error.status, headers=headers)
+
+    api.include_router(key_api)
+
     @api.get("/connections")
     def list_connections(cached: int = Query(0, ge=0, le=1)):
         # GUI5-T35: ``cached=1`` is what is known now (no detection, no quota read); the page then checks each row itself.

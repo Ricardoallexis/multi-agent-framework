@@ -146,13 +146,14 @@ function installedLabel(row, kind) {
   return t("ext.apps.unknown");
 }
 
-function sessionLabel(row, kind) {
+function sessionLabel(row, kind, mode = "advanced") {
   if (kind === "model") {
     if (row.id === "ollama") {
       if (row.reachable === true) return t("ext.apps.session.reachable");
       if (row.reachable === false) return t("ext.apps.session.unreachable");
       return t("ext.apps.unknown");
     }
+    if (mode === "simple") return t(row.key_configured ? "ext.apps.session.key_configured_simple" : "ext.apps.session.key_missing_simple");
     const setting = row.key_setting || (row.id === "gemini" ? "GEMINI_API_KEY" : "OPENAI_API_KEY");
     const file = row.key_file || ".local/.env";
     return row.key_configured
@@ -205,17 +206,24 @@ function consoleAction(row, step, title, detail, setupStatus, { optional = false
   };
 }
 
-// SIM-T03: simple mode never shows a line to paste or a command to copy. The steps that edit a file (enable an executor or a model,
-// an API key) say that they belong to advanced mode; the console steps keep their button and lose the command text.
+// SIM-T03: simple mode never shows a line to paste or a command to copy. File steps stay advanced, except provider keys,
+// which the person can now save through the GUI. Console steps keep their button and lose the command text.
 export const advancedStepText = () => t("ext.apps.advanced_step");
 // EJE-T02: «Activar» is not a file edit, so an executor keeps its button in both modes.
-const ADVANCED_STEP_KINDS = ["enable_model", "key", "acp_install"];   // ACP-T04: a command to copy is advanced too
+const ADVANCED_STEP_KINDS = ["enable_model", "acp_install"];   // ACP-T04: a command to copy is advanced too
 
 export function missingAction(row, kind, setupStatus, mode = "advanced") {
   const action = advancedAction(row, kind, setupStatus);
   if (mode !== "simple" || !action) return action;
   if (action.kind === "acp_install") return { kind: "advanced_only", title: action.title, text: t("ext.apps.acp.install.advanced_only") };
   if (ADVANCED_STEP_KINDS.includes(action.kind)) return { kind: "advanced_only", title: action.title, text: advancedStepText() };
+  if (action.kind === "key") return {
+    kind: "key",
+    title: action.title,
+    detail: t(row.reason === "key_invalid" ? "ext.apps.key_invalid.simple_detail" : "ext.apps.key_missing.simple_detail",
+      { provider: row.id === "openai" ? "OpenAI" : "Gemini" }),
+  };
+  if (row.reason === "tls_certificate") return { ...action, detail: t("ext.apps.tls_certificate.simple_detail") };
   if (action.kind === "console") {
     const { commandText, ...rest } = action;
     return rest;
@@ -596,7 +604,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null) {
       : ["probe_failed", "timed_out", "uninterpretable"].includes(row.version_result)
         ? t("ext.apps.version_unchecked", { reason: t(VERSION_FAILURES[row.version_result]) })
         : t("ext.apps.version.no_data")),
-    session: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : sessionLabel(row, kind),
+    session: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : sessionLabel(row, kind, mode),
     enabled: blank ? blankText() : enabledLabel(row),
     permissions: permissionSummary(row.id, perm, kind),
     quota: row.id === "gemini" ? [t("ext.apps.gemini.no_quota")] : quotaLines(row.quota),

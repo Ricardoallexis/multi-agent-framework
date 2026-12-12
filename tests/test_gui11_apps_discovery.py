@@ -193,7 +193,10 @@ def test_home_and_the_apps_screen_start_nothing_and_only_a_press_writes_the_answ
     card = (APPS / "discovery.js").read_text(encoding="utf-8")
     assert "apiPut(DISCOVERY_PATH" in card and card.count("onClick=${() => send(") == 3
     assert card.count("apiPut(") == 1 and "useEffect" not in card          # nothing writes it on its own
-    assert 'apiGet(DISCOVERY_PATH' in index and "apiPut(" not in index.replace("apiPut } from", "")
+    assert 'apiGet(DISCOVERY_PATH' in index
+    writes = index.replace("apiPut } from", "")
+    assert writes.count("apiPut(") == 1
+    assert 'apiPut(`/gui/api/connections/${item.id}/key`, token, body)' in writes
     assert "apiPost(\"/gui/api/connections" not in index.split("function ToolCard")[0]     # no probe runs on opening the screen
 
 

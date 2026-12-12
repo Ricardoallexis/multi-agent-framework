@@ -259,13 +259,19 @@ def test_apps_only_navigates_to_the_start_and_never_posts_or_switches_transport(
     assert 'NEW_SESSION_HREF = "#new"' in (APPS / "acp-model.js").read_text(encoding="utf-8")
 
 
-def test_the_apps_extension_has_no_input_or_textarea_at_all():
+def test_only_provider_key_form_takes_an_input_outside_agent_and_recipe_forms():
     for path in APPS.glob("*.js"):
         text = path.read_text(encoding="utf-8")
         # EXA-T06: the form of «Add an agent» asks for text; EXA-T21b: so does the recipe draft a person edits (name,
-        # command, models), whose secrets the server holds back for review. No other Apps file takes typed text.
+        # command, models), whose secrets the server holds back for review. GUI5-T43 adds one password field.
         if path.name not in ("add-agent.js", "recipe.js"):
-            assert "<input" not in text and "<textarea" not in text, path.name
+            assert "<textarea" not in text, path.name
+            if path.name == "index.js":
+                form = text[text.index('<form class="apps-step apps-key-form"'):text.index('</form>', text.index('<form class="apps-step apps-key-form"'))]
+                assert text.count("<input") == form.count("<input") == 1
+                assert '<input id=${`apps-key-${item.id}`} type="password"' in form
+            else:
+                assert "<input" not in text, path.name
 
 
 def test_the_consent_is_a_switch_button_with_its_visible_text():

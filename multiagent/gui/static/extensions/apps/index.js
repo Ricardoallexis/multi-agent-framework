@@ -3,7 +3,7 @@
 // Extension «apps» (#apps, INS-T05): shows connection status, INS-T03 permission template status, and only the missing step.
 import "./i18n.js";
 import { html, useEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
-import { ApiError, apiGet, apiPost } from "../../js/api.js";
+import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
 import { currentMode } from "../../js/gui-mode.js";   // SIM-T03
 import { Help, helpFor } from "../../js/help.js";
@@ -215,7 +215,6 @@ function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, bu
     return html`<div class="apps-step">
       <p class="apps-step-title">${action.title}</p>
       <p class="apps-step-text">${settingText(action.detail)}</p>
-      <${CopyBlock} label=${t("ext.apps.setting_name_for", { file: action.file })} text=${`${action.setting}=`} scope=${item.id + "-key"} />
     </div>`;
   }
   if (action.kind === "enable_executor") {   // EJE-T02: the button is in the activation panel of the card
@@ -236,6 +235,61 @@ function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, bu
     <p class="apps-step-title">${action.title}</p>
     <p class="apps-step-text">${action.detail}</p>
   </div>`;
+}
+
+export function ProviderKeyForm({ item, token, open }) {
+  const [key, setKey] = useState("");
+  const [enableOpenAI, setEnableOpenAI] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [failure, setFailure] = useState(null);
+  useEffect(() => {
+    if (!open) { setKey(""); setEnableOpenAI(false); setFailure(null); }
+  }, [open]);
+
+  async function save(event) {
+    event.preventDefault();
+    if (!key || saving) return;
+    setSaving(true);
+    setFailure(null);
+    try {
+      const body = { key };
+      if (item.id === "openai" && enableOpenAI) body.enable_openai = true;
+      await apiPut(`/gui/api/connections/${item.id}/key`, token, body);
+      setKey("");
+      setEnableOpenAI(false);
+      setSaved(true);
+    } catch (error) {
+      setFailure(asError(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return html`<form class="apps-step apps-key-form" onSubmit=${save}>
+    <label class="apps-step-title" for=${`apps-key-${item.id}`}>${t("ext.apps.key_form.label")}</label>
+    <div class="apps-key-entry">
+      <input id=${`apps-key-${item.id}`} type="password" autocomplete="new-password" value=${key}
+        ...${helpFor("apps.provider_key", { scope: item.id })}
+        onInput=${(event) => { setKey(event.currentTarget.value); setSaved(false); }} />
+      <${Help} topic="apps.provider_key" compact=${true} scope=${item.id} />
+    </div>
+    <p class="apps-step-text">${t("ext.apps.key_form.storage")}</p>
+    ${item.id === "openai" && html`<div class="apps-key-choice">
+      <button type="button" class="btn secondary apps-key-toggle" role="checkbox" aria-checked=${enableOpenAI ? "true" : "false"}
+        ...${helpFor("apps.enable_openai", { scope: item.id })}
+        onClick=${() => setEnableOpenAI(!enableOpenAI)}>${t("ext.apps.key_form.enable_openai")}</button>
+      <${Help} topic="apps.enable_openai" compact=${true} scope=${item.id} />
+      <p class="apps-step-text">${t("ext.apps.key_form.enable_note")}</p>
+    </div>`}
+    <div class="apps-actions">
+      <button type="submit" class="btn" disabled=${saving || !key} ...${helpFor("apps.save_provider_key", { scope: item.id })}>
+        ${saving ? t("ext.apps.key_form.saving") : t("ext.apps.key_form.save")}</button>
+      <${Help} topic="apps.save_provider_key" compact=${true} scope=${item.id} />
+    </div>
+    ${saved && html`<p class="apps-status-line message ok" role="status">${t("ext.apps.key_form.saved")}</p>`}
+    ${failure && html`<p class="apps-status-line message error" role="alert">${errorText(failure)}</p>`}
+  </form>`;
 }
 
 // EJE-T02: «Activar» / «Desactivar» / «Revisar y activar» of one executor card. The note comes from the server and is drawn as text.
@@ -554,6 +608,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
         ${!(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${item} allowLaunch=${allowLaunch}
           consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} />`}
+        ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
         ${effortCheckModels(item, composerOptions).length > 0 && html`<${EffortCheckPanel} item=${item}

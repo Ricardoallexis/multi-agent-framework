@@ -363,7 +363,7 @@ def test_apps_pure_model_shows_only_the_missing_step_and_never_uses_network():
         "title": "Falta configurar la clave",
         "setting": "GEMINI_API_KEY",
         "file": ".local/.env",
-        "detail": "Añade GEMINI_API_KEY en .local/.env, reinicia la aplicación y pulsa «Volver a comprobar». Nunca escribas la clave aquí.",
+        "detail": "Escribe GEMINI_API_KEY abajo para guardarla en .local/.env. Reinicia la aplicación antes de volver a comprobar.",
     }
     assert models["openai"]["action"]["kind"] == "enable_model"
     assert models["openai"]["action"]["line"] == "OPENAI_ENABLED=true"
@@ -401,12 +401,12 @@ def test_apps_pure_model_handles_agy_uninstalled_and_ollama_tls():
     assert "TLS certificate" not in ollama["action"]["detail"]
 
 
-def test_apps_extension_has_no_key_input_and_meets_rwd_rules():
+def test_apps_extension_limits_key_input_to_provider_form_and_meets_rwd_rules():
     # «Conectar otro» lives in the core picker (new-session.js): shared code may not import an extension.
     # The extension's forms are «Add an agent» (EXA-T06): a name, a program path and its arguments, all plain text,
     # and the command-line recipe card (EXA-T21b): the recipe draft a person edits is also plain text, and the
     # server holds back anything that looks like a secret for review.
-    # Neither asks for a key, and no other file of the extension renders a field.
+    # Only the provider form accepts a key; the other extension files keep their existing fields.
     for js_file in EXT_APPS.glob("*.js"):
         src = js_file.read_text(encoding="utf-8")
         fields = re.findall(r"<(?:input|textarea)\b[^>]*", src)
@@ -418,6 +418,11 @@ def test_apps_extension_has_no_key_input_and_meets_rwd_rules():
             assert fields
             assert not any('type="password"' in field for field in fields)
             assert not re.search(r"(?i)api[ _-]?key|token|secret|password", " ".join(fields))
+        elif js_file.name == "index.js":
+            assert len(fields) == 1
+            assert 'type="password"' in fields[0] and 'helpFor("apps.provider_key"' in fields[0]
+            assert 'role="checkbox" aria-checked=${enableOpenAI ? "true" : "false"}' in src
+            assert 'helpFor("apps.enable_openai"' in src
         else:
             assert not fields, f"{js_file.name} must never render an input/textarea for keys"
     css = (EXT_APPS / "style.css").read_text(encoding="utf-8")

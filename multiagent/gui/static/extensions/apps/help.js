@@ -9,7 +9,7 @@ export const HELP = {
     "more": [
       "See whether each tool is installed, signed in or configured with a key, enabled, and using its permission template.",
       "In simple mode, each card shows its status and next step; open Details for technical data.",
-      "The app never asks for or writes secret keys. An executor starts only when you activate it."
+      "You can save a Gemini or OpenAI key here. An executor starts only when you activate it."
     ]
   },
   "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, ACP data, and file choices.", "Open this group to check the app again."]},
@@ -36,7 +36,7 @@ export const HELP = {
     "title": "Models",
     "hint": "Gemini, OpenAI, and Ollama use the same layout.",
     "more": [
-      "For Gemini and OpenAI, it shows the setting name in the local file, never the key value.",
+      "For Gemini and OpenAI, you can save a key on this computer. Its value is never read back into the page.",
       "For Ollama, it shows whether the local service responds and its version."
     ]
   },
@@ -72,16 +72,31 @@ export const HELP = {
     "more": [
       "An antivirus or proxy that inspects TLS can make verification fail. With system certificates, the connection uses this computer's certificate store.",
       "This is your choice and is recorded. It applies to all providers, not executors.",
-      "“Use the usual certificates” restores the certificates included with the clients. Choosing your own .pem file is an advanced setting in .local/.env."
+      "“Use the usual certificates” restores the certificates included with the clients. Choosing your own certificate file is an advanced setting."
     ]
   },
   "apps.advanced_step": {
     "title": "Advanced-mode steps",
     "hint": "This step changes a settings file, so it is available in advanced mode.",
     "more": [
-      "Enabling a model and adding an API key change files on this computer.",
-      "Turn on advanced mode in Settings to see the exact lines. The viewer never edits those files for you."
+      "Enabling a model changes a file on this computer.",
+      "Turn on advanced mode in Settings to see the exact line. Provider keys can be saved here in either mode."
     ]
+  },
+  "apps.provider_key": {
+    "title": "Provider API key",
+    "hint": "Enter a Gemini or OpenAI key to save it on this computer.",
+    "more": ["The key stays on this computer and is never sent back by the app.", "It is cleared from this field when you save or close the card. Restart the app to use it."]
+  },
+  "apps.enable_openai": {
+    "title": "Enable OpenAI",
+    "hint": "Choose explicitly whether saving this key also enables OpenAI.",
+    "more": ["Leaving this option off keeps the current OpenAI setting. Turn it on to enable OpenAI when you save.", "Restart the app after saving."]
+  },
+  "apps.save_provider_key": {
+    "title": "Save key",
+    "hint": "Save the typed key on this computer.",
+    "more": ["Only the chosen provider key is changed. The key is never shown again after saving.", "Restart the app before checking the connection."]
   },
   "apps.copy": {
     "title": "Copy lines",
