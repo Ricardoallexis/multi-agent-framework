@@ -128,6 +128,8 @@ class ReviewChainServices:
                 if error.status != 404:
                     raise
         return {"plan": planned, "step": state["step"], "stop": state.get("stop"),
+                "round": state.get("round", 0), "rounds": planned.get("rounds", 0),
+                "reviewer_task_id": state.get("reviewer_task_id", planned["reviewer"]["task_id"]),
                 "detail": state.get("detail"), "sensitive": state.get("sensitive") or [],
                 "analysis_task_id": analysis_id, "analysis_result": result}
 
@@ -137,11 +139,23 @@ class ReviewChainServices:
             task = store.get_task(author_id, conn=conn)
             if task is None:
                 return
+            if kind == _STATE:
+                terminal = conn.execute("SELECT type FROM team_events WHERE task_id=? AND type IN (?,?) "
+                                        "ORDER BY seq DESC LIMIT 1", (author_id, _STATE, _STOPPED)).fetchone()
+                if terminal and terminal["type"] == _STOPPED:
+                    return
+                planned = conn.execute("SELECT seq FROM team_events WHERE task_id=? AND type=? ORDER BY seq LIMIT 1",
+                                       (author_id, _PLANNED)).fetchone()
+                last = conn.execute("SELECT payload_json FROM team_events WHERE task_id=? AND type=? "
+                                    "ORDER BY seq DESC LIMIT 1", (author_id, _STATE)).fetchone()
+                previous = json.loads(last["payload_json"] or "{}") if last else {}
+                payload = {"round": previous.get("round", 0), "plan_ref": planned["seq"] if planned else None,
+                           **payload}
             store.append_event(conn, kind, actor=_ACTOR, group_id=task["group_id"], task_id=author_id,
                                payload=payload)
 
     def plan(self, author_id: str, reviewer_id: str, reviewer_executor_id: str, reviewer_model: str | None,
-             *, actor: str, confirmed_ref: str | None = None) -> dict[str, Any]:
+             *, actor: str, confirmed_ref: str | None = None, rounds: int = 0) -> dict[str, Any]:
         self.require_coordinator()
         existing = self.status(author_id)
         if existing is not None:
@@ -151,13 +165,16 @@ class ReviewChainServices:
         author_route = routes[-1] if routes else {}
         folder_id = (task.get("continuity") or {}).get("folder_id")
         permission = "write" if task["file_scope"] else "read"
+        folder_path = None
         if folder_id:
-            permission = self.services.project_folders.resolve_for_launch(folder_id)["permission"]
+            folder = self.services.project_folders.resolve_for_launch(folder_id)
+            permission, folder_path = folder["permission"], folder["path"]
         plan = {"reviewer": {"executor_id": reviewer_executor_id, "model": reviewer_model,
                              "task_id": reviewer_id},
                 "author": {"executor_id": author_route.get("executor_id"),
                            "model": author_route.get("model")},
-                "folder_id": folder_id, "permission": permission, "analyze": True,
+                "folder_id": folder_id, "folder_path": folder_path, "permission": permission,
+                "analyze": True, "rounds": rounds,
                 "actor": actor, "confirmed_at": datetime.now(timezone.utc).isoformat(),
                 "confirmation_ref": confirmed_ref,
                 "continuity": self.services.gui_settings.resolve("continuity")}
@@ -172,7 +189,8 @@ class ReviewChainServices:
         return self.status(author_id)
 
     def stop_reason(self, author_id: str, reason: str, detail: str | None = None) -> None:
-        if self.status(author_id) is None:
+        chain = self.status(author_id)
+        if chain is None:
             return
         store = self.services.tasks.store
         with store.transaction() as conn:
@@ -186,36 +204,70 @@ class ReviewChainServices:
                 if row["type"] == _STOPPED or state.get("step") in ("stopped", "waiting_person"):
                     return
             store.append_event(conn, _STATE, actor=_ACTOR, group_id=task["group_id"], task_id=author_id,
-                               payload={"step": "waiting_person", "stop": reason, "detail": detail})
+                               payload={"step": "waiting_person", "stop": reason, "detail": detail,
+                                        "round": chain["round"],
+                                        "plan_ref": conn.execute("SELECT seq FROM team_events WHERE task_id=? AND "
+                                                                 "type=? ORDER BY seq LIMIT 1",
+                                                                 (author_id, _PLANNED)).fetchone()["seq"]})
 
     def stop(self, author_id: str) -> dict[str, Any]:
-        chain = self.status(author_id)
-        if chain is None:
+        if self.status(author_id) is None:
             raise ServiceError("chain_not_found", "This launch has no review chain.", status=404)
-        if chain["step"] != "stopped":
-            self._write(author_id, _STOPPED, {"step": "stopped", "stop": "stopped_by_person"})
-        running_elsewhere = False
         with self._chain_lock(author_id):
             chain = self.status(author_id)
-            for task_id in (chain["plan"]["reviewer"]["task_id"], chain.get("analysis_task_id")):
+            if chain is None:
+                raise ServiceError("chain_not_found", "This launch has no review chain.", status=404)
+            was_applying = chain["step"] == "applying"
+            if chain["step"] != "stopped":
+                self._write(author_id, _STOPPED, {"step": "stopped", "stop": "stopped_by_person"})
+            running_elsewhere = False
+            for task_id in (chain["reviewer_task_id"], chain.get("analysis_task_id"),
+                            author_id if was_applying else None):
                 if not task_id:
                     continue
                 try:
-                    task = self.services.tasks.get_task(task_id)
-                    if task["state"] == "running":
-                        local = self.services.executors.background.get(task_id)
-                        if local is None:
-                            # Its owner must be allowed to submit the result before this chain stops.
-                            running_elsewhere = True
-                            continue
-                        self.services.executors.background.cancel(task_id)
-                    if task["state"] in ("open", "claimed", "running", "paused", "needs_changes"):
-                        self.services.tasks.transition(task_id, "cancel", actor=_ACTOR,
-                                                       cause="review chain stopped by person",
-                                                       expected_revision=task["revision"])
+                    running_elsewhere = self._cancel_step(task_id) or running_elsewhere
                 except ServiceError:
                     _LOG.exception("Could not cancel review-chain step %s", task_id)
         return {**self.status(author_id), "stopped": True, "running_elsewhere": running_elsewhere}
+
+    def _cancel_step(self, task_id: str) -> bool:
+        task = self.services.tasks.get_task(task_id)
+        if task["state"] == "running":
+            local = self.services.executors.background.get(task_id)
+            if local is None:
+                # Its owner must be allowed to submit the result before this chain stops.
+                return True
+            self.services.executors.background.cancel(task_id)
+        if task["state"] in ("open", "claimed", "running", "paused", "needs_changes"):
+            self.services.tasks.transition(task_id, "cancel", actor=_ACTOR,
+                                           cause="review chain stopped by person",
+                                           expected_revision=task["revision"])
+        return False
+
+    def _cancel_started_step(self, author_id: str, task_id: str) -> None:
+        with self._chain_lock(author_id):
+            if self.status(author_id)["step"] == "stopped":
+                try:
+                    self._cancel_step(task_id)
+                except ServiceError:
+                    _LOG.exception("Could not cancel stopped review-chain step %s", task_id)
+
+    def _launch_step(self, author_id: str, task_id: str, executor_id: str,
+                     model: str | None, actor: str, step: str) -> None:
+        with self._chain_lock(author_id):
+            chain = self.status(author_id)
+            if chain["step"] != step or chain["stop"]:
+                if chain["step"] == "stopped":
+                    self._cancel_started_step(author_id, task_id)
+                return
+        try:
+            self.services.executors.run_task(task_id, executor_id, model, actor=actor)
+        except ServiceError:
+            if self.status(author_id)["step"] != "stopped":
+                raise
+        finally:
+            self._cancel_started_step(author_id, task_id)
 
     def _author_of(self, task_id: str) -> str | None:
         with self.services.tasks.store.db.connect() as conn:
@@ -225,8 +277,12 @@ class ReviewChainServices:
             plan = json.loads(row["payload_json"] or "{}")
             author_id = row["task_id"]
             analysis = self.status(author_id)
-            if task_id in (plan.get("reviewer", {}).get("task_id"),
-                           analysis.get("analysis_task_id") if analysis else None):
+            related = {plan.get("reviewer", {}).get("task_id"),
+                       analysis.get("analysis_task_id") if analysis else None}
+            if analysis:
+                related.add(analysis.get("reviewer_task_id"))
+                related.update(event["payload"].get("reviewer_task_id") for event in self._events(author_id))
+            if task_id in related:
                 return author_id
         return None
 
@@ -241,6 +297,11 @@ class ReviewChainServices:
                 self.stop_reason(author_id, "restart")
                 return
             if author_id == task_id:
+                chain = self.status(author_id)
+                if chain and chain["step"] == "applying":
+                    threading.Thread(target=self._dispatch, args=(author_id, task_id), daemon=True,
+                                     name="review-chain-dispatch").start()
+                    return
                 task = self.services.tasks.get_task(task_id)
                 attempts = self.services.executors.status(task_id)["task"].get("attempts") or []
                 if task["state"] == "paused" and attempts and attempts[-1].get("outcome") == "quota_exhausted":
@@ -268,12 +329,15 @@ class ReviewChainServices:
 
     def _advance(self, author_id: str, task_id: str) -> None:
         chain = self.status(author_id)
-        if chain is None or chain["stop"] or chain["step"] not in ("reviewing", "analyzing"):
+        if chain is None or chain["stop"] or chain["step"] not in ("reviewing", "applying", "analyzing"):
             return
         plan = chain["plan"]
         author = self.services.tasks.get_task(author_id)
         if self.services.tasks.get_group(author["group_id"])["lifecycle_state"] == "closed":
             self.stop_reason(author_id, "out_of_plan", "The task group closed.")
+            return
+        if chain["step"] == "applying":
+            self._finish_round(author_id, task_id, chain, author)
             return
         if author["state"] != "submitted":
             self.stop_reason(author_id, "quota" if author["state"] == "paused" else
@@ -291,9 +355,18 @@ class ReviewChainServices:
         if folder_id != plan["folder_id"]:
             self.stop_reason(author_id, "out_of_plan")
             return
-        if folder_id and self.services.project_folders.resolve_for_launch(folder_id)["permission"] != plan["permission"]:
-            self.stop_reason(author_id, "permission")
-            return
+        if folder_id:
+            try:
+                folder = self.services.project_folders.resolve_for_launch(folder_id)
+            except ServiceError:
+                self.stop_reason(author_id, "out_of_plan")
+                return
+            if "folder_path" in plan and folder["path"] != plan["folder_path"]:
+                self.stop_reason(author_id, "out_of_plan")
+                return
+            if folder["permission"] != plan["permission"]:
+                self.stop_reason(author_id, "permission")
+                return
         if chain["step"] == "analyzing":
             if task_id == chain["analysis_task_id"]:
                 analysis = self.services.tasks.get_task(task_id)
@@ -312,7 +385,7 @@ class ReviewChainServices:
                 else:
                     self.stop_reason(author_id, "failed")
             return
-        if task_id != plan["reviewer"]["task_id"]:
+        if task_id != chain["reviewer_task_id"]:
             return
         reviewer = self.services.tasks.get_task(task_id)
         reviewer_routes = self.services.executors.status(task_id)["task"].get("routings") or []
@@ -339,20 +412,28 @@ class ReviewChainServices:
             self.stop_reason(author_id, "reviewer_" + verdict if verdict in ("blocked", "failed") else
                              "reviewer_unknown")
             return
+        if verdict == "needs_changes" and chain["round"] < chain["rounds"]:
+            self._start_round(author_id, chain, author, reviewer, reviewed)
+            return
         executor_id = plan["author"]["executor_id"]
         if not self.services.review_requests.enforces_read_only(executor_id):
             self.stop_reason(author_id, "no_read_only")
             return
         analysis_id = (author_id + "-analysis-" + str(author["attempt"]))[:128]
         store = self.services.tasks.store
-        with store.transaction() as conn:
-            last = conn.execute("SELECT payload_json FROM team_events WHERE task_id=? AND type IN (?,?) "
-                                "ORDER BY seq DESC LIMIT 1", (author_id, _STATE, _STOPPED)).fetchone()
-            state = {"step": "reviewing", **json.loads(last["payload_json"] or "{}") } if last else {"step": "reviewing"}
-            if state.get("step") != "reviewing" or state.get("stop"):
-                return
-            store.append_event(conn, _STATE, actor=_ACTOR, group_id=author["group_id"], task_id=author_id,
-                               payload={"step": "analyzing", "analysis_task_id": analysis_id})
+        with self._chain_lock(author_id):
+            with store.transaction() as conn:
+                last = conn.execute("SELECT payload_json FROM team_events WHERE task_id=? AND type IN (?,?) "
+                                    "ORDER BY seq DESC LIMIT 1", (author_id, _STATE, _STOPPED)).fetchone()
+                state = {"step": "reviewing", **json.loads(last["payload_json"] or "{}") } if last else {"step": "reviewing"}
+                if state.get("step") != "reviewing" or state.get("stop"):
+                    return
+                store.append_event(conn, _STATE, actor=_ACTOR, group_id=author["group_id"], task_id=author_id,
+                                   payload={"step": "analyzing", "analysis_task_id": analysis_id,
+                                            "round": chain["round"],
+                                            "plan_ref": conn.execute("SELECT seq FROM team_events WHERE task_id=? AND "
+                                                                     "type=? ORDER BY seq LIMIT 1",
+                                                                     (author_id, _PLANNED)).fetchone()["seq"]})
         if self.status(author_id)["step"] != "analyzing":
             return
         objective = ("Do not change files. Read the review of your work. In summary, explain to the person in plain "
@@ -372,18 +453,101 @@ class ReviewChainServices:
         except ServiceError as error:
             if error.status != 409:
                 raise
+        self._launch_step(author_id, analysis_id, executor_id, plan["author"]["model"], _ACTOR,
+                          "analyzing")
+
+    def _start_round(self, author_id: str, chain: dict[str, Any], author: dict[str, Any],
+                     reviewer: dict[str, Any], reviewed: dict[str, Any]) -> None:
+        from .tasks import review_task
+        plan = chain["plan"]
+        number = chain["round"] + 1
         with self._chain_lock(author_id):
-            if self.status(author_id)["step"] == "stopped":
-                self.services.tasks.transition(analysis_id, "cancel", actor=_ACTOR)
+            current = self.status(author_id)
+            if current["step"] != "reviewing" or current["stop"] or current["round"] != chain["round"]:
                 return
-        self.services.executors.run_task(analysis_id, executor_id, plan["author"]["model"], actor=_ACTOR)
-        if self.status(author_id)["step"] == "stopped":
+            self._write(author_id, _STATE, {"step": "applying", "round": number,
+                                            "reviewer_task_id": reviewer["id"]})
+            if self.status(author_id)["step"] != "applying":
+                return
+            with self.services.tasks.store.db.connect() as conn:
+                event = conn.execute("SELECT seq FROM team_events WHERE task_id=? AND type=? ORDER BY seq LIMIT 1",
+                                     (author_id, _PLANNED)).fetchone()
+            confirmed = datetime.fromisoformat(plan["confirmed_at"].replace("Z", "+00:00"))
+            cause = (f"Round {number} of {chain['rounds']}, confirmed by the person at "
+                     f"{confirmed.astimezone().strftime('%H:%M')} (event {event['seq']})")
             try:
-                task = self.services.tasks.get_task(analysis_id)
-                if task["state"] == "running":
-                    self.services.executors.background.cancel(analysis_id)
+                review_task(self.services.tasks, author_id, "request_changes", actor=plan["actor"],
+                            cause=cause, expected_revision=author["revision"],
+                            result_refs=[result_ref(reviewer["id"], reviewed["attempt"])])
+            except ServiceError as error:
+                self.stop_reason(author_id, "out_of_plan", error.code)
+                return
+            if self.status(author_id)["step"] == "stopped":
+                self._cancel_started_step(author_id, author_id)
+                return
+        self._launch_step(author_id, author_id, plan["author"]["executor_id"],
+                          plan["author"]["model"], plan["actor"], "applying")
+
+    def _finish_round(self, author_id: str, task_id: str, chain: dict[str, Any],
+                      author: dict[str, Any]) -> None:
+        if task_id != author_id:
+            return
+        plan = chain["plan"]
+        attempts = self.services.executors.status(author_id)["task"].get("attempts") or []
+        if author["state"] != "submitted":
+            outcome = attempts[-1].get("outcome") if attempts else None
+            reason = ("quota" if outcome == "quota_exhausted" else
+                      "author_blocked" if outcome in ("permission_blocked", "blocked_open_session") or
+                      author.get("waiting") else "author_failed")
+            self.stop_reason(author_id, reason)
+            return
+        try:
+            result = self.services.envelopes.get_result(author_id)
+        except ServiceError:
+            self.stop_reason(author_id, "author_failed")
+            return
+        if result.get("verdict") in ("blocked", "failed"):
+            self.stop_reason(author_id, "author_" + result["verdict"])
+            return
+        paths = sensitive_paths(result, Path(self.services.settings.data_dir))
+        if paths:
+            self.stop_reason(author_id, "sensitive_path", paths[0])
+            return
+        routes = self.services.executors.status(author_id)["task"].get("routings") or []
+        route = routes[-1] if routes else {}
+        if (route.get("executor_id"), route.get("model")) != (
+                plan["author"]["executor_id"], plan["author"]["model"]):
+            self.stop_reason(author_id, "quota" if any(a.get("outcome") == "quota_exhausted" for a in attempts)
+                             else "out_of_plan")
+            return
+        folder_id = (author.get("continuity") or {}).get("folder_id")
+        if folder_id != plan["folder_id"]:
+            self.stop_reason(author_id, "out_of_plan")
+            return
+        if folder_id:
+            try:
+                folder = self.services.project_folders.resolve_for_launch(folder_id)
             except ServiceError:
-                _LOG.exception("Could not cancel stopped analysis %s", analysis_id)
+                self.stop_reason(author_id, "out_of_plan")
+                return
+            if "folder_path" in plan and folder["path"] != plan["folder_path"]:
+                self.stop_reason(author_id, "out_of_plan")
+                return
+            if folder["permission"] != plan["permission"]:
+                self.stop_reason(author_id, "permission")
+                return
+        with self._chain_lock(author_id):
+            if self.status(author_id)["step"] != "applying":
+                return
+            asked = self.services.review_requests.request_review(author_id, actor=plan["actor"])
+            reviewer_id = asked["review_task_id"]
+            self._write(author_id, _STATE, {"step": "reviewing", "round": chain["round"],
+                                            "reviewer_task_id": reviewer_id})
+            if self.status(author_id)["step"] == "stopped":
+                self._cancel_started_step(author_id, reviewer_id)
+                return
+        self._launch_step(author_id, reviewer_id, plan["reviewer"]["executor_id"],
+                          plan["reviewer"]["model"], _ACTOR, "reviewing")
 
     def _allowed_candidate(self, task: dict[str, Any], executor_id: str | None,
                            plan: dict[str, Any]) -> bool:
@@ -414,12 +578,15 @@ class ReviewChainServices:
                 continue
             if not self.services.review_requests.enforces_read_only(candidate):
                 continue
-            if self.status(author_id)["step"] == "stopped":
-                return False
+            with self._chain_lock(author_id):
+                if self.status(author_id)["step"] == "stopped":
+                    return False
             try:
                 self.services.executors.handoff_task(task_id, candidate, actor=plan["actor"], run=True)
+                self._cancel_started_step(author_id, task_id)
                 return True
             except ServiceError:
+                self._cancel_started_step(author_id, task_id)
                 _LOG.info("Read-only candidate could not take review step %s", task_id, exc_info=True)
         return False
 
@@ -431,10 +598,10 @@ class ReviewChainServices:
                                                           (_PLANNED,))]
         for author_id in ids:
             chain = self.status(author_id)
-            if chain is None or chain["step"] not in ("reviewing", "analyzing") or chain["stop"]:
+            if chain is None or chain["step"] not in ("reviewing", "applying", "analyzing") or chain["stop"]:
                 continue
-            step_id = (chain["plan"]["reviewer"]["task_id"] if chain["step"] == "reviewing"
-                       else chain["analysis_task_id"])
+            step_id = (chain["reviewer_task_id"] if chain["step"] == "reviewing" else
+                       author_id if chain["step"] == "applying" else chain["analysis_task_id"])
             if step_id:
                 try:
                     step = self.services.tasks.get_task(step_id)

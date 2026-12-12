@@ -63,6 +63,7 @@ class ExecutorReviewBody(BaseModel):
     launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     confirmed: StrictBool = False
     analyze: StrictBool = False
+    rounds: StrictInt = Field(default=0, ge=0, le=5)
     accept_quota_warning: StrictBool = False
 
 
@@ -479,6 +480,9 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         if body.confirmed is not True:
             raise ServiceError("confirmation_required", "Confirm the executor, model and quota before launching.",
                                status=409, details={"field": "confirmed"})
+        if body.rounds and not body.analyze:
+            raise ServiceError(INVALID_REQUEST, "Automatic rounds require an analyzed review chain.", status=422,
+                               details={"field": "analyze"})
         author = _launch_author(task_id)
         model, effort = _routing(body.executor_id, body.model, body.effort)
         reviewer = _newest_reviewer(task_id, author, current_only=True) if author["attempt"] else None
@@ -500,7 +504,8 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         await anyio.to_thread.run_sync(lambda: services.executors._executor(body.executor_id))
         if body.analyze:
             services.review_chain.plan(task_id, review_task_id(task_id, author["attempt"]),
-                                       body.executor_id, model, actor=REVIEW_ACTOR, confirmed_ref=body.launch_ref)
+                                       body.executor_id, model, actor=REVIEW_ACTOR, confirmed_ref=body.launch_ref,
+                                       rounds=body.rounds)
             if not services.review_requests.enforces_read_only(body.executor_id):
                 services.review_chain.stop_reason(task_id, "no_read_only")
                 raise ServiceError("no_read_only", "This executor cannot enforce a read-only review.", status=409)
