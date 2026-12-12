@@ -418,7 +418,9 @@ def test_apps_key_names_break_at_underscores_without_changing_copied_text():
     assert "word-break: normal" in key_rule and "overflow-wrap: normal" in key_rule
     assert 'return html`<span class="apps-key-name">${provider}_<wbr />API_<wbr />KEY</span>`' in apps_js
     assert "navigator.clipboard.writeText(text)" in apps_js
-    assert "text=${`${action.setting}=`}" in apps_js
+    # GUI5-T43: the key form replaced the copied «NAME=» line; copy blocks still copy the raw text
+    # and only the shown text gets the underscore break points.
+    assert '<pre class="data">${settingText(text)}</pre>' in apps_js
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")

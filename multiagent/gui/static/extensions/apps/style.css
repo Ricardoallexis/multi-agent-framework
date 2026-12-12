@@ -217,7 +217,7 @@
 }
 
 .apps-key-entry input { flex: 1; }
-.apps-key-toggle[aria-checked="true"] { border-color: currentColor; font-weight: 700; }
+.apps-key-toggle[aria-checked="true"] { border-color: currentColor; font-weight: 600; }
 .apps-key-choice .apps-step-text { margin-top: 4px; }
 .apps-key-form .btn { min-height: 44px; }
 
