@@ -22,4 +22,33 @@ elif not EDGE_REQUESTED:
 else:
     _REASON = ""
 
-needs_edge = pytest.mark.skipif(bool(_REASON), reason=_REASON or "Edge is available")
+EDGE_ACTIVE_REASON = "Edge is available"
+needs_edge = pytest.mark.skipif(bool(_REASON), reason=_REASON or EDGE_ACTIVE_REASON)
+
+# CI-T05: the one way every Edge script closes its browser. ``browser.kill()`` alone closes nothing on Windows (the
+# process node starts exits and leaves the real Edge under another PID), so it asks Edge to quit over the DevTools
+# protocol (``Browser.close`` on the browser socket), waits up to 3 s for the debugging port to go quiet, and then
+# kills the spawned process as well. A script puts this in front of its code and calls ``await closeEdge(browser, port)``.
+EDGE_CLOSE_JS = r"""
+      async function closeEdge(browser, port) {
+        const base = `http://127.0.0.1:${port}/json/version`;
+        try {
+          const version = await (await fetch(base, {signal: AbortSignal.timeout(1000)})).json();
+          const socket = new WebSocket(version.webSocketDebuggerUrl);
+          await new Promise((resolve, reject) => {
+            const timer = setTimeout(() => reject(new Error("browser socket")), 1000);
+            socket.onopen = () => { clearTimeout(timer); resolve(); };
+            socket.onerror = () => { clearTimeout(timer); reject(new Error("browser socket")); };
+          });
+          socket.send(JSON.stringify({id: 1, method: "Browser.close"}));
+          const deadline = Date.now() + 3000;
+          while (Date.now() < deadline) {
+            try { await fetch(base, {signal: AbortSignal.timeout(300)}); }
+            catch { break; }
+            await new Promise((resolve) => setTimeout(resolve, 100));
+          }
+          try { socket.close(); } catch { /* already closed */ }
+        } catch { /* Edge is already gone or never answered */ }
+        browser.kill();
+      }
+"""

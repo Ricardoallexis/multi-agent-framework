@@ -100,3 +100,7 @@ Repository = "https://github.com/Ricardoallexis/multi-agent-framework"
 Issues = "https://github.com/Ricardoallexis/multi-agent-framework/issues"
 Documentation = "https://github.com/Ricardoallexis/multi-agent-framework/tree/main/docs"
 Changelog = "https://github.com/Ricardoallexis/multi-agent-framework/blob/main/CHANGELOG.md"
+
+[tool.pytest.ini_options]
+# CI-T05: keep the folders of failed tests only; a passing test's tmp_path is removed when it ends.
+tmp_path_retention_policy = "failed"

@@ -48,3 +48,40 @@ def _no_real_gui_token(monkeypatch, _gui_token_folder):
     """No test reads or writes the person's GUI token (~/.multiagent/gui-token): settings without a token file
     take a throwaway one. A test that needs its own file, or the default path, sets or removes GUI_TOKEN_FILE."""
     monkeypatch.setenv("GUI_TOKEN_FILE", str(_gui_token_folder / "gui-token"))
+
+
+# ---- CI-T05: headless Edge never outlives its test or its session (MAF_EDGE=1 on Windows only) ---------------------------
+
+
+def pytest_sessionstart(session):
+    from edge_sweep import active, sweep_orphans, write_owner
+
+    if not active():
+        return
+    sweep_orphans()  # Edge left by a run that was stopped; first, because the basetemp below may be wiped
+    write_owner(session.config._tmp_path_factory.getbasetemp())
+
+
+def pytest_sessionfinish(session, exitstatus):
+    from edge_sweep import active, kill_tree, list_edge_processes, select_in_folder
+
+    if not active():
+        return
+    base = session.config._tmp_path_factory.getbasetemp()
+    kill_tree(select_in_folder(list_edge_processes(), base))
+
+
+@pytest.fixture(autouse=True)
+def _edge_sweep(request):
+    """CI-T05: after an Edge test, close the headless Edge left inside its tmp_path (failed or timed-out test).
+
+    It runs before pytest removes the folder (an open profile cannot be removed). It costs nothing when Edge closed itself."""
+    from edge_gate import EDGE_ACTIVE_REASON
+    from edge_sweep import active, sweep_folder
+
+    if not active() or not any(m.kwargs.get("reason") == EDGE_ACTIVE_REASON for m in request.node.iter_markers("skipif")):
+        yield
+        return
+    folder = request.getfixturevalue("tmp_path")
+    yield
+    sweep_folder(folder)

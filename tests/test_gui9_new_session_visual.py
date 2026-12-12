@@ -73,7 +73,7 @@ def test_where_names_normal_and_sensitive_office_areas_in_dom():
     assert "Bakery" in sensitive and "Front (Sensitive · Local only)" in sensitive
 
 
-from edge_gate import EDGE, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
 
 
 def test_home_composer_recent_cards_and_responsive_fit():
@@ -264,11 +264,11 @@ def test_recent_card_browser_focus_target_and_column_widths(tmp_path):
           two:await load(2,1280,800),mobile:await load(2,390,844)}));
       } finally {
         ws?.close();
-        browser.kill();
+        await closeEdge(browser, port);
       }
     """
     result = subprocess.run(
-        [NODE, "--input-type=module", "-e", script, str(CSS), str(EDGE), str(tmp_path / "edge-profile")],
+        [NODE, "--input-type=module", "-e", EDGE_CLOSE_JS + script, str(CSS), str(EDGE), str(tmp_path / "edge-profile")],
         capture_output=True, text=True, encoding="utf-8", timeout=45,
     )
     assert result.returncode == 0, result.stderr

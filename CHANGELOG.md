@@ -346,6 +346,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- Tests: browser tests close their headless Edge over DevTools, sweep any Edge left by a failed, timed-out or stopped run, and delete the folders of passing tests (CI-T05).
 - The project page's "⋯" menu now closes with Esc and gives the focus back to its button.
 - In simple mode, a model that is not available (no key, or a local service that is stopped) now says "Not available" with a "See what is missing" step that opens its Details, instead of "Sign in needed"; the recipe reason text names "New chat".
 - The project page of a folder explains its tabs and buttons like every other screen; the board link buttons no longer claim to be plain navigation.

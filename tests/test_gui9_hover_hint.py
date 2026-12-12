@@ -15,7 +15,7 @@ from multiagent.gui import STATIC_DIR
 HELP = STATIC_DIR / "js" / "help.js"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-from edge_gate import EDGE, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
 
 
 def run_node(script: str):
@@ -562,12 +562,12 @@ def test_new_session_composer_focus_keeps_controls_unobstructed_and_help_toggle_
         console.log(JSON.stringify(cases));
       } finally {
         ws?.close();
-        browser.kill();
+        await closeEdge(browser, port);
         httpServer.close();
       }
     """
     result = subprocess.run(
-        [NODE, "--input-type=module", "-e", script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-hover-hint-profile")],
+        [NODE, "--input-type=module", "-e", EDGE_CLOSE_JS + script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-hover-hint-profile")],
         capture_output=True, text=True, encoding="utf-8", timeout=90,
     )
     assert result.returncode == 0, result.stderr

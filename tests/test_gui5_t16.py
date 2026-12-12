@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 STATIC = ROOT / "multiagent" / "gui" / "static"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-from edge_gate import EDGE, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
 
 
 @needs_node
@@ -95,7 +95,7 @@ def test_context_controls_and_help_reachable_in_both_modes_with_or_without_offic
 # `resize(width, height)` sets the viewport; its first call opens the one page that holds the style sheets, since parsing
 # them again for a new page took about 0.3 s per case. `load(markup, selector)` gives each case a new <body> with its markup,
 # so nothing of the case before stays on the page, and its text keeps its accents and symbols.
-EDGE_BOOT = r"""
+EDGE_BOOT = EDGE_CLOSE_JS + r"""
       import { spawn } from "node:child_process";
       import { readFileSync } from "node:fs";
       import { createServer } from "node:net";
@@ -164,7 +164,7 @@ EDGE_BOOT = r"""
 """
 EDGE_END = r"""
         console.log(JSON.stringify(cases));
-      } finally { ws?.close(); browser.kill(); }
+      } finally { ws?.close(); await closeEdge(browser, port); }
 """
 
 

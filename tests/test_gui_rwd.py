@@ -440,7 +440,7 @@ def test_apps_key_setting_copy_value_is_exact():
     assert json.loads(run.stdout) == {"setting": "GEMINI_API_KEY", "copied": "GEMINI_API_KEY="}
 
 
-from edge_gate import EDGE, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
@@ -754,12 +754,12 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
           try { await send("Browser.close"); } catch { /* Edge may have already closed. */ }
         }
         ws?.close();
-        browser.kill();
+        await closeEdge(browser, port);
         httpServer.close();
       }
     """
     result = subprocess.run(
-        [NODE, "--input-type=module", "-e", script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-topbar-profile")],
+        [NODE, "--input-type=module", "-e", EDGE_CLOSE_JS + script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-topbar-profile")],
         capture_output=True, text=True, encoding="utf-8", timeout=60,
     )
     assert result.returncode == 0, result.stderr
@@ -1053,12 +1053,12 @@ def test_empty_new_session_with_recent_folders_and_the_global_list_fits_at_deskt
           try { await send("Browser.close"); } catch { /* Edge may have already closed. */ }
         }
         ws?.close();
-        browser.kill();
+        await closeEdge(browser, port);
         httpServer.close();
       }
     """
     result = subprocess.run(
-        [NODE, "--input-type=module", "-e", script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-new-profile")],
+        [NODE, "--input-type=module", "-e", EDGE_CLOSE_JS + script, str(STATIC_DIR), str(EDGE), str(tmp_path / "edge-new-profile")],
         capture_output=True, text=True, encoding="utf-8", timeout=120,
     )
     assert result.returncode == 0, result.stderr
