@@ -2059,22 +2059,27 @@ function SingleExecutorSession({
   // name (a 404 before the task exists, or any other error then, changes nothing on the screen); after it, the task the
   // POST names. At most once every 4 s, no read at once (the POST's answer brings the status), none once the task ends,
   // and a late read never takes a finished state back.
+  // CI-T06: the read that sees the end stops the timer itself, as GUI5-T49 does for the reviewer. The cleanup of the next
+  // draw runs a moment later, and a tick in between read the finished launch once more (seen on Linux, where short timers
+  // are exact).
   const taskState = tracking.data?.task?.state;
   const followId = launched?.task_id || (run?.ref ? launchTaskId(run.ref) : "");
   const answered = Boolean(launched);
   useEffect(() => {
     if (!followId || TRACK_FINAL_STATES.includes(taskState)) return undefined;
     let active = true;
+    let timer = null;
     const refresh = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
       (data) => {
         if (!active) return;
         const gate = followGate.current;   // UX-T16b: the read of the old, finished attempt (before the server moved) is not news
         if (gate !== null && TRACK_FINAL_STATES.includes(data?.task?.state) && (data.task.attempt ?? 0) <= gate) return;
+        if (TRACK_FINAL_STATES.includes(data?.task?.state)) { active = false; clearInterval(timer); }
         setTracking((prev) => (TRACK_FINAL_STATES.includes(prev.data?.task?.state) ? prev : { data, error: null }));
       },
       (failure) => { if (active && answered) setTracking((prev) => ({ data: prev.data, error: asError(failure) })); },
     );
-    const timer = setInterval(refresh, TRACK_POLL_MS);   // as the run thread: the GUI never polls every 2 s or faster
+    timer = setInterval(refresh, TRACK_POLL_MS);   // as the run thread: the GUI never polls every 2 s or faster
     return () => { active = false; clearInterval(timer); };
   }, [followId, answered, token, taskState]);
 

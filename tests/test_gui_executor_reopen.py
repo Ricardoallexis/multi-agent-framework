@@ -98,8 +98,8 @@ REOPEN = r"""
 """
 
 
-def scene(steps: str) -> dict:
-    return run_folder_scene(EXECUTOR + CLOCK + REOPEN.replace("__REF__", json.dumps(REF)) + steps)
+def scene(steps: str, clock: str = CLOCK) -> dict:
+    return run_folder_scene(EXECUTOR + clock + REOPEN.replace("__REF__", json.dumps(REF)) + steps)
 
 
 @needs_node
@@ -151,7 +151,20 @@ def test_a_finished_launch_reopens_with_the_persons_text_done_and_the_answer_and
 @needs_node
 @pytest.mark.parametrize("lang", ["en", "es"])
 def test_a_running_launch_reopens_working_with_its_time_and_is_read_every_4_s_until_it_ends(lang):
-    out = scene(r"""
+    check_running_launch(scene(RUNNING_LAUNCH.replace("__LANG__", json.dumps(lang))), lang)
+
+
+@needs_node
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_read_that_sees_the_end_stops_the_follow_at_once_even_with_the_short_steps_of_linux(lang):
+    # CI-T06: on Linux a 20 ms timer lasts 20 ms (on Windows ~31 ms), so the fake clock's next tick came before the cleanup
+    # of the draw that showed «Done» and the finished launch was read a sixth time. The same steps with 5 ms between ticks.
+    short = CLOCK.replace("await pause(20);", "await pause(5);")
+    assert short != CLOCK
+    check_running_launch(scene(RUNNING_LAUNCH.replace("__LANG__", json.dumps(lang)), clock=short), lang)
+
+
+RUNNING_LAUNCH = r"""
       freeze();
       const T = Date.now() - 192000;
       let status = statusOf(T);
@@ -172,7 +185,10 @@ def test_a_running_launch_reopens_working_with_its_time_and_is_read_every_4_s_un
       console.log(JSON.stringify({ first, working, done, after, console: consoleProblems,
         words: { working: t("new_session.track_working"), you: t("new_session.you_prefix") } }));
       render(null, root);
-    """.replace("__LANG__", json.dumps(lang)))
+"""
+
+
+def check_running_launch(out: dict, lang: str) -> None:
     words = out["words"]
     # Criterion 4: «Working · 3 min 12 s» from the attempt's start, then a read every 4 s (never faster) until it ends.
     first = out["first"]

@@ -357,6 +357,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- A launch's chat stops reading the task as soon as a read shows it finished, instead of reading it once more before the next draw; this failed the Linux CI, where short timers are exact (CI-T06).
 - The Coordinator model menu keeps its search visible and pinned on short windows; only the app popover keeps the larger height reserve (GUI5-T45b).
 - Tests: browser tests close their headless Edge over DevTools, sweep any Edge left by a failed, timed-out or stopped run, and delete the folders of passing tests (CI-T05).
 - The project page's "⋯" menu now closes with Esc and gives the focus back to its button.
