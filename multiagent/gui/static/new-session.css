@@ -245,6 +245,12 @@
 .ns-chain-plan, .ns-analysis, .ns-review-note, .ns-review-none, .ns-review-reviewed, .ns-review-parent, .ns-chain-line,
 .ns-decision-reason, .ns-decision-prompt { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .ns-chain-plan { margin: 8px 0; padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; }
+/* GUI5-T56: what one chain confirmation covers, as the launch card's list: one fact per row, wrapped inside the column. */
+.ns-chain-plan > p { margin: 0 0 8px; }
+.ns-chain-confirm { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0 0 8px; }
+.ns-chain-confirm .ns-answers { gap: 4px; min-width: 0; }
+.ns-chain-confirm .ns-answer, .ns-chain-confirm dd { min-width: 0; }
+.ns-chain-confirm-status { margin: 0; overflow-wrap: anywhere; }
 .ns-analysis { margin: 8px 0; }
 .ns-analysis-decisions { margin: 0 0 8px; padding-inline-start: 20px; }
 .ns-chain-line, .ns-decision-reason, .ns-review-reviewed { color: var(--muted); }

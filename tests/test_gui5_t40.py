@@ -261,7 +261,10 @@ def test_panel_proposes_copilot_to_a_codex_author_and_the_person_can_change_it(m
       click(ask(root));
       await waitUntil(() => Boolean(panel(root)) && Boolean(radio(root, "review-app", "copilot_cli")), 5000, "the panel");
       const proposed = { app: radio(root, "review-app", "copilot_cli").checked, codex: radio(root, "review-app", "codex_cli")?.checked ?? null,
-        model: radio(root, "review-model", "gpt-6-luna")?.checked ?? null, posts: askPosts().length, text: panel(root).textContent };
+        model: radio(root, "review-model", "gpt-6-luna")?.checked ?? null, posts: askPosts().length,
+        // GUI5-T56: the choice is the fieldsets of the panel; the box of the confirmation names every role's model in both modes.
+        text: allByClass(panel(root), "ns-review-choices").map((node) => node.textContent).join(" "),
+        confirm: byClass(panel(root), "ns-chain-confirm")?.textContent ?? "" };
       click(radio(root, "review-app", "codex_cli"));
       await pause(60);
       const changed = { app: radio(root, "review-app", "codex_cli").checked,
@@ -271,6 +274,7 @@ def test_panel_proposes_copilot_to_a_codex_author_and_the_person_can_change_it(m
       render(null, root);
     """.replace("__MODE__", json.dumps(mode)))
     assert out["proposed"]["app"] is True and out["proposed"]["codex"] is False and out["proposed"]["posts"] == 0
+    assert "gpt-6-luna" in out["proposed"]["confirm"] and "gpt-test" in out["proposed"]["confirm"]
     # The same app as the author is offered only with a model other than the author's.
     assert out["changed"]["app"] is True and out["changed"]["launch"] is False
     if mode == "advanced":
@@ -515,13 +519,17 @@ def test_basic_mode_shows_no_ids_models_or_the_word_executor_and_advanced_shows_
       await waitUntil(() => Boolean(ask(root)), 5000, "the ask button");
       click(ask(root));
       await waitUntil(() => Boolean(buttonNamed(root, "Start review")), 5000, "the panel");
-      const panelText = plain(panel(root));
+      // GUI5-T56: the panel without the box of the confirmation, which names every role's model in both modes.
+      const outsideConfirm = (node) => (node.nodeType === 3 ? node.data
+        : hasClass(node, "help-block") || hasClass(node, "ns-chain-confirm") ? "" : node.childNodes.map(outsideConfirm).join(" "));
+      const panelText = outsideConfirm(panel(root));
+      const confirmText = plain(byClass(panel(root), "ns-chain-confirm"));
       click(buttonNamed(root, "Start review"));
       await waitUntil(() => Boolean(line(root)), 5000, "the review line");
       reviewerState = "submitted";
       await advance(8000);
       await waitUntil(() => Boolean(rvAnswer(root)), 5000, "the answer");
-      console.log(JSON.stringify({ panel: panelText, all: reviewText(root) }));
+      console.log(JSON.stringify({ panel: panelText, confirm: confirmText, all: reviewText(root) }));
       render(null, root);
     """.replace("__MODE__", json.dumps(mode)))
     for text in (out["panel"], out["all"]):
@@ -529,6 +537,9 @@ def test_basic_mode_shows_no_ids_models_or_the_word_executor_and_advanced_shows_
         assert ("gpt-6-luna" in text) is model_shown
         assert ("gpt-test" in text) is False
     assert "Copilot" in out["panel"]
+    confirm = out["confirm"]
+    assert "gpt-6-luna" in confirm and "gpt-test" in confirm
+    assert "_cli" not in confirm and "executor" not in confirm.lower() and "gui-executor" not in confirm
 
 
 # --- geometry --------------------------------------------------------------------------------------------------------

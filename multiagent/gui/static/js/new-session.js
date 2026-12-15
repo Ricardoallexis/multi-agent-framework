@@ -36,6 +36,7 @@ import {
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
   effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, usableModel,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
+  chainConfirmSummary,   // GUI5-T56
   recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
@@ -1347,6 +1348,35 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
   return html`${offer.show || error ? box : null}${extra}`;
 }
 
+// GUI5-T56: what one chain confirmation covers, above «Start review» and above «Confirm», in both modes: the app and model of
+// the author, of its analysis and of the reviewer, the folder and its permission (or none), each app's measured quota with the
+// age of its measurement, and the rounds with the most turns. It is the only place simple mode names the models. While the
+// folder or the apps are read it says so (and the confirmation waits); a folder that could not be read is «Unavailable», and
+// «Read again» repeats the same reads.
+function ChainConfirm({ summary, simple, busy = false, onReread = null }) {
+  if (!summary) return null;
+  const place = summary.folder;
+  const reading = summary.pending.includes("folder") || summary.pending.includes("quota");
+  const failed = summary.pending.includes("folder_unknown");
+  return html`<div class="ns-chain-confirm" role="group" aria-label=${t("new_session.chain_confirm_label")}>
+    <dl class="ns-answers">
+      ${summary.roles.map((item) => html`<div key=${item.role} class="ns-answer"><dt>${item.label}</dt><dd>${item.text}</dd></div>`)}
+      ${place.state !== "reading" && html`<div class="ns-answer"><dt>${t("new_session.chain_confirm_folder")}</dt>${place.state === "read"
+        ? html`<dd title=${place.path}>${place.name} (${place.permission})${!simple && place.path ? html`<span class="ns-folder-path">${place.path}</span>` : null}</dd>`
+        : html`<dd>${place.state === "unknown" ? place.permission : place.name}</dd>`}</div>`}
+      ${summary.quotas.map((item) => html`<div key=${"quota-" + item.appId} class="ns-answer"><dt>${item.label}</dt><dd>${item.text} · ${item.age}</dd></div>`)}
+      <div class="ns-answer"><dt>${t("new_session.chain_confirm_rounds")}</dt><dd>${summary.roundsText}</dd></div>
+    </dl>
+    ${reading && html`<p class="ns-chain-confirm-status muted small" role="status">${t("new_session.chain_confirm_reading")}</p>`}
+    ${!reading && failed && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_folder_failed")}</p>`}
+    ${!reading && failed && onReread && html`<div class="ns-review-actions">
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-reread" })}
+        onClick=${onReread}>${t("new_session.chain_confirm_reread")}</button>
+      <${Help} topic="chat.executor_launch" compact=${true} scope="chain-reread" />
+    </div>`}
+  </div>`;
+}
+
 // GUI5-T40: ask another app to review the result, read its line and answer in this chat and decide with one click. Nothing
 // here starts by itself: «Start review» and the two decisions are the person's clicks (the decisions ask once). The panel
 // proposes the first active app other than the author's (or the same app with another model); the person may change it.
@@ -1356,7 +1386,7 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
 // (onHint). The steps and the stop of a chain are lines of this chat; they ask nothing and launch nothing. In simple mode
 // the buttons of before are entries of «＋» (hub.run); advanced mode keeps them in the bubble.
 function ReviewOffer({ task, taskId, state, review, author, connections, token, simple, onRefresh, onActive = null,
-  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null, title = "" }) {
+  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null, title = "", folder, onReread = null }) {
   const [made, setMade] = useState(null);                   // the reviewer this chat asked for: {id, at, executorId, model}
   const [rstatus, setRstatus] = useState(null);             // that reviewer's launch status
   const [panel, setPanel] = useState({ open: false, loading: false, options: null, connections: null, pick: null });
@@ -1464,6 +1494,14 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     choice: (pickerApps || []).find((item) => item.id === id) || null }), { connection: rowOf(id), app: label });
   const chosenRow = chosen ? rowOf(chosen.id) : null;
   const reasons = chosen ? reasonsFor(chosen.id, chosen.label) : [];
+  // GUI5-T56: what the one confirmation covers, for the panel's choice and for a typed request. It waits for the folder
+  // (`folder` undefined: a reopened chat still reads it, so it has no default) and for the apps (the panel reads them again
+  // while it opens).
+  const summaryOf = (reviewer, rounds) => (reviewer ? chainConfirmSummary({ author: { executorId: author?.executorId || "",
+    model: author?.model || "", name: authorName }, reviewer, rounds, analyze: true, folder,
+    connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: appName }) : null);
+  const panelSummary = summaryOf(chosen ? { executorId: chosen.id, model: chosenModel, name: chosen.label } : null, 0);
+  const draftSummary = summaryOf(draft ? { executorId: draft.executorId, model: draft.model, name: draft.label } : null, draft?.rounds || 0);
 
   const readApps = () => {
     if (!knownRead.current) {
@@ -1505,8 +1543,10 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   };
   // The one POST of a review. `plan` is the confirmed line of a typed request, or the line the panel shows above its
   // «Start review» (no rounds): that one confirmation covers the whole chain, so it travels with analyze and its rounds.
-  const startReview = async (reviewer, plan) => {
-    if (posting.current || !reviewer) return;
+  // GUI5-T56: nothing is posted while the confirmation still waits for the folder or the apps, or the folder could not be
+  // read: the button, a typed «yes» and Enter all come here.
+  const startReview = async (reviewer, plan, summary) => {
+    if (posting.current || !reviewer || !summary?.ready) return;
     posting.current = true;
     setBusy(true);
     setError(null);
@@ -1535,8 +1575,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       setBusy(false);
     }
   };
-  const launchReview = () => startReview(chosen ? { executorId: chosen.id, model: chosenModel } : null, { rounds: 0 });
-  const launchDraft = () => startReview(draft, draft);
+  const launchReview = () => startReview(chosen ? { executorId: chosen.id, model: chosenModel } : null, { rounds: 0 }, panelSummary);
+  const launchDraft = () => startReview(draft, draft, draftSummary);
   const sendDecision = async (action, cause) => {
     if (posting.current || !action) return;
     posting.current = true;
@@ -1683,10 +1723,13 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       ${chosen?.id === author?.executorId && html`<p class="ns-review-hint">${t("new_session.review_same_app", { app: chosen.label })}</p>`}
       ${reasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${reasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
-      ${chosen && html`<p class="ns-chain-plan" role="status">${chainPlanText({ reviewer: chosenModel && (!simple || showModels) ? `${chosen.label} (${chosenModel})` : chosen.label,
-        author: authorName || t("new_session.review_this_app"), rounds: 0 })}</p>`}
+      ${chosen && html`<div class="ns-chain-plan">
+        <p role="status">${chainPlanText({ reviewer: chosenModel && (!simple || showModels) ? `${chosen.label} (${chosenModel})` : chosen.label,
+          author: authorName || t("new_session.review_this_app"), rounds: 0 })}</p>
+        <${ChainConfirm} summary=${panelSummary} simple=${simple} busy=${busy} onReread=${onReread} />
+      </div>`}
       <div class="ns-review-actions">
-        ${chosen && html`<button type="button" class="btn" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "review-launch" })}
+        ${chosen && html`<button type="button" class="btn" disabled=${busy || !panelSummary?.ready} ...${helpFor("chat.executor_launch", { scope: "review-launch" })}
           onClick=${launchReview}>${t("new_session.review_start")}</button>
         <${Help} topic="chat.executor_launch" compact=${true} scope="review-launch" />`}
         ${chosen && simple && !showModels && chosen.models.length > 0 && html`<button type="button" class="btn secondary ns-review-model-toggle"
@@ -1745,8 +1788,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         rounds: draft.rounds, defaulted: draft.defaulted, capped: draft.capped, analyze: true })}</p>
       ${draftReasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${draftReasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
+      <${ChainConfirm} summary=${draftSummary} simple=${simple} busy=${busy} onReread=${onReread} />
       <div class="ns-review-actions">
-        <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-confirm" })}
+        <button type="button" class="btn" disabled=${busy || !draftSummary?.ready} ...${helpFor("chat.executor_launch", { scope: "chain-confirm" })}
           onClick=${launchDraft}>${t("new_session.decision_confirm")}</button>
         <${Help} topic="chat.executor_launch" compact=${true} scope="chain-confirm" />
         <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-cancel" })}
@@ -2135,29 +2179,40 @@ function SingleExecutorSession({
   const attemptCount = (tracking.data?.task?.attempts || []).length;
   const followKey = launched?.task_id && taskState === "submitted" ? launched.task_id + ":" + attemptCount : "";
   const chatRequest = tracking.data?.request || null;
-  useEffect(() => {
-    if (!followKey) return undefined;
-    let active = true;
+  // GUI5-T56: the reads themselves, also for «Read again». A folder that could not be read is marked `unknown`: the follow-up
+  // still asks as for one that can be edited (UX-T16b), but no permission is shown for it and a review chain waits for a read.
+  const readFollowFacts = (key, apply) => {
     const folderId = chatRequest?.folder_id || "";
     const appId = chatRequest?.executor_id || executorId;
     const needConnections = !connections;
     const needFolders = Boolean(folderId) && folder?.id !== folderId;
-    if (!needConnections && !needFolders) return undefined;   // the page already has both: nothing to read
+    if (!needConnections && !needFolders) return false;   // the page already has both: nothing to read
     Promise.allSettled([
       needConnections ? apiGet("/gui/api/connections", token) : Promise.resolve(connections),
       needFolders ? apiGet("/gui/api/project-folders", token) : Promise.resolve({ folders: [folder] }),
     ]).then(([connectionRead, folderRead]) => {
-      if (!active) return;
       const rows = connectionRead.status === "fulfilled" ? connectionRead.value?.connections || [] : [];
       let known = null;
       if (folderId) {
         known = folderRead.status === "fulfilled" ? (folderRead.value?.folders || []).find((item) => item?.id === folderId) || null : null;
-        if (!known) known = { id: folderId, name: "", path: "", permission: "write", available: true };
+        if (!known) known = { id: folderId, name: "", path: "", permission: "write", available: true, unknown: true };
       }
-      setFollowFacts({ key: followKey, folder: known, connection: rows.find((item) => item.id === appId) || null });
+      apply({ key, folder: known, connection: rows.find((item) => item.id === appId) || null });
     });
+    return true;
+  };
+  useEffect(() => {
+    if (!followKey) return undefined;
+    let active = true;
+    readFollowFacts(followKey, (next) => { if (active) setFollowFacts(next); });
     return () => { active = false; };
   }, [followKey, token, connections, folder]);
+  // «Read again»: the folder is told as being read until the same reads answer; a reply for an older result is dropped.
+  const rereadFacts = () => {
+    const key = followKey;
+    if (!key || !readFollowFacts(key, (next) => setFollowFacts((prev) => (prev?.key === key ? next : prev)))) return;
+    setFollowFacts((prev) => (prev?.key === key ? { ...prev, folder: undefined } : prev));   // applied before the answer
+  };
 
   // GUI5-T39b: the chat of a launch opened again from its address («#new/exec/<task id>»: a reload, Back, the history). It
   // reads the launch once and then is the same chat as after a launch: the follow above reads it every 4 s until it ends,
@@ -2605,6 +2660,7 @@ function SingleExecutorSession({
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}
           chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain} title=${request?.title || ""}
+          folder=${factsFolder} onReread=${rereadFacts}
           token=${token} simple=${simple} onRefresh=${refreshAfterAccept} />`} />` };
   }
   // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
@@ -2703,7 +2759,9 @@ function SingleExecutorSession({
         <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(launched ? chatApp.model : model)}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : launchEffort) ? effortLabel(launched ? chatApp.effort : launchEffort) : t("new_session.default")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(factsConnection?.quota).join(" · ")}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${factsFolder
+        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${factsFolder?.unknown
+          ? html`<dd>${t("new_session.folder_unavailable")}</dd>`   // GUI5-T56: a folder that could not be read has no permission to show
+          : factsFolder
           ? html`<dd title=${factsFolder.path}>${factsFolder.name || factsFolder.path} (${folderPermissionText(factsFolder)})<span class="ns-folder-path">${factsFolder.path}</span></dd>`
           : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
         <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${followDraft !== null ? followDraft : sentTask}</dd></div>

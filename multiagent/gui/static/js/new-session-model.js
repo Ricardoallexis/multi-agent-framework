@@ -358,6 +358,55 @@ export function chainPlanText({ reviewer = "", author = "", rounds = 0, defaulte
   ].filter(Boolean).join(" ");
 }
 
+// GUI5-T56: everything one chain confirmation covers, in both modes. `author` and `reviewer` are {executorId, model, name};
+// the analysis runs with the author's app and model. `folder` is the folder row the task works in: null (a new folder),
+// undefined (still being read) or an object; one marked `unknown` could not be read, so its permission is «Unavailable» and
+// never a guessed one. `connections` is the apps' read ({connections: [...]}), undefined or null while it is read. Each app's
+// quota is told once, with every measured window and the age of its measurement (`chatContextQuota`, GUI5-T55). `ready` is
+// false while something is read or the folder could not be read; `pending` says what: "folder", "folder_unknown", "quota".
+export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0, analyze = true, folder, connections,
+  now = Date.now(), since = null, nameOf = null } = {}) {
+  const named = (who) => (typeof who?.name === "string" && who.name)
+    || (typeof nameOf === "function" && who?.executorId && nameOf(who.executorId)) || t("app.name.unknown");   // never the raw id
+  const modelText = (model) => (!model ? t("new_session.chain_confirm_model_default")
+    : model === "local_default" ? t("new_session.local_default_model") : String(model));
+  const role = (key, who) => ({ role: key, appId: who?.executorId || "", app: named(who), model: who?.model || "",
+    label: t("new_session.chain_confirm_" + key), text: named(who) + " · " + modelText(who?.model) });
+  const roles = [role("author", author)];
+  if (analyze) roles.push(role("analysis", author));
+  roles.push(role("reviewer", reviewer));
+  const pending = [];
+  let place;
+  if (folder === undefined) {
+    place = { state: "reading", name: "", path: "", permission: "" };
+    pending.push("folder");
+  } else if (folder === null) {
+    place = { state: "none", name: t("new_session.folder_executor_none"), path: "", permission: "" };
+  } else if (folder.unknown) {
+    place = { state: "unknown", name: "", path: "", permission: t("new_session.folder_unavailable") };
+    pending.push("folder_unknown");
+  } else {
+    place = { state: "read", name: folder.name || folder.path || "", path: folder.path || "", permission: folderPermissionText(folder) };
+  }
+  const quotas = [];
+  if (connections == null) pending.push("quota");
+  else {
+    const rows = Array.isArray(connections?.connections) ? connections.connections : [];
+    for (const who of [author, reviewer]) {
+      const id = who?.executorId || "";
+      if (!id || quotas.some((item) => item.appId === id)) continue;   // one app, one quota row, whatever its roles
+      const read = chatContextQuota(rows.find((item) => item?.id === id) || null, now, since);
+      quotas.push({ appId: id, app: named(who), label: t("new_session.chain_confirm_quota", { app: named(who) }), text: read.text,
+        age: read.available ? read.age : t("new_session.chat_context_age_unknown"), available: read.available });
+    }
+  }
+  const asked = Math.trunc(Number(rounds)) || 0;
+  const count = Math.min(REVIEW_ROUNDS_MAX, Math.max(0, asked));
+  const turns = chainTurns(analyze, count);
+  return { ready: pending.length === 0, pending, roles, folder: place, quotas, rounds: count, turns,
+    roundsText: t("new_session.chain_confirm_rounds_value", { rounds: count, turns }) };
+}
+
 // Why a chain stopped and what the person can do, in plain words. An unknown cause reads as the general failure.
 export function chainStopText(chain, { author = "", reviewer = "" } = {}) {
   const reason = CHAIN_STOP_REASONS.includes(chain?.stop) ? chain.stop : "failed";
