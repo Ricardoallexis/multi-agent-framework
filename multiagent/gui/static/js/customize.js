@@ -4,7 +4,8 @@
 // language, the appearance (the accent colours), the help (the same state as F1, and the quick guide), the browser
 // notifications (the switch of js/notifications-switch.js), «Más herramientas» (links to the screens without a row of their
 // own), then, in advanced mode only, the pinned sections of the sidebar and the cards of «Contexto», then (ORQ-T73a) what a
-// review chain does with agy's quota warning, and last the advanced-mode switch and «Restablecer». Every choice is kept through shell-state.js; when the browser does not remember, the screen says
+// review chain does with agy's quota warning (and, ORQ-T73b, how far one acceptance under 10 % reaches), and last the
+// advanced-mode switch and «Restablecer». Every choice is kept through shell-state.js; when the browser does not remember, the screen says
 // so and the choices last while the page stays open. The blocks change what is shown, never what can be done: nothing is
 // removed from the application, and simple mode does not change what the advanced blocks keep.
 import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
@@ -36,6 +37,11 @@ const permissionNote = () => (PERMISSION_NOTES[notificationPermission()] ? t(PER
 const CHAIN_QUOTA_PATH = "/gui/api/settings/chain-quota-warning";
 const CHAIN_QUOTA_MODES = ["ask", "accept_on_confirm"];
 const chainQuotaMode = (data) => (CHAIN_QUOTA_MODES.includes(data?.mode) ? data.mode : "ask");
+// ORQ-T73b: when the person accepts agy's warning under 10 % in a review chain, «one_step» (the default) covers that step
+// only; «whole_chain» also covers the next agy steps of that same chain while it runs. A read that fails shows «one_step».
+const CHAIN_SCOPE_PATH = "/gui/api/settings/chain-quota-accept-scope";
+const CHAIN_SCOPE_MODES = ["one_step", "whole_chain"];
+const chainScopeMode = (data) => (CHAIN_SCOPE_MODES.includes(data?.mode) ? data.mode : "one_step");
 
 export function Customize({ token, sections, mode = "advanced" }) {
   const [remembers] = useState(storageRemembers);
@@ -47,6 +53,7 @@ export function Customize({ token, sections, mode = "advanced" }) {
   const [modeError, setModeError] = useState(false);   // SIM-T02: the server did not take the new mode
   const [notice, setNotice] = useState(permissionNote);   // UX-T02: what the notifications switch said last
   const [chainQuota, setChainQuota] = useState({ mode: "ask", saving: false, error: "", chosen: false });   // ORQ-T73a
+  const [chainScope, setChainScope] = useState({ mode: "one_step", saving: false, error: "", chosen: false });   // ORQ-T73b
   useEffect(() => onChoiceChange((change) => {   // the change carries its value, so it shows even when nothing is stored
     if (change.pinned) setPinned(change.pinned);
     if (change.modes) setModes(change.modes);
@@ -58,6 +65,9 @@ export function Customize({ token, sections, mode = "advanced" }) {
     apiGet(CHAIN_QUOTA_PATH, token).then(   // a choice made meanwhile wins over this first read
       (data) => { if (alive) setChainQuota((now) => (now.chosen ? now : { ...now, mode: chainQuotaMode(data) })); },
       () => { if (alive) setChainQuota((now) => (now.chosen ? now : { ...now, mode: "ask", error: "read" })); });
+    apiGet(CHAIN_SCOPE_PATH, token).then(   // ORQ-T73b: the same, for the second setting
+      (data) => { if (alive) setChainScope((now) => (now.chosen ? now : { ...now, mode: chainScopeMode(data) })); },
+      () => { if (alive) setChainScope((now) => (now.chosen ? now : { ...now, mode: "one_step", error: "read" })); });
     return () => { alive = false; };
   }, [token]);
   const saveChainQuota = (mode) => {   // one PUT at a time; a refusal keeps what the server has
@@ -67,6 +77,14 @@ export function Customize({ token, sections, mode = "advanced" }) {
     apiPut(CHAIN_QUOTA_PATH, token, { mode }).then(
       (data) => setChainQuota({ mode: chainQuotaMode(data), saving: false, error: "", chosen: true }),
       () => setChainQuota({ mode: before, saving: false, error: "save", chosen: true }));
+  };
+  const saveChainScope = (mode) => {   // ORQ-T73b: as above
+    if (chainScope.saving || mode === chainScope.mode) return;
+    const before = chainScope.mode;
+    setChainScope({ mode, saving: true, error: "", chosen: true });
+    apiPut(CHAIN_SCOPE_PATH, token, { mode }).then(
+      (data) => setChainScope({ mode: chainScopeMode(data), saving: false, error: "", chosen: true }),
+      () => setChainScope({ mode: before, saving: false, error: "save", chosen: true }));
   };
   const rows = pinnableSections(sections, pinned, mode);
   const toggleMode = (event) => {   // the server keeps the mode (POST /gui/api/settings/mode); the page redraws without reloading
@@ -183,6 +201,19 @@ export function Customize({ token, sections, mode = "advanced" }) {
       <p class="muted small">${t("customize.chain_quota_warning_info")}</p>
       ${chainQuota.error === "read" && html`<p class="message small" role="status">${t("customize.chain_quota_warning_read_error")}</p>`}
       ${chainQuota.error === "save" && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
+      <fieldset class="customize-card">
+        <legend>${t("customize.chain_quota_accept_scope")}</legend>
+        <${Help} topic="customize.chain_quota_accept_scope" compact=${true} />
+        <div class="customize-modes">
+          ${CHAIN_SCOPE_MODES.map((id) => html`<label key=${id} class="check-inline">
+            <input type="radio" name="chain-quota-accept-scope" value=${id} checked=${chainScope.mode === id} disabled=${chainScope.saving}
+              ...${helpFor("customize.chain_quota_accept_scope")} onChange=${() => saveChainScope(id)} />
+            ${t("customize.chain_quota_accept_scope_" + id)}</label>`)}
+        </div>
+      </fieldset>
+      <p class="muted small">${t("customize.chain_quota_accept_scope_info")}</p>
+      ${chainScope.error === "read" && html`<p class="message small" role="status">${t("customize.chain_quota_accept_scope_read_error")}</p>`}
+      ${chainScope.error === "save" && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
     </section>
     <section class="customize-block" aria-label=${t("customize.mode")}>
       <h3 class="customize-title">${t("customize.mode")}</h3>

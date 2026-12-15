@@ -1744,7 +1744,8 @@ class ExecutorServices:
                  effort: str | None = None, actor: str | None = None, *, profile_id: str | None = None,
                  timeout_seconds: int | None = None, operator_context: Any = None,
                  step_kind: str | None = None, wait: bool | None = None,
-                 accept_quota_warning: bool = False, quota_pause_seq: int | None = None) -> dict[str, Any]:
+                 accept_quota_warning: bool = False, quota_pause_seq: int | None = None,
+                 quota_chain_id: str | None = None) -> dict[str, Any]:
         """Launch the task in an executor application in a new session; returns the outcome of the attempt.
 
         ``executor_id`` names the executor; without it ``profile_id`` makes the assignment preview choose (it needs a
@@ -1782,6 +1783,11 @@ class ExecutorServices:
         ``accept_quota_warning``: that one attempt may cross the timed quota pause of agy with that ``seq`` only if it is
         the pause in the task's own hold, which the refused attempt of this same task wrote. Nothing is lifted: the pause
         stays in force for every other task, resume, hand-off and launch (``executor_paused``).
+
+        ``quota_chain_id`` (ORQ-T73b, only a review chain whose plan froze ``chain_quota_accept_scope`` ``whole_chain``)
+        goes only with ``accept_quota_warning`` and ``quota_pause_seq``: it lets the next step of that chain cross that
+        same pause when the chain still keeps the person's acceptance for it (``review_chain.accepted_pause``: the chain
+        runs, this task is its current step and the app is the one accepted). Nothing is lifted or woken either.
         """
         if not isinstance(accept_quota_warning, bool):
             raise _invalid("accept_quota_warning", "accept_quota_warning must be true or false")
@@ -1789,9 +1795,14 @@ class ExecutorServices:
                                             or quota_pause_seq < 1 or accept_quota_warning is not True):
             raise _invalid("quota_pause_seq", "quota_pause_seq is a positive integer and goes only with "
                            "accept_quota_warning")
+        if quota_chain_id is not None and (not isinstance(quota_chain_id, str) or not quota_chain_id.strip()
+                                           or accept_quota_warning is not True or quota_pause_seq is None):
+            raise _invalid("quota_chain_id", "quota_chain_id is a task id and goes only with accept_quota_warning "
+                           "and quota_pause_seq")
         return self._run_task(task_id, executor_id, model, effort, actor, profile_id=profile_id,
                               timeout_seconds=timeout_seconds, operator_context=operator_context, step_kind=step_kind,
-                               wait=wait, accept_quota_warning=accept_quota_warning, quota_pause_seq=quota_pause_seq)
+                               wait=wait, accept_quota_warning=accept_quota_warning, quota_pause_seq=quota_pause_seq,
+                              quota_chain_id=quota_chain_id)
 
     def _background_policy(self, wait: Any) -> AvailabilityPolicy | None:
         """The availability policy when this run goes to the background, else None (a synchronous run, as always)."""
@@ -1813,7 +1824,7 @@ class ExecutorServices:
                   operator_context: Any = None, step_kind: str | None = None, hold: Mapping[str, Any] | None = None,
                   trigger: str = "manual", drift: tuple[str, ...] = (), wait: bool | None = True,
                   source: str | None = None, accept_quota_warning: bool = False,
-                  quota_pause_seq: int | None = None) -> dict[str, Any]:
+                  quota_pause_seq: int | None = None, quota_chain_id: str | None = None) -> dict[str, Any]:
         task_id = self._task_id(task_id)
         if executor_id is not None and (not isinstance(executor_id, str) or not _EXECUTOR_ID.fullmatch(executor_id)):
             raise _invalid("executor_id", f"Invalid executor_id: {executor_id!r}")
@@ -1827,6 +1838,11 @@ class ExecutorServices:
         own = self._view_hold(task) if quota_pause_seq is not None else None
         crossing = (quota_pause_seq if own is not None and task["state"] == "paused"
                     and own.get("pause_seq") == quota_pause_seq and own.get("executor_id") == executor_id else None)
+        # ORQ-T73b: or the next step of a «whole_chain» review chain, when that chain still keeps the person's acceptance
+        # of this very pause for this task and this executor. Nothing is lifted or woken: every other task still waits.
+        if (crossing is None and quota_chain_id is not None
+                and self._services.review_chain.accepted_pause(quota_chain_id, task_id, executor_id) == quota_pause_seq):
+            crossing = quota_pause_seq
         plan = self._plan(task_id, executor_id, model, effort, profile_id, operator_context, step_kind, actor,
                           quota_pause_seq=crossing)
         # A task held by a usage limit changes executor only through the hand-off (CNT-T05): ``run_task`` of another

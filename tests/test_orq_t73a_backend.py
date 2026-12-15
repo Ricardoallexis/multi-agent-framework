@@ -199,8 +199,9 @@ def test_a_step_that_meets_the_warning_waits_for_the_person_and_continues_once_a
 
 
 @pytest.mark.parametrize("policy", ["ask", "accept_on_confirm"])
-@pytest.mark.parametrize("percent, stop, code", [(LAUNCH_FLOOR, "quota_warning", 200), (PAUSE_FLOOR, "quota", 409),
-                                                 (0, "quota", 409)])
+# ORQ-T73b: under 10 % the first review also waits for the person (the route keeps its paused reviewer); 0 % stops.
+@pytest.mark.parametrize("percent, stop, code", [(LAUNCH_FLOOR, "quota_warning", 200),
+                                                 (PAUSE_FLOOR, "quota_warning", 409), (0, "quota", 409)])
 def test_the_first_review_stops_on_its_own_quota_whatever_the_policy(agy, monkeypatch, policy, percent, stop, code):
     world, chain = agy, agy.services.review_chain
     if policy != "ask":
@@ -220,8 +221,12 @@ def test_the_first_review_stops_on_its_own_quota_whatever_the_policy(agy, monkey
         assert world.services.tasks.get_task(reviewer)["state"] == "cancelled"
         return
     warning = status["quota_warning"]
+    paused = pause_of(world) if percent == PAUSE_FLOOR else None
     assert warning == {"step": "reviewing", "task_id": reviewer, "attempt_seq": last_attempt(world, reviewer)["seq"],
-                       "band": "launch_floor", "pause_seq": None, "executor_id": AGY}
+                       "band": "pause_floor" if paused else "launch_floor", "pause_seq": paused["seq"] if paused else None,
+                       "executor_id": AGY}
+    if paused:
+        assert world.services.tasks.get_task(reviewer)["state"] == "paused"
     continue_chain(world, author)
     assert script.of(reviewer)[-1]["accept_quota_warning"] is True
     assert script.of(reviewer)[-1]["actor"] == "user:operator"
@@ -229,7 +234,7 @@ def test_the_first_review_stops_on_its_own_quota_whatever_the_policy(agy, monkey
 
 
 @pytest.mark.parametrize("background", [False, True], ids=["foreground", "background"])
-@pytest.mark.parametrize("percent, stop", [(LAUNCH_FLOOR, "quota_warning"), (PAUSE_FLOOR, "quota")])
+@pytest.mark.parametrize("percent, stop", [(LAUNCH_FLOOR, "quota_warning"), (0, "quota")])   # ORQ-T73b: 0 %, not 10 %
 def test_the_first_review_stop_is_written_before_the_route_cancels_its_reviewer(agy, monkeypatch, percent, stop,
                                                                                 background):
     """The order, 20 times: the stop is in the log when ``run_task`` returns and when ``_start`` cancels the reviewer,

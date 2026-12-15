@@ -299,6 +299,9 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
     if (/^\/gui\/api\/approvals\/[^/]+\/challenge$/.test(path)) return reply({ code: "one-use-code", expires_in: 60, sha256: "same" });
     if (/^\/gui\/api\/approvals\/[^/]+\/decision$/.test(path)) return reply({ id: "apr-1", state: "approved" });
     if (path.startsWith("/gui/api/runs")) return reply([]);
+    // ORQ-T73a/T73b: the two settings of agy's quota warning that the confirmation of a review chain reads, as by default.
+    if (path === "/gui/api/settings/chain-quota-warning" && method === "GET") return reply({ mode: "ask", source: "default" });
+    if (path === "/gui/api/settings/chain-quota-accept-scope" && method === "GET") return reply({ mode: "one_step", source: "default" });
     throw new Error("Unexpected fake API request: " + method + " " + path);
   };
   const byClass = (root, name) => allElements(root).find((node) => hasClass(node, name));

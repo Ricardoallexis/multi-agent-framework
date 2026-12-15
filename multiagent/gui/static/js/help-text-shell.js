@@ -653,6 +653,11 @@ export const HELP = {
     "hint": "What a review chain you confirmed does when Antigravity (agy) warns that little of its quota is left.",
     "more": ["Ask in the chat (recommended, the default): the step stops, the plan is kept and the chat offers “Accept the warning and go on” for that step only.", "Accept when I confirm: confirming a chain also accepts the agy warnings of its steps, with less than 15 % or 10 % left. The confirmation says so.", "It covers only agy's warning. The limits of the other apps do not change, 0 % always stops, and folder permissions and secrets do not change.", "This setting is saved on the server and applies in every browser."]
   },
+  "customize.chain_quota_accept_scope": {
+    "title": "Review chains: one acceptance under 10 %",
+    "hint": "How far your acceptance of an agy quota warning with less than 10 % left reaches in a review chain.",
+    "more": ["Only that step (recommended, the default): your acceptance covers that step; the next agy step of the chain stops while the pause lasts.", "Also the next agy steps of this chain: it also covers them while that chain runs, under the same pause. Each chain keeps the choice it was confirmed with.", "It never wakes the other agy tasks that wait. 0 % always stops, and the Continuity does not change.", "This setting is saved on the server and applies in every browser."]
+  },
   "shell.advanced_only": {
     "title": "Advanced-mode view",
     "hint": "This screen is available only in advanced mode.",

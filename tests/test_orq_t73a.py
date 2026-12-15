@@ -70,8 +70,8 @@ def test_continue_needs_the_token_the_confirmation_and_the_persons_click(agy, mo
 def test_a_chain_that_waits_for_no_warning_is_refused_before_any_click(agy, monkeypatch):
     world = agy
     author = make_author(world)
-    Script(world, monkeypatch, quota={"review": [PAUSE_FLOOR, PAUSE_FLOOR]})
-    assert ask_chain(world, author).status_code == 409            # under 10 % the first review stops with «quota»
+    Script(world, monkeypatch, quota={"review": [0, 0]})
+    assert ask_chain(world, author).status_code == 409            # at 0 % the first review stops with «quota» (ORQ-T73b)
     alone = make_author(world)                                     # a launch with no chain
     asked = len(clicks(world))
     response = world.client.post(continue_path(author), json={"confirmed": True}, headers=world.auth)
@@ -223,6 +223,8 @@ SETTING = r"""
   const answer = (payload, status = 200) => ({ ok: status < 400, status, json: async () => payload });
   globalThis.fetch = async (path, options = {}) => {
     const method = options.method || "GET";
+    // ORQ-T73b: the second setting of the same block, read as by default and left out of the calls of this one.
+    if (path === "/gui/api/settings/chain-quota-accept-scope") return answer({ mode: "one_step", source: "default" });
     settingCalls.push({ method, path, body: options.body ? JSON.parse(options.body) : null,
       token: (options.headers || {}).Authorization || (options.headers || {}).authorization || null });
     if (path !== "/gui/api/settings/chain-quota-warning") throw new Error("Unexpected fake API request: " + method + " " + path);
@@ -423,7 +425,7 @@ def test_stop_on_a_waiting_warning_posts_the_chains_stop_once_and_continues_noth
 
 
 @needs_node
-@pytest.mark.parametrize("policy", ["accept_on_confirm", "ask", "broken"])
+@pytest.mark.parametrize("policy", ["accept_on_confirm", "ask"])   # ORQ-T73b: a read that fails blocks it (test_orq_t73b)
 def test_the_confirmation_says_what_the_setting_accepts_only_when_it_is_on(policy):
     out = chat(r"""
       threeApps();
@@ -456,7 +458,7 @@ def test_the_confirmation_says_what_the_setting_accepts_only_when_it_is_on(polic
             assert note and "Antigravity (agy)" in note and "0 %" in note and "demás apps" in note, note
         assert out["typed"]["before"] is True and out["panelBefore"] is True   # read before confirming
         assert out["posted"]["accept_quota_warning"] is True
-    else:                                                          # off, or a read that failed: the safe default
+    else:                                                          # off: the safe default
         assert out["typed"]["note"] is None and out["panel"] is None
         assert "accept_quota_warning" not in out["posted"]
     assert out["posted"]["executor_id"] == "antigravity_cli" and out["posted"]["analyze"] is True
@@ -490,7 +492,7 @@ def test_a_first_review_refused_by_the_warning_shows_the_chain_line_and_its_butt
 
 
 @needs_node
-def test_a_first_review_under_ten_percent_keeps_todays_limit_notice_and_has_nothing_to_accept():
+def test_a_first_review_at_the_limit_keeps_todays_limit_notice_and_has_nothing_to_accept():   # ORQ-T73b: 0 %
     out = chat(r"""
       threeApps();
       api.routes["POST " + STATUS_PATH + "/review"] = async (body) => {

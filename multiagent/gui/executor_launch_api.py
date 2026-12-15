@@ -278,11 +278,16 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         return stripped, effort
 
     async def _start(task_id: str, executor_id: str, model: str | None, effort: str | None, accept_quota_warning: bool,
-                     *, only_unstarted: bool = False):
+                     *, only_unstarted: bool = False, keep_quota_paused: bool = False):
         """Launch a task this route made and return the outcome. A refusal cancels only that task and reaches the page.
 
         ``only_unstarted`` (the reviewer): when the start fails, the task is read again; one that another request started
-        in the meantime is left alone and the answer is None (its status is the answer), never a refusal."""
+        in the meantime is left alone and the answer is None (its status is the answer), never a refusal.
+
+        ``keep_quota_paused`` (ORQ-T73b, the first reviewer of a review chain): a reviewer that did not start because its
+        app is under its pause floor is not cancelled. It stays paused with its own hold, so the person's click in the chat
+        («Accept the warning and go on») relaunches it; the answer is the same 409 ``limit_reached``. Any other
+        refusal still cancels it."""
         try:
             result = await anyio.to_thread.run_sync(lambda: services.executors.run_task(
                 task_id, executor_id, model, effort, actor="user:operator",
@@ -321,11 +326,13 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         if isinstance(result, dict) and result.get("outcome") == "quota_exhausted" and any(
             str(note).startswith("not_started:") for note in result.get("notes") or []
         ):
-            try:
-                services.tasks.transition(task_id, "cancel", actor="user:operator",
-                                          cause="executor launch refused: limit_reached")
-            except ServiceError:
-                pass
+            notes = [str(note) for note in result.get("notes") or []]
+            if not (keep_quota_paused and "not_started: quota under the pause floor" in notes):
+                try:
+                    services.tasks.transition(task_id, "cancel", actor="user:operator",
+                                              cause="executor launch refused: limit_reached")
+                except ServiceError:
+                    pass
             raise ServiceError("limit_reached", "Executor limit reached.", status=409,
                                details={"task_id": task_id,
                                         "limit": limit_notice(services, executor_id,
@@ -539,7 +546,8 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         file_scope = await _folder_scope(body.executor_id, (author.get("continuity") or {}).get("folder_id"))
         # What is known before a task exists (app off, not activated, paused, without adapter) is refused here with the
         # error ``run_task`` gives, so nothing is created: the reviewer's id is fixed per attempt and a cancelled one could
-        # never be asked again. Quota and a busy agy are only known by the start itself, which cancels the reviewer.
+        # never be asked again. Quota and a busy agy are only known by the start itself, which cancels the reviewer; but a
+        # chain keeps a reviewer that its app paused under the pause floor, for the person's click (ORQ-T73b).
         await _executor_ready(body.executor_id, model)
         if body.analyze and not services.review_requests.enforces_read_only(body.executor_id):
             raise ServiceError("no_read_only", "This executor cannot enforce a read-only review.", status=409)
@@ -565,7 +573,7 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         asked = services.review_requests.request_review(task_id, actor=REVIEW_ACTOR)
         try:
             result = await _start(asked["review_task_id"], body.executor_id, model, effort, body.accept_quota_warning,
-                                  only_unstarted=True)
+                                  only_unstarted=True, keep_quota_paused=body.analyze)
         except ServiceError as exc:
             if body.analyze:
                 services.review_chain.stop_reason(task_id, "start_refused", exc.code)

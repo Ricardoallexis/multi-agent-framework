@@ -1348,16 +1348,42 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
   return html`${offer.show || error ? box : null}${extra}`;
 }
 
+// ORQ-T73b: the line of a chain (`chainLine`) with how far the person's click reaches, from the scope the chain froze in its
+// plan (`chain.plan.quota_accept_scope`, never the setting read apart). Stopped by agy's warning under 10 % in a chain
+// confirmed with «whole_chain», it says the click also covers the next agy steps of this chain («this step only» otherwise,
+// and always between 10 % and 15 %). While the chain keeps that acceptance, its running line reminds it (the first review
+// too, which has no line of its own otherwise).
+export function chainReachLine(chain, names = {}) {
+  const row = chainLine(chain, names);
+  if (!chain) return row;
+  if (row?.phase === "stopped" && chain.stop === "quota_warning" && chain.quota_warning?.band === "pause_floor"
+      && chain.plan?.quota_accept_scope === "whole_chain") {
+    return { ...row, text: [t("new_session.chain_stop.quota_warning"), t("new_session.chain_quota_pause_floor"),
+      t("new_session.chain_quota_whole_chain")].join(" ") };
+  }
+  if (!chain.quota_acceptance || chain.stop) return row;
+  const reminder = t("new_session.chain_quota_accepted");
+  if (row?.phase === "running") return { ...row, text: row.text + " " + reminder };
+  return !row && chain.step === "reviewing" ? { phase: "running", text: reminder, clock: false } : row;
+}
+
 // GUI5-T56: what one chain confirmation covers, above «Start review» and above «Confirm», in both modes: the app and model of
 // the author, of its analysis and of the reviewer, the folder and its permission (or none), each app's measured quota with the
 // age of its measurement, and the rounds with the most turns. It is the only place simple mode names the models. While the
 // folder or the apps are read it says so (and the confirmation waits); a folder that could not be read is «Unavailable», and
-// «Read again» repeats the same reads.
-function ChainConfirm({ summary, simple, busy = false, onReread = null }) {
+// «Read again» repeats the same reads. ORQ-T73b: so are the settings of the quota warning: while they are read it waits, and
+// if they could not be read they are «Not available» and «Read again» reads them (`onRereadSettings`).
+function ChainConfirm({ summary, simple, busy = false, onReread = null, onRereadSettings = null }) {
   if (!summary) return null;
   const place = summary.folder;
-  const reading = summary.pending.includes("folder") || summary.pending.includes("quota");
+  const reading = summary.pending.includes("folder") || summary.pending.includes("quota") || summary.pending.includes("settings");
   const failed = summary.pending.includes("folder_unknown");
+  const unread = summary.pending.includes("settings_unknown");
+  const canReread = (failed && onReread) || (unread && onRereadSettings);
+  const reread = () => {
+    if (failed && onReread) onReread();
+    if (unread && onRereadSettings) onRereadSettings();
+  };
   return html`<div class="ns-chain-confirm" role="group" aria-label=${t("new_session.chain_confirm_label")}>
     <dl class="ns-answers">
       ${summary.roles.map((item) => html`<div key=${item.role} class="ns-answer"><dt>${item.label}</dt><dd>${item.text}</dd></div>`)}
@@ -1365,13 +1391,15 @@ function ChainConfirm({ summary, simple, busy = false, onReread = null }) {
         ? html`<dd title=${place.path}>${place.name} (${place.permission})${!simple && place.path ? html`<span class="ns-folder-path">${place.path}</span>` : null}</dd>`
         : html`<dd>${place.state === "unknown" ? place.permission : place.name}</dd>`}</div>`}
       ${summary.quotas.map((item) => html`<div key=${"quota-" + item.appId} class="ns-answer"><dt>${item.label}</dt><dd>${item.text} · ${item.age}</dd></div>`)}
+      ${summary.settings?.state === "unknown" && html`<div class="ns-answer"><dt>${t("new_session.chain_confirm_settings")}</dt><dd>${summary.settings.text}</dd></div>`}
       <div class="ns-answer"><dt>${t("new_session.chain_confirm_rounds")}</dt><dd>${summary.roundsText}</dd></div>
     </dl>
     ${reading && html`<p class="ns-chain-confirm-status muted small" role="status">${t("new_session.chain_confirm_reading")}</p>`}
     ${!reading && failed && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_folder_failed")}</p>`}
-    ${!reading && failed && onReread && html`<div class="ns-review-actions">
+    ${!reading && unread && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_settings_failed")}</p>`}
+    ${!reading && canReread && html`<div class="ns-review-actions">
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-reread" })}
-        onClick=${onReread}>${t("new_session.chain_confirm_reread")}</button>
+        onClick=${reread}>${t("new_session.chain_confirm_reread")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="chain-reread" />
     </div>`}
   </div>`;
@@ -1399,6 +1427,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const [known, setKnown] = useState(null);                 // the apps read for a typed request: {options, connections}
   const [showModels, setShowModels] = useState(false);      // simple mode lists the models only when asked
   const [quotaPolicy, setQuotaPolicy] = useState("ask");    // ORQ-T73a: the chain_quota_warning setting, read when a chain is confirmed
+  const [quotaScope, setQuotaScope] = useState("one_step"); // ORQ-T73b: the chain_quota_accept_scope setting, read with it
+  const [quotaRead, setQuotaRead] = useState("reading");    // ORQ-T73b: how both were read: "reading", "read" or "unknown"
+  const quotaReads = useRef(0);
   const [quotaError, setQuotaError] = useState(null);       // ORQ-T73a: what the answer to a quota warning was refused with
   const posting = useRef(false);
   const knownRead = useRef(null);
@@ -1464,7 +1495,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const analysis = chain?.analysis_result && typeof chain.analysis_result === "object" ? chain.analysis_result : null;
   const analysisNotes = analysis && Array.isArray(analysis.decisions)
     ? analysis.decisions.filter((item) => typeof item === "string" && item.trim()) : [];
-  const chainRow = gone ? null : chainLine(chain, { author: authorName, reviewer: reviewerFull });
+  const chainRow = gone ? null : chainReachLine(chain, { author: authorName, reviewer: reviewerFull });   // ORQ-T73b
   if (chainRow?.clock && !analyzingSince.current) analyzingSince.current = Date.now();
   const sensitive = chain && chain.stop !== "sensitive_path" && Array.isArray(chain.sensitive)
     ? chain.sensitive.filter((item) => typeof item === "string" && item) : [];
@@ -1501,9 +1532,11 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // GUI5-T56: what the one confirmation covers, for the panel's choice and for a typed request. It waits for the folder
   // (`folder` undefined: a reopened chat still reads it, so it has no default) and for the apps (the panel reads them again
   // while it opens).
+  // ORQ-T73b: and for the two settings of the quota warning; one that could not be read blocks it until it is read.
   const summaryOf = (reviewer, rounds) => (reviewer ? chainConfirmSummary({ author: { executorId: author?.executorId || "",
     model: author?.model || "", name: authorName }, reviewer, rounds, analyze: true, folder,
-    connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: appName }) : null);
+    connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: appName,
+    settings: { state: quotaRead } }) : null);
   const panelSummary = summaryOf(chosen ? { executorId: chosen.id, model: chosenModel, name: chosen.label } : null, 0);
   const draftSummary = summaryOf(draft ? { executorId: draft.executorId, model: draft.model, name: draft.label } : null, draft?.rounds || 0);
 
@@ -1522,11 +1555,23 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     }
     return knownRead.current;
   };
-  // ORQ-T73a: what confirming a chain also accepts. A read that fails is the safe default, «ask»: no note and no acceptance.
+  // ORQ-T73a: what confirming a chain also accepts. ORQ-T73b: read with how far one acceptance under 10 % reaches. Until both
+  // are read the safe defaults stay («ask», «one_step»); a read that fails is no guess: the confirmation says «Not available»
+  // and waits for «Read again». Only the newest read answers.
   const readQuotaPolicy = () => {
+    const turn = quotaReads.current + 1;
+    quotaReads.current = turn;
     setQuotaPolicy("ask");
-    apiGet("/gui/api/settings/chain-quota-warning", token).then(
-      (data) => setQuotaPolicy(data?.mode === "accept_on_confirm" ? "accept_on_confirm" : "ask"), () => setQuotaPolicy("ask"));
+    setQuotaScope("one_step");
+    setQuotaRead("reading");
+    Promise.allSettled([apiGet("/gui/api/settings/chain-quota-warning", token),
+      apiGet("/gui/api/settings/chain-quota-accept-scope", token)]).then(([policy, scope]) => {
+      if (turn !== quotaReads.current) return;
+      if (policy.status !== "fulfilled" || scope.status !== "fulfilled") { setQuotaRead("unknown"); return; }
+      setQuotaPolicy(policy.value?.mode === "accept_on_confirm" ? "accept_on_confirm" : "ask");
+      setQuotaScope(scope.value?.mode === "whole_chain" ? "whole_chain" : "one_step");
+      setQuotaRead("read");
+    });
   };
   const closedPanel = { open: false, loading: false, options: null, connections: null, pick: null };
   const openPanel = () => {
@@ -1731,6 +1776,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // also accepts and what it does not.
   const quotaNote = quotaPolicy === "accept_on_confirm"
     ? html`<p class="ns-chain-quota-note" role="note">${t("new_session.chain_quota_accept_on_confirm")}</p>` : null;
+  // ORQ-T73b: with «whole_chain», before the confirmation too, how far one acceptance under 10 % will reach.
+  const scopeNote = quotaRead === "read" && quotaScope === "whole_chain"
+    ? html`<p class="ns-chain-scope-note muted" role="note">${t("new_session.chain_quota_scope_note")}</p>` : null;
   return html`<div class="ns-review">
     ${reviewerId && (line || chainRow || analysis) && html`<h4 class="ns-topic-heading">${t("new_session.chat_review_topic", { title: title || t("new_session.single_executor_session") })}</h4>`}
     ${suggestReview && !draft && html`<p class="ns-decision-reason" role="status">${t("new_session.decision_suggest", { app: proposal.label,
@@ -1742,6 +1790,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-ask" />
     </div>`}
     ${panel.open && chosen && quotaNote}
+    ${panel.open && chosen && scopeNote}
     ${panel.open && html`<section class="ns-review-panel" aria-label=${t("new_session.review_panel")}>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-panel" />
       ${panel.loading && html`<p class="muted small" role="status">${t("new_session.review_loading")}</p>`}
@@ -1765,7 +1814,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       ${chosen && html`<div class="ns-chain-plan">
         <p role="status">${chainPlanText({ reviewer: chosenModel && (!simple || showModels) ? `${chosen.label} (${chosenModel})` : chosen.label,
           author: authorName || t("new_session.review_this_app"), rounds: 0 })}</p>
-        <${ChainConfirm} summary=${panelSummary} simple=${simple} busy=${busy} onReread=${onReread} />
+        <${ChainConfirm} summary=${panelSummary} simple=${simple} busy=${busy} onReread=${onReread}
+          onRereadSettings=${readQuotaPolicy} />
       </div>`}
       <div class="ns-review-actions">
         ${chosen && html`<button type="button" class="btn" disabled=${busy || !panelSummary?.ready} ...${helpFor("chat.executor_launch", { scope: "review-launch" })}
@@ -1783,7 +1833,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     ${noneShown && html`<p class="ns-review-none" role="status">${noneApp ? t("new_session.review_none_app", { app: noneApp })
       : t("new_session.review_none")} <a href=${routeHref("apps")} ...${helpFor("chat.connect_other", { scope: "review-none" })}>${t("new_session.apps_agents")}</a></p>
       <${Help} topic="chat.connect_other" compact=${true} scope="review-none" />`}
-    ${line && !folded && !quotaWait && !(chainRow?.phase === "running" && chain.step === "reviewing") && html`<p class=${"ns-review-line ns-app-" + chatAppColor(reviewerApp) + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
+    ${line && !folded && !quotaWait && !(chainRow?.phase === "running" && chain.step === "reviewing" && (chain.round || 0) > 0) && html`<p class=${"ns-review-line ns-app-" + chatAppColor(reviewerApp) + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
       <span key=${line.phase}>${line.text}</span>${started !== null ? html`<${TrackClock} started=${started} />` : null}</p>`}
     ${folded && html`<p class=${"ns-review-reviewed ns-app-" + chatAppColor(reviewerApp)} role="status">${t("new_session.review_reviewed", { app: reviewerFull })} <strong class=${"ns-review-verdict ns-verdict-" + (verdict || "unknown")}>${verdictText}</strong><span
       aria-hidden="true"> · </span><a class="ns-review-full" href=${execThreadHref(reviewerId)}
@@ -1834,12 +1884,14 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       </div>
     </div></div>`}
     ${draft && quotaNote}
+    ${draft && scopeNote}
     ${draft && html`<div class="ns-chain-plan" role="group" aria-label=${t("new_session.chain_plan_label")}>
       <p>${chainPlanText({ reviewer: draft.model ? `${draft.label} (${draft.model})` : draft.label, author: authorName || t("new_session.review_this_app"),
         rounds: draft.rounds, defaulted: draft.defaulted, capped: draft.capped, analyze: true })}</p>
       ${draftReasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${draftReasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
-      <${ChainConfirm} summary=${draftSummary} simple=${simple} busy=${busy} onReread=${onReread} />
+      <${ChainConfirm} summary=${draftSummary} simple=${simple} busy=${busy} onReread=${onReread}
+        onRereadSettings=${readQuotaPolicy} />
       <div class="ns-review-actions">
         <button type="button" class="btn" disabled=${busy || !draftSummary?.ready} ...${helpFor("chat.executor_launch", { scope: "chain-confirm" })}
           onClick=${launchDraft}>${t("new_session.decision_confirm")}</button>

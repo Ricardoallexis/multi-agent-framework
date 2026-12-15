@@ -225,3 +225,67 @@ def test_the_chain_quota_warning_route_needs_the_token_and_json(env):
     assert saved.status_code == 200, saved.text
     assert saved.json()["mode"] == "accept_on_confirm" and saved.json()["by"] == "user:gui@gui"
     assert env.client.get(CHAIN_QUOTA_WARNING, headers=env.auth).json()["mode"] == "accept_on_confirm"
+
+
+# -------- ORQ-T73b: how far one acceptance under agy's pause floor reaches in a confirmed review chain --------
+
+CHAIN_QUOTA_ACCEPT_SCOPE = "/gui/api/settings/chain-quota-accept-scope"
+
+
+def test_the_accept_scope_reads_one_step_without_writing_the_file(service):
+    assert service.chain_quota_accept_scope() == {"mode": "one_step", "source": "default"}
+    assert not (service.services.settings.local_dir / GUI_SETTINGS_FILE).exists()
+
+
+def test_only_the_gui_person_changes_the_accept_scope(service):
+    folder = service.services.settings.local_dir
+    for actor, channel in (("user:ana", "gui"), ("user:gui", "api"), ("system:review_chain", "gui")):
+        with pytest.raises(ServiceError) as caught:
+            service.set_chain_quota_accept_scope("whole_chain", actor=actor, channel=channel)
+        assert caught.value.status == 422 and caught.value.code == "invalid_request"
+    for value in ("chain", "", None, True, "ONE_STEP", "accept_on_confirm"):
+        with pytest.raises(ServiceError) as caught:
+            service.set_chain_quota_accept_scope(value)
+        assert caught.value.status == 422
+    with pytest.raises(ServiceError) as caught:
+        service.set_value("chain_quota_accept_scope", "whole_chain")         # the generic setter can never write it
+    assert caught.value.status == 422
+    assert not (folder / GUI_SETTINGS_FILE).exists()
+    answer = service.set_chain_quota_accept_scope("whole_chain")
+    assert answer["mode"] == "whole_chain" and answer["source"] == "gui"
+    assert answer["by"] == "user:gui@gui" and answer["at"]
+    assert GuiSettingsServices(service.services).chain_quota_accept_scope()["mode"] == "whole_chain"
+    assert load_file(folder)["chain_quota_accept_scope"]["mode"] == "whole_chain"
+    assert [path.name for path in folder.iterdir()] == [GUI_SETTINGS_FILE]  # no .tmp left behind
+    assert service.chain_quota_warning() == {"mode": "ask", "source": "default"}   # the other setting is its own
+    service.set_chain_quota_warning("accept_on_confirm")
+    assert service.chain_quota_accept_scope()["mode"] == "whole_chain"           # and keeps this one
+    assert service.set_chain_quota_accept_scope("one_step")["mode"] == "one_step"
+    assert service.chain_quota_accept_scope()["source"] == "gui"
+    assert service.chain_quota_warning()["mode"] == "accept_on_confirm"
+
+
+def test_a_broken_accept_scope_in_the_file_reads_as_one_step(service):
+    folder = service.services.settings.local_dir
+    folder.mkdir(parents=True)
+    for broken in ({"mode": "always", "at": "x", "by": "y"}, {"mode": "whole_chain"}, "whole_chain"):
+        (folder / GUI_SETTINGS_FILE).write_text(json.dumps({"chain_quota_accept_scope": broken}), encoding="utf-8")
+        assert service.chain_quota_accept_scope() == {"mode": "one_step", "source": "default"}
+
+
+def test_the_accept_scope_route_needs_the_token_and_json(env):
+    assert env.client.get(CHAIN_QUOTA_ACCEPT_SCOPE).status_code == 401
+    assert env.client.put(CHAIN_QUOTA_ACCEPT_SCOPE, json={"mode": "whole_chain"}).status_code == 401
+    plain = env.client.put(CHAIN_QUOTA_ACCEPT_SCOPE, content='{"mode": "whole_chain"}',
+                           headers={**env.auth, "Content-Type": "text/plain"})
+    assert plain.status_code == 415
+    for body in ({"mode": "maybe"}, {"mode": 1}, {}, {"mode": "one_step", "actor": "system:review_chain"}):
+        assert env.client.put(CHAIN_QUOTA_ACCEPT_SCOPE, json=body, headers=env.auth).status_code == 422
+    assert not env.file.exists()
+    assert env.client.get(CHAIN_QUOTA_ACCEPT_SCOPE, headers=env.auth).json() == {"mode": "one_step",
+                                                                                 "source": "default"}
+    saved = env.client.put(CHAIN_QUOTA_ACCEPT_SCOPE, json={"mode": "whole_chain"}, headers=env.auth)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["mode"] == "whole_chain" and saved.json()["by"] == "user:gui@gui"
+    assert env.client.get(CHAIN_QUOTA_ACCEPT_SCOPE, headers=env.auth).json()["mode"] == "whole_chain"
+    assert env.client.get(CHAIN_QUOTA_WARNING, headers=env.auth).json() == {"mode": "ask", "source": "default"}

@@ -429,8 +429,20 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   the details). `quota_pause_seq` without `accept_quota_warning: true`, or not a positive integer, is a 422. With
   `accept_on_confirm` the plan freezes that choice when the chain is confirmed and its steps are launched with
   `accept_quota_warning: true`. Either way 0% stops the chain with `quota`, and so does a pause already in force when a
-  step starts; with the default, the first review under 10% stops with `quota` as before. Only agy reads the acceptance:
-  the limits of the other apps always stop the chain with `quota`.
+  step starts. Only agy reads the acceptance: the limits of the other apps always stop the chain with `quota`.
+- **The first review and the next steps under 10% (ORQ-T73b).** The first review of a chain under agy's pause floor also
+  waits for the person (`quota_warning`): the GUI review route answers the same 409 `limit_reached` but keeps that
+  reviewer paused with its own hold (any other refusal still cancels it), and the click relaunches it once with its
+  `pause_seq`. The GUI setting `chain_quota_accept_scope` (`one_step` by default, or `whole_chain`), frozen in the plan
+  as `quota_accept_scope`, says how far that click reaches. With `one_step` the next agy step meets the pause and the
+  chain stops with `quota`. With `whole_chain` the chain keeps a `quota_acceptance` (`pause_seq`, `executor_id`,
+  `attempt_seq`, `accepted_by`) while a step runs, and launches its next agy step with `run_task(...,
+  accept_quota_warning=True, quota_pause_seq=<seq>, quota_chain_id=<author task>)`. `run_task` lets that attempt cross
+  the pause only if `review_chain.accepted_pause(chain, task, executor)` returns that same `seq`: the chain runs, this
+  task is its current step, the app is the one accepted and its pause is still in force. `quota_chain_id` without
+  `accept_quota_warning: true` and `quota_pause_seq`, or not a non-empty string, is a 422. Nothing is lifted or woken,
+  no task but the chain's current step can use it, `resume_task`, `resume_due`, the hand-off and the
+  automatic launches never take it, and any stop, «Stop» or the end of the chain clears it.
 - **No AI credits from the framework.** The adapter changes no agy flag, setting or file, and never reads `~/.gemini`
   (credentials, `settings.json`, `brain/`). `GEMINI_API_KEY` and `GOOGLE_API_KEY` reach agy empty, so a key in the
   environment cannot turn a run into API billing. Keeping the account option that spends AI credits after the quota

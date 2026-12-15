@@ -54,6 +54,12 @@ DESKTOP_WINDOW_ANSWER = "browser"
 # warnings when the person confirms the chain. A key of its own: only ``set_chain_quota_warning`` writes it, for the GUI person.
 CHAIN_QUOTA_WARNING_KEY = "chain_quota_warning"
 CHAIN_QUOTA_WARNING_MODES = ("ask", "accept_on_confirm")
+# ORQ-T73b: how far the person's acceptance of agy's warning under its pause floor (less than 10 %) reaches in a confirmed
+# review chain. ``one_step`` (the default) covers that one attempt; ``whole_chain`` also covers the next agy steps of that
+# same chain while it runs, never another task. The same rule: a key of its own, written only by
+# ``set_chain_quota_accept_scope`` and only for the GUI person.
+CHAIN_QUOTA_ACCEPT_SCOPE_KEY = "chain_quota_accept_scope"
+CHAIN_QUOTA_ACCEPT_SCOPES = ("one_step", "whole_chain")
 
 
 def load_file(local_dir: Path) -> dict[str, Any]:
@@ -96,10 +102,12 @@ def _written(local_dir: Path) -> dict[str, Any]:
         if (isinstance(answer, dict) and answer.get("answer") in DISCOVERY_ANSWERS
                 and all(isinstance(answer.get(key), str) for key in ("at", "by"))):
             kept[question] = {key: answer[key] for key in ("answer", "at", "by")}
-    chosen = raw.get(CHAIN_QUOTA_WARNING_KEY)
-    if (isinstance(chosen, dict) and chosen.get("mode") in CHAIN_QUOTA_WARNING_MODES
-            and all(isinstance(chosen.get(key), str) for key in ("at", "by"))):
-        kept[CHAIN_QUOTA_WARNING_KEY] = {key: chosen[key] for key in ("mode", "at", "by")}
+    for key, modes in ((CHAIN_QUOTA_WARNING_KEY, CHAIN_QUOTA_WARNING_MODES),
+                       (CHAIN_QUOTA_ACCEPT_SCOPE_KEY, CHAIN_QUOTA_ACCEPT_SCOPES)):
+        chosen = raw.get(key)
+        if (isinstance(chosen, dict) and chosen.get("mode") in modes
+                and all(isinstance(chosen.get(field), str) for field in ("at", "by"))):
+            kept[key] = {field: chosen[field] for field in ("mode", "at", "by")}
     if isinstance(raw.get("acp_consents"), dict):
         kept["acp_consents"] = {scope: {"allow_write": entry["allow_write"],
                                         **({"keep_history": entry["keep_history"]}
@@ -299,6 +307,28 @@ class GuiSettingsServices:
                                                 "by": f"{actor}@{channel}"}
             self._write(content)
         return self.chain_quota_warning()
+
+    def chain_quota_accept_scope(self) -> dict[str, Any]:
+        """ORQ-T73b: ``{mode, source}`` (``source`` ``default`` or ``gui``, then with ``at`` and ``by``). Never writes."""
+        chosen = self.read().get(CHAIN_QUOTA_ACCEPT_SCOPE_KEY)
+        if chosen is None:
+            return {"mode": CHAIN_QUOTA_ACCEPT_SCOPES[0], "source": "default"}
+        return {"mode": chosen["mode"], "source": "gui", "at": chosen["at"], "by": chosen["by"]}
+
+    def set_chain_quota_accept_scope(self, mode: str, *, actor: str = "user:gui",
+                                     channel: str = "gui") -> dict[str, Any]:
+        """ORQ-T73b: ``one_step`` or ``whole_chain``, with its own hour and actor. Only the GUI person."""
+        if actor != "user:gui" or channel != "gui":
+            raise _invalid("actor", "Only a GUI user may change how far an accepted quota warning reaches in a review chain")
+        if not isinstance(mode, str) or mode not in CHAIN_QUOTA_ACCEPT_SCOPES:
+            raise _invalid("mode", f"mode must be one of: {', '.join(CHAIN_QUOTA_ACCEPT_SCOPES)}")
+        with self._lock:
+            content = {"schema": GUI_SETTINGS_SCHEMA, **_written(self._dir)}
+            content[CHAIN_QUOTA_ACCEPT_SCOPE_KEY] = {"mode": mode,
+                                                     "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                                     "by": f"{actor}@{channel}"}
+            self._write(content)
+        return self.chain_quota_accept_scope()
 
     def _set_answer(self, key: str, question: str, answer: str, actor: str, channel: str) -> dict[str, Any]:
         if actor != "user:gui" or channel != "gui":

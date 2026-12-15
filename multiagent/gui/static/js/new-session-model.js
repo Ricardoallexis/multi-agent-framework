@@ -364,8 +364,11 @@ export function chainPlanText({ reviewer = "", author = "", rounds = 0, defaulte
 // never a guessed one. `connections` is the apps' read ({connections: [...]}), undefined or null while it is read. Each app's
 // quota is told once, with every measured window and the age of its measurement (`chatContextQuota`, GUI5-T55). `ready` is
 // false while something is read or the folder could not be read; `pending` says what: "folder", "folder_unknown", "quota".
+// ORQ-T73b: `settings` is how the two settings of the quota warning were read ({state: "reading" | "read" | "unknown"}); left
+// out, nothing changes. While they are read it waits ("settings"); one that could not be read is «Not available» and blocks
+// the confirmation ("settings_unknown") until «Read again» reads them.
 export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0, analyze = true, folder, connections,
-  now = Date.now(), since = null, nameOf = null } = {}) {
+  now = Date.now(), since = null, nameOf = null, settings } = {}) {
   const named = (who) => (typeof who?.name === "string" && who.name)
     || (typeof nameOf === "function" && who?.executorId && nameOf(who.executorId)) || t("app.name.unknown");   // never the raw id
   const modelText = (model) => (!model ? t("new_session.chain_confirm_model_default")
@@ -400,10 +403,21 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
         age: read.available ? read.age : t("new_session.chat_context_age_unknown"), available: read.available });
     }
   }
+  let read = null;
+  if (settings !== undefined && settings !== null) {
+    if (settings.state === "read") read = { state: "read", text: "" };
+    else if (settings.state === "unknown") {
+      read = { state: "unknown", text: t("new_session.chain_confirm_settings_none") };
+      pending.push("settings_unknown");
+    } else {
+      read = { state: "reading", text: "" };
+      pending.push("settings");
+    }
+  }
   const asked = Math.trunc(Number(rounds)) || 0;
   const count = Math.min(REVIEW_ROUNDS_MAX, Math.max(0, asked));
   const turns = chainTurns(analyze, count);
-  return { ready: pending.length === 0, pending, roles, folder: place, quotas, rounds: count, turns,
+  return { ready: pending.length === 0, pending, roles, folder: place, quotas, rounds: count, turns, settings: read,
     roundsText: t("new_session.chain_confirm_rounds_value", { rounds: count, turns }) };
 }
 

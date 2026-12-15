@@ -804,6 +804,16 @@ export default {
       "Es un ajuste del servidor: vale en todos los navegadores."
     ]
   },
+  "help.customize.chain_quota_accept_scope": {
+    "title": "Revisión en cadena: una aceptación con menos del 10 %",
+    "hint": "Hasta dónde llega tu aceptación de un aviso de cupo de agy con menos del 10 % en una revisión en cadena.",
+    "more": [
+      "Solo ese paso (recomendada, la de siempre): tu aceptación vale para ese paso; el siguiente paso de agy de la cadena se detiene mientras dure la pausa.",
+      "También los pasos de agy siguientes de esta cadena: vale también para ellos mientras esa cadena siga, con la misma pausa. Cada cadena conserva lo elegido al confirmarla.",
+      "Nunca despierta las demás tareas de agy en espera. Al 0 % siempre se detiene y la Continuidad no cambia.",
+      "Es un ajuste del servidor: vale en todos los navegadores."
+    ]
+  },
   "help.shell.advanced_only": {
     "title": "Vista del modo avanzado",
     "hint": "Esta pantalla solo se muestra en el modo avanzado.",

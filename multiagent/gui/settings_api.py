@@ -54,6 +54,12 @@ class ChainQuotaWarningBody(BaseModel):
     mode: StrictStr
 
 
+class ChainQuotaAcceptScopeBody(BaseModel):
+    """ORQ-T73b: how far one acceptance of agy's warning under 10 % reaches in a chain (``one_step`` or ``whole_chain``)."""
+    model_config = ConfigDict(extra="forbid")
+    mode: StrictStr
+
+
 def add_settings_routes(api: APIRouter, services: Any) -> None:
     def budget_view():
         resolved = services.gui_settings.resolve("budget")
@@ -95,6 +101,14 @@ def add_settings_routes(api: APIRouter, services: Any) -> None:
     @api.put("/settings/chain-quota-warning")
     def set_chain_quota_warning(body: ChainQuotaWarningBody):
         return services.gui_settings.set_chain_quota_warning(body.mode)
+
+    @api.get("/settings/chain-quota-accept-scope")
+    def read_chain_quota_accept_scope():
+        return services.gui_settings.chain_quota_accept_scope()
+
+    @api.put("/settings/chain-quota-accept-scope")
+    def set_chain_quota_accept_scope(body: ChainQuotaAcceptScopeBody):
+        return services.gui_settings.set_chain_quota_accept_scope(body.mode)
 
     @api.get("/settings/concurrency")
     def read_concurrency():
