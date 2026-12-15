@@ -3,11 +3,12 @@
 // «Personalizar» (GUI3-T07, route #customize): what the person chooses to see. UX-T02: it reads from top to bottom: the
 // language, the appearance (the accent colours), the help (the same state as F1, and the quick guide), the browser
 // notifications (the switch of js/notifications-switch.js), «Más herramientas» (links to the screens without a row of their
-// own), then, in advanced mode only, the pinned sections of the sidebar and the cards of «Contexto», and last the advanced-mode
-// switch and «Restablecer». Every choice is kept through shell-state.js; when the browser does not remember, the screen says
+// own), then, in advanced mode only, the pinned sections of the sidebar and the cards of «Contexto», then (ORQ-T73a) what a
+// review chain does with agy's quota warning, and last the advanced-mode switch and «Restablecer». Every choice is kept through shell-state.js; when the browser does not remember, the screen says
 // so and the choices last while the page stays open. The blocks change what is shown, never what can be done: nothing is
 // removed from the application, and simple mode does not change what the advanced blocks keep.
 import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
+import { apiGet, apiPut } from "./api.js";
 import { ACCENTS, LANGUAGE_CHOICES, cardRows, moreToolRows, pinnableSections, togglePinned, withCardMode } from "./customize-model.js";
 import { CARD_MODES } from "./context-model.js";
 import { Help, helpFor } from "./help.js";
@@ -29,6 +30,13 @@ const moreTools = (sections, mode) => moreToolRows(sections, mode, isRegisteredV
 const PERMISSION_NOTES = { denied: "pending.notifications_denied", unsupported: "pending.notifications_unsupported" };
 const permissionNote = () => (PERMISSION_NOTES[notificationPermission()] ? t(PERMISSION_NOTES[notificationPermission()]) : "");
 
+// ORQ-T73a: what a confirmed review chain does when Antigravity (agy) warns that little of its quota is left. «ask» (the
+// default) stops the step and asks in the chat; «accept_on_confirm» accepts those warnings when the chain is confirmed. The
+// server keeps it for every browser; a read that fails shows «ask», the safe choice, and the chat asks too.
+const CHAIN_QUOTA_PATH = "/gui/api/settings/chain-quota-warning";
+const CHAIN_QUOTA_MODES = ["ask", "accept_on_confirm"];
+const chainQuotaMode = (data) => (CHAIN_QUOTA_MODES.includes(data?.mode) ? data.mode : "ask");
+
 export function Customize({ token, sections, mode = "advanced" }) {
   const [remembers] = useState(storageRemembers);
   const [pinned, setPinned] = useState(readPinnedSections);
@@ -38,12 +46,28 @@ export function Customize({ token, sections, mode = "advanced" }) {
   const [language, setSelectedLanguage] = useState(languageChoice);
   const [modeError, setModeError] = useState(false);   // SIM-T02: the server did not take the new mode
   const [notice, setNotice] = useState(permissionNote);   // UX-T02: what the notifications switch said last
+  const [chainQuota, setChainQuota] = useState({ mode: "ask", saving: false, error: "", chosen: false });   // ORQ-T73a
   useEffect(() => onChoiceChange((change) => {   // the change carries its value, so it shows even when nothing is stored
     if (change.pinned) setPinned(change.pinned);
     if (change.modes) setModes(change.modes);
     if ("help" in change) setHelpOn(change.help);
     if (change.accent) setAccent(change.accent);
   }), []);
+  useEffect(() => {
+    let alive = true;
+    apiGet(CHAIN_QUOTA_PATH, token).then(   // a choice made meanwhile wins over this first read
+      (data) => { if (alive) setChainQuota((now) => (now.chosen ? now : { ...now, mode: chainQuotaMode(data) })); },
+      () => { if (alive) setChainQuota((now) => (now.chosen ? now : { ...now, mode: "ask", error: "read" })); });
+    return () => { alive = false; };
+  }, [token]);
+  const saveChainQuota = (mode) => {   // one PUT at a time; a refusal keeps what the server has
+    if (chainQuota.saving || mode === chainQuota.mode) return;
+    const before = chainQuota.mode;
+    setChainQuota({ mode, saving: true, error: "", chosen: true });
+    apiPut(CHAIN_QUOTA_PATH, token, { mode }).then(
+      (data) => setChainQuota({ mode: chainQuotaMode(data), saving: false, error: "", chosen: true }),
+      () => setChainQuota({ mode: before, saving: false, error: "save", chosen: true }));
+  };
   const rows = pinnableSections(sections, pinned, mode);
   const toggleMode = (event) => {   // the server keeps the mode (POST /gui/api/settings/mode); the page redraws without reloading
     setModeError(false);
@@ -144,6 +168,22 @@ export function Customize({ token, sections, mode = "advanced" }) {
         </div>
       </fieldset>`)}
     </section>`}
+    <section class="customize-block" aria-label=${t("customize.chain_quota_warning")}>
+      <h3 class="customize-title">${t("customize.chain_quota_warning")}</h3>
+      <fieldset class="customize-card">
+        <legend>${t("customize.chain_quota_warning_legend")}</legend>
+        <${Help} topic="customize.chain_quota_warning" compact=${true} />
+        <div class="customize-modes">
+          ${CHAIN_QUOTA_MODES.map((id) => html`<label key=${id} class="check-inline">
+            <input type="radio" name="chain-quota-warning" value=${id} checked=${chainQuota.mode === id} disabled=${chainQuota.saving}
+              ...${helpFor("customize.chain_quota_warning")} onChange=${() => saveChainQuota(id)} />
+            ${t("customize.chain_quota_warning_" + id)}</label>`)}
+        </div>
+      </fieldset>
+      <p class="muted small">${t("customize.chain_quota_warning_info")}</p>
+      ${chainQuota.error === "read" && html`<p class="message small" role="status">${t("customize.chain_quota_warning_read_error")}</p>`}
+      ${chainQuota.error === "save" && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
+    </section>
     <section class="customize-block" aria-label=${t("customize.mode")}>
       <h3 class="customize-title">${t("customize.mode")}</h3>
       <label class="check-inline">

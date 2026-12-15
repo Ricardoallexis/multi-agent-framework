@@ -648,6 +648,11 @@ export const HELP = {
     "hint": "Show all sections. When off, the bar shows only the essentials.",
     "more": ["This setting applies to this installation in every browser and is saved on the server.", "Turning it off hides advanced sections but does not remove them. Pinned sections stay pinned if you turn it on again.", "The interface updates when you change this setting; you do not need to reload the page."]
   },
+  "customize.chain_quota_warning": {
+    "title": "Review chains: agy quota warning",
+    "hint": "What a review chain you confirmed does when Antigravity (agy) warns that little of its quota is left.",
+    "more": ["Ask in the chat (recommended, the default): the step stops, the plan is kept and the chat offers “Accept the warning and go on” for that step only.", "Accept when I confirm: confirming a chain also accepts the agy warnings of its steps, with less than 15 % or 10 % left. The confirmation says so.", "It covers only agy's warning. The limits of the other apps do not change, 0 % always stops, and folder permissions and secrets do not change.", "This setting is saved on the server and applies in every browser."]
+  },
   "shell.advanced_only": {
     "title": "Advanced-mode view",
     "hint": "This screen is available only in advanced mode.",

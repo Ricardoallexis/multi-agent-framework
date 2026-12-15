@@ -141,11 +141,14 @@ SHOW = "console.log(JSON.stringify(facts()));"
 @needs_node
 def test_simple_mode_reads_language_appearance_help_notifications_more_tools_mode_then_reset():
     out = run_customize(SHOW)
-    assert out["titles"] == ["Language", "Appearance", "Help", "Notifications", "More tools", "Mode"]   # criterion 1
+    # ORQ-T73a: the agy quota warning of review chains sits just before the mode, in both modes.
+    assert out["titles"] == ["Language", "Appearance", "Help", "Notifications", "More tools",
+                             "Review chains: Antigravity (agy) quota warning", "Mode"]   # criterion 1
     assert out["sections"] == out["titles"] and out["resetLast"] is True
     assert out["advancedSwitch"] == "Advanced mode"         # the last block is still the switch, its text unchanged
     spanish = run_customize(SHOW, lang="es")
-    assert spanish["titles"] == ["Idioma", "Aspecto", "Ayuda", "Avisos", "Más herramientas", "Modo"]
+    assert spanish["titles"] == ["Idioma", "Aspecto", "Ayuda", "Avisos", "Más herramientas",
+                                 "Revisión en cadena: aviso de cupo de Antigravity (agy)", "Modo"]
     assert spanish["resetLast"] is True and spanish["advancedSwitch"] == "Modo avanzado"
 
 
@@ -164,7 +167,7 @@ def test_pins_and_context_cards_show_only_in_advanced_mode_and_keep_what_they_sa
     assert simple["pins"] == [] and simple["cardRadios"] == 0                  # criterion 2
     assert "Sidebar" not in simple["sections"] and "Context" not in simple["sections"]
     assert advanced["titles"] == ["Language", "Appearance", "Help", "Notifications", "More tools", "Sidebar", "Context",
-                                  "Mode"]
+                                  "Review chains: Antigravity (agy) quota warning", "Mode"]
     assert ["Pin Usage", "true"] in advanced["pins"] and advanced["cardRadios"] >= 12 and advanced["tokensNever"] is True
     assert advanced["resetLast"] is True
     for facts in (simple, advanced, out["back"]):                              # the saved values do not change

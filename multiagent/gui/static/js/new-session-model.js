@@ -239,8 +239,8 @@ const NO_TARGET = new Set(["alguien", "otro", "otra", "otros", "alguna", "algun"
   "app", "entre", "hasta", "maximo", "max", "up", "at", "it", "this", "por", "please", "ustedes", "con", "with", "a", "an", "the"]);
 export const REVIEW_ROUNDS_MAX = 5;
 // The causes a review chain stops for (multiagent/services/review_chain.py and the review route); each has its sentence.
-export const CHAIN_STOP_REASONS = ["sensitive_path", "quota", "permission", "out_of_plan", "no_read_only", "restart", "start_refused",
-  "reviewer_blocked", "reviewer_failed", "reviewer_unknown", "author_blocked", "author_failed", "stopped_by_person", "failed"];
+export const CHAIN_STOP_REASONS = ["sensitive_path", "quota", "quota_warning", "permission", "out_of_plan", "no_read_only", "restart",
+  "start_refused", "reviewer_blocked", "reviewer_failed", "reviewer_unknown", "author_blocked", "author_failed", "stopped_by_person", "failed"];
 const CHAIN_RUNNING_STEPS = ["reviewing", "analyzing", "applying"];
 export const chainRunning = (chain) => Boolean(chain) && !chain.stop && CHAIN_RUNNING_STEPS.includes(chain.step);
 
@@ -410,6 +410,12 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
 // Why a chain stopped and what the person can do, in plain words. An unknown cause reads as the general failure.
 export function chainStopText(chain, { author = "", reviewer = "" } = {}) {
   const reason = CHAIN_STOP_REASONS.includes(chain?.stop) ? chain.stop : "failed";
+  if (reason === "quota_warning") {      // ORQ-T73a: agy's quota warning; the band says how little is left, accepting is for this step
+    const band = chain?.quota_warning?.band;
+    return [t("new_session.chain_stop.quota_warning"),
+      ["launch_floor", "pause_floor"].includes(band) ? t("new_session.chain_quota_" + band) : "",
+      t("new_session.chain_quota_once")].filter(Boolean).join(" ");
+  }
   const path = reason === "sensitive_path" ? (typeof chain?.detail === "string" && chain.detail) || (chain?.sensitive || [])[0] || "" : "";
   return t("new_session.chain_stop." + (reason === "sensitive_path" && !path ? "sensitive_path_unnamed" : reason), { author, reviewer, path });
 }

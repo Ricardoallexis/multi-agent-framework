@@ -255,6 +255,11 @@
 .ns-analysis-decisions { margin: 0 0 8px; padding-inline-start: 20px; }
 .ns-chain-line, .ns-decision-reason, .ns-review-reviewed { color: var(--muted); }
 .ns-chain-line.ns-chain-stopped { color: var(--text); }
+/* ORQ-T73a: the two answers to agy's quota warning under the stop line, and the note of «accept on confirm» under the
+   confirmation of a chain. The buttons are .btn (44 px) in .ns-review-actions, which wraps at 390 px. */
+.ns-chain-quota, .ns-chain-quota-note { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ns-chain-quota { display: flex; flex-direction: column; gap: 8px; margin: 0 0 8px; }
+.ns-chain-quota-note { margin: 8px 0; color: var(--muted); }
 .ns-review-none a, .ns-review-full, .ns-review-parent a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .ns-follow-counter { margin: 0; font-variant-numeric: tabular-nums; }
 .ns-follow-counter-full { color: var(--bad); }

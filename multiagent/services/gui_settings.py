@@ -49,6 +49,11 @@ HELP_READ_KEY = "app_help_read"
 # writes it, and only the console launcher calls that, so no route of the GUI or the API can set it.
 DESKTOP_WINDOW_KEY = "desktop_window"
 DESKTOP_WINDOW_ANSWER = "browser"
+# ORQ-T73a: what a confirmed review chain does when one of its steps meets the quota warning of agy, the only app with
+# ``accept_quota_warning``. ``ask`` (the default) stops the step and asks in the chat; ``accept_on_confirm`` accepts those
+# warnings when the person confirms the chain. A key of its own: only ``set_chain_quota_warning`` writes it, for the GUI person.
+CHAIN_QUOTA_WARNING_KEY = "chain_quota_warning"
+CHAIN_QUOTA_WARNING_MODES = ("ask", "accept_on_confirm")
 
 
 def load_file(local_dir: Path) -> dict[str, Any]:
@@ -91,6 +96,10 @@ def _written(local_dir: Path) -> dict[str, Any]:
         if (isinstance(answer, dict) and answer.get("answer") in DISCOVERY_ANSWERS
                 and all(isinstance(answer.get(key), str) for key in ("at", "by"))):
             kept[question] = {key: answer[key] for key in ("answer", "at", "by")}
+    chosen = raw.get(CHAIN_QUOTA_WARNING_KEY)
+    if (isinstance(chosen, dict) and chosen.get("mode") in CHAIN_QUOTA_WARNING_MODES
+            and all(isinstance(chosen.get(key), str) for key in ("at", "by"))):
+        kept[CHAIN_QUOTA_WARNING_KEY] = {key: chosen[key] for key in ("mode", "at", "by")}
     if isinstance(raw.get("acp_consents"), dict):
         kept["acp_consents"] = {scope: {"allow_write": entry["allow_write"],
                                         **({"keep_history": entry["keep_history"]}
@@ -270,6 +279,26 @@ class GuiSettingsServices:
     def set_app_help_read(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
         """EXA-T20a: write the answer to reading the apps' ``--help`` (``accepted`` or ``declined``). Only the GUI person."""
         return self._set_answer(HELP_READ_KEY, "the help reading question", answer, actor, channel)
+
+    def chain_quota_warning(self) -> dict[str, Any]:
+        """ORQ-T73a: ``{mode, source}`` (``source`` ``default`` or ``gui``, then with ``at`` and ``by``). Never writes."""
+        chosen = self.read().get(CHAIN_QUOTA_WARNING_KEY)
+        if chosen is None:
+            return {"mode": CHAIN_QUOTA_WARNING_MODES[0], "source": "default"}
+        return {"mode": chosen["mode"], "source": "gui", "at": chosen["at"], "by": chosen["by"]}
+
+    def set_chain_quota_warning(self, mode: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
+        """ORQ-T73a: ``ask`` or ``accept_on_confirm``, with its own hour and actor. Only the GUI person."""
+        if actor != "user:gui" or channel != "gui":
+            raise _invalid("actor", "Only a GUI user may change what a review chain does with a quota warning")
+        if not isinstance(mode, str) or mode not in CHAIN_QUOTA_WARNING_MODES:
+            raise _invalid("mode", f"mode must be one of: {', '.join(CHAIN_QUOTA_WARNING_MODES)}")
+        with self._lock:
+            content = {"schema": GUI_SETTINGS_SCHEMA, **_written(self._dir)}
+            content[CHAIN_QUOTA_WARNING_KEY] = {"mode": mode, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                                "by": f"{actor}@{channel}"}
+            self._write(content)
+        return self.chain_quota_warning()
 
     def _set_answer(self, key: str, question: str, answer: str, actor: str, channel: str) -> dict[str, Any]:
         if actor != "user:gui" or channel != "gui":

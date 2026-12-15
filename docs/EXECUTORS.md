@@ -417,6 +417,20 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   next launch never inherit it, and it only applies to agy. The acceptance is a bool (`StrictBool`); anything else is
   `422 invalid_request`. At 0% the plan limit always stops the run: the result is `quota_exhausted` with the plan limit
   and the reset, shown as «límite alcanzado», and the framework never spends agy's AI credits.
+- **Inside a review chain (ORQ-T73a).** A step of a confirmed review chain that agy refuses at a floor does not fail the
+  chain. With the GUI setting `chain_quota_warning` at `ask` (the default; see [GUI.md](GUI.md)) the chain stops with
+  `quota_warning`, keeps its plan and waits; `POST /gui/api/executors/launch/{task_id}/chain/continue`, with the person's
+  one-use click, launches that one step once with `accept_quota_warning: true`, and the next warning asks again. Under
+  10% the refused attempt paused agy and held its task with the pause's `seq`: `run_task(..., accept_quota_warning=True,
+  quota_pause_seq=<seq>)` lets that one attempt cross that pause only while the task is still held by it (its own
+  `continuity.hold` names that `pause_seq` and agy) and the pause is agy's current timed `quota_exhausted` pause with that
+  `seq`. Nothing lifts the pause or writes `executor.pause_lifted`: the other agy tasks it holds keep waiting, and
+  `resume_task`, `resume_due`, the hand-off and any other `run_task` still get `executor_paused` (409, with `pause_seq` in
+  the details). `quota_pause_seq` without `accept_quota_warning: true`, or not a positive integer, is a 422. With
+  `accept_on_confirm` the plan freezes that choice when the chain is confirmed and its steps are launched with
+  `accept_quota_warning: true`. Either way 0% stops the chain with `quota`, and so does a pause already in force when a
+  step starts; with the default, the first review under 10% stops with `quota` as before. Only agy reads the acceptance:
+  the limits of the other apps always stop the chain with `quota`.
 - **No AI credits from the framework.** The adapter changes no agy flag, setting or file, and never reads `~/.gemini`
   (credentials, `settings.json`, `brain/`). `GEMINI_API_KEY` and `GOOGLE_API_KEY` reach agy empty, so a key in the
   environment cannot turn a run into API billing. Keeping the account option that spends AI credits after the quota

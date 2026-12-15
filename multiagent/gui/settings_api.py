@@ -48,6 +48,12 @@ class ContinuityBody(BaseModel):
     automatic: StrictBool | None = None      # USO-T08: the switch «continue by itself»; left out, it stays as it is
 
 
+class ChainQuotaWarningBody(BaseModel):
+    """ORQ-T73a: what a confirmed review chain does with a quota warning of agy (``ask`` or ``accept_on_confirm``)."""
+    model_config = ConfigDict(extra="forbid")
+    mode: StrictStr
+
+
 def add_settings_routes(api: APIRouter, services: Any) -> None:
     def budget_view():
         resolved = services.gui_settings.resolve("budget")
@@ -81,6 +87,14 @@ def add_settings_routes(api: APIRouter, services: Any) -> None:
             value["automatic_since"] = current["automatic_since"] if current["automatic"] else \
                 datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         return services.gui_settings.set_usage("continuity", value)
+
+    @api.get("/settings/chain-quota-warning")
+    def read_chain_quota_warning():
+        return services.gui_settings.chain_quota_warning()
+
+    @api.put("/settings/chain-quota-warning")
+    def set_chain_quota_warning(body: ChainQuotaWarningBody):
+        return services.gui_settings.set_chain_quota_warning(body.mode)
 
     @api.get("/settings/concurrency")
     def read_concurrency():

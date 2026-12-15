@@ -794,6 +794,16 @@ export default {
       "La GUI se redibuja al cambiarlo, sin recargar la página."
     ]
   },
+  "help.customize.chain_quota_warning": {
+    "title": "Revisión en cadena: aviso de cupo de agy",
+    "hint": "Qué hace una revisión en cadena que confirmaste cuando Antigravity (agy) avisa que le queda poco cupo.",
+    "more": [
+      "Preguntar en el chat (recomendada, la de siempre): el paso se detiene, el plan se conserva y el chat ofrece «Aceptar el aviso y seguir» solo para ese paso.",
+      "Aceptar al confirmar: confirmar la cadena acepta también los avisos de agy de sus pasos, con menos del 15 % o del 10 % de cupo. La confirmación lo dice.",
+      "Solo cubre el aviso de agy. Los límites de las demás apps no cambian, al 0 % siempre se detiene y no cambian los permisos de carpeta ni los secretos.",
+      "Es un ajuste del servidor: vale en todos los navegadores."
+    ]
+  },
   "help.shell.advanced_only": {
     "title": "Vista del modo avanzado",
     "hint": "Esta pantalla solo se muestra en el modo avanzado.",

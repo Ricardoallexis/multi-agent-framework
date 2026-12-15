@@ -79,6 +79,14 @@ class ExecutorReviewDecisionBody(BaseModel):
     cause: str = Field(default="", max_length=500)
 
 
+class ExecutorChainContinueBody(BaseModel):
+    """ORQ-T73a: the person accepts, in the chat, the quota warning that stopped one step of a review chain."""
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed: StrictBool = False
+    approval_id: StrictStr | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
+
+
 def _launch_ref_used() -> ServiceError:
     return ServiceError("launch_ref_used", "This launch reference was already used; nothing was started.", status=409,
                         details={"field": "launch_ref"})
@@ -622,6 +630,36 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
     def stop_launch_chain(task_id: str):
         _launch_author(task_id)
         return services.review_chain.stop(task_id)
+
+    @api.post("/executors/launch/{task_id}/chain/continue", status_code=202)
+    async def continue_launch_chain(task_id: str, body: ExecutorChainContinueBody):
+        """ORQ-T73a: accept the quota warning that stopped one step of the chain and launch that step once.
+
+        The person's one-use click (SEC-T09) is bound to this stop: the author's revision, the round, the paused task,
+        its attempt, its pause, the step and the band; a click asked for another stop continues nothing. A chain that
+        does not wait for a quota warning is refused before any click is asked or spent. The work is the chain's
+        ``continue_after_quota_warning``, which checks the same stop again under the chain's lock."""
+        author = _launch_author(task_id)
+        if body.confirmed is not True:
+            raise ServiceError("confirmation_required", "Confirm before accepting the quota warning.", status=409,
+                               details={"field": "confirmed"})
+        chain = services.review_chain.status(task_id)
+        if chain is None:
+            raise ServiceError("chain_not_found", "This launch has no review chain.", status=404)
+        warning = chain.get("quota_warning")
+        if chain["step"] != "waiting_person" or warning is None:
+            raise ServiceError("chain_not_waiting", "This chain is not waiting for a quota warning.", status=409,
+                               details={"stop": chain["stop"]})
+        expected = {"task_id": warning["task_id"], "attempt_seq": warning["attempt_seq"],
+                    "pause_seq": warning["pause_seq"], "round": chain["round"]}
+        async with launch_click(services, body.approval_id, operation="chain_continue", task_id=task_id,
+                                fields={"author_revision": author["revision"], "round": chain["round"],
+                                        "paused_task_id": warning["task_id"], "attempt_seq": warning["attempt_seq"],
+                                        "pause_seq": warning["pause_seq"], "step": warning["step"],
+                                        "band": warning["band"]}):
+            answer = await anyio.to_thread.run_sync(lambda: services.review_chain.continue_after_quota_warning(
+                task_id, actor=REVIEW_ACTOR, expected=expected))
+        return {"task_id": task_id, "chain": answer, "status": launch_status(task_id)}
 
     @api.get("/executors/launch/{task_id}")
     def get_launch_status(task_id: str):

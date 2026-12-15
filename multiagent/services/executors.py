@@ -1197,8 +1197,11 @@ class ExecutorServices:
         return value
 
     # -------- planning --------
-    def _executor(self, executor_id: str) -> tuple[Any, Any, Mapping[str, Any]]:
-        """``(descriptor, adapter, declaration)`` of an executor that may run now, or an error saying why not."""
+    def _executor(self, executor_id: str, *, quota_pause_seq: int | None = None) -> tuple[Any, Any, Mapping[str, Any]]:
+        """``(descriptor, adapter, declaration)`` of an executor that may run now, or an error saying why not.
+
+        ``quota_pause_seq`` (ORQ-T73a, given only by ``_run_task`` after it checked the task's own hold) lets one attempt
+        through only the timed quota pause of agy with that ``seq``; every other pause still answers ``executor_paused``."""
         registry = self.registry
         descriptor = registry.get(executor_id)
         if descriptor is None:
@@ -1217,13 +1220,15 @@ class ExecutorServices:
             activations.check_launch(executor_id)       # EJE-T01: a changed application pauses the activation (rule 5)
         with self._store.db.connect() as conn:
             pause = self._pause_of(conn, executor_id)
-        if pause is not None:
+        if pause is not None and not (
+                quota_pause_seq is not None and quota_pause_seq == pause["seq"] and executor_id == "antigravity_cli"
+                and pause["open_ended"] is not True and pause["payload"].get("reason") == "quota_exhausted"):
             until = pause["until"]
             raise _conflict("executor_paused",
                             f"{executor_id} is paused until {_iso(until)}" if until is not None
                             else f"{executor_id} is paused with no end until a person lifts it",
                             executor_id=executor_id, until=_iso(until) if until is not None else None,
-                            open_ended=pause["open_ended"])
+                            open_ended=pause["open_ended"], pause_seq=pause["seq"])
         declaration = (registry.config.get("executors", {}) or {}).get(executor_id, {})
         return descriptor, adapter, declaration if isinstance(declaration, Mapping) else {}
 
@@ -1417,7 +1422,7 @@ class ExecutorServices:
 
     def _plan(self, task_id: str, executor_id: str | None, model: str | None, effort: str | None,
               profile_id: str | None, operator_context: Any, step_kind: str | None = None,
-              actor: str | None = None) -> _Plan:
+              actor: str | None = None, *, quota_pause_seq: int | None = None) -> _Plan:
         decision: Mapping[str, Any] | None = None
         if profile_id is not None:
             request = {key: value for key, value in (("profile_id", profile_id), ("requested_executor", executor_id),
@@ -1434,7 +1439,7 @@ class ExecutorServices:
             executor_id = decision["selected_executor"]
         if executor_id is None:
             raise _invalid("executor_id", "Give executor_id, or profile_id to let the assignment preview choose")
-        descriptor, adapter, declaration = self._executor(executor_id)
+        descriptor, adapter, declaration = self._executor(executor_id, quota_pause_seq=quota_pause_seq)
         # What the caller named is checked against the executor's evidence and refused if it does not take it;
         # what the profile chose was already filtered by that evidence and is never an error.
         typed = self._check_model(executor_id, descriptor, model, actor)
@@ -1739,7 +1744,7 @@ class ExecutorServices:
                  effort: str | None = None, actor: str | None = None, *, profile_id: str | None = None,
                  timeout_seconds: int | None = None, operator_context: Any = None,
                  step_kind: str | None = None, wait: bool | None = None,
-                 accept_quota_warning: bool = False) -> dict[str, Any]:
+                 accept_quota_warning: bool = False, quota_pause_seq: int | None = None) -> dict[str, Any]:
         """Launch the task in an executor application in a new session; returns the outcome of the attempt.
 
         ``executor_id`` names the executor; without it ``profile_id`` makes the assignment preview choose (it needs a
@@ -1773,12 +1778,20 @@ class ExecutorServices:
         ``background_attempt_active`` and ``background_capacity``.
 
         ``accept_quota_warning`` applies only to this new agy attempt. Resumes and automatic launches never inherit it.
+        ``quota_pause_seq`` (ORQ-T73a, a review chain step the person accepted in the chat) goes only with
+        ``accept_quota_warning``: that one attempt may cross the timed quota pause of agy with that ``seq`` only if it is
+        the pause in the task's own hold, which the refused attempt of this same task wrote. Nothing is lifted: the pause
+        stays in force for every other task, resume, hand-off and launch (``executor_paused``).
         """
         if not isinstance(accept_quota_warning, bool):
             raise _invalid("accept_quota_warning", "accept_quota_warning must be true or false")
+        if quota_pause_seq is not None and (isinstance(quota_pause_seq, bool) or not isinstance(quota_pause_seq, int)
+                                            or quota_pause_seq < 1 or accept_quota_warning is not True):
+            raise _invalid("quota_pause_seq", "quota_pause_seq is a positive integer and goes only with "
+                           "accept_quota_warning")
         return self._run_task(task_id, executor_id, model, effort, actor, profile_id=profile_id,
                               timeout_seconds=timeout_seconds, operator_context=operator_context, step_kind=step_kind,
-                               wait=wait, accept_quota_warning=accept_quota_warning)
+                               wait=wait, accept_quota_warning=accept_quota_warning, quota_pause_seq=quota_pause_seq)
 
     def _background_policy(self, wait: Any) -> AvailabilityPolicy | None:
         """The availability policy when this run goes to the background, else None (a synchronous run, as always)."""
@@ -1799,7 +1812,8 @@ class ExecutorServices:
                   actor: str | None, *, profile_id: str | None = None, timeout_seconds: int | None = None,
                   operator_context: Any = None, step_kind: str | None = None, hold: Mapping[str, Any] | None = None,
                   trigger: str = "manual", drift: tuple[str, ...] = (), wait: bool | None = True,
-                  source: str | None = None, accept_quota_warning: bool = False) -> dict[str, Any]:
+                  source: str | None = None, accept_quota_warning: bool = False,
+                  quota_pause_seq: int | None = None) -> dict[str, Any]:
         task_id = self._task_id(task_id)
         if executor_id is not None and (not isinstance(executor_id, str) or not _EXECUTOR_ID.fullmatch(executor_id)):
             raise _invalid("executor_id", f"Invalid executor_id: {executor_id!r}")
@@ -1809,7 +1823,12 @@ class ExecutorServices:
         if step_kind is not None and step_kind not in STEP_KINDS:
             raise _invalid("step_kind", f"step_kind must be one of {', '.join(STEP_KINDS)}")
         task = self._tasks.get_task(task_id)
-        plan = self._plan(task_id, executor_id, model, effort, profile_id, operator_context, step_kind, actor)
+        # ORQ-T73a: the seq crosses a pause only when it is the one in this task's own hold, on the executor asked for.
+        own = self._view_hold(task) if quota_pause_seq is not None else None
+        crossing = (quota_pause_seq if own is not None and task["state"] == "paused"
+                    and own.get("pause_seq") == quota_pause_seq and own.get("executor_id") == executor_id else None)
+        plan = self._plan(task_id, executor_id, model, effort, profile_id, operator_context, step_kind, actor,
+                          quota_pause_seq=crossing)
         # A task held by a usage limit changes executor only through the hand-off (CNT-T05): ``run_task`` of another
         # executor, also after an ``unclaim`` and a ``claim`` by it, would skip every limit of the hand-off (``never``, a
         # private project, the budget, the chain) and leave the original session alive. ``hold`` is set only by the resume

@@ -1398,6 +1398,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const [note, setNote] = useState(null);                   // a line about a request that launched nothing: {kind: "line" | "none", text, app}
   const [known, setKnown] = useState(null);                 // the apps read for a typed request: {options, connections}
   const [showModels, setShowModels] = useState(false);      // simple mode lists the models only when asked
+  const [quotaPolicy, setQuotaPolicy] = useState("ask");    // ORQ-T73a: the chain_quota_warning setting, read when a chain is confirmed
+  const [quotaError, setQuotaError] = useState(null);       // ORQ-T73a: what the answer to a quota warning was refused with
   const posting = useRef(false);
   const knownRead = useRef(null);
   const analyzingSince = useRef(0);
@@ -1434,8 +1436,10 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
 
   // While this author's review is running, submitted or accepted only its decision remains: the plain «Accept» of the chat hides.
   const side = Boolean(review?.reviews || review?.analyzes);   // a reviewer's or an analysis's own chat has no review of its own
-  const reviewing = !side && Boolean(review || made) && !decided
-    && ["ready", "claimed", "running", "submitted", "accepted"].includes(reviewerState || "running");
+  // ORQ-T73a: a chain stopped by a quota warning waits for the person's answer here; meanwhile the work is not decided.
+  const quotaWait = !side && chain?.stop === "quota_warning";
+  const reviewing = (!side && Boolean(review || made) && !decided
+    && ["ready", "claimed", "running", "submitted", "accepted"].includes(reviewerState || "running")) || quotaWait;
   useEffect(() => {
     if (onActive) onActive(reviewing);
     return () => { if (onActive) onActive(false); };
@@ -1444,7 +1448,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const gone = side || decided === "request_changes";         // the author goes on
   const offer = reviewOffer(task?.state === state ? task : null, review || made
     ? { ...(review || {}), state: reviewerState || "running" } : null);
-  const decide = offer.decide && !decided && !chainBusy;
+  const decide = offer.decide && !decided && !chainBusy && !quotaWait;
   const ask = offer.ask && !decided && !chainBusy && (!made || reviewerState === "cancelled");
   const route = (current?.task?.routings || []).slice(-1)[0] || null;
   const planned = chain?.plan?.reviewer || null;
@@ -1518,12 +1522,19 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     }
     return knownRead.current;
   };
+  // ORQ-T73a: what confirming a chain also accepts. A read that fails is the safe default, «ask»: no note and no acceptance.
+  const readQuotaPolicy = () => {
+    setQuotaPolicy("ask");
+    apiGet("/gui/api/settings/chain-quota-warning", token).then(
+      (data) => setQuotaPolicy(data?.mode === "accept_on_confirm" ? "accept_on_confirm" : "ask"), () => setQuotaPolicy("ask"));
+  };
   const closedPanel = { open: false, loading: false, options: null, connections: null, pick: null };
   const openPanel = () => {
     setError(null);
     setNote(null);
     setDraft(null);
     setShowModels(false);
+    readQuotaPolicy();
     setPanel({ open: true, loading: true, options: null, connections: null, pick: null });
     Promise.allSettled([apiGet("/gui/api/composer/executors", token), connections ? Promise.resolve(connections) : apiGet("/gui/api/connections", token)])
       .then(([options, rows]) => {
@@ -1551,7 +1562,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     setBusy(true);
     setError(null);
     try {
-      const warned = reviewer.executorId === "antigravity_cli" && Boolean(rowOf(reviewer.executorId)?.warning);
+      // ORQ-T73a: with «accept on confirm» this one confirmation also accepts agy's warning for the first review.
+      const warned = reviewer.executorId === "antigravity_cli" && (Boolean(rowOf(reviewer.executorId)?.warning)
+        || (Boolean(plan) && quotaPolicy === "accept_on_confirm"));
       const result = await launchWithClick(path + "/review", token, { confirmed: true, executor_id: reviewer.executorId,
         ...(reviewer.model ? { model: reviewer.model } : {}), ...(plan ? { analyze: true, rounds: plan.rounds } : {}),
         ...(warned ? { accept_quota_warning: true } : {}) });
@@ -1570,6 +1583,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       if (plan && err.details?.reason !== "user_click_required") setDraft(null);
       // Another window of the program coordinates the chains: one plain line, and nothing is tried again.
       setError(err.code === "chain_coordinator_busy" ? t("new_session.chain_busy_elsewhere") : notice?.text || errorText(err));
+      if (plan && (err.code === "limit_reached" || notice)) await onRefresh();   // ORQ-T73a: the chain's line says where it stopped
     } finally {
       posting.current = false;
       setBusy(false);
@@ -1608,6 +1622,25 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   };
   const reviewCause = t("new_session.review_cause", { app: reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app") });
   const confirm = () => sendDecision(confirming, reviewCause);
+  // ORQ-T73a: «Accept the warning and go on» sends the person's one click for this stop only; «Stop» ends the chain. Either
+  // way the author's status is read again: a refusal (the chain moved on, another stop) shows where the chain is now.
+  const answerWarning = async (accept) => {
+    if (posting.current) return;
+    posting.current = true;
+    setBusy(true);
+    setQuotaError(null);
+    try {
+      if (accept) await launchWithClick(path + "/chain/continue", token, { confirmed: true });
+      else await apiPost(path + "/chain/stop", token, {});
+    } catch (failure) {
+      const err = asError(failure);
+      setQuotaError(["chain_step_changed", "chain_not_waiting"].includes(err.code) ? t("new_session.chain_quota_changed") : errorText(err));
+    } finally {
+      posting.current = false;
+      setBusy(false);
+    }
+    await onRefresh();
+  };
 
   // GUI5-T49: what the box means now. A typed request is read against every known app; what it understood waits as one line.
   const baseStage = gone ? "" : chainBusy ? "busy" : decide ? "decide" : plain?.can && !reviewing ? "result" : "";
@@ -1631,6 +1664,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     if (read.failed) { setError(errorText(read.failed)); return; }   // not "there is no other app": the list could not be read
     const found = reviewRequest(text, appsOf(read.connections, read.options).apps, author);
     if (found.ok) {
+      readQuotaPolicy();
       setDraft({ executorId: found.executorId, model: found.model, label: found.label, rounds: found.rounds,
         defaulted: found.defaulted, capped: found.capped });
       return;
@@ -1693,6 +1727,10 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     return !simple && shown ? `${choice.label} · ${shown}` : choice.label;
   };
   const draftReasons = draft ? reasonsFor(draft.executorId, draft.label) : [];
+  // ORQ-T73a: above the confirmation of a chain, so it is read before the button, what the «accept on confirm» setting
+  // also accepts and what it does not.
+  const quotaNote = quotaPolicy === "accept_on_confirm"
+    ? html`<p class="ns-chain-quota-note" role="note">${t("new_session.chain_quota_accept_on_confirm")}</p>` : null;
   return html`<div class="ns-review">
     ${reviewerId && (line || chainRow || analysis) && html`<h4 class="ns-topic-heading">${t("new_session.chat_review_topic", { title: title || t("new_session.single_executor_session") })}</h4>`}
     ${suggestReview && !draft && html`<p class="ns-decision-reason" role="status">${t("new_session.decision_suggest", { app: proposal.label,
@@ -1703,6 +1741,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         onClick=${openPanel}>${t("new_session.review_ask")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-ask" />
     </div>`}
+    ${panel.open && chosen && quotaNote}
     ${panel.open && html`<section class="ns-review-panel" aria-label=${t("new_session.review_panel")}>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-panel" />
       ${panel.loading && html`<p class="muted small" role="status">${t("new_session.review_loading")}</p>`}
@@ -1744,7 +1783,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     ${noneShown && html`<p class="ns-review-none" role="status">${noneApp ? t("new_session.review_none_app", { app: noneApp })
       : t("new_session.review_none")} <a href=${routeHref("apps")} ...${helpFor("chat.connect_other", { scope: "review-none" })}>${t("new_session.apps_agents")}</a></p>
       <${Help} topic="chat.connect_other" compact=${true} scope="review-none" />`}
-    ${line && !folded && !(chainRow?.phase === "running" && chain.step === "reviewing") && html`<p class=${"ns-review-line ns-app-" + chatAppColor(reviewerApp) + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
+    ${line && !folded && !quotaWait && !(chainRow?.phase === "running" && chain.step === "reviewing") && html`<p class=${"ns-review-line ns-app-" + chatAppColor(reviewerApp) + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
       <span key=${line.phase}>${line.text}</span>${started !== null ? html`<${TrackClock} started=${started} />` : null}</p>`}
     ${folded && html`<p class=${"ns-review-reviewed ns-app-" + chatAppColor(reviewerApp)} role="status">${t("new_session.review_reviewed", { app: reviewerFull })} <strong class=${"ns-review-verdict ns-verdict-" + (verdict || "unknown")}>${verdictText}</strong><span
       aria-hidden="true"> · </span><a class="ns-review-full" href=${execThreadHref(reviewerId)}
@@ -1761,6 +1800,17 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     ${sensitive.length > 0 && html`<p class="ns-review-note" role="status">${t("new_session.chain_sensitive", { paths: sensitive.join(", ") })}</p>`}
     ${chainRow && html`<p class=${"ns-chain-line" + (chainRow.phase === "stopped" ? " ns-chain-stopped" : "")} role="status">
       <span key=${chainRow.text}>${chainRow.text}</span>${chainRow.clock ? html`<${TrackClock} started=${analyzingSince.current} />` : null}</p>`}
+    ${quotaWait && html`<div class="ns-chain-quota" role="group" aria-label=${t("new_session.chain_quota_label")}>
+      <div class="ns-review-actions">
+        <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-continue" })}
+          onClick=${() => answerWarning(true)}>${t("new_session.chain_quota_continue")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="chain-continue" />
+        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "chain-stop" })}
+          onClick=${() => answerWarning(false)}>${t("new_session.stop")}</button>
+        <${Help} topic="chat.executor_launch" compact=${true} scope="chain-stop" />
+      </div>
+      ${quotaError && html`<p class="ns-review-error message error" role="alert">${quotaError}</p>`}
+    </div>`}
     ${chainBusy && state !== "running" && html`<${StopRun} key=${taskId + ":chain"} taskId=${taskId} token=${token} chain=${true}
       onStopped=${() => { onRefresh(); }} />`}
     ${decide && !confirming && html`<p class="ns-decision-prompt">${t("new_session.decision_work_prompt", { author: authorName || t("new_session.review_this_app") })}</p>`}
@@ -1783,6 +1833,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         <${Help} topic="thread.approve" compact=${true} scope="review-no" />
       </div>
     </div></div>`}
+    ${draft && quotaNote}
     ${draft && html`<div class="ns-chain-plan" role="group" aria-label=${t("new_session.chain_plan_label")}>
       <p>${chainPlanText({ reviewer: draft.model ? `${draft.label} (${draft.model})` : draft.label, author: authorName || t("new_session.review_this_app"),
         rounds: draft.rounds, defaulted: draft.defaulted, capped: draft.capped, analyze: true })}</p>
@@ -1799,7 +1850,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       </div>
     </div>`}
     ${note?.kind === "line" && html`<p class="ns-review-note" role="status">${note.text}</p>`}
-    ${error && html`<p class="ns-review-error message error" role="alert">${error}</p>`}
+    ${error && !quotaWait && html`<p class="ns-review-error message error" role="alert">${error}</p>`}
   </div>`;
 }
 

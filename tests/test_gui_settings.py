@@ -166,3 +166,62 @@ def test_saving_a_consent_with_a_history_value_replaces_an_older_separate_choice
     assert service.acp_history_preference("office/area") is None
     assert service.acp_consent("office/area")["keep_history"] is True
     assert "acp_history" not in service.read()                                    # the emptied section is dropped
+
+
+# -------- ORQ-T73a: what a confirmed review chain does with an agy quota warning --------
+
+CHAIN_QUOTA_WARNING = "/gui/api/settings/chain-quota-warning"
+
+
+def test_the_chain_quota_warning_reads_ask_without_writing_the_file(service):
+    assert service.chain_quota_warning() == {"mode": "ask", "source": "default"}
+    assert not (service.services.settings.local_dir / GUI_SETTINGS_FILE).exists()
+
+
+def test_only_the_gui_person_changes_the_chain_quota_warning(service):
+    folder = service.services.settings.local_dir
+    for actor, channel in (("user:ana", "gui"), ("user:gui", "api"), ("system:review_chain", "gui")):
+        with pytest.raises(ServiceError) as caught:
+            service.set_chain_quota_warning("accept_on_confirm", actor=actor, channel=channel)
+        assert caught.value.status == 422 and caught.value.code == "invalid_request"
+    for value in ("accept", "", None, True, "ASK"):
+        with pytest.raises(ServiceError) as caught:
+            service.set_chain_quota_warning(value)
+        assert caught.value.status == 422
+    with pytest.raises(ServiceError) as caught:
+        service.set_value("chain_quota_warning", "accept_on_confirm")       # the generic setter can never write it
+    assert caught.value.status == 422
+    assert not (folder / GUI_SETTINGS_FILE).exists()
+    answer = service.set_chain_quota_warning("accept_on_confirm")
+    assert answer["mode"] == "accept_on_confirm" and answer["source"] == "gui"
+    assert answer["by"] == "user:gui@gui" and answer["at"]
+    assert GuiSettingsServices(service.services).chain_quota_warning()["mode"] == "accept_on_confirm"
+    assert load_file(folder)["chain_quota_warning"]["mode"] == "accept_on_confirm"
+    assert [path.name for path in folder.iterdir()] == [GUI_SETTINGS_FILE]  # no .tmp left behind
+    assert service.mode() == "simple"                                          # nothing else changed
+    assert service.set_chain_quota_warning("ask")["mode"] == "ask"
+    assert service.chain_quota_warning()["source"] == "gui"
+
+
+def test_a_broken_chain_quota_warning_in_the_file_reads_as_ask(service):
+    folder = service.services.settings.local_dir
+    folder.mkdir(parents=True)
+    for broken in ({"mode": "always", "at": "x", "by": "y"}, {"mode": "accept_on_confirm"}, "accept_on_confirm"):
+        (folder / GUI_SETTINGS_FILE).write_text(json.dumps({"chain_quota_warning": broken}), encoding="utf-8")
+        assert service.chain_quota_warning() == {"mode": "ask", "source": "default"}
+
+
+def test_the_chain_quota_warning_route_needs_the_token_and_json(env):
+    assert env.client.get(CHAIN_QUOTA_WARNING).status_code == 401
+    assert env.client.put(CHAIN_QUOTA_WARNING, json={"mode": "accept_on_confirm"}).status_code == 401
+    plain = env.client.put(CHAIN_QUOTA_WARNING, content='{"mode": "accept_on_confirm"}',
+                           headers={**env.auth, "Content-Type": "text/plain"})
+    assert plain.status_code == 415
+    for body in ({"mode": "maybe"}, {"mode": 1}, {}, {"mode": "ask", "actor": "system:review_chain"}):
+        assert env.client.put(CHAIN_QUOTA_WARNING, json=body, headers=env.auth).status_code == 422
+    assert not env.file.exists()
+    assert env.client.get(CHAIN_QUOTA_WARNING, headers=env.auth).json() == {"mode": "ask", "source": "default"}
+    saved = env.client.put(CHAIN_QUOTA_WARNING, json={"mode": "accept_on_confirm"}, headers=env.auth)
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["mode"] == "accept_on_confirm" and saved.json()["by"] == "user:gui@gui"
+    assert env.client.get(CHAIN_QUOTA_WARNING, headers=env.auth).json()["mode"] == "accept_on_confirm"
