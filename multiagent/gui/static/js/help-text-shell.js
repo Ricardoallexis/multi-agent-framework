@@ -480,6 +480,17 @@ export const HELP = {
     ]
   },
 
+  "chat.context_card": {
+    "title": "Context in this chat",
+    "hint": "Which apps this chat uses, what each one does now, and its quota.",
+    "more": [
+      "It names only the apps of this chat: the one that works and, in a review, the reviewer and the analysis.",
+      "Planned means the step has not started yet; in progress means the app is working on it now.",
+      "Opening it reads the quota once and says how old that reading is; an unknown quota is not zero.",
+      "It only shows facts: it launches, tests, or switches nothing, and you still decide in the chat."
+    ]
+  },
+
   "chat.limit_notice": {
     "title": "Usage limit reached",
     "hint": "Shown when a model or executor reaches its quota or rate limit.",

@@ -155,6 +155,27 @@ def test_key_notice_quota_and_certificate():
     assert tls["reason"] == "tls_certificate" and "secret path" not in str(tls)
 
 
+def test_quota_carries_the_time_it_was_measured_never_the_time_of_the_check():
+    """GUI5-T55: the chat says how old a quota is; that is the usage reading's own time, or nothing when it has none."""
+    service = fixture()
+    weekly = {"window": "weekly", "used_percent": 40, "resets_at": "2026-12-01T00:00:00Z"}
+    service._services.usage = SimpleNamespace(plans=lambda: {"apps": [
+        {"app": "codex", "status": "ok", "windows": [weekly],
+         "source": {"kind": "codex_rollout", "observed_at": "2026-11-17T21:30:00+00:00"}},
+        {"app": "claude", "status": "ok", "windows": [weekly], "source": None},
+        {"app": "copilot", "status": "not_available", "windows": []},
+    ]})
+    codex = service.check("codex_cli")
+    assert codex["quota"] == {"status": "ok", "windows": [{"window": "weekly", "group": None, "used_percent": 40,
+                                                           "resets_at": "2026-12-01T00:00:00Z"}],
+                              "observed_at": "2026-11-17T21:30:00+00:00"}
+    assert codex["checked_at"] == "2026-11-18T00:00:00+00:00"           # the check is a different time
+    rows = {row["id"]: row for row in service.list()["connections"]}
+    assert rows["codex_cli"]["quota"]["observed_at"] == "2026-11-17T21:30:00+00:00"
+    assert rows["claude_cli"]["quota"]["observed_at"] is None             # no reading time: no age, never the check's
+    assert rows["copilot_cli"]["quota"] == {"status": "not_available", "windows": [], "observed_at": None}
+
+
 def test_limited_connection_keeps_reason_and_excludes_unavailable_suggestions():
     service = fixture(quota=100)
     rows = {row["id"]: row for row in service.list()["connections"]}

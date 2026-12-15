@@ -1380,7 +1380,10 @@ class ConnectionServices:
         windows = [{"window": item.get("window"), "group": item.get("group"),
                     "used_percent": item.get("used_percent"), "resets_at": item.get("resets_at")}
                    for item in entry.get("windows", [])]
-        row["quota"] = {"status": entry.get("status"), "windows": windows}
+        # GUI5-T55: the time the usage reading itself was taken (its source), so the chat can say how old the quota is;
+        # None when the reading has no time. Never `checked_at`, which is when this row was built.
+        row["quota"] = {"status": entry.get("status"), "windows": windows,
+                        "observed_at": (entry.get("source") or {}).get("observed_at")}
         if app in {"claude", "codex"} and row["reason"] is None and any(
             item.get("state") == "limit_reached" or
             isinstance(item.get("used_percent"), (float, int)) and item["used_percent"] >= 100

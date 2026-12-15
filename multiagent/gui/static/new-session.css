@@ -43,6 +43,31 @@
 .ns-verdict-needs_changes { color: var(--warn); }
 .ns-verdict-blocked { color: var(--bad); }
 @media (prefers-reduced-motion: reduce) { .ns-reading, .ns-topic-heading { transition: none; } }
+/* GUI5-T55: the context of the chat, folded under its heading: the apps of this chat, their step and their quota. The name
+   keeps the text color; the app's color is the rail, as in the conversation. */
+.ns-chat-context { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
+.ns-chat-context-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+/* room for the 44 px touch area of «?» beside the toggle; an open help takes its own line (.help-block.compact.open) */
+.ns-chat-context-head > .help-block { flex: none; margin-inline-end: 10px; }
+.ns-chat-context-toggle { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: center; gap: 2px 12px; min-width: var(--target);
+  min-height: var(--target); padding: 6px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--text); font: inherit;
+  text-align: start; cursor: pointer; overflow-wrap: anywhere; }
+.ns-chat-context-toggle:hover { background: var(--hover); }
+.ns-chat-context-title { font-weight: 600; }
+.ns-chat-context-now { min-width: 0; color: var(--muted); font-size: .875rem; }
+.ns-chat-context-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 0 12px 10px; }
+.ns-chat-context-body[hidden] { display: none; }
+.ns-chat-context-rows { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; list-style: none; }
+.ns-chat-context-row { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding-inline-start: 10px;
+  border-inline-start: 3px solid var(--ns-app-color, var(--line-strong)); font-size: .875rem; }
+.ns-chat-context-row[data-app="codex"] { --ns-app-color: var(--ns-codex); }
+.ns-chat-context-row[data-app="copilot"] { --ns-app-color: var(--ns-copilot); }
+.ns-chat-context-row[data-app="claude"] { --ns-app-color: var(--ns-claude); }
+.ns-chat-context-row[data-app="agy"] { --ns-app-color: var(--ns-agy); }
+.ns-chat-context-row[data-app="other"] { --ns-app-color: var(--ns-other); }
+.ns-chat-context-app { color: var(--text); font-weight: 600; }
+.ns-chat-context-label, .ns-chat-context-age { color: var(--muted); }
+.ns-chat-context-usage { display: inline-flex; align-items: center; align-self: flex-start; min-width: var(--target); min-height: var(--target); }
 .ns-end { scroll-margin-bottom: 9rem; }
 
 /* Workflow cards and runs */

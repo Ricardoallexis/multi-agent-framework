@@ -587,6 +587,16 @@ export default {
       "El chat muestra el tiempo y el estado mientras la app trabaja; en modo avanzado, los detalles técnicos enlazan su sesión."
     ]
   },
+  "help.chat.context_card": {
+    "title": "Contexto de este chat",
+    "hint": "Qué apps usa este chat, qué hace cada una ahora y su cuota.",
+    "more": [
+      "Solo nombra las apps de este chat: la que trabaja y, en una revisión, la que revisa y el análisis.",
+      "«Pendiente» quiere decir que el paso aún no empieza; «en curso», que la app lo hace ahora.",
+      "Al abrirlo lee la cuota una vez y dice qué tan vieja es esa medida; una cuota desconocida no es cero.",
+      "Solo muestra datos: no lanza, no prueba ni cambia de app, y tú sigues decidiendo en el chat."
+    ]
+  },
   "help.chat.limit_notice": {
     "title": "Límite alcanzado",
     "hint": "Aviso cuando un modelo o ejecutor agota su cuota o ritmo.",

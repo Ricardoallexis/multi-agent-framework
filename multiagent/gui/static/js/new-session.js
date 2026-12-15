@@ -42,6 +42,7 @@ import {
   defaultReviewer, reviewChoices, reviewLine, reviewOffer,   // GUI5-T40
   chainLine, chainPlanText, chainRunning, decisionIntent, reviewRequest, reviewSuggestion,   // GUI5-T49
   chatAppColor, chatMessageSections, readingTopicAt,   // GUI5-T52
+  chatContext,   // GUI5-T55
 } from "./new-session-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -248,6 +249,50 @@ function Messages({ messages, initialTopic = "", hasReviewTopic = false }) {
         </div>`) }
     </div>
   </div>`;
+}
+
+// GUI5-T55: the context of this chat, folded under its heading: the apps it used, what each one does now and its quota with
+// the age of that reading. Closed, it reads nothing; each opening reads the connections once (a GET) and a failed read only
+// says so. It launches, tests and switches nothing, and it decides nothing: the decisions stay in the chat.
+function ChatContext({ facts, connections = null, token }) {
+  const [open, setOpen] = useState(false);
+  const [read, setRead] = useState({ data: null, phase: "" });
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const view = chatContext({ ...facts, connections: read.data || connections, now: Date.now(), nameOf: appName, since: relativeTime });
+  if (!view.rows.length) return null;
+  const toggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (!next || read.phase === "loading") return;
+    setRead((current) => ({ ...current, phase: "loading" }));
+    apiGet("/gui/api/connections", token).then(
+      (data) => { if (alive.current) setRead({ data, phase: "" }); },
+      () => { if (alive.current) setRead((current) => ({ ...current, phase: "failed" })); });
+  };
+  return html`<section class="ns-chat-context" aria-label=${t("new_session.chat_context")}>
+    <div class="ns-chat-context-head">
+      <button type="button" class="ns-chat-context-toggle" aria-expanded=${open ? "true" : "false"} aria-controls="ns-chat-context-body"
+        ...${helpFor("chat.context_card")} onClick=${toggle}>
+        <span class="ns-chat-context-title">${t("new_session.chat_context")}</span>
+        <span class="ns-chat-context-now">${view.summary}</span>
+      </button>
+      <${Help} topic="chat.context_card" compact=${true} />
+    </div>
+    <div id="ns-chat-context-body" class="ns-chat-context-body" hidden=${!open}>
+      ${open && html`<ul class="ns-chat-context-rows">
+        ${view.rows.map((row) => html`<li key=${row.appId} class="ns-chat-context-row" data-app=${row.colorKey}>
+          <span class="ns-chat-context-app">${row.name}</span>
+          <span class="ns-chat-context-roles">${row.roles.map((item) => item.text).join(" · ")}</span>
+          ${row.quota && html`<span class="ns-chat-context-quota"><span class="ns-chat-context-label">${t("new_session.remaining_quota")}</span> ${row.quota.text}</span>`}
+          ${row.quota?.age && html`<span class="ns-chat-context-age">${row.quota.age}</span>`}
+        </li>`)}
+      </ul>`}
+      ${open && read.phase === "loading" && html`<p class="ns-chat-context-reading muted small" role="status">${t("new_session.chat_context_reading")}</p>`}
+      ${open && read.phase === "failed" && html`<p class="ns-chat-context-failed muted small" role="status">${t("new_session.chat_context_read_failed")}</p>`}
+      ${open && html`<a class="ns-chat-context-usage" href=${routeHref("usage")} ...${helpFor("chat.context_card")}>${t("new_session.view_usage")}</a>`}
+    </div>
+  </section>`;
 }
 
 function Cards({ items, source, disabled, canShowAll, onPick, onShowAll }) {
@@ -2626,6 +2671,9 @@ function SingleExecutorSession({
       ${welcome && html`<${HomeMark} />`}
       <p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_executor_lead")}</p>
     </div>
+    ${launched && tracking.data?.task && html`<${ChatContext} key=${followId} token=${token} connections=${connections}
+      facts=${{ appId: chatApp.executorId, appName: followAppName, task: tracking.data.task, chain,
+        review: tracking.data?.review || null, stopped: stoppedNow }} />`}
     ${notices}
     ${welcome && start}
     ${connectionError && html`<div class="ns-row"><p class="message error" role="alert">${errorText(connectionError)}</p>

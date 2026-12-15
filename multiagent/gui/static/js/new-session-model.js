@@ -410,6 +410,97 @@ export function chatMessageSections(messages) {
   });
 }
 
+// GUI5-T55: the context of an app chat, as one card under its heading: the apps of THIS chat (the author and, in a review,
+// the reviewer and the author's analysis), what each one does now in a closed list of words, and each app's quota with the
+// age of its reading. Plain data from the author's launch_status (its task, its review and its chain) and, once read, the
+// connections. An app this chat never used is not named, an id is never shown as a name, and a step that has not started
+// is «planned», never «in progress». The view passes the one map of app names (`nameOf`, app-names.js) and the age wording
+// of the sessions list (`since`, session-text.js), so this file keeps its imports.
+export const CHAT_CONTEXT_ROLES = ["work", "review", "analysis"];
+export const CHAT_CONTEXT_STATES = ["planned", "working", "waiting", "done", "stopped"];
+// A quota reading older than this may no longer be right: the card says so next to its age.
+export const QUOTA_FRESH_MS = 30 * 60 * 1000;
+
+const CONTEXT_TASK_STATES = {
+  open: "planned", ready: "planned", claimed: "working", running: "working", validating: "working",
+  needs_changes: "waiting", paused: "waiting", blocked: "waiting", submitted: "done", accepted: "done",
+  failed: "stopped", cancelled: "stopped",
+};
+const contextTaskState = (state, fallback) => CONTEXT_TASK_STATES[state] || fallback;
+
+// One app's quota for the card: only windows with a measured figure («Not available» otherwise, never «0 %») and the age
+// of the reading itself (`quota.observed_at`, never the row's `checked_at`). A clock ahead of the server is «just now».
+// `since(iso, now)` words the age («3 hours ago»); without it the age is told as unknown, never guessed.
+export function chatContextQuota(connection, now = Date.now(), since = null) {
+  const quota = connection?.quota;
+  const windows = (Array.isArray(quota?.windows) ? quota.windows : [])
+    .filter((item) => typeof item?.used_percent === "number" && Number.isFinite(item.used_percent));
+  if (!windows.length) return { available: false, text: t("new_session.chat_context_quota_none"), age: "", old: false };
+  const text = formatQuotaLines({ windows }, { remaining: true }).join(" · ");
+  const measured = stampOf(quota?.observed_at);
+  if (measured === null || typeof since !== "function") return { available: true, text, age: t("new_session.chat_context_age_unknown"), old: true };
+  const at = Math.min(measured, now);
+  const old = now - at > QUOTA_FRESH_MS;
+  const age = since(new Date(at).toISOString(), now);
+  return { available: true, text, age: t(old ? "new_session.chat_context_measured_old" : "new_session.chat_context_measured", { age }), old };
+}
+
+export function chatContext({ appId = "", appName: ownName = "", task = null, chain = null, review = null, stopped = false,
+  connections, now = Date.now(), nameOf = null, since = null } = {}) {
+  const named = (id) => (typeof nameOf === "function" && nameOf(id)) || t("app.name.unknown");   // never the raw id
+  if (!appId || !task) return { rows: [], summary: "" };
+  const byApp = new Map();
+  const add = (id, role, state) => {
+    if (!id) return;   // an app nobody named is not invented
+    if (!byApp.has(id)) byApp.set(id, []);
+    byApp.get(id).push({ role, state });
+  };
+  // The person stopped this chat's app: what it was doing is stopped; a finished result stays finished.
+  let own = contextTaskState(task?.state, "waiting");
+  if (stopped && own !== "done") own = "stopped";
+  if (review?.reviews) add(appId, "review", own);            // the reviewer's own chat
+  else if (review?.analyzes) add(appId, "analysis", own);    // the author's analysis, in its own chat
+  else {
+    add(appId, "work", own);
+    if (chain && typeof chain === "object") {
+      const plan = chain.plan || {};
+      const step = chain.step || "";
+      const halted = Boolean(chain.stop) || step === "stopped";
+      const current = review?.task_id && review.task_id === chain.reviewer_task_id ? review : null;
+      // The app the review really runs on (a fallback may have changed it) wins over the plan's.
+      const reviewer = current?.executor_id || plan.reviewer?.executor_id || "";
+      let reviewState = step === "reviewing" ? contextTaskState(current?.state, "planned")
+        : step === "applying" ? "planned"
+        : ["analyzing", "waiting_person", "stopped"].includes(step) ? contextTaskState(current?.state, "done")
+        : "planned";
+      if (halted && reviewState !== "done") reviewState = "stopped";
+      add(reviewer, "review", reviewState);
+      // The analysis runs with the author's app, as the plan says.
+      if (plan.analyze && plan.author?.executor_id) {
+        const analysed = Boolean(chain.analysis_result) || (Boolean(chain.analysis_task_id) && !halted);
+        let analysisState = step === "analyzing" ? "working"
+          : ["waiting_person", "stopped"].includes(step) && analysed ? "done" : "planned";
+        if (halted && analysisState !== "done") analysisState = "stopped";
+        add(plan.author.executor_id, "analysis", analysisState);
+      }
+    } else if (review?.task_id) {
+      add(review.executor_id, "review", contextTaskState(review.state, "planned"));
+    }
+  }
+  const list = connections?.connections || (Array.isArray(connections) ? connections : null);
+  const rows = [...byApp].map(([id, roles]) => {
+    const ordered = [...roles].sort((a, b) => CHAT_CONTEXT_ROLES.indexOf(a.role) - CHAT_CONTEXT_ROLES.indexOf(b.role));
+    return {
+      appId: id, name: (id === appId && ownName) || named(id), colorKey: chatAppColor(id),
+      roles: ordered.map((item) => ({ ...item, text: t("new_session.chat_context_role." + item.role,
+        { state: t("new_session.chat_context_state." + item.state) }) })),
+      quota: list ? chatContextQuota(list.find((item) => item?.id === id) || null, now, since) : null,
+    };
+  });
+  const working = rows.filter((row) => row.roles.some((item) => item.state === "working")).map((row) => row.name);
+  return { rows, summary: working.length ? t("new_session.chat_context_now", { apps: working.join(", ") }) : t("new_session.chat_context_idle") };
+}
+
 // The turns of launch_status in order: [{role: "user", text} | {role: "bot", attempt, outcome, summary}], or null when the
 // status has none (a chat read before turns existed is drawn as before).
 export function followUpTurns(turns) {
