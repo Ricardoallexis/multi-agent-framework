@@ -10,7 +10,7 @@ from __future__ import annotations
 import pytest
 
 from multiagent.services.errors import ServiceError
-from tests.test_gui_executor_launch import GUI_LAUNCH, GuiWorld, launch_body
+from tests.test_gui_executor_launch import GUI_LAUNCH, GuiWorld, launch_body, post_launch
 
 REF = "0123456789abcdef0123456789abcdef"
 FOLLOW_UP = ("Check the footer and fix its title. Then verify the navigation, page headings, "
@@ -28,8 +28,7 @@ def world(tmp_path, monkeypatch):
 
 
 def start(world):
-    response = world.client.post(GUI_LAUNCH, headers=world.auth,
-                                 json=launch_body("claude_cli", launch_ref=REF))
+    response = post_launch(world, launch_body("claude_cli", launch_ref=REF))
     assert response.status_code == 200, response.text
     return response.json()["task_id"]
 
@@ -37,8 +36,7 @@ def start(world):
 def follow(world, task_id, **values):
     body = launch_body("claude_cli", task=FOLLOW_UP, follow_up_of=task_id)
     body.update(values)
-    return world.client.post(GUI_LAUNCH, headers=world.auth,
-                             json=body)
+    return post_launch(world, body)
 
 
 def error(response, code, status):

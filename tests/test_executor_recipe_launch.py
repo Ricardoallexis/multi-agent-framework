@@ -30,6 +30,7 @@ from multiagent.executors.recipe import recipe_sha256, validate_recipe
 from multiagent.gui.token import ensure_token
 from multiagent.routing.executor_capabilities import VerifiedOperatorContext
 from multiagent.services import ApplicationServices, handoff
+from launch_click_helpers import post_with_click
 from test_executor_recipe_service import (HELP_JSON, MARKER, OBJECTIVE, REAL_CLIS, Fake, file_recipe, json_stdout,
                                           stdin_recipe)
 
@@ -96,7 +97,7 @@ def world(tmp_path):
 
 def launch(world, executor_id=RID, task=OBJECTIVE, **extra):
     body = {"task": task, "executor_id": executor_id, "model": "fake-model-1", "effort": "low", "confirmed": True, **extra}
-    return world.client.post(GUI_LAUNCH, headers=world.auth, json=body)
+    return post_with_click(world.client, world.services, GUI_LAUNCH, json=body, headers=world.auth)   # SEC-T09
 
 
 def launched_tasks(world) -> list[dict]:
@@ -204,7 +205,10 @@ def test_a_recipe_the_person_never_activated_does_not_launch(world):
     response = launch(world)
     assert response.status_code == 409 and reason_of(response) == "executor_disabled"
     assert world.fake.calls() == []
-    assert [task["status"] for task in launched_tasks(world)] == ["cancelled"]      # no open task stays behind
+    # SEC-T09: an app that is off is known before the click, so no task is made and no click is asked.
+    assert launched_tasks(world) == []
+    assert [event for event in world.services.tasks.store.events(limit=500)
+            if event["type"] == "user_approval.requested"] == []
 
 
 def test_a_paused_recipe_does_not_launch(world):

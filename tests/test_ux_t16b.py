@@ -442,7 +442,8 @@ def test_the_source_has_one_poll_one_post_and_a_follow_up_never_names_a_folder_o
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     executor = source[source.index("function SingleExecutorSession("):source.index("export function NewSession(")]
     assert executor.count("setInterval(") == 1 and executor.count("<${TrackClock}") == 1
-    assert executor.count("apiPost(") == 1                               # one launch request for the first send and the follow-up
+    # one launch request for the first send and the follow-up; SEC-T09: it goes through the click, never a bare apiPost
+    assert executor.count("launchWithClick(") == 1 and executor.count("apiPost(") == 0
     assert "follow_up_mode" not in executor and "innerHTML" not in executor
 
 

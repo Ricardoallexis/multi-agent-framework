@@ -64,18 +64,27 @@ one launch at a time.
   `/usage` quota reading.
 - **Confirmation.** Before sending, the GUI's «Where» line shows the executor, model, effort, quota and folder; for
   agy, its notice. Sending the task (↑ or Enter) is the person's confirmation and sends
-  `POST /gui/api/executors/launch` with `confirmed: true`. A confirm card with **Aprobar y lanzar** comes first only
+  `POST /gui/api/executors/launch` with `confirmed: true`. The GUI route first answers 409 with a hidden,
+  one-use approval for that exact launch. The browser asks its session challenge, records the person's decision,
+  and retries the same POST with `approval_id`. A manual continuation needs its own click. A confirm card with
+  **Aprobar y lanzar** comes first only
   when the task can edit the folder, a quota window is at 90 % or more, or the app has a quota warning. Without
   `confirmed: true` the route answers `409 confirmation_required`.
   The route creates a task and calls `ExecutorServices.run_task`, so the checks above
   apply: `executor_disabled`, `model_required` for Copilot, and for agy the switches, quota floors and single running
-  launch below. A refused launch cancels the task the route created. `GET /gui/api/executors/launch/{task_id}` follows the
+  launch below. An app that is off, paused or not activated, or a model its catalog refuses, is refused before the
+  click and before any task; a refusal inside the start cancels the task the route created. `GET /gui/api/executors/launch/{task_id}` follows the
   task.
 
 ### Review by another app
 
 A person can ask another app, or the same app with another model, to review the result of a launch of the single
-session. `POST /gui/api/executors/launch/{task_id}/review` (GUI token, `confirmed: true`) makes the reviewer task with
+session. `POST /gui/api/executors/launch/{task_id}/review` (GUI token, `confirmed: true`) asks for the
+person's browser-session click before making a reviewer or chain plan. One confirmation covers the review,
+its analysis, and all planned internal rounds; those steps use the launch consent already recorded for the chain.
+After a restart, the chain stays stopped and continuing manually requires a new send click. A GUI token, CLI,
+API v1, or MCP request does not substitute for this click on the GUI launch routes. The route makes the reviewer
+task with
 `review_requests.request_review` (ORQ-T71a) and launches it with `ExecutorServices.run_task`, so every check above
 applies: the executor must be on, Copilot needs a model, a quota warning needs `accept_quota_warning`, and a CLI recipe
 (`recipe_*`) is launched from the GUI only. The reviewer is read only (`file_scope=[]`), so no editable folder is

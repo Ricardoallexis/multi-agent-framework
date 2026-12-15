@@ -12,6 +12,7 @@ Synthetic data in temporary folders, Mock mode: no executor, no model, no real G
 from __future__ import annotations
 
 import contextlib
+import copy
 import hashlib
 import json
 from types import SimpleNamespace
@@ -23,12 +24,17 @@ from fastapi.testclient import TestClient
 from multiagent import cli
 from multiagent.api import create_app
 from multiagent.config import Settings
+from multiagent.executors.claude import ClaudeAdapter
+from multiagent.executors.registry import ExecutorRegistry
 from multiagent.gui import STATIC_DIR
 from multiagent.gui.security import APPROVAL_COOKIE, APPROVAL_COOKIE_PATH
 from multiagent.gui.token import ensure_token
 from multiagent.services import ApplicationServices, ServiceError
 from multiagent.services import user_approvals as approvals_module
+from multiagent.services.assignment import AssignmentServices
 from multiagent.tasks.envelopes import canonical_json
+from launch_click_helpers import post_with_click
+from test_executor_services import Fake
 from test_gui_approvals_card import needs_node, run_node
 
 AGENT = "agent:orchestrator"
@@ -289,7 +295,18 @@ def test_rejected_leaves_group_unauthorized(env):
 
 # --------------------------------------------------------------------------- what stays as it was
 
-def test_internal_creators_unchanged(env, monkeypatch):
+def turn_on_claude(services, folder) -> None:
+    """The person turned Claude on (a fake program, never run here): an app that is off is refused before the
+    click and before any group (SEC-T09), so the run below is reached only with the app on."""
+    config = copy.deepcopy(services.system.catalog.executor_routing)
+    config["executors"]["claude_cli"]["enabled"] = True
+    adapter = ClaudeAdapter(command=Fake(folder).command("claude"))
+    services.system.catalog.executor_routing = config
+    services.system.catalog.executor_routing_valid = True
+    services.assignment = AssignmentServices(services, registry=ExecutorRegistry(config, [adapter]))
+
+
+def test_internal_creators_unchanged(env, monkeypatch, tmp_path):
     services, client = env.services, env.client
     # 1. the activities group of a project is born authorized; its stages are born unauthorized
     planned = services.projects.plan(PLAN, key="syn")
@@ -307,9 +324,10 @@ def test_internal_creators_unchanged(env, monkeypatch):
         seen["group"] = services.tasks.get_group(services.tasks.get_task(task_id)["group_id"])
         raise ServiceError("invalid_state", "Synthetic refusal", status=409, details={"reason": "synthetic_refusal"})
 
+    turn_on_claude(services, tmp_path / "fake-cli")
     monkeypatch.setattr(services.executors, "run_task", refuse)
-    launched = client.post("/gui/api/executors/launch", headers=env.headers,
-                           json={"task": "Synthetic task", "executor_id": "claude_cli", "confirmed": True})
+    launched = post_with_click(client, services, "/gui/api/executors/launch", headers=env.headers,
+                               json={"task": "Synthetic task", "executor_id": "claude_cli", "confirmed": True})
     assert launched.status_code == 409 and launched.json()["detail"]["details"]["reason"] == "synthetic_refusal"
     assert seen["group"]["authorized"] is True and seen["group"]["created_by"] == "user:operator"
 

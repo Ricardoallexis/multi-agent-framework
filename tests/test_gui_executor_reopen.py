@@ -411,7 +411,7 @@ def test_the_reopened_chat_reuses_the_launch_tracking_and_only_reads():
     executor = source[source.index("function SingleExecutorSession("):source.index("export function NewSession(")]
     # One status bubble, one answer bubble, one poll: the reopened chat sets the same state the launch sets.
     assert executor.count("<${TrackClock}") == 1 and executor.count("<${ReportCard}") == 1
-    assert executor.count("setInterval(") == 1 and executor.count("apiPost(") == 1
+    assert executor.count("setInterval(") == 1 and executor.count("launchWithClick(") == 1
     assert "history.replaceState" not in executor and "replaceAddress(" in executor
     new_session = source[source.index("export function NewSession("):]
     reopen = 'if (runId && route.kind === "exec") return html`<${SingleExecutorSession} key=${runId}'

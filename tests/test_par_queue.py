@@ -737,14 +737,14 @@ def test_a_handoff_to_a_delegate_with_no_place_commits_nothing(world):
 
 
 def test_a_launch_the_gui_could_not_place_answers_waiting_and_leaves_no_open_task(tmp_path, monkeypatch):
-    from test_gui_executor_launch import GUI_LAUNCH, GuiWorld, launch_body
+    from test_gui_executor_launch import GuiWorld, launch_body, post_launch
 
     gui = GuiWorld(tmp_path, monkeypatch)
     try:
         gui.configure({"claude_cli"})
         gui.services.usage.plans = lambda: quota("claude", used=95)
         gui.services.gui_settings.set_concurrency({"mode": "normal"})
-        response = gui.client.post(GUI_LAUNCH, headers=gui.auth, json=launch_body("claude_cli"))
+        response = post_launch(gui, launch_body("claude_cli"))                  # SEC-T09: after the click
         assert response.status_code == 409
         detail = response.json()["detail"]
         assert detail["code"] == "waiting_turn" and detail["details"]["waiting"]["code"] == "quota_margin_reached"
@@ -752,7 +752,7 @@ def test_a_launch_the_gui_could_not_place_answers_waiting_and_leaves_no_open_tas
         launched = [task for task in gui.services.tasks.list_tasks() if task["id"].startswith("gui-executor-")]
         assert [task["status"] for task in launched] == ["cancelled"]         # no task left open behind the answer
         gui.services.usage.plans = lambda: quota("claude", used=50)           # the place is there: the same launch runs
-        assert gui.client.post(GUI_LAUNCH, headers=gui.auth, json=launch_body("claude_cli")).status_code == 200
+        assert post_launch(gui, launch_body("claude_cli")).status_code == 200
     finally:
         gui.client.close()
         gui.services.runs.close()

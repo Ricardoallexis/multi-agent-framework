@@ -9,6 +9,7 @@
 // without a valid proposal the words are compared with names and descriptions, and the chat says which one it used.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
+import { launchWithClick } from "./launch-click.js";
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -1511,7 +1512,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     setError(null);
     try {
       const warned = reviewer.executorId === "antigravity_cli" && Boolean(rowOf(reviewer.executorId)?.warning);
-      const result = await apiPost(path + "/review", token, { confirmed: true, executor_id: reviewer.executorId,
+      const result = await launchWithClick(path + "/review", token, { confirmed: true, executor_id: reviewer.executorId,
         ...(reviewer.model ? { model: reviewer.model } : {}), ...(plan ? { analyze: true, rounds: plan.rounds } : {}),
         ...(warned ? { accept_quota_warning: true } : {}) });
       const refused = result?.launch?.outcome && !["running", "submitted"].includes(result.launch.outcome);
@@ -1525,7 +1526,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     } catch (failure) {
       const err = asError(failure);
       const notice = err.details?.limit ? buildLimitNotice(err.details.limit, connectionData) : null;
-      if (plan) setDraft(null);
+      // Keep the draft after a click challenge failure; other refusals close the attempted plan.
+      if (plan && err.details?.reason !== "user_click_required") setDraft(null);
       // Another window of the program coordinates the chains: one plain line, and nothing is tried again.
       setError(err.code === "chain_coordinator_busy" ? t("new_session.chain_busy_elsewhere") : notice?.text || errorText(err));
     } finally {
@@ -2334,7 +2336,7 @@ function SingleExecutorSession({
   // refused launch (409, 422, a limit) shows today's error and gives the whole text back to the box.
   // GUI5-T39a: the POST carries the launch's name, and from the click the app's bubble counts the time under the person's;
   // an approved card gives way to it at once.
-  const launchRequest = (body) => apiPost(EXECUTOR_LAUNCH_PATH, token, body);   // UX-T16b: the one POST of a launch and of a follow-up
+  const launchRequest = (body) => launchWithClick(EXECUTOR_LAUNCH_PATH, token, body);   // UX-T16b: the one POST of a launch and of a follow-up
   async function post(text, acceptWarning) {
     if (posting.current) return;
     posting.current = true;

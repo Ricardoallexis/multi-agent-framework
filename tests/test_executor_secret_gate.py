@@ -20,7 +20,7 @@ from multiagent import cli
 from multiagent.gui.security import APPROVAL_COOKIE, APPROVAL_COOKIE_PATH
 from multiagent.services import ServiceError
 from test_executor_services import _ClientContext, claude_out
-from test_gui_executor_launch import EXECUTOR_IDS, GuiWorld
+from test_gui_executor_launch import EXECUTOR_IDS, GuiWorld, post_launch
 from test_quota_handoff import at, calls, card_decides, hit_limit, make_world as make_handoff_world
 
 SECRET = "sk-FAKEsynthetic0123456789ABCDEFGH"
@@ -233,13 +233,15 @@ def test_the_api_the_gui_and_the_cli_reach_the_gate(gui, monkeypatch, capsys):
     cli.main(["executors", "run", "S2", "--executor", "codex_cli"])
     shown = json.loads(capsys.readouterr().out)
     assert shown["outcome"] == "secret_review_required"
-    gui_launch = client.post("/gui/api/executors/launch", headers=gui.auth, json={
-        "task": f"Call it with {SECRET}.", "executor_id": "claude_cli", "confirmed": True})
+    gui_launch = post_launch(gui, {"task": f"Call it with {SECRET}.", "executor_id": "claude_cli", "confirmed": True})
     assert gui_launch.status_code == 200 and gui_launch.json()["launch"]["outcome"] == "secret_review_required"
     assert gui.fake_cli.calls() == []
     assert SECRET not in json.dumps([api.json().get("secret_review"), shown.get("secret_review"),
                                      gui_launch.json()["launch"].get("secret_review"), approvals(gui.services)])
-    assert SECRET not in capsys.readouterr().err and len(approvals(gui.services)) == 3
+    # SEC-T09: besides the three secret reviews there is the GUI launch's click, spent, which names no text.
+    assert SECRET not in capsys.readouterr().err
+    assert sorted((item["kind"], item["state"]) for item in approvals(gui.services)) == [
+        ("executor_launch_click", "consumed")] + [("secret_send", "pending")] * 3
 
 
 def test_a_resume_with_a_secret_in_the_prompt_waits_and_then_resumes_the_same_session(handoff):
@@ -284,12 +286,14 @@ def test_a_hand_off_with_a_secret_in_the_prompt_waits_for_the_click(handoff):
 
 
 def test_the_long_random_ids_of_the_framework_are_not_taken_for_a_secret(gui):
-    launched = gui.client.post("/gui/api/executors/launch", headers=gui.auth, json={
-        "task": "Summarize the current project.", "executor_id": "codex_cli", "confirmed": True})
+    launched = post_launch(gui, {"task": "Summarize the current project.", "executor_id": "codex_cli",
+                                 "confirmed": True})
 
     assert launched.status_code == 200 and launched.json()["launch"]["outcome"] == "submitted"
     assert launched.json()["task_id"].startswith("gui-executor-") and len(launched.json()["task_id"]) > 40
-    assert approvals(gui.services) == [] and len(launches(gui, "codex_cli")) == 1
+    # SEC-T09: the only approval is the launch's own click, spent; no secret review was asked.
+    assert [(item["kind"], item["state"]) for item in approvals(gui.services)] == [("executor_launch_click", "consumed")]
+    assert len(launches(gui, "codex_cli")) == 1
 
 
 def click(gui, approval_id, decision):

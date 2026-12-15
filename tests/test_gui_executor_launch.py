@@ -32,6 +32,7 @@ from multiagent.services.assignment import AssignmentServices
 from test_executor_antigravity import FakeAgy, good_run, make_adapter, usage_text
 from test_executor_services import Fake
 from session_fixtures import make_stores, write_claude
+from launch_click_helpers import post_with_click
 
 ROOT = Path(__file__).resolve().parents[1]
 GUI_LAUNCH = "/gui/api/executors/launch"
@@ -97,6 +98,11 @@ def launch_body(executor_id, **values):
     return {"task": "Summarize the current project.", "executor_id": executor_id, "confirmed": True, **values}
 
 
+def post_launch(world, body, path=GUI_LAUNCH):
+    """SEC-T09: the chat's POST with the person's one-use click (``tests/launch_click_helpers.py``)."""
+    return post_with_click(world.client, world.services, path, json=body, headers=world.auth)
+
+
 def test_gui_launch_requires_token(world):
     response = world.client.post(GUI_LAUNCH, json=launch_body("claude_cli"))
     assert response.status_code == 401
@@ -131,9 +137,11 @@ def test_disabled_agy_is_rejected_with_its_reason(world):
     assert detail["details"]["reason"] == "executor_disabled"
     assert "disabled" in detail["message"]
     assert world.fake_agy.calls() == []
-    # A refused launch leaves no open task behind: the task the route created is cancelled.
+    # SEC-T09: an app that is off is known before the click, so the refusal makes no task and asks for no click.
     launched = [task for task in world.services.tasks.list_tasks() if task["id"].startswith("gui-executor-")]
-    assert len(launched) == 1 and launched[0]["status"] == "cancelled"
+    assert launched == []
+    assert [event for event in world.services.tasks.store.events(limit=500)
+            if event["type"] == "user_approval.requested"] == []
 
 
 def test_agy_below_launch_floor_is_rejected_with_the_quota_reason(world):
@@ -142,7 +150,7 @@ def test_agy_below_launch_floor_is_rejected_with_the_quota_reason(world):
         usage={"stdout": usage_text(gemini_week=12, gemini_5h=12, other_week=12, other_5h=12, argon=12)},
         run={"stdout": []},
     )
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("antigravity_cli"))
+    response = post_launch(world, launch_body("antigravity_cli"))
     assert response.status_code == 200
     assert "quota_below_launch_floor" in response.text
     assert world.fake_agy.runs() == []
@@ -154,7 +162,7 @@ def test_agy_quota_acceptance_requires_token_and_launches_once(world):
     body = launch_body("antigravity_cli", accept_quota_warning=True)
     assert world.client.post(GUI_LAUNCH, json=body).status_code == 401
     assert world.fake_agy.calls() == []
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=body)
+    response = post_launch(world, body)
     assert response.status_code == 200
     assert len(world.fake_agy.runs()) == 1
 
@@ -163,13 +171,12 @@ def test_a_second_agy_launch_is_rejected_while_the_first_is_running(world):
     world.configure({"antigravity_cli"})
     world.fake_agy.set(run={"stdout": good_run(), "sleep": 1.5})
     with ThreadPoolExecutor(max_workers=1) as pool:
-        first = pool.submit(world.client.post, GUI_LAUNCH, headers=world.auth,
-                            json=launch_body("antigravity_cli"))
+        first = pool.submit(post_launch, world, launch_body("antigravity_cli"))
         deadline = time.monotonic() + 8
         while not world.fake_agy.runs() and time.monotonic() < deadline:
             time.sleep(0.02)
         assert world.fake_agy.runs(), "the first launch did not reach the fake agy binary"
-        second = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("antigravity_cli"))
+        second = post_launch(world, launch_body("antigravity_cli"))
         assert second.status_code == 409
         assert second.json()["detail"]["details"]["code"] == RUN_IN_PROGRESS
         assert first.result(timeout=30).status_code == 200
@@ -178,7 +185,7 @@ def test_a_second_agy_launch_is_rejected_while_the_first_is_running(world):
 
 def test_confirmed_launch_returns_and_serves_executor_task_status(world):
     world.configure({"claude_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli"))
+    response = post_launch(world, launch_body("claude_cli"))
     assert response.status_code == 200, response.text
     body = response.json()
     task_id = body["task_id"]
@@ -200,7 +207,7 @@ def test_confirmed_launch_returns_and_serves_executor_task_status(world):
 
 def test_registered_session_link_becomes_readable_only_after_the_store_has_it(world, tmp_path):
     world.configure({"claude_cli"})
-    body = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli")).json()
+    body = post_launch(world, launch_body("claude_cli")).json()
     task_id = body["task_id"]
     session = body["status"]["task"]["sessions"][0]
     assert session["readable"] is False
@@ -220,7 +227,7 @@ def test_gui_launch_uses_catalog_workdir_outside_viewer_root_without_session_lin
     configured.mkdir()
     world.config["executors"]["claude_cli"]["workdir"] = str(configured)
     world.configure({"claude_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli"))
+    response = post_launch(world, launch_body("claude_cli"))
     assert response.status_code == 200, response.text
     task_id = response.json()["task_id"]
     assert Path(world.fake_cli.calls("claude")[0]["cwd"]).resolve() == configured.resolve()
@@ -244,7 +251,7 @@ def test_agy_exhausted_quota_reports_limit_and_does_not_launch(world):
         usage={"stdout": usage_text(gemini_week=0, gemini_5h=0, other_week=0, other_5h=0, argon=0)},
         run={"stdout": []},
     )
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("antigravity_cli"))
+    response = post_launch(world, launch_body("antigravity_cli"))
     assert response.status_code in {409, 422}, response.text
     assert response.json()["detail"]["details"]["limit"]["code"] == "limit_reached"
     assert world.fake_agy.runs() == []
@@ -273,7 +280,7 @@ def test_a_launch_in_a_read_only_project_folder_works_there_with_no_write_scope(
     world.configure({"claude_cli"})
     project = tmp_path / "project"
     folder_id = register_folder(world, project)
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=folder_id))
+    response = post_launch(world, launch_body("claude_cli", folder_id=folder_id))
     assert response.status_code == 200, response.text
     task_id = response.json()["task_id"]
     task = world.services.tasks.get_task(task_id)
@@ -288,7 +295,7 @@ def test_a_launch_in_a_folder_the_person_let_agents_edit_gets_the_whole_folder_a
     project = tmp_path / "site"
     folder_id = register_folder(world, project)
     allow_write(world, folder_id)
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("codex_cli", folder_id=folder_id))
+    response = post_launch(world, launch_body("codex_cli", folder_id=folder_id))
     assert response.status_code == 200, response.text
     assert world.services.tasks.get_task(response.json()["task_id"])["file_scope"] == ["."]
     call = world.fake_cli.calls("codex")[0]
@@ -310,7 +317,7 @@ def test_a_folder_launch_against_a_catalog_work_folder_is_refused_before_any_tas
     assert world.fake_cli.calls() == [] and gui_tasks(world) == []
     # The same folder as the catalog's is no conflict: the launch works there.
     same = register_folder(world, configured)
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", folder_id=same))
+    response = post_launch(world, launch_body("claude_cli", folder_id=same))
     assert response.status_code == 200, response.text
     assert Path(world.fake_cli.calls("claude")[0]["cwd"]).resolve() == configured.resolve()
 
@@ -404,7 +411,7 @@ def gui_groups(world) -> list[dict]:
 
 def test_a_launch_ref_names_the_task_and_a_used_one_is_refused_with_nothing_new(world):
     world.configure({"claude_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=REF))
+    response = post_launch(world, launch_body("claude_cli", launch_ref=REF))
     assert response.status_code == 200, response.text
     assert response.json()["task_id"] == "gui-executor-" + REF
     assert [group["id"] for group in gui_groups(world)] == ["GuiExec-" + REF]
@@ -436,13 +443,13 @@ def test_a_malformed_launch_ref_is_refused_before_anything_is_made(world, ref):
 
 def test_without_a_launch_ref_the_task_id_stays_random(world):
     world.configure({"claude_cli"})
-    ids = [world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli")).json()["task_id"]
+    ids = [post_launch(world, launch_body("claude_cli")).json()["task_id"]
            for _ in range(2)]
     assert ids[0] != ids[1]
     for task_id in ids:
         assert re.fullmatch(r"gui-executor-[0-9a-f]{32}", task_id), task_id
     # null is the same as leaving it out
-    plain = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=None))
+    plain = post_launch(world, launch_body("claude_cli", launch_ref=None))
     assert plain.status_code == 200 and plain.json()["task_id"] not in ids
 
 
@@ -455,7 +462,7 @@ def test_a_launch_ref_grants_nothing_the_token_and_the_confirmation_still_decide
     assert world.client.get(GUI_LAUNCH + "/gui-executor-" + REF).status_code == 401
     assert gui_tasks(world) == [] and gui_groups(world) == [] and world.fake_cli.calls() == []
     # Refused before any task: the same ref still works for the real launch.
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli", launch_ref=REF))
+    response = post_launch(world, launch_body("claude_cli", launch_ref=REF))
     assert response.status_code == 200 and response.json()["task_id"] == "gui-executor-" + REF
 
 
@@ -465,8 +472,7 @@ def test_the_named_task_can_be_read_while_its_launch_post_is_still_open(world):
     world.fake_agy.set(run={"stdout": good_run(), "sleep": 1.5})
     url = GUI_LAUNCH + "/gui-executor-" + REF
     with ThreadPoolExecutor(max_workers=1) as pool:
-        first = pool.submit(world.client.post, GUI_LAUNCH, headers=world.auth,
-                            json=launch_body("antigravity_cli", launch_ref=REF))
+        first = pool.submit(post_launch, world, launch_body("antigravity_cli", launch_ref=REF))
         deadline = time.monotonic() + 8
         while not world.fake_agy.runs() and time.monotonic() < deadline:
             time.sleep(0.02)
@@ -496,7 +502,7 @@ def test_the_launch_status_brings_the_title_text_app_model_effort_and_folder_of_
     world.configure({"codex_cli"})
     folder_id = register_folder(world, tmp_path / "site")
     text = "Revisa el formulario de contacto\nY luego el pie de la página."
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body(
+    response = post_launch(world, launch_body(
         "codex_cli", task=text, model="gpt-6.1-sol", effort="high", folder_id=folder_id, launch_ref=REF))
     assert response.status_code == 200, response.text
     task_id = "gui-executor-" + REF
@@ -550,7 +556,7 @@ def _launch_groups(world) -> list[str]:
 
 def test_a_person_can_launch_a_model_the_catalog_does_not_list_and_it_is_recorded_as_typed(world):
     world.configure({"copilot_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("copilot_cli", model="model-x"))
+    response = post_launch(world, launch_body("copilot_cli", model="model-x"))
     assert response.status_code == 200, response.text
     assert response.json()["launch"]["model"] == "model-x"
     assert "model-x" in world.fake_cli.calls("copilot")[0]["argv"]
@@ -587,8 +593,7 @@ def test_a_typed_name_the_catalog_has_for_another_provider_is_still_rejected_by_
                       retention={"status": "none", "period_days": None})
     world.services.system.catalog.models = {**world.services.system.catalog.models, "other_vendor": other}
     world.configure({"copilot_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth,
-                                 json=launch_body("copilot_cli", model="vendor-other-1"))
+    response = post_launch(world, launch_body("copilot_cli", model="vendor-other-1"))
     assert response.status_code == 409, response.text
     assert "provider_rejected" in json.dumps(response.json()), response.text
     assert world.fake_cli.calls("copilot") == []
@@ -608,7 +613,7 @@ def test_a_recipe_id_is_unknown_to_the_closed_list_when_no_recipe_has_that_id(wo
 
 def test_an_app_of_the_house_has_no_executor_label_in_its_status_or_its_launch_list(world):
     world.configure({"claude_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli"))
+    response = post_launch(world, launch_body("claude_cli"))
     assert response.status_code == 200, response.text
     task_id = response.json()["task_id"]
     assert response.json()["status"]["request"]["executor_label"] is None

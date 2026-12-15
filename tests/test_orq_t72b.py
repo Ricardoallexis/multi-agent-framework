@@ -14,15 +14,15 @@ from multiagent.services import ServiceError
 from multiagent.services import tasks as task_services
 from multiagent.tasks.envelopes import result_ref
 from test_executor_services import RESULT, codex_out, copilot_out
-from test_gui_executor_launch import allow_write, launch_body, register_folder
+from test_gui_executor_launch import allow_write, launch_body, post_launch, register_folder
 from test_orq_t71b import GUI_LAUNCH, make_author, world  # noqa: F401
 from test_orq_t72a import wait_chain
 
 
 def ask_rounds(world, author, rounds):
-    response = world.client.post(f"{GUI_LAUNCH}/{author}/review", headers=world.auth,
-                                 json={"executor_id": "copilot_cli", "model": "gpt-6-luna",
-                                       "confirmed": True, "analyze": True, "rounds": rounds})
+    response = post_launch(world, {"executor_id": "copilot_cli", "model": "gpt-6-luna",
+                                   "confirmed": True, "analyze": True, "rounds": rounds},
+                           f"{GUI_LAUNCH}/{author}/review")
     wait_chain()
     return response
 
@@ -92,6 +92,10 @@ def test_rounds_are_limited_even_when_every_review_requests_changes(world, monke
     assert [task for task in calls if "-review-" in task] == [f"{author}-review-1", f"{author}-review-2",
                                                                f"{author}-review-3"]
     assert calls.count(author) == 2
+    # SEC-T09: one click confirmed the chain; its analysis, reviews and author rounds asked for no other.
+    clicks = [(item["location"]["operation"], item["state"]) for item in world.services.user_approvals._all().values()
+              if item["kind"] == "executor_launch_click"]
+    assert clicks == [("new", "consumed"), ("review_chain", "consumed")]
 
 
 @pytest.mark.parametrize("verdict, path, stop", [
@@ -309,8 +313,7 @@ def test_unusable_author_attempt_never_starts_another_review(world, monkeypatch,
 def test_lost_folder_permission_stops_before_second_review(world, monkeypatch, tmp_path):
     folder_id = register_folder(world, tmp_path / "workspace")
     allow_write(world, folder_id)
-    response = world.client.post(GUI_LAUNCH, headers=world.auth,
-                                 json=launch_body("codex_cli", model="gpt-6.1-sol", folder_id=folder_id))
+    response = post_launch(world, launch_body("codex_cli", model="gpt-6.1-sol", folder_id=folder_id))
     assert response.status_code == 200, response.text
     author = response.json()["task_id"]
     real_run = world.services.executors.run_task

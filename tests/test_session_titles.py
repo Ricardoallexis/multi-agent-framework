@@ -13,7 +13,9 @@ from multiagent.api import create_app
 from multiagent.gui.token import ensure_token
 from multiagent.services import session_titles as titles
 from multiagent.services.session_titles import is_internal_prompt, short_title, task_title
+from launch_click_helpers import post_with_click
 from session_fixtures import CLAUDE_ID, CODEX_ID, make_services, make_stores, write_claude, write_codex
+from test_orq_t70 import turn_on_claude
 
 FIXTURE = json.loads((Path(__file__).parent / "fixtures" / "internal_prompts.json").read_text(encoding="utf-8"))
 INTERNAL = "Read maf-prompt-PIL-03-2.md in the current folder and do exactly what it says."
@@ -68,10 +70,12 @@ def listed(services):
 
 def test_executor_launch_titles_task_with_person_text(world, monkeypatch):
     stores, services = world
+    turn_on_claude(services, stores.tmp / "fake-cli")          # SEC-T09: an app that is off is refused before the click
     monkeypatch.setattr(services.executors, "run_task", lambda *a, **k: {"outcome": "running"})
     client = TestClient(create_app(services=services), base_url="http://localhost")
     token = ensure_token(stores.tmp / "gui-token")
-    response = client.post("/gui/api/executors/launch", headers={"Authorization": f"Bearer {token}"}, json={
+    response = post_with_click(client, services, "/gui/api/executors/launch",          # SEC-T09: after the click
+                               headers={"Authorization": f"Bearer {token}"}, json={
         "task": "hola, revisa el menu de la web\nand the footer", "executor_id": "claude_cli", "confirmed": True})
     assert response.status_code in (200, 202), response.text
     task = services.tasks.get_task(response.json()["task_id"])

@@ -16,7 +16,7 @@ import subprocess
 import pytest
 
 from multiagent.gui import STATIC_DIR
-from test_gui_executor_launch import GUI_LAUNCH, launch_body, world  # noqa: F401  (the fixture is used by name)
+from test_gui_executor_launch import GUI_LAUNCH, launch_body, post_launch, world  # noqa: F401  (the fixture is used by name)
 from tests.test_gui_executor_chat_tracking import CLOCK
 from tests.test_gui_executor_send_approves import EXECUTOR
 from tests.test_gui_project_folders import run_folder_scene
@@ -284,7 +284,7 @@ def add_progress(world, task_id: str, attempt: int, step: str, tokens_in=None, t
 
 def launched(world) -> str:
     world.configure({"claude_cli"})
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("claude_cli"))
+    response = post_launch(world, launch_body("claude_cli"))
     assert response.status_code == 200, response.text
     return response.json()["task_id"]
 

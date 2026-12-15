@@ -119,9 +119,12 @@ def test_generic_recipe_review_stops_before_launch(recipe_world):
     response = recipe_world.client.post(f"{GUI_LAUNCH}/{author}/review", headers=recipe_world.auth,
                                         json={"executor_id": "recipe_pipeagent", "model": "pipe-small",
                                               "confirmed": True, "analyze": True})
-    assert response.status_code == 409
-    chain = recipe_world.client.get(f"{GUI_LAUNCH}/{author}", headers=recipe_world.auth).json()["chain"]
-    assert chain["stop"] == "no_read_only"
+    assert response.status_code == 409 and response.json()["detail"]["code"] == "no_read_only"
+    # SEC-T09: a chain this app cannot keep read only is refused before the click is asked, so no plan is recorded.
+    assert recipe_world.client.get(f"{GUI_LAUNCH}/{author}", headers=recipe_world.auth).json()["chain"] is None
+    assert [event for event in recipe_world.services.tasks.store.events(limit=500)
+            if event["type"] == "user_approval.requested" and event["payload"]["kind"] == "executor_launch_click"
+            and event["payload"]["location"]["operation"] != "new"] == []
     assert pipe.calls() == []
 
 
@@ -188,9 +191,11 @@ def test_reconcile_pauses_a_pending_chain_and_does_not_launch(world):
     chain_service = world.services.review_chain
     chain_service.plan(author, f"{author}-review-1", "codex_cli", "gpt-6.2-terra", actor="user:operator")
     before = len(world.fake_cli.calls("codex"))
+    approvals = list(world.services.user_approvals._all().values())
     chain_service.reconcile()
     assert chain_service.status(author)["stop"] == "restart"
     assert len(world.fake_cli.calls("codex")) == before
+    assert list(world.services.user_approvals._all().values()) == approvals    # SEC-T09: the stop asks for no click
 
 
 @pytest.mark.parametrize("verdict, reason", [("blocked", "reviewer_blocked"),

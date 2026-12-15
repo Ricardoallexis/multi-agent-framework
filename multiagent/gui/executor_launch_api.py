@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import anyio
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 
 from ..executors.effort_levels import valid_model_shape
 from ..executors.recipe import RECIPE_ID_PREFIX
@@ -21,6 +21,7 @@ from ..services.limits import LIMIT_REASONS, limit_notice
 from ..services.review_requests import MAX_REVIEW_ROUNDS, REVIEW_REQUIRES, review_task_id
 from ..services.session_titles import short_title, task_title
 from ..tasks.envelopes import result_ref
+from .launch_click import launch_click
 
 _EXECUTORS = frozenset({"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"})
 _SESSION_SOURCES = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot",
@@ -41,6 +42,7 @@ class ExecutorLaunchBody(BaseModel):
     model: str | None = Field(default=None, max_length=128)
     effort: str | None = Field(default=None, max_length=32)
     confirmed: StrictBool = False
+    approval_id: StrictStr | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
     accept_quota_warning: StrictBool = False
     # GUI5-T26: the registered project folder the app works in; checked live before any task is made.
     folder_id: str | None = Field(default=None, min_length=1, max_length=64)
@@ -62,6 +64,7 @@ class ExecutorReviewBody(BaseModel):
     # is only checked for its shape here; it grants nothing and names nothing.
     launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     confirmed: StrictBool = False
+    approval_id: StrictStr | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
     analyze: StrictBool = False
     rounds: StrictInt = Field(default=0, ge=0, le=5)
     accept_quota_warning: StrictBool = False
@@ -321,6 +324,14 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                                                               retry_at=(result.get("hold") or {}).get("reset_at"))})
         return result
 
+    async def _executor_ready(executor_id: str, model: str | None) -> None:
+        # Read-only checks shared by a new launch, a follow-up and a review. A model
+        # rejected by a closed catalog must not spend the person's approval.
+        def check():
+            descriptor, _, _ = services.executors._executor(executor_id)
+            services.executors._check_model(executor_id, descriptor, model, REVIEW_ACTOR)
+        await anyio.to_thread.run_sync(check)
+
     async def _folder_scope(executor_id: str, folder_id: str | None) -> list[str]:
         if folder_id is None:
             return []
@@ -370,7 +381,17 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             if supplied and supplied.strip() != (previous or ""):
                 raise ServiceError(INVALID_REQUEST, "A follow-up cannot change its routing.",
                                    status=422, details={"field": field})
-        await _folder_scope(executor_id, (current.get("continuity") or {}).get("folder_id"))
+        folder_id = (current.get("continuity") or {}).get("folder_id")
+        file_scope = await _folder_scope(executor_id, folder_id)
+        await _executor_ready(executor_id, model)
+        async with launch_click(services, body.approval_id, operation="follow_up_" + body.follow_up_mode,
+                                task_id=task_id, fields={"body": body.model_dump(exclude={"approval_id"}),
+                                "task": task, "author_revision": current["revision"], "author_state": state,
+                                "author_attempt": current["attempt"], "route": route, "folder_id": folder_id,
+                                "file_scope": file_scope}):
+            return await _run_follow_up(body, task, response, task_id, executor_id, model, effort)
+
+    async def _run_follow_up(body, task, response, task_id, executor_id, model, effort):
         if body.follow_up_mode == "resume":
             try:
                 services.tasks.transition(task_id, "request_changes", actor="user:operator", cause=task)
@@ -429,6 +450,16 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             file_scope = await _folder_scope(body.executor_id, body.folder_id)
             continuity["folder_id"] = body.folder_id
 
+        await _executor_ready(body.executor_id, model)
+        if body.launch_ref is not None and _task_exists(services, "gui-executor-" + body.launch_ref):
+            raise _launch_ref_used()
+        async with launch_click(services, body.approval_id, operation="new", task_id="",
+                                fields={"body": body.model_dump(exclude={"approval_id"}), "task": task,
+                                        "model": model, "effort": effort, "file_scope": file_scope,
+                                        "folder_id": body.folder_id}):
+            return await _run_new(body, task, response, model, effort, continuity, file_scope)
+
+    async def _run_new(body, task, response, model, effort, continuity, file_scope):
         identity = body.launch_ref or uuid4().hex   # GUI5-T39a: the page's name for this launch, else a random one
         group_id = "GuiExec-" + identity
         task_id = "gui-executor-" + identity
@@ -497,11 +528,25 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         if routes and (routes[-1].get("executor_id"), routes[-1].get("model") or None) == (body.executor_id, model or None):
             raise ServiceError("same_model_review", "Pick another app, or another model, to review this result.",
                                status=422, details={"field": "model", "executor_id": body.executor_id})
-        await _folder_scope(body.executor_id, (author.get("continuity") or {}).get("folder_id"))
+        file_scope = await _folder_scope(body.executor_id, (author.get("continuity") or {}).get("folder_id"))
         # What is known before a task exists (app off, not activated, paused, without adapter) is refused here with the
         # error ``run_task`` gives, so nothing is created: the reviewer's id is fixed per attempt and a cancelled one could
         # never be asked again. Quota and a busy agy are only known by the start itself, which cancels the reviewer.
-        await anyio.to_thread.run_sync(lambda: services.executors._executor(body.executor_id))
+        await _executor_ready(body.executor_id, model)
+        if body.analyze and not services.review_requests.enforces_read_only(body.executor_id):
+            raise ServiceError("no_read_only", "This executor cannot enforce a read-only review.", status=409)
+        async with launch_click(services, body.approval_id, operation="review_chain" if body.analyze else "review",
+                                task_id=task_id, fields={"body": body.model_dump(exclude={"approval_id"}),
+                                "author_revision": author["revision"], "author_state": author["state"],
+                                "author_attempt": author["attempt"], "author_id": task_id,
+                                "reviewer_id": review_task_id(task_id, author["attempt"]),
+                                "route": routes[-1] if routes else None, "model": model, "effort": effort,
+                                "folder_id": (author.get("continuity") or {}).get("folder_id"),
+                                "file_scope": file_scope,   # the chain's plan keeps the permission and continuity
+                                "continuity": services.gui_settings.resolve("continuity") if body.analyze else None}):
+            return await _run_review(task_id, body, response, author, model, effort)
+
+    async def _run_review(task_id, body, response, author, model, effort):
         if body.analyze:
             services.review_chain.plan(task_id, review_task_id(task_id, author["attempt"]),
                                        body.executor_id, model, actor=REVIEW_ACTOR, confirmed_ref=body.launch_ref,

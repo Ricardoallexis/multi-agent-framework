@@ -18,9 +18,10 @@ import subprocess
 import pytest
 
 from multiagent.gui import STATIC_DIR
+from multiagent.services import ServiceError
 from multiagent.services.session_titles import task_title
 from multiagent.services.tasks import STATUSES
-from test_gui_executor_launch import GUI_LAUNCH, GuiWorld, allow_write, launch_body, register_folder
+from test_gui_executor_launch import GUI_LAUNCH, GuiWorld, allow_write, launch_body, post_launch, register_folder
 from tests.test_gui9_launch import DOM_PRELUDE
 from tests.test_gui_executor_chat_tracking import CLOCK
 from tests.test_gui_executor_send_approves import EXECUTOR
@@ -65,7 +66,7 @@ def world(tmp_path, monkeypatch):
 
 
 def launch(world, executor_id: str = "claude_cli", **values) -> str:
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body(executor_id, **values))
+    response = post_launch(world, launch_body(executor_id, **values))
     assert response.status_code in (200, 202), response.text
     return response.json()["task_id"]
 
@@ -127,13 +128,22 @@ def test_the_limit_keeps_the_newest_and_without_one_the_list_has_50(world):
     assert len(listed(world, "?limit=100")) == 52
 
 
-def test_a_launch_refused_before_it_started_is_not_listed(world):
+def test_a_launch_refused_before_it_started_is_not_listed(world, monkeypatch):
     # A refusal leaves the task cancelled with no attempt; the chat gave the text back to the box, so it is no chat of the
     # history. A launch that ran stays listed whatever its state.
     world.configure({"claude_cli"})
     started = launch(world)
-    refused = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("antigravity_cli"))
-    assert refused.status_code == 409
+    # SEC-T09: an app that is off is refused before the click and before any task, so it leaves nothing at all.
+    off = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body("antigravity_cli"))
+    assert off.status_code == 409 and off.json()["detail"]["details"]["reason"] == "executor_disabled"
+
+    def refuse(*args, **kwargs):
+        raise ServiceError("invalid_state", "Synthetic refusal", status=409, details={"reason": "synthetic_refusal"})
+
+    # A refusal inside the start, after the click, is the one that leaves its task cancelled with no attempt.
+    monkeypatch.setattr(world.services.executors, "run_task", refuse)
+    refused = post_launch(world, launch_body("claude_cli"))
+    assert refused.status_code == 409 and refused.json()["detail"]["details"]["reason"] == "synthetic_refusal"
     gui_tasks = [task for task in world.services.tasks.list_tasks() if task["id"].startswith("gui-executor-")]
     assert sorted(task["status"] for task in gui_tasks) == sorted(["cancelled", world.services.tasks.get_task(started)["status"]])
     assert [item["task_id"] for item in listed(world)] == [started]

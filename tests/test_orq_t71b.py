@@ -14,7 +14,7 @@ from multiagent.services.review_requests import review_task_id
 from test_executor_recipe_launch import RID, activate, launch as recipe_launch, store_recipe
 from test_executor_recipe_service import HELP_STDIN, Fake, stdin_recipe
 from test_executor_recipe_launch import world as recipe_world            # noqa: F401  (a fixture)
-from test_gui_executor_launch import GUI_LAUNCH, GuiWorld, launch_body
+from test_gui_executor_launch import GUI_LAUNCH, GuiWorld, launch_body, post_launch
 
 AUTHOR_MODEL = "gpt-6.1-sol"
 REVIEW_MODEL = "gpt-6-luna"
@@ -30,7 +30,7 @@ def world(tmp_path, monkeypatch):
 
 
 def make_author(world, executor_id="codex_cli", model=AUTHOR_MODEL) -> str:
-    response = world.client.post(GUI_LAUNCH, headers=world.auth, json=launch_body(executor_id, model=model))
+    response = post_launch(world, launch_body(executor_id, model=model))
     assert response.status_code == 200, response.text
     task_id = response.json()["task_id"]
     assert world.services.tasks.get_task(task_id)["state"] == "submitted"
@@ -45,7 +45,7 @@ def review_body(executor_id="copilot_cli", model=REVIEW_MODEL, **values):
 
 
 def ask(world, author, **values):
-    return world.client.post(f"{GUI_LAUNCH}/{author}/review", headers=world.auth, json=review_body(**values))
+    return post_launch(world, review_body(**values), f"{GUI_LAUNCH}/{author}/review")
 
 
 def decide(world, author, action="accept", *, revision=None, **values):
@@ -235,7 +235,9 @@ def test_the_reviewer_with_the_authors_result_ref_asks_for_no_secret_approval(wo
     response = ask(world, author)
     assert response.status_code == 200, response.text
     assert response.json()["launch"]["outcome"] == "submitted"
-    assert list(world.services.user_approvals._all().values()) == []
+    # SEC-T09: the only approvals are the two launch clicks (the author's and the review's), both spent.
+    assert [(item["kind"], item["state"]) for item in world.services.user_approvals._all().values()] == [
+        ("executor_launch_click", "consumed")] * 2
     envelope = world.services.envelopes.get_envelope(review_task_id(author, 1))
     assert f"result://{author}/1" in envelope["context_refs"]
     assert len(world.fake_cli.calls("copilot")) == 1
@@ -399,7 +401,7 @@ def test_a_recipe_can_review_from_the_gui_and_an_unknown_one_cannot(recipe_world
     assert response.status_code == 422 and response.json()["detail"]["code"] == "same_model_review"
     assert sorted(task["id"] for task in world.services.tasks.list_tasks()) == before
     other = {"executor_id": "recipe_pipeagent", "model": "pipe-small", "confirmed": True}
-    response = world.client.post(url, headers=world.auth, json=other)
+    response = post_launch(world, other, url)
     assert response.status_code == 200, response.text
     assert response.json()["status"]["request"]["executor_label"] == "Pipe agent" and len(pipe.calls()) == 1
     assert world.services.tasks.get_task(review_task_id(author, 1))["file_scope"] == []
