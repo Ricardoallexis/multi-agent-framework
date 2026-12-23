@@ -510,7 +510,7 @@ def test_a_setting_that_cannot_be_read_blocks_the_typed_confirmation_until_it_is
       const before = [settingReads().length, scopeReads().length];
       click(rereadButton(root));
       await waitUntil(() => Boolean(confirmButton(root)) && !confirmButton(root).disabled, 5000, "the settings, read again");
-      await waitGhost(root, W.button);
+      await waitUntil(() => box(root).value === W.confirm, 5000, "the typed answer, still in the box");   // GUI5-T58
       const read = { facts: facts(root), reread: Boolean(rereadButton(root)), statuses: statusesIn(block(root)),
         reads: [settingReads().length - before[0], scopeReads().length - before[1]], writes: writesOf().length,
         scopeNote: scopeNote(root) };

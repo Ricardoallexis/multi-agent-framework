@@ -362,7 +362,7 @@ def test_a_folder_that_could_not_be_read_is_unavailable_blocks_the_chain_and_rea
       const before = calls.filter((call) => call.path === "/gui/api/project-folders").length;
       click(rereadButton(root));
       await waitUntil(() => Boolean(confirmButton(root)) && !confirmButton(root).disabled, 5000, "the folder, read again");
-      await waitGhost(root, W.button);
+      await waitUntil(() => box(root).value === W.confirm, 5000, "the typed answer, still in the box");   // GUI5-T58
       const read = { facts: facts(root), reread: Boolean(rereadButton(root)), statuses: statusesIn(block(root)),
         reads: calls.filter((call) => call.path === "/gui/api/project-folders").length - before, writes: writesOf().length };
       click(confirmButton(root));
