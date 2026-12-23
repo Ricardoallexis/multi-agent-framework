@@ -98,7 +98,8 @@ applies: the executor must be on, Copilot needs a model, a quota warning needs `
 asked for. The same app with the same model that ran the author is refused (422 `same_model_review`) and nothing is
 created. An app that is off, not activated or paused is refused before the reviewer exists, so nothing is created and it
 can be asked again; a refusal inside the start (quota, a busy agy) cancels only that reviewer, and asking again creates a new one for
-the same attempt (`…-review-1-2`). The author stays `submitted`. A second request for the same
+the same attempt (`…-review-1-2`). The one exception is the reviewer of a chain that agy refuses under 10%, which waits
+for the person instead (ORQ-T73b, below). The author stays `submitted`. A second request for the same
 attempt launches nothing: it answers the reviewer's status. The person then decides with
 `POST /gui/api/executors/launch/{task_id}/review/decision`: `accept` accepts the reviewer and the author, and
 `request_changes` accepts the reviewer and sends the author back with the reviewer's result as feedback for its next
@@ -448,7 +449,9 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   reviewer paused with its own hold (any other refusal still cancels it), and the click relaunches it once with its
   `pause_seq`. The GUI setting `chain_quota_accept_scope` (`one_step` by default, or `whole_chain`), frozen in the plan
   as `quota_accept_scope`, says how far that click reaches. With `one_step` the next agy step meets the pause and the
-  chain stops with `quota`. With `whole_chain` the chain keeps a `quota_acceptance` (`pause_seq`, `executor_id`,
+  chain stops with `quota`. One exception, with either value: when the chain was confirmed with «Continuity» on automatic,
+  a step after the first review that agy refuses under 10% may go on with another allowed app that can guarantee a
+  read-only review, without asking. With `whole_chain` the chain keeps a `quota_acceptance` (`pause_seq`, `executor_id`,
   `attempt_seq`, `accepted_by`) while a step runs, and launches its next agy step with `run_task(...,
   accept_quota_warning=True, quota_pause_seq=<seq>, quota_chain_id=<author task>)`. `run_task` lets that attempt cross
   the pause only if `review_chain.accepted_pause(chain, task, executor)` returns that same `seq`: the chain runs, this
