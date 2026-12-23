@@ -55,6 +55,8 @@ export default {
   "shell.quota_model_week": "Semana por modelo",
   "shell.quota_month": "Mes",
   "shell.quota_spend": "Gasto",
+  "shell.quota_group_gemini": "Modelos de Gemini",
+  "shell.quota_group_claude_gpt": "Modelos de Claude y GPT",
   "shell.quota_usage": "Uso",
   "shell.quota_reset": "reinicia el {date}",
   "shell.unknown": "desconocido",
@@ -795,22 +797,22 @@ export default {
     ]
   },
   "help.customize.chain_quota_warning": {
-    "title": "Revisión en cadena: aviso de cupo de agy",
-    "hint": "Qué hace una revisión en cadena que confirmaste cuando Antigravity (agy) avisa que le queda poco cupo.",
+    "title": "Revisión por otra app: aviso de cuota de agy",
+    "hint": "Qué pasa si a Antigravity (agy) le queda poca cuota durante una revisión que confirmaste.",
     "more": [
-      "Preguntar en el chat (recomendada, la de siempre): el paso se detiene, el plan se conserva y el chat ofrece «Aceptar el aviso y seguir» solo para ese paso.",
-      "Aceptar al confirmar: confirmar la cadena acepta también los avisos de agy de sus pasos, con menos del 15 % o del 10 % de cupo. La confirmación lo dice.",
-      "Solo cubre el aviso de agy. Los límites de las demás apps no cambian, al 0 % siempre se detiene y no cambian los permisos de carpeta ni los secretos.",
-      "Es un ajuste del servidor: vale en todos los navegadores."
+      "Una revisión va por pasos: otra app revisa el trabajo y la que lo hizo resume la revisión y, si lo pediste, aplica los cambios.",
+      "Preguntar en el chat (recomendada): se detiene y ofrece «Aceptar el aviso y seguir» solo para ese paso. Con «Continuidad» automática y menos del 10 %, un paso posterior puede pasar sin preguntar a otra app permitida.",
+      "Seguir sin preguntar: confirmar la revisión acepta también los avisos de agy de sus pasos, con menos del 15 % o del 10 % de cuota. La confirmación lo dice.",
+      "Solo el aviso de agy: los límites de las demás apps, los permisos de carpeta y los secretos no cambian, y al 0 % siempre se detiene. Se guarda en el servidor y vale en todos los navegadores."
     ]
   },
   "help.customize.chain_quota_accept_scope": {
-    "title": "Revisión en cadena: una aceptación con menos del 10 %",
-    "hint": "Hasta dónde llega tu aceptación de un aviso de cupo de agy con menos del 10 % en una revisión en cadena.",
+    "title": "Revisión por otra app: aceptar con menos del 10 %",
+    "hint": "Hasta dónde llega tu aceptación de un aviso de cuota de agy con menos del 10 % en una revisión.",
     "more": [
-      "Solo ese paso (recomendada, la de siempre): tu aceptación vale para ese paso; el siguiente paso de agy de la cadena se detiene mientras dure la pausa.",
-      "También los pasos de agy siguientes de esta cadena: vale también para ellos mientras esa cadena siga, con la misma pausa. Cada cadena conserva lo elegido al confirmarla.",
-      "Nunca despierta las demás tareas de agy en espera. Al 0 % siempre se detiene y la Continuidad no cambia.",
+      "Solo ese paso (recomendada, la de siempre): si a agy le toca otro paso después, la revisión se detiene mientras dure la pausa.",
+      "También lo que agy haga después: vale mientras esa revisión siga, con la misma pausa. Cada revisión conserva lo elegido al confirmarla.",
+      "Nunca despierta las demás tareas de agy en espera y al 0 % siempre se detiene. «Continuidad» (en «Uso»), que decide qué hacer cuando una app llega a su límite, no cambia.",
       "Es un ajuste del servidor: vale en todos los navegadores."
     ]
   },

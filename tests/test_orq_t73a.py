@@ -263,21 +263,21 @@ def run_setting(steps: str, *, setting=None, lang: str = "en", mode: str = "simp
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
 def test_settings_show_the_two_options_ask_is_the_default_and_the_note_says_only_agy(mode):
     out = run_setting("console.log(JSON.stringify(setFacts()));", setting={"mode": "ask", "source": "default"}, mode=mode)
-    assert out["titles"][-2:] == ["Review chains: Antigravity (agy) quota warning", "Mode"]
+    assert out["titles"][-2:] == ["Review by another app: Antigravity (agy) quota warning", "Mode"]
     assert out["checked"] == ["ask"] and out["calls"] == [["GET", None]]
     assert out["labels"] == ["Ask me in the chat before going on (recommended)",
-                             "Accept agy's quota warnings when I confirm the chain"]
-    for words in ("Only for the warning of Antigravity (agy)", "15 %", "10 %", "other apps do not change",
+                             "Go on without asking: confirming the review accepts agy's warnings"]
+    for words in ("only for the warning of Antigravity (agy)", "15 %", "10 %", "other apps do not change",
                   "0 % always stops", "folder permissions and secrets do not change"):
         assert words in out["section"], words
     assert out["alert"] is None and out["status"] is None
     spanish = run_setting("console.log(JSON.stringify(setFacts()));", setting={"mode": "accept_on_confirm"}, lang="es",
                           mode=mode)
-    assert spanish["titles"][-2:] == ["Revisión en cadena: aviso de cupo de Antigravity (agy)", "Modo"]
+    assert spanish["titles"][-2:] == ["Revisión por otra app: aviso de cuota de Antigravity (agy)", "Modo"]
     assert spanish["checked"] == ["accept_on_confirm"]
     assert spanish["labels"] == ["Preguntar en el chat antes de seguir (recomendada)",
-                                 "Aceptar los avisos de cupo de agy al confirmar la cadena"]
-    assert "Solo cubre el aviso de Antigravity (agy)" in spanish["section"] and "al 0 % siempre se detiene" in spanish["section"]
+                                 "Seguir sin preguntar: al confirmar la revisión se aceptan los avisos de agy"]
+    assert "solo cubre el aviso de Antigravity (agy)" in spanish["section"] and "al 0 % siempre se detiene" in spanish["section"]
 
 
 @needs_node
@@ -537,12 +537,12 @@ def test_the_warning_its_buttons_the_note_and_the_setting_fit_at_390_pixels(tmp_
       y los secretos no cambian.</p>
       </div></div></div></div></main>"""
     settings_markup = """<main class="content"><div class="customize"><section class="customize-block">
-      <h3 class="customize-title">Revisión en cadena: aviso de cupo de Antigravity (agy)</h3>
+      <h3 class="customize-title">Revisión por otra app: aviso de cuota de Antigravity (agy)</h3>
       <fieldset class="customize-card"><legend>Qué hace una cadena confirmada</legend><div class="customize-modes">
       <label class="check-inline"><input type="radio" name="chain-quota-warning" value="ask" checked>
       Preguntar en el chat antes de seguir (recomendada)</label>
       <label class="check-inline"><input type="radio" name="chain-quota-warning" value="accept_on_confirm">
-      Aceptar los avisos de cupo de agy al confirmar la cadena</label></div></fieldset>
+      Seguir sin preguntar: al confirmar la revisión se aceptan los avisos de agy</label></div></fieldset>
       <p class="muted small">Solo cubre el aviso de Antigravity (agy) cuando le queda menos del 15 % o del 10 % de cupo. Los límites
       de las demás apps no cambian, al 0 % siempre se detiene y no cambian los permisos de carpeta ni los secretos.</p>
       <p class="message error small">No se guardó el ajuste. Inténtalo de nuevo.</p>

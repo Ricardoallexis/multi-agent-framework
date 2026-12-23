@@ -55,6 +55,8 @@ export default {
   "shell.quota_model_week": "Week by model",
   "shell.quota_month": "Month",
   "shell.quota_spend": "Spend",
+  "shell.quota_group_gemini": "Gemini models",
+  "shell.quota_group_claude_gpt": "Claude and GPT models",
   "shell.quota_usage": "Usage",
   "shell.quota_reset": "resets {date}",
   "shell.unknown": "unknown",

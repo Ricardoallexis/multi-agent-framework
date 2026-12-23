@@ -318,10 +318,10 @@ def test_the_new_texts_are_in_both_languages_next_to_their_neighbours():
         assert found[at + 1:at + 1 + len(custom)] == custom, lang
         assert found[-1] not in custom
     es_custom = (I18N / "es" / "customize.js").read_text(encoding="utf-8")
-    assert '"customize.chain_quota_accept_scope": "Al aceptar un aviso de agy con menos del 10 %"' in es_custom
-    assert '"customize.chain_quota_accept_scope_one_step": "Solo ese paso (recomendada)"' in es_custom
-    assert ('"customize.chain_quota_accept_scope_whole_chain": "También los pasos de agy siguientes de esta cadena"'
-            in es_custom)
+    assert '"customize.chain_quota_accept_scope": "Cuando aceptas un aviso de agy con menos del 10 % de cuota"' in es_custom
+    assert '"customize.chain_quota_accept_scope_one_step": "Vale solo para ese paso (recomendada)"' in es_custom
+    assert ('"customize.chain_quota_accept_scope_whole_chain": "Vale también para lo que agy haga después en esa misma '
+            'revisión"' in es_custom)
     order = (JS / "help-text.js").read_text(encoding="utf-8")
     assert '"customize.chain_quota_warning", "customize.chain_quota_accept_scope",' in order
     shell_en = (JS / "help-text-shell.js").read_text(encoding="utf-8")
@@ -408,22 +408,25 @@ ASK = {"mode": "ask", "source": "default"}
 def test_settings_show_the_second_control_in_the_same_block_and_one_step_is_the_default(mode):
     out = run_settings("console.log(JSON.stringify(setFacts()));", setting=ASK,
                        scope={"mode": "one_step", "source": "default"}, mode=mode)
-    assert out["titles"][-2:] == ["Review chains: Antigravity (agy) quota warning", "Mode"] and out["sections"] == 1
+    assert out["titles"][-2:] == ["Review by another app: Antigravity (agy) quota warning", "Mode"] and out["sections"] == 1
     assert out["checked"] == ["one_step"] and out["warning"] == ["ask"]
-    assert out["legends"] == ["What a confirmed review chain does", "When I accept an agy warning with less than 10 % left"]
-    assert out["labels"] == ["Only that step (recommended)", "Also the next agy steps of this chain"]
-    for words in ("only inside that chain and while it runs", "other agy tasks that wait keep waiting", "0 % always stops",
-                  "Continuity does not change"):
+    assert out["legends"] == ["If agy is low on quota during a review you confirmed",
+                              "When you accept an agy warning with less than 10 % of its quota left"]
+    assert out["labels"] == ["It covers only that step (recommended)",
+                             "It also covers what agy does later in that same review"]
+    for words in ("only inside that review and while it runs", "other agy tasks that wait keep waiting", "0 % always stops",
+                  "does not change “Continuity” (in “Usage”)"):
         assert words in out["section"], words
     assert out["calls"] == [["GET", None]] and out["alerts"] == [] and out["statuses"] == []
     assert all(out["help"]), out["help"]
     spanish = run_settings("console.log(JSON.stringify(setFacts()));", setting=ASK,
                            scope={"mode": "whole_chain", "source": "gui"}, lang="es", mode=mode)
     assert spanish["checked"] == ["whole_chain"]
-    assert spanish["legends"][-1] == "Al aceptar un aviso de agy con menos del 10 %"
-    assert spanish["labels"] == ["Solo ese paso (recomendada)", "También los pasos de agy siguientes de esta cadena"]
-    for words in ("solo dentro de esa cadena y mientras siga en marcha", "siguen esperando", "al 0 % siempre se detiene",
-                  "la Continuidad no cambia"):
+    assert spanish["legends"][-1] == "Cuando aceptas un aviso de agy con menos del 10 % de cuota"
+    assert spanish["labels"] == ["Vale solo para ese paso (recomendada)",
+                                 "Vale también para lo que agy haga después en esa misma revisión"]
+    for words in ("solo dentro de esa revisión y mientras siga en marcha", "siguen esperando", "al 0 % siempre se detiene",
+                  "No cambia «Continuidad» (en «Uso»)"):
         assert words in spanish["section"], words
 
 
@@ -630,12 +633,13 @@ def test_a_running_chain_with_an_acceptance_reminds_it_on_its_line():
 @needs_edge
 def test_the_second_control_and_the_held_confirmation_fit_at_390_pixels(tmp_path):
     settings_markup = """<main class="content"><div class="customize"><section class="customize-block">
-      <h3 class="customize-title">Revisión en cadena: aviso de cupo de Antigravity (agy)</h3>
-      <fieldset class="customize-card"><legend>Al aceptar un aviso de agy con menos del 10 %</legend><div class="customize-modes">
+      <h3 class="customize-title">Revisión por otra app: aviso de cuota de Antigravity (agy)</h3>
+      <fieldset class="customize-card"><legend>Cuando aceptas un aviso de agy con menos del 10 % de cuota</legend>
+      <div class="customize-modes">
       <label class="check-inline"><input type="radio" name="chain-quota-accept-scope" value="one_step" checked>
-      Solo ese paso (recomendada)</label>
+      Vale solo para ese paso (recomendada)</label>
       <label class="check-inline"><input type="radio" name="chain-quota-accept-scope" value="whole_chain">
-      También los pasos de agy siguientes de esta cadena</label></div></fieldset>
+      Vale también para lo que agy haga después en esa misma revisión</label></div></fieldset>
       <p class="muted small">Vale solo dentro de esa cadena y mientras siga en marcha. Las demás tareas de agy en espera siguen
       esperando, al 0 % siempre se detiene y la Continuidad no cambia.</p>
       <p class="message small" role="status">No se pudo leer este ajuste. Mientras tanto, aceptar vale solo para ese paso.</p>

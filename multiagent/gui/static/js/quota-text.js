@@ -11,6 +11,12 @@ const WINDOW_LABELS = {
   spend: "shell.quota_spend",
 };
 
+// The groups agy names in its own usage list, always in English. Any other name (a model, another app) shows as it came.
+const GROUP_LABELS = {
+  "gemini models": "shell.quota_group_gemini",
+  "claude and gpt models": "shell.quota_group_claude_gpt",
+};
+
 const RESET_FORMATS = Object.fromEntries(["en", "es"].map((language) => [language, new Intl.DateTimeFormat(language, {
   day: "numeric",
   month: "short",
@@ -21,6 +27,11 @@ const RESET_FORMATS = Object.fromEntries(["en", "es"].map((language) => [languag
 
 export function windowLabel(window) {
   return Object.hasOwn(WINDOW_LABELS, window) ? t(WINDOW_LABELS[window]) : t("shell.quota_usage");
+}
+
+function groupLabel(group) {
+  const key = String(group).trim().toLowerCase();
+  return Object.hasOwn(GROUP_LABELS, key) ? t(GROUP_LABELS[key]) : group;
 }
 
 export function resetText(iso) {
@@ -38,7 +49,7 @@ export function percentText(value) {
 }
 
 export function windowTitle(item) {
-  const group = item?.group || "";
+  const group = item?.group ? groupLabel(item.group) : "";
   const label = item?.window ? windowLabel(item.window) : (group ? "" : windowLabel(item?.window));
   return [group, label].filter(Boolean).join(" · ");
 }
