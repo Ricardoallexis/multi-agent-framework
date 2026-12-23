@@ -87,7 +87,12 @@ one launch at a time.
 
 A person can ask another app, or the same app with another model, to review the result of a launch of the single
 session. `POST /gui/api/executors/launch/{task_id}/review` (GUI token, `confirmed: true`) asks for the
-person's browser-session click before making a reviewer or chain plan. One confirmation covers the review,
+person's browser-session click before making a reviewer or chain plan. What would be refused after the click (the
+author's state, no result, another open chain, a server that does not coordinate chains) is refused before it, so no
+click is asked or spent for it, and it is checked again after. A chain's click is bound to what its plan freezes (the
+folder, its path and permission, the Continuity and the two agy quota settings), and the plan keeps those values. A
+review without analysis is refused while a chain of that task is open, unless its reviewer already started: that one is
+returned (SEC-T14). One confirmation covers the review,
 its analysis, and all planned internal rounds; those steps use the launch consent already recorded for the chain.
 After a restart, the chain stays stopped and continuing manually requires a new send click. A GUI token, CLI,
 API v1, or MCP request does not substitute for this click on the GUI launch routes. The route makes the reviewer
@@ -439,10 +444,11 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   `accept_quota_warning: true`. Either way 0% stops the chain with `quota`, and so does a pause already in force when an
   automatic step starts. Only agy reads the acceptance: the limits of the other apps always stop the chain with `quota`.
 - **A click that cannot start, and a step with no free place (ORQ-T75).** If the app cannot start when the person accepts
-  the warning (a newer pause, off, not activated), `chain/continue` answers 409 with that cause and the chain stays in
-  `quota_warning`; a start that fails after the click, gets no free place (`waiting_turn`), or is cut by a restart goes
-  back to `quota_warning` too, for another click or «Stop». An automatic step that gets no free place stops the chain with
-  `no_free_place`; nothing starts when the place is free again. The click also needs the author `submitted` at the attempt
+  the warning (a newer pause, off, not activated), `chain/continue` answers 409 with that cause, before a click is asked
+  or spent (SEC-T14), and the chain stays in `quota_warning`; a start that fails after the click, gets no free place
+  (`waiting_turn`), or is cut by a restart goes back to `quota_warning` too, for another click or «Stop». An
+  automatic step that gets no free place stops the chain with `no_free_place`; nothing starts when the place is
+  free again. The click also needs the author `submitted` at the attempt
   that the waiting review or analysis was made for; otherwise the chain stops with `out_of_plan` and nothing starts.
 - **A waiting step resumed outside the chain, and the next chain (ORQ-T76).** A step that waits in `quota_warning` can also
   be resumed without the click, once its app may run (`resume_due`, `multiagent executors resume`). If it delivers in that
@@ -464,9 +470,11 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   chain stops with `quota`. One exception, with either value: when the chain was confirmed with «Continuity» on automatic,
   a step after the first review that agy refuses under 10% may go on with another allowed app that can guarantee a
   read-only review, without asking. With `whole_chain` the chain keeps a `quota_acceptance` (`pause_seq`, `executor_id`,
-  `attempt_seq`, `accepted_by`) while a step runs, and launches its next agy step with `run_task(...,
-  accept_quota_warning=True, quota_pause_seq=<seq>, quota_chain_id=<author task>)`. `run_task` lets that attempt cross
-  the pause only if `review_chain.accepted_pause(chain, task, executor)` returns that same `seq`: the chain runs, this
+  `attempt_seq`, `accepted_by`, and `decided_by` and `approval_id`: who decided the click and which one it was, also
+  saved in the chain's event with either value, SEC-T14) while a step runs, and launches its next agy step with
+  `run_task(..., accept_quota_warning=True, quota_pause_seq=<seq>, quota_chain_id=<author task>)`. `run_task`
+  lets that attempt cross the pause only if `review_chain.accepted_pause(chain, task, executor)` returns
+  that same `seq`: the chain runs, this
   task is its current step, the app is the one accepted and its pause is still in force. `quota_chain_id` without
   `accept_quota_warning: true` and `quota_pause_seq`, or not a non-empty string, is a 422. Nothing is lifted or woken,
   no task but the chain's current step can use it, `resume_task`, `resume_due`, the hand-off and the

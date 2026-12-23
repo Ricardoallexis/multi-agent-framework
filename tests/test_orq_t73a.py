@@ -126,6 +126,9 @@ def test_a_click_asked_for_another_stop_continues_nothing(agy, monkeypatch, chan
     chain._write(author, _STATE, {"step": "waiting_person", "stop": "quota_warning", "detail": None,
                                   "quota_warning": warning, "round": round_})
     launched = len(script.calls)
+    # SEC-T14: a stop that is not the one of the step's last attempt is refused before the click (``test_sec_t14``). Without
+    # that check, the click asked for the other stop is still worth nothing.
+    monkeypatch.setattr(chain, "check_continue", lambda *_args, **_kwargs: None)
     response = world.client.post(path, json={"confirmed": True, "approval_id": approval}, headers=world.auth)
     assert response.status_code == 409, response.text
     details = response.json()["detail"]["details"]

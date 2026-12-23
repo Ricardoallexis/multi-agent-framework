@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import anyio
 from fastapi import APIRouter, Query, Response
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 
 from ..executors.effort_levels import valid_model_shape
 from ..executors.recipe import RECIPE_ID_PREFIX
@@ -79,12 +79,24 @@ class ExecutorReviewDecisionBody(BaseModel):
     cause: str = Field(default="", max_length=500)
 
 
+class ExecutorSeenWarning(BaseModel):
+    """SEC-T14: the quota warning that was on the person's screen, as the launch status gave it."""
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: StrictStr = Field(min_length=1, max_length=128)
+    attempt_seq: StrictInt
+    pause_seq: StrictInt | None
+    round: StrictInt
+    remaining_percent: StrictFloat | None = Field(ge=0, le=100)
+
+
 class ExecutorChainContinueBody(BaseModel):
     """ORQ-T73a: the person accepts, in the chat, the quota warning that stopped one step of a review chain."""
     model_config = ConfigDict(extra="forbid")
 
     confirmed: StrictBool = False
     approval_id: StrictStr | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{16,64}$")
+    seen: ExecutorSeenWarning | None = None
 
 
 def _launch_ref_used() -> ServiceError:
@@ -188,6 +200,17 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             if found is not None:
                 return found
         return None
+
+    def _review_started(reviewer: dict) -> bool:
+        return (reviewer["state"] != "open" or reviewer["attempt"] > 0
+                or bool((reviewer.get("continuity") or {}).get("hold")))
+
+    def _started_review(task_id: str, reviewer: dict, response: Response) -> dict:
+        """The answer for a reviewer that already runs, waits or delivered: its status; nothing is launched or saved."""
+        if reviewer["state"] == "running":
+            response.status_code = 202
+        return {"task_id": reviewer["id"], "author_task_id": task_id, "created": False, "launch": None,
+                "status": launch_status(reviewer["id"]), "limit": None}
 
     def _reviews(reviewer: dict, author_id: str, author: dict) -> bool:
         return reviewer["group_id"] == author["group_id"] and any(
@@ -532,13 +555,8 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         author = _launch_author(task_id)
         model, effort = _routing(body.executor_id, body.model, body.effort)
         reviewer = _newest_reviewer(task_id, author, current_only=True) if author["attempt"] else None
-        if reviewer is not None and reviewer["state"] != "cancelled" and (
-                reviewer["state"] != "open" or reviewer["attempt"] > 0 or (reviewer.get("continuity") or {}).get("hold")):
-            reviewer_id = reviewer["id"]
-            if reviewer["state"] == "running":
-                response.status_code = 202
-            return {"task_id": reviewer_id, "author_task_id": task_id, "created": False, "launch": None,
-                    "status": launch_status(reviewer_id), "limit": None}
+        if reviewer is not None and reviewer["state"] != "cancelled" and _review_started(reviewer):
+            return _started_review(task_id, reviewer, response)
         routes = services.executors.status(task_id)["task"].get("routings") or []
         if routes and (routes[-1].get("executor_id"), routes[-1].get("model") or None) == (body.executor_id, model or None):
             raise ServiceError("same_model_review", "Pick another app, or another model, to review this result.",
@@ -551,6 +569,19 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         await _executor_ready(body.executor_id, model)
         if body.analyze and not services.review_requests.enforces_read_only(body.executor_id):
             raise ServiceError("no_read_only", "This executor cannot enforce a read-only review.", status=409)
+        # SEC-T14: what the chain's plan will freeze (the folder with its path and permission, the continuity and the two
+        # quota settings) is read once: the click is bound to it and the plan keeps that, not a second reading. And what
+        # would be refused after the click is refused here, so no click is asked or spent for it; it is checked again after.
+        def ready():
+            if not body.analyze:
+                services.review_chain.check_plain_review(task_id)
+                return None
+            terms = services.review_chain.terms(task_id)
+            services.review_chain.check_plan(task_id, review_task_id(task_id, author["attempt"]), body.executor_id, model,
+                                             rounds=body.rounds, confirmed=terms)
+            return terms
+
+        terms = await anyio.to_thread.run_sync(ready)
         async with launch_click(services, body.approval_id, operation="review_chain" if body.analyze else "review",
                                 task_id=task_id, fields={"body": body.model_dump(exclude={"approval_id"}),
                                 "author_revision": author["revision"], "author_state": author["state"],
@@ -558,19 +589,25 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
                                 "reviewer_id": review_task_id(task_id, author["attempt"]),
                                 "route": routes[-1] if routes else None, "model": model, "effort": effort,
                                 "folder_id": (author.get("continuity") or {}).get("folder_id"),
-                                "file_scope": file_scope,   # the chain's plan keeps the permission and continuity
-                                "continuity": services.gui_settings.resolve("continuity") if body.analyze else None}):
-            return await _run_review(task_id, body, response, author, model, effort)
+                                "file_scope": file_scope, "terms": terms}):
+            return await _run_review(task_id, body, response, author, model, effort, terms)
 
-    async def _run_review(task_id, body, response, author, model, effort):
+    async def _run_review(task_id, body, response, author, model, effort, terms):
         if body.analyze:
             services.review_chain.plan(task_id, review_task_id(task_id, author["attempt"]),
                                        body.executor_id, model, actor=REVIEW_ACTOR, confirmed_ref=body.launch_ref,
-                                       rounds=body.rounds)
+                                       rounds=body.rounds, confirmed=terms)
             if not services.review_requests.enforces_read_only(body.executor_id):
                 services.review_chain.stop_reason(task_id, "no_read_only")
                 raise ServiceError("no_read_only", "This executor cannot enforce a read-only review.", status=409)
-        asked = services.review_requests.request_review(task_id, actor=REVIEW_ACTOR)
+            asked = services.review_requests.request_review(task_id, actor=REVIEW_ACTOR)
+        else:
+            asked = services.review_chain.request_plain_review(task_id, actor=REVIEW_ACTOR)
+        made = services.tasks.get_task(asked["review_task_id"])
+        # SEC-T14: another request started it after this click. It is answered as it is: launched once, by that request, and
+        # when it started before ``plan`` no chain was saved for this click.
+        if _review_started(made):
+            return _started_review(task_id, made, response)
         try:
             result = await _start(asked["review_task_id"], body.executor_id, model, effort, body.accept_quota_warning,
                                   only_unstarted=True, keep_quota_paused=body.analyze)
@@ -646,7 +683,10 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
         The person's one-use click (SEC-T09) is bound to this stop: the author's revision, the round, the paused task,
         its attempt, its pause, the step and the band; a click asked for another stop continues nothing. A chain that
         does not wait for a quota warning is refused before any click is asked or spent. The work is the chain's
-        ``continue_after_quota_warning``, which checks the same stop again under the chain's lock."""
+        ``continue_after_quota_warning``, which checks the same stop again under the chain's lock.
+
+        SEC-T14: with ``seen`` (the warning on the screen) another warning than the one of now is a 409
+        ``chain_step_changed`` before the click, and so is everything else that could not start."""
         author = _launch_author(task_id)
         if body.confirmed is not True:
             raise ServiceError("confirmation_required", "Confirm before accepting the quota warning.", status=409,
@@ -659,14 +699,20 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise ServiceError("chain_not_waiting", "This chain is not waiting for a quota warning.", status=409,
                                details={"stop": chain["stop"]})
         expected = {"task_id": warning["task_id"], "attempt_seq": warning["attempt_seq"],
-                    "pause_seq": warning["pause_seq"], "round": chain["round"]}
+                    "pause_seq": warning["pause_seq"], "round": chain["round"],
+                    "remaining_percent": chain["quota_remaining_percent"]}
+        if body.seen is not None and body.seen.model_dump() != expected:
+            raise ServiceError("chain_step_changed", "The stop changed since it was shown; read it again.", status=409,
+                               details={"stop": chain["stop"]})
+        await anyio.to_thread.run_sync(lambda: services.review_chain.check_continue(task_id, expected=expected))
         async with launch_click(services, body.approval_id, operation="chain_continue", task_id=task_id,
                                 fields={"author_revision": author["revision"], "round": chain["round"],
                                         "paused_task_id": warning["task_id"], "attempt_seq": warning["attempt_seq"],
                                         "pause_seq": warning["pause_seq"], "step": warning["step"],
-                                        "band": warning["band"]}):
+                                        "band": warning["band"], "remaining_percent": expected["remaining_percent"],
+                                        "seen": body.seen is not None}):
             answer = await anyio.to_thread.run_sync(lambda: services.review_chain.continue_after_quota_warning(
-                task_id, actor=REVIEW_ACTOR, expected=expected))
+                task_id, actor=REVIEW_ACTOR, expected=expected, approval_id=body.approval_id))
         return {"task_id": task_id, "chain": answer, "status": launch_status(task_id)}
 
     @api.get("/executors/launch/{task_id}")

@@ -17,7 +17,7 @@ from threading import Event, current_thread
 
 import pytest
 
-from launch_click_helpers import approve_click, click_request
+from launch_click_helpers import click_request
 from multiagent.services import ServiceError
 from test_executor_antigravity import MODEL
 from test_executor_services import codex_out, copilot_out
@@ -433,18 +433,15 @@ def test_a_click_that_finds_its_step_running_leaves_it_running(agy, monkeypatch)
 # --------------------------------------------------------------------------- A1: only a plan the person confirmed like that
 
 def ask_while_running(world, monkeypatch, author, body) -> dict:
-    """The author works on another attempt; meanwhile a stale tab asks for ``body`` with a real click."""
+    """The author works on another attempt; meanwhile a stale tab asks for ``body``: refused before any click (SEC-T14)."""
     executors, path, seen = world.services.executors, f"{GUI_LAUNCH}/{author}/review", {}
     world.services.tasks.transition(author, "request_changes", actor="user:operator", cause="More work")
     real_call = executors._call_adapter
 
     def call(adapter, request, session):
         if request.task_id == author and not seen:
-            seen["first"] = world.client.post(path, headers=world.auth, json=body)
-            details = click_request(seen["first"])
-            assert details is not None
-            seen["reply"] = world.client.post(path, headers=world.auth, json={
-                **body, "approval_id": approve_click(world.services, details)})
+            seen["reply"] = world.client.post(path, headers=world.auth, json=body)
+            assert click_request(seen["reply"]) is None
         return real_call(adapter, request, session)
 
     monkeypatch.setattr(executors, "_call_adapter", call)
