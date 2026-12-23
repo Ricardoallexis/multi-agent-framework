@@ -224,6 +224,17 @@ const REVIEW_ASK = new RegExp("^(?:(?:please|por favor|could you|can you|would y
 // A negation before the review verb is no request ("No quiero que lo revisen", "don't have Copilot review it").
 const REVIEW_DENIED = /\b(?:no|not|don t|dont|never|nunca|ni|sin)\b.*\b(?:revis|review)/;
 const asksReview = (words) => REVIEW_ASK.test(words) && !REVIEW_DENIED.test(words);
+export const asksForReview = (text) => asksReview(wordsOnly(text));
+// GUI5-T72: a whole sentence that answers agy's quota warning, one way or the other. It answers nothing: only the buttons do.
+// A longer text («para el pie usa azul») is a message. The button's own words are read in both languages.
+const WARNING_WORDS = new Set([...ACCEPT_WORDS, ...CONFIRM_WORDS, "aceptar", "aceptar el aviso", "acepto el aviso", "si acepto el aviso",
+  "aceptar el aviso y seguir", "accept the warning", "i accept the warning", "yes i accept the warning", "accept the warning and go on",
+  "ok", "okay", "vale", "de acuerdo", "adelante", "sigue", "seguir", "continua", "continuar", "continue", "go on", "go ahead",
+  "no", "no acepto", "no lo acepto", "i do not accept", "i don t accept",
+  ...["deten", "detener", "detente", "para", "parar", "cancela", "cancelar"].flatMap((word) => [word, word + " la revision"]),
+  "detenla", "detenlo", "parala", "paralo", "cancelala", "cancelalo",
+  ...["stop", "cancel"].flatMap((word) => [word, word + " it", word + " the review"])]);
+export const warningAnswer = (text) => WARNING_WORDS.has(wordsOnly(text).replace(/^(?:por favor|please) | (?:por favor|please)$/g, ""));
 // A question after a review asks the app something; it is no request for changes.
 const QUESTION_START = /^(?:qué|cómo|por qué|cuál|cuáles|cuándo|dónde|quién|what|why|how|which|when|where|who)(?=\s|$)/;
 const isQuestion = (text) => {
@@ -377,11 +388,14 @@ export function chainReadingText(pending) {
 
 // GUI5-T70: who can edit in a review and when. The reviewer never edits; the author does only in a round of changes and only
 // with a folder that allows it. "" while that permission is not known.
-function chainEditsText(rounds, folder, author) {
+// GUI5-T72: a work launched read-only stays so when its folder is opened later (executors.py, `_effective_permission`), so the
+// author edits only if the work also started with that permission. `startedToEdit` is null while that is not known: "" then too.
+function chainEditsText(rounds, folder, author, startedToEdit = true) {
   if (!rounds) return t("new_session.chain_confirm_edits_none");
   if (folder === undefined || folder?.unknown || folder?.available === false) return "";
-  return folder && folder.permission !== "write" ? t("new_session.chain_confirm_edits_read")
-    : t("new_session.chain_confirm_edits_author", { author });
+  if (folder && folder.permission !== "write") return t("new_session.chain_confirm_edits_read");
+  if (startedToEdit === null) return "";
+  return startedToEdit ? t("new_session.chain_confirm_edits_author", { author }) : t("new_session.chain_confirm_edits_started_read");
 }
 
 // GUI5-T56: everything one chain confirmation covers, in both modes. `author` and `reviewer` are {executorId, model, name};
@@ -397,7 +411,7 @@ function chainEditsText(rounds, folder, author) {
 // out, nothing changes. While they are read it waits ("settings"); one that could not be read is «Not available» and blocks
 // the confirmation ("settings_unknown") until «Read again» reads them.
 export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0, analyze = true, folder, connections,
-  now = Date.now(), since = null, nameOf = null, settings } = {}) {
+  now = Date.now(), since = null, nameOf = null, settings, startedToEdit = true } = {}) {
   const named = (who) => (typeof who?.name === "string" && who.name)
     || (typeof nameOf === "function" && who?.executorId && nameOf(who.executorId)) || t("app.name.unknown");   // never the raw id
   const modelText = (model) => (!model ? t("new_session.chain_confirm_model_default")
@@ -448,13 +462,25 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
   const count = Math.min(REVIEW_ROUNDS_MAX, Math.max(0, asked));
   const turns = chainTurns(analyze, count);
   return { ready: pending.length === 0, pending, roles, folder: place, quotas, rounds: count, turns, settings: read,
-    editsText: chainEditsText(count, folder, named(author)), roundsText: t("new_session.chain_confirm_rounds_value", { rounds: count, turns }) };
+    editsText: chainEditsText(count, folder, named(author), startedToEdit), roundsText: t("new_session.chain_confirm_rounds_value", { rounds: count, turns }) };
 }
 
 // Why a chain stopped and what the person can do, in plain words. An unknown cause reads as the general failure.
 // GUI5-T68: under 10 % agy stays paused after a click for one step, so its next step in the chain stops it: the line says so
 // instead of promising another question. `unreviewed`: the limit came after a change that no reviewer has read.
-export function chainStopText(chain, { author = "", reviewer = "", unreviewed = false } = {}) {
+// GUI5-T72: a sentence offers another review only while the chat can ask for one. `next` says what can be done: "ask" (or
+// left out: the sentences of always), "decide" (this result has its review, or takes no other), "apply" (the changes of a
+// round wait) or "none" (nothing in the chat yet: only the cause). `chainCauseText` is that cause with what comes next.
+const CAUSE_REASONS = ["quota", "quota_other", "quota_other_unnamed", "quota_not_named", "permission", "out_of_plan", "no_read_only",
+  "restart", "start_refused", "no_free_place", "reviewer_failed", "stopped_by_person", "failed"];
+export function chainCauseText(reason, next, names = {}, unreviewed = false) {
+  const plain = !next || next === "ask";
+  const bare = !plain && CAUSE_REASONS.includes(reason) && (reason !== "stopped_by_person" || next === "apply");
+  return [t("new_session." + (bare ? "chain_cause." : "chain_stop.") + reason, names),
+    unreviewed ? t("new_session.chain_stop.quota_unreviewed", { author: names.author || "" }) : "",
+    next === "apply" || (bare && next === "decide") ? t("new_session.chain_next." + next) : ""].filter(Boolean).join(" ");
+}
+export function chainStopText(chain, { author = "", reviewer = "", unreviewed = false, next = "" } = {}) {
   const reason = CHAIN_STOP_REASONS.includes(chain?.stop) ? chain.stop : "failed";
   if (reason === "quota_warning") {      // ORQ-T73a: agy's quota warning; the band says how little is left, accepting is for this step
     const band = chain?.quota_warning?.band;
@@ -462,9 +488,9 @@ export function chainStopText(chain, { author = "", reviewer = "", unreviewed = 
       ["launch_floor", "pause_floor"].includes(band) ? t("new_session.chain_quota_" + band) : "",
       t(band === "pause_floor" ? "new_session.chain_quota_once_paused" : "new_session.chain_quota_once")].filter(Boolean).join(" ");
   }
-  if (reason === "quota" && unreviewed) return t("new_session.chain_stop.quota") + " " + t("new_session.chain_stop.quota_unreviewed", { author });
   const path = reason === "sensitive_path" ? (typeof chain?.detail === "string" && chain.detail) || (chain?.sensitive || [])[0] || "" : "";
-  return t("new_session.chain_stop." + (reason === "sensitive_path" && !path ? "sensitive_path_unnamed" : reason), { author, reviewer, path });
+  return chainCauseText(reason === "sensitive_path" && !path ? "sensitive_path_unnamed" : reason, next, { author, reviewer, path },
+    reason === "quota" && unreviewed);
 }
 
 // The line of an automatic step, or of the stop. `clock` says the step counts its time on the page.

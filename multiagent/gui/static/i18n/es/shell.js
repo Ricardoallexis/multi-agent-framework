@@ -589,6 +589,15 @@ export default {
       "El chat muestra el tiempo y el estado mientras la app trabaja; en modo avanzado, los detalles técnicos enlazan su sesión."
     ]
   },
+  "help.chat.apply_changes": {
+    "title": "Aplicar los cambios ahora",
+    "hint": "Le envía al autor los cambios que pidió la revisión, cuando esa vuelta no pudo empezar.",
+    "more": [
+      "Aparece cuando una revisión se detuvo antes de que el autor empezara con los cambios que pidió.",
+      "Tu clic lanza al autor una vez, con la misma petición, en una sesión nueva de su app. Pide confirmar si la carpeta se puede editar o si queda poca cuota.",
+      "Si ahora no puede empezar, el chat dice por qué y el botón se queda. Cuando el autor termine, decides o pides otra revisión."
+    ]
+  },
   "help.chat.context_card": {
     "title": "Contexto de este chat",
     "hint": "Qué apps usa este chat, qué hace cada una ahora y su cuota.",

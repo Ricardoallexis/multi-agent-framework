@@ -41,6 +41,7 @@ import {
   recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   chainAttemptState,   // GUI5-T60
+  asksForReview, chainCauseText, warningAnswer,   // GUI5-T72
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
   acceptOffer,   // GUI5-T41
   defaultReviewer, reviewChoices, reviewLine, reviewOffer,   // GUI5-T40
@@ -193,8 +194,8 @@ function StopRun({ taskId, token, onStopped, chain = false, starting = null, ear
       for (let sent = false; !sent;) {
         const open = Boolean(starting?.());
         try {
-          const answer = await apiPost(path, token, {});
-          sent = !(open && earlier?.(answer));
+          const stopReply = await apiPost(path, token, {});
+          sent = !(open && earlier?.(stopReply));
         } catch (failure) {
           if (failure?.status !== 404 || !open) throw failure;
         }
@@ -1301,6 +1302,9 @@ export function SingleSession({
   </div>`;
 }
 
+// GUI5-T72: one app measured now (what «Apps» asks when it opens). The list keeps what it measured before. It launches nothing.
+const readAppNow = (executorId, token) => apiPost("/gui/api/connections/" + encodeURIComponent(executorId) + "/check", token, {});
+
 // GUI5-T41: the chat reads the complete task for its review label, which launch_status does not include.
 // Opening the confirmation sends nothing. Only the person's confirmed click reads the current revision and accepts it.
 // GUI5-T49: in simple mode the question is answered in the box («yes» and Enter are the confirmation), so «Accept» is an
@@ -1431,24 +1435,21 @@ const QUOTA_NAMES = { gemini: "new_session.chain_quota_gemini", claude_gpt: "new
 const OTHER_QUOTA = new RegExp("^The accepted warning was about the quota «(\\w+)» of the app\\. This step also uses (?:its quota «(\\w+)»|the other one), "
   + "(?:and how much is left of that one is not known now|which has ([\\d.]+) % left and was not accepted)\\.$");
 const UNNAMED_QUOTA = /^The accepted warning does not say which quota of the app it was about\b/;
-function otherQuotaText(chain) {
+function otherQuotaText(chain, next = "", unreviewed = false, author = "") {
   const detail = chain.stop === "quota" && typeof chain.detail === "string" ? chain.detail : "";
-  if (UNNAMED_QUOTA.test(detail)) return t("new_session.chain_stop.quota_not_named");
+  if (UNNAMED_QUOTA.test(detail)) return chainCauseText("quota_not_named", next, { author }, unreviewed);
   const [, accepted, needed, left] = OTHER_QUOTA.exec(detail) || [];
   if (!QUOTA_NAMES[accepted] || (needed && !QUOTA_NAMES[needed])) return "";
-  const names = { accepted: t(QUOTA_NAMES[accepted]), needed: needed ? t(QUOTA_NAMES[needed]) : "",
+  const names = { author, accepted: t(QUOTA_NAMES[accepted]), needed: needed ? t(QUOTA_NAMES[needed]) : "",
     left: left ? t("new_session.chain_quota_left", { percent: left }) : t("new_session.chain_quota_left_unknown") };
-  return t(needed ? "new_session.chain_stop.quota_other" : "new_session.chain_stop.quota_other_unnamed", names);
+  return chainCauseText(needed ? "quota_other" : "quota_other_unnamed", next, names, unreviewed);
 }
 
 export function chainReachLine(chain, names = {}) {
   const row = chainLine(chain, names);
   if (!chain) return row;
-  const otherQuota = row?.phase === "stopped" ? otherQuotaText(chain) : "";
-  if (otherQuota) {
-    return { ...row, text: [otherQuota, names.unreviewed ? t("new_session.chain_stop.quota_unreviewed", { author: names.author || "" }) : ""]
-      .filter(Boolean).join(" ") };
-  }
+  const otherQuota = row?.phase === "stopped" ? otherQuotaText(chain, names.next, names.unreviewed, names.author || "") : "";
+  if (otherQuota) return { ...row, text: otherQuota };
   if (row?.phase === "stopped" && chain.stop === "quota_warning" && chain.quota_warning?.band === "pause_floor"
       && chain.plan?.quota_accept_scope === "whole_chain") {
     return { ...row, text: [t("new_session.chain_stop.quota_warning"), t("new_session.chain_quota_pause_floor"),
@@ -1547,7 +1548,8 @@ function chainWaitText(summary) {
 // (onHint). The steps and the stop of a chain are lines of this chat; they ask nothing and launch nothing. In simple mode
 // the buttons of before are entries of «＋» (hub.run); advanced mode keeps them in the bubble.
 function ReviewOffer({ task, taskId, state, review, author, connections, token, simple, onRefresh, onActive = null,
-  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null, title = "", folder, onReread = null }) {
+  chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null, title = "", folder, onReread = null,
+  roundWaits = false }) {   // GUI5-T72: the changes of a round wait for the person's «Apply the changes now» (the chat draws it)
   const [made, setMade] = useState(null);                   // the reviewer this chat asked for: {id, at, executorId, model}
   const [rstatus, setRstatus] = useState(null);             // that reviewer's launch status
   const [panel, setPanel] = useState({ open: false, loading: false, options: null, connections: null, pick: null });
@@ -1576,6 +1578,10 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const sendingNow = useRef(false);
   const planBefore = useRef("");                            // GUI5-T71: the chain (`planOf`) of before that click
   const refusedAt = useRef(null);                           // GUI5-T71: a refusal about the open review: {text, mark}; it goes with it
+  const chainSeen = useRef(chain);                          // GUI5-T72: the chain of the newest draw, for a send that ends later
+  chainSeen.current = chain;
+  const [cut, setCut] = useState(null);                     // GUI5-T72: the network broke with the approved POST open: {mark}
+  const leaving = useRef("");                               // GUI5-T72: the message already asked about at a quota warning
   const factReads = useRef(0);                              // GUI5-T68: the newest read of the apps and their quota for a confirmation
   const requests = useRef(0);                               // and the newest thing the person asked for in the box
   const path = EXECUTOR_STATUS_PATH + encodeURIComponent(taskId);
@@ -1662,7 +1668,10 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // GUI5-T68: a chain stopped at a limit after a change, with its newest reviewer not finished, left that change unreviewed.
   const newest = current?.task?.state || review?.state || "";
   const unreviewed = (chain?.round || 0) > 0 && Boolean(newest) && !["submitted", "accepted"].includes(newest);
-  const chainRow = gone || starting ? null : chainReachLine(chain, { author: authorName, reviewer: reviewerFull, unreviewed });   // ORQ-T73b
+  // GUI5-T72: the sentence of a stop says only what this chat can do now: apply the changes of the round, ask for another
+  // review, decide, or (the author works, waits, or its task was not read yet) nothing more than the cause.
+  const nextStep = roundWaits ? "apply" : ask ? "ask" : !decided && (offer.decide || plain?.can) ? "decide" : "none";
+  const chainRow = gone || starting ? null : chainReachLine(chain, { author: authorName, reviewer: reviewerFull, unreviewed, next: nextStep });   // ORQ-T73b
   if (chainRow?.clock && !analyzingSince.current) analyzingSince.current = Date.now();
   const sensitive = chain && !starting && chain.stop !== "sensitive_path" && Array.isArray(chain.sensitive)
     ? chain.sensitive.filter((item) => typeof item === "string" && item) : [];
@@ -1707,7 +1716,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const summaryOf = (reviewer, rounds) => (reviewer ? chainConfirmSummary({ author: { executorId: author?.executorId || "",
     model: author?.model || "", name: authorName }, reviewer, rounds, analyze: true, folder,
     connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: chatAppName,
-    settings: { state: quotaRead } }) : null);
+    settings: { state: quotaRead },
+    startedToEdit: !task ? null : !Array.isArray(task.file_scope) || task.file_scope.length > 0 }) : null);   // GUI5-T72: the server always sends the list
   const panelSummary = summaryOf(chosen ? { executorId: chosen.id, model: chosenModel, name: chosen.label } : null, 0);
   const draftSummary = summaryOf(draft ? { executorId: draft.executorId, model: draft.model, name: draft.label } : null, draft?.rounds || 0);
 
@@ -1773,12 +1783,32 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const mark = chainMark(chain);
   useEffect(() => { setQuotaError((value) => (value && value.mark !== mark ? null : value)); }, [mark]);
   const quotaLine = quotaError && quotaError.mark === mark ? quotaError : null;
+  // GUI5-T72: so does the line about what was written at that warning, and a second Enter only counts for the same one.
+  useEffect(() => {
+    leaving.current = "";
+    setNote((value) => (value?.mark !== undefined && value.mark !== mark ? null : value));
+  }, [mark]);
+  // GUI5-T72: after a cut the server may still have started the review. The author's status is read every 4 s until it shows
+  // it (its error goes, `refusedAt`) or answers three times that nothing started. Nothing is ever sent again from here.
+  useEffect(() => {
+    if (!cut) return undefined;
+    if (cut.mark !== mark) { setCut(null); return undefined; }
+    let left = 3;
+    const timer = setInterval(async () => {
+      const now = await onRefresh();
+      if (now) left -= 1;
+      if (left <= 0) { clearInterval(timer); setCut((value) => (value === cut ? null : value)); }
+    }, TRACK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [cut, mark]);
   useEffect(() => {
     const told = refusedAt.current;
     if (!told || told.mark === mark) return;
     refusedAt.current = null;
     setError((value) => (value === told.text ? null : value));
   }, [mark]);
+  // GUI5-T72: the effect above runs after the draw that already shows the review: that draw leaves the old error out too.
+  const shownError = error && refusedAt.current && refusedAt.current.mark !== mark && refusedAt.current.text === error ? null : error;
   const openPanel = () => {
     setError(null);
     setNote(null);
@@ -1810,6 +1840,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     posting.current = true;
     setBusy(true);
     setError(null);
+    setCut(null);
+    const markBefore = chainMark(chain);
     let sentAt = 0;
     // GUI5-T68: the POST with the person's approved click stays open while the reviewer works; from then on the chat follows it.
     const post = (target, auth, body) => {
@@ -1847,7 +1879,15 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       if (plan && err.details?.reason !== "user_click_required") setDraft(null);
       // ORQ-T73a: the chain's line says where it stopped. GUI5-T58: any 409 means the screen is behind the server, so the
       // author's status is read once; the limit that a chain waits at is told by its line, not as an error that stays.
-      const now = plan && (err.status === 409 || err.code === "limit_reached" || notice) ? await onRefresh() : null;
+      // GUI5-T72: so it is when the network broke with the approved POST open: a review that started is shown, with no error.
+      const lost = err.status === 0 && sentAt > 0;
+      const now = plan && (err.status === 409 || err.code === "limit_reached" || notice || lost) ? await onRefresh() : null;
+      const markNow = chainMark(now ? now.chain : chainSeen.current);
+      if (lost && markNow !== markBefore) { setPanel(closedPanel); return; }
+      if (lost) {
+        refusedAt.current = { text: errorText(err), mark: markNow };
+        setCut({ mark: markNow });
+      }
       // Another window of the program coordinates the chains: one plain line, and nothing is tried again.
       if (!(err.code === "limit_reached" && now?.chain?.stop === "quota_warning") && now?.chain?.stop !== "stopped_by_person") {
         const text = reviewRefusal(err, "new_session.folder_error_unavailable") || notice?.text || errorText(err);
@@ -1957,8 +1997,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   };
 
   // GUI5-T49: what the box means now. A typed request is read against every known app; what it understood waits as one line.
-  const baseStage = gone ? "" : following ? "busy" : decide ? "decide" : plain?.can && !reviewing ? "result" : "";
-  const stage = draft && baseStage !== "busy" && !gone ? "confirm" : baseStage;
+  // GUI5-T72: a chain that waits for the answer to a quota warning has a moment of its own («warning»): only its buttons answer.
+  const baseStage = gone ? "" : following ? "busy" : quotaWait ? "warning" : decide ? "decide" : plain?.can && !reviewing ? "result" : "";
+  const stage = draft && !["busy", "warning"].includes(baseStage) && !gone ? "confirm" : baseStage;
   const rule = reviewSuggestion(facts || {});
   const proposal = fallback ? { ...fallback, label: apps.find((app) => app.id === fallback.executorId)?.label || fallback.executorId } : null;
   useEffect(() => {
@@ -1994,7 +2035,23 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     setNote({ kind: "line", app: "", text: said + " " + t("new_session.decision_try",
       { text: t("new_session.decision_review", { app: found.propose.label }) }) });
   };
+  const keep = (key, values = {}) => {                      // GUI5-T72: nothing is sent; the text stays, and a line says why
+    setError(null);
+    setNote({ kind: "line", app: "", text: t("new_session." + key, values), mark });
+    return "keep";
+  };
   const handle = (text) => {
+    if (stage === "warning") {
+      if (posting.current) return keep("decision_busy");
+      if (warningAnswer(text)) { leaving.current = ""; return keep("decision_warning"); }
+      if (leaving.current !== text) {                         // it goes to the author, whose new attempt leaves the review behind
+        leaving.current = text;
+        return keep("decision_warning_leave", { author: authorName || t("new_session.review_this_app") });
+      }
+      leaving.current = "";
+      setNote(null);
+      return false;
+    }
     const intent = decisionIntent(text, stage);
     if (intent !== "confirm") requests.current += 1;          // an earlier request still being read leaves no late line
     if (intent === "message") {                               // any other text goes to the app, as before
@@ -2011,8 +2068,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     if (stage === "busy") { setNote({ kind: "line", app: "", text: t("new_session.decision_busy") }); return true; }
     // GUI5-T68: between the click and the approved POST a review is being sent: a «yes» to the result does not accept it.
     if (intent === "accept" && posting.current && !chain?.stop) return "keep";
+    if (stage === "decide" && intent === "changes" && asksForReview(text)) return keep("decision_reviewed");   // GUI5-T72
     if (intent === "review") {
-      if (!ask) return false;
+      if (!ask) return keep("decision_no_review");
       requestReview(text);
       return true;
     }
@@ -2066,7 +2124,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const noneShown = note?.kind === "none";
   const noneApp = noneShown ? note.app : "";
   if (gone) return null;   // a reviewer's own chat has no review; after «request changes» the author goes on
-  if (!ask && !panel.open && !line && !error && !decide && !chainRow && !draft && !note && !analysis && !suggestReview && !quotaLine) return null;
+  if (!ask && !panel.open && !line && !shownError && !decide && !chainRow && !draft && !note && !analysis && !suggestReview && !quotaLine) return null;
   const appText = (choice) => {
     const shown = choice.id === chosen?.id ? chosenModel : choice.model;
     return !simple && shown ? `${choice.label} · ${shown}` : choice.label;
@@ -2208,7 +2266,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     </div>`}
     ${note?.kind === "reading" && html`<p class="muted" role="status">${note.text}</p>`}
     ${(note?.kind === "line" || waitText) && html`<p class="ns-review-note" role="status">${waitText || note.text}</p>`}
-    ${error && !quotaWait && html`<p class="ns-review-error message error" role="alert">${error}</p>`}
+    ${shownError && !quotaWait && html`<p class="ns-review-error message error" role="alert">${shownError}</p>`}
   </div>`;
 }
 
@@ -2703,13 +2761,27 @@ function SingleExecutorSession({
   const [offerUi, setOfferUi] = useState(null);
   const decisionHub = useRef(null);
   const statusReads = useRef({ asked: 0, shown: 0, chat: "" });   // GUI5-T68: the reads of refreshAfterAccept: a late one never covers a newer one
+  // GUI5-T72: «Apply the changes now»: the read before it, why the last click started nothing, and its card ({text, folder,
+  // connection}: the request of the round and the facts just read).
+  const [applying, setApplying] = useState(false);
+  const [applyIssue, setApplyIssue] = useState("");
+  const [roundCard, setRoundCard] = useState(null);
+  const applyRead = useRef(false);
+  const applyRef = useRef(null);
   // GUI5-T70: «Confirm this launch» opens in view on its title; closed, the focus goes back to the box. `early`: the text the
   // person tried to send while the apps were still being read. Last, for the same reason.
-  const cardShown = (ready && !launched) || followDraft !== null;
-  const cardTitle = useTitleFocus(cardShown, () => [composerInput()]);
+  const cardShown = (ready && !launched) || followDraft !== null || Boolean(roundCard);
+  const cardTitle = useTitleFocus(cardShown, () => [applyRef.current, composerInput()]);
   const [early, setEarly] = useState(false);
   const readingApps = connectionLoading || composer.loading;
   useEffect(() => { if (!readingApps) setEarly(false); }, [readingApps]);
+  // GUI5-T72: a round that started some other way (another tab) leaves nothing to confirm and no old cause; and a chat the
+  // person left (this component goes with it) is no chat any more, so a click that was still reading starts nothing.
+  useEffect(() => {
+    if (taskState !== "needs_changes") setRoundCard(null);
+    if (taskState === "submitted") setApplyIssue("");      // not at «running»: the click's own run may be refused right after
+  }, [taskState]);
+  useEffect(() => () => { statusReads.current.chat = null; }, []);
 
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
@@ -2748,7 +2820,7 @@ function SingleExecutorSession({
   const choiceReady = Boolean(selectedAvailable && (models.includes(model) || usableModel(contextOf(executorId, selectedOption), model)) &&
     (!efforts.length || launchEffort === "" || efforts.includes(launchEffort)) && !folderBlocked);   // "" = the app's default
   const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
-  const cardReady = followDraft !== null ? Boolean(followDraft.trim()) && !busy : canReview;   // UX-T16b
+  const cardReady = roundCard ? !busy : followDraft !== null ? Boolean(followDraft.trim()) && !busy : canReview;   // UX-T16b
   // GUI5-T38: why this launch asks first; with no reason, «↑» or Enter launches at once.
   // UX-T16b: a follow-up asks about the task's own folder and app (read above); the first send, about the box's.
   // The page's own folder and app rows are used when they are the task's; otherwise they are read (above) and the box waits.
@@ -2766,6 +2838,11 @@ function SingleExecutorSession({
     && waitingTurns[waitingTurns.length - 1].role === "user"
     && !chainRoundText(waitingTurns[waitingTurns.length - 1].text) ? waitingTurns[waitingTurns.length - 1].text : "";   // GUI5-T71: the request of a round is the review's own, not a message to send again
   const resumeShown = resumeIssue || (waitingText ? { reason: "", text: waitingText } : null);
+  // GUI5-T72: a review stopped after it gave the work back to its author for a round, and that step did not start: the request
+  // of the round waits as the last turn. It is the review's, so it has its own button, whatever stopped the chain.
+  const lastTurn = waitingTurns?.length > 1 ? waitingTurns[waitingTurns.length - 1] : null;
+  const roundText = launched && taskState === "needs_changes" && !busy && lastTurn?.role === "user" && chainRoundText(lastTurn.text)
+    && !reviewIsOpen(tracking.data?.chain) ? lastTurn.text : "";
   const canFollow = Boolean(launched) && taskState === "submitted" && !busy && !ready && followDraft === null && !resumeShown
     && Boolean(followKey) && factsFolder !== undefined && factsConnection !== undefined;   // UX-T16b: only a finished chat takes a follow-up
 
@@ -2803,6 +2880,7 @@ function SingleExecutorSession({
   }
 
   function edit() {
+    setRoundCard(null);           // GUI5-T72: the request of a round is not the person's text: the box stays as it was
     if (followDraft !== null) {   // UX-T16b: a card closed without a follow-up gives the text back to the box
       setFollowText(followDraft);
       setFollowDraft(null);
@@ -2860,10 +2938,14 @@ function SingleExecutorSession({
   // (the status's request), never a folder or a launch name. The person's bubble shows at once and the box stays empty. A
   // refused resume (409 resume_unavailable) keeps the text and offers a new session; the person decides. Any other refusal
   // gives the text back to the box.
-  async function postFollow(text, mode = "resume", acceptWarning = false) {
+  // GUI5-T72: `round` is the request of a round («Apply the changes now»): refused, its text never goes to the box; the chat
+  // reads the task again and, while the changes still wait, one sentence says why nothing started, next to the button.
+  async function postFollow(text, mode = "resume", acceptWarning = false, round = false) {
     if (posting.current || !launched) return;
     posting.current = true;
     const taskId = launched.task_id;
+    setRoundCard(null);
+    setApplyIssue("");
     const beforeData = tracking.data;
     const beforeRun = run;
     followGate.current = beforeData?.task?.attempt ?? 0;
@@ -2885,12 +2967,32 @@ function SingleExecutorSession({
       followGate.current = null;
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
+      if (round && result.status?.task?.state === "needs_changes") {   // answered, but the app did not start
+        setRun(beforeRun);
+        setApplyIssue(result.launch?.outcome === "waiting_turn" ? t("new_session.apply_changes_no_place")
+          : executorOutcomeText(result.launch?.outcome));
+        announced.current = { id: taskId, state: "needs_changes" };
+        return;
+      }
       setLaunched({ task_id: result.task_id, launch: result.launch });
       setFollowSent(null);
     } catch (failure) {
       const err = asError(failure);
       followGate.current = null;
-      if (err.code === "resume_unavailable") {
+      if (round) {
+        const now = await apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token).catch(() => null);
+        const data = now || beforeData;
+        setTracking({ data, error: null });
+        if (data?.task?.state !== "needs_changes") return;             // it had started, or the work moved on: the chat shows it
+        setRun(beforeRun);
+        const notice = err.details?.limit ? buildLimitNotice(err.details.limit, connections) : null;
+        const cause = { executor_paused: "new_session.apply_changes_paused", executor_disabled: "new_session.apply_changes_off" }[err.details?.reason];
+        setApplyIssue(cause ? t(cause, { app: chatAppName(err.details.executor_id || chatApp.executorId) })
+          : folderErrorText(err) || notice?.text || (["follow_up_busy", "follow_up_not_ready"].includes(err.code)
+            ? t("new_session.accept_conflict") : errorText(err)));
+        announced.current = { id: taskId, state: "needs_changes" };
+        publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId });
+      } else if (err.code === "resume_unavailable") {
         setResumeIssue({ reason: err.details?.reason || "unknown", text });
         apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token).then(
           (data) => setTracking({ data, error: null }), () => {});
@@ -2914,7 +3016,49 @@ function SingleExecutorSession({
     }
   }
 
+  // GUI5-T72: the button of a round that did not start. The folder and the app are read now, not as the page had them (the list
+  // of apps keeps what it measured before, for example a pause that already ended, so the app's own check is asked): the same
+  // reasons as any send decide whether the card asks first, and only its button accepts agy's warning. A folder that cannot be
+  // read counts as one that can be edited; with the app unread nothing is sent. One click, one launch.
+  async function applyRound() {
+    if (posting.current || applyRead.current || !roundText) return;
+    const text = roundText;
+    const chat = followId;
+    applyRead.current = true;
+    setApplying(true);
+    setApplyIssue("");
+    setLaunchError(null);
+    setLimitNotice(null);
+    let card = null;
+    try {
+      const folderId = chatRequest?.folder_id || "";
+      const [app, places] = await Promise.allSettled([
+        readAppNow(chatApp.executorId, token),
+        folderId ? apiGet("/gui/api/project-folders", token) : Promise.resolve(null)]);
+      if (statusReads.current.chat !== chat) return;       // the person left this chat meanwhile
+      if (app.status !== "fulfilled") { setApplyIssue(errorText(asError(app.reason))); return; }
+      if (app.value?.measured === false) {                 // another check of this app is still running
+        setApplyIssue(t("new_session.apply_changes_unread", { app: chatAppName(chatApp.executorId) }));
+        return;
+      }
+      const listed = places.status === "fulfilled" && Array.isArray(places.value?.folders) ? places.value.folders : null;
+      const place = !folderId ? null : listed?.find((item) => item?.id === folderId)
+        || { id: folderId, name: "", path: "", permission: "write", available: true, unknown: true, removed: Boolean(listed) };
+      card = { text, folder: place, connection: app.value || null };
+      if (launchConfirmReasons(card).length > 0) { setRoundCard(card); card = null; }
+    } finally {
+      applyRead.current = false;
+      setApplying(false);
+    }
+    if (card) await postFollow(text, "new_session", false, true);
+  }
+
   async function launch() {   // the card's «Approve and launch»
+    if (roundCard) {
+      if (busy) return;
+      await postFollow(roundCard.text, "new_session", chatApp.executorId === "antigravity_cli" && Boolean(roundCard.connection?.warning), true);
+      return;
+    }
     if (followDraft !== null) {   // UX-T16b: the card of a follow-up
       if (!followDraft.trim() || busy) return;
       await postFollow(followDraft, "resume", chatApp.executorId === "antigravity_cli" && Boolean(factsConnection?.warning));
@@ -2967,6 +3111,8 @@ function SingleExecutorSession({
     setFollowSent(null);
     setResumeIssue(null);
     setFollowNotice("");
+    setRoundCard(null);                // GUI5-T72
+    setApplyIssue("");
     followGate.current = null;
   }
 
@@ -3003,7 +3149,10 @@ function SingleExecutorSession({
   const cardApp = launched ? followAppName : executorName;
   const cardAppId = launched ? chatApp.executorId : executorId;
   const cardModel = launched ? chatApp.model : model;
-  const reasonLines = launchConfirmLines(confirmReasons, { folder: factsFolder, connection: factsConnection, app: cardApp });
+  const cardFolder = roundCard ? roundCard.folder : factsFolder;            // GUI5-T72: the facts of the card on the screen
+  const cardConnection = roundCard ? roundCard.connection : factsConnection;
+  const reasonLines = launchConfirmLines(roundCard ? launchConfirmReasons(roundCard) : confirmReasons,
+    { folder: cardFolder, connection: cardConnection, app: cardApp });
   const menuRows = choices.map((item) => {
     const option = composer.options.find((candidate) => candidate.executor_id === item.id);
     const selectable = item.selectable && option?.available === true;
@@ -3110,7 +3259,7 @@ function SingleExecutorSession({
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}
           chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain} title=${request?.title || ""}
-          folder=${factsFolder} onReread=${rereadFacts}
+          folder=${factsFolder} onReread=${rereadFacts} roundWaits=${Boolean(roundText)}
           token=${token} simple=${simple} onRefresh=${refreshAfterAccept} />`} />` };
   }
   // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
@@ -3199,6 +3348,14 @@ function SingleExecutorSession({
         onClick=${() => postFollow(resumeShown.text, "new_session", false)}>${t("new_session.follow_up_new_session")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="follow-resume" />
     </div>`}
+    ${roundText && !roundCard && html`<div class="ns-msg ns-bot notice ns-apply">
+      <p>${t("new_session.apply_changes_note", { author: followAppName })}</p>
+      <button type="button" ref=${applyRef} class="btn" disabled=${busy || applying} ...${helpFor("chat.apply_changes")}
+        onClick=${applyRound}>${t("new_session.apply_changes")}</button>
+      <${Help} topic="chat.apply_changes" compact=${true} />
+      ${applying && html`<p class="ns-apply-checking muted small" role="status">${t("new_session.apply_changes_checking", { app: followAppName })}</p>`}
+      ${applyIssue && html`<p class="ns-apply-issue message error" role="alert">${applyIssue}</p>`}
+    </div>`}
     ${cardShown && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
       ${simple
         ? html`<h3 class="ns-panel-title ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h3>`
@@ -3209,13 +3366,13 @@ function SingleExecutorSession({
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${cardApp}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(cardModel)}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : launchEffort) ? effortLabel(launched ? chatApp.effort : launchEffort) : t("new_session.default")}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt>${quotaWindowLines(cardAppId, factsConnection?.quota, [cardModel]).map((line, index) => html`<dd key=${index}>${line}</dd>`)}</div>
-        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${factsFolder?.unknown
+        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt>${quotaWindowLines(cardAppId, cardConnection?.quota, [cardModel]).map((line, index) => html`<dd key=${index}>${line}</dd>`)}</div>
+        <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${cardFolder?.unknown
           ? html`<dd>${t("new_session.folder_unavailable")}</dd>`   // GUI5-T56: a folder that could not be read has no permission to show
-          : factsFolder
-          ? html`<dd title=${factsFolder.path}>${factsFolder.name || factsFolder.path} (${folderPermissionText(factsFolder)})<span class="ns-folder-path">${factsFolder.path}</span></dd>`
+          : cardFolder
+          ? html`<dd title=${cardFolder.path}>${cardFolder.name || cardFolder.path} (${folderPermissionText(cardFolder)})<span class="ns-folder-path">${cardFolder.path}</span></dd>`
           : html`<dd>${t("new_session.folder_executor_none")}</dd>`}</div>
-        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${followDraft !== null ? followDraft : sentTask}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.task")}</dt><dd>${roundCard ? chainRoundText(roundCard.text) : followDraft !== null ? followDraft : sentTask}</dd></div>
       </dl>
       ${selected?.warning && html`<p class="notice ns-picker-notice" role="status">${selected.warning}</p>`}
       ${selected?.agyNotice && html`<p class="notice ns-picker-notice">${selected.agyNotice}</p>`}

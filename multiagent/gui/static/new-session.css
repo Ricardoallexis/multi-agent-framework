@@ -270,8 +270,9 @@
 .ns-review-none a, .ns-review-full, .ns-review-parent a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .ns-follow-counter { margin: 0; font-variant-numeric: tabular-nums; }
 .ns-follow-counter-full { color: var(--bad); }
-.ns-follow-resume { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
-.ns-follow-resume p { margin: 0; overflow-wrap: anywhere; }
+.ns-follow-resume, .ns-apply { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
+.ns-follow-resume p, .ns-apply p { margin: 0; overflow-wrap: anywhere; }
+.ns-apply > .help-block.compact:not(.open) { margin: 4px 10px; }   /* the 44 px touch area of «?» stays off the button and inside the bubble */
 .ns-track-done { display: block; margin-top: 4px; color: var(--muted); }
 
 /* GUI3-T06 / GUI5-T03: one task box with compact chip controls aligned vertically at 44 px. */

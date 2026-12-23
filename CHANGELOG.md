@@ -363,6 +363,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI5-T72: A review that stops before its changes are applied offers «Apply the changes now»; words written at a quota warning no longer go to the app, a finished review is not asked for twice, a network cut no longer hides a review that started, and the confirmation says when a work started read-only.
 - SEC-T15: The outbound screen no longer takes seconds on a long word without spaces, such as an encoded link of 40 KB; it finds the same emails as before.
 - CI-T09: A test of the reopened chat waits for the address and the text box to change instead of a fixed pause, so it no longer fails on a busy machine.
 - ORQ-T80: A review chain no longer applies the changes asked for older work to newer work: if you write to the author while its review or its analysis runs, the chain stops and you decide. A round of changes also keeps the effort you chose for the author.

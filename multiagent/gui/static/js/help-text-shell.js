@@ -480,6 +480,16 @@ export const HELP = {
     ]
   },
 
+  "chat.apply_changes": {
+    "title": "Apply the changes now",
+    "hint": "Send the author the changes the review asked for, when that round could not start.",
+    "more": [
+      "It shows when a review stopped before the author could start on the changes it asked for.",
+      "Your click launches the author once, with the same request, in a new session of its app. It asks you to confirm if the folder can be edited or little quota is left.",
+      "If it cannot start now, the chat says why and the button stays. When the author finishes, you decide or ask for another review."
+    ]
+  },
+
   "chat.context_card": {
     "title": "Context in this chat",
     "hint": "Which apps this chat uses, what each one does now, and its quota.",

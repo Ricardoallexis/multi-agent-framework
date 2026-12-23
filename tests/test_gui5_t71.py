@@ -691,16 +691,17 @@ def test_a_review_stopped_in_the_middle_of_a_round_does_not_offer_to_send_its_ow
       api.routes["GET " + STATUS_PATH] = () => reply({ ...statusNow(), turns: turnsWith(last) });
       const resend = (root) => Boolean(byClass(root, "ns-follow-resume"));
       const root = await open({ lang: "es" });
-      await pause(150);
-      const round = resend(root);
+      const applies = (root) => Boolean(buttonNamed(root, "Aplicar los cambios ahora"));     // GUI5-T72: the round has its own way out
+      await waitUntil(() => applies(root), 5000, "the button of the round");
+      const round = [resend(root), applies(root)];
       render(null, root);
       last = "Make the footer blue";
       const own = await open({ lang: "es" });
       await waitUntil(() => resend(own), 5000, "the person's own text");
-      console.log(JSON.stringify({ round, own: resend(own) }));
+      console.log(JSON.stringify({ round, own: [resend(own), applies(own)] }));
       render(null, own);
     """)
-    assert out == {"round": False, "own": True}
+    assert out == {"round": [False, True], "own": [True, False]}
 
 
 # --------------------------------------------------------------------------- the texts
