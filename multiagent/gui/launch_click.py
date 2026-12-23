@@ -12,6 +12,7 @@ from typing import Any
 import anyio
 
 from ..services.errors import INVALID_STATE, ServiceError
+from .security import APPROVAL_WINDOW_SECONDS
 
 
 KIND = "executor_launch_click"
@@ -39,6 +40,10 @@ async def launch_click(services: Any, approval_id: str | None, *, operation: str
     approvals. It is released before the operation starts: a launch POST stays open
     while its app runs, and another chat must still get its own click or refusal (an
     app already running, no free place) instead of waiting for that run to end.
+
+    SEC-T10: an approved click can be spent only during ``APPROVAL_WINDOW_SECONDS`` after the decision, the window of
+    its challenge. A later one is closed and answers the cause of an expired challenge, which the chat already shows
+    as "approve again"; the next send asks for a new click.
     """
     digest = _digest(operation, task_id, fields)
     destination = {"operation": operation, "task_id": task_id}
@@ -58,9 +63,12 @@ async def launch_click(services: Any, approval_id: str | None, *, operation: str
             raise _error(KIND, approval_id=found["id"], sha256=digest)
         item = approvals.peek(approval_id)
         if (item is None or item.get("kind") != KIND or item.get("state") != "approved"
-                or approvals.decided_by(approval_id) != "user:gui"
-                or not approvals.consume(approval_id, sha256=digest, destination=destination)):
+                or approvals.decided_by(approval_id) != "user:gui"):
             raise _error("approval_not_valid")
+        spent = approvals.consume_within(approval_id, sha256=digest, destination=destination,
+                                         seconds=APPROVAL_WINDOW_SECONDS)
+        if spent != "consumed":
+            raise _error("invalid_or_expired_code" if spent == "expired" else "approval_not_valid")
     finally:
         _lock.release()
     yield

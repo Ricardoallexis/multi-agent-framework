@@ -66,7 +66,14 @@ one launch at a time.
   agy, its notice. Sending the task (↑ or Enter) is the person's confirmation and sends
   `POST /gui/api/executors/launch` with `confirmed: true`. The GUI route first answers 409 with a hidden,
   one-use approval for that exact launch. The browser asks its session challenge, records the person's decision,
-  and retries the same POST with `approval_id`. A manual continuation needs its own click. A confirm card with
+  and retries the same POST with `approval_id`. That approval works once, and only during the 120 seconds after the
+  decision: if the retry never arrives (a closed tab, a lost network), a later one answers `409`
+  `user_click_required` with the cause `invalid_or_expired_code`, starts and creates nothing, closes that approval,
+  and the person sends again. The running GUI measures those seconds with a clock that cannot be set back, so a
+  correction of the computer's clock neither lengthens the approval nor stops the launches; after a restart only the
+  stored time is left, and a decision ahead of the clock is refused. This holds for every launch click: a send, a
+  continuation, a review, its chain, and going on after a quota warning. A manual continuation needs its own click. A
+  confirm card with
   **Aprobar y lanzar** comes first only
   when the task can edit the folder, a quota window is at 90 % or more, or the app has a quota warning. Without
   `confirmed: true` the route answers `409 confirmation_required`.

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import re
 import secrets
+import time
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -35,6 +36,10 @@ EVENTS = frozenset({"user_approval.requested", "user_approval.decided", "user_ap
 RECENT_DAYS = 7
 RECENT_LIMIT = 20
 ACTOR = "user:gui"
+# SEC-T10: stored stamps never repeat (``db.database.utcnow`` adds microseconds), so a decision may read a hair later than
+# the clock. When only the stored time is left (a restart), a decision further in the future than this means that the
+# clock went back, and its age is unknown.
+CLOCK_SLACK_SECONDS = 1.0
 
 
 def _approval_error(reason: str, approval_id: str = "") -> ServiceError:
@@ -67,6 +72,11 @@ class UserApprovalServices:
     def __init__(self, services: Any):
         # SEC-T02: read the stores when used, so a facade without a database (team schema, task services) still builds
         self._services = services
+        # SEC-T10: the wall clock is compared with the stored decision; the monotonic one cannot be set back, so it
+        # decides for the decisions this process took, the only ones it knows.
+        self.clock = lambda: datetime.now(timezone.utc)
+        self.monotonic = time.monotonic
+        self._decided_monotonic: dict[str, float] = {}
 
     @property
     def _store(self):
@@ -216,6 +226,7 @@ class UserApprovalServices:
             payload = {"decision": "approved" if decision == "approve" else "rejected"}
             if (item["kind"] == "bundle_load" or office_ack) and decision == "approve":
                 payload["risk_ack"] = True
+            self._decided_monotonic[approval_id] = self.monotonic()
             self._store.append_event(conn, "user_approval.decided", actor=actor, ref=approval_id,
                                      payload=payload)
             decided = self._all(conn=conn)[approval_id]
@@ -269,12 +280,53 @@ class UserApprovalServices:
         with self._store.transaction() as own:
             return self._consume(own, approval_id, sha256=sha256, destination=destination)
 
-    def _consume(self, conn, approval_id: str, *, sha256: str, destination: str | dict[str, str]) -> bool:
+    def consume_within(self, approval_id: str, *, sha256: str, destination: str | dict[str, str],
+                       seconds: float) -> str:
+        """SEC-T10: ``consume``, but only during the ``seconds`` that follow the decision.
+
+        Answers ``consumed``, ``refused`` (what ``consume`` refuses; nothing is written) or ``expired``. An expired
+        approval is closed in the same transaction (a ``user_approval.consumed`` event with ``expired``), so no later
+        clock and no other caller can spend it. Its age must be known to be accepted: a decision without a readable
+        time counts as expired, and so does one of an earlier process that is ahead of the clock.
+        """
+        with self._store.transaction() as conn:
+            fresh = self._decided_within(conn, approval_id, seconds)
+            if not self._consume(conn, approval_id, sha256=sha256, destination=destination,
+                                 payload={} if fresh else {"expired": True}):
+                return "refused"
+        self._decided_monotonic.pop(approval_id, None)
+        return "consumed" if fresh else "expired"
+
+    def _decided_within(self, conn, approval_id: str, seconds: float) -> bool:
+        """Whether fewer than ``seconds`` passed since the first decision, by the stored time and by this process.
+
+        After the computer corrects its clock backwards, ``utcnow`` keeps the new stamps ahead of the clock until it
+        catches up. A decision of this process is then measured by the monotonic clock alone; otherwise every launch
+        would be refused for that whole time.
+        """
+        stamp = next((event["created_at"] for event in self._events(conn=conn)
+                      if event["type"] == "user_approval.decided" and event["ref"] == approval_id), None)
+        try:
+            decided = datetime.fromisoformat(stamp)
+            if decided.tzinfo is None:                     # every stamp is written with its zone; without it, no guess
+                return False
+            age = (self.clock() - decided).total_seconds()
+        except (TypeError, ValueError, OverflowError):
+            return False
+        if age >= seconds:
+            return False
+        known = self._decided_monotonic.get(approval_id)
+        if known is None:
+            return age >= -CLOCK_SLACK_SECONDS
+        return self.monotonic() - known < seconds
+
+    def _consume(self, conn, approval_id: str, *, sha256: str, destination: str | dict[str, str],
+                 payload: dict[str, Any] | None = None) -> bool:
         item = self._all(conn=conn).get(approval_id)
         if item is None or item["state"] != "approved":
             return False
         if not secrets.compare_digest(item["sha256"], sha256) or item["destination"] != destination:
             return False
         self._store.append_event(conn, "user_approval.consumed", actor="system:approval",
-                                 ref=approval_id, payload={})
+                                 ref=approval_id, payload=payload or {})
         return True
