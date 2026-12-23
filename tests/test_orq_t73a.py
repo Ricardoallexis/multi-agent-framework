@@ -301,8 +301,8 @@ def test_choosing_an_option_saves_it_once_on_the_server_and_a_refusal_keeps_the_
 @needs_node
 def test_a_setting_that_cannot_be_read_shows_the_safe_default():
     out = run_setting("console.log(JSON.stringify(setFacts()));", setting=None, lang="es")
-    assert out["checked"] == ["ask"] and out["alert"] is None
-    assert out["status"] == "No se pudo leer este ajuste. Mientras tanto, el chat pregunta antes de seguir."
+    assert out["checked"] == [] and out["alert"] is None              # GUI5-T59: what the server keeps still applies
+    assert out["status"] == "No se pudo leer este ajuste. Sigue valiendo el que ya tenías."
 
 
 # --------------------------------------------------------------------------- the chat

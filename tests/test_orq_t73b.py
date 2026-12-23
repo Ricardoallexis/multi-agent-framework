@@ -450,8 +450,8 @@ def test_choosing_saves_it_once_on_the_server_and_a_refusal_keeps_the_previous_o
 @needs_node
 def test_a_scope_that_cannot_be_read_shows_the_safe_default():
     out = run_settings("console.log(JSON.stringify(setFacts()));", setting=ASK, scope=None, lang="es")
-    assert out["checked"] == ["one_step"] and out["alerts"] == [] and out["warning"] == ["ask"]
-    assert out["statuses"] == ["No se pudo leer este ajuste. Mientras tanto, aceptar vale solo para ese paso."]
+    assert out["checked"] == [] and out["alerts"] == [] and out["warning"] == ["ask"]     # GUI5-T59: the one in place still applies
+    assert out["statuses"] == ["No se pudo leer este ajuste. Sigue valiendo el que ya tenías."]
 
 
 # --------------------------------------------------------------------------- the chat

@@ -8,7 +8,7 @@
 // advanced-mode switch and «Restablecer». Every choice is kept through shell-state.js; when the browser does not remember, the screen says
 // so and the choices last while the page stays open. The blocks change what is shown, never what can be done: nothing is
 // removed from the application, and simple mode does not change what the advanced blocks keep.
-import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
+import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPut } from "./api.js";
 import { ACCENTS, LANGUAGE_CHOICES, cardRows, moreToolRows, pinnableSections, togglePinned, withCardMode } from "./customize-model.js";
 import { CARD_MODES } from "./context-model.js";
@@ -32,16 +32,57 @@ const PERMISSION_NOTES = { denied: "pending.notifications_denied", unsupported: 
 const permissionNote = () => (PERMISSION_NOTES[notificationPermission()] ? t(PERMISSION_NOTES[notificationPermission()]) : "");
 
 // ORQ-T73a: what a confirmed review chain does when Antigravity (agy) warns that little of its quota is left. «ask» (the
-// default) stops the step and asks in the chat; «accept_on_confirm» accepts those warnings when the chain is confirmed. The
-// server keeps it for every browser; a read that fails shows «ask», the safe choice, and the chat asks too.
+// default) stops the step and asks in the chat; «accept_on_confirm» accepts those warnings when the chain is confirmed.
 const CHAIN_QUOTA_PATH = "/gui/api/settings/chain-quota-warning";
 const CHAIN_QUOTA_MODES = ["ask", "accept_on_confirm"];
-const chainQuotaMode = (data) => (CHAIN_QUOTA_MODES.includes(data?.mode) ? data.mode : "ask");
 // ORQ-T73b: when the person accepts agy's warning under 10 % in a review chain, «one_step» (the default) covers that step
-// only; «whole_chain» also covers the next agy steps of that same chain while it runs. A read that fails shows «one_step».
+// only; «whole_chain» also covers the next agy steps of that same chain while it runs.
 const CHAIN_SCOPE_PATH = "/gui/api/settings/chain-quota-accept-scope";
 const CHAIN_SCOPE_MODES = ["one_step", "whole_chain"];
-const chainScopeMode = (data) => (CHAIN_SCOPE_MODES.includes(data?.mode) ? data.mode : "one_step");
+
+// GUI5-T59: one of those settings, which the server keeps for every browser. `saved` is what the server said, null while it is
+// not known: no option is marked then, because the one already in place still applies and this screen cannot say which it is.
+// `read` is "first", "ok", "failed" or "again" (the person pressed «Read again»); `sending` is the option of the PUT in the air.
+function useServerChoice(path, modes, token) {
+  const [state, setState] = useState({ saved: null, sending: null, read: "first", refused: false });
+  const turn = useRef(0);          // a newer read, or a choice the server took, makes the answer of an older read worth nothing
+  const sending = useRef(false);   // one PUT at a time, also between two events of the same draw
+  const group = useRef(null);
+  const refocus = useRef(false);
+  const read = () => {
+    const mine = ++turn.current;
+    const settle = (change) => { if (mine === turn.current) setState((now) => ({ ...now, ...change })); };
+    apiGet(path, token).then((data) => settle(modes.includes(data?.mode) ? { saved: data.mode, read: "ok" } : { read: "failed" }),
+      () => settle({ read: "failed" }));
+  };
+  useEffect(() => { read(); return () => { turn.current += 1; }; }, [token]);
+  useEffect(() => {   // «Read again» goes away once the value is known: its focus goes to the marked option, unless it moved on
+    if (state.read !== "ok" || !refocus.current) return;
+    refocus.current = false;
+    if (!document.activeElement || document.activeElement === document.body) group.current?.querySelector?.("input:checked")?.focus();
+  }, [state.read]);
+  return {
+    group, read: state.read, refused: state.refused, saving: state.sending !== null, value: state.sending ?? state.saved,
+    choose: (mode) => {   // with nothing marked any option is saved, the default one too; a refusal goes back to what is known
+      if (sending.current || mode === state.saved) return;
+      sending.current = true;
+      setState((now) => ({ ...now, sending: mode, refused: false }));
+      const settle = (change) => { sending.current = false; setState((now) => ({ ...now, sending: null, ...change })); };
+      apiPut(path, token, { mode }).then((data) => {
+        turn.current += 1;
+        settle({ saved: modes.includes(data?.mode) ? data.mode : mode, read: "ok" });
+      }, () => settle({ refused: true }));
+    },
+    // A disabled radio would drop the keyboard focus, so while it saves the click is held and the mark stays where it was.
+    hold: (event) => { if (sending.current) event.preventDefault(); },
+    readAgain: () => {
+      if (sending.current || state.read !== "failed") return;
+      refocus.current = true;
+      setState((now) => ({ ...now, read: "again", refused: false }));
+      read();
+    },
+  };
+}
 
 export function Customize({ token, sections, mode = "advanced" }) {
   const [remembers] = useState(storageRemembers);
@@ -52,40 +93,14 @@ export function Customize({ token, sections, mode = "advanced" }) {
   const [language, setSelectedLanguage] = useState(languageChoice);
   const [modeError, setModeError] = useState(false);   // SIM-T02: the server did not take the new mode
   const [notice, setNotice] = useState(permissionNote);   // UX-T02: what the notifications switch said last
-  const [chainQuota, setChainQuota] = useState({ mode: "ask", saving: false, error: "", chosen: false });   // ORQ-T73a
-  const [chainScope, setChainScope] = useState({ mode: "one_step", saving: false, error: "", chosen: false });   // ORQ-T73b
+  const chainQuota = useServerChoice(CHAIN_QUOTA_PATH, CHAIN_QUOTA_MODES, token);   // ORQ-T73a
+  const chainScope = useServerChoice(CHAIN_SCOPE_PATH, CHAIN_SCOPE_MODES, token);   // ORQ-T73b
   useEffect(() => onChoiceChange((change) => {   // the change carries its value, so it shows even when nothing is stored
     if (change.pinned) setPinned(change.pinned);
     if (change.modes) setModes(change.modes);
     if ("help" in change) setHelpOn(change.help);
     if (change.accent) setAccent(change.accent);
   }), []);
-  useEffect(() => {
-    let alive = true;
-    apiGet(CHAIN_QUOTA_PATH, token).then(   // a choice made meanwhile wins over this first read
-      (data) => { if (alive) setChainQuota((now) => (now.chosen ? now : { ...now, mode: chainQuotaMode(data) })); },
-      () => { if (alive) setChainQuota((now) => (now.chosen ? now : { ...now, mode: "ask", error: "read" })); });
-    apiGet(CHAIN_SCOPE_PATH, token).then(   // ORQ-T73b: the same, for the second setting
-      (data) => { if (alive) setChainScope((now) => (now.chosen ? now : { ...now, mode: chainScopeMode(data) })); },
-      () => { if (alive) setChainScope((now) => (now.chosen ? now : { ...now, mode: "one_step", error: "read" })); });
-    return () => { alive = false; };
-  }, [token]);
-  const saveChainQuota = (mode) => {   // one PUT at a time; a refusal keeps what the server has
-    if (chainQuota.saving || mode === chainQuota.mode) return;
-    const before = chainQuota.mode;
-    setChainQuota({ mode, saving: true, error: "", chosen: true });
-    apiPut(CHAIN_QUOTA_PATH, token, { mode }).then(
-      (data) => setChainQuota({ mode: chainQuotaMode(data), saving: false, error: "", chosen: true }),
-      () => setChainQuota({ mode: before, saving: false, error: "save", chosen: true }));
-  };
-  const saveChainScope = (mode) => {   // ORQ-T73b: as above
-    if (chainScope.saving || mode === chainScope.mode) return;
-    const before = chainScope.mode;
-    setChainScope({ mode, saving: true, error: "", chosen: true });
-    apiPut(CHAIN_SCOPE_PATH, token, { mode }).then(
-      (data) => setChainScope({ mode: chainScopeMode(data), saving: false, error: "", chosen: true }),
-      () => setChainScope({ mode: before, saving: false, error: "save", chosen: true }));
-  };
   const rows = pinnableSections(sections, pinned, mode);
   const toggleMode = (event) => {   // the server keeps the mode (POST /gui/api/settings/mode); the page redraws without reloading
     setModeError(false);
@@ -188,32 +203,32 @@ export function Customize({ token, sections, mode = "advanced" }) {
     </section>`}
     <section class="customize-block" aria-label=${t("customize.chain_quota_warning")}>
       <h3 class="customize-title">${t("customize.chain_quota_warning")}</h3>
-      <fieldset class="customize-card">
+      <fieldset class="customize-card" ref=${chainQuota.group}>
         <legend>${t("customize.chain_quota_warning_legend")}</legend>
         <${Help} topic="customize.chain_quota_warning" compact=${true} />
         <div class="customize-modes">
           ${CHAIN_QUOTA_MODES.map((id) => html`<label key=${id} class="check-inline">
-            <input type="radio" name="chain-quota-warning" value=${id} checked=${chainQuota.mode === id} disabled=${chainQuota.saving}
-              ...${helpFor("customize.chain_quota_warning")} onChange=${() => saveChainQuota(id)} />
+            <input type="radio" name="chain-quota-warning" value=${id} checked=${chainQuota.value === id} aria-disabled=${chainQuota.saving ? "true" : undefined}
+              ...${helpFor("customize.chain_quota_warning")} onClick=${chainQuota.hold} onChange=${() => chainQuota.choose(id)} />
             ${t("customize.chain_quota_warning_" + id)}</label>`)}
         </div>
       </fieldset>
       <p class="muted small">${t("customize.chain_quota_warning_info")}</p>
-      ${chainQuota.error === "read" && html`<p class="message small" role="status">${t("customize.chain_quota_warning_read_error")}</p>`}
-      ${chainQuota.error === "save" && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
-      <fieldset class="customize-card">
+      <${UnreadChoice} choice=${chainQuota} scope="chain-quota-warning" unread=${t("customize.chain_quota_warning_read_error")} />
+      ${chainQuota.refused && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
+      <fieldset class="customize-card" ref=${chainScope.group}>
         <legend>${t("customize.chain_quota_accept_scope")}</legend>
         <${Help} topic="customize.chain_quota_accept_scope" compact=${true} />
         <div class="customize-modes">
           ${CHAIN_SCOPE_MODES.map((id) => html`<label key=${id} class="check-inline">
-            <input type="radio" name="chain-quota-accept-scope" value=${id} checked=${chainScope.mode === id} disabled=${chainScope.saving}
-              ...${helpFor("customize.chain_quota_accept_scope")} onChange=${() => saveChainScope(id)} />
+            <input type="radio" name="chain-quota-accept-scope" value=${id} checked=${chainScope.value === id} aria-disabled=${chainScope.saving ? "true" : undefined}
+              ...${helpFor("customize.chain_quota_accept_scope")} onClick=${chainScope.hold} onChange=${() => chainScope.choose(id)} />
             ${t("customize.chain_quota_accept_scope_" + id)}</label>`)}
         </div>
       </fieldset>
       <p class="muted small">${t("customize.chain_quota_accept_scope_info")}</p>
-      ${chainScope.error === "read" && html`<p class="message small" role="status">${t("customize.chain_quota_accept_scope_read_error")}</p>`}
-      ${chainScope.error === "save" && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
+      <${UnreadChoice} choice=${chainScope} scope="chain-quota-accept-scope" unread=${t("customize.chain_quota_accept_scope_read_error")} />
+      ${chainScope.refused && html`<p class="message error small" role="alert">${t("customize.chain_quota_warning_save_error")}</p>`}
     </section>
     <section class="customize-block" aria-label=${t("customize.mode")}>
       <h3 class="customize-title">${t("customize.mode")}</h3>
@@ -228,4 +243,17 @@ export function Customize({ token, sections, mode = "advanced" }) {
       <${Help} topic="customize.reset" compact=${true} />
     </div>
   </div>`;
+}
+
+// GUI5-T59: the line of a setting that could not be read and «Read again», with the words the chat uses. Both stay while it reads
+// again and while an option is saved, so the focus keeps its place and a refused save does not hide that the value is unknown.
+function UnreadChoice({ choice, scope, unread }) {
+  if (choice.read !== "failed" && choice.read !== "again") return null;
+  const again = choice.read === "again";
+  return html`<p class="message small" role="status">${again ? t("customize.chain_quota_reading") : unread}</p>
+    <div class="customize-actions">
+      <button type="button" class="btn secondary" aria-disabled=${again || choice.saving ? "true" : undefined}
+        ...${helpFor("panel.retry", { scope })} onClick=${choice.readAgain}>${t("new_session.chain_confirm_reread")}</button>
+      <${Help} topic="panel.retry" scope=${scope} compact=${true} />
+    </div>`;
 }

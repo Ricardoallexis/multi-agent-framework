@@ -1299,13 +1299,16 @@ Ctrl+K) reads from top to bottom:
   agy al confirmar la cadena». A note says it covers only agy's warning (less than 15 % or
   10 % left), that the other apps' limits do not change, that 0 % always stops and that folder
   permissions and secrets do not change. It is a server setting
-  (`/gui/api/settings/chain-quota-warning`); a read that fails shows the default and a line.
+  (`/gui/api/settings/chain-quota-warning`). Until it is read no option is marked. If the read
+  fails (GUI5-T59), no option is marked either, a line says that the one already in place still
+  applies and «Volver a leer» reads it again; any option can be saved meanwhile, the default one
+  too, and a save that fails goes back to what is known.
   In the same block (ORQ-T73b), «Al aceptar un aviso de agy con menos del 10 %»: «Solo ese paso
   (recomendada)», the default, or «También los pasos de agy siguientes de esta cadena». A note
   says it applies only inside that chain and while it runs, that the other agy tasks that wait
   keep waiting, that 0 % always stops and that the Continuity does not change. It is a server
-  setting too (`/gui/api/settings/chain-quota-accept-scope`); a read that fails shows the
-  default and a line.
+  setting too (`/gui/api/settings/chain-quota-accept-scope`) and behaves the same when its
+  read or its save fails.
 - *Modo*: the **Modo avanzado** switch.
 
 **Restablecer** goes back to the defaults (see
