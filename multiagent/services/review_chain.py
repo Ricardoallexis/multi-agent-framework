@@ -47,6 +47,8 @@ _DISPATCH_THREAD = "review-chain-dispatch"
 _CANCEL_TRIES = 5      # ORQ-T76: a step whose program ends while the Stop cancels it is read again
 # ORQ-T79: how old a reading of an app's quota may be to count as now.
 _QUOTA_READING_MAX_AGE = timedelta(minutes=2)
+# ORQ-T80: the detail of a stop because the author went on while a step read its earlier work.
+_NEWER_WORK = "The author delivered newer work than the one this step read."
 _TAKEN_STATES = ("running", "submitted", "accepted")      # ORQ-T75: another launch of the step's task runs or delivered
 # SEC-T14: how much quota was left, in the evidence that the refused attempt (or the limit it recorded) keeps.
 _REMAINING = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?(?:e[+-]?\d+)?)% remaining")
@@ -518,7 +520,9 @@ class ReviewChainServices:
 
         ORQ-T75: a launch that got no free place (``waiting_turn``) starts nothing, now or later: an automatic step stops
         the chain with ``no_free_place`` and an accepted one waits for the person again (``_not_started``). A refusal of an
-        accepted step is always raised, so that ``_continue_step`` does the same."""
+        accepted step is always raised, so that ``_continue_step`` does the same.
+
+        ORQ-T80: ``applying`` runs with the effort of the author's last run (``_author_effort``)."""
         chain_id, clicked = None, accept_quota_warning is True
         # Before the lock: it may read the app's quota, and «Stop» must not wait for that. ``run_task`` asks it again.
         accepted_seq, gap = (self._step_acceptance(author_id, task_id, executor_id) if accept_quota_warning is None
@@ -542,7 +546,17 @@ class ReviewChainServices:
         if accepted and chain_id is not None:
             accepted["quota_chain_id"] = chain_id
         try:
-            answer = self.services.executors.run_task(task_id, executor_id, model, actor=actor, **accepted)
+            effort = self._author_effort(author_id, executor_id, model) if step == "applying" else None
+            try:
+                answer = self.services.executors.run_task(task_id, executor_id, model, actor=actor, **accepted,
+                                                          **({"effort": effort} if effort else {}))
+            except ServiceError as error:
+                if not effort or (error.details or {}).get("reason") != "effort_not_supported":
+                    raise
+                # The app stopped taking that level since then: nothing started, and its default is what a round had before.
+                _LOG.warning("%s no longer takes the effort %r; the round of %s runs without it", executor_id, effort,
+                             author_id)
+                answer = self.services.executors.run_task(task_id, executor_id, model, actor=actor, **accepted)
             if isinstance(answer, dict) and answer.get("outcome") == "waiting_turn":
                 self._not_started(author_id, task_id, step, chain["round"], plan_ref, clicked=clicked, no_place=True)
         except ServiceError as error:
@@ -555,6 +569,12 @@ class ReviewChainServices:
                                  plan_ref=plan_ref)
         finally:
             self._cancel_started_step(author_id, task_id, plan_ref)
+
+    def _author_effort(self, author_id: str, executor_id: str, model: str | None) -> str | None:
+        """ORQ-T80: the effort of the author's last run, when that run was of this same app and model."""
+        routes = self.services.executors.status(author_id)["task"].get("routings") or []
+        route = routes[-1] if routes else {}
+        return route.get("effort") if (route.get("executor_id"), route.get("model")) == (executor_id, model) else None
 
     def _not_started(self, author_id: str, task_id: str, step: str, number: int, plan_ref: int, *, clicked: bool,
                      no_place: bool = False) -> None:
@@ -889,16 +909,19 @@ class ReviewChainServices:
         recent reading says that one is in no warning (it may ask the app for its usage: never call it with a lock)."""
         return self._step_acceptance(author_id, task_id, executor_id)[0]
 
+    def _reads(self, task_id: str, author: dict[str, Any]) -> bool:
+        """Whether ``task_id`` was made for the attempt the author is at (the ``result://`` reference in its context)."""
+        context = self.services.envelopes.store.task_context(task_id) or {}
+        return result_ref(author["id"], author["attempt"]) in (context.get("context_refs") or [])
+
     def _plan_drift(self, author_id: str, plan: dict[str, Any], step: str, task_id: str) -> str | None:
         """What changed since the person confirmed the chain (``out_of_plan`` or ``permission``), as a dispatch sees it.
 
         ORQ-T75: a step that reads the author's work (every one but ``applying``) also needs the author ``submitted`` at the
-        attempt its task was made for (the ``result://`` reference in its context): older work is neither reviewed nor
+        attempt its task was made for (``_reads``; ``_advance`` asks it too): older work is neither reviewed nor
         analyzed, and its answer never opens a round on newer work."""
         author = self.services.tasks.get_task(author_id)
-        if step != "applying" and (
-                author["state"] != "submitted" or result_ref(author_id, author["attempt"])
-                not in ((self.services.envelopes.store.task_context(task_id) or {}).get("context_refs") or [])):
+        if step != "applying" and (author["state"] != "submitted" or not self._reads(task_id, author)):
             return "out_of_plan"
         if self.services.tasks.get_group(author["group_id"])["lifecycle_state"] == "closed":
             return "out_of_plan"
@@ -1107,9 +1130,15 @@ class ReviewChainServices:
             if folder["permission"] != plan["permission"]:
                 self.stop_reason(author_id, "permission", plan_ref=plan_ref)
                 return
+        # ORQ-T80: the person may write to the author while this step reads its work. What the step says of older work starts
+        # nothing on the newer one, and older work is not handed to another app; a step held by its quota keeps that stop.
+        stale, step_task = not self._reads(task_id, author), self.services.tasks.get_task(task_id)
+        if stale and not (step_task["state"] == "paused" and (step_task.get("continuity") or {}).get("hold")):
+            self.stop_reason(author_id, "out_of_plan", _NEWER_WORK, plan_ref=plan_ref)
+            return
         if chain["step"] == "analyzing":
             if task_id == chain["analysis_task_id"]:
-                analysis = self.services.tasks.get_task(task_id)
+                analysis = step_task
                 analysis_routes = self.services.executors.status(task_id)["task"].get("routings") or []
                 analysis_route = analysis_routes[-1] if analysis_routes else {}
                 if (analysis_route.get("executor_id"), analysis_route.get("model")) != (
@@ -1121,7 +1150,7 @@ class ReviewChainServices:
                     self._write(author_id, _STATE, {"step": "waiting_person", "stop": None, "quota_acceptance": None,
                                                     "plan_ref": plan_ref})
                 elif analysis["state"] == "paused" and (analysis.get("continuity") or {}).get("hold"):
-                    if not self._continue_after_quota(author_id, task_id, plan, plan_ref):
+                    if stale or not self._continue_after_quota(author_id, task_id, plan, plan_ref):
                         warning = self._asked_warning(chain, task_id)
                         self.stop_reason(author_id, "quota_warning" if warning else "quota", quota_warning=warning,
                                          plan_ref=plan_ref)
@@ -1132,7 +1161,7 @@ class ReviewChainServices:
             return
         if task_id != chain["reviewer_task_id"]:
             return
-        reviewer = self.services.tasks.get_task(task_id)
+        reviewer = step_task
         reviewer_routes = self.services.executors.status(task_id)["task"].get("routings") or []
         reviewer_route = reviewer_routes[-1] if reviewer_routes else {}
         if (reviewer_route.get("executor_id"), reviewer_route.get("model")) != (
@@ -1142,7 +1171,7 @@ class ReviewChainServices:
             return
         if reviewer["state"] != "submitted":
             if reviewer["state"] == "paused" and (reviewer.get("continuity") or {}).get("hold"):
-                if not self._continue_after_quota(author_id, task_id, plan, plan_ref):
+                if stale or not self._continue_after_quota(author_id, task_id, plan, plan_ref):
                     warning = self._asked_warning(chain, task_id)
                     self.stop_reason(author_id, "quota_warning" if warning else "quota", quota_warning=warning,
                                      plan_ref=plan_ref)
