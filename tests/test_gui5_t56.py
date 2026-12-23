@@ -331,18 +331,16 @@ WORDS = {
 
 
 @needs_node
-@pytest.mark.parametrize("case,lang", [("error", "es"), ("missing", "en")])
-def test_a_folder_that_could_not_be_read_is_unavailable_blocks_the_chain_and_read_again_unblocks_it(case, lang):
+# GUI5-T60: a folder that is no longer in the list has its own words and no «Read again» (tests/test_gui5_t60.py).
+@pytest.mark.parametrize("lang", ["es", "en"])
+def test_a_folder_that_could_not_be_read_is_unavailable_blocks_the_chain_and_read_again_unblocks_it(lang):
     words = WORDS[lang]
     out = scene(CONFIRM + r"""
       chainApps();
       workFolder = "f1";
       const good = [folder("f1", "site", { permission: "read" })];
-      if (__CASE__ === "missing") api.folders = [folder("f2", "other", { permission: "write" })];
-      else {
-        api.folders = good;
-        api.routes["GET /gui/api/project-folders"] = () => reply({ detail: { code: "internal", message: "Boom", details: {} } }, 500);
-      }
+      api.folders = good;
+      api.routes["GET /gui/api/project-folders"] = () => reply({ detail: { code: "internal", message: "Boom", details: {} } }, 500);
       const W = __WORDS__;
       const root = await open({ lang: __LANG__, mode: "simple" });
       await waitGhost(root, W.yes);
@@ -371,7 +369,7 @@ def test_a_folder_that_could_not_be_read_is_unavailable_blocks_the_chain_and_rea
       await pause(120);
       console.log(JSON.stringify({ held, read, posts: askPosts().map((call) => call.body) }));
       render(null, root);
-    """.replace("__CASE__", json.dumps(case)).replace("__LANG__", json.dumps(lang))
+    """.replace("__LANG__", json.dumps(lang))
        .replace("__WORDS__", json.dumps(words, ensure_ascii=False)))
     held = out["held"]
     folder_row = [row for row in held["facts"] if row[0] == words["folder"]]

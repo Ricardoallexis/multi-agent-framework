@@ -39,6 +39,7 @@ import {
   chainConfirmSummary,   // GUI5-T56
   recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
+  chainAttemptState,   // GUI5-T60
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
   acceptOffer,   // GUI5-T41
   defaultReviewer, reviewChoices, reviewLine, reviewOffer,   // GUI5-T40
@@ -1383,13 +1384,15 @@ const chainMark = (chain) => (chain ? JSON.stringify([chain.step, chain.stop, ch
 // age of its measurement, and the rounds with the most turns. It is the only place simple mode names the models. While the
 // folder or the apps are read it says so (and the confirmation waits); a folder that could not be read is «Unavailable», and
 // «Read again» repeats the same reads. ORQ-T73b: so are the settings of the quota warning: while they are read it waits, and
-// if they could not be read they are «Not available» and «Read again» reads them (`onRereadSettings`).
+// if they could not be read they are «Not available» and «Read again» reads them (`onRereadSettings`). GUI5-T60: a folder that is
+// no longer in the list blocks the confirmation for good: one line says so, with no «Read again» and nothing else to wait for.
 function ChainConfirm({ summary, simple, busy = false, onReread = null, onRereadSettings = null }) {
   if (!summary) return null;
   const place = summary.folder;
-  const reading = summary.pending.includes("folder") || summary.pending.includes("quota") || summary.pending.includes("settings");
+  const removed = summary.pending.includes("folder_removed");
+  const reading = !removed && (summary.pending.includes("folder") || summary.pending.includes("quota") || summary.pending.includes("settings"));
   const failed = summary.pending.includes("folder_unknown");
-  const unread = summary.pending.includes("settings_unknown");
+  const unread = !removed && summary.pending.includes("settings_unknown");
   const canReread = (failed && onReread) || (unread && onRereadSettings);
   const reread = () => {
     if (failed && onReread) onReread();
@@ -1406,6 +1409,7 @@ function ChainConfirm({ summary, simple, busy = false, onReread = null, onReread
       <div class="ns-answer"><dt>${t("new_session.chain_confirm_rounds")}</dt><dd>${summary.roundsText}</dd></div>
     </dl>
     ${reading && html`<p class="ns-chain-confirm-status muted small" role="status">${t("new_session.chain_confirm_reading")}</p>`}
+    ${removed && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_folder_removed")}</p>`}
     ${!reading && failed && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_folder_failed")}</p>`}
     ${!reading && unread && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_settings_failed")}</p>`}
     ${!reading && canReread && html`<div class="ns-review-actions">
@@ -1419,6 +1423,7 @@ function ChainConfirm({ summary, simple, busy = false, onReread = null, onReread
 // GUI5-T58: why a confirmation still waits, in the words of the box above, for the person who already wrote «yes».
 function chainWaitText(summary) {
   const pending = summary?.pending || [];
+  if (pending.includes("folder_removed")) return t("new_session.chain_confirm_folder_removed");
   if (["folder", "quota", "settings"].some((name) => pending.includes(name))) return t("new_session.chain_confirm_reading");
   return [pending.includes("folder_unknown") ? t("new_session.chain_confirm_folder_failed") : "",
     pending.includes("settings_unknown") ? t("new_session.chain_confirm_settings_failed") : ""].filter(Boolean).join(" ");
@@ -2378,6 +2383,7 @@ function SingleExecutorSession({
   const chatRequest = tracking.data?.request || null;
   // GUI5-T56: the reads themselves, also for «Read again». A folder that could not be read is marked `unknown`: the follow-up
   // still asks as for one that can be edited (UX-T16b), but no permission is shown for it and a review chain waits for a read.
+  // GUI5-T60: a list that was read without that folder also marks it `removed`: reading it again would never find it.
   // GUI5-T57: two reads may answer in any order; only the newest one is applied, so an older answer (or failure) changes nothing.
   const readFollowFacts = (key, apply) => {
     const folderId = chatRequest?.folder_id || "";
@@ -2395,8 +2401,9 @@ function SingleExecutorSession({
       const rows = connectionRead.status === "fulfilled" ? connectionRead.value?.connections || [] : [];
       let known = null;
       if (folderId) {
-        known = folderRead.status === "fulfilled" ? (folderRead.value?.folders || []).find((item) => item?.id === folderId) || null : null;
-        if (!known) known = { id: folderId, name: "", path: "", permission: "write", available: true, unknown: true };
+        const listed = folderRead.status === "fulfilled" && Array.isArray(folderRead.value?.folders) ? folderRead.value.folders : null;
+        known = listed?.find((item) => item?.id === folderId) || null;
+        if (!known) known = { id: folderId, name: "", path: "", permission: "write", available: true, unknown: true, removed: Boolean(listed) };
       }
       apply({ key, folder: known, connection: rows.find((item) => item.id === appId) || null });
     });
@@ -2753,9 +2760,14 @@ function SingleExecutorSession({
   const latestAttempt = attempts[attempts.length - 1] || null;
   const failureKind = latestAttempt ? latestAttempt.failure_kind : launched?.launch?.failure_kind;
   const attemptOutcome = latestAttempt?.outcome || launched?.launch?.outcome;
-  const failedAttempt = tracking.data?.task?.state === "failed" || Boolean(failureKind)
+  // GUI5-T60: an attempt agy refused with its quota warning is no failure while the chain waits for the answer or goes on.
+  const chainAttempt = chainAttemptState(tracking.data?.chain, followId, latestAttempt, taskState);
+  const endedBadly = tracking.data?.task?.state === "failed" || Boolean(failureKind)
     || ["failed", "quota_exhausted", "permission_blocked", "blocked_open_session", "timeout", "cancelled",
       "secret_review_required"].includes(attemptOutcome);
+  const failedAttempt = endedBadly && !chainAttempt;
+  const attemptText = chainAttempt === "answer" ? t("new_session.track_answer")
+    : attemptOutcome && !(endedBadly && chainAttempt) ? executorOutcomeText(attemptOutcome) : "";
   const failureText = failedAttempt ? errorText({ code: "executor_failure", details: { failure_kind: failureKind || "other" } }) : "";
   const sessionLinks = {
     claude_cli: "claude", codex_cli: "codex", copilot_cli: "copilot", antigravity_cli: "antigravity",
@@ -2829,9 +2841,12 @@ function SingleExecutorSession({
     ? { ...tracking.data.task, routings: (tracking.data.task.routings || []).filter((item) => Date.parse(item?.created_at) >= run.clickedAt) }
     : tracking.data?.task || null;
   const stoppedNow = Boolean(stopped) && stopped.id === followId && !(run?.clickedAt >= stopped.at);   // a follow-up after it runs again
-  const baseLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
+  const attemptLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
     failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage,
     progress: tracking.data?.progress ?? null }) : null;
+  // GUI5-T60: the turn waits for the person at the warning; once accepted it works, also before the server says «running».
+  const baseLine = attemptLine && chainAttempt === "answer" ? { phase: "waiting", text: t("new_session.track_answer"), clock: "" }
+    : attemptLine && chainAttempt && taskState === "paused" ? { phase: "working", text: t("new_session.track_working"), clock: "" } : attemptLine;
   // EXA-T22: after «Yes, stop» the line says «Stopped» until a new follow-up; the task is as the route left it (paused).
   const trackLine = baseLine && stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)
     ? { phase: "other", text: t("new_session.stopped"), clock: "" } : baseLine;
@@ -2984,7 +2999,7 @@ function SingleExecutorSession({
       ${!simple && html`<h4>${t("new_session.task_tracking")}</h4>`}
       ${tracking.error && html`<p class="message error" role="alert">${errorText(tracking.error)}</p>`}
       ${!simple && tracking.data?.task && html`<p>${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</p>`}
-      ${!simple && attemptOutcome && html`<p>${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</p>`}
+      ${!simple && attemptText && html`<p>${t("new_session.last_attempt")}: ${attemptText}</p>`}
       ${(!simple || tracking.data?.task || attemptOutcome || latestAttempt?.evidence || launched.launch?.evidence
         || (latestAttempt?.notes || launched.launch?.notes || []).length > 0) && html`<details class="ns-executor-details" open=${!simple}>
         <summary>${t("new_session.technical_details")}</summary>

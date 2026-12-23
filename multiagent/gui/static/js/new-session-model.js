@@ -361,9 +361,11 @@ export function chainPlanText({ reviewer = "", author = "", rounds = 0, defaulte
 // GUI5-T56: everything one chain confirmation covers, in both modes. `author` and `reviewer` are {executorId, model, name};
 // the analysis runs with the author's app and model. `folder` is the folder row the task works in: null (a new folder),
 // undefined (still being read) or an object; one marked `unknown` could not be read, so its permission is «Unavailable» and
-// never a guessed one. `connections` is the apps' read ({connections: [...]}), undefined or null while it is read. Each app's
-// quota is told once, with every measured window and the age of its measurement (`chatContextQuota`, GUI5-T55). `ready` is
-// false while something is read or the folder could not be read; `pending` says what: "folder", "folder_unknown", "quota".
+// never a guessed one; one also marked `removed` is no longer in the list, and no read can bring it back (GUI5-T60).
+// `connections` is the apps' read ({connections: [...]}), undefined or null while it is read. Each app's quota is told
+// once, with every measured window and the age of its measurement (`chatContextQuota`, GUI5-T55). `ready` is false while
+// something is read or the folder could not be read; `pending` says what: "folder", "folder_unknown", "folder_removed",
+// "quota".
 // ORQ-T73b: `settings` is how the two settings of the quota warning were read ({state: "reading" | "read" | "unknown"}); left
 // out, nothing changes. While they are read it waits ("settings"); one that could not be read is «Not available» and blocks
 // the confirmation ("settings_unknown") until «Read again» reads them.
@@ -387,7 +389,7 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
     place = { state: "none", name: t("new_session.folder_executor_none"), path: "", permission: "" };
   } else if (folder.unknown) {
     place = { state: "unknown", name: "", path: "", permission: t("new_session.folder_unavailable") };
-    pending.push("folder_unknown");
+    pending.push(folder.removed ? "folder_removed" : "folder_unknown");
   } else {
     place = { state: "read", name: folder.name || folder.path || "", path: folder.path || "", permission: folderPermissionText(folder) };
   }
@@ -443,6 +445,22 @@ export function chainLine(chain, names = {}) {
   if (chain.step === "applying") return { phase: "running", text: t("new_session.chain_applying", facts), clock: false };
   if (chain.step === "reviewing" && facts.round > 0) return { phase: "running", text: t("new_session.chain_reviewing_again", facts), clock: false };
   return null;
+}
+
+// GUI5-T60: what a quota warning before the changes means for the author's last attempt, the one agy refused. "answer": the
+// paused author waits for the person at the `applying` step because of that same attempt, so it is no failure. "goes_on": the
+// chain is applying (or the app resumed the held task by itself), so that refused attempt says nothing about the one that
+// runs or is about to. "" otherwise: only an attempt a warning refused is excused, by the notes review_chain.py reads, so
+// any other failure is told as one at once, also if the chain never hears of it.
+const QUOTA_REFUSAL_NOTES = ["launch_refused: quota_below_launch_floor", "not_started: quota under the pause floor"];
+export function chainAttemptState(chain, taskId, attempt, taskState = "") {
+  if (TRACK_FINAL_STATES.includes(taskState)) return "";
+  const warning = chain?.stop === "quota_warning" ? chain.quota_warning : null;
+  if (warning?.step === "applying" && warning.task_id === taskId && Number.isFinite(attempt?.seq) && warning.attempt_seq === attempt.seq) {
+    return taskState === "paused" ? "answer" : "goes_on";
+  }
+  const refused = Array.isArray(attempt?.notes) && attempt.notes.some((note) => QUOTA_REFUSAL_NOTES.includes(note));
+  return refused && chainRunning(chain) && chain.step === "applying" ? "goes_on" : "";
 }
 
 // UX-T16b: the chat goes on in the same task. A follow-up has up to 500 characters; the counter shows from 400.
@@ -533,8 +551,10 @@ export function chatContext({ appId = "", appName: ownName = "", task = null, ch
     add(appId, "work", own);
     if (chain && typeof chain === "object") {
       const plan = chain.plan || {};
-      const step = chain.step || "";
-      const halted = Boolean(chain.stop) || step === "stopped";
+      // GUI5-T60: a quota warning does not stop the chain, it waits for the person at that step; the next ones are planned.
+      const waits = chain.stop === "quota_warning";
+      const step = (waits && chain.quota_warning?.step) || chain.step || "";
+      const halted = !waits && (Boolean(chain.stop) || step === "stopped");
       const current = review?.task_id && review.task_id === chain.reviewer_task_id ? review : null;
       // The app the review really runs on (a fallback may have changed it) wins over the plan's.
       const reviewer = current?.executor_id || plan.reviewer?.executor_id || "";
@@ -542,12 +562,13 @@ export function chatContext({ appId = "", appName: ownName = "", task = null, ch
         : step === "applying" ? "planned"
         : ["analyzing", "waiting_person", "stopped"].includes(step) ? contextTaskState(current?.state, "done")
         : "planned";
+      if (waits && step === "reviewing") reviewState = "waiting";
       if (halted && reviewState !== "done") reviewState = "stopped";
       add(reviewer, "review", reviewState);
       // The analysis runs with the author's app, as the plan says.
       if (plan.analyze && plan.author?.executor_id) {
         const analysed = Boolean(chain.analysis_result) || (Boolean(chain.analysis_task_id) && !halted);
-        let analysisState = step === "analyzing" ? "working"
+        let analysisState = step === "analyzing" ? (waits ? "waiting" : "working")
           : ["waiting_person", "stopped"].includes(step) && analysed ? "done" : "planned";
         if (halted && analysisState !== "done") analysisState = "stopped";
         add(plan.author.executor_id, "analysis", analysisState);
