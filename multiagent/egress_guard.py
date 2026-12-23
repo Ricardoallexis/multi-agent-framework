@@ -9,7 +9,7 @@ import hashlib
 import math
 import re
 from collections import Counter
-from typing import Any, Callable, Mapping
+from typing import Any, Callable, Collection, Mapping
 
 from .call_guards import ORDER_EGRESS, PROCEED, CallContext, Pause, RunState, Stop, Verdict
 from .contracts import EgressBlocked, WaitingReason
@@ -19,6 +19,7 @@ SCHEMA = "multiagent.egress/1"
 EVENT_APPROVED = "egress_approved"
 EVENT_RELEASED = "egress_released"
 EVENT_REJECTED = "egress_rejected"
+SECRET_TYPES = frozenset({"private_key", "secret_key", "bearer", "long_token"})      # the other kinds are personal data
 
 _PATTERNS = (
     ("private_key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|\Z)", re.I)),
@@ -41,6 +42,11 @@ _BLOB_REF = re.compile(r"blob:sha256:[0-9a-fA-F]{64}\b")
 _DIGEST_REF = re.compile(r"\bsha256=[0-9a-fA-F]{64}\b")
 _URL_PATH = re.compile(r"https?://[^/\s]+(/[^\s?#]*)", re.I)
 _URL_SEGMENT = re.compile(r"[A-Za-z0-9+=_-]{32,}\Z")
+# A JSON escape, with any number of backslashes: JSON inside JSON escapes them again.
+_ESCAPE = re.compile(r"""(?<!\\)\\+(?:[nrtbf"/]|u([0-9a-fA-F]{4}))""")
+_LONG_WORD = re.compile(r"\S{32,}")                 # a long token is at least this long
+_NUMBERS = frozenset({"financial", "phone", "document"})      # each has a digit among its first five characters
+_DIGIT = re.compile(r"\d")
 
 
 def _has_mixed_case_digits(value: str) -> bool:
@@ -58,6 +64,7 @@ def _looks_secret_token(value: str) -> bool:
 
 
 def findings(text: str, *, include_entropy: bool = False) -> list[tuple[int, int, str]]:
+    """One reading of ``text`` exactly as it is. Text that may travel as JSON needs ``outbound_findings``."""
     matches = [(m.start(), m.end(), kind) for kind, pattern in _PATTERNS for m in pattern.finditer(text)]
     if include_entropy:
         uuid_spans = [m.span() for m in _UUID.finditer(text)]
@@ -82,10 +89,97 @@ def findings(text: str, *, include_entropy: bool = False) -> list[tuple[int, int
     for start, end, kind in matches:
         if accepted and start < accepted[-1][1]:
             previous_start, previous_end, previous_kind = accepted[-1]
-            accepted[-1] = (previous_start, max(previous_end, end), previous_kind)
+            # A key in the user part of an address (``https://user:<key>@host``) also reads as an email: it is a secret.
+            hidden = previous_kind not in SECRET_TYPES and kind in SECRET_TYPES
+            accepted[-1] = (previous_start, max(previous_end, end), kind if hidden else previous_kind)
             continue
         accepted.append((start, end, kind))
     return accepted
+
+
+def _blank(escape: re.Match[str]) -> str:
+    """The escape as spaces of the same length.
+
+    One that stands for a letter or a digit is part of a word and stays. A quote keeps its mark after the spaces:
+    without it a quoted name such as ``"password": None`` in pasted code would read as an assignment.
+    """
+    code = escape.group(1)
+    if code is not None and (chr(int(code, 16)).isalnum() or int(code, 16) == ord("_")):
+        return escape.group()
+    mark = '"' if escape.group().endswith('"') else " "
+    return mark.rjust(len(escape.group()))
+
+
+def without_escapes(text: str) -> str:
+    """``text`` with its JSON escapes as spaces: same length, so a span of one is a span of the other."""
+    return _ESCAPE.sub(_blank, text) if "\\" in text else text
+
+
+def whole_escape(text: str, start: int) -> int:
+    """``start``, or where the escape that holds it begins."""
+    first = start
+    while first and text[first - 1] == "\\":
+        first -= 1
+    escape = _ESCAPE.match(text, first)
+    return first if escape and escape.end() > start else start
+
+
+def _long_tokens_after_escapes(text: str, view: str) -> list[tuple[int, int, str]]:
+    # What makes a long token harmless (a URL, a UUID, a digest) is in its own word, so only a word that an escape
+    # touches can read differently in ``view`` than in ``text``.
+    found = []
+    for word in _LONG_WORD.finditer(view):
+        start, end = word.span()
+        if view[start - 1:start] != text[start - 1:start] or view[end:end + 1] != text[end:end + 1]:
+            found.extend((start + first, start + last, kind)
+                         for first, last, kind in findings(word.group(), include_entropy=True) if kind == "long_token")
+    return found
+
+
+def _numbers_after_escapes(text: str, view: str, kinds: Collection[str]) -> list[tuple[int, int, str]]:
+    # None of these holds two spaces or a quote, so none crosses an escape, and only one at the start of a stretch
+    # between two escapes can read differently in ``view`` than in ``text``: the stretches without a digit there are
+    # skipped. Same result as reading all of ``view``, in a fraction of the time.
+    patterns = [(kind, pattern) for kind, pattern in _PATTERNS if kind in kinds]
+    escapes = [m.span() for m in _ESCAPE.finditer(text) if view[m.start()] != "\\"]
+    ends = [start for start, _ in escapes[1:]] + [len(text)]
+    return [(m.start(), m.end(), kind) for (_, start), end in zip(escapes, ends)
+            if _DIGIT.search(view, start, min(start + 5, end))
+            for kind, pattern in patterns for m in pattern.finditer(view, start, end)]
+
+
+def outbound_findings(text: str, *, include_entropy: bool = False,
+                      kinds: Collection[str] | None = None) -> list[tuple[int, int, str]]:
+    """``findings`` for text that travels as JSON, in whole or in part; ``kinds`` keeps only those kinds.
+
+    JSON writes a line break as a backslash and an ``n``, and that letter hides the start of a key, a phone or a
+    document from the patterns. The text is therefore read as it is and again with its JSON escapes as spaces. The
+    second reading only adds: whatever the first one finds stays found. The spans are always those of ``text``, and one
+    that starts in the middle of an escape takes the whole escape, so replacing it leaves the JSON around it readable.
+    """
+    found = [match for match in findings(text, include_entropy=include_entropy) if kinds is None or match[2] in kinds]
+    if "\\" not in text:
+        return found
+    view = without_escapes(text)
+    if view != text:
+        wanted = {kind for kind, _ in _PATTERNS if kinds is None or kind in kinds}
+        found.extend((m.start(), m.end(), kind) for kind, pattern in _PATTERNS if kind in wanted - _NUMBERS
+                     for m in pattern.finditer(view))
+        if wanted & _NUMBERS:
+            found.extend(_numbers_after_escapes(text, view, wanted & _NUMBERS))
+        if include_entropy and (kinds is None or "long_token" in kinds):
+            found.extend(_long_tokens_after_escapes(text, view))
+    merged: list[tuple[int, int, str]] = []
+    for start, end, kind in sorted(((whole_escape(text, start), end, kind) for start, end, kind in found),
+                                   key=lambda item: (item[0], -item[1])):
+        if merged and start < merged[-1][1]:
+            first, last, known = merged[-1]
+            # The more exact name of the same secret, or a secret that also reads as personal data.
+            named = kind in SECRET_TYPES and (known == "long_token" or known not in SECRET_TYPES)
+            merged[-1] = (first, max(last, end), kind if named else known)
+        else:
+            merged.append((start, end, kind))
+    return merged
 
 
 def redact(text: str, matches: list[tuple[int, int, str]]) -> str:
@@ -148,12 +242,13 @@ class EgressGuard:
         action = self.policy["action"]
         if action not in ("redact", "block", "escalate"):
             return Stop("egress_blocked", "Unknown egress action")
-        matches = findings(call.outgoing_text, include_entropy=action != "redact" or self.secret_guarded)
+        kinds = None
         if action == "escalate" and self.secret_guarded and getattr(call.spec, "tier", "").casefold() != "local":
             # SecretGuard ran first and held or released secret spans. Egress still
             # reviews personal-data spans independently.
-            from .secret_gate import SECRET_TYPES
-            matches = [match for match in matches if match[2] not in SECRET_TYPES]
+            kinds = {kind for kind, _ in _PATTERNS} - SECRET_TYPES
+        matches = outbound_findings(call.outgoing_text, kinds=kinds,
+                                    include_entropy=action != "redact" or self.secret_guarded)
         if not matches:
             return PROCEED
         counts = dict(Counter(kind for _, _, kind in matches))

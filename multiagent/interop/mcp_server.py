@@ -240,11 +240,14 @@ def _screen(text: str, policy: _Policy) -> list[tuple[int, int, str]]:
     what the shared screen exempts by exact shape (sha256, canonical UUID, ``blob:sha256:``), plus the values of
     secret-named keys and every hex run that is not a sha256. A hex of 32 or 40 characters (``uuid4().hex``, sha1) passes
     only as the value of an id-named key or when it repeats such a value of the same text. The filter covers accidental
-    leaks, not deliberate exfiltration."""
-    matches = egress_guard.findings(text, include_entropy=True)
+    leaks, not deliberate exfiltration. Artifacts arrive as JSON, so both the shared screen and the hex runs are read
+    with the JSON escapes as spaces too: a value at the start of a line is found."""
+    matches = egress_guard.outbound_findings(text, include_entropy=True)
     secret_spans, known_ids = _scan_keys(text)
     matches.extend(secret_spans)
-    matches.extend((m.start(), m.end(), "long_token") for m in _HEX_RUN.finditer(text)
+    matches.extend((egress_guard.whole_escape(text, m.start()), m.end(), "long_token")
+                   for reading in dict.fromkeys((text, egress_guard.without_escapes(text)))
+                   for m in _HEX_RUN.finditer(reading)
                    if len(m.group()) != 64 and m.group().lower() not in known_ids)
     return sorted(matches)
 

@@ -417,6 +417,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Security
 
+- SEC-T13: The egress policy, the artifacts given to an MCP client and the check of an office package also find a key, a phone, a document or an account number at the start of a line in text that travels as JSON, where the escaped line break used to hide it. A key in the user part of an address, such as `https://user:KEY@host`, is now a secret and not an email.
 - SEC-T12: The secret gate also finds a key at the start of a line in text that travels as JSON, where the escaped line break used to hide it. With an egress policy of block or redact, a secret that only this reading finds is refused or held for your click.
 - SEC-T11: An approved click on a run's card that was never used now expires 120 seconds after your decision, as a launch click does. A late one approves nothing and is closed for good; the run keeps waiting and the card asks you to approve again. This holds for a tool call, the review before a function step, a budget cut and an egress review.
 - SEC-T10: An approved launch click that was never used now expires 120 seconds after your decision. A late one starts and creates nothing, is closed for good, and the chat asks you to approve again. A correction of the computer's clock neither lengthens it nor stops your launches.

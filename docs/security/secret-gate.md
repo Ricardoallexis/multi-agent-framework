@@ -22,10 +22,13 @@ The gate reads the text that is about to be sent and looks for four kinds of sec
 
 Much of this text travels as JSON, where a line break is written `\n`. The gate reads the text as it is and
 again with its JSON escapes (`\n`, `\r`, `\t`, `\/`, `\u000a` and similar) taken as spaces, so a key at the
-start of a line is found too. The second reading only adds findings; it never removes one.
+start of a line is found too. The second reading only adds findings; it never removes one. The egress policy,
+the artifacts the MCP server gives to a client and the check of an office package read text the same two ways,
+for secrets and for personal data.
 
 Personal data (emails, phone numbers, documents, financial numbers) is not a secret type here. The egress
-policy handles it (`EGRESS_DEFAULT`, the `egress:` policy of a step).
+policy handles it (`EGRESS_DEFAULT`, the `egress:` policy of a step). A key in the user part of an address
+(`https://user:KEY@host`) reads as an email too, but it counts as a secret.
 
 The gate applies to two kinds of destination:
 
@@ -37,9 +40,9 @@ The gate applies to two kinds of destination:
   context references and file scope.
 
 If a step's egress policy is `block` or `redact`, the egress guard handles the text that carries a secret
-(it refuses or redacts it) and the gate lets that call go on to it. The egress guard reads the text only as it
-is, so the gate itself handles a secret that only the second reading finds: with `block` it refuses the call,
-and with `redact` it asks you. With any other policy, the gate asks you.
+(it refuses or redacts it) and the gate lets that call go on to it. There is one exception: with `redact`, the
+gate asks you first about a secret that only the second reading finds. If you approve, the egress guard still
+redacts it, so the secret itself does not leave. With any other policy, the gate asks you.
 
 ## Only one click in the GUI approves
 

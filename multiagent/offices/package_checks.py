@@ -12,7 +12,7 @@ from typing import Any
 
 import yaml
 
-from ..egress_guard import findings, redact
+from ..egress_guard import findings, outbound_findings, redact
 
 
 @dataclass(frozen=True)
@@ -60,7 +60,7 @@ def check_files(files: dict[str, bytes]) -> PackageCheck:
         except UnicodeDecodeError:
             unreadable.append(path)
             continue
-        matches = findings(source, include_entropy=True)
+        matches = outbound_findings(source, include_entropy=True)
         found.extend({"path": path, "line": source.count("\n", 0, start) + 1, "type": kind}
                      for start, _, kind in matches)
         redacted[path] = redact(source, matches)
