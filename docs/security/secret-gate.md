@@ -20,6 +20,10 @@ The gate reads the text that is about to be sent and looks for four kinds of sec
 | `bearer` | `Bearer` tokens, `Authorization: Basic ...` values and three-part JSON web tokens. |
 | `long_token` | A long run of base64-like characters with high entropy, outside URLs, UUIDs, hex digests and blob references. |
 
+Much of this text travels as JSON, where a line break is written `\n`. The gate reads the text as it is and
+again with its JSON escapes (`\n`, `\r`, `\t`, `\/`, `\u000a` and similar) taken as spaces, so a key at the
+start of a line is found too. The second reading only adds findings; it never removes one.
+
 Personal data (emails, phone numbers, documents, financial numbers) is not a secret type here. The egress
 policy handles it (`EGRESS_DEFAULT`, the `egress:` policy of a step).
 
@@ -33,8 +37,9 @@ The gate applies to two kinds of destination:
   context references and file scope.
 
 If a step's egress policy is `block` or `redact`, the egress guard handles the text that carries a secret
-(it refuses or redacts it) and the gate lets that call go on to it. With any other policy, the gate asks
-you.
+(it refuses or redacts it) and the gate lets that call go on to it. The egress guard reads the text only as it
+is, so the gate itself handles a secret that only the second reading finds: with `block` it refuses the call,
+and with `redact` it asks you. With any other policy, the gate asks you.
 
 ## Only one click in the GUI approves
 
@@ -101,7 +106,8 @@ request. The events are listed in [Telemetry](../TELEMETRY.md#secret-gate-events
   it. The permission templates in [`docs/permissions/`](../permissions/) (read-only by default, deny rules
   for key and credential files) remain the defense against that. Keep them in use.
 - **It matches patterns.** A secret with a shape it does not know, an obfuscated value or one split across
-  messages can pass. A harmless long string can be held; reject it or approve it.
+  messages can pass. So can one whose own characters are written as escapes (`\u0041` for `A`), and a quoted
+  name with its value (`"password": "..."`) when the value has no known shape. A harmless long string can be held; reject it or approve it.
 - **It does not read what a model returns**, files a model reads through tools, or your own commands in a
   terminal.
 - **It does not gate local models.** Ollama stays on your computer.

@@ -414,6 +414,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Security
 
+- SEC-T12: The secret gate also finds a key at the start of a line in text that travels as JSON, where the escaped line break used to hide it. With an egress policy of block or redact, a secret that only this reading finds is refused or held for your click.
 - SEC-T11: An approved click on a run's card that was never used now expires 120 seconds after your decision, as a launch click does. A late one approves nothing and is closed for good; the run keeps waiting and the card asks you to approve again. This holds for a tool call, the review before a function step, a budget cut and an egress review.
 - SEC-T10: An approved launch click that was never used now expires 120 seconds after your decision. A late one starts and creates nothing, is closed for good, and the chat asks you to approve again. A correction of the computer's clock neither lengthens it nor stops your launches.
 - ORQ-T70: Authorizing a task group now takes the person's click in the GUI > Approvals. POST/PATCH /api/v1/task-groups with authorized: true, task-group create/update --authorized and snapshot imports through /api/v1 or the CLI only request a group_authorize approval; removing the authorization stays free. Known exceptions, for later cards: approving a plan with a user: actor, and the project activities group (POST /api/v1/projects/{id}/activities) still create authorized groups.

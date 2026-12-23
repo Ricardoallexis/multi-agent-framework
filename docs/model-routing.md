@@ -225,8 +225,9 @@ long high-entropy token. Without a finding the call goes on. With one, it pauses
 reason `secret_review` and a request that names the types, a masked sample, the SHA-256 of the text and the destination
 model. A click in the GUI approves it, the approval is spent by exactly that call, and a rejection fails the run
 without calling the provider. A step whose egress policy is `block` or `redact` hands the text to the egress guard
-instead; with `off` or `escalate`, the secret guard asks. Local models (Ollama) are not gated, because the text stays on
-the computer. The model planner and the free-text reader of «Nueva sesión» use the same guard and hold the request with
+instead, except for a secret that only shows once the JSON escapes are read as spaces (a key at the start of a line), which
+the egress guard does not see: with `block` the secret guard refuses the call, and with `redact` it asks. With `off` or
+`escalate`, the secret guard asks. Local models (Ollama) are not gated, because the text stays on the computer. The model planner and the free-text reader of «Nueva sesión» use the same guard and hold the request with
 `secret_review_required`. See the [secret gate](security/secret-gate.md).
 
 ## Bounded escalation
