@@ -1928,9 +1928,11 @@ a budget cut (`budget_cut_approval`) and an egress review (`egress_review`) are 
 protected click, given on the run's card in the thread (a tool call and a function review also under «Acciones
 humanas»). They are not listed in «Aprobaciones» (hidden kind `run_person_approve`). In one click the approve button gets a one-use approval for
 exactly that stop, asks its challenge, sends the decision with the cookie of this browser and approves the run with
-it. The GUI token alone, the CLI and the HTTP API never approve these waits; a review, an escalation, a content
+it. That approval works once, and only during the 120 seconds after the decision: a later one is closed, approves
+nothing (`409` `user_click_required` with the cause `invalid_or_expired_code`) and the run keeps waiting for a new
+click. The GUI token alone, the CLI and the HTTP API never approve these waits; a review, an escalation, a content
 review or a message stop is still approved with the token. When the click cannot go through, the card says why:
-the window has no approvals session (open the GUI from its start link, or restart it), the code took too long, the
+the window has no approvals session (open the GUI from its start link, or restart it), the approval took too long, the
 request changed before the approval, or the approval is no longer valid.
 
 The first real **Aprobar** is yours. The tests approve with a test client and seeded values, and no agent or

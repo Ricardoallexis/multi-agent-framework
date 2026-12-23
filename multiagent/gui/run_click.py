@@ -19,6 +19,11 @@ The flow is request, click, spend:
    ``approval_not_valid`` and approves nothing. If the approval fails after the spend, the run stays waiting and the
    person clicks again.
 
+SEC-T11: an approved click can be spent only during ``APPROVAL_WINDOW_SECONDS`` after the decision, the window of its
+challenge, as a launch click (SEC-T10). A later one is closed, approves nothing and answers 409 with the cause of an
+expired challenge, ``invalid_or_expired_code``, which the card already shows as "approve again"; the run stays waiting
+and the next click asks for a new approval.
+
 The digest names the exact hold: the run, the wait, its step and attempt, plus the pending tool request (id, tool,
 version and arguments digest) or the ``seq`` of the event that held the step. A click given for one hold never approves
 a later one. Every other wait (a review, an escalation, a content review, a person's message) is approved with the
@@ -33,6 +38,7 @@ from typing import Any
 
 from ..services.errors import INVALID_STATE, ServiceError
 from ..services.runs import pending_tool_approval
+from .security import APPROVAL_WINDOW_SECONDS
 
 APPROVAL_KIND = "run_person_approve"
 CLICK_WAITS = frozenset({"tool_approval", "function_review", "budget_cut_approval", "egress_review"})
@@ -127,10 +133,14 @@ def approve_run(services: Any, run_id: str, *, permission_request_id: str | None
         current = services.runs.get(run_id)
         same = click_wait(current) == wait and hold_of(current, wait, permission_request_id)[0] == digest
         item = approvals.peek(approval_id) if same else None
-        if (item is None or item.get("kind") != APPROVAL_KIND or item.get("state") != "approved"
-                or not approvals.consume(approval_id, sha256=digest, destination=destination)):
+        spent = "refused"
+        if item is not None and item.get("kind") == APPROVAL_KIND and item.get("state") == "approved":
+            spent = approvals.consume_within(approval_id, sha256=digest, destination=destination,
+                                             seconds=APPROVAL_WINDOW_SECONDS)
+        if spent != "consumed":
+            cause = "invalid_or_expired_code" if spent == "expired" else "approval_not_valid"
             raise ServiceError(INVALID_STATE, "That approval is no longer valid: approve again on the run's card",
-                               status=409, details={"reason": "user_click_required", "cause": "approval_not_valid",
+                               status=409, details={"reason": "user_click_required", "cause": cause,
                                                     "run_id": run_id, "where": WHERE})
         # The click is spent: only now is the approval a person's. A failure from here keeps the run waiting.
         services.runs.approve(run_id, by=by, channel="gui", person=True,

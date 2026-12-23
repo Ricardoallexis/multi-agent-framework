@@ -305,7 +305,7 @@ def test_a_late_click_for_another_request_is_refused_and_not_spent(world):
 
 def test_the_other_approvals_keep_no_expiry(world):
     approvals, digest = world.services.user_approvals, "b" * 64
-    for kind in ("secret_send", "run_person_approve", "folder_write"):
+    for kind in ("secret_send", "memory_delete", "folder_write"):
         asked = approvals.request(kind=kind, destination={"to": kind}, location={"source": "test"}, sha256=digest)
         approvals.decide(asked["id"], "approve")
         set_age(world, asked["id"], 86400)

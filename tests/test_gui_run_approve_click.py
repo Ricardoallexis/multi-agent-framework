@@ -422,7 +422,7 @@ def test_the_route_releases_a_person_only_after_the_click():
     click_module = (STATIC_DIR.parent / "run_click.py").read_text(encoding="utf-8")
     assert "person=True" not in route
     assert click_module.count("person=True") == 1
-    assert click_module.index("approvals.consume(") < click_module.index("person=True")
+    assert click_module.index("approvals.consume_within(") < click_module.index("person=True")
 
 
 # --- the browser --------------------------------------------------------------------------------------------------------

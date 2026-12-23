@@ -475,8 +475,9 @@ one-use approval of the hidden kind `run_person_approve` for exactly that hold (
 attempt, and the pending tool request or the event that held the step). It is not listed by `GET /gui/api/approvals`.
 The browser asks its challenge, sends the decision with the session cookie and repeats the approve call with
 `approval_id`; the route spends the approval and only then approves. A pending, spent, foreign or stale approval
-answers `409` with `details.cause` `approval_not_valid` and approves nothing. Every other wait (a review, an
-escalation, a content review, a person's message) is still approved with the GUI token alone.
+answers `409` with `details.cause` `approval_not_valid` and approves nothing. One spent 120 seconds or more after the
+decision is closed, approves nothing and answers `409` with `details.cause` `invalid_or_expired_code`. Every other
+wait (a review, an escalation, a content review, a person's message) is still approved with the GUI token alone.
 
 ### Group authorization
 
