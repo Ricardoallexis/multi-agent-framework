@@ -259,8 +259,8 @@ def test_the_stop_line_says_how_far_the_click_reaches_from_the_frozen_plan():
       }
       console.log(JSON.stringify(result));
     """.replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())))
-    for lang, once, whole in (("en", "this step only", "also for the next agy steps of this chain"),
-                              ("es", "solo para este paso", "también para los pasos de agy siguientes de esta cadena")):
+    for lang, once, whole in (("en", "this step only", "what agy does later in this same review"),
+                              ("es", "solo para este paso", "también para lo que agy haga después en esta misma revisión")):
         found = out[lang]
         assert once in found["one"] and whole not in found["one"]
         assert whole in found["whole"] and once not in found["whole"]
@@ -533,7 +533,7 @@ def test_a_setting_that_cannot_be_read_blocks_the_typed_confirmation_until_it_is
       render(null, root);
     """.replace("__FAILING__", json.dumps(failing)).replace("__WORDS__", json.dumps(words, ensure_ascii=False)), lang)
     held, read = out["held"], out["read"]
-    term = {"es": "Ajustes del aviso de cupo", "en": "Quota warning settings"}[lang]
+    term = {"es": "Ajustes del aviso de cuota", "en": "Quota warning settings"}[lang]
     missing = {"es": "No disponible", "en": "Not available"}[lang]
     assert [row for row in held["facts"] if row[0] == term] == [[term, missing]]
     assert held["disabled"] is True and held["posts"] == 0 and held["still"] is True
@@ -605,8 +605,8 @@ def test_a_first_review_refused_under_ten_percent_shows_its_button_and_the_reach
       render(null, root);
     """.replace("__SCOPE__", json.dumps(scope_value)), lang)
     once = {"es": "solo para este paso", "en": "this step only"}[lang]
-    whole = {"es": "también para los pasos de agy siguientes de esta cadena",
-             "en": "also for the next agy steps of this chain"}[lang]
+    whole = {"es": "también para lo que agy haga después en esta misma revisión",
+             "en": "what agy does later in this same review"}[lang]
     assert out["error"] is None and out["stop"] is True
     assert ("menos del 10 %" if lang == "es" else "less than 10 %") in out["text"]
     if scope_value == "one_step":
@@ -631,7 +631,7 @@ def test_a_running_chain_with_an_acceptance_reminds_it_on_its_line():
       console.log(JSON.stringify({ text: chainRow(root).textContent, accept: Boolean(buttonNamed(root, __ACCEPT__)) }));
       render(null, root);
     """)
-    assert out["text"].startswith("Vuelta 1 de 2:") and "vale también para los pasos de agy siguientes" in out["text"]
+    assert out["text"].startswith("Vuelta 1 de 2:") and "vale también para lo que agy haga después" in out["text"]
     assert out["accept"] is False
 
 

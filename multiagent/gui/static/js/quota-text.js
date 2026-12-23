@@ -29,7 +29,7 @@ export function windowLabel(window) {
   return Object.hasOwn(WINDOW_LABELS, window) ? t(WINDOW_LABELS[window]) : t("shell.quota_usage");
 }
 
-function groupLabel(group) {
+export function groupLabel(group) {
   const key = String(group).trim().toLowerCase();
   return Object.hasOwn(GROUP_LABELS, key) ? t(GROUP_LABELS[key]) : group;
 }
@@ -46,6 +46,15 @@ export function percentText(value) {
   return typeof value === "number" && Number.isFinite(value)
     ? String(Math.round(value * 10) / 10).replace(".", currentLanguage() === "es" ? "," : ".") + " %"
     : t("shell.unknown");
+}
+
+// GUI5-T70: what is left of a quota, with one decimal. agy's warnings compare it with 15 % and 10 %, so a figure under one of
+// them is never rounded up to it: 9.96 % left reads «9.9 %», not «10 %» beside «less than 10 %».
+const QUOTA_FLOORS = [15, 10];
+export function leftPercent(used) {
+  const left = 100 - used;
+  const rounded = Math.round(left * 10) / 10;
+  return QUOTA_FLOORS.some((floor) => left < floor && rounded >= floor) ? Math.floor(left * 10) / 10 : rounded;
 }
 
 export function windowTitle(item) {
@@ -67,11 +76,10 @@ export function formatQuotaLines(quota, { remaining = false, emptyWhenMissing = 
     }
     const used = Math.min(Math.max(item.used_percent, 0), 100);
     if (remaining) {
-      const left = Math.round((100 - used) * 10) / 10;
       return t("shell.quota_detail_line", {
         name,
         used: percentText(used),
-        left: percentText(left),
+        left: percentText(leftPercent(used)),
         reset: resetPart,
       });
     }

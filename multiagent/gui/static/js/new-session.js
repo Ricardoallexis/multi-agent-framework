@@ -37,6 +37,7 @@ import {
   effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, usableModel,   // GUI5-T36
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
   chainConfirmSummary,   // GUI5-T56
+  chainReadingText, chainRoundText, connectionPaused, idleReviewer, quotaWindowLines,   // GUI5-T70
   recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
   chainAttemptState,   // GUI5-T60
@@ -52,7 +53,7 @@ import { isPlanSuggested } from "./plan-draft-model.js";
 import {
   NEW_SECTION, execThreadHref, navigate, officeHref, parseRoute, replaceAddress, routeHref, threadHref, useRoute,
 } from "./route.js";
-import { appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
+import { appKey, appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
 import { readNewSessionExecutor, readNewSessionFolder, readNewSessionMode, writeNewSessionExecutor, writeNewSessionFolder,
   writeNewSessionMode } from "./shell-state.js";
 import { relativeTime, statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»; UX-T09: the age of a chat
@@ -258,13 +259,48 @@ function Messages({ messages, initialTopic = "", hasReviewTopic = false }) {
       ${rows.map((message) => html`
         ${message.topicStart && html`<h4 class="ns-topic-heading">${message.topic}</h4>`}
         ${message.showName && html`<span class="ns-speaker" data-app=${message.colorKey}>${message.appName}</span>`}
-        <div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
+        ${message.role === "note" ? html`<p key=${message.id} class="ns-round-note muted small">${message.text}</p>` : html`<div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
           + (message.className ? " " + message.className : "")} data-app=${message.role === "user" ? null : message.colorKey}>
           <span class="sr-only">${message.role === "user" ? t("new_session.you_prefix") : message.showName ? "" : t("new_session.assistant_prefix")}</span>${message.body}${message.text}
-        </div>`) }
+        </div>`}`) }
     </div>
   </div>`;
 }
+
+// GUI5-T70: one name per app in the whole chat, the one of Ajustes and of the list of apps: agy is «Antigravity (agy)» here too.
+const chatAppName = (id) => (appKey(id) === "antigravity" ? connectionLabel("antigravity_cli") : appName(id));
+
+// GUI5-T70: what asks for a confirmation is brought into view when it opens, with the focus on its title (never on the button
+// that launches), and again when it is `settled` (its content was read). When it closes, the focus that was lost with it goes to
+// the first of `back()` that takes it; a focus the person already moved stays. Who writes in the box keeps the focus and the
+// place (a panel comes back when its launch fails), and a person who scrolled meanwhile is not taken back.
+function useTitleFocus(open, back, settled = true) {
+  const title = useRef(null);
+  const was = useRef(false);
+  const place = useRef(0);
+  useEffect(() => {
+    if (open) {
+      const node = title.current;
+      const top = () => node?.getBoundingClientRect?.().top ?? 0;
+      const active = document.activeElement;
+      const writing = Boolean(active) && active === composerInput() && !active.disabled;
+      const again = was.current && active === node && Math.abs(top() - place.current) <= 1;
+      if (!was.current && !writing) node?.focus?.({ preventScroll: true });
+      if (again || (!was.current && !writing)) {
+        node?.scrollIntoView?.({ block: "start" });
+        place.current = top();
+      }
+    } else if (was.current && (!document.activeElement || document.activeElement === document.body)) {
+      for (const node of back()) {
+        node?.focus?.();
+        if (node && document.activeElement === node) break;
+      }
+    }
+    was.current = open;
+  }, [open, settled]);
+  return title;
+}
+const composerInput = () => document.getElementById?.("ns-composer-input");
 
 // GUI5-T55: the context of this chat, folded under its heading: the apps it used, what each one does now and its quota with
 // the age of that reading. Closed, it reads nothing; each opening reads the connections once (a GET) and a failed read only
@@ -274,7 +310,7 @@ function ChatContext({ facts, connections = null, token }) {
   const [read, setRead] = useState({ data: null, phase: "" });
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  const view = chatContext({ ...facts, connections: read.data || connections, now: Date.now(), nameOf: appName, since: relativeTime });
+  const view = chatContext({ ...facts, connections: read.data || connections, now: Date.now(), nameOf: chatAppName, since: relativeTime });
   if (!view.rows.length) return null;
   const toggle = () => {
     const next = !open;
@@ -1416,11 +1452,12 @@ function ChainConfirm({ summary, simple, busy = false, onReread = null, onReread
       ${place.state !== "reading" && html`<div class="ns-answer"><dt>${t("new_session.chain_confirm_folder")}</dt>${place.state === "read"
         ? html`<dd title=${place.path}>${place.name} (${place.permission})${!simple && place.path ? html`<span class="ns-folder-path">${place.path}</span>` : null}</dd>`
         : html`<dd>${place.state === "unknown" ? place.permission : place.name}</dd>`}</div>`}
-      ${summary.quotas.map((item) => html`<div key=${"quota-" + item.appId} class="ns-answer"><dt>${item.label}</dt><dd>${item.text} · ${item.age}</dd></div>`)}
+      ${summary.quotas.map((item) => html`<div key=${"quota-" + item.appId} class="ns-answer"><dt>${item.label}</dt>${item.lines.map((line, index) => html`<dd key=${index}>${line}</dd>`)}${item.age && html`<dd class="muted small">${item.age}</dd>`}</div>`)}
       ${summary.settings?.state === "unknown" && html`<div class="ns-answer"><dt>${t("new_session.chain_confirm_settings")}</dt><dd>${summary.settings.text}</dd></div>`}
       <div class="ns-answer"><dt>${t("new_session.chain_confirm_rounds")}</dt><dd>${summary.roundsText}</dd></div>
     </dl>
-    ${reading && html`<p class="ns-chain-confirm-status muted small" role="status">${t("new_session.chain_confirm_reading")}</p>`}
+    ${summary.editsText && html`<p class="ns-chain-confirm-edits">${summary.editsText}</p>`}
+    ${reading && html`<p class="ns-chain-confirm-status muted small" role="status">${chainReadingText(summary.pending)}</p>`}
     ${removed && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_folder_removed")}</p>`}
     ${!reading && failed && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_folder_failed")}</p>`}
     ${!reading && unread && html`<p class="ns-chain-confirm-status" role="status">${t("new_session.chain_confirm_settings_failed")}</p>`}
@@ -1436,7 +1473,7 @@ function ChainConfirm({ summary, simple, busy = false, onReread = null, onReread
 function chainWaitText(summary) {
   const pending = summary?.pending || [];
   if (pending.includes("folder_removed")) return t("new_session.chain_confirm_folder_removed");
-  if (["folder", "quota", "settings"].some((name) => pending.includes(name))) return t("new_session.chain_confirm_reading");
+  if (["folder", "quota", "settings"].some((name) => pending.includes(name))) return chainReadingText(pending);
   return [pending.includes("folder_unknown") ? t("new_session.chain_confirm_folder_failed") : "",
     pending.includes("settings_unknown") ? t("new_session.chain_confirm_settings_failed") : ""].filter(Boolean).join(" ");
 }
@@ -1537,10 +1574,10 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     || review?.executor_id || made?.executorId || "";
   const reviewerModel = starting ? sending.model : route?.model || current?.request?.model || planned?.model || made?.model || "";
   const verdict = current?.latest_result?.verdict || review?.verdict || "";
-  const reviewerLabel = reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app");
+  const reviewerLabel = reviewerApp ? chatAppName(reviewerApp) : t("new_session.review_this_app");
   const reviewerFull = reviewerModel && (!simple || showModels) ? `${reviewerLabel} (${reviewerModel})` : reviewerLabel;
   const running = starting || (working && !offer.line && chain.step === "reviewing");   // GUI5-T68: sent, and no reviewer to read yet
-  const said = running || offer.line ? reviewLine({ state: running ? "running" : reviewerState, app: reviewerApp ? appName(reviewerApp) : "",
+  const said = running || offer.line ? reviewLine({ state: running ? "running" : reviewerState, app: reviewerApp ? chatAppName(reviewerApp) : "",
     model: reviewerModel, verdict }, simple) : null;
   const line = said?.phase === "running" && !working && chain?.stop ? null : said;   // a chain that stopped reviews nothing: its own line says so
   const started = line?.phase === "running" ? trackStart(running ? null : current?.task, sending?.at ?? made?.at ?? null) : null;
@@ -1571,7 +1608,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     });
     // GUI5-T49: the apps that are off are known by name, so a request that names one can say so; they never review.
     const off = (picker.disconnected || []).filter((item) => item.kind === "executor")
-      .map((item) => ({ id: item.id, label: item.label, models: [], available: false }));
+      .map((item) => ({ id: item.id, label: item.label, models: [], available: false,
+        paused: connectionPaused((rows?.connections || []).find((row) => row.id === item.id)) }));   // GUI5-T70
     return { picker, apps: active.concat(off) };
   };
   const { picker: pickerData, apps } = appsOf(connectionData, optionRows);
@@ -1594,7 +1632,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // ORQ-T73b: and for the two settings of the quota warning; one that could not be read blocks it until it is read.
   const summaryOf = (reviewer, rounds) => (reviewer ? chainConfirmSummary({ author: { executorId: author?.executorId || "",
     model: author?.model || "", name: authorName }, reviewer, rounds, analyze: true, folder,
-    connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: appName,
+    connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: chatAppName,
     settings: { state: quotaRead } }) : null);
   const panelSummary = summaryOf(chosen ? { executorId: chosen.id, model: chosenModel, name: chosen.label } : null, 0);
   const draftSummary = summaryOf(draft ? { executorId: draft.executorId, model: draft.model, name: draft.label } : null, draft?.rounds || 0);
@@ -1674,7 +1712,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       // GUI5-T49: with no app or model that can review there is no empty panel: one line says where to turn one on.
       if (!failed && !defaultReviewer(found, author)) {
         setPanel(closedPanel);
-        setNote({ kind: "none", text: "", app: found.find((app) => app.available === false && app.id !== (author?.executorId || ""))?.label || "" });
+        const idle = idleReviewer(found, author);
+        setNote({ kind: "none", text: "", app: idle?.label || "", paused: Boolean(idle?.paused) });
         return;
       }
       setPanel((value) => ({ ...value, loading: false, options, connections: rows }));
@@ -1770,7 +1809,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       setBusy(false);
     }
   };
-  const reviewCause = t("new_session.review_cause", { app: reviewerApp ? appName(reviewerApp) : t("new_session.review_this_app") });
+  const reviewCause = t("new_session.review_cause", { app: reviewerApp ? chatAppName(reviewerApp) : t("new_session.review_this_app") });
   const confirm = () => sendDecision(confirming, reviewCause);
   // ORQ-T73a: «Accept the warning and go on» sends the person's one click for this stop only; «Stop» ends the chain. Either
   // way the author's status is read again: a refusal (the chain moved on, another stop) shows where the chain is now.
@@ -1816,7 +1855,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         const cause = { executor_paused: "new_session.chain_quota_app_paused",
           executor_disabled: "new_session.chain_quota_app_off" }[err.details?.reason];
         const text = moved ? t("new_session.chain_quota_changed") : cause
-          ? t(cause, { app: appName(err.details.executor_id || shown?.quota_warning?.executor_id) }) : errorText(err);
+          ? t(cause, { app: chatAppName(err.details.executor_id || shown?.quota_warning?.executor_id) }) : errorText(err);
         refused = { text, mark: chainMark(shown), moved };
         setQuotaError(refused);
       }
@@ -1852,7 +1891,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     setPanel(closedPanel);
     const turn = requests.current + 1;
     requests.current = turn;
-    setNote({ kind: "reading", app: "", text: t("new_session.chain_confirm_reading") });
+    setNote({ kind: "reading", app: "", text: chainReadingText([folder === undefined ? "folder" : "", "quota"]) });
     const read = await readFresh();                            // GUI5-T68: the quota of now, not the one of an earlier request
     if (read.old || turn !== requests.current) return;         // a newer request, or another answer in the box, took its place
     setNote(null);
@@ -1864,7 +1903,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         defaulted: found.defaulted, capped: found.capped });
       return;
     }
-    if (found.problem === "none") { setNote({ kind: "none", app: found.name, text: "" }); return; }
+    if (found.problem === "none") { setNote({ kind: "none", app: found.name, text: "", paused: Boolean(found.paused) }); return; }
     const said = found.problem === "two_reviewers" ? t("new_session.decision_two_reviewers")
       : t("new_session.decision_" + found.problem, { name: found.name });
     setNote({ kind: "line", app: "", text: said + " " + t("new_session.decision_try",
@@ -1930,6 +1969,15 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   useEffect(() => { if (onHint) onHint({ text: busy ? "" : suggestion, menu: menuKeys, hint: hintText }); }, [suggestion, menuKeys, busy, hintText]);
   useEffect(() => () => { if (onHint) onHint(null); if (hub) hub.current = null; }, []);
 
+  // GUI5-T70: the panel opens in view on its title and gives the focus back to what opened it. A review asked for in writing is
+  // only brought into view: the focus stays in the box, where Enter confirms it.
+  const askButton = useRef(null);
+  const panelTitle = useTitleFocus(panel.open && !working, () => [askButton.current,
+    simple ? document.querySelector?.(".ns-plus") : null, composerInput()], !panel.loading);
+  const draftBox = useRef(null);
+  const draftOpen = Boolean(draft) && !working;
+  useEffect(() => { if (draftOpen) draftBox.current?.scrollIntoView?.({ block: "start" }); }, [draftOpen]);
+
   const noneShown = note?.kind === "none";
   const noneApp = noneShown ? note.app : "";
   if (gone) return null;   // a reviewer's own chat has no review; after «request changes» the author goes on
@@ -1955,13 +2003,14 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       reason: rule.reason === "asked" ? t("new_session.decision_reason_asked")
         : t(rule.files === 1 ? "new_session.decision_reason_file" : "new_session.decision_reason_files", { files: rule.files, minutes: rule.minutes }) })}</p>`}
     ${ask && !panel.open && !simple && html`<div class="ns-review-actions">
-      <button type="button" class="btn secondary" aria-expanded="false" ...${helpFor("chat.executor_launch", { scope: "review-ask" })}
+      <button type="button" ref=${askButton} class="btn secondary" aria-expanded="false" ...${helpFor("chat.executor_launch", { scope: "review-ask" })}
         onClick=${openPanel}>${t("new_session.review_ask")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-ask" />
     </div>`}
-    ${panelShown && chosen && quotaNote}
-    ${panelShown && chosen && scopeNote}
     ${panelShown && html`<section class="ns-review-panel" aria-label=${t("new_session.review_panel")}>
+      <h4 class="ns-review-title" tabindex="-1" ref=${panelTitle}>${t("new_session.review_panel")}</h4>
+      ${chosen && quotaNote}
+      ${chosen && scopeNote}
       <${Help} topic="chat.executor_launch" compact=${true} scope="review-panel" />
       ${panel.loading && html`<p class="muted small" role="status">${t("new_session.review_loading")}</p>`}
       ${chosen && html`<fieldset class="ns-review-choices">
@@ -2000,7 +2049,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         <${Help} topic="chat.executor_launch" compact=${true} scope="review-cancel" />
       </div>
     </section>`}
-    ${noneShown && html`<p class="ns-review-none" role="status">${noneApp ? t("new_session.review_none_app", { app: noneApp })
+    ${noneShown && html`<p class="ns-review-none" role="status">${noneApp ? t(note.paused ? "new_session.review_none_paused" : "new_session.review_none_app", { app: noneApp })
       : t("new_session.review_none")} <a href=${routeHref("apps")} ...${helpFor("chat.connect_other", { scope: "review-none" })}>${t("new_session.apps_agents")}</a></p>
       <${Help} topic="chat.connect_other" compact=${true} scope="review-none" />`}
     ${line && !folded && !quotaWait && !(chainRow?.phase === "running" && chain.step === "reviewing" && (chain.round || 0) > 0) && html`<p class=${"ns-review-line ns-app-" + chatAppColor(reviewerApp) + (line.phase === "failed" ? " ns-review-failed" : "")} role="status">
@@ -2056,7 +2105,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     </div></div>`}
     ${draftShown && quotaNote}
     ${draftShown && scopeNote}
-    ${draftShown && html`<div class="ns-chain-plan" role="group" aria-label=${t("new_session.chain_plan_label")}>
+    ${draftShown && html`<div class="ns-chain-plan" ref=${draftBox} role="group" aria-label=${t("new_session.chain_plan_label")}>
       <p>${chainPlanText({ reviewer: draft.model ? `${draft.label} (${draft.model})` : draft.label, author: authorName || t("new_session.review_this_app"),
         rounds: draft.rounds, defaulted: draft.defaulted, capped: draft.capped, analyze: true })}</p>
       ${draftReasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
@@ -2569,6 +2618,13 @@ function SingleExecutorSession({
   const [offerUi, setOfferUi] = useState(null);
   const decisionHub = useRef(null);
   const statusReads = useRef({ asked: 0, shown: 0, chat: "" });   // GUI5-T68: the reads of refreshAfterAccept: a late one never covers a newer one
+  // GUI5-T70: «Confirm this launch» opens in view on its title; closed, the focus goes back to the box. `early`: the text the
+  // person tried to send while the apps were still being read. Last, for the same reason.
+  const cardShown = (ready && !launched) || followDraft !== null;
+  const cardTitle = useTitleFocus(cardShown, () => [composerInput()]);
+  const [early, setEarly] = useState(false);
+  const readingApps = connectionLoading || composer.loading;
+  useEffect(() => { if (!readingApps) setEarly(false); }, [readingApps]);
 
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
@@ -2799,6 +2855,7 @@ function SingleExecutorSession({
       return;
     }
     const text = typeof value === "string" ? value : task;
+    if (text.trim() && !choiceReady && readingApps && !launched) setEarly(true);   // GUI5-T70: nothing is sent, and the chat says why
     if (!text.trim() || !choiceReady || busy || ready || launched || posting.current) return;
     setSentTask(text);
     onTaskChange("");
@@ -2856,8 +2913,10 @@ function SingleExecutorSession({
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
     : { executorId, model, effort };
   const followAppName = (!reopenId && executorName) || chatRequest?.executor_label || executorLabels[chatApp.executorId]
-    || appName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
+    || chatAppName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
   const cardApp = launched ? followAppName : executorName;
+  const cardAppId = launched ? chatApp.executorId : executorId;
+  const cardModel = launched ? chatApp.model : model;
   const reasonLines = launchConfirmLines(confirmReasons, { folder: factsFolder, connection: factsConnection, app: cardApp });
   const menuRows = choices.map((item) => {
     const option = composer.options.find((candidate) => candidate.executor_id === item.id);
@@ -2874,7 +2933,7 @@ function SingleExecutorSession({
   });
   // GUI5-T39b: a reopened chat shows the app, model and effort its launch used, as the server read them; it chooses nothing.
   const request = tracking.data?.request || null;
-  const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || appName(request.executor_id),
+  const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || chatAppName(request.executor_id),
     ...(request.model ? [displayKnownModel(request.model)] : []), ...(request.effort ? [effortLabel(request.effort)] : [])] : [];
   const choiceParts = reopenId ? reopenedParts
     : executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))] : [];
@@ -2976,7 +3035,8 @@ function SingleExecutorSession({
     const lastAnswer = turns.reduce((found, turn, index) => (turn.role === "bot" ? index : found), -1);
     turns.forEach((turn, index) => {
       if (turn.role === "user") {
-        thread.push({ id: "turn-" + index, role: "user", text: turn.text });
+        const round = chain ? chainRoundText(turn.text) : "";   // GUI5-T70: the chain asked for this round; it is no message of the person
+        thread.push({ id: "turn-" + index, role: round ? "note" : "user", text: round || turn.text });
         return;
       }
       const words = turn.summary || (turn.outcome && turn.outcome !== "submitted" ? executorOutcomeText(turn.outcome) : "");
@@ -3053,17 +3113,17 @@ function SingleExecutorSession({
         onClick=${() => postFollow(resumeShown.text, "new_session", false)}>${t("new_session.follow_up_new_session")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="follow-resume" />
     </div>`}
-    ${((ready && !launched) || followDraft !== null) && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
+    ${cardShown && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
       ${simple
-        ? html`<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>`
-        : html`<h4>${t("new_session.confirm_this_launch")}</h4>`}
+        ? html`<h3 class="ns-panel-title ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h3>`
+        : html`<h4 class="ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h4>`}
       ${reasonLines.length > 0 && html`<ul class="ns-confirm-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${reasonLines.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
       <dl class="ns-answers">
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${cardApp}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(launched ? chatApp.model : model)}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(cardModel)}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : launchEffort) ? effortLabel(launched ? chatApp.effort : launchEffort) : t("new_session.default")}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt><dd>${quotaRemainingLines(factsConnection?.quota).join(" · ")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt>${quotaWindowLines(cardAppId, factsConnection?.quota, [cardModel]).map((line, index) => html`<dd key=${index}>${line}</dd>`)}</div>
         <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${factsFolder?.unknown
           ? html`<dd>${t("new_session.folder_unavailable")}</dd>`   // GUI5-T56: a folder that could not be read has no permission to show
           : factsFolder
@@ -3116,6 +3176,7 @@ function SingleExecutorSession({
         onClick=${startOver}>${t("new_session.start_over")}</button>
       <${Help} topic="chat.restart" compact=${true} />
     </div>`}
+    ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
     <${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
       onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
       label=${t("new_session.task")} placeholder=${canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}

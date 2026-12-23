@@ -257,9 +257,16 @@
 .ns-chain-line.ns-chain-stopped { color: var(--text); }
 /* ORQ-T73a: the two answers to agy's quota warning under the stop line, and the note of «accept on confirm» under the
    confirmation of a chain. The buttons are .btn (44 px) in .ns-review-actions, which wraps at 390 px. */
-.ns-chain-quota, .ns-chain-quota-note { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.ns-chain-quota, .ns-chain-quota-note, .ns-chain-scope-note { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 .ns-chain-quota { display: flex; flex-direction: column; gap: 8px; margin: 0 0 8px; }
-.ns-chain-quota-note { margin: 8px 0; color: var(--muted); }
+.ns-chain-quota-note, .ns-chain-scope-note { margin: 8px 0; color: var(--muted); }
+/* GUI5-T70: what asks for a confirmation opens with its title under the bars that stay at the top of the page. */
+.ns-review-title, .ns-confirm-title, .ns-chain-plan { scroll-margin-top: calc(var(--bar-h) + 56px); }
+.ns-review-title, h4.ns-confirm-title { margin: 0 0 8px; overflow-wrap: anywhere; }
+.ns-chain-confirm-edits { margin: 0; overflow-wrap: anywhere; }
+/* GUI5-T70: a round of changes is a line of the chat, not a message of the person. */
+.ns-round-note { align-self: center; max-width: 100%; margin: 0; text-align: center; overflow-wrap: anywhere; }
+.ns-early-send { margin: 0; overflow-wrap: anywhere; }
 .ns-review-none a, .ns-review-full, .ns-review-parent a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .ns-follow-counter { margin: 0; font-variant-numeric: tabular-nums; }
 .ns-follow-counter-full { color: var(--bad); }

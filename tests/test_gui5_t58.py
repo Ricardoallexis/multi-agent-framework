@@ -411,7 +411,7 @@ def test_an_app_that_cannot_start_now_says_why_and_the_warning_keeps_its_two_but
       render(null, root);
     """.replace("__REASON__", json.dumps(reason)), lang)
     refused = out["refused"]
-    assert refused["errors"] == [texts(lang)[key].replace("{app}", "Antigravity")]
+    assert refused["errors"] == [texts(lang)[key].replace("{app}", "Antigravity (agy)")]
     assert refused["accept"] is True and refused["stop"] is True and refused["same"] is True
     assert out["errors"] == []
 

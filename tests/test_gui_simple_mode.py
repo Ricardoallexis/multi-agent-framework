@@ -313,8 +313,8 @@ def test_simple_subview_panels_stay_one_heading_level_below_the_h2():
     single = source[source.index("export function SingleSession("):source.index("function ReportCard(")]
     executor = source[source.index("function SingleExecutorSession("):source.index("export function NewSession(")]
     assert 'headingLevel=${currentMode() === "simple" ? 3 : 4}' in single
-    assert '<h3 class="ns-panel-title">${t("new_session.confirm_this_launch")}</h3>' in executor
-    assert '<h4>${t("new_session.confirm_this_launch")}</h4>' in executor
+    assert '<h3 class="ns-panel-title ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h3>' in executor
+    assert '<h4 class="ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h4>' in executor
     # GUI5-T39a: in simple mode the chat is the tracking, so the tracking title is only the advanced card's h4.
     assert '<h3 class="ns-panel-title">${t("new_session.task_tracking")}</h3>' not in executor
     assert '${!simple && html`<h4>${t("new_session.task_tracking")}</h4>`}' in executor

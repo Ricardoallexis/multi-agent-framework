@@ -291,6 +291,15 @@ const appAliases = (app) => {
 };
 const escapeWord = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+// GUI5-T70: an app that is turned on and waits for its quota is paused, not turned off: the chat asks to wait, not to turn it on.
+// With less than 15 % or 10 % left agy only warns (`row.warning`) and can still be asked, so that is no pause; at 0 % it is.
+const PAUSE_REASONS = ["limit_reached", "quota_paused", "quota_below_pause_floor"];
+export const connectionPaused = (row) => Boolean(row) && row.enabled !== false && row.available !== true
+  && (Boolean(row.limit) || PAUSE_REASONS.includes(row.reason));
+// The first app that could review if it were available, for the line that says there is none: {label, paused} or null.
+export const idleReviewer = (apps, author) => (Array.isArray(apps) ? apps : [])
+  .find((app) => app?.available === false && app.id !== (author?.executorId || "")) || null;
+
 // Who a typed request names. `apps` are [{id, label, models, available}] (every known app, also the ones that are off) and
 // `author` is {executorId, model}. It answers {ok: true, executorId, model, label, rounds, defaulted, capped}, or
 // {ok: false, problem, name, propose} with the app that can review instead (propose is null when there is none).
@@ -301,8 +310,9 @@ export function reviewRequest(text, apps, author) {
   const labelOf = (id) => list.find((app) => app.id === id)?.label || id;
   const fallback = defaultReviewer(list, author);
   const propose = fallback ? { executorId: fallback.executorId, model: fallback.model, label: labelOf(fallback.executorId) } : null;
-  const inactive = list.find((app) => app.available === false && app.id !== (author?.executorId || ""))?.label || "";
-  const fail = (problem, name = "") => (propose ? { ok: false, problem, name, propose } : { ok: false, problem: "none", name: inactive, propose: null });
+  const inactive = idleReviewer(list, author);
+  const fail = (problem, name = "") => (propose ? { ok: false, problem, name, propose }
+    : { ok: false, problem: "none", name: inactive?.label || "", propose: null, ...(inactive?.paused ? { paused: true } : {}) });
   const rounds = reviewRounds(text);
   const named = [];
   for (const app of list) {
@@ -323,7 +333,7 @@ export function reviewRequest(text, apps, author) {
   }
   const { app, end } = named[0];
   const choice = choices.find((item) => item.id === app.id);
-  if (!choice) return fail(app.available === false ? "app_unavailable" : "same_model", app.label || app.id);
+  if (!choice) return fail(app.available === false ? (app.paused ? "app_paused" : "app_unavailable") : "same_model", app.label || app.id);
   const rest = words.slice(end).split(ROUND_CUT)[0].trim().split(" ").filter(Boolean);
   let asked = false;
   while (rest.length && MODEL_CONNECTORS.has(rest[0])) { asked = asked || ["con", "with", "using", "usando", "modelo", "model"].includes(rest[0]); rest.shift(); }
@@ -358,12 +368,29 @@ export function chainPlanText({ reviewer = "", author = "", rounds = 0, defaulte
   ].filter(Boolean).join(" ");
 }
 
+// GUI5-T70: the line of a confirmation that still waits names only what is being read («Reading the folder and the quota…»).
+export function chainReadingText(pending) {
+  const what = ["folder", "quota", "settings"].filter((name) => (Array.isArray(pending) ? pending : []).includes(name))
+    .map((name) => t("new_session.chain_confirm_reading_" + name));
+  return t("new_session.chain_confirm_reading", { what: new Intl.ListFormat(currentLanguage(), { type: "conjunction" }).format(what) });
+}
+
+// GUI5-T70: who can edit in a review and when. The reviewer never edits; the author does only in a round of changes and only
+// with a folder that allows it. "" while that permission is not known.
+function chainEditsText(rounds, folder, author) {
+  if (!rounds) return t("new_session.chain_confirm_edits_none");
+  if (folder === undefined || folder?.unknown || folder?.available === false) return "";
+  return folder && folder.permission !== "write" ? t("new_session.chain_confirm_edits_read")
+    : t("new_session.chain_confirm_edits_author", { author });
+}
+
 // GUI5-T56: everything one chain confirmation covers, in both modes. `author` and `reviewer` are {executorId, model, name};
 // the analysis runs with the author's app and model. `folder` is the folder row the task works in: null (a new folder),
 // undefined (still being read) or an object; one marked `unknown` could not be read, so its permission is «Unavailable» and
 // never a guessed one; one also marked `removed` is no longer in the list, and no read can bring it back (GUI5-T60).
 // `connections` is the apps' read ({connections: [...]}), undefined or null while it is read. Each app's quota is told
-// once, with every measured window and the age of its measurement (`chatContextQuota`, GUI5-T55). `ready` is false while
+// once, with every measured window (`lines`, one each, GUI5-T70) and the age of its measurement (`chatContextQuota`, GUI5-T55;
+// "" without a measured figure: «Not available» says it all). `editsText` is who can edit and when. `ready` is false while
 // something is read or the folder could not be read; `pending` says what: "folder", "folder_unknown", "folder_removed",
 // "quota".
 // ORQ-T73b: `settings` is how the two settings of the quota warning were read ({state: "reading" | "read" | "unknown"}); left
@@ -400,9 +427,10 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
     for (const who of [author, reviewer]) {
       const id = who?.executorId || "";
       if (!id || quotas.some((item) => item.appId === id)) continue;   // one app, one quota row, whatever its roles
-      const read = chatContextQuota(rows.find((item) => item?.id === id) || null, now, since);
+      const models = [author, reviewer].filter((item) => item?.executorId === id).map((item) => item.model);
+      const read = chatContextQuota(rows.find((item) => item?.id === id) || null, now, since, models);
       quotas.push({ appId: id, app: named(who), label: t("new_session.chain_confirm_quota", { app: named(who) }), text: read.text,
-        age: read.available ? read.age : t("new_session.chat_context_age_unknown"), available: read.available });
+        lines: read.lines, age: read.age, available: read.available });
     }
   }
   let read = null;
@@ -420,7 +448,7 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
   const count = Math.min(REVIEW_ROUNDS_MAX, Math.max(0, asked));
   const turns = chainTurns(analyze, count);
   return { ready: pending.length === 0, pending, roles, folder: place, quotas, rounds: count, turns, settings: read,
-    roundsText: t("new_session.chain_confirm_rounds_value", { rounds: count, turns }) };
+    editsText: chainEditsText(count, folder, named(author)), roundsText: t("new_session.chain_confirm_rounds_value", { rounds: count, turns }) };
 }
 
 // Why a chain stopped and what the person can do, in plain words. An unknown cause reads as the general failure.
@@ -448,6 +476,13 @@ export function chainLine(chain, names = {}) {
   if (chain.step === "applying") return { phase: "running", text: t("new_session.chain_applying", facts), clock: false };
   if (chain.step === "reviewing" && facts.round > 0) return { phase: "running", text: t("new_session.chain_reviewing_again", facts), clock: false };
   return null;
+}
+
+// GUI5-T70: the request that starts a round of a chain is kept as the sentence review_chain.py writes, in English and as a turn
+// of the person. It is read only to draw it: a line of the chat, in the language of the page. Any other text answers "".
+export function chainRoundText(text) {
+  const found = /^Round (\d+) of (\d+), confirmed by the person at (\d{2}:\d{2}) \(event \d+\)$/.exec(typeof text === "string" ? text : "");
+  return found ? t("new_session.chain_round_turn", { round: found[1], rounds: found[2], time: found[3] }) : "";
 }
 
 // GUI5-T60: what a quota warning before the changes means for the author's last attempt, the one agy refused. "answer": the
@@ -518,21 +553,48 @@ const CONTEXT_TASK_STATES = {
 };
 const contextTaskState = (state, fallback) => CONTEXT_TASK_STATES[state] || fallback;
 
+// GUI5-T70: one line per measured quota window; agy keeps a quota for the Gemini models, another for the Claude and GPT ones
+// and a weekly one for some models: the windows the chosen `models` draw from say so (the same rule as antigravity.py). A model
+// that is not known, or an app with one quota for all its models, marks nothing.
+const quotaSlug = (text) => (String(text || "").toLowerCase().match(/[a-z0-9]+/g) || []).join("-");
+const QUOTA_MODEL_ALIASES = { "gemini-pro-orchestrator": "gemini-4-argon" };   // _MODEL_ROW_ALIASES of antigravity.py
+const quotaBag = (text) => (/gemini/i.test(text) ? "gemini" : /claude|gpt/i.test(text) ? "claude_gpt" : "");
+function windowOfModel(item, model) {
+  const group = typeof item?.group === "string" ? item.group : "";
+  if (!group || typeof model !== "string" || !model) return false;
+  if (item.window === "model_weekly") {
+    const own = quotaSlug(group);
+    const asked = quotaSlug(model);
+    const alias = Object.keys(QUOTA_MODEL_ALIASES).find((name) => asked.startsWith(name));
+    const slug = alias ? QUOTA_MODEL_ALIASES[alias] : asked;
+    return Boolean(own) && (slug === own || slug.startsWith(own + "-"));
+  }
+  const bag = quotaBag(model.split("-")[0]);
+  return Boolean(bag) && quotaBag(group) === bag;
+}
+export function quotaWindowLines(appId, quota, models = []) {
+  const windows = appId === "antigravity_cli" && Array.isArray(quota?.windows) ? quota.windows : [];
+  return quotaRemainingLines(quota).map((line, index) => (models.some((model) => windowOfModel(windows[index], model))
+    ? line + " · " + t("new_session.chain_confirm_quota_model") : line));
+}
+
 // One app's quota for the card: only windows with a measured figure («Not available» otherwise, never «0 %») and the age
 // of the reading itself (`quota.observed_at`, never the row's `checked_at`). A clock ahead of the server is «just now».
 // `since(iso, now)` words the age («3 hours ago»); without it the age is told as unknown, never guessed.
-export function chatContextQuota(connection, now = Date.now(), since = null) {
+export function chatContextQuota(connection, now = Date.now(), since = null, models = []) {
   const quota = connection?.quota;
   const windows = (Array.isArray(quota?.windows) ? quota.windows : [])
     .filter((item) => typeof item?.used_percent === "number" && Number.isFinite(item.used_percent));
-  if (!windows.length) return { available: false, text: t("new_session.chat_context_quota_none"), age: "", old: false };
+  const none = t("new_session.chat_context_quota_none");
+  if (!windows.length) return { available: false, text: none, lines: [none], age: "", old: false };
   const text = formatQuotaLines({ windows }, { remaining: true }).join(" · ");
+  const lines = quotaWindowLines(connection.id, { windows }, models);
   const measured = stampOf(quota?.observed_at);
-  if (measured === null || typeof since !== "function") return { available: true, text, age: t("new_session.chat_context_age_unknown"), old: true };
+  if (measured === null || typeof since !== "function") return { available: true, text, lines, age: t("new_session.chat_context_age_unknown"), old: true };
   const at = Math.min(measured, now);
   const old = now - at > QUOTA_FRESH_MS;
   const age = since(new Date(at).toISOString(), now);
-  return { available: true, text, age: t(old ? "new_session.chat_context_measured_old" : "new_session.chat_context_measured", { age }), old };
+  return { available: true, text, lines, age: t(old ? "new_session.chat_context_measured_old" : "new_session.chat_context_measured", { age }), old };
 }
 
 export function chatContext({ appId = "", appName: ownName = "", task = null, chain = null, review = null, stopped = false,
@@ -892,11 +954,13 @@ export const needsLaunchConfirm = (facts) => launchConfirmReasons(facts).length 
 
 // One plain line per reason, for the card. The quota line names the real figure («92 % used (8 % left)») or none at all.
 // GUI5-T57: a folder that could not be read has no name; its line says so instead of ending in an empty one.
+// GUI5-T70: a folder that is no longer in the list (`removed`) was read: its line says that, not that it could not be read.
 // GUI5-T68: `asksLater`: this confirmation does not accept the app's quota warning; the chat asks when the step meets it.
 export function launchConfirmLines(reasons, { folder = null, connection = null, app = "", asksLater = false } = {}) {
   const place = [folder?.name, folder?.path].find((value) => typeof value === "string" && value.trim());
   const lines = {
-    folder_write: () => (place ? t("new_session.confirm_reason_write", { name: place }) : t("new_session.confirm_reason_write_unread")),
+    folder_write: () => (place ? t("new_session.confirm_reason_write", { name: place })
+      : t(folder?.removed ? "new_session.confirm_reason_write_removed" : "new_session.confirm_reason_write_unread")),
     quota_near: () => {
       const quota = executorQuotaShort(connection);
       return quota ? t("new_session.confirm_reason_quota", { quota: quota.text }) : t("new_session.confirm_reason_quota_plain");

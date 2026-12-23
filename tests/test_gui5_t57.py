@@ -135,7 +135,7 @@ READS = CONFIRM + r"""
     return askPosts().length;
   };
 """
-READING = "Leyendo la carpeta y la cuota…"
+READING = "Leyendo la carpeta…"
 
 
 @needs_node

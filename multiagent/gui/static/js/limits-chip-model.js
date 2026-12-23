@@ -3,7 +3,7 @@
 // Pure model of the limits chip of the sidebar footer (GUI4-T10): rows from GET /gui/api/connections,
 // the app closest to its limit, and accessible bar names. No DOM or network; it never switches an app or a model.
 import { currentLanguage, t } from "./i18n.js";
-import { percentText } from "./quota-text.js";
+import { groupLabel, leftPercent, percentText, windowLabel } from "./quota-text.js";
 
 // connection id -> the words that name that app in a seat of an office scene.
 const APPS = {
@@ -13,8 +13,6 @@ const APPS = {
   antigravity_cli: { name: "limits.app_agy", words: ["agy", "antigravity"] },
 };
 const LIMIT_REASONS = new Set(["limit_reached", "quota_paused", "quota_below_pause_floor"]);
-const WINDOW_KEYS = { five_hour: "limits.bar_span.five_hour", weekly: "limits.bar_span.week",
-  model_weekly: "limits.bar_span.week", monthly: "limits.bar_span.month", spend: "limits.bar_span.spend" };
 const WINDOW_ORDER = { five_hour: 0, weekly: 1, model_weekly: 2, monthly: 3, spend: 4 };
 
 export const appName = (id) => (Object.hasOwn(APPS, id) ? t(APPS[id].name) : String(id));
@@ -55,7 +53,7 @@ export function appLimitRows(payload) {
       id: item.id,
       bars,
       used,
-      remaining: Math.round((100 - used) * 10) / 10,
+      remaining: leftPercent(used),
       window: worst.window,
       resetsAt: worst.resetsAt,
       limitReached: bars.some((bar) => bar.limitReached),
@@ -71,12 +69,12 @@ export function chipRow(rows) {
   return best;
 }
 
-// The whole window description is available to assistive technology and on hover.
+// The whole window description is available to assistive technology and on hover. GUI5-T70: with the names of the windows and
+// of agy's groups that the rest of the page uses (quota-text.js).
 export function barAria(row, bar) {
   const app = appName(row.id);
-  const group = bar.group ? t("limits.bar_group", { app, group: bar.group }) : app;
-  const window = Object.hasOwn(WINDOW_KEYS, bar.window) ? t(WINDOW_KEYS[bar.window]) : String(bar.window || "");
-  const detail = t("limits.bar_aria", { app: group, window, percent: percentText(bar.used) });
+  const group = bar.group ? t("limits.bar_group", { app, group: groupLabel(bar.group) }) : app;
+  const detail = t("limits.bar_aria", { app: group, window: windowLabel(bar.window), percent: percentText(bar.used) });
   const date = bar.resetsAt ? new Date(bar.resetsAt) : null;
   if (!date || Number.isNaN(date.getTime())) return detail;
   const time = date.toLocaleTimeString(currentLanguage(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });

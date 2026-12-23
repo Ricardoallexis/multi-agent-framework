@@ -12,7 +12,7 @@ import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { appLimitRows, appName, barAria, chipRow, rowAria } from "./limits-chip-model.js";
-import { percentText } from "./quota-text.js";
+import { groupLabel, percentText } from "./quota-text.js";
 import { navigate } from "./route.js";
 import { Icon } from "./ui/icon.js";
 
@@ -26,7 +26,7 @@ function QuotaRow({ row }) {
       const showGroup = bar.group && bar.group !== group;
       group = bar.group;
       const label = barAria(row, bar);
-      return html`${showGroup && html`<div class="quota-group">${bar.group}</div>`}
+      return html`${showGroup && html`<div class="quota-group">${groupLabel(bar.group)}</div>`}
         <progress class=${"limit-bar" + (bar.limitReached ? " full" : bar.warning ? " warn" : "")} max="100" value=${bar.used}
           aria-label=${label} title=${label}></progress>`;
     })}

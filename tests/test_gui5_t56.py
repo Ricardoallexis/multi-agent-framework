@@ -122,9 +122,9 @@ def test_the_summary_names_each_role_the_folder_every_measured_quota_with_its_ag
     # The app's own default model is said as such; an app with no measurement is «Not available», never 0 %.
     assert en["defaults"]["roles"][0][2] == "Codex · the app's default model"
     assert en["defaults"]["roles"][2][2] == "Claude · the app's default model"
-    assert en["defaults"]["quotas"][1] == ["claude_cli", "Claude", "Not available", "Age unknown: it may be out of date"]
+    assert en["defaults"]["quotas"][1] == ["claude_cli", "Claude", "Not available", ""]
     assert en["defaults"]["ready"] is True                                       # no measurement is a fact, not a wait
-    assert en["noRow"][1] == ["antigravity_cli", "Antigravity (agy)", "Not available", "Age unknown: it may be out of date"]
+    assert en["noRow"][1] == ["antigravity_cli", "Antigravity (agy)", "Not available", ""]
     for lang in (en, es):
         for name in ("full", "defaults", "sameApp"):
             assert not any(ZERO.search(q[2]) for q in lang[name]["quotas"]), name
@@ -182,8 +182,8 @@ CONFIRM = r"""
 """
 
 EXPECTED_QUOTA = [
-    ["Cuota de Codex", "Semana: 62 % usado (queda 38 %) · Medida hace 3 horas: puede no estar al día"],
-    ["Cuota de Copilot", "Cinco horas: 20 % usado (queda 80 %) · Mes: 40 % usado (queda 60 %) · Edad desconocida: puede no estar al día"],
+    ["Cuota de Codex", "Semana: 62 % usado (queda 38 %)", "Medida hace 3 horas: puede no estar al día"],
+    ["Cuota de Copilot", "Cinco horas: 20 % usado (queda 80 %)", "Mes: 40 % usado (queda 60 %)", "Edad desconocida: puede no estar al día"],
 ]
 
 
@@ -314,7 +314,7 @@ def test_while_the_folder_or_the_apps_are_read_a_reopened_chat_cannot_confirm_by
         assert word not in reading["text"], word
     assert [row[0] for row in reading["facts"]] == ["Autor", "Análisis de la revisión", "Revisor", "Vueltas de cambios"]
     assert out["appsOnly"]["disabled"] is True and out["appsOnly"]["posts"] == 0
-    assert out["appsOnly"]["statuses"] == ["Leyendo la carpeta y la cuota…"]
+    assert out["appsOnly"]["statuses"] == ["Leyendo la carpeta…"]
     assert out["ready"]["statuses"] == [] and out["ready"]["facts"][3] == ["Carpeta y permiso",
                                                                             "site (Puede editar)D:\\Projects\\Clients\\Example\\site"]
     assert out["ready"]["facts"][4:6] == EXPECTED_QUOTA

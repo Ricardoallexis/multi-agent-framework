@@ -91,8 +91,8 @@ def test_active_activation_status_reuses_recent_raw_detection(tmp_path):
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
-@pytest.mark.parametrize("language,label", [("en-US", "Codex CLI, 5 hours: 3 % used, resets at 03:01"),
-                                            ("es-MX", "Codex CLI, 5 horas: 3 % usado, se reinicia a las 03:01")])
+@pytest.mark.parametrize("language,label", [("en-US", "Codex CLI, Five hours: 3 % used, resets at 03:01"),
+                                            ("es-MX", "Codex CLI, Cinco horas: 3 % usado, se reinicia a las 03:01")])
 def test_limit_bars_ordered_and_named(language, label):
     out = node("""
       const rows=m.appLimitRows({connections:[

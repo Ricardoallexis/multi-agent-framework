@@ -76,8 +76,8 @@ def test_popover_bar_names_in_spanish_include_window_and_reset():
       console.log(JSON.stringify({ copilot: m.barAria(rows.copilot_cli, rows.copilot_cli.bars[0]),
         agy: m.barAria(rows.antigravity_cli, rows.antigravity_cli.bars[0]), aria: m.rowAria(rows.copilot_cli) }));
     """)
-    assert out["copilot"] == "Copilot CLI, mes: 72 % usado, se reinicia a las 21:00"
-    assert out["agy"] == "Antigravity (agy), Gemini, 5 horas: 100 % usado"
+    assert out["copilot"] == "Copilot CLI, Mes: 72 % usado, se reinicia a las 21:00"
+    assert out["agy"] == "Antigravity (agy), Gemini, Cinco horas: 100 % usado"
     assert out["aria"] == "Copilot CLI: 72 % usado"
 
 
@@ -88,8 +88,8 @@ def test_popover_bar_names_follow_the_active_language():
       console.log(JSON.stringify({ copilot: m.barAria(rows.copilot_cli, rows.copilot_cli.bars[0]),
         agy: m.barAria(rows.antigravity_cli, rows.antigravity_cli.bars[0]) }));
     """, lang="en-US")
-    assert out["copilot"] == "Copilot CLI, month: 72 % used, resets at 21:00"
-    assert out["agy"] == "Antigravity (agy), Gemini, 5 hours: 100 % used"
+    assert out["copilot"] == "Copilot CLI, Month: 72 % used, resets at 21:00"
+    assert out["agy"] == "Antigravity (agy), Gemini, Five hours: 100 % used"
 
 
 @needs_node

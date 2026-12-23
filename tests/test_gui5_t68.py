@@ -427,7 +427,7 @@ def test_each_typed_request_reads_the_quota_again_and_an_old_answer_never_covers
     out = chat(r"""
       chainApps();
       const reads = () => calls.filter((call) => call.path === "/gui/api/connections").length;
-      const quotaIn = (root) => (facts(root) || []).filter((row) => row[0] === "Cuota de Copilot").map((row) => row[1])[0] ?? null;
+      const quotaIn = (root) => (facts(root) || []).filter((row) => row[0] === "Cuota de Copilot").map((row) => row.slice(1).join(" "))[0] ?? null;
       const withCopilot = (used) => ({ connections: [api.connections[0], measured(copilotRow, [{ window: "monthly", used_percent: used }], agoIso(1))] });
       const root = await open({ lang: "es" });
       await waitGhost(root, "Sí, lo acepto");
@@ -448,7 +448,7 @@ def test_each_typed_request_reads_the_quota_again_and_an_old_answer_never_covers
       };
       await say(root, "que lo revise Copilot");
       await pause(60);
-      const reading = { says: root.textContent.includes("Leyendo la carpeta y la cuota…"), plan: Boolean(plan(root)) };
+      const reading = { says: root.textContent.includes("Leyendo la cuota…"), plan: Boolean(plan(root)) };
       await say(root, "que lo revise Copilot");
       await waitUntil(() => (quotaIn(root) || "").includes("91 %"), 5000, "the new figure");
       old.open();
@@ -682,7 +682,7 @@ def test_on_the_real_server_the_first_review_shows_and_is_followed_while_it_runs
       render(null, root);
     """, tmp_path)
     for seen in (out["sent"], out["first"]):
-        assert seen["line"] and seen["line"].startswith("Antigravity está revisando…"), seen
+        assert seen["line"] and seen["line"].startswith("Antigravity (agy) está revisando…"), seen
         assert seen["stop"] is True and seen["plan"] is False and "aceptas" not in seen["accept"] and seen["error"] is None
     assert out["first"]["reads"] == 1
     assert out["yes"]["state"] == "submitted" and "Hay una revisión en marcha" in out["yes"]["note"]
@@ -819,7 +819,7 @@ def test_stop_is_visible_and_44_pixels_high_while_the_first_review_runs(agy, liv
         capture_output=True, text=True, encoding="utf-8", timeout=120, env=os.environ.copy())
     assert done.returncode == 0, done.stderr
     for seen in json.loads(done.stdout):
-        assert seen["line"].startswith("Antigravity está revisando…") and seen["panel"] is False, seen
+        assert seen["line"].startswith("Antigravity (agy) está revisando…") and seen["panel"] is False, seen
         assert "aceptas" not in seen["accept"], seen
         width, height, left, right = seen["stop"]
         assert width >= 44 and height >= 44 and left >= 0 and right >= 0 and seen["onTop"] is True, seen

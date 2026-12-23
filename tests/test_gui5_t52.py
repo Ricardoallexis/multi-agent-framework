@@ -167,7 +167,7 @@ def test_a_question_before_review_stays_in_work_and_later_change_starts_a_topic(
       let topic = "";
       for (const node of children) {
         if (node.getAttribute?.("class")?.includes("ns-topic-heading")) topic = node.textContent;
-        if (node.getAttribute?.("class")?.includes("ns-user")) rows.push({ text: node.textContent, topic });
+        if (/ns-user|ns-round-note/.test(node.getAttribute?.("class") || "")) rows.push({ text: node.textContent, topic });
       }
       console.log(JSON.stringify(rows));
       render(null, root);
@@ -199,7 +199,7 @@ def test_requested_changes_start_at_the_first_round_of_the_chain():
       let headings = 0;
       for (const node of byClass(root, "ns-thread").childNodes) {
         if (node.getAttribute?.("class")?.includes("ns-topic-heading")) { topic = node.textContent; headings += 1; }
-        if (node.getAttribute?.("class")?.includes("ns-user")) rows.push({ text: node.textContent, topic });
+        if (/ns-user|ns-round-note/.test(node.getAttribute?.("class") || "")) rows.push({ text: node.textContent, topic });
       }
       console.log(JSON.stringify({ rows, headings }));
       render(null, root);
