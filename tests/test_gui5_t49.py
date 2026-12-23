@@ -395,7 +395,8 @@ SCENE = REVIEW_SCENE + r"""
     await waitUntil(() => box(root).value === text, 5000, "the suggestion written in the box");
     return text;
   };
-  const plan = (root) => byClass(root, "ns-chain-plan");
+  const plan = (root) => allElements(root).find((node) =>
+    hasClass(node, "ns-chain-plan") && node.getAttribute?.("role") === "group") ?? null;
   const note = (root) => byClass(root, "ns-review-note");
   const chainRow = (root) => byClass(root, "ns-chain-line");
   const linksIn = (node) => (node ? allElements(node).filter((item) => item.localName === "a")
@@ -468,6 +469,22 @@ def test_a_short_read_only_result_asks_in_one_line_and_the_gray_yes_is_written_w
     assert out["posts"] == [{"action": "accept", "expected_revision": 9}] and out["writes"] == 1
     assert "Dado por bueno" in out["done"]
     assert out["ghost"] != "Sí, lo acepto" and out["hint"] is None          # decided: nothing left to suggest
+
+
+@needs_node
+def test_typed_review_plan_selector_ignores_the_panel_plan():
+    out = scene(r"""
+      const root = document.createElement("div");
+      const panelPlan = document.createElement("div");
+      panelPlan.setAttribute("class", "ns-chain-plan");
+      root.appendChild(panelPlan);
+      const typedPlan = document.createElement("div");
+      typedPlan.setAttribute("class", "ns-chain-plan");
+      typedPlan.setAttribute("role", "group");
+      root.appendChild(typedPlan);
+      console.log(JSON.stringify({ selected: plan(root) === typedPlan }));
+    """)
+    assert out["selected"] is True
 
 
 @needs_node

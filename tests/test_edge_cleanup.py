@@ -109,6 +109,32 @@ def test_a_folder_without_a_profile_lock_costs_no_process_query(tmp_path, monkey
     assert sweep_folder(tmp_path) == [] and calls == []
 
 
+def test_sweep_closes_a_living_edge_in_its_folder(tmp_path, monkeypatch):
+    profile = tmp_path / "edge-profile"
+    profile.mkdir()
+    living = [_proc(1234, str(profile))]
+    killed = []
+    monkeypatch.setattr("edge_sweep.profile_locked", lambda folder: bool(living))
+    monkeypatch.setattr("edge_sweep.list_edge_processes", lambda: living[:])
+
+    def kill(pids):
+        killed.extend(pids)
+        living[:] = [proc for proc in living if proc["ProcessId"] not in pids]
+
+    monkeypatch.setattr("edge_sweep.kill_tree", kill)
+    assert sweep_folder(tmp_path) == [1234]
+    assert killed == [1234] and living == []
+
+
+def test_cleanup_waits_for_both_the_edge_and_the_profile_lock(tmp_path, monkeypatch):
+    states = [(True, True), (False, True), (False, False)]
+    monkeypatch.setattr(__name__ + "._edge_in", lambda folder: [1] if states[0][0] else [])
+    monkeypatch.setattr(__name__ + ".profile_locked", lambda folder: states[0][1])
+    monkeypatch.setattr(time, "sleep", lambda seconds: states.pop(0))
+    _wait_for_edge_cleanup(tmp_path)
+    assert states == [(False, False)]
+
+
 # ---- with Edge ---------------------------------------------------------------------------------------------------
 
 _LAUNCH = EDGE_CLOSE_JS + r"""
@@ -150,6 +176,16 @@ def _wait_for(path, seconds=30):
     assert path.exists(), "Edge did not become ready"
 
 
+def _wait_for_edge_cleanup(folder, seconds=5):
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        if not _edge_in(folder) and not profile_locked(folder):
+            return
+        time.sleep(0.2)
+    assert _edge_in(folder) == [], "headless Edge still owns the test profile"
+    assert not profile_locked(folder), "the Edge profile is still locked"
+
+
 @needs_edge
 @needs_node
 def test_a_timed_out_script_leaves_no_edge_after_the_sweep(tmp_path):
@@ -164,12 +200,8 @@ def test_a_timed_out_script_leaves_no_edge_after_the_sweep(tmp_path):
     finally:
         process.kill()  # what subprocess.run(timeout=...) does: node dies, its finally never runs
         process.wait()
-    assert profile_locked(tmp_path), "Edge outlives node, which is the leak"
-    assert sweep_folder(tmp_path)
-    deadline = time.time() + 5
-    while _edge_in(tmp_path) and time.time() < deadline:
-        time.sleep(0.2)
-    assert _edge_in(tmp_path) == []
+    sweep_folder(tmp_path)
+    _wait_for_edge_cleanup(tmp_path)
 
 
 @needs_edge

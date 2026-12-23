@@ -8,6 +8,7 @@ apps are never measured twice. Doubles stand in for the CLIs and the quota reade
 """
 from __future__ import annotations
 
+import http.server
 import json
 import os
 import shutil
@@ -34,6 +35,12 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 APPS_JS = STATIC_DIR / "extensions" / "apps"
 JS = STATIC_DIR / "js"
 CANONICAL = ("claude", "codex", "copilot", "agy")
+
+
+class _AssetServer(http.server.ThreadingHTTPServer):
+    # Edge loads the module graph in parallel; the default backlog of five can reset connections under load.
+    request_queue_size = 128
+    daemon_threads = True
 
 
 # --- doubles ----------------------------------------------------------------------------------------------------------------
@@ -1306,9 +1313,13 @@ def test_each_card_changes_by_itself_when_its_own_check_ends():
     assert out["retry"] is True and "Did not respond in time" in out["last"]
 
 
+def test_asset_server_has_capacity_for_parallel_browser_module_requests():
+    assert _AssetServer.request_queue_size >= 64
+    assert _AssetServer.daemon_threads is True
+
+
 @needs_edge
 def test_in_edge_an_app_card_changes_by_itself_without_reloading_the_page(tmp_path):
-    import http.server
     import functools
     from edge_gate import EDGE_CLOSE_JS
 
@@ -1354,8 +1365,9 @@ def test_in_edge_an_app_card_changes_by_itself_without_reloading_the_page(tmp_pa
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    server = _AssetServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
     script = EDGE_CLOSE_JS + r"""
       import { spawn } from "node:child_process";
       import { createServer } from "node:net";
@@ -1417,6 +1429,7 @@ def test_in_edge_an_app_card_changes_by_itself_without_reloading_the_page(tmp_pa
     finally:
         server.shutdown()
         server.server_close()
+        server_thread.join()
     assert done.returncode == 0, done.stderr
     result = json.loads(done.stdout)
     assert all("Checking" in card for card in result["first"])
