@@ -560,6 +560,7 @@ export default {
   "new_session.chain_stop.no_read_only": "It did not start: that app cannot guarantee a read-only review. Choose another app.",
   "new_session.chain_stop.restart": "It stopped: the program was restarted. No step starts again by itself; ask again if you want.",
   "new_session.chain_stop.start_refused": "The review could not start. Nothing is running; you can ask again.",
+  "new_session.chain_stop.no_free_place": "It stopped before a step: there was no free place to run it, because other tasks were using the limit of runs at once. Nothing was started and nothing starts later by itself. When one of them ends, decide with what you have here or ask again.",
   "new_session.chain_stop.reviewer_blocked": "It stopped: {reviewer} could not finish its review because something blocked it. Open the review to see why.",
   "new_session.chain_stop.reviewer_failed": "It stopped: the review by {reviewer} failed. You can ask for another review.",
   "new_session.chain_stop.reviewer_unknown": "It stopped: {reviewer} gave no clear verdict. Read its review and decide.",

@@ -240,7 +240,7 @@ const NO_TARGET = new Set(["alguien", "otro", "otra", "otros", "alguna", "algun"
 export const REVIEW_ROUNDS_MAX = 5;
 // The causes a review chain stops for (multiagent/services/review_chain.py and the review route); each has its sentence.
 export const CHAIN_STOP_REASONS = ["sensitive_path", "quota", "quota_warning", "permission", "out_of_plan", "no_read_only", "restart",
-  "start_refused", "reviewer_blocked", "reviewer_failed", "reviewer_unknown", "author_blocked", "author_failed", "stopped_by_person", "failed"];
+  "start_refused", "no_free_place", "reviewer_blocked", "reviewer_failed", "reviewer_unknown", "author_blocked", "author_failed", "stopped_by_person", "failed"];
 const CHAIN_RUNNING_STEPS = ["reviewing", "analyzing", "applying"];
 export const chainRunning = (chain) => Boolean(chain) && !chain.stop && CHAIN_RUNNING_STEPS.includes(chain.step);
 

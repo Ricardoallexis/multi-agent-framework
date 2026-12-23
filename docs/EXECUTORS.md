@@ -435,8 +435,14 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   `resume_task`, `resume_due`, the hand-off and any other `run_task` still get `executor_paused` (409, with `pause_seq` in
   the details). `quota_pause_seq` without `accept_quota_warning: true`, or not a positive integer, is a 422. With
   `accept_on_confirm` the plan freezes that choice when the chain is confirmed and its steps are launched with
-  `accept_quota_warning: true`. Either way 0% stops the chain with `quota`, and so does a pause already in force when a
-  step starts. Only agy reads the acceptance: the limits of the other apps always stop the chain with `quota`.
+  `accept_quota_warning: true`. Either way 0% stops the chain with `quota`, and so does a pause already in force when an
+  automatic step starts. Only agy reads the acceptance: the limits of the other apps always stop the chain with `quota`.
+- **A click that cannot start, and a step with no free place (ORQ-T75).** If the app cannot start when the person accepts
+  the warning (a newer pause, off, not activated), `chain/continue` answers 409 with that cause and the chain stays in
+  `quota_warning`; a start that fails after the click, gets no free place (`waiting_turn`), or is cut by a restart goes
+  back to `quota_warning` too, for another click or «Stop». An automatic step that gets no free place stops the chain with
+  `no_free_place`; nothing starts when the place is free again. The click also needs the author `submitted` at the attempt
+  that the waiting review or analysis was made for; otherwise the chain stops with `out_of_plan` and nothing starts.
 - **The first review and the next steps under 10% (ORQ-T73b).** The first review of a chain under agy's pause floor also
   waits for the person (`quota_warning`): the GUI review route answers the same 409 `limit_reached` but keeps that
   reviewer paused with its own hold (any other refusal still cancels it), and the click relaunches it once with its

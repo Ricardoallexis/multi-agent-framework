@@ -560,6 +560,7 @@ export default {
   "new_session.chain_stop.no_read_only": "No empezó: esa app no puede garantizar una revisión de solo lectura. Elige otra app.",
   "new_session.chain_stop.restart": "Se detuvo: el programa se reinició. Ningún paso vuelve a empezar solo; pídelo otra vez si quieres.",
   "new_session.chain_stop.start_refused": "La revisión no pudo empezar. No hay nada en marcha; puedes pedirla otra vez.",
+  "new_session.chain_stop.no_free_place": "Se detuvo antes de un paso: no había una plaza libre, porque otras tareas ocupaban el límite de ejecuciones a la vez. Nada se lanzó ni empieza solo después. Cuando termine alguna, decide con lo que tienes aquí o pídelo otra vez.",
   "new_session.chain_stop.reviewer_blocked": "Se detuvo: {reviewer} no pudo terminar su revisión porque algo la bloqueó. Abre la revisión para ver por qué.",
   "new_session.chain_stop.reviewer_failed": "Se detuvo: la revisión de {reviewer} falló. Puedes pedir otra revisión.",
   "new_session.chain_stop.reviewer_unknown": "Se detuvo: {reviewer} no dio un veredicto claro. Lee su revisión y decide.",

@@ -361,6 +361,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- ORQ-T75: A review chain that waits at agy's quota warning keeps waiting, with both buttons, when your click cannot start its step (another pause, the app is off, no free place, a restart). It never reviews or analyzes an older attempt of the work, says when an automatic step found no free place, and «Stop» also cancels the round that waits. A chain plan is saved only for a result that can be reviewed, and a plan still open is never used for a different confirmation.
 - ORQ-T74: With the availability policy on, a review chain no longer stops as failed while its reviewer, the author's analysis or a round of changes still works in the background; it goes on once, when that step really ends.
 - GUI5-T57: In the chat, an older read of the folder and the quota no longer replaces a newer one before you confirm, and the reason to confirm says when the folder could not be read instead of leaving its name empty.
 - CI-T07: The browser tests no longer fail because of the machine: the Edge cleanup test accepts a browser that already closed by itself and waits until no process and no profile lock remain, the app-card test serves its modules with a larger connection queue, and the typed review-plan test reads the typed plan, not the panel one.
