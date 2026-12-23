@@ -5,6 +5,14 @@
 // Strict JSON under the rules of help-text.js: { title, hint, more }, keys as the views pass them to <Help topic=...>.
 
 export const HELP = {
+  "chat.clear": {
+    "title": "Empty this chat",
+    "hint": "Start a fresh chat with the same app and folder.",
+    "more": [
+      "The previous chat stays saved and can still be opened.",
+      "If the app is working, it continues in that chat while you start a new one."
+    ]
+  },
   "open.claude": {
     "title": "Open in Claude",
     "hint": "Open this session in the Claude desktop app.",

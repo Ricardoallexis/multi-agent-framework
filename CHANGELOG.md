@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- GUI5-T62: Empty an app chat with `/clear`, `/limpiar` or «Empty this chat» in the «＋» menu. A clean chat opens with the same app, model, effort and folder, the previous one stays saved with a link to it, and an app that was working goes on.
 - ORQ-T77: Added privacy-checked context for continuing a GUI executor chat with another app or model, idempotent continuation links, and a guarded way to stop waiting for quota.
 - GUI5-T61: Added the rules and the English and Spanish texts for continuing an app chat with another app or model: what the new app receives, whether it fits, when a running review blocks the change, the quota of the chosen model and the `/clear` command. No screen uses them yet.
 - GUI5-T49: A finished app chat is answered by writing: a gray suggestion in the box accepts the result or asks another app or model for a review, one confirmation line starts the review chain with its rounds and turn limit, and the author's analysis, each step and every stop reason show as chat lines. The «Ask another app to review» panel also has the author sum the review up. Fixed a reviewer-poll race that failed one GUI5-T40 test on Linux CI.

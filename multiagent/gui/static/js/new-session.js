@@ -10,6 +10,7 @@
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { launchWithClick } from "./launch-click.js";
+import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -629,7 +630,9 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
       setList({ folders, error: null });
       if (onList) onList(folders);
       // The chosen folder is shown as the list has it now (moved, unplugged or gone from the list).
-      if (folder) onFolder(folders.find((item) => item.id === folder.id) || null);
+      // GUI5-T62: the folder of the chat before (`note`) that is not in it stays, with its reason, until the person chooses.
+      const now = folder ? folders.find((item) => item.id === folder.id) || null : null;
+      if (folder && (now || !folder.note)) onFolder(now);
     } catch (failure) { if (alive.current) setList((current) => ({ folders: current.folders || [], error: asError(failure) })); }
   }
   function toggle() {
@@ -697,7 +700,7 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
       <summary><span class="ns-folder-warn-line">${warnings.length > 1
         ? t("new_session.folder_warnings_count", { count: warnings.length, first: shortLines[0] || "" }) : shortLines[0] || warnings[0]}</span></summary>
       ${warnings.map((line) => html`<p key=${line}>${line}</p>`)}</details>`}
-    ${unavailable && html`<p class="ns-folder-unavailable" role="status">${folderUnavailableText(folder)}</p>`}
+    ${unavailable && html`<p class="ns-folder-unavailable" role="status">${folder.note || folderUnavailableText(folder)}</p>`}
     ${ask && folder && html`<div class="ns-folder-confirm" role="group" aria-label=${t("new_session.folder_write_title", { name })}>
       <p>${t("new_session.folder_write_note", { name })}</p>
       ${folderFrameworkRisk(ask) && html`<p><strong>${t("new_session.folder_write_framework_risk")}</strong></p>`}
@@ -716,7 +719,7 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
       <div class="ns-folder-wrap">
         <button type="button" ref=${button} class="ns-folder-btn" title=${folder ? folder.path : null}
           aria-expanded=${open ? "true" : "false"} ...${helpFor("chat.folder")} onClick=${toggle}>
-          <span class="ns-folder-btn-label">${folderButtonText(folder)}</span>
+          <span class="ns-folder-btn-label">${folderButtonText(name ? folder : null)}</span>
           ${folder && html`<span class="sr-only">${folder.path}</span>`}
           <span class="ns-folder-chevron" aria-hidden="true"></span>
         </button>
@@ -911,8 +914,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false,
-  suggestion = "", suggestionHint = "", extraMenu = null }) {
-  const onSubmit = folderBlocked ? () => {} : submitTask;
+  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null }) {
+  // GUI5-T62: a folder that cannot be reached stops every message, not «/clear» in the chat of an app (it sends nothing).
+  const onSubmit = folderBlocked ? (value) => { if (executorActive && parseClearCommand(value)) submitTask(value); } : submitTask;
   // UX-T07: simple mode has no mode select (the office decides the mode), plain names in «＋», and the board project only
   // with an office chosen (only the Coordinator uses it).
   const simpleBox = currentMode() === "simple";
@@ -928,7 +932,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
   const plusStarters = showStarters && !simpleBox;
   const extras = Array.isArray(extraMenu) ? extraMenu : [];
-  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0;
+  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0 || Boolean(onClear);
   const ghost = suggestion && !task && !disabled ? suggestion : "";
   useEffect(() => {
     const box = textarea.current;
@@ -998,6 +1002,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
           ${extras.map((item) => html`<button key=${item.id} type="button" ...${helpFor("chat.box_menu", { scope: "decision-" + item.id })}
             onClick=${() => { setMenuOpen(false); item.run(); }}>${item.label}</button>
           <${Help} topic="chat.box_menu" compact=${true} scope=${"decision-" + item.id} />`)}
+          ${onClear && html`<button type="button" ...${helpFor("chat.clear")}
+            onClick=${() => { setMenuOpen(false); onClear(); }}>${t("chat_switch.plus_clear")}</button>
+            <${Help} topic="chat.clear" compact=${true} />`}
           ${allowExecutor && html`<button type="button" disabled=${executorActive && !simpleBox} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${simpleBox
               ? t(executorActive ? "new_session.use_model_instead" : "new_session.use_app_instead") : t("new_session.use_executor")}</button>
@@ -2529,6 +2536,14 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
   </div>`;
 }
 
+// GUI5-T62: what the new chat says after the old one was emptied: what stays, whether the old app goes on, and its address.
+function ClearedNotice({ notice }) {
+  return html`<p class="notice ns-cleared-notice" role="status">${[t("chat_switch.cleared_notice"),
+    ...(notice.running ? [t("chat_switch.cleared_running_note")] : [])].join(" ") + " "}${notice.taskId && html`<a
+    href=${execThreadHref(notice.taskId)}>${t("chat_switch.cleared_open_old")}</a>`}</p>`;   // no address without a launch name
+
+}
+
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
 // GUI5-T30: the same screen as the single session with a model. The executors, the model and the effort live in the pill's
 // popover. The tracking card names the state and the last attempt in plain words; the raw values stay under «Technical
@@ -2544,16 +2559,16 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
 function SingleExecutorSession({
   token, mock, connections, connectionLoading, connectionError, onRetry, onBack,
   task, onTaskChange, project, projects, onProject, onMode, onForm,
-  initialExecutorId = "", onSwitchModel = null, officeControl = null, folder = null, folderControl = null,
+  initialExecutorId = "", fresh = null, onFreshTaken = null, onFreshChat = null, onSwitchModel = null, officeControl = null, folder = null, folderControl = null,
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
   notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
   reopenId = "",   // GUI5-T39b: the task of a launch whose chat is opened again from its address; it only reads
   onNoApp = null,   // UX-T07: simple mode found no active app, so the screen with a model takes over
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
-  const [executorId, setExecutorId] = useState(initialExecutorId);
-  const [model, setModel] = useState("");
-  const [effort, setEffort] = useState("");
+  const [executorId, setExecutorId] = useState(fresh?.executorId || initialExecutorId);   // GUI5-T62: `fresh`: the chat emptied before
+  const [model, setModel] = useState(fresh?.model || "");
+  const [effort, setEffort] = useState(fresh?.effort || "");
   const [composer, setComposer] = useState({ options: [], loading: !reopenId, error: null });
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2782,6 +2797,18 @@ function SingleExecutorSession({
     if (taskState === "submitted") setApplyIssue("");      // not at «running»: the click's own run may be refused right after
   }, [taskState]);
   useEffect(() => () => { statusReads.current.chat = null; }, []);
+  // GUI5-T62: the notice of the chat just emptied ({taskId, running}), and whether this screen was left: a launch POST that
+  // ends after that writes nothing in the next chat. The notice goes with the next message (post below) or with this screen; the
+  // choice is taken once, so a later screen never starts with it. Last, for the same reason.
+  const [clearNotice, setClearNotice] = useState(fresh?.notice || null);
+  const leftChat = useRef(false);
+  useEffect(() => () => { leftChat.current = true; }, []);
+  useEffect(() => {
+    if (!fresh) return;
+    if (onFreshTaken) onFreshTaken();
+    composerInput()?.focus?.({ preventScroll: true });
+  }, []);
+  useEffect(() => { if (clearNotice) composerInput()?.focus?.({ preventScroll: true }); }, [clearNotice]);
 
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
@@ -2901,6 +2928,7 @@ function SingleExecutorSession({
     const ref = newLaunchRef();
     const clickedAt = Date.now();
     setRun({ ref, clickedAt });
+    setClearNotice(null);                              // GUI5-T62: the new chat has begun
     setTracking({ data: null, error: null });
     setReady(false);
     setBusy(true);
@@ -2912,6 +2940,11 @@ function SingleExecutorSession({
       // GUI5-T39c: sent; the server makes the task before it starts the app, so the sidebar's read (debounced) finds it.
       publishLocal(notice);
       const result = await request;
+      if (leftChat.current) {                        // GUI5-T62: the person left: only what the next launch reads is kept
+        writeNewSessionExecutor(executorId);
+        if (onLaunched) onLaunched(true);
+        return;
+      }
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
       setLaunched({ task_id: result.task_id, launch: result.launch });
@@ -2919,6 +2952,7 @@ function SingleExecutorSession({
       writeNewSessionExecutor(executorId);   // UX-T07: the next «New session» opens on this app
       if (onLaunched) onLaunched();
     } catch (failure) {
+      if (leftChat.current) { publishLocal(notice); return; }   // GUI5-T62: the row of a refused launch still goes at once
       const err = asError(failure);
       setLaunchError(err);
       if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, connections));
@@ -2930,7 +2964,7 @@ function SingleExecutorSession({
       publishLocal(notice);                          // GUI5-T39c: a refused launch is no row of the history
     } finally {
       posting.current = false;
-      setBusy(false);
+      if (!leftChat.current) setBusy(false);
     }
   }
 
@@ -3071,6 +3105,9 @@ function SingleExecutorSession({
   // GUI5-T38: «↑» or Enter. The text moves to the bubble and the box empties; the card shows when a reason asks for it,
   // otherwise this send is the approval and the launch starts now.
   function send(value) {
+    // GUI5-T62: «/clear» goes first: below, any text may be the answer to a review. It is never sent.
+    const entered = typeof value === "string" ? value : canFollow ? followText : task;
+    if (parseClearCommand(entered)) { clearChat({ draft: "", notice: true }); return; }
     if (canFollow) {   // UX-T16b: the box of a finished chat sends a follow-up (the same approval rules as the first send)
       const followUp = (typeof value === "string" ? value : followText).trim();
       if (!followUp) { decisionHub.current?.enter(); return; }   // GUI5-T49: Enter alone confirms the review line that waits
@@ -3095,9 +3132,24 @@ function SingleExecutorSession({
     else post(text, false);
   }
 
-  function startOver() {   // GUI5-T30: after a launch, a clean screen with the same executor, model and effort
+  // GUI5-T62: the one way to a clean chat with the same app, model, effort and folder: «/clear», «Empty this chat» and «Start
+  // over» (GUI5-T30; without the notice). A reopened chat, or one whose launch POST is still open, gives its place to a new
+  // screen (NewSession.startFreshChat); any other is emptied here. Nothing is stopped and the old chat stays at its address.
+  function clearChat({ draft = "", notice = true } = {}) {
+    const oldId = followId || reopenId;
+    if (!oldId && !run && !launched) { onTaskChange(""); setEarly(false); return; }
+    const block = switchBlock({ taskState, attempt: tracking.data?.task?.attempt, chain: tracking.data?.chain, review: tracking.data?.review });
+    const working = !stoppedNow && (busy || posting.current || (Boolean(block) && tracking.data?.chain?.stop !== "quota_warning"));
+    if (reopenId || busy || posting.current) {
+      leftChat.current = true;
+      if (onFreshChat) onFreshChat({ executorId: chatRequest?.executor_id || executorId,
+        model: chatRequest?.model || model, effort: chatRequest?.effort || effort,
+        folderId: chatRequest ? chatRequest.folder_id || "" : folder?.id || "", draft,
+        notice: notice ? { taskId: oldId, running: working } : null });
+      return;
+    }
     setChoiceInfoOpen(false);
-    if (reopenId) { navigate(NEW_SECTION); return; }   // GUI5-T39b: a reopened chat goes back to «#new»
+    setClearNotice(notice ? { taskId: oldId, running: working } : null);
     setLaunched(null);
     setRun(null);
     setTracking({ data: null, error: null });
@@ -3105,7 +3157,8 @@ function SingleExecutorSession({
     setSentTask("");
     setLaunchError(null);
     setLimitNotice(null);
-    onTaskChange("");
+    onTaskChange(draft);
+    setEarly(false);
     setFollowText("");                 // UX-T16b
     setFollowDraft(null);
     setFollowSent(null);
@@ -3114,7 +3167,10 @@ function SingleExecutorSession({
     setRoundCard(null);                // GUI5-T72
     setApplyIssue("");
     followGate.current = null;
+    statusReads.current.chat = null;
   }
+
+  function startOver() { clearChat({ draft: "", notice: false }); }
 
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity (agy)",
@@ -3176,7 +3232,7 @@ function SingleExecutorSession({
   // GUI5-T38: «Where» names what a send approves; the quota only with a real figure («X % used (Y % left)»), never «0 %».
   // GUI5-T39b: a reopened chat approves nothing: «Where» names only what its launch used, with no quota.
   const whereSummary = reopenId ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
-    folder ? folderExecutorWhereText(folder) : t("new_session.where_folder_none")].filter(Boolean).join(" · ");
+    !folder ? t("new_session.where_folder_none") : folder.name || folder.path ? folderExecutorWhereText(folder) : ""].filter(Boolean).join(" · ");
   const executorControl = launched ? html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
     <button type="button" id="ns-executor-trigger" class="ns-auto-trigger"
       title=${t("new_session.chat_choice_locked")} aria-expanded=${choiceInfoOpen ? "true" : "false"} ...${helpFor("chat.executor_launch")}
@@ -3419,6 +3475,7 @@ function SingleExecutorSession({
         onClick=${startOver}>${t("new_session.start_over")}</button>
       <${Help} topic="chat.restart" compact=${true} />
     </div>`}
+    ${clearNotice && html`<${ClearedNotice} notice=${clearNotice} />`}
     ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
     <${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
       onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
@@ -3435,6 +3492,7 @@ function SingleExecutorSession({
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       suggestion=${canFollow && answer && offerUi?.text ? offerUi.text : ""} suggestionHint=${offerUi?.hint || ""}
+      onClear=${launched || run ? () => clearChat({ draft: followDraft !== null ? followDraft : followText || task }) : null}
       extraMenu=${answer && offerUi?.menu ? offerUi.menu.split(",").map((id) => ({ id, run: () => decisionHub.current?.run(id),
         label: t({ accept: "new_session.accept", review: "new_session.review_ask", "decide-accept": "new_session.review_accept",
           "decide-changes": "new_session.review_changes" }[id]) })) : null}
@@ -3590,6 +3648,7 @@ export function NewSession({ token, mock }) {
 
   // GUI5-T27: the chosen folder is remembered by its id only (shell-state.js), never by its path; the recent list follows it.
   function chooseFolder(next) {
+    freshFolderRead.current += 1;
     setFolder(next || null);
     setFolderNotice("");
     writeNewSessionFolder(next?.id || "");
@@ -3604,13 +3663,14 @@ export function NewSession({ token, mock }) {
 
   // GUI5-T27: after a launch the folder keeps the context it used (office, area, project, mode), so one click on it brings
   // that context back. Best effort: the run is already launched, and a failure here changes nothing on the screen.
-  function saveFolderContext(context) {
+  // GUI5-T62: `left`: the person already went on to another chat, so the answer updates the list and not the chosen folder.
+  function saveFolderContext(context, left = false) {
     const chosen = folder;
     if (!chosen?.id || chosen.available === false) return;
     apiPatch(folderPath(chosen.id), token, folderContextBody(context)).then((data) => {
       const saved = data?.folder;
       if (!saved?.id) return;
-      setFolder((current) => (current?.id === saved.id ? saved : current));
+      if (!left) setFolder((current) => (current?.id === saved.id ? saved : current));
       setRecentFolders((current) => (current.folders
         ? { ...current, folders: current.folders.map((item) => (item.id === saved.id ? saved : item)) } : current));
     }, () => {});
@@ -3856,7 +3916,14 @@ export function NewSession({ token, mock }) {
     setFollowUpNotice(false);
     const resumed = resumeKind.current;   // GUI5-T27: the mode of a resumed folder, once
     resumeKind.current = null;
-    if (resumed === "single-executor") setSingleExecutorId("");
+    const fresh = runId || officeId ? null : freshChat.current;
+    freshChat.current = null;
+    if (resumed === "single-executor" && !fresh) setSingleExecutorId("");
+    if (fresh) {
+      setSessionKind("single-executor");
+      setDraft(fresh.draft);
+      return;
+    }
     setNoApp(false);
     setSessionKind(resumed || startKind(officeId, officeArea));
     if (route.kind === "office") setUnknownOfficeNotice(false);
@@ -4426,6 +4493,18 @@ export function NewSession({ token, mock }) {
     }
   }, [pendingSecret]);
 
+  // GUI5-T62: a chat emptied from its address or while its launch POST is open starts again here (startFreshChat below): what
+  // it was using, for the route effect above (freshChat, only for the address change it asks for) and for the new screen
+  // (freshChoice, until that screen takes it), and the newest read of its folder.
+  const freshChat = useRef(null);
+  const freshChoice = useRef(null);
+  const freshFolderRead = useRef(0);
+  const [, setFreshCount] = useState(0);
+  useEffect(() => {
+    freshChat.current = null;
+    if (runId || officeId) freshChoice.current = null;   // the person went elsewhere before the new screen took it
+  }, [route]);
+
   // Returns whether the starter ran (UX-T09: sending a suggestion's text clears the box only then).
   async function chooseStarter(starter) {
     if (busy) return false;
@@ -4556,6 +4635,39 @@ export function NewSession({ token, mock }) {
     if (entry) pick(entry);
   }
 
+  // GUI5-T62: a clean chat with what the old one used. Its folder is looked up in the list as it is now; until it is found, and
+  // when it cannot be, the «Folder» row says why and nothing is sent: never in another folder, nor without one unsaid.
+  function startFreshChat(choice) {
+    freshChoice.current = choice;
+    folderRestored.current = true;                   // the folder remembered from before a reload never covers this one
+    setSessionKind("single-executor");
+    setDraft(choice.draft);
+    setFolderNotice("");
+    const folderId = choice.folderId;
+    const read = ++freshFolderRead.current;
+    const known = folder?.id === folderId ? folder : recentFolders.folders?.find((item) => item.id === folderId);
+    const waiting = (note) => ({ id: folderId, name: known?.name || "", path: known?.path || "", available: false, note });
+    setFolder(folderId ? waiting(t("new_session.recent_folders_loading")) : null);
+    writeNewSessionFolder(folderId);
+    if (location.hash === NEW_ADDRESS) {             // a launch without a name never left «#new»: only the screen changes
+      routeChanges.current += 1;
+      setFreshCount((count) => count + 1);
+    } else {
+      freshChat.current = choice;
+      navigate(NEW_SECTION);
+    }
+    if (!folderId) return;
+    apiGet(FOLDERS_PATH, token).then((data) => {
+      if (read !== freshFolderRead.current) return;
+      const found = (Array.isArray(data?.folders) ? data.folders : []).find((item) => item.id === folderId);
+      setFolder(found || waiting(t("new_session.folder_error_missing")));
+    }, (failure) => {
+      if (read !== freshFolderRead.current) return;
+      const error = asError(failure);
+      setFolder(waiting(folderErrorText(error) || errorText(error)));
+    });
+  }
+
   if (runId && route.kind === "acp-new") return html`<${AcpStart} key=${runId} token=${token} bundle=${runId} agent=${route.agent || ""} />`;
   if (runId && route.kind === "acp") return html`<${AcpThread} key=${runId} token=${token} threadId=${runId} agent=${route.agent || ""} />`;
   // GUI5-T39b: the chat of a launch of the single session with an executor, opened again from its address. It only reads
@@ -4563,6 +4675,7 @@ export function NewSession({ token, mock }) {
   if (runId && route.kind === "exec") return html`<${SingleExecutorSession} key=${runId} token=${token} mock=${mock} reopenId=${runId}
     connections=${null} connectionLoading=${false} connectionError=${null} onRetry=${refreshConnections}
     task="" onTaskChange=${() => {}} project="" projects=${[]} onProject=${() => {}}
+    onFreshChat=${startFreshChat}
     onMode=${(value) => { chooseMode(value); navigate(NEW_SECTION); }} onForm=${() => {}} />`;
   if (runId) return html`<${RunThread} key=${runId} token=${token} runId=${runId} />`;
 
@@ -4582,7 +4695,7 @@ export function NewSession({ token, mock }) {
     onList=${(folders) => setRecentFolders({ folders, error: null })} onRemoved=${forgetFolder} />`;
   const folderBlocked = Boolean(folder) && folder.available === false;
   // GUI5-T27: the start screen to resume a folder: «Recent folders» while none is chosen, «In <folder>» once one is.
-  const folderStart = folder
+  const folderStart = folder && (folder.name || folder.path)
     ? html`<${FolderSessions} folder=${folder} state=${folderSessions} />`
     : !officeId && html`<${RecentFolders} list=${recentFolders} offices=${officeList.offices} simple=${currentMode() === "simple"}
       busy=${Boolean(folderWork.kind)} notice=${folderNotice}
@@ -4615,13 +4728,15 @@ export function NewSession({ token, mock }) {
   if (sessionKind === "single-executor" && !officeId) return html`<${SingleExecutorSession} key=${"live" + routeChanges.current} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
-    onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId} officeControl=${officeControl}
-    folder=${folder} folderControl=${folderControl} onLaunched=${() => { setFollowUpNotice(false); saveFolderContext({ mode: "single-executor" }); }}
+    onMode=${chooseMode} onForm=${openForm} initialExecutorId=${singleExecutorId}
+    fresh=${freshChoice.current} onFreshTaken=${() => { freshChoice.current = null; }} onFreshChat=${startFreshChat} officeControl=${officeControl}
+    folder=${folder} folderControl=${folderControl} onLaunched=${(left = false) => { if (!left) setFollowUpNotice(false); saveFolderContext({ mode: "single-executor" }, left); }}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
     }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")}
     onNoApp=${() => { setNoApp(true); setSessionKind("single"); }}
-    notices=${officeListNotice} start=${singleStart} followUp=${singleFollowUp} />`;
+    notices=${officeListNotice}
+    start=${singleStart} followUp=${singleFollowUp} />`;
 
   const { n, total } = progress(conv);
   const suggestions = suggestedEntries(conv, activeCatalog.entries);

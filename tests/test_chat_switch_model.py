@@ -159,7 +159,9 @@ def test_commands_tokens_quota_and_simple_label():
 def test_all_chat_switch_translations_are_parallel_and_registered():
     out = run(f"""
       const en = (await import({json.dumps((I18N / 'en/chat-switch.js').as_uri())})).default;
-      const es = (await import({json.dumps((I18N / 'es/chat-switch.js').as_uri())})).default;
+      const spanishFile = (await import({json.dumps((I18N / 'es/chat-switch.js').as_uri())})).default;
+      // GUI5-T62: the help is in Spanish only here (its English is in help-text-apps.js); test_gui_help.py compares it.
+      const es = Object.fromEntries(Object.entries(spanishFile).filter(([key]) => !key.startsWith('help.')));
       ui.setLanguage('en'); const english = ui.t('chat_switch.tokens_note');
       ui.setLanguage('es'); const spanish = ui.t('chat_switch.tokens_note');
       console.log(JSON.stringify({{ keysEn: Object.keys(en), keysEs: Object.keys(es), english, spanish,

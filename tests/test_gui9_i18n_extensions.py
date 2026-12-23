@@ -108,4 +108,7 @@ def test_owned_dictionaries_match_and_keep_help_in_spanish_only():
         assert not any(key.startswith("help.") for key in en), name
         assert es - help_keys == en, name
         assert all(key.startswith(prefix) for key in en), name
-        assert help_keys == set(dictionaries[name]["topics"]), name
+        topics = set(dictionaries[name]["topics"])
+        if name == "open":   # GUI5-T62: help-text-apps.js also has the help of an app chat (chat.*), in es/chat-switch.js
+            topics = {topic for topic in topics if topic.startswith("help.open.")}
+        assert help_keys == topics, name

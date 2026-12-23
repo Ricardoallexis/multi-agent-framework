@@ -1,6 +1,14 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 export default {
+  "help.chat.clear": {
+    "title": "Vaciar este chat",
+    "hint": "Empieza un chat nuevo con la misma app y carpeta.",
+    "more": [
+      "El chat anterior queda guardado y puedes volver a abrirlo.",
+      "Si la app trabaja, sigue en ese chat mientras empiezas otro."
+    ]
+  },
   "chat_switch.plus_clear": "Vaciar este chat",
   "chat_switch.cleared_notice": "Empiezas de cero, con la misma app y la misma carpeta. Lo anterior sigue guardado.",
   "chat_switch.cleared_running_note": "La app sigue trabajando en el chat anterior.",
