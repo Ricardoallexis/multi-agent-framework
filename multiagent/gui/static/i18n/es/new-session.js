@@ -444,6 +444,7 @@ export default {
   "new_session.where_folder_none": "Carpeta: ninguna (una nueva para esta tarea)",
   "new_session.confirm_reasons": "Por qué este lanzamiento pide confirmar",
   "new_session.confirm_reason_write": "La tarea puede editar archivos en {name}.",
+  "new_session.confirm_reason_write_unread": "La tarea puede editar archivos en su carpeta, que no se pudo leer.",
   "new_session.confirm_reason_quota": "La cuota está casi agotada: {quota}.",
   "new_session.confirm_reason_quota_plain": "La cuota está casi agotada.",
   "new_session.confirm_reason_warning": "{app} trae un aviso de cuota.",

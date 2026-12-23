@@ -444,6 +444,7 @@ export default {
   "new_session.where_folder_none": "Folder: none (a new one for this task)",
   "new_session.confirm_reasons": "Why this launch asks you to confirm",
   "new_session.confirm_reason_write": "The task can edit files in {name}.",
+  "new_session.confirm_reason_write_unread": "The task can edit files in its folder, which could not be read.",
   "new_session.confirm_reason_quota": "The quota is nearly used up: {quota}.",
   "new_session.confirm_reason_quota_plain": "The quota is nearly used up.",
   "new_session.confirm_reason_warning": "{app} brings a quota warning.",

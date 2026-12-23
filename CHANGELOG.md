@@ -361,6 +361,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- GUI5-T57: In the chat, an older read of the folder and the quota no longer replaces a newer one before you confirm, and the reason to confirm says when the folder could not be read instead of leaving its name empty.
 - CI-T07: The browser tests no longer fail because of the machine: the Edge cleanup test accepts a browser that already closed by itself and waits until no process and no profile lock remain, the app-card test serves its modules with a larger connection queue, and the typed review-plan test reads the typed plan, not the panel one.
 - A launch's chat stops reading the task as soon as a read shows it finished, instead of reading it once more before the next draw; this failed the Linux CI, where short timers are exact (CI-T06).
 - The Coordinator model menu keeps its search visible and pinned on short windows; only the app popover keeps the larger height reserve (GUI5-T45b).

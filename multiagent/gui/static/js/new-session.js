@@ -2213,6 +2213,7 @@ function SingleExecutorSession({
   const [followNotice, setFollowNotice] = useState("");
   const [followFacts, setFollowFacts] = useState(null);
   const followGate = useRef(null);                 // UX-T16b: the attempt a running follow-up started from; a late read of it is ignored
+  const followReads = useRef(0);                   // GUI5-T57: the newest read of the follow-up's facts; only its answer is shown
   const posting = useRef(false);                   // GUI5-T38: one launch POST at a time (two clicks, a repeated Enter)
   const ownAddress = useRef("");                   // GUI5-T39b: the chat's address this screen put in the bar
   const [choiceInfoOpen, setChoiceInfoOpen] = useState(false);
@@ -2284,16 +2285,20 @@ function SingleExecutorSession({
   const chatRequest = tracking.data?.request || null;
   // GUI5-T56: the reads themselves, also for «Read again». A folder that could not be read is marked `unknown`: the follow-up
   // still asks as for one that can be edited (UX-T16b), but no permission is shown for it and a review chain waits for a read.
+  // GUI5-T57: two reads may answer in any order; only the newest one is applied, so an older answer (or failure) changes nothing.
   const readFollowFacts = (key, apply) => {
     const folderId = chatRequest?.folder_id || "";
     const appId = chatRequest?.executor_id || executorId;
     const needConnections = !connections;
     const needFolders = Boolean(folderId) && folder?.id !== folderId;
     if (!needConnections && !needFolders) return false;   // the page already has both: nothing to read
+    const turn = followReads.current + 1;
+    followReads.current = turn;
     Promise.allSettled([
       needConnections ? apiGet("/gui/api/connections", token) : Promise.resolve(connections),
       needFolders ? apiGet("/gui/api/project-folders", token) : Promise.resolve({ folders: [folder] }),
     ]).then(([connectionRead, folderRead]) => {
+      if (turn !== followReads.current) return;
       const rows = connectionRead.status === "fulfilled" ? connectionRead.value?.connections || [] : [];
       let known = null;
       if (folderId) {

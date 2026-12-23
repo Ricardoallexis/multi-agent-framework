@@ -867,9 +867,11 @@ export function launchConfirmReasons({ folder = null, connection = null, choice 
 export const needsLaunchConfirm = (facts) => launchConfirmReasons(facts).length > 0;
 
 // One plain line per reason, for the card. The quota line names the real figure («92 % used (8 % left)») or none at all.
+// GUI5-T57: a folder that could not be read has no name; its line says so instead of ending in an empty one.
 export function launchConfirmLines(reasons, { folder = null, connection = null, app = "" } = {}) {
+  const place = [folder?.name, folder?.path].find((value) => typeof value === "string" && value.trim());
   const lines = {
-    folder_write: () => t("new_session.confirm_reason_write", { name: folder?.name || folder?.path || "" }),
+    folder_write: () => (place ? t("new_session.confirm_reason_write", { name: place }) : t("new_session.confirm_reason_write_unread")),
     quota_near: () => {
       const quota = executorQuotaShort(connection);
       return quota ? t("new_session.confirm_reason_quota", { quota: quota.text }) : t("new_session.confirm_reason_quota_plain");
