@@ -125,11 +125,14 @@ class ReviewRequestServices:
     def __init__(self, services: ApplicationServices):
         self._services = services
 
-    def enforces_read_only(self, executor_id: str) -> bool:
+    def enforces_read_only(self, executor_id: str, *, paused: bool = False) -> bool:
         """Whether the selected built-in adapter enforces a read-only run.
 
         Generic recipes are deliberately excluded: their flags have no verified
         semantics. A prompt alone is likewise insufficient evidence.
+
+        An app that cannot start now is ``False``. ``paused=True`` (ORQ-T76) asks about the adapter of an app that already
+        took a step: a pause does not change what its adapter enforces, so only the pause is overlooked.
         """
         from ..executors.antigravity import AntigravityAdapter
         from ..executors.claude import ClaudeAdapter
@@ -138,8 +141,10 @@ class ReviewRequestServices:
 
         try:
             _descriptor, adapter, _declaration = self._services.executors._executor(executor_id)
-        except ServiceError:
-            return False
+        except ServiceError as error:
+            if not paused or (error.details or {}).get("reason") != "executor_paused":
+                return False
+            adapter = self._services.executors.registry.resolve(executor_id)
         return type(adapter) in (AntigravityAdapter, ClaudeAdapter, CodexExecutorAdapter, CopilotAdapter)
 
     def _result(self, task_id: str, attempt: int) -> dict[str, Any] | None:
@@ -178,33 +183,11 @@ class ReviewRequestServices:
         """
         actor = _text("actor", actor, maximum=100)
         tasks, envelopes = self._services.tasks, self._services.envelopes
-        author = tasks.get_task(task_id)
-        attempt = author["attempt"]
-        if author["state"] != "submitted":
-            raise _conflict(f"Task {task_id} is {author['state']}; a review is asked for a submitted task",
-                            "author_not_submitted", task_id=task_id, status=author["state"])
-        result = self._result(task_id, attempt)
-        if result is None:
-            raise _conflict(f"Task {task_id} has no result of attempt {attempt} to review", "no_result",
-                            task_id=task_id, attempt=attempt)
-        group_id = author["group_id"]
-        review_id = None
-        for number in range(1, MAX_REVIEW_ROUNDS + 1):
-            candidate = review_task_id(task_id, attempt, number)
-            found = self._existing(candidate, task_id, group_id)
-            if found is None:
-                review_id = candidate
-                break
-            if found["state"] != "cancelled":      # a cancelled reviewer is replaced by the next round; any other is returned
-                return {"review_task_id": candidate, "author_task_id": task_id, "author_attempt": attempt, "created": False}
-        if review_id is None:
-            raise _conflict(f"Task {task_id} has {MAX_REVIEW_ROUNDS} cancelled reviews for attempt {attempt}",
-                            "too_many_reviews", task_id=task_id, attempt=attempt)
+        author, result, review_id, found = self.next_reviewer(task_id)
+        attempt, group_id = author["attempt"], author["group_id"]
         answer = {"review_task_id": review_id, "author_task_id": task_id, "author_attempt": attempt}
-        group = tasks.get_group(group_id)
-        if group.get("lifecycle_state") == "closed":
-            raise _conflict(f"Group {group_id} is closed; it is not reopened for a review", "group_closed",
-                            task_id=task_id, group_id=group_id)
+        if found is not None:
+            return {**answer, "created": False}
         folder = (author.get("continuity") or {}).get("folder_id")
         title = author["title"]
         try:
@@ -223,3 +206,33 @@ class ReviewRequestServices:
         if constraints:
             envelopes.set_task_context(review_id, actor=actor, constraints=constraints)
         return {**answer, "created": True}
+
+    def next_reviewer(self, task_id: str) -> tuple[dict[str, Any], dict[str, Any], str, dict[str, Any] | None]:
+        """``(author, result, review_task_id, reviewer)`` that ``request_review`` would use now; read only (ORQ-T76).
+
+        ``reviewer`` is the task when it exists already. A review chain reads it before it saves its plan, so that the plan
+        names the reviewer that will really run and nothing is saved when none could: same errors as ``request_review``."""
+        author = self._services.tasks.get_task(task_id)
+        attempt = author["attempt"]
+        if author["state"] != "submitted":
+            raise _conflict(f"Task {task_id} is {author['state']}; a review is asked for a submitted task",
+                            "author_not_submitted", task_id=task_id, status=author["state"])
+        result = self._result(task_id, attempt)
+        if result is None:
+            raise _conflict(f"Task {task_id} has no result of attempt {attempt} to review", "no_result",
+                            task_id=task_id, attempt=attempt)
+        group_id = author["group_id"]
+        for number in range(1, MAX_REVIEW_ROUNDS + 1):
+            candidate = review_task_id(task_id, attempt, number)
+            found = self._existing(candidate, task_id, group_id)
+            if found is None:
+                break
+            if found["state"] != "cancelled":      # a cancelled reviewer is replaced by the next round; any other is returned
+                return author, result, candidate, found
+        else:
+            raise _conflict(f"Task {task_id} has {MAX_REVIEW_ROUNDS} cancelled reviews for attempt {attempt}",
+                            "too_many_reviews", task_id=task_id, attempt=attempt)
+        if self._services.tasks.get_group(group_id).get("lifecycle_state") == "closed":
+            raise _conflict(f"Group {group_id} is closed; it is not reopened for a review", "group_closed",
+                            task_id=task_id, group_id=group_id)
+        return author, result, candidate, None

@@ -561,7 +561,7 @@ def test_the_same_confirmation_gets_the_live_plan_and_two_at_once_save_one(world
 
 
 def test_a_finished_chain_does_not_refuse_the_next_review(world):
-    """Not this card: a new plan after a chain that ended. Its next review is still asked and answered as before."""
+    """Its next review is still asked and answered as before; ORQ-T76: by the new plan, with its own rounds."""
     chain = world.services.review_chain
     author = make_author(world)
     world.fake_cli.set("copilot", stdout=copilot_out(result()))
@@ -571,7 +571,7 @@ def test_a_finished_chain_does_not_refuse_the_next_review(world):
     follow_up(world, author)
     response = ask_chain(world, author, COPILOT, REVIEW_MODEL, rounds=2)
     assert response.status_code == 200 and response.json()["task_id"] == f"{author}-review-2", response.text
-    assert chain.status(author)["rounds"] == 0 and world.services.tasks.get_task(author)["attempt"] == 2
+    assert chain.status(author)["rounds"] == 2 and world.services.tasks.get_task(author)["attempt"] == 2
 
 
 # --------------------------------------------------------------------------- a plan saved by the earlier version

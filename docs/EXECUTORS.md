@@ -444,6 +444,18 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   back to `quota_warning` too, for another click or «Stop». An automatic step that gets no free place stops the chain with
   `no_free_place`; nothing starts when the place is free again. The click also needs the author `submitted` at the attempt
   that the waiting review or analysis was made for; otherwise the chain stops with `out_of_plan` and nothing starts.
+- **A waiting step resumed outside the chain, and the next chain (ORQ-T76).** A step that waits in `quota_warning` can also
+  be resumed without the click, once its app may run (`resume_due`, `multiagent executors resume`). If it delivers in that
+  attempt and the plan did not change, the chain goes on from it by the plan already confirmed, with no pause lifted and
+  nothing accepted; a new warning waits for the person again, and any other end stops the chain with its cause. When
+  another process resumed it, the chain keeps waiting and `chain/continue` takes it on without launching that step again.
+  A read-only app that took a step by a hand-off and is now paused waits at its warning or stops with `quota`, never with
+  `out_of_plan`. A chain that stops cancels its reviewer when that task is `paused` and never delivered, so it is not
+  resumed later and another review can be asked for; a reviewer that works, delivered, waits in `quota_warning` or waits
+  for the person's answer (a permission, or secrets in its text) is left alone. When the program of a step
+  ends while «Stop» cancels it and leaves its task `paused`, that task is cancelled too. A new confirmation after a chain
+  that stopped or ended saves a new plan: its `status`, rounds, warning and acceptance are its own, and the late end of an
+  old step does not move it.
 - **The first review and the next steps under 10% (ORQ-T73b).** The first review of a chain under agy's pause floor also
   waits for the person (`quota_warning`): the GUI review route answers the same 409 `limit_reached` but keeps that
   reviewer paused with its own hold (any other refusal still cancels it), and the click relaunches it once with its
