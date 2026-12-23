@@ -363,6 +363,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- CI-T10: Two tests match the product again: the chat may ask for the check of one app, and a check asked while the apps are measured joins that measurement on any machine speed.
 - GUI5-T72: A review that stops before its changes are applied offers «Apply the changes now»; words written at a quota warning no longer go to the app, a finished review is not asked for twice, a network cut no longer hides a review that started, and the confirmation says when a work started read-only.
 - SEC-T15: The outbound screen no longer takes seconds on a long word without spaces, such as an encoded link of 40 KB; it finds the same emails as before.
 - CI-T09: A test of the reopened chat waits for the address and the text box to change instead of a fixed pause, so it no longer fails on a busy machine.

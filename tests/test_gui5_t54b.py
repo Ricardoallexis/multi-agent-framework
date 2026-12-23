@@ -449,9 +449,13 @@ def test_consent_given_later_and_a_check_asked_at_the_same_time_measure_the_apps
         results = {}
         workers = [threading.Thread(target=lambda: results.update(answer=connections.set_discovery("accepted"))),
                    threading.Thread(target=lambda: results.update(check=connections.check("claude_cli")))]
-        for worker in workers:
-            worker.start()
+        # CI-T10: the check is asked while the measurement of the answer runs (the gate holds it). A check that falls between
+        # the saved yes and its new generation measures its app under the old one, and the answer rightly measures it again.
+        workers[0].start()
         assert world.detector.entered.wait(15)                        # the one measurement started
+        workers[1].start()
+        assert not wait_for(lambda: len(world.detector.kwargs) > 1, 0.3)     # the check joins it and starts no other
+        assert workers[1].is_alive()
         gate.set()
         for worker in workers:
             worker.join(30)
