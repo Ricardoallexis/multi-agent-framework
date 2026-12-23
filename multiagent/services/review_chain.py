@@ -33,6 +33,7 @@ _LAUNCH_FLOOR_NOTE = "launch_refused: quota_below_launch_floor"
 _PAUSE_FLOOR_NOTE = "not_started: quota under the pause floor"
 _WARNING_BANDS = ("launch_floor", "pause_floor")
 _RUNNING_STEPS = ("reviewing", "analyzing", "applying")
+_DISPATCH_THREAD = "review-chain-dispatch"
 
 
 def sensitive_paths(result: dict[str, Any], data_dir: Path | None = None) -> list[str]:
@@ -63,6 +64,8 @@ class ReviewChainServices:
         self._started = False
         self._chain_locks: dict[str, threading.RLock] = {}
         self._locks_lock = threading.Lock()
+        self._ends: dict[str, tuple[tuple[Any, ...], int]] = {}    # ORQ-T74: the last end dispatched, per chain
+        self._told = threading.local()        # ORQ-T74: ``end``, the one the dispatch of this thread handles
 
     def _chain_lock(self, author_id: str) -> threading.RLock:
         with self._locks_lock:
@@ -329,8 +332,44 @@ class ReviewChainServices:
                 return author_id
         return None
 
+    def _working(self, task_id: str) -> bool:
+        """ORQ-T74: an attempt of ``task_id`` is in progress in this server, which will tell the chain when it ends.
+
+        The state of the task is not enough: one left ``running`` with no attempt behind it never ends by itself."""
+        return self.services.executors.background.get(task_id) is not None
+
+    def _dispatch_end(self, author_id: str, task_id: str, chain: dict[str, Any]) -> None:
+        """Dispatch the end of a step's attempt once (ORQ-T74).
+
+        An attempt in the background that ends within the caller's wait is told twice: by its thread and by ``run_task``.
+        The same attempt in the same step and round is the same end. The exception is a hand-off made by a dispatch whose
+        candidate was refused before its attempt: no attempt is new, but the task changed and somebody must stop the chain;
+        that notice comes in the thread of the dispatch that handles this same end (a dispatch that launched the attempt
+        gives its second notice in a dispatch thread too, but one of an earlier end)."""
+        attempts = self.services.executors.status(task_id)["task"].get("attempts") or []
+        seq = attempts[-1].get("seq") if attempts else None
+        end: tuple[Any, ...] | None = None
+        if seq is not None:
+            end = (chain["step"], chain["round"], task_id, seq)
+            revision = self.services.tasks.get_task(task_id)["revision"]
+            with self._chain_lock(author_id):
+                known = self._ends.get(author_id)
+                if known is not None and known[0] == end and (
+                        known[1] == revision or getattr(self._told, "end", None) != end):
+                    return
+                self._ends[author_id] = (end, revision)
+        threading.Thread(target=self._run_dispatch, args=(author_id, task_id, end), daemon=True,
+                         name=_DISPATCH_THREAD).start()
+
+    def _run_dispatch(self, author_id: str, task_id: str, end: tuple[Any, ...] | None) -> None:
+        self._told.end = end
+        self._dispatch(author_id, task_id)
+
     def after_attempt(self, task_id: str) -> None:
-        """Never propagate dispatch failures into the completed attempt."""
+        """Never propagate dispatch failures into the completed attempt.
+
+        ORQ-T74: ``run_task`` also calls this when it answers «running»; while the attempt is in progress the notice is
+        ignored, and the one of its real end moves the chain."""
         author_id = None
         try:
             author_id = task_id if self.status(task_id) is not None else self._author_of(task_id)
@@ -339,6 +378,8 @@ class ReviewChainServices:
             if not self.coordinator:
                 self.stop_reason(author_id, "restart")
                 return
+            if self._working(task_id):
+                return
             if self._stop_at_quota_warning(author_id, task_id):
                 return
             chain = self.status(author_id)
@@ -346,16 +387,14 @@ class ReviewChainServices:
                 return      # stopped or waiting for the person: ``_advance`` would do nothing, so nothing is dispatched
             if author_id == task_id:
                 if chain["step"] == "applying":
-                    threading.Thread(target=self._dispatch, args=(author_id, task_id), daemon=True,
-                                     name="review-chain-dispatch").start()
+                    self._dispatch_end(author_id, task_id, chain)
                     return
                 task = self.services.tasks.get_task(task_id)
                 attempts = self.services.executors.status(task_id)["task"].get("attempts") or []
                 if task["state"] == "paused" and attempts and attempts[-1].get("outcome") == "quota_exhausted":
                     self.stop_reason(author_id, "quota")
                 return
-            threading.Thread(target=self._dispatch, args=(author_id, task_id), daemon=True,
-                             name="review-chain-dispatch").start()
+            self._dispatch_end(author_id, task_id, chain)
         except Exception:
             _LOG.exception("Review-chain dispatch failed after %s", task_id)
             if author_id:
@@ -523,10 +562,11 @@ class ReviewChainServices:
                      if warning["band"] == "pause_floor" and plan.get("quota_accept_scope") == "whole_chain" else None)
             self._write(author_id, _STATE, {"step": step, "stop": None, "detail": None, "quota_warning": None,
                                             "accepted_by": actor, "quota_acceptance": reach})
+            self._ends.pop(author_id, None)       # the step starts again: a refusal before its attempt is told as an end
         pause_seq = warning["pause_seq"] if warning["band"] == "pause_floor" else None
         threading.Thread(target=self._continue_step,
                          args=(author_id, task_id, executor_id, model, assignee, step, pause_seq),
-                         daemon=True, name="review-chain-dispatch").start()
+                         daemon=True, name=_DISPATCH_THREAD).start()
         return self.status(author_id)
 
     def _continue_step(self, author_id: str, task_id: str, executor_id: str, model: str | None, actor: str,
@@ -555,6 +595,13 @@ class ReviewChainServices:
             self._record_failure(author_id)
 
     def _advance(self, author_id: str, task_id: str) -> None:
+        if self._working(task_id):       # ORQ-T74: it started again before this dispatch ran: its next end moves the chain
+            with self._chain_lock(author_id):
+                known = self._ends.get(author_id)
+                if known is not None and known[0] == getattr(self._told, "end", None):
+                    del self._ends[author_id]       # if that attempt is refused before it starts, its notice names this end
+            self.after_attempt(task_id)      # ignored while it works; if it ended just now, its notice may have been dropped
+            return
         chain = self.status(author_id)
         if chain is None or chain["stop"] or chain["step"] not in ("reviewing", "applying", "analyzing"):
             return

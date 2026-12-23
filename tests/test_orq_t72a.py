@@ -655,6 +655,8 @@ def test_background_done_is_set_while_next_dispatch_waits(world, monkeypatch):
     finally:
         release.set()
     wait_chain()
+    assert world.services.executors.background.join(20)     # ORQ-T74: the analysis is in the background too, still working
+    wait_chain()
     assert chain.status(author)["step"] == "waiting_person"
 
 
