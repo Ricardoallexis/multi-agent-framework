@@ -270,21 +270,34 @@ export function launchParent(launch) {
 // launches: the "launches" of GET /gui/api/executors/launches; folders: the registered folders. Each launch is a row with
 // its title, the app it ran in (the app-names.js key), its registered folder's name (folderOf's rule) and the address of
 // its chat, «#new/exec/<task id>».
-export function launchItems(launches, folders = []) {
+export function launchItems(launches, folders = [], links = []) {
   const byId = new Map(folderRows(folders).map((folder) => [folder.id, folder]));
-  return (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id)
+  const listed = (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id);
+  const ids = new Set(listed.map((launch) => launch.task_id));
+  const newest = new Map();
+  for (const link of Array.isArray(links) ? links : []) {
+    if (!link || !ids.has(link.old_task_id) || !ids.has(link.new_task_id) || link.old_task_id === link.new_task_id) continue;
+    const when = Date.parse(link.created_at);
+    if (!Number.isFinite(when)) continue;
+    if (!newest.has(link.old_task_id) || when > newest.get(link.old_task_id).when) {
+      newest.set(link.old_task_id, { newTaskId: link.new_task_id, when });
+    }
+  }
+  return listed
     .map((launch) => {
       const folder = (launch.folder_id && byId.get(launch.folder_id)) || null;
       const status = launchRunStatus(launch);
       const executor = launch.executor_id;
       const sub = launchParent(launch);
+      const continued = !sub && newest.get(launch.task_id);
       return {
         key: "launch:" + launch.task_id, kind: "launch", app: appKey(executor) || (executor ? String(executor) : "executor"),
         title: String(launch.title || "").trim() || t("new_session.single_executor_session"), folderId: folder?.id || "",
         project: folder?.name || noProjectLabel(), folder: folder ? folder.path : "",
         dot: runDot(status), detail: runStatus(status).label, updatedAt: launch.updated_at || launch.created_at || null,
         route: ["new/exec", launch.task_id],
-        ...(sub ? { parentKey: "launch:" + sub.parent, role: sub.role } : {}),
+        ...(sub ? { parentKey: "launch:" + sub.parent, role: sub.role }
+          : continued ? { parentKey: "launch:" + continued.newTaskId, role: "continued" } : {}),
       };
     });
 }
@@ -326,6 +339,11 @@ const stamp = (value) => {
   return Number.isNaN(ms) ? 0 : ms;
 };
 
+// GUI5-T63: the last time a chat was used, counting the earlier chats that stand below it: the row of an old chat still in use
+// must not fold away with its new chat. The reviews do not count, as before.
+const lastUse = (item) => Math.max(stamp(item.updatedAt),
+  ...(item.children || []).filter((child) => child.role === "continued").map((child) => stamp(child.updatedAt)));
+
 // Lower case without accents, so "ejecucion" finds "Ejecución".
 const plain = (text) => String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
@@ -345,7 +363,12 @@ export function nestChildren(items) {
   const byKey = new Map(list.map((item) => [item.key, item]));
   const rootOf = (item) => {
     let current = item;
-    for (let depth = 0; depth < 8 && current.parentKey && current.parentKey !== current.key && byKey.has(current.parentKey); depth += 1) current = byKey.get(current.parentKey);
+    const seen = new Set([item.key]);
+    while (current.parentKey && byKey.has(current.parentKey)) {
+      if (seen.has(current.parentKey)) return byKey.get(current.parentKey);   // A cycle has no root: its rows stay on top, and a review stays under its chat.
+      seen.add(current.parentKey);
+      current = byKey.get(current.parentKey);
+    }
     return current;
   };
   const children = new Map();
@@ -362,7 +385,7 @@ export function nestChildren(items) {
 
 // «1 review», «2 analyses», «1 review, 1 analysis»: what the folded subagents of a chat say, and whether one still works.
 export function subagentSummary(children) {
-  const list = Array.isArray(children) ? children : [];
+  const list = (Array.isArray(children) ? children : []).filter((child) => child.role !== "continued");
   const reviews = list.filter((child) => child.role !== "analysis").length;
   const analyses = list.length - reviews;
   const parts = [];
@@ -390,7 +413,7 @@ export function buildGroups(items, query = "") {
     group.latest = Math.max(group.latest, stamp(item.updatedAt), ...(item.children || []).map((child) => stamp(child.updatedAt)));
   }
   const groups = [...byProject.values()];
-  for (const group of groups) group.items.sort((a, b) => stamp(b.updatedAt) - stamp(a.updatedAt));
+  for (const group of groups) group.items.sort((a, b) => lastUse(b) - lastUse(a));
   return sortGroups(groups);
 }
 
@@ -486,7 +509,7 @@ export function limitRows(rows, expanded = false, limit = LIST_LIMIT) {
 
 // Newest first, for the «Recientes» section; the sort is stable for items without a date.
 export const latestFirst = (items) => (items || []).map((item, index) => ({ item, index }))
-  .sort((a, b) => stamp(b.item.updatedAt) - stamp(a.item.updatedAt) || a.index - b.index).map((entry) => entry.item);
+  .sort((a, b) => lastUse(b.item) - lastUse(a.item) || a.index - b.index).map((entry) => entry.item);
 
 // GET /gui/api/offices -> rows of the «Oficinas» section; a degraded office asks for attention. Names are untrusted text.
 export function officeRows(offices) {

@@ -64,15 +64,29 @@ function Item({ item, current, now, chat = false, currentOf = () => false }) {
 // nested list, so a screen reader announces them as part of the chat, and the button says whether the list is open.
 function SubRows({ item, currentOf }) {
   const kids = item.children;
-  const summary = subagentSummary(kids);
+  const continued = kids.filter((child) => child.role === "continued");
+  const reviews = kids.filter((child) => child.role !== "continued");
+  const summary = subagentSummary(reviews);
   const [chosen, setChosen] = useState(null);
-  const open = chosen === null ? summary.working || kids.some((child) => currentOf(child)) : chosen;
+  const open = chosen === null ? summary.working || reviews.some((child) => currentOf(child)) : chosen;
   const listId = "side-sub-" + String(item.key).replace(/[^A-Za-z0-9_-]+/g, "-");
   return html`<div class="side-sub">
-    <button type="button" class="side-sub-toggle" data-help-exempt="navigation" aria-expanded=${open ? "true" : "false"}
-      aria-controls=${listId} onClick=${() => setChosen(!open)}><span class="section-caret" aria-hidden="true">${open ? "▾" : "▸"}</span><span>${summary.text}</span></button>
-    <ul class="side-children" id=${listId} hidden=${!open}>
-      ${kids.map((child) => {
+    ${continued.length > 0 && html`<ul class="side-children">
+      ${continued.map((child) => {
+        const route = chatRoute(child);
+        const label = t("chat_switch.sidebar_before", { title: child.title });
+        return html`<li class="side-child" key=${child.key}>
+          <a class="side-child-link" href=${routeHref(route[0], route[1])} aria-current=${currentOf(child) ? "page" : null} title=${child.title}>
+            <${StatusChip} status=${child.dot} labels="dot" variant="dot" detail=${child.detail} />
+            <span class="side-child-text">${label}</span>
+          </a>
+        </li>`;
+      })}
+    </ul>`}
+    ${reviews.length > 0 && html`<button type="button" class="side-sub-toggle" data-help-exempt="navigation" aria-expanded=${open ? "true" : "false"}
+      aria-controls=${listId} onClick=${() => setChosen(!open)}><span class="section-caret" aria-hidden="true">${open ? "▾" : "▸"}</span><span>${summary.text}</span></button>`}
+    ${reviews.length > 0 && html`<ul class="side-children" id=${listId} hidden=${!open}>
+      ${reviews.map((child) => {
         const route = chatRoute(child);
         const role = child.role === "analysis" ? t("shell.subagent_analysis") : t("shell.subagent_review");
         return html`<li class="side-child" key=${child.key}>
@@ -82,7 +96,7 @@ function SubRows({ item, currentOf }) {
           </a>
         </li>`;
       })}
-    </ul>
+    </ul>`}
   </div>`;
 }
 
@@ -161,7 +175,7 @@ function OfficeRow({ office, token, plan, mode }) {
 }
 
 export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
-  const [data, setData] = useState({ sessions: [], runs: [], launches: [], hint: null, failed: [], loaded: false });
+  const [data, setData] = useState({ sessions: [], runs: [], launches: [], links: [], hint: null, failed: [], loaded: false });
   const [activityData, setActivityData] = useState({ projects: [], loaded: false, loading: false, failed: false });
   const [activitiesMode, setActivitiesMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -182,10 +196,11 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   // it had and adds no alert. The ages are counted from each read, so a launch made a moment ago says «ahora».
   async function load() {
     const mine = ++ticket.current;
-    const [sessions, runs, launches] = await Promise.allSettled([
+    const [sessions, runs, launches, links] = await Promise.allSettled([
       apiGet("/gui/api/sessions?limit=" + SESSION_LIMIT, token),
       apiGet("/gui/api/runs?limit=" + RUN_LIMIT, token),
       apiGet("/gui/api/executors/launches?limit=" + LAUNCH_LIMIT, token),
+      apiGet("/gui/api/executors/launch-links", token),
     ]);
     if (mine !== ticket.current) return;
     const ok = (result) => result.status === "fulfilled";
@@ -195,6 +210,10 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
       hint: ok(sessions) ? sessions.value.hint || null : previous.hint,
       runs: ok(runs) ? runs.value : previous.runs,
       launches: ok(launches) && Array.isArray(launches.value?.launches) ? launches.value.launches : previous.launches,
+      links: ok(links) && Array.isArray(links.value?.links)
+        && links.value.links.every((link) => link && typeof link.old_task_id === "string"
+          && typeof link.new_task_id === "string" && Number.isFinite(Date.parse(link.created_at)))
+        ? links.value.links : previous.links,
       failed: [ok(sessions) ? "" : t("shell.sessions"), ok(runs) ? "" : t("shell.runs")].filter(Boolean),
       loaded: true,
     }));
@@ -274,7 +293,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
 
   // GUI5-T39c: each launch is a row in its folder's group; the app sessions its rows stand for are left out.
   const historyItems = sessionItems(data.sessions, { launches: data.launches, folders: lists.folders })
-    .concat(launchItems(data.launches, lists.folders), runItems(data.runs, mode));
+    .concat(launchItems(data.launches, lists.folders, data.links), runItems(data.runs, mode));
   const items = activitiesMode ? activityItems(activityData.projects) : historyItems;
   const groups = buildGroups(items);
   // GUI5-T39c: a launch puts its address in with history.replaceState, which fires no hashchange, so `route` (and the chat,
