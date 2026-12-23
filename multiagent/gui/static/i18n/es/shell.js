@@ -811,7 +811,7 @@ export default {
     "hint": "Hasta dónde llega tu aceptación de un aviso de cuota de agy con menos del 10 % en una revisión.",
     "more": [
       "Solo ese paso (recomendada, la de siempre): si a agy le toca otro paso después, la revisión se detiene mientras dure la pausa.",
-      "También lo que agy haga después: vale mientras esa revisión siga, con la misma pausa. Cada revisión conserva lo elegido al confirmarla.",
+      "También lo que agy haga después: vale mientras esa revisión siga, con la misma pausa y la misma cuota de agy (Gemini, o Claude y GPT). Cada revisión conserva lo elegido al confirmarla.",
       "Nunca despierta las demás tareas de agy en espera y al 0 % siempre se detiene. «Continuidad» (en «Uso»), que decide qué hacer cuando una app llega a su límite, no cambia.",
       "Es un ajuste del servidor: vale en todos los navegadores."
     ]

@@ -656,7 +656,7 @@ export const HELP = {
   "customize.chain_quota_accept_scope": {
     "title": "Review by another app: accepting under 10 %",
     "hint": "How far your acceptance of an agy quota warning with less than 10 % left reaches inside a review.",
-    "more": ["Only that step (recommended, the default): if agy has another step later, the review stops while the pause lasts.", "Also what agy does later: it counts while that review runs, under the same pause. Each review keeps the choice it was confirmed with.", "It never wakes the other agy tasks that wait, and 0 % always stops. “Continuity” (in “Usage”), which decides what happens when an app reaches its limit, does not change.", "This setting is saved on the server and applies in every browser."]
+    "more": ["Only that step (recommended, the default): if agy has another step later, the review stops while the pause lasts.", "Also what agy does later: it counts while that review runs, under the same pause and for the same agy quota (Gemini, or Claude and GPT). Each review keeps the choice it was confirmed with.", "It never wakes the other agy tasks that wait, and 0 % always stops. “Continuity” (in “Usage”), which decides what happens when an app reaches its limit, does not change.", "This setting is saved on the server and applies in every browser."]
   },
   "shell.advanced_only": {
     "title": "Advanced-mode view",

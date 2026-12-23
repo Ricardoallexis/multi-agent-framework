@@ -470,8 +470,8 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   chain stops with `quota`. One exception, with either value: when the chain was confirmed with «Continuity» on automatic,
   a step after the first review that agy refuses under 10% may go on with another allowed app that can guarantee a
   read-only review, without asking. With `whole_chain` the chain keeps a `quota_acceptance` (`pause_seq`, `executor_id`,
-  `attempt_seq`, `accepted_by`, and `decided_by` and `approval_id`: who decided the click and which one it was, also
-  saved in the chain's event with either value, SEC-T14) while a step runs, and launches its next agy step with
+  `attempt_seq`, `accepted_by`, `quota_family`, and `decided_by` and `approval_id`: who decided the click and which one it
+  was, also saved in the chain's event with either value, SEC-T14) while a step runs, and launches its next agy step with
   `run_task(..., accept_quota_warning=True, quota_pause_seq=<seq>, quota_chain_id=<author task>)`. `run_task`
   lets that attempt cross the pause only if `review_chain.accepted_pause(chain, task, executor)` returns
   that same `seq`: the chain runs, this
@@ -479,6 +479,15 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   `accept_quota_warning: true` and `quota_pause_seq`, or not a non-empty string, is a 422. Nothing is lifted or woken,
   no task but the chain's current step can use it, `resume_task`, `resume_due`, the hand-off and the
   automatic launches never take it, and any stop, «Stop» or the end of the chain clears it.
+- **Which agy quota that acceptance covers (ORQ-T79).** agy has two quotas, Gemini, and Claude and GPT. `quota_family`
+  (`gemini` or `claude_gpt`) is the one the accepted warning was about, and `accepted_pause` returns the `seq` only for a
+  step whose model uses it. A step that uses the other quota was accepted by nobody, and it cannot ask either: the pause in
+  force refuses it before it has an attempt to warn about. So it goes on without asking only if a reading of `agy /usage`
+  no older than two minutes (the one «Uso» shows, taken again when it is over a minute old) has every limit of that quota
+  that binds the step at 15% or more; in a warning, or not known, the chain stops with `quota`, its `detail` says which
+  quota and why, and nothing starts. A step with no model needs the same of the other quota, because agy looks at both. An
+  acceptance without `quota_family`, from an earlier version, covers only its own step. With `one_step` nothing changes.
+  Known gap: if the other quota falls below 15% between that reading and the start, the step starts anyway; at 0% it stops.
 - **No AI credits from the framework.** The adapter changes no agy flag, setting or file, and never reads `~/.gemini`
   (credentials, `settings.json`, `brain/`). `GEMINI_API_KEY` and `GOOGLE_API_KEY` reach agy empty, so a key in the
   environment cannot turn a run into API billing. Keeping the account option that spends AI credits after the quota

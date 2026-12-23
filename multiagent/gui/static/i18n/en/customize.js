@@ -15,7 +15,7 @@ export default {
   "customize.chain_quota_accept_scope": "When you accept an agy warning with less than 10 % of its quota left",
   "customize.chain_quota_accept_scope_one_step": "It covers only that step (recommended)",
   "customize.chain_quota_accept_scope_whole_chain": "It also covers what agy does later in that same review",
-  "customize.chain_quota_accept_scope_info": "It applies only inside that review and while it runs. The other agy tasks that wait keep waiting, and 0 % always stops. It does not change “Continuity” (in “Usage”), which decides what happens when an app reaches its limit.",
+  "customize.chain_quota_accept_scope_info": "It applies only inside that review and while it runs, and only to the agy quota of that warning (Gemini, or Claude and GPT). The other agy tasks that wait keep waiting, and 0 % always stops. It does not change “Continuity” (in “Usage”), which decides what happens when an app reaches its limit.",
   "customize.chain_quota_accept_scope_read_error": "This setting could not be read. The one you already had still applies.",
   "customize.chain_quota_reading": "Reading this setting…",
   "customize.sidebar": "Sidebar",

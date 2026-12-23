@@ -140,7 +140,7 @@ def test_with_whole_chain_only_the_next_steps_of_that_chain_cross_the_accepted_p
                                        "quota_pause_seq": seq, "quota_chain_id": first}
     assert len(world.fake_agy.runs()) == runs + 2                      # the accepted change and A's analysis
     accepted = {"pause_seq": seq, "executor_id": AGY, "attempt_seq": warning["attempt_seq"],
-                "accepted_by": "user:operator"}
+                "accepted_by": "user:operator", "quota_family": "gemini"}      # ORQ-T79: the quota of that warning
     assert seen == {"status": accepted, "mine": seq, "earlier": None, "other_app": None, "other_chain": None,
                     "wrong_chain": None, "stranger": "executor_paused", "b_step": "executor_paused",
                     "b_own": "executor_paused", "runs": 0}

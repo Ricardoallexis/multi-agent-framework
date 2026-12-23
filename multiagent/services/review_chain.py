@@ -20,9 +20,10 @@ import re
 import threading
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
-from ..executors.antigravity import lock_file, unlock_file
+from ..executors.antigravity import LAUNCH_FLOOR_PERCENT, applicable_limits, bag_of, lock_file, unlock_file
 from ..tasks.envelopes import result_ref
 from .errors import ServiceError
 from .review_requests import _changed_files, _conflict, review_task_id
@@ -44,6 +45,8 @@ _OLD_PLAN = {"quota_warning_policy": "ask", "quota_accept_scope": "one_step"}
 _RUNNING_STEPS = ("reviewing", "analyzing", "applying")
 _DISPATCH_THREAD = "review-chain-dispatch"
 _CANCEL_TRIES = 5      # ORQ-T76: a step whose program ends while the Stop cancels it is read again
+# ORQ-T79: how old a reading of an app's quota may be to count as now.
+_QUOTA_READING_MAX_AGE = timedelta(minutes=2)
 _TAKEN_STATES = ("running", "submitted", "accepted")      # ORQ-T75: another launch of the step's task runs or delivered
 # SEC-T14: how much quota was left, in the evidence that the refused attempt (or the limit it recorded) keeps.
 _REMAINING = re.compile(r"(?<![\w.])(\d+(?:\.\d+)?(?:e[+-]?\d+)?)% remaining")
@@ -495,11 +498,16 @@ class ReviewChainServices:
         ORQ-T73b: left out, a step of a chain whose plan froze ``whole_chain`` and whose person accepted a pause of this
         step's app (``accepted_pause``) is launched with that acceptance, that ``pause_seq`` and this chain's id, so it may
         cross that same pause and nothing else; a pause with another ``seq`` still stops the chain with «quota».
+        ORQ-T79: so does a step that uses another quota of the app, unless a recent reading says it is in no warning; the
+        detail of that stop says why.
 
         ORQ-T75: a launch that got no free place (``waiting_turn``) starts nothing, now or later: an automatic step stops
         the chain with ``no_free_place`` and an accepted one waits for the person again (``_not_started``). A refusal of an
         accepted step is always raised, so that ``_continue_step`` does the same."""
         chain_id, clicked = None, accept_quota_warning is True
+        # Before the lock: it may read the app's quota, and «Stop» must not wait for that. ``run_task`` asks it again.
+        accepted_seq, gap = (self._step_acceptance(author_id, task_id, executor_id) if accept_quota_warning is None
+                             else (None, None))
         with self._chain_lock(author_id):
             chain = self.status(author_id)
             if chain["plan_ref"] != plan_ref or chain["step"] != step or chain["stop"]:
@@ -508,7 +516,7 @@ class ReviewChainServices:
             if clicked and self.services.tasks.get_task(task_id)["state"] in _TAKEN_STATES:
                 return      # ORQ-T75: a resume of the paused step won; its own end moves the chain on
             if accept_quota_warning is None:
-                quota_pause_seq = self.accepted_pause(author_id, task_id, executor_id)
+                quota_pause_seq = accepted_seq
                 if quota_pause_seq is not None:
                     accept_quota_warning, chain_id = True, author_id
                 else:
@@ -527,7 +535,9 @@ class ReviewChainServices:
                 if clicked or (error.details or {}).get("reason") != "executor_paused":
                     raise
                 # ORQ-T73a: a pause of the app in force that this step did not write: it has no hold of its own to cross.
-                self.stop_reason(author_id, "quota", plan_ref=plan_ref)
+                # ORQ-T79: the detail is of the look that decided; the second one is for a quota that fell after it.
+                self.stop_reason(author_id, "quota", gap or self._step_acceptance(author_id, task_id, executor_id)[1],
+                                 plan_ref=plan_ref)
         finally:
             self._cancel_started_step(author_id, task_id, plan_ref)
 
@@ -772,15 +782,84 @@ class ReviewChainServices:
         return any(row["executor_id"] == executor_id and (row["paused_until"] or row["paused_open_ended"])
                    for row in self.services.executors.status()["executors"])
 
-    def _accepted_seq(self, chain: dict[str, Any], executor_id: str | None) -> int | None:
+    def _acceptance(self, chain: dict[str, Any], executor_id: str | None, model: str | None) -> tuple[int | None, str | None]:
         """ORQ-T73b: the ``pause_seq`` of the acceptance this running chain keeps for ``executor_id``, while that app is
-        still paused; ``None`` with ``one_step`` (or a plan from before this setting), with no acceptance, with any stop."""
+        still paused; ``None`` with ``one_step`` (or a plan from before this setting), with no acceptance, with any stop.
+
+        ORQ-T79: also ``None`` when it does not reach the quota a run of ``model`` uses; the second value then says why."""
         acceptance = chain.get("quota_acceptance")
         if (chain["plan"].get("quota_accept_scope") != "whole_chain" or not isinstance(acceptance, dict)
                 or chain["stop"] or chain["step"] not in _RUNNING_STEPS or not executor_id
-                or acceptance.get("executor_id") != executor_id or type(acceptance.get("pause_seq")) is not int):
+                or acceptance.get("executor_id") != executor_id or type(acceptance.get("pause_seq")) is not int
+                or not self._paused(executor_id)):
+            return None, None
+        gap = self._quota_gap(acceptance.get("quota_family"), executor_id, model)
+        return (acceptance["pause_seq"], None) if gap is None else (None, gap)
+
+    def _step_acceptance(self, author_id: str, task_id: str, executor_id: str | None) -> tuple[int | None, str | None]:
+        """``_acceptance`` for ``task_id``, only while it is the task of the step this chain runs, with the model of the plan."""
+        chain = self.status(author_id)
+        if chain is None or task_id != self._step_task(chain, author_id):
+            return None, None
+        role = chain["plan"]["reviewer" if chain["step"] == "reviewing" else "author"]
+        return self._acceptance(chain, executor_id, role["model"] if role["executor_id"] == executor_id else None)
+
+    def _quota_gap(self, accepted: Any, executor_id: str, model: str | None) -> str | None:
+        """ORQ-T79: why accepting a warning of the ``accepted`` quota of an app does not cover a run of ``model``, or ``None``.
+
+        An app may have several quotas (``bag_of`` says which one a model uses). The acceptance covers the runs on that same
+        quota. For another one (and with no model, when the app looks at all of them) the person saw no warning, so there
+        must be none: a recent reading has to say that ``LAUNCH_FLOOR_PERCENT`` or more is left. An acceptance that does not
+        say its quota (saved by an earlier version) covers no later step."""
+        if not isinstance(accepted, str) or not accepted or bag_of(accepted) != accepted:
+            return "The accepted warning does not say which quota of the app it was about, so it covers only its own step."
+        needed = bag_of(model)
+        if needed == accepted:
             return None
-        return acceptance["pause_seq"] if self._paused(executor_id) else None
+        left = self._other_quota_left(accepted, executor_id, model)
+        if left is not None and left >= LAUNCH_FLOOR_PERCENT:
+            return None
+        return (f"The accepted warning was about the quota «{accepted}» of the app. This step also uses "
+                + (f"its quota «{needed}», " if needed else "the other one, ")
+                + ("and how much is left of that one is not known now." if left is None else
+                   f"which has {left:g} % left and was not accepted."))
+
+    def _other_quota_left(self, accepted: str, executor_id: str, model: str | None) -> float | None:
+        """The least that is left, in percent, of the limits that bind a run of ``model`` and are not of the ``accepted`` quota,
+        as «Usage» reads them (it spends no model). ``None`` unless that reading is recent and has both windows and every
+        number of those limits."""
+        try:
+            plans, app = self.services.usage.plans(), executor_id.removesuffix("_cli")
+            entry = next(item for item in plans["apps"] if item["app"] == app)
+            seen = (entry.get("source") or {}).get("observed_at")
+            if not seen:
+                return None
+            age = (datetime.fromisoformat(plans["generated_at"].replace("Z", "+00:00"))
+                   - datetime.fromisoformat(seen.replace("Z", "+00:00")))
+            if not timedelta(0) <= age <= _QUOTA_READING_MAX_AGE:
+                return None
+            rows = [SimpleNamespace(name=item["group"], window=item["window"], used=item["used_percent"])
+                    for item in entry["windows"]]
+        except Exception:  # noqa: BLE001 - a quota that cannot be read is not known, so nothing starts on it
+            _LOG.warning("The quota of %s could not be read for a review-chain step", executor_id, exc_info=True)
+            return None
+        rows = [row for row in applicable_limits(rows, model) if bag_of(row.name) != accepted]
+        windows: dict[str, set[str]] = {}
+        for row in rows:
+            if row.used is None:
+                return None
+            quota = bag_of(row.name)
+            if quota is not None:
+                windows.setdefault(quota, set()).add(row.window)
+        if not windows or any(not {"five_hour", "weekly"} <= found for found in windows.values()):
+            return None
+        return round(min(100.0 - row.used for row in rows), 6)
+
+    def _warned_quota(self, task_id: str, attempt: dict[str, Any]) -> str | None:
+        """ORQ-T79: which quota of its app refused ``attempt``, the last one of a step held under the pause floor: the one of
+        its model or, with no model, the one that the evidence of that hold names. ``None`` when neither says it."""
+        hold = (self.services.tasks.get_task(task_id).get("continuity") or {}).get("hold") or {}
+        return bag_of(attempt.get("model")) or bag_of(hold.get("evidence"))
 
     def accepted_pause(self, author_id: str, task_id: str, executor_id: str | None) -> int | None:
         """ORQ-T73b, read only: the ``pause_seq`` the person accepted for the next steps of this chain, or ``None``.
@@ -789,11 +868,11 @@ class ReviewChainServices:
         ``continue_after_quota_warning`` for a click under the pause floor), the chain runs a step (``reviewing``,
         ``analyzing`` or ``applying``, no stop), ``task_id`` is that step's own task (the reviewer, the analysis, or the
         author while it applies) and ``executor_id`` is the app of the acceptance, still paused. Any stop, the Stop and the
-        final wait end it; a new acceptance replaces it. The executors ask it before they let a step cross a pause."""
-        chain = self.status(author_id)
-        if chain is None or task_id != self._step_task(chain, author_id):
-            return None
-        return self._accepted_seq(chain, executor_id)
+        final wait end it; a new acceptance replaces it. The executors ask it before they let a step cross a pause.
+
+        ORQ-T79: only for the quota of the app whose warning was accepted. A step that uses another one gets it only while a
+        recent reading says that one is in no warning (it may ask the app for its usage: never call it with a lock)."""
+        return self._step_acceptance(author_id, task_id, executor_id)[0]
 
     def _plan_drift(self, author_id: str, plan: dict[str, Any], step: str, task_id: str) -> str | None:
         """What changed since the person confirmed the chain (``out_of_plan`` or ``permission``), as a dispatch sees it.
@@ -923,6 +1002,9 @@ class ReviewChainServices:
             reach = ({"pause_seq": warning["pause_seq"], "executor_id": warning["executor_id"],
                       "attempt_seq": warning["attempt_seq"], **accepted}
                      if warning["band"] == "pause_floor" and plan.get("quota_accept_scope") == "whole_chain" else None)
+            if reach is not None:       # ORQ-T79: and only on the quota of the app this warning was about
+                reach["quota_family"] = self._warned_quota(
+                    task_id, self.services.executors.status(task_id)["task"]["attempts"][-1])
             self._write(author_id, _STATE, {"step": step, "stop": None, "detail": None, "quota_warning": None,
                                             **accepted, "quota_acceptance": reach,
                                             "plan_ref": chain["plan_ref"]})
@@ -1068,12 +1150,17 @@ class ReviewChainServices:
             self._start_round(author_id, chain, author, reviewer, reviewed)
             return
         executor_id = plan["author"]["executor_id"]
-        if (not self.services.review_requests.enforces_read_only(executor_id)
-                and self._accepted_seq(chain, executor_id) is None):
+        seq = gap = None
+        read_only = self.services.review_requests.enforces_read_only(executor_id)
+        if not read_only:
+            seq, gap = self._acceptance(chain, executor_id, plan["author"]["model"])
+        if not read_only and seq is None:
             # ORQ-T73a: a pause of the author's app in force (one an accepted step left behind) is quota, not a missing guard.
             # ORQ-T73b: unless this chain keeps the person's acceptance of that app's pause for its next steps: the launch
             # below then crosses only that same pause (the executors check it), or the chain stops with «quota».
-            self.stop_reason(author_id, "quota" if self._paused(executor_id) else "no_read_only", plan_ref=plan_ref)
+            # ORQ-T79: ``gap`` says why that acceptance does not reach the quota the author's model uses.
+            self.stop_reason(author_id, "quota" if gap or self._paused(executor_id) else "no_read_only", gap,
+                             plan_ref=plan_ref)
             return
         store = self.services.tasks.store
         with self._chain_lock(author_id):

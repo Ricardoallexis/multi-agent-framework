@@ -15,7 +15,7 @@ export default {
   "customize.chain_quota_accept_scope": "Cuando aceptas un aviso de agy con menos del 10 % de cuota",
   "customize.chain_quota_accept_scope_one_step": "Vale solo para ese paso (recomendada)",
   "customize.chain_quota_accept_scope_whole_chain": "Vale también para lo que agy haga después en esa misma revisión",
-  "customize.chain_quota_accept_scope_info": "Vale solo dentro de esa revisión y mientras siga en marcha. Las demás tareas de agy en espera siguen esperando y al 0 % siempre se detiene. No cambia «Continuidad» (en «Uso»), que decide qué hacer cuando una app llega a su límite.",
+  "customize.chain_quota_accept_scope_info": "Vale solo dentro de esa revisión y mientras siga en marcha, y solo para la cuota de agy de ese aviso (Gemini, o Claude y GPT). Las demás tareas de agy en espera siguen esperando y al 0 % siempre se detiene. No cambia «Continuidad» (en «Uso»), que decide qué hacer cuando una app llega a su límite.",
   "customize.chain_quota_accept_scope_read_error": "No se pudo leer este ajuste. Sigue valiendo el que ya tenías.",
   "customize.chain_quota_reading": "Leyendo este ajuste…",
   "customize.sidebar": "Barra lateral",
