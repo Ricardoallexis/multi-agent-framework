@@ -363,6 +363,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- CI-T09: A test of the reopened chat waits for the address and the text box to change instead of a fixed pause, so it no longer fails on a busy machine.
 - ORQ-T80: A review chain no longer applies the changes asked for older work to newer work: if you write to the author while its review or its analysis runs, the chain stops and you decide. A round of changes also keeps the effort you chose for the author.
 - GUI5-T71: A work whose review is under way, or waits for the answer to a quota warning, can no longer be accepted from another tab or from the Tasks and Project screens (409 `review_in_progress`); a review that ended or was stopped blocks nothing. «Stop» pressed while a second review is being sent now stops that one, accepting a quota warning sends the warning that was on the screen, and the chat says which Antigravity (agy) quota an acceptance covers and why a review was refused.
 - ORQ-T79: In a review chain, accepting a quota warning of Antigravity (agy) for its later steps too now covers only the quota that warning was about (Gemini, or Claude and GPT). A step on the other quota goes on only if a recent reading says 15 % or more of it is left; otherwise the chain stops and records why.

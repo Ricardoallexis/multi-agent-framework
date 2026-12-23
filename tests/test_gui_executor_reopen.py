@@ -280,7 +280,8 @@ def test_start_over_a_refused_launch_and_leaving_the_chat_give_back_the_new_addr
       result.answered = { hash: location.hash };
       click(buttonNamed(overRun.root, t("new_session.start_over")));
       await waitFor(() => !byClass(overRun.root, "ns-track"), "the clean screen");
-      await pause(150);                                     // the effects run after the paint
+      await waitFor(() => location.hash === "#new" && box(overRun.root)?.value === "" && !box(overRun.root).disabled,
+        "the address and the empty box");                   // CI-T09: the effects run after the paint
       result.startOver = { hash: location.hash, changes: overRun.hashChanges, box: box(overRun.root).value,
         typing: box(overRun.root).disabled };
       render(null, overRun.root);
@@ -289,7 +290,7 @@ def test_start_over_a_refused_launch_and_leaving_the_chat_give_back_the_new_addr
       result.held = { hash: location.hash };
       refused.release(refuse(409, "executor_busy"));
       await waitFor(() => alerts(refused.root).length > 0, "the error");
-      await pause(100);
+      await waitFor(() => location.hash === "#new" && box(refused.root)?.value === "Fix the page title", "the address and the text");
       result.refused = { hash: location.hash, changes: refused.hashChanges, box: box(refused.root).value };
       render(null, refused.root);
       const left = await launchAndHold({ appearsAt: 0, mode: "advanced" });   // UX-T07: only advanced has the mode select
