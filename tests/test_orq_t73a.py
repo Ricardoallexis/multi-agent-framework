@@ -400,7 +400,9 @@ def test_a_chain_stopped_by_the_warning_asks_in_the_chat_and_one_click_continues
         assert "solo para este paso" in before["text"]
     else:
         assert "less than 10 %" in before["text"] and "keep waiting" in before["text"]
-    assert out["posts"] == [{"confirmed": True}, {"confirmed": True, "approval_id": "apr-continue-0001"}]
+    seen = {"task_id": "gui-executor-0123456789abcdef0123456789abcdef-review-1", "attempt_seq": 2,
+            "pause_seq": 4 if band == "pause_floor" else None, "round": 1, "remaining_percent": None}      # GUI5-T71: the warning on the screen
+    assert out["posts"] == [{"confirmed": True, "seen": seen}, {"confirmed": True, "approval_id": "apr-continue-0001", "seen": seen}]
     assert out["clicks"] == ["challenge", "decision"]
     assert out["writes"] == 4                                      # the two posts and the one click: nothing more
     assert out["after"].startswith(WORDS[lang]["after"])

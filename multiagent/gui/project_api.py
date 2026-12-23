@@ -23,6 +23,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
 from ..services.errors import INVALID_REQUEST, NOT_FOUND, ServiceError
 from ..services.project_draft import ProjectDraftServices
+from .tasks_api import accepting
 
 if TYPE_CHECKING:
     from ..services import ApplicationServices
@@ -189,13 +190,16 @@ def add_project_routes(api: APIRouter, services: ApplicationServices) -> None:
 
     @api.post("/projects/{project_id}/tasks/{task_id}/review")
     def review_task(project_id: str, task_id: str, body: ReviewBody) -> dict[str, Any]:
-        """Approve (``accept``) or ask for changes (``request_changes``, with the observations in ``cause``)."""
+        """Approve (``accept``) or ask for changes (``request_changes``, with the observations in ``cause``).
+
+        ``accept`` is a 409 ``review_in_progress`` while a review chain of the task is open (GUI5-T71, ``accepting``)."""
         task_of(project_id, task_id)
         if body.action == "request_changes" and not body.cause.strip():
             raise ServiceError(INVALID_REQUEST, "Asking for changes needs the observations in cause", status=422,
                                details={"field": "cause"})
-        return services.tasks.transition(task_id, body.action, actor=REVIEWER, cause=body.cause.strip(),
-                                         expected_revision=body.expected_revision)
+        with accepting(services, task_id, body.action):
+            return services.tasks.transition(task_id, body.action, actor=REVIEWER, cause=body.cause.strip(),
+                                             expected_revision=body.expected_revision)
 
     @api.post("/projects/{project_id}/visibility")
     def set_visibility(project_id: str, body: VisibilityBody) -> dict[str, Any]:

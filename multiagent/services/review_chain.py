@@ -192,6 +192,21 @@ class ReviewChainServices:
                 "quota_acceptance": (state.get("quota_acceptance") if state.get("stop") is None
                                      and state["step"] in _RUNNING_STEPS else None)}
 
+    def open_chain(self, author_id: str) -> dict[str, Any] | None:
+        """GUI5-T71, read only: the chain of now of this author while it runs a step or waits for the answer to a quota warning.
+
+        ``None`` without a chain, and for one that stopped, ended or waits for the person's decision: nothing goes on there.
+        Also for one whose saved rows cannot be read: nothing can go on from it, and «Stop» could not open the way either."""
+        try:
+            chain = self.status(author_id)
+        except (ServiceError, ValueError, KeyError, TypeError, AttributeError):
+            _LOG.warning("The review chain of %s cannot be read; it does not hold its work", author_id, exc_info=True)
+            return None
+        if chain is None:
+            return None
+        running = chain["stop"] is None and chain["step"] in _RUNNING_STEPS
+        return chain if running or chain["quota_warning"] else None
+
     def _remaining_percent(self, warning: dict[str, Any]) -> float | None:
         """SEC-T14, read only: the percent of quota left that made this warning, from the events of its own attempt."""
         with self.services.tasks.store.db.connect() as conn:

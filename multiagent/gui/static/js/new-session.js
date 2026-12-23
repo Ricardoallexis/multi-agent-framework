@@ -171,9 +171,11 @@ function TrackClock({ started }) {
 // {stopped: false} (it had already ended) is no error: the chat goes on with what the next read says.
 // GUI5-T49: while a review chain runs, the same button stops the chain (`chain`): its own POST, and no later step starts.
 // GUI5-T68: `starting()` is true while the review's own POST is open. The server may not have the chain yet (404): the stop
-// waits for it instead of failing.
+// waits for it instead of failing. GUI5-T71: after an earlier review the server answers about that one until it saves the plan of
+// the new one: `earlier(answer)` says so, and the stop waits for the new one too. Only an answer to a stop sent once that POST
+// ended is taken as it is, so what the person confirmed never goes on after «Stop».
 const STOP_RETRY_MS = 300;
-function StopRun({ taskId, token, onStopped, chain = false, starting = null }) {
+function StopRun({ taskId, token, onStopped, chain = false, starting = null, earlier = null }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -189,13 +191,14 @@ function StopRun({ taskId, token, onStopped, chain = false, starting = null }) {
     try {
       const path = EXECUTOR_STATUS_PATH + encodeURIComponent(taskId) + (chain ? "/chain/stop" : "/stop");
       for (let sent = false; !sent;) {
+        const open = Boolean(starting?.());
         try {
-          await apiPost(path, token, {});
-          sent = true;
+          const answer = await apiPost(path, token, {});
+          sent = !(open && earlier?.(answer));
         } catch (failure) {
-          if (failure?.status !== 404 || !starting?.()) throw failure;
-          await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS));
+          if (failure?.status !== 404 || !open) throw failure;
         }
+        if (!sent) await new Promise((resolve) => setTimeout(resolve, STOP_RETRY_MS));
       }
       setConfirming(false);
       onStopped();
@@ -1303,7 +1306,10 @@ export function SingleSession({
 // GUI5-T49: in simple mode the question is answered in the box («yes» and Enter are the confirmation), so «Accept» is an
 // entry of «＋» there; advanced mode keeps the button. The chat of a review or of an analysis (`review.reviews`,
 // `review.analyzes`) decides nothing: its line names the chat of the work and links to it.
-function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simple = false, review = null }) {
+// GUI5-T71: a review may have started in another tab, so the click also reads where the review is. While one is open
+// (`reviewOpen`: it works, or waits for the answer to a quota warning) nothing is sent: the chat shows it and says why.
+const reviewIsOpen = (chain) => chainRunning(chain) || chain?.stop === "quota_warning";
+function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simple = false, review = null, chain = null }) {
   const [task, setTask] = useState(null);
   const [parentTitle, setParentTitle] = useState("");
   const parentId = (typeof review?.reviews === "string" && review.reviews) || (typeof review?.analyzes === "string" && review.analyzes) || "";
@@ -1312,7 +1318,10 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const posting = useRef(false);
+  const [held, setHeld] = useState(false);                   // GUI5-T71: the last click met an open review
   const path = taskId ? "/gui/api/tasks/" + encodeURIComponent(taskId) : "";
+  const reviewOpen = reviewIsOpen(chain);
+  useEffect(() => { if (!reviewOpen) setHeld(false); }, [reviewOpen]);   // that review ended or was stopped: its sentence goes
 
   useEffect(() => {
     if (!path || !["submitted", "accepted"].includes(state)) return undefined;
@@ -1335,8 +1344,16 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
     posting.current = true;
     setBusy(true);
     setError(null);
+    setHeld(false);
     try {
-      const fresh = await apiGet(path, token);
+      const [fresh, status] = await Promise.all([apiGet(path, token), apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token)]);
+      if (reviewIsOpen(status?.chain)) {
+        setTask(fresh);
+        setHeld(true);
+        setConfirming(false);
+        await onRefresh(status);
+        return;
+      }
       // A stale offer must not approve a result that the person has not reviewed.
       if (!acceptOffer(fresh).show || fresh.state !== "submitted") {
         setTask(fresh);
@@ -1351,9 +1368,12 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
       await onRefresh();
     } catch (failure) {
       if (failure?.status === 409) {
-        setError(t("new_session.accept_conflict"));
         apiGet(path, token).then(setTask, () => {});
-        await onRefresh();
+        // The server refused it for a review that started after the read above; if it is over by now, the person looks again.
+        const now = failure.code === "review_in_progress" ? await onRefresh() : null;
+        if (reviewIsOpen(now?.chain)) setHeld(true);
+        else setError(t("new_session.accept_conflict"));
+        if (failure.code !== "review_in_progress") await onRefresh();
       } else {
         setError(failure?.message || errorText(failure));
       }
@@ -1372,13 +1392,14 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
   }
   const open = offer.show && task?.state === "submitted" && !reviewActive;
   const extra = renderExtra ? renderExtra(task?.state === state ? task : null, setReviewActive,
-    { can: open, confirming, accept: confirm, open: () => { setError(null); setConfirming(true); } }) : null;   // GUI5-T40: the review controls follow
-  if (!offer.show && !error && !extra) return null;
+    { can: open, confirming, accept: confirm, open: () => { setError(null); setHeld(false); setConfirming(true); } }) : null;   // GUI5-T40: the review controls follow
+  const refused = error || (held ? t("new_session.accept_in_review") : null);
+  if (!offer.show && !refused && !extra) return null;
   const box = html`<div class="ns-accept-offer" role="status">
     ${offer.show && !(reviewActive && task?.state === "submitted") && html`<p>${offer.text}</p>`}
     ${open && !confirming && !simple && html`<div class="ns-accept-actions">
       <button type="button" class="btn secondary" disabled=${busy} aria-expanded="false"
-        ...${helpFor("thread.approve", { scope: "chat-accept" })} onClick=${() => { setError(null); setConfirming(true); }}>${t("new_session.accept")}</button>
+        ...${helpFor("thread.approve", { scope: "chat-accept" })} onClick=${() => { setError(null); setHeld(false); setConfirming(true); }}>${t("new_session.accept")}</button>
       <${Help} topic="thread.approve" compact=${true} scope="chat-accept" />
     </div>`}
     ${confirming && !reviewActive && html`<div class="ns-accept-confirm" role="group" aria-label=${t("new_session.accept_confirm")}>
@@ -1392,9 +1413,9 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
         <${Help} topic="thread.approve" compact=${true} scope="chat-accept-cancel" />
       </div>
     </div>`}
-    ${error && html`<p class="ns-accept-error message error" role="alert">${error}</p>`}
+    ${refused && html`<p class="ns-accept-error message error" role="alert">${refused}</p>`}
   </div>`;
-  return html`${offer.show || error ? box : null}${extra}`;
+  return html`${offer.show || refused ? box : null}${extra}`;
 }
 
 // ORQ-T73b: the line of a chain (`chainLine`) with how far the person's click reaches, from the scope the chain froze in its
@@ -1402,9 +1423,32 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
 // confirmed with «whole_chain», it says the click also covers the next agy steps of this chain («this step only» otherwise,
 // and always between 10 % and 15 %). While the chain keeps that acceptance, its running line reminds it (the first review
 // too, which has no line of its own otherwise).
+// GUI5-T71: a chain that stopped because its next step uses the quota of the app that the accepted warning was not about says
+// so, instead of only «Usage limit reached». The cause reaches the page as the English sentence of `_quota_gap` in
+// review_chain.py, which is only read here, never painted; any other sentence keeps the usual line (tests/test_gui5_t71.py
+// reads every sentence the server writes, so a change of its words does not lose the cause unseen).
+const QUOTA_NAMES = { gemini: "new_session.chain_quota_gemini", claude_gpt: "new_session.chain_quota_claude_gpt" };
+const OTHER_QUOTA = new RegExp("^The accepted warning was about the quota «(\\w+)» of the app\\. This step also uses (?:its quota «(\\w+)»|the other one), "
+  + "(?:and how much is left of that one is not known now|which has ([\\d.]+) % left and was not accepted)\\.$");
+const UNNAMED_QUOTA = /^The accepted warning does not say which quota of the app it was about\b/;
+function otherQuotaText(chain) {
+  const detail = chain.stop === "quota" && typeof chain.detail === "string" ? chain.detail : "";
+  if (UNNAMED_QUOTA.test(detail)) return t("new_session.chain_stop.quota_not_named");
+  const [, accepted, needed, left] = OTHER_QUOTA.exec(detail) || [];
+  if (!QUOTA_NAMES[accepted] || (needed && !QUOTA_NAMES[needed])) return "";
+  const names = { accepted: t(QUOTA_NAMES[accepted]), needed: needed ? t(QUOTA_NAMES[needed]) : "",
+    left: left ? t("new_session.chain_quota_left", { percent: left }) : t("new_session.chain_quota_left_unknown") };
+  return t(needed ? "new_session.chain_stop.quota_other" : "new_session.chain_stop.quota_other_unnamed", names);
+}
+
 export function chainReachLine(chain, names = {}) {
   const row = chainLine(chain, names);
   if (!chain) return row;
+  const otherQuota = row?.phase === "stopped" ? otherQuotaText(chain) : "";
+  if (otherQuota) {
+    return { ...row, text: [otherQuota, names.unreviewed ? t("new_session.chain_stop.quota_unreviewed", { author: names.author || "" }) : ""]
+      .filter(Boolean).join(" ") };
+  }
   if (row?.phase === "stopped" && chain.stop === "quota_warning" && chain.quota_warning?.band === "pause_floor"
       && chain.plan?.quota_accept_scope === "whole_chain") {
     return { ...row, text: [t("new_session.chain_stop.quota_warning"), t("new_session.chain_quota_pause_floor"),
@@ -1420,11 +1464,17 @@ export function chainReachLine(chain, names = {}) {
 // the person at the same warning only when every one of these fields is equal (a field an older server leaves out is left out
 // of both). `chainMark` is where a chain is: a line about a warning goes away when it changes.
 const WARNING_FIELDS = ["task_id", "attempt_seq", "pause_seq", "executor_id", "band"];
+// GUI5-T71: the warning on the screen, as the server names it (SEC-T14): what the person's click accepts, and nothing else.
+const warningSeen = (chain) => ({ task_id: chain.quota_warning?.task_id, attempt_seq: chain.quota_warning?.attempt_seq,
+  pause_seq: chain.quota_warning?.pause_seq ?? null, round: chain.round, remaining_percent: chain.quota_remaining_percent ?? null });
 export function sameQuotaWarning(shown, fresh) {
   if (shown?.stop !== "quota_warning" || fresh?.stop !== "quota_warning" || shown.round !== fresh.round) return false;
   return WARNING_FIELDS.every((field) => shown.quota_warning?.[field] === fresh.quota_warning?.[field]);
 }
-const chainMark = (chain) => (chain ? JSON.stringify([chain.step, chain.stop, chain.round,
+// GUI5-T71: `planOf` is which chain it is (each confirmed review saves its own plan), so a second one that stops as the first did
+// is news too. An older server that says neither gives "": then nothing is taken for an earlier chain.
+const planOf = (chain) => String(chain?.plan_ref ?? chain?.plan?.confirmed_at ?? "");
+const chainMark = (chain) => (chain ? JSON.stringify([planOf(chain), chain.step, chain.stop, chain.round,
   ...WARNING_FIELDS.map((field) => chain.quota_warning?.[field])]) : "");
 
 // GUI5-T56: what one chain confirmation covers, above «Start review» and above «Confirm», in both modes: the app and model of
@@ -1467,6 +1517,16 @@ function ChainConfirm({ summary, simple, busy = false, onReread = null, onReread
       <${Help} topic="chat.executor_launch" compact=${true} scope="chain-reread" />
     </div>`}
   </div>`;
+}
+
+// GUI5-T71: the refusals of a review, or of the answer to its warning, that have a cause to say and something to do about it. The
+// server sends the cause as the code or as `details.reason`; "" for any other one (its usual sentence).
+const REVIEW_REFUSALS = { chain_coordinator_busy: "new_session.chain_busy_elsewhere", chain_plan_differs: "new_session.chain_other_open",
+  author_not_submitted: "new_session.chain_work_changed", no_result: "new_session.chain_no_result" };
+function reviewRefusal(err, folderKey) {
+  const causes = { ...REVIEW_REFUSALS, folder_unavailable: folderKey };
+  const key = causes[err.details?.reason] || causes[err.code];
+  return key ? t(key) : "";
 }
 
 // GUI5-T58: why a confirmation still waits, in the words of the box above, for the person who already wrote «yes».
@@ -1514,6 +1574,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // the reviewer ends, so the chat follows the chain meanwhile. `mark` is where the chain was before it.
   const [sending, setSending] = useState(null);
   const sendingNow = useRef(false);
+  const planBefore = useRef("");                            // GUI5-T71: the chain (`planOf`) of before that click
+  const refusedAt = useRef(null);                           // GUI5-T71: a refusal about the open review: {text, mark}; it goes with it
   const factReads = useRef(0);                              // GUI5-T68: the newest read of the apps and their quota for a confirmation
   const requests = useRef(0);                               // and the newest thing the person asked for in the box
   const path = EXECUTOR_STATUS_PATH + encodeURIComponent(taskId);
@@ -1556,7 +1618,18 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const side = Boolean(review?.reviews || review?.analyzes);   // a reviewer's or an analysis's own chat has no review of its own
   // ORQ-T73a: a chain stopped by a quota warning waits for the person's answer here; meanwhile the work is not decided.
   const quotaWait = !side && chain?.stop === "quota_warning";
-  const reviewing = (!side && Boolean(review || made) && !decided
+  // GUI5-T71: two reviews decide nothing about this result, so the plain «Accept» comes back (the person can always accept):
+  // `loose`, a reviewer that did not deliver before its chain ended or stopped (also one that the server still has as working
+  // because its program was closed), and `outdated`, the review of an earlier attempt («…-review-1» when the work is on its
+  // attempt 2). A chain that ended keeps naming its own reviewer, so a newer one that the server has (`review`, asked for from the
+  // command line) is neither: it may be working, or be the review of now.
+  const chainOver = Boolean(chain) && !chainBusy && !quotaWait && !working;
+  const loose = chainOver && Boolean(review) && review.task_id === reviewerId
+    && ![review.state, reviewerState].some((value) => ["submitted", "accepted"].includes(value));
+  const reviewedAttempt = Math.max(...[reviewerId, review?.task_id]
+    .map((id) => Number(/-review-(\d+)(?:-\d+)?$/.exec(id || "")?.[1])).filter(Number.isFinite));
+  const outdated = !following && !quotaWait && Number.isFinite(reviewedAttempt) && task?.attempt > reviewedAttempt;
+  const reviewing = (!side && Boolean(review || made) && !decided && !loose && !outdated
     && ["ready", "claimed", "running", "submitted", "accepted"].includes(reviewerState || "running")) || quotaWait || working;
   useEffect(() => {
     if (onActive) onActive(reviewing);
@@ -1564,8 +1637,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   }, [reviewing]);
 
   const gone = side || decided === "request_changes";         // the author goes on
-  const offer = reviewOffer(task?.state === state ? task : null, review || made
-    ? { ...(review || {}), state: reviewerState || "running" } : null);
+  const shownTask = task?.state === state ? task : null;
+  const reviewed = reviewOffer(shownTask, review || made ? { ...(review || {}), state: reviewerState || "running" } : null);
+  const offer = outdated ? { ...reviewOffer(shownTask, null), line: reviewed.line } : reviewed;   // its line stays, as what was said then
   const decide = offer.decide && !decided && !following && !quotaWait;
   const ask = offer.ask && !decided && !following && !quotaWait && (!made || reviewerState === "cancelled");
   const route = (current?.task?.routings || []).slice(-1)[0] || null;
@@ -1699,6 +1773,12 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const mark = chainMark(chain);
   useEffect(() => { setQuotaError((value) => (value && value.mark !== mark ? null : value)); }, [mark]);
   const quotaLine = quotaError && quotaError.mark === mark ? quotaError : null;
+  useEffect(() => {
+    const told = refusedAt.current;
+    if (!told || told.mark === mark) return;
+    refusedAt.current = null;
+    setError((value) => (value === told.text ? null : value));
+  }, [mark]);
   const openPanel = () => {
     setError(null);
     setNote(null);
@@ -1736,6 +1816,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       if (body?.approval_id) {
         sentAt = Date.now();
         sendingNow.current = true;
+        planBefore.current = planOf(chain);
         setNote(null);
         setSending({ executorId: reviewer.executorId, model: reviewer.model || "", at: sentAt, mark: chainMark(chain) });
       }
@@ -1769,7 +1850,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       const now = plan && (err.status === 409 || err.code === "limit_reached" || notice) ? await onRefresh() : null;
       // Another window of the program coordinates the chains: one plain line, and nothing is tried again.
       if (!(err.code === "limit_reached" && now?.chain?.stop === "quota_warning") && now?.chain?.stop !== "stopped_by_person") {
-        setError(err.code === "chain_coordinator_busy" ? t("new_session.chain_busy_elsewhere") : notice?.text || errorText(err));
+        const text = reviewRefusal(err, "new_session.folder_error_unavailable") || notice?.text || errorText(err);
+        if (err.details?.reason === "chain_plan_differs" && now) refusedAt.current = { text, mark: chainMark(now.chain) };
+        setError(text);
       }
     } finally {
       posting.current = false;
@@ -1817,6 +1900,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // waits at another warning, or no longer waits, nothing is sent; a read that fails sends nothing either. The buttons open
   // again when the read after the answer ends. «Stop» never waits for a read: pressed during one, it takes the turn, and an
   // «Accept» that was not sent yet never is. (Between that read and the POST only the server can tell a warning that changed.)
+  // GUI5-T71: so the POST carries the warning of the screen (`seen`), and the server refuses it before the click if it is another.
   const answerWarning = async (accept) => {
     if (posting.current && (accept || !readingAnswer.current)) return;
     const shown = chain;
@@ -1846,7 +1930,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       }
       let refused = null;
       try {
-        if (accept) await launchWithClick(path + "/chain/continue", token, { confirmed: true });
+        if (accept) await launchWithClick(path + "/chain/continue", token, { confirmed: true, seen: warningSeen(shown) });
         else await apiPost(path + "/chain/stop", token, {});
       } catch (failure) {
         const err = asError(failure);
@@ -1855,7 +1939,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
         const cause = { executor_paused: "new_session.chain_quota_app_paused",
           executor_disabled: "new_session.chain_quota_app_off" }[err.details?.reason];
         const text = moved ? t("new_session.chain_quota_changed") : cause
-          ? t(cause, { app: chatAppName(err.details.executor_id || shown?.quota_warning?.executor_id) }) : errorText(err);
+          ? t(cause, { app: chatAppName(err.details.executor_id || shown?.quota_warning?.executor_id) })
+          : reviewRefusal(err, "new_session.chain_quota_folder_away") || errorText(err);
         refused = { text, mark: chainMark(shown), moved };
         setQuotaError(refused);
       }
@@ -2082,7 +2167,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       ${quotaLine && !quotaLine.moved && html`<p class="ns-review-error message error" role="alert">${quotaLine.text}</p>`}
     </div>`}
     ${following && state !== "running" && html`<${StopRun} key=${taskId + ":chain"} taskId=${taskId} token=${token} chain=${true}
-      starting=${() => sendingNow.current} onStopped=${() => { onRefresh(); }} />`}
+      starting=${() => sendingNow.current} earlier=${(answer) => planBefore.current !== "" && planOf(answer) === planBefore.current} onStopped=${() => { onRefresh(); }} />`}
     ${decide && !confirming && html`<p class="ns-decision-prompt">${t("new_session.decision_work_prompt", { author: authorName || t("new_session.review_this_app") })}</p>`}
     ${decide && !confirming && !simple && html`<div class="ns-review-decision"><div class="ns-review-actions">
       <button type="button" class="btn" disabled=${busy} aria-expanded="false" ...${helpFor("thread.approve", { scope: "review-accept" })}
@@ -2678,7 +2763,8 @@ function SingleExecutorSession({
   // task waits in «needs_changes» with the person's last turn. The text is in the chat; the person may go on in a new session.
   const waitingTurns = followUpTurns(tracking.data?.turns);
   const waitingText = launched && taskState === "needs_changes" && !busy && waitingTurns?.length > 1
-    && waitingTurns[waitingTurns.length - 1].role === "user" ? waitingTurns[waitingTurns.length - 1].text : "";
+    && waitingTurns[waitingTurns.length - 1].role === "user"
+    && !chainRoundText(waitingTurns[waitingTurns.length - 1].text) ? waitingTurns[waitingTurns.length - 1].text : "";   // GUI5-T71: the request of a round is the review's own, not a message to send again
   const resumeShown = resumeIssue || (waitingText ? { reason: "", text: waitingText } : null);
   const canFollow = Boolean(launched) && taskState === "submitted" && !busy && !ready && followDraft === null && !resumeShown
     && Boolean(followKey) && factsFolder !== undefined && factsConnection !== undefined;   // UX-T16b: only a finished chat takes a follow-up
@@ -3019,7 +3105,7 @@ function SingleExecutorSession({
     answerBubble = { id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
       <${ReportCard} key=${answer.ref} result=${answer} token=${token} />
       <${AcceptOffer} key=${answer.ref + ":accept"} taskId=${followId} state=${taskState} token=${token} simple=${simple}
-        review=${tracking.data?.review || null}
+        review=${tracking.data?.review || null} chain=${chain}
         onRefresh=${refreshAfterAccept} renderExtra=${(authorTask, setReviewActive, plain) => html`<${ReviewOffer} key=${answer.ref + ":review"} task=${authorTask} onActive=${setReviewActive}
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}

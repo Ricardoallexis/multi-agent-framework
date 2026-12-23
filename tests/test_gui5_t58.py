@@ -22,7 +22,15 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 JS = STATIC_DIR / "js"
 CHANGED = {"es": "Este aviso ya no está vigente.", "en": "This warning is no longer current."}
-SENT = [{"confirmed": True}, {"confirmed": True, "approval_id": "apr-continue-0001"}]
+# GUI5-T71: both posts also name the warning that was on the screen (`seen`, SEC-T14).
+SEEN = {"task_id": "gui-executor-0123456789abcdef0123456789abcdef-review-1", "attempt_seq": 2, "pause_seq": None, "round": 0,
+        "remaining_percent": None}
+
+
+def sent(drop=(), **changes):
+    seen = {key: value for key, value in {**SEEN, **changes}.items() if key not in drop}
+    return [{"confirmed": True, "seen": seen}, {"confirmed": True, "approval_id": "apr-continue-0001", "seen": seen}]
+
 
 HELPERS = r"""
   // GUI5-T58: the errors and the state of the review on the screen, and reads of the author's status that can be held or fail.
@@ -135,7 +143,9 @@ def test_a_warning_that_changed_elsewhere_sends_nothing_says_so_and_shows_where_
     assert out["reads"] == 1                                    # what that read brought is what the screen shows
     if move in ("another-warning", "another-round"):
         assert out["accept"] is True and out["stop"] is True
-        assert out["again"] == {"posts": SENT, "errors": []}
+        seen = {"task_id": SEEN["task_id"].replace("-review-1", "-analysis-1"), "attempt_seq": 1, "pause_seq": 4} \
+            if move == "another-warning" else {"round": 1}
+        assert out["again"] == {"posts": sent(**seen), "errors": []}      # the new warning, not the old one
     else:
         assert out["accept"] is None
     if move != "another-round":                                 # the stop line does not name the round
@@ -169,7 +179,8 @@ def test_the_same_warning_is_read_once_and_a_double_click_sends_todays_body_once
     """.replace("__EXTRA__", extra))
     held = out["held"]
     assert held["reads"] == 1 and held["posts"] == 0 and held["accept"] is False and held["stop"] is True
-    assert out["posts"] == SENT and out["writes"] == 4 and out["errors"] == []
+    assert out["posts"] == sent(drop=() if extra == "{}" else ("attempt_seq",))
+    assert out["writes"] == 4 and out["errors"] == []
     assert out["order"][:3] == ["GET", "POST", "POST"]          # one read before the click is sent; the next one shows the step
 
 
@@ -193,7 +204,7 @@ def test_a_read_that_fails_sends_nothing_shows_the_error_and_the_button_works_ag
     failed = out["failed"]
     assert failed["posts"] == 0 and failed["writes"] == 0 and failed["accept"] is True and failed["stop"] is True
     assert len(failed["errors"]) == 1 and failed["errors"][0].strip() and not failed["errors"][0].startswith(CHANGED["es"])
-    assert out["posts"] == SENT and out["errors"] == []
+    assert out["posts"] == sent() and out["errors"] == []
 
 
 @needs_node

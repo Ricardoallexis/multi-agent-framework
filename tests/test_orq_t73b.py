@@ -613,7 +613,9 @@ def test_a_first_review_refused_under_ten_percent_shows_its_button_and_the_reach
         assert once in out["text"] and whole not in out["text"] and out["note"] is None
     else:
         assert whole in out["text"] and once not in out["text"] and out["note"]
-    assert out["posts"] == [{"confirmed": True}, {"confirmed": True, "approval_id": "apr-continue-0001"}]
+    seen = {"task_id": "gui-executor-0123456789abcdef0123456789abcdef-review-1", "attempt_seq": 2,
+            "pause_seq": 4, "round": 0, "remaining_percent": None}      # GUI5-T71: the warning on the screen
+    assert out["posts"] == [{"confirmed": True, "seen": seen}, {"confirmed": True, "approval_id": "apr-continue-0001", "seen": seen}]
 
 
 @needs_node

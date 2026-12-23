@@ -12,6 +12,7 @@ and a group made from the CLI or the executor view without a project. Every fiel
   dependencies, latest ``result`` and the history of its ``reviews``;
 * ``POST /tasks/{task_id}/review``: the review and its transition in one operation (``accept`` or
   ``request_changes``, which needs the observations in ``cause`` and may attach ``result_refs`` for the next attempt).
+  A task whose review by another app is under way is not accepted (409 ``review_in_progress``, GUI5-T71).
 
 As in the project view, the actor is fixed by the server (``user:operator``, the person holding the token) and the
 body cannot name one; the page says which revision it showed (``expected_revision``), so a review never lands on a
@@ -19,6 +20,8 @@ result the reviewer did not see (409).
 """
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 
 from fastapi import APIRouter, Query
@@ -43,6 +46,25 @@ class ReviewBody(BaseModel):
     cause: str = Field("", max_length=500)
     result_refs: list[Annotated[str, Field(max_length=MAX_REFERENCE_CHARS)]] = Field(
         default_factory=list, max_length=MAX_REVIEW_RESULT_REFS)
+
+
+@contextmanager
+def accepting(services: ApplicationServices, task_id: str, action: str) -> Iterator[None]:
+    """GUI5-T71: the person's ``accept`` runs inside; it is refused while a review chain of this task is open.
+
+    Open is a chain that runs a step or waits for the answer to a quota warning (409 ``review_in_progress``, nothing
+    changes). One that stopped, ended or waits for the decision blocks nothing, so «Stop» always opens the way. The chain's
+    lock is held until the task is accepted: a review confirmed at the same moment comes before or after, never in between.
+    ``request_changes`` passes as always."""
+    if action != "accept":
+        yield
+        return
+    with services.review_chain._chain_lock(task_id):
+        chain = services.review_chain.open_chain(task_id)
+        if chain is not None:
+            raise ServiceError("review_in_progress", "This work is being reviewed: wait for the review or stop it, then accept",
+                               status=409, details={"task_id": task_id, "step": chain["step"], "stop": chain["stop"]})
+        yield
 
 
 def add_task_routes(api: APIRouter, services: ApplicationServices) -> None:
@@ -77,10 +99,13 @@ def add_task_routes(api: APIRouter, services: ApplicationServices) -> None:
 
     @api.post("/tasks/{task_id}/review")
     def review_task(task_id: str, body: ReviewBody) -> dict[str, Any]:
-        """Approve (``accept``) or ask for changes (``request_changes``, with the observations in ``cause``)."""
+        """Approve (``accept``) or ask for changes (``request_changes``, with the observations in ``cause``).
+
+        ``accept`` is a 409 ``review_in_progress`` while a review chain of the task is open (``accepting``)."""
         if body.action == "request_changes" and not body.cause.strip():
             raise ServiceError(INVALID_REQUEST, "Asking for changes needs the observations in cause", status=422,
                                details={"field": "cause"})
-        return task_services.review_task(services.tasks, task_id, body.action, actor=REVIEWER,
-                                         cause=body.cause.strip(), expected_revision=body.expected_revision,
-                                         result_refs=body.result_refs)
+        with accepting(services, task_id, body.action):
+            return task_services.review_task(services.tasks, task_id, body.action, actor=REVIEWER,
+                                             cause=body.cause.strip(), expected_revision=body.expected_revision,
+                                             result_refs=body.result_refs)
