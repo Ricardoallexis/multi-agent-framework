@@ -424,14 +424,17 @@ export function chainConfirmSummary({ author = null, reviewer = null, rounds = 0
 }
 
 // Why a chain stopped and what the person can do, in plain words. An unknown cause reads as the general failure.
-export function chainStopText(chain, { author = "", reviewer = "" } = {}) {
+// GUI5-T68: under 10 % agy stays paused after a click for one step, so its next step in the chain stops it: the line says so
+// instead of promising another question. `unreviewed`: the limit came after a change that no reviewer has read.
+export function chainStopText(chain, { author = "", reviewer = "", unreviewed = false } = {}) {
   const reason = CHAIN_STOP_REASONS.includes(chain?.stop) ? chain.stop : "failed";
   if (reason === "quota_warning") {      // ORQ-T73a: agy's quota warning; the band says how little is left, accepting is for this step
     const band = chain?.quota_warning?.band;
     return [t("new_session.chain_stop.quota_warning"),
       ["launch_floor", "pause_floor"].includes(band) ? t("new_session.chain_quota_" + band) : "",
-      t("new_session.chain_quota_once")].filter(Boolean).join(" ");
+      t(band === "pause_floor" ? "new_session.chain_quota_once_paused" : "new_session.chain_quota_once")].filter(Boolean).join(" ");
   }
+  if (reason === "quota" && unreviewed) return t("new_session.chain_stop.quota") + " " + t("new_session.chain_stop.quota_unreviewed", { author });
   const path = reason === "sensitive_path" ? (typeof chain?.detail === "string" && chain.detail) || (chain?.sensitive || [])[0] || "" : "";
   return t("new_session.chain_stop." + (reason === "sensitive_path" && !path ? "sensitive_path_unnamed" : reason), { author, reviewer, path });
 }
@@ -889,7 +892,8 @@ export const needsLaunchConfirm = (facts) => launchConfirmReasons(facts).length 
 
 // One plain line per reason, for the card. The quota line names the real figure («92 % used (8 % left)») or none at all.
 // GUI5-T57: a folder that could not be read has no name; its line says so instead of ending in an empty one.
-export function launchConfirmLines(reasons, { folder = null, connection = null, app = "" } = {}) {
+// GUI5-T68: `asksLater`: this confirmation does not accept the app's quota warning; the chat asks when the step meets it.
+export function launchConfirmLines(reasons, { folder = null, connection = null, app = "", asksLater = false } = {}) {
   const place = [folder?.name, folder?.path].find((value) => typeof value === "string" && value.trim());
   const lines = {
     folder_write: () => (place ? t("new_session.confirm_reason_write", { name: place }) : t("new_session.confirm_reason_write_unread")),
@@ -897,7 +901,7 @@ export function launchConfirmLines(reasons, { folder = null, connection = null, 
       const quota = executorQuotaShort(connection);
       return quota ? t("new_session.confirm_reason_quota", { quota: quota.text }) : t("new_session.confirm_reason_quota_plain");
     },
-    app_warning: () => t("new_session.confirm_reason_warning", { app }),
+    app_warning: () => t(asksLater ? "new_session.confirm_reason_warning_ask" : "new_session.confirm_reason_warning", { app }),
   };
   return (Array.isArray(reasons) ? reasons : []).filter((code) => Object.hasOwn(lines, code)).map((code) => lines[code]());
 }
