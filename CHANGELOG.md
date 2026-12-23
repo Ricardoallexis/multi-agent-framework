@@ -363,6 +363,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- SEC-T15: The outbound screen no longer takes seconds on a long word without spaces, such as an encoded link of 40 KB; it finds the same emails as before.
 - CI-T09: A test of the reopened chat waits for the address and the text box to change instead of a fixed pause, so it no longer fails on a busy machine.
 - ORQ-T80: A review chain no longer applies the changes asked for older work to newer work: if you write to the author while its review or its analysis runs, the chain stops and you decide. A round of changes also keeps the effort you chose for the author.
 - GUI5-T71: A work whose review is under way, or waits for the answer to a quota warning, can no longer be accepted from another tab or from the Tasks and Project screens (409 `review_in_progress`); a review that ended or was stopped blocks nothing. «Stop» pressed while a second review is being sent now stops that one, accepting a quota warning sends the warning that was on the screen, and the chat says which Antigravity (agy) quota an acceptance covers and why a review was refused.

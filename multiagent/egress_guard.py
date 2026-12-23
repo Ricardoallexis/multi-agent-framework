@@ -9,7 +9,7 @@ import hashlib
 import math
 import re
 from collections import Counter
-from typing import Any, Callable, Collection, Mapping
+from typing import Any, Callable, Collection, Iterator, Mapping
 
 from .call_guards import ORDER_EGRESS, PROCEED, CallContext, Pause, RunState, Stop, Verdict
 from .contracts import EgressBlocked, WaitingReason
@@ -21,6 +21,20 @@ EVENT_RELEASED = "egress_released"
 EVENT_REJECTED = "egress_rejected"
 SECRET_TYPES = frozenset({"private_key", "secret_key", "bearer", "long_token"})      # the other kinds are personal data
 
+
+class _Emails:
+    """The email pattern, in time that grows with the text and not with its square.
+
+    Written as ``\\b[...]+@...`` alone, every dot, hyphen or percent sign of a long word with no ``@`` starts a new try
+    over the rest of that word: a 40 KB encoded link took seconds. Here a word that is not an email is taken whole and
+    dropped. The same emails are found: all the tries of one word end at the same place, so if the first fails all do.
+    """
+    _WORD = re.compile(r"\b[A-Z0-9._%+-]++(@[A-Z0-9.-]+\.[A-Z]{2,}\b)?", re.I)
+
+    def finditer(self, text: str) -> Iterator[re.Match[str]]:
+        return (m for m in self._WORD.finditer(text) if m.group(1)) if "@" in text else iter(())
+
+
 _PATTERNS = (
     ("private_key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|\Z)", re.I)),
     ("secret_key", re.compile(r"\b(?:sk-[A-Za-z0-9_-]{24,}|sk_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})\b")),
@@ -28,7 +42,7 @@ _PATTERNS = (
     ("bearer", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}={0,2}\b", re.I)),
     ("bearer", re.compile(r"\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/]{12,}={0,2}\b", re.I)),
     ("bearer", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
-    ("email", re.compile(r"\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b", re.I)),
+    ("email", _Emails()),
     ("financial", re.compile(r"\b(?:[A-Z]{2}\d{2}[A-Z0-9]{11,30}|(?:\d[ -]?){15,18}\d)\b", re.I)),
     ("phone", re.compile(r"(?<!\w)(?<![0-9a-fA-F]{4}-)(?:\+\d{1,3}[ .-]?)?(?:\(\d{2,4}\)|\d{2,4})[ .-]?\d{3,4}[ .-]?\d{4}(?!\w)")),
     ("phone", re.compile(r"(?<!\w)(?<![0-9a-fA-F]{4}-)(?:\+\d{1,3}[ .-]?)?\d{3}[ .-]?\d{3}[ .-]?\d{3}(?!\w)")),
