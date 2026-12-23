@@ -37,6 +37,14 @@ def _click(world, details):
     return details["approval_id"]
 
 
+def _assert_invalid_click(response, cause="approval_not_valid"):
+    assert response.status_code == 409, response.text
+    detail = response.json()["detail"]
+    assert detail["code"] == "invalid_state", detail
+    assert detail["details"]["reason"] == "user_click_required", detail
+    assert detail["details"]["cause"] == cause, detail
+
+
 def test_token_and_confirmation_create_nothing_without_click(world):
     world.configure(("claude_cli",))
     body = launch_body("claude_cli", launch_ref="a" * 32)
@@ -50,8 +58,8 @@ def test_click_names_exact_body_and_is_spent_once(world):
     body = launch_body("claude_cli", launch_ref="b" * 32)
     approval = _click(world, _ask(world, body))
     changed = _post(world, {**body, "task": "Different text", "approval_id": approval})
-    assert changed.status_code == 409
-    assert world.services.tasks.list_tasks() == []
+    _assert_invalid_click(changed)
+    assert world.services.tasks.list_tasks() == [] and world.fake_cli.calls() == []
     launched = _post(world, {**body, "approval_id": approval})
     assert launched.status_code in (200, 202), launched.text
     assert _post(world, {**body, "approval_id": approval}).status_code == 409
@@ -168,7 +176,7 @@ def test_approved_click_cannot_change_launch_selection(world, changed):
     asked = _ask(world, body)
     approval = _click(world, asked)
     changed_reply = _post(world, {**body, **changed, "approval_id": approval})
-    assert changed_reply.status_code == 409, changed_reply.text
+    _assert_invalid_click(changed_reply)
     assert world.services.tasks.list_tasks() == [] and world.fake_cli.calls() == []
     assert world.services.user_approvals.peek(approval)["state"] == "approved"
 
@@ -210,9 +218,10 @@ def test_review_click_cannot_change_chain_plan(world, changed):
     approval = _click(world, _ask(world, body, path))
     before = len(world.fake_cli.calls())
     refused = _post(world, {**body, **changed, "approval_id": approval}, path)
-    assert refused.status_code == 409, refused.text
+    _assert_invalid_click(refused)
     assert len(world.fake_cli.calls()) == before
     assert world.services.review_chain.status(task_id) is None
+    assert world.services.tasks.list_tasks() == [world.services.tasks.get_task(task_id)]
 
 
 def test_plain_review_needs_click_without_creating_chain_plan(world):
@@ -235,6 +244,19 @@ def test_rejected_click_starts_nothing(world):
     refused = _post(world, {**body, "approval_id": asked["approval_id"]})
     assert refused.status_code == 409
     assert world.services.tasks.list_tasks() == [] and world.fake_cli.calls() == []
+
+
+def test_approval_by_another_actor_cannot_launch(world):
+    world.configure(("claude_cli",))
+    body = launch_body("claude_cli", launch_ref="0" * 32)
+    approval = _ask(world, body)["approval_id"]
+    world.services.user_approvals.decide(approval, "approve", actor="user:operator")
+    assert world.services.user_approvals.decided_by(approval) == "user:operator"
+
+    refused = _post(world, {**body, "approval_id": approval})
+    _assert_invalid_click(refused)
+    assert world.services.tasks.list_tasks() == [] and world.fake_cli.calls() == []
+    assert world.services.user_approvals.peek(approval)["state"] == "approved"
 
 
 def test_failure_after_consumption_needs_another_click(world, monkeypatch):
@@ -262,11 +284,11 @@ def test_approved_click_cannot_change_the_folder_or_its_permission(world, tmp_pa
     body = launch_body("claude_cli", launch_ref="7" * 32, folder_id=first)
     approval = _click(world, _ask(world, body))
     moved = _post(world, {**body, "folder_id": second, "approval_id": approval})
-    assert moved.status_code == 409, moved.text
+    _assert_invalid_click(moved)
+    assert world.services.tasks.list_tasks() == [] and world.fake_cli.calls() == []
     allow_write(world, first)                 # the person lets agents edit the folder after the click
     widened = _post(world, {**body, "approval_id": approval})
-    assert widened.status_code == 409, widened.text
-    assert widened.json()["detail"]["details"]["cause"] == "approval_not_valid"
+    _assert_invalid_click(widened)
     assert world.services.tasks.list_tasks() == [] and world.fake_cli.calls() == []
     assert world.services.user_approvals.peek(approval)["state"] == "approved"
 
@@ -282,7 +304,7 @@ def test_review_click_is_void_once_the_author_ran_again(world):
     sent = _post(world, {**follow, "approval_id": _click(world, _ask(world, follow))})
     assert sent.status_code in (200, 202), sent.text
     stale = _post(world, {**review, "approval_id": approval}, path)
-    assert stale.status_code == 409, stale.text
+    _assert_invalid_click(stale)
     assert world.fake_cli.calls("codex") == []
     assert world.services.user_approvals.peek(approval)["state"] == "approved"
 
@@ -296,9 +318,10 @@ def test_chain_click_is_void_once_the_folder_permission_changed(world, tmp_path)
     approval = _click(world, _ask(world, CHAIN, path))
     allow_write(world, folder_id)             # the plan would record another permission than the one confirmed
     refused = _post(world, {**CHAIN, "approval_id": approval}, path)
-    assert refused.status_code == 409, refused.text
+    _assert_invalid_click(refused)
     assert world.services.review_chain.status(task_id) is None
     assert world.fake_cli.calls("codex") == []
+    assert len(world.services.tasks.list_tasks()) == 1
 
 
 def test_chain_click_is_void_once_the_continuity_setting_changed(world, monkeypatch):
@@ -313,9 +336,10 @@ def test_chain_click_is_void_once_the_continuity_setting_changed(world, monkeypa
     monkeypatch.setattr(settings, "resolve",
                         lambda kind: {**saved(kind), "mode": "auto"} if kind == "continuity" else saved(kind))
     refused = _post(world, {**CHAIN, "approval_id": approval}, path)
-    assert refused.status_code == 409, refused.text
+    _assert_invalid_click(refused)
     assert world.services.review_chain.status(task_id) is None
     assert world.fake_cli.calls("codex") == []
+    assert len(world.services.tasks.list_tasks()) == 1
 
 
 @needs_node

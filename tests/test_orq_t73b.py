@@ -219,11 +219,19 @@ def test_the_stop_is_written_before_the_route_calls_start_refused_and_the_review
         assert status["quota_warning"]["band"] == "pause_floor"
         assert all(stop == "quota_warning" for stop in asked), asked
         if response.status_code == 409:
+            detail = response.json()["detail"]
+            assert detail["code"] == "limit_reached", response.text
+            assert detail["details"]["task_id"] == f"{author}-review-1"
+            assert detail["details"]["limit"]["code"] == "limit_reached"
             assert asked == ["quota_warning"]
         else:
             assert response.status_code == 202 and asked == [], response.text
+            assert response.json()["task_id"] == f"{author}-review-1"
         assert world.services.tasks.get_task(f"{author}-review-1")["state"] == "paused"
-    assert codes == ({409} if mode != "early" else {202}) or mode == "background", codes
+    if mode == "background":
+        assert codes and codes <= {202, 409}, codes
+    else:
+        assert codes == ({409} if mode == "foreground" else {202}), codes
 
 
 # --------------------------------------------------------------------------- the words of the chain
