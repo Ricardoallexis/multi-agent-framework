@@ -5,6 +5,18 @@
 // Strict JSON under the rules of help-text.js: { title, hint, more }, keys as the views pass them to <Help topic=...>.
 
 export const HELP = {
+  "chat.switch": {
+    "title": "Switch app or model",
+    "hint": "Choose another app or model, then review the exact text before sending.",
+    "more": ["The previous chat stays saved. Sending requires your confirmation.",
+      "The new app receives only the text shown on the card and reads files using the current folder permission."]
+  },
+  "chat.switch_context": {
+    "title": "What to bring",
+    "hint": "Choose a summary, the visible conversation, or nothing.",
+    "more": ["The summary can be edited. The full conversation contains visible messages, not the app's internal memory.",
+      "A disabled option explains why it cannot be sent."]
+  },
   "chat.clear": {
     "title": "Empty this chat",
     "hint": "Start a fresh chat with the same app and folder.",

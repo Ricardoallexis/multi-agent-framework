@@ -1,6 +1,18 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 export default {
+  "help.chat.switch": {
+    "title": "Cambiar de app o modelo",
+    "hint": "Elige otra app o modelo y revisa el texto exacto antes de enviarlo.",
+    "more": ["El chat anterior queda guardado. Enviar requiere tu confirmación.",
+      "La app nueva solo recibe el texto de la tarjeta y lee archivos con el permiso actual de la carpeta."]
+  },
+  "help.chat.switch_context": {
+    "title": "Qué llevar",
+    "hint": "Elige un resumen, la conversación visible o nada.",
+    "more": ["Puedes editar el resumen. La conversación completa incluye los mensajes visibles, no la memoria interna de la app.",
+      "Una opción apagada explica por qué no se puede enviar."]
+  },
   "help.chat.clear": {
     "title": "Vaciar este chat",
     "hint": "Empieza un chat nuevo con la misma app y carpeta.",

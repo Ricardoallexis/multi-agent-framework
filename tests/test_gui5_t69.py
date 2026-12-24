@@ -138,7 +138,7 @@ def test_every_radio_of_the_gui_is_in_a_row_that_the_geometry_test_measures():
         for match in re.finditer(r'<input type="radio"', source):
             label = source.rfind("<label", 0, match.start())
             rows.setdefault(re.search(r'class="([^"\s]+)', source[label:match.start()])[1], set()).add(path.name)
-    assert rows == {"check-inline": {"customize.js"}, "ns-executor-choice": {"new-session.js"}}
+    assert rows == {"check-inline": {"customize.js"}, "ns-executor-choice": {"new-session.js", "chat-switch.js"}}
 
 
 PAGE = r"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">

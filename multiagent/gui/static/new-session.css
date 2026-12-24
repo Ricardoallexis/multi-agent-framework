@@ -94,6 +94,23 @@
 .ns-q-example { font-size: .875rem; }
 .ns-example { font-family: var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 
+/* Linked app switch: one readable card and a bounded preview at phone width. */
+.ns-switch-card { display: flex; flex-direction: column; gap: 10px; min-width: 0; max-width: 100%; border-color: var(--muted); overflow-wrap: anywhere; }
+.ns-switch-card p { margin: 0; }
+.ns-switch-title { margin: 0; scroll-margin-top: calc(var(--bar-h) + 56px); }
+.ns-switch-options, .ns-switch-wait { display: grid; gap: 8px; min-width: 0; margin: 0; border: 1px solid var(--muted); border-radius: 12px; }
+.ns-switch-option span { min-width: 0; }
+.ns-switch-option small { display: block; color: var(--muted); }
+.ns-switch-option em { font-size: .8rem; font-style: normal; color: var(--text); }
+.ns-switch-preview, .ns-switch-message { display: grid; gap: 4px; min-width: 0; }
+.ns-switch-preview textarea, .ns-switch-message textarea { box-sizing: border-box; width: 100%; min-width: 0; max-height: 13rem; min-height: 5rem; padding: 10px; border: 1px solid var(--muted); border-radius: 8px; background: var(--panel); color: var(--text); font: inherit; resize: vertical; }
+.ns-switch-exact { max-height: 12rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ns-switch-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.ns-switch-actions .btn, .ns-switch-card > .btn { min-height: var(--target); }
+.ns-switch-card > .btn { align-self: flex-start; }
+.ns-switch-composer-locked { margin: 0; }
+@media (max-width: 599.98px) { .ns-switch-actions { flex-direction: column; } .ns-switch-actions .btn { width: 100%; } }
+
 /* The summary before launching */
 .ns-confirm { margin: 0; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ns-confirm:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

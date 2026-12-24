@@ -11,6 +11,8 @@ import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalo
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { launchWithClick } from "./launch-click.js";
 import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
+import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
+  sameSwitchChoice, saveSwitchLink, stopOldWait, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -914,7 +916,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false,
-  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null }) {
+  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null, onSwitch = null }) {
   // GUI5-T62: a folder that cannot be reached stops every message, not «/clear» in the chat of an app (it sends nothing).
   const onSubmit = folderBlocked ? (value) => { if (executorActive && parseClearCommand(value)) submitTask(value); } : submitTask;
   // UX-T07: simple mode has no mode select (the office decides the mode), plain names in «＋», and the board project only
@@ -932,7 +934,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
   const plusStarters = showStarters && !simpleBox;
   const extras = Array.isArray(extraMenu) ? extraMenu : [];
-  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0 || Boolean(onClear);
+  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0 || Boolean(onClear) || Boolean(onSwitch);
   const ghost = suggestion && !task && !disabled ? suggestion : "";
   useEffect(() => {
     const box = textarea.current;
@@ -1002,6 +1004,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
           ${extras.map((item) => html`<button key=${item.id} type="button" ...${helpFor("chat.box_menu", { scope: "decision-" + item.id })}
             onClick=${() => { setMenuOpen(false); item.run(); }}>${item.label}</button>
           <${Help} topic="chat.box_menu" compact=${true} scope=${"decision-" + item.id} />`)}
+          ${onSwitch && html`<button type="button" ...${helpFor("chat.switch")}
+            onClick=${() => { setMenuOpen(false); onSwitch(); }}>${t("chat_switch.plus_switch")}</button>
+            <${Help} topic="chat.switch" compact=${true} />`}
           ${onClear && html`<button type="button" ...${helpFor("chat.clear")}
             onClick=${() => { setMenuOpen(false); onClear(); }}>${t("chat_switch.plus_clear")}</button>
             <${Help} topic="chat.clear" compact=${true} />`}
@@ -1056,7 +1061,7 @@ function HomeMark() {
 // Esc closes it and gives the focus back to the pill, and a click outside closes it.
 // GUI5-T36: onOpen runs just before it opens (the executor menu starts fresh each time) and ownFocus leaves the first focus
 // to the content; content(close, open) also says whether the popover is open.
-function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content, onOpen = null, ownFocus = false }) {
+function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content, onOpen = null, ownFocus = false, openRequest = false }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const popover = useRef(null);
@@ -1076,6 +1081,7 @@ function SinglePicker({ kind, id, popoverId, label, text, disabled = false, cont
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
   }, [open]);
+  useEffect(() => { if (openRequest) { onOpen?.(); setOpen(true); } }, [openRequest]);   // GUI5-T64: asked from outside; onOpen takes the request back
   return html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
     <button type="button" id=${id} ref=${trigger} class="ns-auto-trigger" disabled=${disabled}
       aria-haspopup="dialog" aria-expanded=${open ? "true" : "false"} aria-controls=${popoverId}
@@ -2809,6 +2815,168 @@ function SingleExecutorSession({
     composerInput()?.focus?.({ preventScroll: true });
   }, []);
   useEffect(() => { if (clearNotice) composerInput()?.focus?.({ preventScroll: true }); }, [clearNotice]);
+  // GUI5-T64: continuing this chat with another app or model has its own choice and its own card (chat-switch.js): it never
+  // changes the app of this screen. The card lives in a ref too, so what a read brings joins it as it is then; `switchKept` is
+  // a message of a closed card that the box could not take. Last, for the same reason.
+  const [switchCard, setSwitchCard] = useState(null);
+  const switchNow = useRef(null);
+  const switchKept = useRef("");
+  const switchReads = useRef(0);                   // closing the card, or another app, drops the read that is still open
+  const [switchConnections, setSwitchConnections] = useState(null);
+  const [switchMenu, setSwitchMenu] = useState({ seq: 0, ask: false, reading: false, error: null });
+  const switchMenuReads = useRef(0);
+  const [switchPick, setSwitchPick] = useState(null);   // the model picked in the menu before its effort
+  const [switchFailure] = useState(() => consumeStopWaitingFailure(reopenId));
+  const switchTitle = useTitleFocus(Boolean(switchCard), () => [document.getElementById("ns-executor-trigger")], Boolean(switchCard?.context));
+  useEffect(() => () => { switchReads.current += 1; switchMenuReads.current += 1; }, []);
+
+  const drawSwitch = (card) => { switchNow.current = card; setSwitchCard(card); };
+  const patchSwitch = (change) => { if (switchNow.current) drawSwitch({ ...switchNow.current, ...change }); };
+
+  // The menu opens at once and is drawn once: what is still missing is read meanwhile and fills its rows.
+  function readSwitchMenu() {
+    const turn = ++switchMenuReads.current;
+    setSwitchPick(null);
+    setChoiceInfoOpen(false);
+    setSwitchMenu((menu) => ({ seq: menu.seq + 1, ask: false, reading: !connections, error: null }));
+    if (!connections) {
+      apiGet("/gui/api/connections", token).then((data) => {
+        if (turn !== switchMenuReads.current) return;
+        setSwitchConnections(data);
+        setSwitchMenu((menu) => ({ ...menu, reading: false }));
+      }, (failure) => {
+        if (turn === switchMenuReads.current) setSwitchMenu((menu) => ({ ...menu, reading: false, error: asError(failure) }));
+      });
+    }
+    if (!composer.options.length && !composer.loading) {
+      setComposer({ options: [], loading: true, error: null });
+      apiGet("/gui/api/composer/executors", token).then(
+        (data) => setComposer({ options: data.executors || [], loading: false, error: null }),
+        (failure) => setComposer({ options: [], loading: false, error: asError(failure) }));
+    }
+  }
+
+  // «＋» and the limit notice: the same menu as the pill, or the same reason why there is none.
+  function openSwitch() {
+    if (busy) return;
+    if (switchExcluded || switchBlocked) {
+      setChoiceInfoOpen(true);
+      document.getElementById("ns-executor-trigger")?.focus?.();
+      return;
+    }
+    if (closeSwitch()) setSwitchMenu((menu) => ({ ...menu, ask: true }));
+  }
+
+  // The one way to close the card. While it is being sent it stays. Its message goes back to the box, or waits for the next card.
+  function closeSwitch(boxRequest = "") {
+    if (posting.current) return false;
+    switchReads.current += 1;
+    if (!switchNow.current) return true;
+    const next = closedSwitchText(switchNow.current, { box: followText, takes: canFollow, max: FOLLOW_UP_MAX, request: boxRequest });
+    switchKept.current = next.kept;
+    if (next.box !== followText) setFollowText(next.box);
+    drawSwitch(null);
+    return true;
+  }
+
+  // The chat as it is now for the chosen app, its folder and its quota. `failed` is what to say if the read explains nothing.
+  async function readSwitchContext(failed = "") {
+    if (!switchNow.current) return;
+    const target = switchNow.current;
+    const turn = ++switchReads.current;
+    const wanted = () => turn === switchReads.current && !leftChat.current && Boolean(switchNow.current);
+    const oldId = followId || reopenId;
+    patchSwitch({ reading: true, blocked: "", error: "", reread: false });
+    const [contextRead, folderRead, connectionRead] = await Promise.allSettled([
+      apiGet(switchContextPath(EXECUTOR_STATUS_PATH + encodeURIComponent(oldId), target), token),
+      apiGet("/gui/api/project-folders", token),
+      apiGet("/gui/api/connections", token),
+    ]);
+    if (!wanted()) return;
+    let context = contextRead.status === "fulfilled" ? contextRead.value : null;
+    const blocked = Object.hasOwn(BLOCKED_KEYS, context?.can_switch?.reason || "") ? context.can_switch.reason : "";
+    if (blocked) {                                 // nothing written yet: the pill explains it; otherwise the card stays
+      await refreshAfterAccept();
+      if (!wanted()) return;
+      if (switchCardTouched(switchNow.current)) patchSwitch({ reading: false, blocked });
+      else if (closeSwitch()) setChoiceInfoOpen(blocked);
+      return;
+    }
+    if (!context) {                                // «Nothing» can still be sent: the task itself gives the revision
+      const task = await apiGet("/gui/api/tasks/" + encodeURIComponent(oldId), token).catch(() => null);
+      if (!wanted()) return;
+      context = { revision: task?.revision || 0, can_switch: { ok: true }, summary: null, full: null, masked: 0, hold: null, unread: true };
+    }
+    const folderId = chatRequest ? chatRequest.folder_id || "" : folder?.id || "";   // the chat's own, also when it has none
+    const listed = folderRead.status === "fulfilled" && Array.isArray(folderRead.value?.folders) ? folderRead.value.folders : null;
+    const place = !folderId ? null : listed?.find((item) => item?.id === folderId)
+      || { id: folderId, name: "", path: "", available: false, unknown: !listed, removed: Boolean(listed) };
+    if (connectionRead.status === "fulfilled") setSwitchConnections(connectionRead.value);
+    const rows = (connectionRead.status === "fulfilled" ? connectionRead.value : appsRead)?.connections || [];
+    drawSwitch(joinSwitchRead(switchNow.current, { context, folder: place, error: failed,
+      connection: rows.find((item) => item.id === target.id) || null }));
+  }
+
+  // A choice of the menu sends nothing: it opens the card. The model comes first and its effort after it, so it is remembered.
+  function selectSwitch(id, result) {
+    const pick = { executorId: id, model: result.model || "", effort: result.effort || "" };
+    setSwitchPick(result.done ? null : pick);
+    if (!result.done || posting.current) return;
+    if (sameSwitchChoice(pick, chatApp)) { setChoiceInfoOpen("same"); return; }
+    const message = switchKept.current || resumeShown?.text || (followDraft !== null ? followDraft : followText);
+    if (ready || followDraft !== null || roundCard) edit();   // one card at a time; its text goes back to the box
+    setChoiceInfoOpen(false);
+    drawSwitch(openSwitchCard({ id, model: pick.model, effort: pick.effort }, message, Boolean(switchKept.current)));
+    readSwitchContext();
+  }
+
+  async function sendSwitch() {
+    const card = switchNow.current;
+    if (posting.current || !switchCanSend(card)) return;
+    const sent = switchText(card);
+    const ref = newLaunchRef();                    // a retry is another launch: it has its own name
+    const newId = launchTaskId(ref);
+    const path = EXECUTOR_STATUS_PATH + encodeURIComponent(followId || reopenId);
+    const accepts = card.id === "antigravity_cli"
+      && switchReasons(card, choices.find((item) => item.id === card.id)).includes("app_warning");   // only a warning the card showed
+    const body = executorLaunchBody(sent.text, card.id, card.model, card.effort, accepts, card.folder?.id, ref);
+    posting.current = true;
+    setBusy(true);
+    patchSwitch({ error: "", reread: false });
+    try {
+      await saveSwitchLink(path, token, { launch_ref: ref, mode: card.mode, message_chars: sent.messageChars, task: body.task,
+        executor_id: card.id, model: card.model || null, expected_revision: card.context.revision });
+    } catch (failure) {
+      posting.current = false;
+      if (leftChat.current) return;
+      setBusy(false);
+      const code = asError(failure).code;
+      if (code === "chat_changed") patchSwitch({ error: t("chat_switch.chat_changed"), reread: true });
+      else if (code === "data_not_allowed") readSwitchContext();
+      else if (code === "chat_busy") readSwitchContext(t("chat_switch.link_failed"));
+      else patchSwitch({ error: t("chat_switch.link_failed") });
+      return;
+    }
+    try {
+      const id = await launchSwitch({ newId, intervalMs: TRACK_POLL_MS,
+        launch: () => launchRequest(body),
+        read: () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(newId), token),
+        stopWaiting: card.stopWait && card.context.hold ? () => stopOldWait(path, token, card.context.revision) : null });
+      writeNewSessionExecutor(card.id);
+      if (onLaunched) onLaunched(true);
+      publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: id });
+      if (!leftChat.current) {                     // who went somewhere else stays there
+        leftChat.current = true;
+        location.hash = execThreadHref(id);
+      }
+    } catch (failure) {
+      const error = asError(failure);
+      if (!leftChat.current) patchSwitch({ error: folderErrorText(error) || errorText(error) });
+    } finally {
+      posting.current = false;
+      if (!leftChat.current) setBusy(false);
+    }
+  }
 
   // GUI5-T39b: until the reopened chat is read, or when it cannot be, the screen says so and links to «#new».
   if (reopened && reopened.phase !== "open") {
@@ -2825,7 +2993,8 @@ function SingleExecutorSession({
     </div>`;
   }
 
-  const picker = buildModelPicker(connections);
+  const appsRead = launched && switchConnections ? switchConnections : connections || switchConnections;   // GUI5-T64: the newest read of the apps
+  const picker = buildModelPicker(appsRead);
   // EXA-T21c: the CLI recipes the person activated come last in the menu, in advanced mode only (their way in, as for «Apps»).
   const recipes = currentMode() === "simple" ? [] : recipeChoices(composer);
   const choices = picker.executors.concat(picker.disconnected.filter((item) => item.kind === "executor"), recipes);
@@ -2834,11 +3003,14 @@ function SingleExecutorSession({
   const selectedConnection = (connections?.connections || []).find((item) => item.id === executorId) || null;
   // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
   // EXA-T20d: and which models the app has not confirmed, and which it refused in its version.
-  const current = { executorId, model, effort };
+  // GUI5-T64: in a launched chat, the chat's own app; a model picked there before its effort counts for its own row.
+  const current = launched && chatRequest?.executor_id
+    ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" } : { executorId, model, effort };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
     effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
     modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [],
-    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
+    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [],
+    selected: launched && switchPick?.executorId === id ? switchPick : current });
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
   const models = selectedOption?.models || [];
   const efforts = selectedOption?.efforts || [];
@@ -3107,6 +3279,7 @@ function SingleExecutorSession({
   function send(value) {
     // GUI5-T62: «/clear» goes first: below, any text may be the answer to a review. It is never sent.
     const entered = typeof value === "string" ? value : canFollow ? followText : task;
+    if (switchCard) return;
     if (parseClearCommand(entered)) { clearChat({ draft: "", notice: true }); return; }
     if (canFollow) {   // UX-T16b: the box of a finished chat sends a follow-up (the same approval rules as the first send)
       const followUp = (typeof value === "string" ? value : followText).trim();
@@ -3166,11 +3339,19 @@ function SingleExecutorSession({
     setFollowNotice("");
     setRoundCard(null);                // GUI5-T72
     setApplyIssue("");
+    switchReads.current += 1;          // GUI5-T64: the card and its text were of the old chat
+    switchKept.current = "";
+    drawSwitch(null);
     followGate.current = null;
     statusReads.current.chat = null;
   }
 
   function startOver() { clearChat({ draft: "", notice: false }); }
+
+  // GUI5-T64: what the person wrote and did not send: the message of a closed card and the text of the box (never the request
+  // for a better summary, which the page wrote).
+  const unsentText = () => [switchKept.current, followText !== t("chat_switch.better_summary_request") ? followText : ""]
+    .filter((text, index, list) => text.trim() && list.indexOf(text) === index).join("\n\n");
 
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity (agy)",
@@ -3194,6 +3375,13 @@ function SingleExecutorSession({
   };
   const activeLimit = limitNotice || (selectedConnection?.limit ? buildLimitNotice(selectedConnection.limit, connections) : null);
   const simple = currentMode() === "simple";
+  const switchExcluded = Boolean(tracking.data?.review?.reviews || tracking.data?.review?.analyzes);
+  const firstRun = Boolean(run) && !launched;      // GUI5-T64: this chat's first launch, with its POST still open
+  const switchBlocked = switchBlock({ taskState, attempt: tracking.data?.task?.attempt, chain: tracking.data?.chain, review: tracking.data?.review });
+  const chainStops = chainRunning(tracking.data?.chain) || tracking.data?.chain?.stop === "quota_warning";
+  // GUI5-T64: why the pill changes nothing. A chat the server found busy a moment ago says it with the reason it gave.
+  const choiceReason = switchExcluded ? t("new_session.chat_choice_locked") : BLOCKED_KEYS[switchBlocked || choiceInfoOpen]
+    ? t(BLOCKED_KEYS[switchBlocked || choiceInfoOpen]) : choiceInfoOpen === "same" ? t("chat_switch.same_choice") : "";
   const welcome = !reopenId && !ready && !launched && !busy;
   const executorName = selected?.label || executorLabels[executorId] || executorId;
   // UX-T16b: the app, model and effort of the chat, as the server read them (the box's choice for a chat the page just made).
@@ -3213,9 +3401,9 @@ function SingleExecutorSession({
     const option = composer.options.find((candidate) => candidate.executor_id === item.id);
     const selectable = item.selectable && option?.available === true;
     const reason = !item.selectable ? item.reason : !option
-      ? t("new_session.no_supported_models")
+      ? t(launched && composer.loading ? "new_session.loading_models_efforts" : "new_session.no_supported_models")
       : !option.available ? t("new_session.no_model_effort_options") : null;
-    const connection = (connections?.connections || []).find((candidate) => candidate.id === item.id);
+    const connection = (appsRead?.connections || []).find((candidate) => candidate.id === item.id);
     const context = contextOf(item.id, option);
     return { id: item.id, label: item.label, connected: item.selectable || item.limited, openable: selectable && !busy, reason, warning: item.warning,
       agyNotice: item.agyNotice, parts: selectable ? executorChoiceParts(context) : [], quota: executorQuotaShort(connection),
@@ -3227,26 +3415,27 @@ function SingleExecutorSession({
   const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || chatAppName(request.executor_id),
     ...(request.model ? [displayKnownModel(request.model)] : []), ...(request.effort ? [effortLabel(request.effort)] : [])] : [];
   const choiceParts = reopenId ? reopenedParts
-    : executorId ? [executorName, ...modelParts(executorChoiceParts(contextOf(executorId, selectedOption)))] : [];
+    : executorId ? [executorName, ...modelParts(executorChoiceParts({ ...contextOf(executorId, selectedOption), selected: current }))] : [];
   const pillText = choiceParts.length ? choiceParts.join(" · ") : t("new_session.choose_executor");
   // GUI5-T38: «Where» names what a send approves; the quota only with a real figure («X % used (Y % left)»), never «0 %».
   // GUI5-T39b: a reopened chat approves nothing: «Where» names only what its launch used, with no quota.
   const whereSummary = reopenId ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
     !folder ? t("new_session.where_folder_none") : folder.name || folder.path ? folderExecutorWhereText(folder) : ""].filter(Boolean).join(" · ");
-  const executorControl = launched ? html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
+  const executorControl = (launched || firstRun) && (switchExcluded || switchBlocked) ? html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
     <button type="button" id="ns-executor-trigger" class="ns-auto-trigger"
       title=${t("new_session.chat_choice_locked")} aria-expanded=${choiceInfoOpen ? "true" : "false"} ...${helpFor("chat.executor_launch")}
       onClick=${() => setChoiceInfoOpen((value) => !value)}>${pillText}</button>
     </div></div>` : html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
-    label=${t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched || reopenId)} ownFocus=${true}
-    onOpen=${() => setMenuSeq((value) => value + 1)} content=${(close, open) => html`<${ExecutorMenu} key=${menuSeq}
-      rows=${menuRows} selectedId=${executorId} busy=${busy} active=${open} close=${close}
-      models=${picker.models} onPickModel=${onSwitchModel ? (provider) => { close(); onSwitchModel(provider, task); } : null}
-      onChoose=${(id, result) => chooseExecutor(id, result.model, result.effort)}
+    label=${launched ? t("chat_switch.menu_title") : t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched) && busy} ownFocus=${true}
+    onOpen=${launched ? readSwitchMenu : () => setMenuSeq((value) => value + 1)} openRequest=${Boolean(launched) && switchMenu.ask} content=${(close, open) => html`<${ExecutorMenu} key=${launched ? "switch" + switchMenu.seq : menuSeq}
+      rows=${menuRows} selectedId=${launched ? chatApp.executorId : executorId} busy=${busy} active=${open} close=${close}
+      models=${launched ? [] : picker.models} onPickModel=${!launched && onSwitchModel ? (provider) => { close(); onSwitchModel(provider, task); } : null}
+      onChoose=${launched ? selectSwitch : (id, result) => chooseExecutor(id, result.model, result.effort)}
       status=${html`
-        ${connectionLoading && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}
+        ${(connectionLoading || switchMenu.reading) && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}
+        ${switchMenu.error && html`<p class="message error" role="alert">${errorText(switchMenu.error)}</p>`}
         ${composer.loading && html`<p class="muted small" role="status">${t("new_session.loading_models_efforts")}</p>`}
-        ${choices.length === 0 && !connectionLoading && html`<p class="muted small" role="status">${t("new_session.no_connected_executors")}</p>`}`}
+        ${choices.length === 0 && !connectionLoading && !switchMenu.reading && !switchMenu.error && html`<p class="muted small" role="status">${t("new_session.no_connected_executors")}</p>`}`}
       footer=${html`<div class="ns-picker-details">
         <a class="ns-auto-connect ns-view-usage" href=${routeHref("usage")} onClick=${() => close()}>
           <span><strong>${t("new_session.view_usage")}</strong></span><span aria-hidden="true">›</span></a>
@@ -3254,9 +3443,16 @@ function SingleExecutorSession({
           onClick=${() => { close(); location.hash = routeHref("apps"); }}>
           <span><strong>${t("model_picker.connect_another", { count: picker.disconnected.length })}</strong></span><span>${t("model_picker.apps_agents_link")}</span>
         </button><${Help} topic="chat.connect_other" compact=${true} /></div>
-        ${onBack && html`<button type="button" class="ns-auto-option" ...${helpFor("chat.executor_launch", { scope: "picker" })}
+        ${!launched && onBack && html`<button type="button" class="ns-auto-option" ...${helpFor("chat.executor_launch", { scope: "picker" })}
           onClick=${() => { close(); onBack(); }}><span><strong>${t("new_session.back_to_model_session")}</strong></span></button>`}
       </div>`} />`} />`;
+
+  const choiceNote = choiceReason && !switchCard && html`<div class="ns-chat-choice-note" role="status"><p>
+      ${choiceReason} <a href=${NEW_ADDRESS}
+        ...${helpFor("chat.restart")} onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.exec_new_session")}</a>
+      <${Help} topic="chat.restart" compact=${true} /></p>
+      ${switchBlocked === "chain_active" && chainStops && html`<${StopRun} taskId=${followId} token=${token} chain=${true}
+        onStopped=${() => { setChoiceInfoOpen(false); refreshAfterAccept(); }} />`}</div>`;
 
   // GUI5-T39a: the chat is the tracking. Under the person's bubble the app's says «Working · 3 min 12 s» (the clock is
   // hidden from screen readers; a new state is a new node in the log, so it is announced), the attention when there is
@@ -3395,8 +3591,9 @@ function SingleExecutorSession({
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
-    <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
+    <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
+    ${switchFailure && html`<p class="message error" role="alert">${t("chat_switch.stop_waiting_failed")}</p>`}
     ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}
     ${resumeShown && html`<div class="ns-msg ns-bot notice ns-follow-resume" role="status">
       <p>${t(resumeReasonKey(resumeShown.reason))}</p>
@@ -3412,7 +3609,16 @@ function SingleExecutorSession({
       ${applying && html`<p class="ns-apply-checking muted small" role="status">${t("new_session.apply_changes_checking", { app: followAppName })}</p>`}
       ${applyIssue && html`<p class="ns-apply-issue message error" role="alert">${applyIssue}</p>`}
     </div>`}
-    ${cardShown && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
+    ${switchCard && html`<${ChatSwitchCard} card=${switchCard} source=${followAppName}
+      target=${executorLabels[switchCard.id] || choices.find((item) => item.id === switchCard.id)?.label || chatAppName(switchCard.id)}
+      sameApp=${switchCard.id === chatApp.executorId} simple=${simple} choice=${choices.find((item) => item.id === switchCard.id)} busy=${busy}
+      stopReview=${switchCard.blocked === "chain_active" && chainStops && html`<${StopRun} taskId=${followId} token=${token} chain=${true}
+        onStopped=${() => { refreshAfterAccept().then(() => readSwitchContext()); }} />`}
+      onChange=${patchSwitch} onSend=${sendSwitch} onClose=${() => closeSwitch()} onReread=${() => readSwitchContext()}
+      onBetterSummary=${canFollow && !activeLimit && sessions.some((item) => item.readable)
+        ? () => closeSwitch(t("chat_switch.better_summary_request")) : null}
+      titleRef=${switchTitle} onKeyDown=${(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); closeSwitch(); } }} />`}
+    ${cardShown && !switchCard && html`<section class="ns-confirm panel" aria-label=${t("new_session.launch_confirmation")}>
       ${simple
         ? html`<h3 class="ns-panel-title ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h3>`
         : html`<h4 class="ns-confirm-title" tabindex="-1" ref=${cardTitle}>${t("new_session.confirm_this_launch")}</h4>`}
@@ -3466,10 +3672,8 @@ function SingleExecutorSession({
       ${followText.length >= FOLLOW_UP_COUNTER_FROM && html`<p class=${"ns-follow-counter muted small" + (followText.length >= FOLLOW_UP_MAX ? " ns-follow-counter-full" : "")}
         aria-live="polite">${t("new_session.follow_up_counter", { used: followText.length, max: FOLLOW_UP_MAX })}</p>`}
     </div>`}
-    ${launched && choiceInfoOpen && html`<p class="ns-chat-choice-note" role="status">
-      ${t("new_session.chat_choice_locked")} <a href=${NEW_ADDRESS}
-        ...${helpFor("chat.restart")} onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.exec_new_session")}</a>
-      <${Help} topic="chat.restart" compact=${true} /></p>`}
+    ${firstRun && choiceInfoOpen && choiceNote}
+    ${launched && choiceInfoOpen && html`${choiceNote}`}
     ${launched && html`<div class="ns-tools">
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
         onClick=${startOver}>${t("new_session.start_over")}</button>
@@ -3477,7 +3681,7 @@ function SingleExecutorSession({
     </div>`}
     ${clearNotice && html`<${ClearedNotice} notice=${clearNotice} />`}
     ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
-    <${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
+    ${switchCard ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
       onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
       label=${t("new_session.task")} placeholder=${canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
       rows=${5} maxLength=${canFollow ? FOLLOW_UP_MAX : 4000} executorActive=${true}
@@ -3492,11 +3696,12 @@ function SingleExecutorSession({
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       suggestion=${canFollow && answer && offerUi?.text ? offerUi.text : ""} suggestionHint=${offerUi?.hint || ""}
-      onClear=${launched || run ? () => clearChat({ draft: followDraft !== null ? followDraft : followText || task }) : null}
+      onClear=${launched || run ? () => clearChat({ draft: followDraft !== null ? followDraft : unsentText() || task }) : null}
+      onSwitch=${launched && !switchExcluded && !switchBlocked && (!reopenId || choiceParts.length > 0) ? openSwitch : null}
       extraMenu=${answer && offerUi?.menu ? offerUi.menu.split(",").map((id) => ({ id, run: () => decisionHub.current?.run(id),
         label: t({ accept: "new_session.accept", review: "new_session.review_ask", "decide-accept": "new_session.review_accept",
           "decide-changes": "new_session.review_changes" }[id]) })) : null}
-      sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />
+      sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />`}
     <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${false} summary=${whereSummary} />
     ${welcome && followUp}
   </div>`;
