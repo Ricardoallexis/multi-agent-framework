@@ -693,6 +693,17 @@ export function followUpTurns(turns) {
   return list.length > 0 ? list : null;
 }
 
+// A status read after an approved POST lost the network. `null` is a confirmed 404 for a new launch;
+// `undefined` is an unreadable status. A follow-up is received when its recorded turns or attempt grew.
+export function cutReceipt(kind, data, before = null) {
+  if (data === undefined) return "unknown";
+  if (kind === "launch") return data?.task ? "received" : "not_received";
+  if (!data?.task || !before?.task) return "unknown";
+  const turns = Array.isArray(data.turns) ? data.turns.length : 0;
+  const previousTurns = Array.isArray(before.turns) ? before.turns.length : 0;
+  return turns > previousTurns || (data.task.attempt ?? 0) > (before.task.attempt ?? 0) ? "received" : "not_received";
+}
+
 // Why the app cannot go on with this session, in a plain sentence (the server's reason codes of 409 resume_unavailable).
 // No reason (a chat read again after a reload, the follow-up still waiting): the plain «saved, not continued yet».
 export const resumeReasonKey = (reason) => (reason === "" ? "new_session.resume_pending" : reason === "session_open_in_app"

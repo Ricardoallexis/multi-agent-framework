@@ -43,7 +43,7 @@ import {
   chainConfirmSummary,   // GUI5-T56
   chainReadingText, chainRoundText, connectionPaused, idleReviewer, quotaWindowLines,   // GUI5-T70
   recipeChoices,   // EXA-T21c
-  TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart,   // GUI5-T39a
+  TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart, cutReceipt,   // GUI5-T39a
   chainAttemptState,   // GUI5-T60
   asksForReview, chainCauseText, warningAnswer,   // GUI5-T72
   FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
@@ -80,6 +80,17 @@ const NEW_ADDRESS = routeHref(NEW_SECTION);
 const OFFICE_LIST_PATH = "/gui/api/offices";
 const newKey = () => (globalThis.crypto && crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random());
 const asError = (failure) => (failure instanceof ApiError ? failure : new ApiError({ message: String(failure) }));
+
+// GUI5-T73: only the launch POST that carries the person's approval can start an app (launch_click.py). When the network
+// drops in that one, nobody knows yet whether it started: a cut. In any POST before it, nothing was started.
+async function postMarkingCut(path, token, body) {
+  try { return await apiPost(path, token, body); }
+  catch (failure) {
+    const error = asError(failure);
+    error.cut = error.status === 0 && Boolean(body.approval_id);
+    throw error;
+  }
+}
 // A touch screen does not get the soft keyboard pushed up just by opening the screen.
 const finePointer = () => { try { return window.matchMedia("(pointer: fine)").matches; } catch (_) { return true; } };
 const prefillOf = (state) => { const question = currentQuestion(state); return question ? state.answers[question.key] || "" : ""; };
@@ -2653,6 +2664,12 @@ function SingleExecutorSession({
     const refresh = () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
       (data) => {
         if (!active) return;
+        const cut = cutGuard.current;      // GUI5-T73: this read may already say what «Check again» would
+        if (cut && !cut.checking && cutReceipt(cut.kind, data, cut.beforeData) === "received") {
+          if (TRACK_FINAL_STATES.includes(data.task.state)) { active = false; clearInterval(timer); }
+          settleCut(cut, "received", data);
+          return;
+        }
         const gate = followGate.current;   // UX-T16b: the read of the old, finished attempt (before the server moved) is not news
         if (gate !== null && TRACK_FINAL_STATES.includes(data?.task?.state) && (data.task.attempt ?? 0) <= gate) return;
         if (TRACK_FINAL_STATES.includes(data?.task?.state)) { active = false; clearInterval(timer); }
@@ -2836,6 +2853,14 @@ function SingleExecutorSession({
   const [chatLinks, setChatLinks] = useState({ chatId: "", links: [] });
   const linkedId = launched?.task_id || "";
   const linkedStarted = (tracking.data?.task?.attempt ?? 0) >= 1;
+  // GUI5-T73: new hooks stay after the seeded positions. The guard blocks a second send even before Preact redraws.
+  const cutGuard = useRef(null);
+  const [cutPending, setCutPending] = useState(null);
+  const retryLaunch = useRef(null);
+  const [followReceipt, setFollowReceipt] = useState(null);
+  // A retry that found the first message already sent ({kept}: a new text waits in the box). The chat is then shown as the
+  // server has it, like a reopened one: the app and folder chosen for the retry are not the ones at work.
+  const [foundFirst, setFoundFirst] = useState(null);
   useEffect(() => (linkedId ? followChatLinks(linkedId, token, (links) => setChatLinks((shown) => ({ chatId: linkedId,
     links: links || (shown.chatId === linkedId ? shown.links : []) }))) : undefined), [linkedId, linkedStarted, token]);
 
@@ -3102,11 +3127,85 @@ function SingleExecutorSession({
   // refused launch (409, 422, a limit) shows today's error and gives the whole text back to the box.
   // GUI5-T39a: the POST carries the launch's name, and from the click the app's bubble counts the time under the person's;
   // an approved card gives way to it at once.
-  const launchRequest = (body) => launchWithClick(EXECUTOR_LAUNCH_PATH, token, body);   // UX-T16b: the one POST of a launch and of a follow-up
+  const launchRequest = (body) => launchWithClick(EXECUTOR_LAUNCH_PATH, token, body, postMarkingCut);   // UX-T16b: the one POST of a launch and of a follow-up
+  // A 404 may race the server's task creation. Only one delayed read is made before returning the text.
+  async function readAfterCut(pending) {
+    const id = pending.kind === "launch" ? launchTaskId(pending.ref) : pending.taskId;
+    for (let read = 0; read < 2; read += 1) {
+      let data;
+      try { data = await apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(id), token); }
+      catch (failure) { if (asError(failure).status === 404 && pending.kind === "launch") data = null; }
+      const decision = cutReceipt(pending.kind, data, pending.beforeData);
+      if (decision !== "not_received" || read === 1) return { decision, data };
+      await new Promise((resolve) => setTimeout(resolve, TRACK_POLL_MS));
+    }
+  }
+  async function checkCut(pending) {
+    if (cutGuard.current?.checking) return;
+    const checking = { ...pending, checking: true };
+    cutGuard.current = checking;
+    setCutPending(checking);
+    const { decision, data } = await readAfterCut(checking);
+    if (leftChat.current) {
+      publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: checking.kind === "launch" ? launchTaskId(checking.ref) : checking.taskId });
+      cutGuard.current = null;
+      return;
+    }
+    if (decision === "unknown") {
+      cutGuard.current = { ...checking, checking: false };
+      setCutPending(cutGuard.current);
+      return;
+    }
+    settleCut(checking, decision, data);
+  }
+  function settleCut(checking, decision, data) {
+    cutGuard.current = null;
+    setCutPending(null);
+    setBusy(false);
+    if (checking.kind === "launch") {
+      if (decision === "received") {
+        const original = data.request?.objective ?? checking.text;
+        const kept = Boolean(checking.retry) && checking.text.trim() !== original.trim();   // the server trims what it keeps
+        setSentTask(original);
+        if (kept) setFollowText(checking.text);
+        if (checking.retry) setFoundFirst({ kept });
+        setTracking({ data, error: null });
+        setLaunched({ task_id: launchTaskId(checking.ref), launch: null });
+        setReady(false);
+        retryLaunch.current = null;
+        const app = data.request?.executor_id || (checking.retry ? "" : executorId);
+        if (app) writeNewSessionExecutor(app);
+        if (onLaunched) onLaunched();
+      } else {
+        retryLaunch.current = { ref: checking.ref };
+        setLaunchError(checking.error);
+        setRun(null);
+        setTracking({ data: null, error: null });
+        setReady(false);
+        setSentTask("");
+        onTaskChange(checking.text);
+      }
+    } else if (decision === "received") {
+      followGate.current = null;
+      setTracking({ data, error: null });
+      setFollowSent(null);
+      setFollowReceipt({ taskId: checking.taskId, attempt: checking.beforeData?.task?.attempt ?? 0 });
+    } else {
+      followGate.current = null;
+      setTracking({ data: checking.beforeData, error: null });
+      setRun(checking.beforeRun);
+      setFollowSent(null);
+      setFollowText(checking.text);
+      setLaunchError(checking.error);
+      setFollowReceipt(null);
+    }
+    publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: checking.kind === "launch" ? launchTaskId(checking.ref) : checking.taskId });
+  }
   async function post(text, acceptWarning) {
     if (posting.current) return;
     posting.current = true;
-    const ref = newLaunchRef();
+    const retry = retryLaunch.current;
+    const ref = retry?.ref || newLaunchRef();
     const clickedAt = Date.now();
     setRun({ ref, clickedAt });
     setClearNotice(null);                              // GUI5-T62: the new chat has begun
@@ -3129,12 +3228,25 @@ function SingleExecutorSession({
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
       setLaunched({ task_id: result.task_id, launch: result.launch });
+      retryLaunch.current = null;
       setReady(false);
       writeNewSessionExecutor(executorId);   // UX-T07: the next «New session» opens on this app
       if (onLaunched) onLaunched();
     } catch (failure) {
       if (leftChat.current) { publishLocal(notice); return; }   // GUI5-T62: the row of a refused launch still goes at once
       const err = asError(failure);
+      if ((err.cut || (retry && err.code === "launch_ref_used")) && ref) {
+        await checkCut({ kind: "launch", ref, text, error: err, retry });
+        return;
+      }
+      // GUI5-T73: a refused retry says nothing about the first message, which may still be on its way. While the server has no
+      // task with that name the next send uses it again; a name this refusal used up (its task was made and cancelled) goes.
+      if (retry && err.status !== 0 && err.details?.reason !== "user_click_required") {
+        const unused = await apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(launchTaskId(ref)), token)
+          .then(() => false, (missing) => asError(missing).status === 404);
+        if (leftChat.current) { publishLocal(notice); return; }
+        if (!unused) retryLaunch.current = null;
+      }
       setLaunchError(err);
       if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, connections));
       setRun(null);                                  // GUI5-T39a: a refused launch takes the app's bubble away
@@ -3145,7 +3257,7 @@ function SingleExecutorSession({
       publishLocal(notice);                          // GUI5-T39c: a refused launch is no row of the history
     } finally {
       posting.current = false;
-      if (!leftChat.current) setBusy(false);
+      if (!leftChat.current && !cutGuard.current) setBusy(false);
     }
   }
 
@@ -3163,6 +3275,8 @@ function SingleExecutorSession({
     setApplyIssue("");
     const beforeData = tracking.data;
     const beforeRun = run;
+    setFollowReceipt(null);
+    setFoundFirst((found) => found && { kept: false });
     followGate.current = beforeData?.task?.attempt ?? 0;
     setFollowDraft(null);
     setResumeIssue(null);
@@ -3179,6 +3293,7 @@ function SingleExecutorSession({
     try {
       const result = await launchRequest(
         executorLaunchBody(text, chatApp.executorId, chatApp.model, chatApp.effort, acceptWarning, "", "", { taskId, mode }));
+      if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return; }
       followGate.current = null;
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
@@ -3193,6 +3308,11 @@ function SingleExecutorSession({
       setFollowSent(null);
     } catch (failure) {
       const err = asError(failure);
+      if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return; }
+      if (!round && err.cut) {
+        await checkCut({ kind: "follow", taskId, text, error: err, beforeData, beforeRun });
+        return;
+      }
       followGate.current = null;
       if (round) {
         const now = await apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token).catch(() => null);
@@ -3227,7 +3347,7 @@ function SingleExecutorSession({
       }
     } finally {
       posting.current = false;
-      setBusy(false);
+      if (!leftChat.current && !cutGuard.current) setBusy(false);
     }
   }
 
@@ -3288,7 +3408,7 @@ function SingleExecutorSession({
   function send(value) {
     // GUI5-T62: «/clear» goes first: below, any text may be the answer to a review. It is never sent.
     const entered = typeof value === "string" ? value : canFollow ? followText : task;
-    if (switchCard) return;
+    if (switchCard || cutGuard.current) return;
     if (parseClearCommand(entered)) { clearChat({ draft: "", notice: true }); return; }
     if (canFollow) {   // UX-T16b: the box of a finished chat sends a follow-up (the same approval rules as the first send)
       const followUp = (typeof value === "string" ? value : followText).trim();
@@ -3319,7 +3439,7 @@ function SingleExecutorSession({
   // screen (NewSession.startFreshChat); any other is emptied here. Nothing is stopped and the old chat stays at its address.
   function clearChat({ draft = "", notice = true } = {}) {
     const oldId = followId || reopenId;
-    if (!oldId && !run && !launched) { onTaskChange(""); setEarly(false); return; }
+    if (!oldId && !run && !launched) { retryLaunch.current = null; onTaskChange(""); setEarly(false); return; }
     const block = switchBlock({ taskState, attempt: tracking.data?.task?.attempt, chain: tracking.data?.chain, review: tracking.data?.review });
     const working = !stoppedNow && (busy || posting.current || (Boolean(block) && tracking.data?.chain?.stop !== "quota_warning"));
     if (reopenId || busy || posting.current) {
@@ -3333,6 +3453,11 @@ function SingleExecutorSession({
     setChoiceInfoOpen(false);
     setClearNotice(notice ? { taskId: oldId, running: working } : null);
     setLaunched(null);
+    retryLaunch.current = null;
+    cutGuard.current = null;
+    setCutPending(null);
+    setFollowReceipt(null);
+    setFoundFirst(null);
     setRun(null);
     setTracking({ data: null, error: null });
     setReady(false);
@@ -3404,7 +3529,8 @@ function SingleExecutorSession({
   const chatApp = chatRequest?.executor_id
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
     : { executorId, model, effort };
-  const followAppName = (!reopenId && executorName) || chatRequest?.executor_label || executorLabels[chatApp.executorId]
+  const asServerHas = Boolean(reopenId || foundFirst);   // GUI5-T73
+  const followAppName = (!asServerHas && executorName) || chatRequest?.executor_label || executorLabels[chatApp.executorId]
     || chatAppName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
   const cardApp = launched ? followAppName : executorName;
   const cardAppId = launched ? chatApp.executorId : executorId;
@@ -3430,12 +3556,12 @@ function SingleExecutorSession({
   const request = tracking.data?.request || null;
   const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || chatAppName(request.executor_id),
     ...(request.model ? [displayKnownModel(request.model)] : []), ...(request.effort ? [effortLabel(request.effort)] : [])] : [];
-  const choiceParts = reopenId ? reopenedParts
+  const choiceParts = asServerHas ? reopenedParts
     : executorId ? [executorName, ...modelParts(executorChoiceParts({ ...contextOf(executorId, selectedOption), selected: current }))] : [];
   const pillText = choiceParts.length ? choiceParts.join(" · ") : t("new_session.choose_executor");
   // GUI5-T38: «Where» names what a send approves; the quota only with a real figure («X % used (Y % left)»), never «0 %».
   // GUI5-T39b: a reopened chat approves nothing: «Where» names only what its launch used, with no quota.
-  const whereSummary = reopenId ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
+  const whereSummary = asServerHas ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
     !folder ? t("new_session.where_folder_none") : folder.name || folder.path ? folderExecutorWhereText(folder) : ""].filter(Boolean).join(" · ");
   const executorControl = (launched || firstRun) && (switchExcluded || switchBlocked) ? html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
     <button type="button" id="ns-executor-trigger" class="ns-auto-trigger"
@@ -3485,8 +3611,10 @@ function SingleExecutorSession({
   const baseLine = attemptLine && chainAttempt === "answer" ? { phase: "waiting", text: t("new_session.track_answer"), clock: "" }
     : attemptLine && chainAttempt && taskState === "paused" ? { phase: "working", text: t("new_session.track_working"), clock: "" } : attemptLine;
   // EXA-T22: after «Yes, stop» the line says «Stopped» until a new follow-up; the task is as the route left it (paused).
-  const trackLine = baseLine && stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)
-    ? { phase: "other", text: t("new_session.stopped"), clock: "" } : baseLine;
+  const trackLine = followReceipt?.taskId === followId && (trackTask?.attempt ?? 0) <= followReceipt.attempt
+    ? { phase: "other", text: t("new_session.resume_pending"), clock: "" }
+    : baseLine && stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)
+      ? { phase: "other", text: t("new_session.stopped"), clock: "" } : baseLine;
   const stoppable = Boolean(followId) && taskState === "running" && !stoppedNow && ["working", "stalled", "approval"].includes(trackLine?.phase);
   const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
@@ -3612,6 +3740,14 @@ function SingleExecutorSession({
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
+    ${cutPending && html`<div class="notice ns-cut-status" role="status">
+      <p>${t(cutPending.checking ? "new_session.cut_checking" : "new_session.cut_unknown")}</p>
+      <button type="button" class="btn secondary" disabled=${cutPending.checking} title=${t("new_session.cut_check_help")}
+        ...${helpFor("chat.executor_launch", { scope: "cut-check" })} onClick=${() => checkCut(cutPending)}>${t("new_session.cut_check_again")}</button>
+      <${Help} topic="chat.executor_launch" scope="cut-check" compact=${true}
+        entry=${{ title: t("new_session.cut_check_again"), hint: t("new_session.cut_check_help"),
+          more: [t("new_session.cut_check_help"), t("new_session.cut_unknown")] }} />
+    </div>`}
     ${switchFailure && html`<p class="message error" role="alert">${t("chat_switch.stop_waiting_failed")}</p>`}
     ${outgoing && html`<${ContinuedNote} link=${outgoing} nameOf=${linkedName} />`}
     ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}
@@ -3701,12 +3837,13 @@ function SingleExecutorSession({
     </div>`}
     ${clearNotice && html`<${ClearedNotice} notice=${clearNotice} />`}
     ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
-    ${switchCard ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${canFollow ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { updateTask(value); edit(); } }}
+    ${foundFirst?.kept && followText && !switchCard && html`<p class="ns-cut-first muted small" role="status">${t("new_session.cut_first_sent")}</p>`}
+    ${switchCard ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${canFollow || foundFirst?.kept ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { if (!value) retryLaunch.current = null; updateTask(value); edit(); } }}
       onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
       label=${t("new_session.task")} placeholder=${canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
       rows=${5} maxLength=${canFollow ? FOLLOW_UP_MAX : 4000} executorActive=${true}
-      mode="single" onMode=${onMode} folderControl=${folderControl} folderBlocked=${folderBlocked}
-      officeControl=${officeControl} modelControl=${reopenId && !choiceParts.length ? null : executorControl}
+      mode="single" onMode=${onMode} folderControl=${foundFirst ? null : folderControl} folderBlocked=${folderBlocked}
+      officeControl=${officeControl} modelControl=${asServerHas && !choiceParts.length ? null : executorControl}
       modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
       project=${project} projects=${projects} onProject=${onProject}
       showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && (!simple || Boolean(onBack))} allowForm=${!reopenId}
@@ -3722,7 +3859,7 @@ function SingleExecutorSession({
         label: t({ accept: "new_session.accept", review: "new_session.review_ask", "decide-accept": "new_session.review_accept",
           "decide-changes": "new_session.review_changes" }[id]) })) : null}
       sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />`}
-    <${SingleWhere} project="" folder=${folder} folderText=${folderExecutorWhereText(folder)} mock=${false} summary=${whereSummary} />
+    <${SingleWhere} project="" folder=${foundFirst ? null : folder} folderText=${folderExecutorWhereText(folder)} mock=${false} summary=${whereSummary} />
     ${welcome && followUp}
   </div>`;
 }
