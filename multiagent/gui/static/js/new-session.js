@@ -14,6 +14,7 @@ import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
 import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
   sameSwitchChoice, saveSwitchLink, stopOldWait, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
 import { ContinuedNote, PreviousChatFold, SwitchMark, followChatLinks, personMessage } from "./chat-switch.js";   // GUI5-T65
+import { consumeUnsentMessage, rememberSwitchApp, rememberStopWaitingFailure, rememberUnsentMessage, switchAppOf } from "./chat-switch.js";   // GUI5-T67
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -2670,7 +2671,7 @@ function SingleExecutorSession({
       (data) => {
         if (!active) return;
         const cut = cutGuard.current;      // GUI5-T73: this read may already say what «Check again» would
-        if (cut && !cut.checking && cutReceipt(cut.kind, data, cut.beforeData) === "received") {
+        if (cut && !cut.card && !cut.checking && cutReceipt(cut.kind, data, cut.beforeData) === "received") {
           if (TRACK_FINAL_STATES.includes(data.task.state)) { active = false; clearInterval(timer); }
           settleCut(cut, "received", data);
           return;
@@ -2866,6 +2867,11 @@ function SingleExecutorSession({
   // A retry that found the first message already sent ({kept}: a new text waits in the box). The chat is then shown as the
   // server has it, like a reopened one: the app and folder chosen for the retry are not the ones at work.
   const [foundFirst, setFoundFirst] = useState(null);
+  // GUI5-T67: the switch whose connection was cut before its task existed ({ref, app, task, linked, error}): the next try has its
+  // name. And the text of a retry that found the first message already sent, which waits in the box of this chat.
+  const switchRetry = useRef(null);
+  const [unsent] = useState(() => consumeUnsentMessage(reopenId));
+  useEffect(() => { if (unsent) { setFollowText(unsent); setFoundFirst({ kept: true }); } }, []);
   useEffect(() => (linkedId ? followChatLinks(linkedId, token, (links) => setChatLinks((shown) => ({ chatId: linkedId,
     links: links || (shown.chatId === linkedId ? shown.links : []) }))) : undefined), [linkedId, linkedStarted, token]);
 
@@ -2908,7 +2914,7 @@ function SingleExecutorSession({
 
   // The one way to close the card. While it is being sent it stays. Its message goes back to the box, or waits for the next card.
   function closeSwitch(boxRequest = "") {
-    if (posting.current) return false;
+    if (posting.current || cutGuard.current) return false;
     switchReads.current += 1;
     if (!switchNow.current) return true;
     const next = closedSwitchText(switchNow.current, { box: followText, takes: canFollow, max: FOLLOW_UP_MAX, request: boxRequest });
@@ -2971,49 +2977,108 @@ function SingleExecutorSession({
 
   async function sendSwitch() {
     const card = switchNow.current;
-    if (posting.current || !switchCanSend(card)) return;
+    if (posting.current || cutGuard.current || !switchCanSend(card)) return;
     const sent = switchText(card);
-    const ref = newLaunchRef();                    // a retry is another launch: it has its own name
-    const newId = launchTaskId(ref);
-    const path = EXECUTOR_STATUS_PATH + encodeURIComponent(followId || reopenId);
+    const oldId = followId || reopenId;
     const accepts = card.id === "antigravity_cli"
       && switchReasons(card, choices.find((item) => item.id === card.id)).includes("app_warning");   // only a warning the card showed
-    const body = executorLaunchBody(sent.text, card.id, card.model, card.effort, accepts, card.folder?.id, ref);
+    const body = executorLaunchBody(sent.text, card.id, card.model, card.effort, accepts, card.folder?.id, "");
+    // GUI5-T67: with a context the launch carries it (`previous_chat`), and the server makes the link with the task. With
+    // «Nothing», or an older server, the link is saved first, as in GUI5-T64: never both, or there would be two links.
+    if (sent.separate) body.previous_chat = { task_id: oldId, mode: card.mode, text: sent.contextText, expected_revision: card.context.revision };
+    const app = { id: card.id, model: card.model, effort: card.effort, label: executorLabels[card.id] ? "" : choices.find((item) => item.id === card.id)?.label || "" };
+    const pending = { kind: "launch", card, app, body, oldId, separate: Boolean(sent.separate), messageChars: sent.messageChars };
+    const first = switchRetry.current;
+    // The link of a first try belongs to its exact text and app, so another text cannot use its name. Before it takes a new
+    // one, the first is looked for once more: if it arrived after all, its chat opens and nothing else is sent.
+    const sameTry = first && !sent.separate && first.task === body.task && first.app.id === app.id && (first.app.model || "") === (app.model || "");
+    if (first?.linked && !sameTry && !await followSwitch({ ...pending, ref: first.ref, retry: first }, () => Promise.reject(first.error))) return;
+    const retry = first?.linked && !sameTry ? null : first;
+    const ref = retry?.ref || newLaunchRef();      // a refused launch is over: the next one is another, with its own name
+    body.launch_ref = ref;
+    await followSwitch({ ...pending, ref, retry }, async () => {
+      if (!sent.separate) {
+        await saveSwitchLink(EXECUTOR_STATUS_PATH + encodeURIComponent(oldId), token, { launch_ref: ref, mode: card.mode,
+          message_chars: sent.messageChars, task: body.task, executor_id: card.id, model: card.model || null,
+          expected_revision: card.context.revision }).catch((failure) => { throw Object.assign(asError(failure), { ofLink: true }); });
+      }
+      return launchRequest(body);
+    });
+  }
+
+  // GUI5-T67: sends a switch and goes to its chat. When the connection is cut it asks what GUI5-T73 asks: two reads of the new
+  // task (readAfterCut), «Check again» while it cannot be read, and the same name for the next try while there is no task. «Check
+  // again» comes back here with the failure it had instead of a launch, so it posts nothing. It needs no screen (launchSwitch).
+  // Returns whether it is known that nothing was sent.
+  async function followSwitch(pending, launch) {
+    const { card, app, body, ref, retry } = pending;
+    const newId = launchTaskId(ref);
+    const oldPath = EXECUTOR_STATUS_PATH + encodeURIComponent(pending.oldId);
+    const stopWaiting = card.stopWait && card.context.hold ? () => stopOldWait(oldPath, token, card.context.revision) : null;
+    let seen = null;
+    let decision = "";                             // what the reads after a cut say
+    let nameUsed = false;                          // a task with this name was made and cancelled
+    const read = async () => { seen = await apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(newId), token); return seen; };
+    const settle = async (failure) => {
+      if (failure.cut || (retry && failure.code === "launch_ref_used")) {
+        holdCut({ ...pending, error: failure, checking: true });
+        const answer = await readAfterCut(pending);
+        decision = answer.decision;
+        seen = answer.data || null;
+      } else if (failure.status === 0) {
+        return failure.ofLink ? null : read();
+      } else if (retry && failure.details?.reason !== "user_click_required") {
+        await read().catch(() => null);            // refused for another reason: the first message may have arrived meanwhile
+      } else {
+        return null;
+      }
+      if (seen?.task?.state !== "cancelled" || seen.task.attempt) return seen;
+      nameUsed = true;                             // made and cancelled before it started: nothing was sent
+      return null;
+    };
+    rememberSwitchApp(newId, retry && retry.app.id !== app.id ? null : app);   // another app: which one works is not known yet
     posting.current = true;
     setBusy(true);
     patchSwitch({ error: "", reread: false });
     try {
-      await saveSwitchLink(path, token, { launch_ref: ref, mode: card.mode, message_chars: sent.messageChars, task: body.task,
-        executor_id: card.id, model: card.model || null, expected_revision: card.context.revision });
-    } catch (failure) {
-      posting.current = false;
-      if (leftChat.current) return;
-      setBusy(false);
-      const code = asError(failure).code;
-      if (code === "chat_changed") patchSwitch({ error: t("chat_switch.chat_changed"), reread: true });
-      else if (code === "data_not_allowed") readSwitchContext();
-      else if (code === "chat_busy") readSwitchContext(t("chat_switch.link_failed"));
-      else patchSwitch({ error: t("chat_switch.link_failed") });
-      return;
-    }
-    try {
-      const id = await launchSwitch({ newId, intervalMs: TRACK_POLL_MS,
-        launch: () => launchRequest(body),
-        read: () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(newId), token),
-        stopWaiting: card.stopWait && card.context.hold ? () => stopOldWait(path, token, card.context.revision) : null });
-      writeNewSessionExecutor(card.id);
+      const id = await launchSwitch({ newId, launch, read, settle, stopWaiting, intervalMs: TRACK_POLL_MS });
+      cutGuard.current = null;
+      switchRetry.current = null;
+      const original = retry && typeof seen?.request?.objective === "string" ? seen.request.objective : null;
+      const message = card.message.trim();
+      if (original !== null && original.trim() !== body.task && personMessage(original, null, true).trim() !== message) rememberUnsentMessage(newId, message);
+      writeNewSessionExecutor((retry && seen?.request?.executor_id) || card.id);
       if (onLaunched) onLaunched(true);
       publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: id });
       if (!leftChat.current) {                     // who went somewhere else stays there
         leftChat.current = true;
         location.hash = execThreadHref(id);
       }
+      return false;
     } catch (failure) {
       const error = asError(failure);
-      if (!leftChat.current) patchSwitch({ error: folderErrorText(error) || errorText(error) });
+      if (decision === "unknown") {
+        if (!leftChat.current) { holdCut({ ...pending, error, checking: false }); return false; }
+        cutGuard.current = null;
+        if (stopWaiting) rememberStopWaitingFailure(newId);      // nobody is left to ask again: if that chat exists, it says so
+        publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: newId });
+        return false;
+      }
+      cutGuard.current = null;
+      if (nameUsed) switchRetry.current = null;
+      else if (error.cut && error !== retry?.error) switchRetry.current = { ref, app, task: body.task, linked: !pending.separate, error };
+      if (leftChat.current) return false;
+      setCutPending(null);
+      const ofChat = error.ofLink || pending.separate;           // what the old chat refuses comes with the link or with the launch
+      if (ofChat && error.code === "chat_changed") patchSwitch({ error: t("chat_switch.chat_changed"), reread: true });
+      else if (ofChat && error.code === "data_not_allowed") readSwitchContext();
+      else if (ofChat && error.code === "chat_busy") readSwitchContext(t("chat_switch.link_failed"));
+      else if (error.ofLink || ["context_not_saved", "launch_ref_used"].includes(error.code)) patchSwitch({ error: t("chat_switch.link_failed") });
+      else patchSwitch({ error: folderErrorText(error) || errorText(error) });
+      return true;
     } finally {
       posting.current = false;
-      if (!leftChat.current) setBusy(false);
+      if (!leftChat.current && !cutGuard.current) setBusy(false);
     }
   }
 
@@ -3145,11 +3210,12 @@ function SingleExecutorSession({
       await new Promise((resolve) => setTimeout(resolve, TRACK_POLL_MS));
     }
   }
+  const holdCut = (cut) => { cutGuard.current = cut; if (!leftChat.current) setCutPending(cut); };
   async function checkCut(pending) {
     if (cutGuard.current?.checking) return;
+    if (pending.card) { followSwitch(pending, () => Promise.reject(pending.error)); return; }   // GUI5-T67
     const checking = { ...pending, checking: true };
-    cutGuard.current = checking;
-    setCutPending(checking);
+    holdCut(checking);
     const { decision, data } = await readAfterCut(checking);
     if (leftChat.current) {
       publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: checking.kind === "launch" ? launchTaskId(checking.ref) : checking.taskId });
@@ -3157,8 +3223,7 @@ function SingleExecutorSession({
       return;
     }
     if (decision === "unknown") {
-      cutGuard.current = { ...checking, checking: false };
-      setCutPending(cutGuard.current);
+      holdCut({ ...checking, checking: false });
       return;
     }
     settleCut(checking, decision, data);
@@ -3466,6 +3531,7 @@ function SingleExecutorSession({
     setClearNotice(notice ? { taskId: oldId, running: working } : null);
     setLaunched(null);
     retryLaunch.current = null;
+    switchRetry.current = null;
     cutGuard.current = null;
     setCutPending(null);
     setFollowReceipt(null);
@@ -3538,11 +3604,13 @@ function SingleExecutorSession({
   const welcome = !reopenId && !ready && !launched && !busy;
   const executorName = selected?.label || executorLabels[executorId] || executorId;
   // UX-T16b: the app, model and effort of the chat, as the server read them (the box's choice for a chat the page just made).
+  // GUI5-T67: a chat made by a switch has no app on the server until it starts: until then, the one chosen for it on this page.
+  const switchedTo = reopenId && !chatRequest?.executor_id ? switchAppOf(reopenId) : null;
   const chatApp = chatRequest?.executor_id
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
-    : { executorId, model, effort };
+    : switchedTo ? { executorId: switchedTo.id, model: switchedTo.model, effort: switchedTo.effort } : { executorId, model, effort };
   const asServerHas = Boolean(reopenId || foundFirst);   // GUI5-T73
-  const followAppName = (!asServerHas && executorName) || chatRequest?.executor_label || executorLabels[chatApp.executorId]
+  const followAppName = (!asServerHas && executorName) || chatRequest?.executor_label || switchedTo?.label || executorLabels[chatApp.executorId]
     || chatAppName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
   const cardApp = launched ? followAppName : executorName;
   const cardAppId = launched ? chatApp.executorId : executorId;
@@ -3748,7 +3816,7 @@ function SingleExecutorSession({
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
     ${incoming && html`<${PreviousChatFold} key=${incoming.old_task_id} link=${incoming} links=${links} token=${token} nameOf=${linkedName} />
       <${SwitchMark} key=${linkedId} link=${incoming} task=${turns?.[0]?.text || chatRequest?.objective || sentTask || task} model=${chatApp.model}
-        simple=${simple} nameOf=${linkedName} />`}
+        simple=${simple} nameOf=${linkedName} token=${token} />`}
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}

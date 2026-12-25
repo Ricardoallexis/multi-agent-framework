@@ -131,10 +131,10 @@ A finished launch of the single session can continue with another app, or with a
   `POST …/continue-link` ask whether the chosen app may receive data of the old task's class. If it may not, they give
   the reason `data_not_allowed`, no context and no link; with «Nothing» no data leaves the old chat, so the link is allowed. Detected secrets are covered before the context leaves the
   server, and the launch goes through the [secret gate](#the-secret-gate-before-a-launch) like any other.
-- **Known limit of this step.** That check protects the way the page takes. The launch itself looks only at the data
-  class of the new task: a caller that posts directly to `POST /gui/api/executors/launch`, or a person who copies the
-  text by hand, does not go through the check of the old task. Closing this gap needs the context and the link to be
-  part of the launch, which is a later step.
+- **Known limit.** The page sends the summary or the conversation in the launch itself (`previous_chat`), and the launch
+  checks the old task too, before the click is asked for and again before it is used. The check covers that field only: a
+  caller or a person who copies the text by hand into the message (`task`) does not go through the check of the old task,
+  and then the launch looks only at the data class of the new one.
 
 ### Only a person turns an executor on
 

@@ -1233,7 +1233,13 @@ def test_the_real_server_takes_every_body_of_the_page_and_ends_the_old_wait(agy,
     message, summary = "\n  \U0001f600 Finish the footer \U0001f469\u200d\U0001f4bb \n ", " My own summary \U0001f600 \n\ufeff"
     server = live()
     quota_wait(agy)
+    # Without `previous_chat_max` the page sends one text, as with an older server; the context apart is in test_chat_switch_full.py.
     out = live_chat(server, "{" + SWITCH + r"""
+      const wholeFetch = globalThis.fetch;
+      globalThis.fetch = async (path, options) => { const answer = await wholeFetch(path, options);
+        if (!path.includes("/context?")) return answer;
+        const { previous_chat_max: _, ...data } = await answer.json();
+        return { ok: answer.ok, status: answer.status, json: async () => data }; };
       const root = await open({ lang: "en", mode: "simple" });
       await openCard(root, "antigravity_cli", "gemini-4-hydrogen", "high");
       await put(root, "ns-switch-message", __MESSAGE__);

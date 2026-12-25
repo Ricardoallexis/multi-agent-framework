@@ -23,7 +23,7 @@ from pathlib import Path
 import pytest
 
 from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
-from multiagent.services.chat_context import CONTEXT_SEPARATOR, STOP_WAITING_CAUSE
+from multiagent.services.chat_context import STOP_WAITING_CAUSE
 from test_executor_services import codex_out
 from test_gui_executor_launch import launch_body, post_launch, register_folder
 from test_orq_t71b import AUTHOR_MODEL, world  # noqa: F401  (the fixtures are used by name)
@@ -236,9 +236,9 @@ class Page:
     def marked(self, name: str) -> str | None:
         return self.get(f"document.querySelector('input[name={name}]:checked')?.value ?? null")
 
-    def exact(self) -> str:
-        """«This is what it will receive», to the last character."""
-        return self.get("document.querySelector('.ns-switch-exact').textContent")
+    def exact(self) -> list[str]:
+        """«This is what it will receive», to the last character: the message and, when there is one, the context sent apart."""
+        return self.get("[...document.querySelectorAll('.ns-switch-exact')].map((node) => node.textContent)")
 
     def send(self) -> str:
         """The card's button; returns the id of the chat it opens."""
@@ -301,16 +301,28 @@ def prompts(world, executor_id: str) -> list[str]:  # noqa: F811
     return [call["stdin"] for call in world.fake_cli.calls(executor_id.split("_")[0])]
 
 
-def objective(prompt: str) -> str:
-    """The person's text in what an app received: the ``objective`` of the task envelope."""
+def envelope(prompt: str) -> dict:
+    """The task envelope in what an app received."""
     for start in re.finditer(r"\{", prompt):
         try:
             found, _ = json.JSONDecoder().raw_decode(prompt, start.start())
         except ValueError:
             continue
         if isinstance(found, dict) and "objective" in found:
-            return found["objective"]
+            return found
     raise AssertionError("no task envelope in: " + prompt[:400])
+
+
+def objective(prompt: str) -> str:
+    """The person's text in what an app received."""
+    return envelope(prompt)["objective"]
+
+
+def received(prompt: str) -> list[str]:
+    """The two texts of a switch in what an app received, as ``Page.exact`` gives them: the message and the context, whole."""
+    found = envelope(prompt)
+    assert found["previous_chat"]["complete"] is True
+    return [found["objective"], found["previous_chat"]["text"]]
 
 
 def poll(condition, label: str):
@@ -397,14 +409,14 @@ def test_1_a_summary_corrected_before_sending_is_what_the_new_app_receives(agy, 
     page.write("#ns-switch-preview", summary)
     page.write("#ns-switch-message", message)
     exact = page.exact()
-    assert exact == message + CONTEXT_SEPARATOR + summary
+    assert exact == [message, summary]
     picture(page, tmp_path, "card", ".ns-switch-card", CARD)
     assert prompts(agy, AGY[0]) == [] and old.new_events() == []                 # nothing leaves before the button
 
     new = page.send()
     answered(page, new)
-    assert [objective(text) for text in prompts(agy, AGY[0])] == [exact]
-    old.unchanged("chat.continued")
+    assert [received(text) for text in prompts(agy, AGY[0])] == [exact]
+    old.unchanged()
 
     assert page.get("person.said()") == [message]                                # the bubble has only the person's words
     turns = page.until("person.text('.ns-before summary')")
@@ -436,11 +448,11 @@ def test_2_in_a_short_chat_the_whole_conversation_is_the_marked_option(agy, live
     assert page.marked("ns-switch-context") == "full"
     page.write("#ns-switch-message", "Finish the footer")
     exact = page.exact()
-    assert exact == "Finish the footer" + CONTEXT_SEPARATOR + "Person: Summarize the current project.\n\nCodex: Did the work."
+    assert exact == ["Finish the footer", "Person: Summarize the current project.\n\nCodex: Did the work."]
     new = page.send()
     answered(page, new)
-    assert [objective(text) for text in prompts(agy, AGY[0])] == [exact]
-    old.unchanged("chat.continued")
+    assert [received(text) for text in prompts(agy, AGY[0])] == [exact]
+    old.unchanged()
     assert page.until("person.text('.ns-switch-mark-title')") == "Now Antigravity (agy) continues · received the full conversation"
     assert page.problems() == []
 
@@ -456,7 +468,7 @@ def test_3_nothing_sends_only_the_message_and_keeps_the_folder(agy, live, person
     page.choose(*AGY)
     page.press("input[name=ns-switch-context][value=none]")
     page.write("#ns-switch-message", "Finish the footer")
-    assert page.exact() == "Finish the footer" and "site" in page.get("person.text('.ns-switch-folder')")
+    assert page.exact() == ["Finish the footer"] and "site" in page.get("person.text('.ns-switch-folder')")
     new = page.send()
     answered(page, new)
     assert [objective(text) for text in prompts(agy, AGY[0])] == ["Finish the footer"]
@@ -513,7 +525,7 @@ def test_5_an_old_app_without_quota_stops_waiting_and_its_result_is_not_accepted
     poll(lambda: old.read()["state"] == "cancelled", "the old chat stops waiting")
     now = old.read()
     assert not (now.get("continuity") or {}).get("hold")
-    assert old.new_events() == ["chat.continued", "task.cancelled"]              # never accepted on the way
+    assert old.new_events() == ["task.cancelled"]                                # never accepted on the way
     causes = [event["cause"] for event in agy.services.tasks.store.events(limit=5000)
               if event["task_id"] == AUTHOR and event["type"] == "task.cancelled"]
     assert causes == [STOP_WAITING_CAUSE]
@@ -572,8 +584,9 @@ def test_6b_the_same_review_once_it_ended_lets_the_chat_go_on(agy, live, person)
     exact = page.exact()
     new = page.send()
     answered(page, new)
-    assert len(prompts(agy, "copilot_cli")) == 1 and agy.services.tasks.get_task(new)["objective"] == exact
-    old.unchanged("chat.continued")
+    assert len(prompts(agy, "copilot_cli")) == 1 and agy.services.tasks.get_task(new)["objective"] == exact[0]
+    assert agy.client.get(f"/gui/api/executors/launch/{new}/sent-context", headers=agy.auth).json()["text"] == exact[1]
+    old.unchanged()
     assert page.problems() == []
 
 
@@ -595,7 +608,7 @@ def test_6c_a_review_that_waits_at_the_quota_warning_is_stopped_first(agy, live,
     new = page.send()
     answered(page, new)
     assert len(prompts(agy, "copilot_cli")) == 1 and prompts(agy, AGY[0]) == []
-    old.unchanged("review_chain.stopped", "chat.continued")
+    old.unchanged("review_chain.stopped")
     assert page.problems() == []
 
 
@@ -611,12 +624,12 @@ def test_7a_a_key_of_the_old_chat_is_covered_and_said_and_never_reaches_the_new_
     assert page.get("person.text('.ns-switch-masked')") == "I found a possible key and covered it. It will not be sent."
     page.write("#ns-switch-message", "Finish the footer")
     exact = page.exact()
-    assert SECRET not in exact and "[REDACTED:secret_key:" in exact
+    assert SECRET not in "".join(exact) and "[REDACTED:secret_key:" in exact[1]
     new = page.send()
     answered(page, new)
-    received = prompts(agy, AGY[0])
-    assert [objective(text) for text in received] == [exact] and SECRET not in "".join(received)
-    old.unchanged("chat.continued")
+    calls = prompts(agy, AGY[0])
+    assert [received(text) for text in calls] == [exact] and SECRET not in "".join(calls)
+    old.unchanged()
     assert page.problems() == []
 
 
@@ -659,7 +672,7 @@ def test_8_a_connection_lost_with_the_launch_made_opens_the_new_chat_and_calls_t
     new = page.send()
     answered(page, new)
     poll(lambda: page.seen()["lost"], "the lost answer")
-    assert page.seen()["lost"] == 1 and [objective(text) for text in prompts(agy, AGY[0])] == [exact]
+    assert page.seen()["lost"] == 1 and [received(text) for text in prompts(agy, AGY[0])] == [exact]
     assert [row["new_task_id"] for row in links_of(agy, AUTHOR)] == [new]
-    old.unchanged("chat.continued")
+    old.unchanged()
     assert [entry[0] for entry in page.problems()] == ["network"]                # the answer that was lost, and nothing else

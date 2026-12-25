@@ -18,6 +18,26 @@ export function composeSwitchPrompt({ message = "", contextText = "", mode = "no
   return { text, messageChars: first.length, chars: text.length, exceeds: text.length > maxChars };
 }
 
+// GUI5-T67: the most characters of the previous chat that this server takes apart from the message (`previous_chat`). 0: it does
+// not take it, and the context goes below the message, inside the same limit.
+export function separateMax(context) {
+  const max = context?.previous_chat_max;
+  return Number.isInteger(max) && max > 0 ? max : 0;
+}
+
+const charsOf = (text) => [...String(text ?? "")].length;      // as the server counts the context: an emoji is one
+
+// The two texts of such a switch, each with its own count and its own limit. Nothing is cut: a text that does not fit is said
+// and not sent. A context without a word is no context: the server refuses it, and that is what «Nothing» is for.
+export function composeSeparateSwitch({ message = "", contextText = "", maxContext = 0, maxChars = LAUNCH_TASK_MAX } = {}) {
+  const text = String(message).trim();
+  const contextChars = charsOf(contextText);
+  const messageTooLong = text.length > maxChars;
+  const contextTooLong = contextChars > maxContext;
+  return { separate: true, text, messageChars: text.length, contextText: String(contextText), contextChars, messageTooLong, contextTooLong,
+    contextEmpty: !String(contextText).trim(), exceeds: messageTooLong || contextTooLong };
+}
+
 export function splitLinkedTask(text, link) {
   const whole = String(text ?? "");
   const count = link?.message_chars;
@@ -41,8 +61,9 @@ export function buildContextChoices({ context, message = "", editedSummary, maxC
     ? context?.summary?.tokens_estimated ?? estimatedTokens(summaryText)
     : estimatedTokens(summaryText);
   const fullTokens = context?.full?.tokens_estimated ?? estimatedTokens(fullText);
-  const fullTooLong = !unavailable && (fullText == null
-    || composeSwitchPrompt({ message, contextText: fullText, mode: "full", maxChars }).exceeds);
+  const maxContext = separateMax(context);          // GUI5-T67: apart from the message, whose length no longer counts here
+  const fullTooLong = !unavailable && (fullText == null || (maxContext ? charsOf(fullText) > maxContext
+    : composeSwitchPrompt({ message, contextText: fullText, mode: "full", maxChars }).exceeds));
   const choices = [
     { id: "summary", disabled: Boolean(unavailable || summaryText == null),
       reason: unavailable || (summaryText == null ? "context_unreadable" : ""), tokens: summaryTokens },

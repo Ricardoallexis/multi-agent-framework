@@ -6,8 +6,8 @@
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "./api.js";
 import { EXECUTOR_LAUNCH_EVENT, subscribe } from "./bus.js";
-import { buildContextChoices, composeSwitchPrompt, splitLinkedTask, switchQuotaLine, tokensText, CONTEXT_SEPARATOR,
-  LAUNCH_TASK_MAX } from "./chat-switch-model.js";
+import { buildContextChoices, composeSeparateSwitch, composeSwitchPrompt, separateMax, splitLinkedTask, switchQuotaLine, tokensText,
+  CONTEXT_SEPARATOR, LAUNCH_TASK_MAX } from "./chat-switch-model.js";
 import { Help, helpFor } from "./help.js";
 import { TRACK_FINAL_STATES, chainRoundText, effortLabel, executorOutcomeText, folderPermissionText, folderUnavailableText, followUpTurns,
   launchConfirmLines, launchConfirmReasons } from "./new-session-model.js";
@@ -19,6 +19,17 @@ import { t } from "./i18n.js";
 const stopWaitingFailures = new Set();
 export function rememberStopWaitingFailure(id) { stopWaitingFailures.add(id); }
 export function consumeStopWaitingFailure(id) { return stopWaitingFailures.delete(id); }
+
+// GUI5-T67: what the page knows of a new chat and the server cannot say yet: the app chosen for it, until it starts, and the
+// message of a retry that found the first one already sent (the chat follows the first; the new text waits in its box).
+const chosenApps = new Map();
+export function rememberSwitchApp(id, app) { if (app) chosenApps.set(id, app); else chosenApps.delete(id); }
+export const switchAppOf = (id) => chosenApps.get(id) || null;
+const nameChosenApp = (link) => { const app = link.new_executor_id ? null : switchAppOf(link.new_task_id);
+  return app ? { ...link, new_executor_id: app.id, new_executor_label: link.new_executor_label || app.label } : link; };
+const unsentMessages = new Map();
+export function rememberUnsentMessage(id, text) { unsentMessages.set(id, text); }
+export function consumeUnsentMessage(id) { const text = unsentMessages.get(id) || ""; unsentMessages.delete(id); return text; }
 
 export const saveSwitchLink = (path, token, body) => apiPost(path + "/continue-link", token, body);
 // The server takes no empty model: without the field, it is the app's own.
@@ -66,15 +77,22 @@ export function closedSwitchText(card, { box = "", takes = false, max = 0, reque
   return takes && !own && text.length <= max ? { box: text, kept: "" } : { box, kept: text };
 }
 
-export const switchText = (card) => composeSwitchPrompt({ message: card.message, mode: card.mode,
-  contextText: card.mode === "summary" ? card.summary : card.context?.full?.text || "" });
+// GUI5-T67: with a server that takes the context apart, the message and the context are two texts with a limit each. With
+// «Nothing», and with an older server, it is one text (GUI5-T64).
+export function switchText(card) {
+  const contextText = card.mode === "summary" ? card.summary : card.context?.full?.text || "";
+  const maxContext = card.mode === "none" ? 0 : separateMax(card.context);
+  return maxContext ? composeSeparateSwitch({ message: card.message, contextText, maxContext })
+    : composeSwitchPrompt({ message: card.message, mode: card.mode, contextText });
+}
 
 const folderClosed = (folder) => Boolean(folder) && (folder.available === false || folder.unknown || folder.removed);
 
 export function switchCanSend(card) {
   if (!card || card.reading || card.blocked || !card.context?.revision || !card.message.trim() || folderClosed(card.folder)) return false;
   if (card.id === "copilot_cli" && !card.model) return false;   // Copilot always needs a model
-  return !switchText(card).exceeds && !cardChoices(card).choices.find((item) => item.id === card.mode)?.disabled;
+  const sent = switchText(card);
+  return !sent.exceeds && !sent.contextEmpty && !cardChoices(card).choices.find((item) => item.id === card.mode)?.disabled;
 }
 
 export const switchReasons = (card, choice = null) =>
@@ -83,8 +101,9 @@ export const switchReasons = (card, choice = null) =>
 // The launch of the new chat. Its POST may last the whole work of the app, so the new task is read meanwhile: the first sign
 // that the app works (or the POST's answer) closes the old wait once, if the person asked for it, and gives the new chat. It
 // needs no screen: when the person leaves, this goes on until the app works, the launch is refused or the new chat ends. A lost
-// connection refuses nothing: if the new task exists, its chat opens, because another try would launch the same work twice.
-export function launchSwitch({ newId, launch, read, stopWaiting = null, intervalMs }) {
+// connection refuses nothing: `settle(failure)` gives the status of the task if it exists after all (GUI5-T67: with the reads of
+// GUI5-T73), and its chat opens, because another try would launch the same work twice.
+export function launchSwitch({ newId, launch, read, settle, stopWaiting = null, intervalMs }) {
   return new Promise((resolve, reject) => {
     let over = false;
     let timer = null;
@@ -106,7 +125,7 @@ export function launchSwitch({ newId, launch, read, stopWaiting = null, interval
       async (failure) => {
         if (over) return;
         clearInterval(timer);
-        const status = failure?.status === 0 ? await read().catch(() => null) : null;
+        const status = await settle(failure).catch(() => null);
         if (status) arrive(newId, status);
         else if (!over) { end(); reject(failure); }
       });
@@ -132,6 +151,7 @@ export function ChatSwitchCard({ card, source, target, sameApp, simple, choice =
   const { context, folder, connection, mode } = card;
   const options = cardChoices(card);
   const sent = switchText(card);
+  const apart = separateMax(context) > 0;          // GUI5-T67: each text has its own count
   const quota = switchQuotaLine(connection, Date.now(), relativeTime, card.model);
   const reasons = launchConfirmLines(switchReasons(card, choice), { folder, connection, app: target });
   const title = t(sameApp ? "chat_switch.card_title_model" : "chat_switch.card_title", { target });
@@ -179,6 +199,8 @@ export function ChatSwitchCard({ card, source, target, sameApp, simple, choice =
         onInput=${(event) => onChange({ message: event.target.value })}></textarea></div>
     ${context && html`<dl class="ns-answers ns-switch-facts">
       <div class="ns-answer"><dt>${t("chat_switch.preview_read")}</dt><dd class="ns-switch-exact" tabindex="0">${sent.text}</dd></div>
+      ${sent.separate && html`<div class="ns-answer"><dt>${t("chat_switch.opt_" + mode)}</dt>
+        <dd class="ns-switch-exact ns-switch-exact-context" tabindex="0">${sent.contextText}</dd></div>`}
       ${(sameApp || !simple) && html`<div class="ns-answer ns-switch-model"><dt>${t("new_session.model")}</dt><dd>${[
         card.model || t("new_session.chain_confirm_model_default"), card.effort ? effortLabel(card.effort) : ""].filter(Boolean).join(" · ")}</dd></div>`}
       <div class="ns-answer ns-switch-quota"><dt>${t("new_session.remaining_quota")}</dt>${quota.lines.map((line) => html`<dd key=${line}>${line}</dd>`)}
@@ -187,7 +209,10 @@ export function ChatSwitchCard({ card, source, target, sameApp, simple, choice =
     </dl>
     <p class="muted small" aria-live="polite">${tokensText(options.choices.find((item) => item.id === mode)?.tokens)} ${t("chat_switch.tokens_note")}</p>`}
     ${reasons.length > 0 && html`<ul class="ns-confirm-reasons">${reasons.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
-    ${sent.exceeds && html`<p class="message error" role="alert">${t("chat_switch.too_long_together", { used: sent.chars, max: LAUNCH_TASK_MAX })}</p>`}
+    ${!apart && sent.exceeds && html`<p class="message error" role="alert">${t("chat_switch.too_long_together", { used: sent.chars, max: LAUNCH_TASK_MAX })}</p>`}
+    ${apart && sent.messageChars > LAUNCH_TASK_MAX && html`<p class="message error" role="alert">${t("chat_switch.too_long_message", { used: sent.messageChars, max: LAUNCH_TASK_MAX })}</p>`}
+    ${sent.contextTooLong && html`<p class="message error" role="alert">${t("chat_switch.too_long_context", { used: sent.contextChars, max: separateMax(context) })}</p>`}
+    ${sent.contextEmpty && html`<p class="message error" role="alert">${t("chat_switch.empty_context")}</p>`}
     ${problem && !card.reading && html`<p class="ns-switch-problem message error" role="alert">${problem}</p>`}
     ${!card.reading && stopReview}
     ${again && html`<button type="button" class="btn secondary" ...${helpFor("chat.switch")}
@@ -220,8 +245,10 @@ export function followChatLinks(chatId, token, apply) {
     apiGet(LINKS_PATH, token).then((data) => {
       if (over || turn < shown) return;
       shown = turn;
-      const links = (Array.isArray(data?.links) ? data.links : []).filter((link) => link?.old_task_id && link.new_task_id);
-      named = links.filter((link) => link.old_task_id === chatId).map((link) => link.new_task_id);
+      const links = (Array.isArray(data?.links) ? data.links : []).filter((link) => link?.old_task_id && link.new_task_id).map(nameChosenApp);
+      // GUI5-T67: a context sent apart has its link before the app starts. Such a link does not name its app yet, so the next
+      // notice of that chat reads the links again.
+      named = links.filter((link) => link.old_task_id === chatId && link.started !== false).map((link) => link.new_task_id);
       apply(links);
     }, () => { if (!over && !shown) apply(null); });
   };
@@ -233,8 +260,8 @@ export function followChatLinks(chatId, token, apply) {
 }
 
 // What the person wrote in the first message of a linked chat. While the links are being read (`reading`) the context is not
-// drawn as the person's words; without a link the text is the person's, whole.
-export const personMessage = (text, link, reading = false) => (link ? splitLinkedTask(text, link).message
+// drawn as the person's words; without a link, or with a context that was sent apart, the text is the person's, whole.
+export const personMessage = (text, link, reading = false) => (link ? link.separate ? text : splitLinkedTask(text, link).message
   : reading ? String(text ?? "").split(CONTEXT_SEPARATOR)[0] : text);
 
 // The messages of a chat for reading: the person's, the app's answers and, as notes, the rounds its review asked for.
@@ -288,25 +315,46 @@ export function PreviousChatFold({ link, links, token, nameOf }) {
   </div>`;
 }
 
-// `task` is the whole first text of the new chat: what the button shows is cut from it, never written again.
-export function SwitchMark({ link, task, model, simple, nameOf }) {
+// `task` is the whole first text of the new chat: what the button shows is cut from it, never written again. GUI5-T67: a context
+// sent apart is not in that text: the server gives it back as it was sent. It is read once, the first time the button opens it;
+// a read that failed is tried again at the next opening.
+export function SwitchMark({ link, task, model, simple, nameOf, token }) {
   const [open, setOpen] = useState(false);
-  const { context } = splitLinkedTask(task, link);
+  const [received, setReceived] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const asked = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const apart = link.separate === true;
+  const context = apart ? received : splitLinkedTask(task, link).context;
+  const toggle = async () => {
+    setOpen(!open);
+    if (open || !apart || asked.current) return;
+    asked.current = true;
+    setFailed(false);
+    const found = await apiGet(LAUNCH_PATH + encodeURIComponent(link.new_task_id) + "/sent-context", token).catch(() => null);
+    if (!alive.current) return;
+    if (typeof found?.text === "string") { setReceived(found.text); return; }
+    asked.current = false;
+    setFailed(true);
+  };
   const title = t("chat_switch.continued", { target: nameOf(link.new_executor_id, link.new_executor_label),
     what: t("chat_switch.what_" + (["summary", "full"].includes(link.mode) ? link.mode : "none")) });
   const tokens = context ? buildContextChoices({ context: { summary: { text: context } } }).choices[0].tokens : 0;
+  const size = apart && context === null ? "" : tokensText(tokens);      // no figure for a text that was not read
   return html`<section class="ns-switch-mark" aria-label=${title}>
     ${simple ? html`<h3 class="ns-switch-mark-title">${title}</h3>` : html`<h4 class="ns-switch-mark-title">${title}</h4>`}
     ${link.old_wait === "stopped" && html`<p class="ns-switch-mark-wait">${t("chat_switch.wait_stopped_note")}</p>`}
     ${link.old_wait === "waiting" && html`<p class="ns-switch-mark-wait">${t("chat_switch.wait_kept_note")}</p>`}
     ${!simple && html`<p class="ns-switch-mark-facts muted small">${[t("new_session.model") + ": " + (model || t("new_session.chain_confirm_model_default")),
-      tokensText(tokens), link.task_sha256 ? "SHA-256: " + link.task_sha256.slice(0, 8) : ""].filter(Boolean).join(" · ")}</p>`}
-    ${context && html`<div class="ns-switch-mark-more">
+      size, link.task_sha256 ? "SHA-256: " + link.task_sha256.slice(0, 8) : ""].filter(Boolean).join(" · ")}</p>`}
+    ${(apart || context) && html`<div class="ns-switch-mark-more">
       <button type="button" class="btn secondary" ...${helpFor("chat.switch_history", { scope: "mark" })} aria-expanded=${open ? "true" : "false"}
-        aria-controls="ns-switch-sent" onClick=${() => setOpen(!open)}>${t(open ? "chat_switch.hide_sent" : "chat_switch.show_sent")}</button>
+        aria-controls="ns-switch-sent" onClick=${toggle}>${t(open ? "chat_switch.hide_sent" : "chat_switch.show_sent")}</button>
       <${Help} topic="chat.switch_history" compact=${true} scope="mark" />
     </div>
-    <div id="ns-switch-sent" class="ns-switch-sent ns-switch-exact" role="group" aria-label=${t("chat_switch.show_sent")} tabindex="0" hidden=${!open}>${context}</div>`}
+    ${open && context === null && html`<p class="ns-switch-sent-state muted small" role="status">${t(failed ? "chat_switch.reason_context_unreadable" : "panel.reading")}</p>`}
+    <div id="ns-switch-sent" class="ns-switch-sent ns-switch-exact" role="group" aria-label=${t("chat_switch.show_sent")} tabindex="0" hidden=${!open || context === null}>${context}</div>`}
   </section>`;
 }
 
