@@ -3,7 +3,8 @@
 // UX-T12: the page of a registered folder, "#folder/<folder id>". It opens from the folder's name in «Projects» (simple mode).
 //   - header: the folder's name, whether agents may only read or may edit there, «+ New chat here» (the one primary button) and a
 //     «⋯» menu with «Link a board» and «Remove the link»;
-//   - «Chats»: always, the chats of the folder (the rows of the sidebar group, with the same routes);
+//   - «Chats»: always, the chats of the folder (the rows of the sidebar group, with the same routes; GUI5-T75: a chat that continued
+//     in another app stands under the new one, with the reviews and analyses, as in the sidebar);
 //   - «Progress»: only when the folder's `project_name` is the key of a board that has at least one stage; the board's own view
 //     (extensions/project) is drawn inside, with no selector of its own;
 //   - «Tasks»: only when the folder has at least one task group; the tasks view (extensions/tasks) is drawn inside.
@@ -18,7 +19,8 @@ import { t } from "./i18n.js";
 import { NEW_SECTION, navigate, routeHref } from "./route.js";
 import { relativeTime } from "./session-text.js";
 import { writeNewSessionFolder } from "./shell-state.js";
-import { appLabel, buildGroups, chatRoute, folderRows, launchItems, projectRows, runItems, sessionItems } from "./sidebar-model.js";
+import { SubRows } from "./sidebar.js";   // GUI5-T75
+import { appLabel, buildGroups, chatLinks, chatRoute, folderRows, launchItems, LINKS_PATH, projectRows, runItems, sessionItems } from "./sidebar-model.js";
 import { StatusChip } from "./ui/status-chip.js";
 import { Tabs } from "./ui/tabs.js";
 
@@ -48,12 +50,13 @@ function ChatRow({ item, now }) {
       <${StatusChip} status=${item.dot} labels="dot" variant="dot" detail=${item.detail} />
       <span class="side-text"><span class="side-title">${item.title}</span><span class="side-meta">${meta}</span></span>
     </a>
+    ${item.children && item.children.length > 0 && html`<${SubRows} item=${item} idPrefix="folder-sub-" />`}
   </li>`;
 }
 
 export function ProjectPage({ token, folderId }) {
   const [state, setState] = useState({ folders: null, failed: false });   // folders: the raw rows of GET /project-folders
-  const [chats, setChats] = useState({ sessions: [], launches: [], runs: [] });
+  const [chats, setChats] = useState({ sessions: [], launches: [], links: [], runs: [] });
   const [boards, setBoards] = useState([]);                               // the rows of GET /projects (id, title, stages)
   const [taskGroups, setTaskGroups] = useState(0);
   const [now, setNow] = useState(Date.now());
@@ -66,11 +69,12 @@ export function ProjectPage({ token, folderId }) {
 
   async function load() {
     const mine = ++ticket.current;
-    const [folders, sessions, runs, launches, projects, groups] = await Promise.allSettled([
+    const [folders, sessions, runs, launches, links, projects, groups] = await Promise.allSettled([
       apiGet(FOLDERS_PATH, token),
       apiGet("/gui/api/sessions?limit=100", token),
       apiGet("/gui/api/runs?limit=50", token),
       apiGet("/gui/api/executors/launches?limit=50", token),
+      apiGet(LINKS_PATH, token),   // GUI5-T75: when it fails the chats are listed one by one, with no notice
       apiGet("/gui/api/projects", token),
       apiGet("/gui/api/task-groups?folder_id=" + enc(folderId || ""), token),
     ]);
@@ -82,6 +86,7 @@ export function ProjectPage({ token, folderId }) {
       sessions: ok(sessions) && Array.isArray(sessions.value?.sessions) ? sessions.value.sessions : [],
       runs: ok(runs) && Array.isArray(runs.value) ? runs.value : [],
       launches: ok(launches) && Array.isArray(launches.value?.launches) ? launches.value.launches : [],
+      links: (ok(links) && chatLinks(links.value)) || [],
     });
     setBoards(ok(projects) && Array.isArray(projects.value?.projects) ? projects.value.projects.filter((row) => row && row.id !== undefined && row.id !== null) : []);
     setTaskGroups(ok(groups) && Array.isArray(groups.value?.groups) ? groups.value.groups.length : 0);
@@ -100,7 +105,7 @@ export function ProjectPage({ token, folderId }) {
   const mine = registered.find((row) => row.id === folder.id);
   const name = mine?.name || folder.name || folder.path || folder.id;
   const items = sessionItems(chats.sessions, { launches: chats.launches, folders: registered })
-    .concat(launchItems(chats.launches, registered), runItems(chats.runs, "simple"));
+    .concat(launchItems(chats.launches, registered, chats.links), runItems(chats.runs, "simple"));
   const group = buildGroups(items).find((entry) => entry.folderId === folder.id);   // GUI5-T48: groups of a registered folder are keyed by its id
   const rows = group ? group.items : [];
 

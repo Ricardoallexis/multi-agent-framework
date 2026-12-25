@@ -117,6 +117,7 @@ export default {
   "shell.subagent_row": "{role} · {app} · {status}",
   "shell.subagent_review": "Review",
   "shell.subagent_analysis": "Analysis",
+  "shell.subagent_of_chat": "{role} · chat with {app}",
   "shell.subagent_count_review_one": "1 review",
   "shell.subagent_count_review_other": "{count} reviews",
   "shell.subagent_count_analysis_one": "1 analysis",

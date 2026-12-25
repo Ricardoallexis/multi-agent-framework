@@ -267,6 +267,15 @@ export function launchParent(launch) {
   return parent && parent !== id ? { parent, role: role || "review" } : null;
 }
 
+// GUI5-T75: the links of an answer of GET /gui/api/executors/launch-links, for the three lists that join linked chats (the sidebar, the
+// page of a folder and the rows of a phone), or null when the answer is not a list of links. Fields it does not know are kept.
+export const LINKS_PATH = "/gui/api/executors/launch-links";
+export function chatLinks(answer) {
+  const links = answer?.links;
+  return Array.isArray(links) && links.every((link) => link && typeof link.old_task_id === "string"
+    && typeof link.new_task_id === "string" && Number.isFinite(Date.parse(link.created_at))) ? links : null;
+}
+
 // launches: the "launches" of GET /gui/api/executors/launches; folders: the registered folders. Each launch is a row with
 // its title, the app it ran in (the app-names.js key), its registered folder's name (folderOf's rule) and the address of
 // its chat, «#new/exec/<task id>».
@@ -381,6 +390,24 @@ export function nestChildren(items) {
   if (!children.size) return top;
   return top.map((item) => (children.has(item.key)
     ? { ...item, children: children.get(item.key).sort((a, b) => stamp(a.updatedAt) - stamp(b.updatedAt)) } : item));
+}
+
+// GUI5-T75: the rows of a list with no room for nested ones (a phone): a chat that continued in another one is only the row of the newest,
+// which keeps its `children` so that latestFirst counts their last use. Every other row stays, in its place: a chat that never
+// continued, its reviews, an old chat whose new one was not read, and chats linked in a circle.
+export function oneRowPerChat(items) {
+  const newest = new Map(nestChildren(items).filter((item) => (item.children || []).some((child) => child.role === "continued"))
+    .map((item) => [item.key, item]));
+  const under = new Set([...newest.values()].flatMap((item) => item.children.map((child) => child.key)));
+  return (Array.isArray(items) ? items : []).filter((item) => !under.has(item.key)).map((item) => newest.get(item.key) || item);
+}
+
+// GUI5-T75: the earlier chat a review or an analysis belongs to, among the rows nested with it; null when it is of the current chat.
+export function earlierChatOf(child, siblings) {
+  const byKey = new Map(siblings.map((item) => [item.key, item]));
+  let parent = byKey.get(child.parentKey);
+  while (parent && parent.role !== "continued") parent = byKey.get(parent.parentKey);
+  return parent || null;
 }
 
 // «1 review», «2 analyses», «1 review, 1 analysis»: what the folded subagents of a chat say, and whether one still works.

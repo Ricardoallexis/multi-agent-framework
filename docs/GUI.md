@@ -558,6 +558,7 @@ Each launch is a row of «Recientes» on the left, with its title, app, age and 
 
 **Projects and chats.** Every registered folder is a project in the sidebar, even before it has a chat. The «+» beside «Projects» adds a project: it opens the folder window (pick an existing folder or create one there) and does not open a chat. Adding a project never gives it write permission. Each project has its own «+» (shown on hover and on keyboard focus, always on touch screens) that opens a new chat in that folder. Two folders with the same name stay apart, each with the name of the folder that holds it as a hint; «Projects» shows 50 at first, with «Show N more», and the folder just added always stays visible.
 One message sent from a chat is one row: the app's own session behind it stays reachable from «Technical details» and «All conversations». Reviews and analyses a chat asks for appear nested under that chat («Review · Copilot · Running») and fold into a counter («1 review») when they finish; the counter opens them with a click or Enter.
+A chat that continued in another app is one row in every list (GUI5-T75): the newest chat. In the sidebar and on the page of its folder the earlier chats stand below it («Before: …»), and a review or an analysis asked for in one of them says so («Review · chat with Codex · Copilot · Complete»). The rows of the home page on a phone show only the newest chat, without the earlier ones or the reviews of that conversation, and the three rows are counted after those are taken out. The three lists read `GET /gui/api/executors/launch-links` once per load; if that read fails, or the newer chat is not among the ones read, the chats stay as separate rows with no notice. (A sidebar that already read the links keeps the last good ones when a later read fails.)
 In simple mode the viewer hides the internal `<environment_context>` block the app adds; advanced mode still shows it.
 
 **The chat follows the run.** After **Lanzar** or «Continuar una ejecución», the
@@ -1118,7 +1119,8 @@ own; its **Project** link leads to the project view.
 `#folder/<folder id>`; a group with no registered folder still opens **Nuevo chat**. The header has the folder's
 name, whether agents may only read or may edit there, **+ Nuevo chat aquí** (it opens `#new` with that folder
 chosen, and is the one main button) and a **⋯** menu. **Chats** is always there and lists the folder's chats with the
-same rows and routes as the sidebar. **Avance** shows only when the folder's project name is the key of a board that
+same rows and routes as the sidebar, with the earlier chats, reviews and analyses under the chat they belong to.
+**Avance** shows only when the folder's project name is the key of a board that
 has at least one stage; it draws the board's own view without its project selector. **Tareas** shows only when the
 folder has at least one task group; it draws the tasks view, and **Aprobar** and **Pedir cambios** work as they do
 at `#tasks`. **Vincular un tablero**, in the **⋯** menu, saves the board's key as the folder's project name with the

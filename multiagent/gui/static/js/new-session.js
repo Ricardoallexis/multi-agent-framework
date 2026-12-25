@@ -62,7 +62,7 @@ import { appKey, appName } from "./app-names.js";   // GUI5-T39b: the app of a r
 import { readNewSessionExecutor, readNewSessionFolder, readNewSessionMode, writeNewSessionExecutor, writeNewSessionFolder,
   writeNewSessionMode } from "./shell-state.js";
 import { relativeTime, statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»; UX-T09: the age of a chat
-import { chatRoute, launchItems, latestFirst, runItems, sessionItems } from "./sidebar-model.js";   // UX-T09: the newest chats on a phone
+import { chatLinks as linksOf, chatRoute, launchItems, latestFirst, LINKS_PATH as CHAT_LINKS_PATH, oneRowPerChat, runItems, sessionItems } from "./sidebar-model.js";   // UX-T09: the newest chats on a phone
 import { StatusChip } from "./ui/status-chip.js";   // UX-T09: the dot of a chat row
 import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
@@ -873,6 +873,7 @@ function usePhone() {
 }
 
 // The same rows as the bar's «Recientes» (launches, runs, app sessions), newest first: each opens its own chat.
+// GUI5-T75: a chat that continued in another app is one row, the newest chat (which links to the old one); the cap counts what is left.
 function PhoneChats({ token }) {
   const [items, setItems] = useState(null);
   useEffect(() => {
@@ -881,15 +882,16 @@ function PhoneChats({ token }) {
       apiGet("/gui/api/sessions?limit=" + PHONE_READ_LIMIT, token),
       apiGet("/gui/api/runs?limit=" + PHONE_READ_LIMIT, token),
       apiGet("/gui/api/executors/launches?limit=" + PHONE_READ_LIMIT, token),
-    ]).then(([sessions, runs, launches]) => {
+      apiGet(CHAT_LINKS_PATH, token),
+    ]).then(([sessions, runs, launches, links]) => {
       if (!active) return;
       const launchList = launches.status === "fulfilled" && Array.isArray(launches.value?.launches) ? launches.value.launches : [];
       const rows = [
         ...sessionItems(sessions.status === "fulfilled" ? sessions.value?.sessions : [], { launches: launchList }),
         ...(runs.status === "fulfilled" && Array.isArray(runs.value) ? runItems(runs.value, "simple") : []),
-        ...launchItems(launchList),
+        ...launchItems(launchList, [], (links.status === "fulfilled" && linksOf(links.value)) || []),
       ];
-      setItems(latestFirst(rows).slice(0, PHONE_CHAT_COUNT));
+      setItems(latestFirst(oneRowPerChat(rows)).slice(0, PHONE_CHAT_COUNT));
     });
     return () => { active = false; };
   }, [token]);
