@@ -13,6 +13,7 @@ import { launchWithClick } from "./launch-click.js";
 import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
 import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
   sameSwitchChoice, saveSwitchLink, stopOldWait, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
+import { ContinuedNote, PreviousChatFold, SwitchMark, followChatLinks, personMessage } from "./chat-switch.js";   // GUI5-T65
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -2829,6 +2830,14 @@ function SingleExecutorSession({
   const [switchFailure] = useState(() => consumeStopWaitingFailure(reopenId));
   const switchTitle = useTitleFocus(Boolean(switchCard), () => [document.getElementById("ns-executor-trigger")], Boolean(switchCard?.context));
   useEffect(() => () => { switchReads.current += 1; switchMenuReads.current += 1; }, []);
+  // GUI5-T65: the links of this chat with the one before it and the one after it, as the server keeps them. They are read when
+  // the chat opens and when its first attempt starts: before that the server does not give the link. A failed read keeps what
+  // is shown and is not told. Last, for the same reason.
+  const [chatLinks, setChatLinks] = useState({ chatId: "", links: [] });
+  const linkedId = launched?.task_id || "";
+  const linkedStarted = (tracking.data?.task?.attempt ?? 0) >= 1;
+  useEffect(() => (linkedId ? followChatLinks(linkedId, token, (links) => setChatLinks((shown) => ({ chatId: linkedId,
+    links: links || (shown.chatId === linkedId ? shown.links : []) }))) : undefined), [linkedId, linkedStarted, token]);
 
   const drawSwitch = (card) => { switchNow.current = card; setSwitchCard(card); };
   const patchSwitch = (change) => { if (switchNow.current) drawSwitch({ ...switchNow.current, ...change }); };
@@ -3356,6 +3365,13 @@ function SingleExecutorSession({
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity (agy)",
   };
+  // GUI5-T65: the chat this one comes from, and the newest one that went on from it.
+  const linksRead = chatLinks.chatId === linkedId;
+  const links = linkedId && linksRead ? chatLinks.links : [];
+  const incoming = links.find((link) => link.new_task_id === linkedId) || null;
+  const outgoing = links.find((link) => link.old_task_id === linkedId) || null;
+  const linkedName = (id, label) => label || executorLabels[id] || chatAppName(id);
+  const ownMessage = (text) => personMessage(text, incoming, Boolean(linkedId) && !linksRead);
   const sessions = tracking.data?.task?.sessions || [];
   const attempts = tracking.data?.task?.attempts || [];
   const latestAttempt = attempts[attempts.length - 1] || null;
@@ -3483,7 +3499,7 @@ function SingleExecutorSession({
   const reviewFacts = { permission: factsFolder?.permission || "", files: (Array.isArray(answer?.paths) ? answer.paths : []).length,
     minutes: Number.isFinite(attemptEnd) && Number.isFinite(attemptStart) ? (attemptEnd - attemptStart) / 60000 : 0,
     tokens: Number(latestAttempt?.usage?.total_tokens ?? answer?.usage?.total_tokens) || 0,
-    request: typeof chatRequest?.objective === "string" ? chatRequest.objective : sentTask };
+    request: ownMessage(typeof chatRequest?.objective === "string" ? chatRequest.objective : sentTask) };
   const showOffer = (next) => setOfferUi((prev) => (prev?.text === next?.text && prev?.menu === next?.menu && prev?.hint === next?.hint ? prev : next));
   // GUI5-T58: it answers with the status it read (null when the read failed); a status just read by the caller is only shown.
   // GUI5-T68: a read asked by a chat the person left («Start over» with its review still open) paints nothing in the next one.
@@ -3523,7 +3539,7 @@ function SingleExecutorSession({
     turns.forEach((turn, index) => {
       if (turn.role === "user") {
         const round = chain ? chainRoundText(turn.text) : "";   // GUI5-T70: the chain asked for this round; it is no message of the person
-        thread.push({ id: "turn-" + index, role: round ? "note" : "user", text: round || turn.text });
+        thread.push({ id: "turn-" + index, role: round ? "note" : "user", text: round || (index === 0 ? ownMessage(turn.text) : turn.text) });
         return;
       }
       const words = turn.summary || (turn.outcome && turn.outcome !== "submitted" ? executorOutcomeText(turn.outcome) : "");
@@ -3534,7 +3550,7 @@ function SingleExecutorSession({
     });
     if (followSent && turns.length <= followSent.count) thread.push({ id: "follow-sent", role: "user", text: followSent.text });
   } else {
-    thread.push({ id: "task", role: "user", text: sentTask || task });
+    thread.push({ id: "task", role: "user", text: ownMessage(sentTask || task) });
   }
   if (trackLine && !(turns && trackLine.phase === "done")) {
     thread.push({ id: "track", role: "bot", className: "ns-track" + (trackLine.phase === "failed" ? " ns-track-failed" : ""),
@@ -3590,10 +3606,14 @@ function SingleExecutorSession({
       <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
+    ${incoming && html`<${PreviousChatFold} key=${incoming.old_task_id} link=${incoming} links=${links} token=${token} nameOf=${linkedName} />
+      <${SwitchMark} key=${linkedId} link=${incoming} task=${turns?.[0]?.text || chatRequest?.objective || sentTask || task} model=${chatApp.model}
+        simple=${simple} nameOf=${linkedName} />`}
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
     ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
     ${switchFailure && html`<p class="message error" role="alert">${t("chat_switch.stop_waiting_failed")}</p>`}
+    ${outgoing && html`<${ContinuedNote} link=${outgoing} nameOf=${linkedName} />`}
     ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}
     ${resumeShown && html`<div class="ns-msg ns-bot notice ns-follow-resume" role="status">
       <p>${t(resumeReasonKey(resumeShown.reason))}</p>

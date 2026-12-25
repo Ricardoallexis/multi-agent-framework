@@ -21,6 +21,14 @@ export default {
       "Si la app trabaja, sigue en ese chat mientras empiezas otro."
     ]
   },
+  "help.chat.switch_history": {
+    "title": "Chats enlazados",
+    "hint": "Mira el chat anterior y el texto exacto que recibió la app nueva.",
+    "more": [
+      "Los dos chats quedan guardados y puedes seguir escribiendo en cualquiera.",
+      "Además de tu mensaje, la app nueva solo recibió el texto que se muestra aquí, nunca el resto del chat anterior."
+    ]
+  },
   "chat_switch.plus_clear": "Vaciar este chat",
   "chat_switch.cleared_notice": "Empiezas de cero, con la misma app y la misma carpeta. Lo anterior sigue guardado.",
   "chat_switch.cleared_running_note": "La app sigue trabajando en el chat anterior.",

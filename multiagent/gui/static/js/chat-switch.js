@@ -3,12 +3,15 @@
 // GUI5-T64: continuing an app chat with another app or model. The card that shows what the new app will receive, the rules of
 // its state and the calls of a switch. Choosing sends nothing: only the card's button does. The screen (new-session.js) owns
 // the state and the click gate; nothing is imported from there.
-import { html } from "../vendor/htm-preact-standalone.module.js";
-import { apiPost } from "./api.js";
-import { buildContextChoices, composeSwitchPrompt, switchQuotaLine, tokensText, LAUNCH_TASK_MAX } from "./chat-switch-model.js";
+import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
+import { apiGet, apiPost } from "./api.js";
+import { EXECUTOR_LAUNCH_EVENT, subscribe } from "./bus.js";
+import { buildContextChoices, composeSwitchPrompt, splitLinkedTask, switchQuotaLine, tokensText, CONTEXT_SEPARATOR,
+  LAUNCH_TASK_MAX } from "./chat-switch-model.js";
 import { Help, helpFor } from "./help.js";
-import { TRACK_FINAL_STATES, effortLabel, folderPermissionText, folderUnavailableText, launchConfirmLines,
-  launchConfirmReasons } from "./new-session-model.js";
+import { TRACK_FINAL_STATES, chainRoundText, effortLabel, executorOutcomeText, folderPermissionText, folderUnavailableText, followUpTurns,
+  launchConfirmLines, launchConfirmReasons } from "./new-session-model.js";
+import { execThreadHref } from "./route.js";
 import { relativeTime } from "./session-text.js";
 import { t } from "./i18n.js";
 
@@ -195,4 +198,123 @@ export function ChatSwitchCard({ card, source, target, sameApp, simple, choice =
         onClick=${onClose}>${t("chat_switch.keep_current", { source })}</button></div>
     <${Help} topic="chat.switch" compact=${true} />
   </section>`;
+}
+
+// --- GUI5-T65: two linked chats, as the server keeps their links ---
+// The new chat shows, folded, the chat it comes from, a heading for the change and the exact context its app received; the old
+// one says with whom it went on. Nothing here is guessed from the texts or kept by the page, so a reload shows the same.
+
+const LAUNCH_PATH = "/gui/api/executors/launch/";
+const LINKS_PATH = "/gui/api/executors/launch-links?limit=200";   // the most the server gives: an old chat is not in the first ones
+
+// Reads the links for `chatId` now, and again when the page hears of a launch those links do not name yet: a send that was
+// still open when the person left and came back. No timer. `apply(links)` takes the list, the newest first; `apply(null)` says
+// that nothing could be read (nobody is told). An answer older than the last one shown is dropped. Returns what ends it.
+export function followChatLinks(chatId, token, apply) {
+  let over = false;
+  let asked = 0;
+  let shown = 0;
+  let named = [];
+  const read = () => {
+    const turn = asked += 1;
+    apiGet(LINKS_PATH, token).then((data) => {
+      if (over || turn < shown) return;
+      shown = turn;
+      const links = (Array.isArray(data?.links) ? data.links : []).filter((link) => link?.old_task_id && link.new_task_id);
+      named = links.filter((link) => link.old_task_id === chatId).map((link) => link.new_task_id);
+      apply(links);
+    }, () => { if (!over && !shown) apply(null); });
+  };
+  const off = subscribe((event) => {
+    if (event.type === EXECUTOR_LAUNCH_EVENT && event.task_id && event.task_id !== chatId && !named.includes(event.task_id)) read();
+  });
+  read();
+  return () => { over = true; off(); };
+}
+
+// What the person wrote in the first message of a linked chat. While the links are being read (`reading`) the context is not
+// drawn as the person's words; without a link the text is the person's, whole.
+export const personMessage = (text, link, reading = false) => (link ? splitLinkedTask(text, link).message
+  : reading ? String(text ?? "").split(CONTEXT_SEPARATOR)[0] : text);
+
+// The messages of a chat for reading: the person's, the app's answers and, as notes, the rounds its review asked for.
+function previousMessages(data, link) {
+  const turns = followUpTurns(data?.turns) || [{ role: "user", text: data?.request?.objective || "" },
+    { role: "bot", outcome: "", summary: data?.latest_result?.summary || "" }];
+  return turns.map((turn, index) => {
+    if (turn.role === "bot") return { role: "bot", text: turn.summary || (turn.outcome && turn.outcome !== "submitted" ? executorOutcomeText(turn.outcome) : "") };
+    const round = data?.chain ? chainRoundText(turn.text) : "";
+    return { role: round ? "note" : "user", text: round || (index === 0 ? personMessage(turn.text, link) : turn.text) };
+  }).filter((message) => message.text);
+}
+
+// Closed it reads nothing; the first opening reads the old chat once. One that could not be read is tried again at the next
+// opening. The «?» is beside the <details>: inside it, a closed one would hide its explanation.
+export function PreviousChatFold({ link, links, token, nameOf }) {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState(false);
+  const asked = useRef(false);
+  const alive = useRef(true);
+  useEffect(() => () => { alive.current = false; }, []);
+  const app = nameOf(link.old_executor_id, link.old_executor_label);
+  const count = link.old_turns_count;
+  const read = async (event) => {
+    if (!event.currentTarget.open || asked.current) return;
+    asked.current = true;
+    setFailed(false);
+    const found = await apiGet(LAUNCH_PATH + encodeURIComponent(link.old_task_id), token).catch(() => null);
+    if (!alive.current) return;
+    if (previousMessages(found, null).length > 0) { setData(found); return; }
+    asked.current = false;
+    setFailed(true);
+  };
+  const messages = data ? previousMessages(data, links.find((item) => item.new_task_id === link.old_task_id)) : [];
+  const title = t(count === 1 ? "chat_switch.before_summary_one" : "chat_switch.before_summary_other", { app, count });
+  return html`<div class="ns-before">
+    <details onToggle=${read}>
+      <summary ...${helpFor("chat.switch_history")}>${title}</summary>
+      <div class="ns-before-body">
+        ${!data && !failed && html`<p class="ns-before-reading muted small" role="status">${t("panel.reading")}</p>`}
+        ${failed && html`<p class="ns-before-failed" role="status">${t("chat_switch.reason_context_unreadable")}</p>`}
+        ${messages.length > 0 && html`<div class="ns-before-list" role="group" aria-label=${title} tabindex="0">
+          ${messages.map((message, index) => (message.role === "note" ? html`<p key=${index} class="ns-round-note muted small">${message.text}</p>`
+            : html`<div key=${index} class=${"ns-msg ns-" + message.role}><span class="sr-only">${message.role === "user"
+              ? t("new_session.you_prefix") : app + ": "}</span>${message.text}</div>`))}
+        </div>`}
+        <a class="btn secondary" ...${helpFor("chat.switch_history")} href=${execThreadHref(link.old_task_id)}>${t("chat_switch.cleared_open_old")}</a>
+      </div>
+    </details>
+    <${Help} topic="chat.switch_history" compact=${true} />
+  </div>`;
+}
+
+// `task` is the whole first text of the new chat: what the button shows is cut from it, never written again.
+export function SwitchMark({ link, task, model, simple, nameOf }) {
+  const [open, setOpen] = useState(false);
+  const { context } = splitLinkedTask(task, link);
+  const title = t("chat_switch.continued", { target: nameOf(link.new_executor_id, link.new_executor_label),
+    what: t("chat_switch.what_" + (["summary", "full"].includes(link.mode) ? link.mode : "none")) });
+  const tokens = context ? buildContextChoices({ context: { summary: { text: context } } }).choices[0].tokens : 0;
+  return html`<section class="ns-switch-mark" aria-label=${title}>
+    ${simple ? html`<h3 class="ns-switch-mark-title">${title}</h3>` : html`<h4 class="ns-switch-mark-title">${title}</h4>`}
+    ${link.old_wait === "stopped" && html`<p class="ns-switch-mark-wait">${t("chat_switch.wait_stopped_note")}</p>`}
+    ${link.old_wait === "waiting" && html`<p class="ns-switch-mark-wait">${t("chat_switch.wait_kept_note")}</p>`}
+    ${!simple && html`<p class="ns-switch-mark-facts muted small">${[t("new_session.model") + ": " + (model || t("new_session.chain_confirm_model_default")),
+      tokensText(tokens), link.task_sha256 ? "SHA-256: " + link.task_sha256.slice(0, 8) : ""].filter(Boolean).join(" · ")}</p>`}
+    ${context && html`<div class="ns-switch-mark-more">
+      <button type="button" class="btn secondary" ...${helpFor("chat.switch_history", { scope: "mark" })} aria-expanded=${open ? "true" : "false"}
+        aria-controls="ns-switch-sent" onClick=${() => setOpen(!open)}>${t(open ? "chat_switch.hide_sent" : "chat_switch.show_sent")}</button>
+      <${Help} topic="chat.switch_history" compact=${true} scope="mark" />
+    </div>
+    <div id="ns-switch-sent" class="ns-switch-sent ns-switch-exact" role="group" aria-label=${t("chat_switch.show_sent")} tabindex="0" hidden=${!open}>${context}</div>`}
+  </section>`;
+}
+
+// In the old chat, which stays open for more: with whom it went on, and the way there.
+export function ContinuedNote({ link, nameOf }) {
+  return html`<div class="ns-continued notice" role="status">
+    <p>${t("chat_switch.old_continued", { target: nameOf(link.new_executor_id, link.new_executor_label) })}</p>
+    <a class="btn secondary" ...${helpFor("chat.switch_history", { scope: "next" })} href=${execThreadHref(link.new_task_id)}>${t("chat_switch.open_new")}</a>
+    <${Help} topic="chat.switch_history" compact=${true} scope="next" />
+  </div>`;
 }

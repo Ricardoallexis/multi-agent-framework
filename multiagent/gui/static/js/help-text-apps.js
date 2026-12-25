@@ -25,6 +25,14 @@ export const HELP = {
       "If the app is working, it continues in that chat while you start a new one."
     ]
   },
+  "chat.switch_history": {
+    "title": "Linked chats",
+    "hint": "See the chat before this one, and exactly what the new app received.",
+    "more": [
+      "Both chats stay saved, and you can keep writing in either one.",
+      "Besides your message, the new app only received the text shown here, never the rest of the previous chat."
+    ]
+  },
   "open.claude": {
     "title": "Open in Claude",
     "hint": "Open this session in the Claude desktop app.",
