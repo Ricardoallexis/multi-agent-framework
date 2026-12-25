@@ -433,6 +433,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Security
 
+- SEC-T16: Ordinary file paths no longer ask for a secret approval. A path made only of words and short numbers passes; keys with a known shape, mixes of capitals, lower case and digits, and codes in groups of capitals still stop. Known limit: a passphrase made only of lower case words and slashes can pass.
 - SEC-T14: The click that confirms a review chain is bound to everything its plan keeps (the folder with its path and permission, Continuity and both agy quota settings), and the plan saves exactly those values. A review or an accepted quota warning that could not start is refused before the click, «chain/continue» can carry the warning that was on the screen, a plain review no longer moves an open chain, and an accepted warning records who decided the click.
 - SEC-T13: The egress policy, the artifacts given to an MCP client and the check of an office package also find a key, a phone, a document or an account number at the start of a line in text that travels as JSON, where the escaped line break used to hide it. A key in the user part of an address, such as `https://user:KEY@host`, is now a secret and not an email.
 - SEC-T12: The secret gate also finds a key at the start of a line in text that travels as JSON, where the escaped line break used to hide it. With an egress policy of block or redact, a secret that only this reading finds is refused or held for your click.

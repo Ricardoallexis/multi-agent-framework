@@ -49,6 +49,7 @@ _PATTERNS = (
     ("document", re.compile(r"\b(?:[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]{2}|[A-Z&Ñ]{3,4}\d{6}[A-Z0-9]{3}|\d{3}-\d{2}-\d{4}|\d{8}[A-Z])\b", re.I)),
 )
 _LONG_TOKEN = re.compile(r"(?<![A-Za-z0-9_])[A-Za-z0-9+/=_-]{32,}(?![A-Za-z0-9_])")
+_PATH_WORD = re.compile(r"(?:[a-z]{1,16}|[A-Z][a-z]{0,15}|[A-Z]{1,10}|[0-9]{1,4})\Z")
 _HEX = re.compile(r"[0-9a-fA-F]+\Z")
 _HEX_RUN = re.compile(r"(?<![A-Za-z0-9])[0-9a-fA-F]{32,}(?![A-Za-z0-9])")
 _UUID = re.compile(r"(?<![0-9a-fA-F-])[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}(?![0-9a-fA-F-])")
@@ -67,11 +68,22 @@ def _has_mixed_case_digits(value: str) -> bool:
     return any(char.isupper() for char in value) and any(char.islower() for char in value) and any(char.isdigit() for char in value)
 
 
-def _looks_secret_token(value: str) -> bool:
+def _looks_file_path(value: str) -> bool:
+    """Slash-separated words and short numbers. Not a mix of cases and digits, nor two long groups of capitals: a recovery code."""
+    if "/" not in value[1:-1] or _has_mixed_case_digits(value):
+        return False
+    parts = re.split(r"[/_-]", value)
+    return all(_PATH_WORD.fullmatch(part) for part in parts) and sum(len(part) > 3 and part.isupper() for part in parts) < 2
+
+
+def _looks_secret_token(value: str, *, escaped_path_prefix: bool = False) -> bool:
     if _HEX.fullmatch(value) or _UUID.fullmatch(value):
         return False
     if _has_mixed_case_digits(value):
         return True
+    # A JSON line break leaves its final letter next to the path in the raw view.
+    if _looks_file_path(value) or (escaped_path_prefix and _looks_file_path(value[1:])):
+        return False
     counts = Counter(value)
     entropy = -sum((count / len(value)) * math.log2(count / len(value)) for count in counts.values())
     return entropy >= 4.0
@@ -89,7 +101,8 @@ def findings(text: str, *, include_entropy: bool = False) -> list[tuple[int, int
         url_paths = [m.span(1) for m in _URL_PATH.finditer(text)]
         excluded.extend(url_paths)
         matches.extend((m.start(), m.end(), "long_token") for m in _LONG_TOKEN.finditer(text)
-                       if _looks_secret_token(m.group())
+                       if _looks_secret_token(m.group(), escaped_path_prefix=
+                                              text[m.start() - 1:m.start() + 1] in (r"\n", r"\r", r"\t", r"\b", r"\f"))
                        and not any(start <= m.start() and m.end() <= end for start, end in excluded)
                        and not any(m.start() < end and start < m.end() for start, end in url_paths))
         for start, end in url_paths:
