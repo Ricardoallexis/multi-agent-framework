@@ -322,6 +322,8 @@ export default {
   "new_session.apply_changes_off": "{app} no está activada, así que no se lanzó nada. Actívala en Apps y modelos y pulsa el botón otra vez.",
   "new_session.apply_changes_unread": "{app} se está comprobando ahora, así que no se lanzó nada. Pulsa el botón otra vez en un momento.",
   "new_session.apply_changes_no_place": "No hay una plaza libre ahora, porque otras tareas ocupan el límite de ejecuciones a la vez. No se lanzó nada. Pulsa el botón otra vez cuando termine alguna.",
+  "new_session.apply_changes_read_only": "La carpeta está ahora en solo lectura: {app} no puede aplicar los cambios, así que no se lanzó nada. El permiso se cambia al elegir la carpeta en un chat nuevo. Cuando permita editar, pulsa otra vez este botón.",
+  "new_session.apply_changes_started_read": "Este trabajo empezó en solo lectura: aquí {app} no puede aplicar los cambios, aunque la carpeta ya permita editar. No se lanzó nada. Abre un chat nuevo con permiso de editar y pídelos ahí.",
   "new_session.follow_up_busy": "La app todavía está trabajando.",
   "new_session.cut_checking": "Comprobando si se recibió el mensaje…",
   "new_session.cut_unknown": "Se cortó la conexión. Aún no se sabe si se recibió el mensaje. Compruébalo antes de volver a enviarlo.",

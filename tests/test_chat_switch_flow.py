@@ -478,7 +478,7 @@ def test_4_clear_calls_nobody_and_the_next_message_starts_the_same_app_with_no_l
     page.chat(AUTHOR)
     page.write("#ns-composer-input", "/clear")
     page.enter()
-    # The new screen is ready when it has put the cursor in its box: until then it still empties what is in it.
+    # The new screen is ready when it has put the cursor in its box; what is written there before stays too (GUI5-T74).
     page.until("person.shown(document.querySelector('.ns-cleared-notice')) && location.hash === '#new'"
                " && document.activeElement === document.querySelector('#ns-composer-input')")
     assert page.get("document.querySelector('.ns-cleared-notice a').getAttribute('href')") == "#new/exec/" + AUTHOR

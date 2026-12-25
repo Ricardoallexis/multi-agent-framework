@@ -322,6 +322,8 @@ export default {
   "new_session.apply_changes_off": "{app} is not turned on, so nothing was started. Turn it on in Apps & models and press the button again.",
   "new_session.apply_changes_unread": "{app} is being checked right now, so nothing was started. Press the button again in a moment.",
   "new_session.apply_changes_no_place": "There is no free place now, because other tasks are using the limit of runs at once. Nothing was started. Press the button again when one of them ends.",
+  "new_session.apply_changes_read_only": "The folder is read-only now, so {app} cannot apply the changes and nothing was started. The permission is set when you choose the folder in a new chat. Once it can be edited, press this button again.",
+  "new_session.apply_changes_started_read": "This work started read-only, so {app} cannot apply the changes here, even if the folder can be edited now. Nothing was started. Open a new chat that can edit the folder and ask for them there.",
   "new_session.follow_up_busy": "The app is still working.",
   "new_session.cut_checking": "Checking whether the message was received…",
   "new_session.cut_unknown": "The connection was lost. It is not yet known whether the message was received. Check before sending again.",

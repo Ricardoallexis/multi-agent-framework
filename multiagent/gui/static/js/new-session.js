@@ -1564,6 +1564,9 @@ function chainWaitText(summary) {
     pending.includes("settings_unknown") ? t("new_session.chain_confirm_settings_failed") : ""].filter(Boolean).join(" ");
 }
 
+// Whether the work of a chat started with permission to edit its folder (null: not read). GUI5-T72: the server always sends the list.
+const startedToEdit = (task) => (!task ? null : !Array.isArray(task.file_scope) || task.file_scope.length > 0);
+
 // GUI5-T40: ask another app to review the result, read its line and answer in this chat and decide with one click. Nothing
 // here starts by itself: «Start review» and the two decisions are the person's clicks (the decisions ask once). The panel
 // proposes the first active app other than the author's (or the same app with another model); the person may change it.
@@ -1742,7 +1745,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     model: author?.model || "", name: authorName }, reviewer, rounds, analyze: true, folder,
     connections: panel.loading ? undefined : connectionData, now: Date.now(), since: relativeTime, nameOf: chatAppName,
     settings: { state: quotaRead },
-    startedToEdit: !task ? null : !Array.isArray(task.file_scope) || task.file_scope.length > 0 }) : null);   // GUI5-T72: the server always sends the list
+    startedToEdit: startedToEdit(task) }) : null);
   const panelSummary = summaryOf(chosen ? { executorId: chosen.id, model: chosenModel, name: chosen.label } : null, 0);
   const draftSummary = summaryOf(draft ? { executorId: draft.executorId, model: draft.model, name: draft.label } : null, draft?.rounds || 0);
 
@@ -3367,17 +3370,24 @@ function SingleExecutorSession({
     let card = null;
     try {
       const folderId = chatRequest?.folder_id || "";
-      const [app, places] = await Promise.allSettled([
-        readAppNow(chatApp.executorId, token),
-        folderId ? apiGet("/gui/api/project-folders", token) : Promise.resolve(null)]);
+      // GUI5-T74: with a folder, it and the work are read first: no app is asked for changes that it could not write.
+      const [places, work] = folderId ? await Promise.allSettled([
+        apiGet("/gui/api/project-folders", token), apiGet("/gui/api/tasks/" + encodeURIComponent(chat), token)]) : [];
       if (statusReads.current.chat !== chat) return;       // the person left this chat meanwhile
+      const listed = places?.status === "fulfilled" && Array.isArray(places.value?.folders) ? places.value.folders : null;
+      const found = listed?.find((item) => item?.id === folderId);
+      const why = !found || found.available === false ? ""
+        : work.status === "fulfilled" && startedToEdit(work.value) === false ? t("new_session.apply_changes_started_read", { app: followAppName })
+          : found.permission === "read" ? t("new_session.apply_changes_read_only", { app: followAppName }) : "";
+      if (why) { setApplyIssue({ text: why, newChat: true }); return; }
+      const [app] = await Promise.allSettled([readAppNow(chatApp.executorId, token)]);
+      if (statusReads.current.chat !== chat) return;
       if (app.status !== "fulfilled") { setApplyIssue(errorText(asError(app.reason))); return; }
       if (app.value?.measured === false) {                 // another check of this app is still running
         setApplyIssue(t("new_session.apply_changes_unread", { app: chatAppName(chatApp.executorId) }));
         return;
       }
-      const listed = places.status === "fulfilled" && Array.isArray(places.value?.folders) ? places.value.folders : null;
-      const place = !folderId ? null : listed?.find((item) => item?.id === folderId)
+      const place = !folderId ? null : found
         || { id: folderId, name: "", path: "", permission: "write", available: true, unknown: true, removed: Boolean(listed) };
       card = { text, folder: place, connection: app.value || null };
       if (launchConfirmReasons(card).length > 0) { setRoundCard(card); card = null; }
@@ -3763,7 +3773,10 @@ function SingleExecutorSession({
         onClick=${applyRound}>${t("new_session.apply_changes")}</button>
       <${Help} topic="chat.apply_changes" compact=${true} />
       ${applying && html`<p class="ns-apply-checking muted small" role="status">${t("new_session.apply_changes_checking", { app: followAppName })}</p>`}
-      ${applyIssue && html`<p class="ns-apply-issue message error" role="alert">${applyIssue}</p>`}
+      ${applyIssue && html`<p class="ns-apply-issue message error" role="alert">${applyIssue.text || applyIssue}</p>`}
+      ${applyIssue.newChat && html`<a class="btn secondary" href=${NEW_ADDRESS} ...${helpFor("chat.restart", { scope: "apply-new" })}
+          onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.exec_new_session")}</a>
+        <${Help} topic="chat.restart" compact=${true} scope="apply-new" />`}
     </div>`}
     ${switchCard && html`<${ChatSwitchCard} card=${switchCard} source=${followAppName}
       target=${executorLabels[switchCard.id] || choices.find((item) => item.id === switchCard.id)?.label || chatAppName(switchCard.id)}
@@ -4262,7 +4275,10 @@ export function NewSession({ token, mock }) {
     setOfficeLevelNotice(null);
     store.current = createConversation();
     setConv(store.current);
-    setDraft("");
+    const fresh = runId || officeId ? null : freshChat.current;
+    // GUI5-T74: the box of a clean chat already has its draft (startFreshChat) and this runs after it is on the screen: what the
+    // person wrote there meanwhile stays.
+    if (!fresh) setDraft("");
     setPlanDraft(null);
     setPendingCloud(null);
     setLimitNotice(null);
@@ -4278,12 +4294,10 @@ export function NewSession({ token, mock }) {
     setFollowUpNotice(false);
     const resumed = resumeKind.current;   // GUI5-T27: the mode of a resumed folder, once
     resumeKind.current = null;
-    const fresh = runId || officeId ? null : freshChat.current;
     freshChat.current = null;
     if (resumed === "single-executor" && !fresh) setSingleExecutorId("");
     if (fresh) {
       setSessionKind("single-executor");
-      setDraft(fresh.draft);
       return;
     }
     setNoApp(false);

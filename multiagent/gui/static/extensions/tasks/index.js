@@ -17,7 +17,7 @@ import { StatusChip } from "../../js/ui/status-chip.js";
 import { HELP } from "./help.js";
 import {
   MAX_CAUSE, canReview, causeProblem, chipOf, countText, emptyText, failureText, filterHref, historyLines, list, projectHref,
-  readGroups, readScopeName, readTask, readTasks, resultParts, routeFilter, scopeText, sendReview,
+  readGroups, readScopeName, readTask, readTasks, resultParts, reviewChatHref, routeFilter, scopeText, sendReview,
 } from "./model.js";
 
 registerHelp(HELP, "tasks");
@@ -372,7 +372,9 @@ export function TasksView({ token, route, embedded = "" }) {
       if (mine !== decision.current) return;
       setReview((previous) => ({ ...previous, busy: false, mode: action === "accept" ? "" : previous.mode }));
       if (error && (error.status === 409 || error.status === 404)) await refresh(current.id);
-      setTaskError(failureText(error, "ext.tasks.error.save"));
+      const text = failureText(error, "ext.tasks.error.save");
+      const chat = reviewChatHref(error, current.id);      // GUI5-T74: where the review can be seen and stopped
+      setTaskError(chat ? html`${text} <a class="btn secondary small" href=${chat} ...${helpFor("tasks.detail")}>${t("ext.tasks.error.open_chat")}</a>` : text);
     }
   };
 

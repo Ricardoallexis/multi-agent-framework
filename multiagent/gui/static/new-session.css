@@ -310,6 +310,8 @@
 .ns-review-none a, .ns-review-full, .ns-review-parent a { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; }
 .ns-follow-counter { margin: 0; font-variant-numeric: tabular-nums; }
 .ns-follow-counter-full { color: var(--bad); }
+/* GUI5-T74: a notice of the chat is one more line of it, without the wide margin of a notice that fills an empty page. */
+.ns-msg.notice, .notice.ns-cleared-notice, .notice.ns-cut-status { margin: 0; }
 .ns-follow-resume, .ns-apply { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; min-width: 0; }
 .ns-follow-resume p, .ns-apply p { margin: 0; overflow-wrap: anywhere; }
 .ns-apply > .help-block.compact:not(.open) { margin: 4px 10px; }   /* the 44 px touch area of «?» stays off the button and inside the bubble */

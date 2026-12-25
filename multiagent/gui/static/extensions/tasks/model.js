@@ -9,7 +9,7 @@
 // view calls sendReview only from the person's «Yes, approve» or «Send».
 import { apiGet, apiPost } from "../../js/api.js";
 import { t } from "../../js/i18n.js";
-import { routeHref } from "../../js/route.js";
+import { execThreadHref, routeHref } from "../../js/route.js";
 import { fmtDate } from "../../js/text.js";
 
 export const list = (value) => (Array.isArray(value) ? value : []);
@@ -67,9 +67,16 @@ export function reviewBody(task, action, text = "") {
   return body;
 }
 
-// The words of a failed request. 409: the task changed (a stale revision) or cannot take this decision now; 404: it is gone.
+// GUI5-T74: the chat where an app is reviewing the task, when that is why the decision was refused. Only a launch of the GUI
+// («gui-executor-…») has a chat; "" for any other task or refusal.
+const inReview = (error) => error?.code === "review_in_progress";
+export const reviewChatHref = (error, taskId) => (inReview(error) && String(taskId || "").startsWith("gui-executor-") ? execThreadHref(taskId) : "");
+
+// The words of a failed request. 409: an app is reviewing the task, it changed (a stale revision) or it cannot take this
+// decision now; 404: it is gone.
 export function failureText(error, fallbackKey) {
   const status = Number(error?.status) || 0;
+  if (inReview(error)) return t("ext.tasks.error.in_review");
   if (status === 409) return t(error?.details && "revision" in error.details ? "ext.tasks.error.changed" : "ext.tasks.error.not_now");
   if (status === 404) return t("ext.tasks.error.missing");
   const message = typeof error?.message === "string" ? error.message.trim() : "";

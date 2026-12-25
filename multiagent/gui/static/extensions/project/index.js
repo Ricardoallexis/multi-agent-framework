@@ -13,7 +13,7 @@ import { Help, helpFor } from "../../js/help.js";
 import { apiGet, apiPost } from "../../js/api.js";
 import { authHeaders } from "../../js/auth.js";
 import { t } from "../../js/i18n.js";
-import { navigate, routeHref } from "../../js/route.js";
+import { execThreadHref, navigate, routeHref } from "../../js/route.js";
 import { parseBlock } from "../../js/stream.js";
 import { SegmentBar } from "../../js/segment-bar.js";   // AVZ-T04
 import { countPieces } from "../../js/thread-model.js";
@@ -143,8 +143,15 @@ export function projectRefreshQueue(seenProject, refresh) {
     stop() { stopped = true; if (timer !== null) clearTimeout(timer); },
   };
 }
-// What the user reads when a call fails: a clash of revisions or a missing task gets its own words; the rest is the server's.
-function failure(error, fallbackKey) {
+// What the user reads when a call fails: a review by an app, a clash of revisions or a missing task gets its own words; the rest
+// is the server's. GUI5-T74: with the id of a launch of the GUI, the review also gets the link to its chat.
+function failure(error, fallbackKey, taskId = "") {
+  if (error && error.code === "review_in_progress") {
+    const text = t("ext.project.error.in_review");
+    return !taskId.startsWith("gui-executor-") ? text : html`${text} <a class="btn secondary small" href=${execThreadHref(taskId)}
+      ...${helpFor("project.task_detail", { scope: "review-chat" })}>${t("ext.project.error.open_chat")}</a>
+      <${Help} topic="project.task_detail" compact=${true} scope="review-chat" />`;
+  }
   if (error && error.status === 409) return t("ext.project.error.changed");
   if (error && error.status === 404) return t("ext.project.error.missing");
   return (error && error.message) || t(fallbackKey);
@@ -317,7 +324,7 @@ export function ProjectView({ token, route, embedded = "" }) {
     } catch (err) {
       patchReview({ busy: false });
       if (err && (err.status === 409 || err.status === 404)) await Promise.all([loadProject(selected), loadTask(task.id)]);
-      setTaskError(failure(err, "ext.project.error.save_decision"));
+      setTaskError(failure(err, "ext.project.error.save_decision", task.id));
     }
   };
 
