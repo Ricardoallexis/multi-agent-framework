@@ -15,6 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
+        part: [1, 2]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -25,11 +26,29 @@ jobs:
       - run: python -m pip install -e . --no-deps --no-build-isolation
       # Current version declarations must match multiagent/version.py (and the tag on tag builds).
       - run: python scripts/check_version_consistency.py
+        if: matrix.part == 1
       - run: python scripts/update_progress.py --check
-      - run: python -m pytest -q --durations=30
+        if: matrix.part == 1
+      - name: Run this test part
+        shell: bash
+        run: |
+          test_list="$(python scripts/split_tests.py ${{ matrix.part }} 2)" || exit 1
+          if [[ -z "$test_list" ]]; then
+            echo "No tests selected for this part" >&2
+            exit 1
+          fi
+          mapfile -t test_files <<< "$test_list"
+          if (( ${#test_files[@]} == 0 )); then
+            echo "No tests selected for this part" >&2
+            exit 1
+          fi
+          python -m pytest -q --durations=30 "${test_files[@]}"
       - run: python examples/python_quickstart.py
+        if: matrix.part == 1
       - run: multiagent --version
+        if: matrix.part == 1
       - name: Verify the standalone wheel
+        if: matrix.part == 1
         shell: bash
         run: |
           python -m pip install build
