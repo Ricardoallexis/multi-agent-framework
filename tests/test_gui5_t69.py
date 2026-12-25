@@ -218,7 +218,7 @@ DRIVE = EDGE_CLOSE_JS + r"""
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       await send("Page.navigate", { url: url + "?" + width + scheme });
-      await until(`window.ready === true && location.search === "?${width}${scheme}"`, "the page");
+      await until(`window.ready === true && document.readyState === "complete" && [...document.querySelectorAll("link[rel=stylesheet]")].every((link) => link.sheet) && location.search === "?${width}${scheme}"`, "the page");
       for (const lang of ["es", "en"]) {
         await evaluate(`draw("${lang}")`);
         await until(`document.querySelectorAll('#root input[name^="chain-quota"]:checked').length === 2`, "the two settings");

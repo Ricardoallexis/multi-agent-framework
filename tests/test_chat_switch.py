@@ -1334,8 +1334,8 @@ def test_the_real_card_fits_a_phone_and_keeps_its_contrast_in_light_and_dark(tmp
             await resize(width, 844);
             await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
             await send("Page.navigate", { url: "__URL__?" + width + scheme });
-            for (let i = 0; !(await evaluate(`window.ready === true && location.search === "?${width}${scheme}"`)); i++) {
-              if (i > 400) throw new Error("the page did not load");
+            for (let i = 0; !(await evaluate(`window.ready === true && document.readyState === "complete" && [...document.querySelectorAll("link[rel=stylesheet]")].every((link) => link.sheet) && location.search === "?${width}${scheme}"`)); i++) {
+              if (i > 1200) throw new Error("the page did not load");
               await new Promise((resolve) => setTimeout(resolve, 25));
             }
             for (const lang of ["en", "es"]) for (const name of ["whole", "problem", "reading", "unread"]) {
