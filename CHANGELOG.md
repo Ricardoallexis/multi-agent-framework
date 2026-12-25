@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- GUI5-T66: The guides explain what travels when a chat goes on with another app: the three options, what «the full conversation» means, its rough size and the 4,000-character limit, how a linked chat differs from a hand-off, and the known privacy limit of this first step. An end-to-end test follows each way of switching in a real browser, with fake apps.
 - GUI5-T65: Two linked chats say so. The new chat shows the previous one folded («Before, with {app} · N messages», read once when opened), a heading with who continues and what it received, and «See what was sent» with the exact context; your bubble has only your message. The old chat says with whom it continued, links to it and still takes messages and decisions. It is the same after a reload.
 - GUI5-T64: An app chat can go on with another app or another model. The pill or «＋» → «Switch app» opens a card that shows the exact text the new app will receive (a summary you can correct, the full conversation or nothing), its quota, folder and permission, and asks what to do with a pending quota wait. Nothing is sent until «Send to…», which starts a linked chat; the old one stays as it was.
 - GUI5-T62: Empty an app chat with `/clear`, `/limpiar` or «Empty this chat» in the «＋» menu. A clean chat opens with the same app, model, effort and folder, the previous one stays saved with a link to it, and an app that was working goes on.

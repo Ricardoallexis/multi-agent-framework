@@ -110,6 +110,32 @@ attempt launches nothing: it answers the reviewer's status. The person then deci
 `request_changes` accepts the reviewer and sends the author back with the reviewer's result as feedback for its next
 attempt. Both are the person's click with the token, as `user:operator`; no agent or system actor launches or decides.
 
+### Going on with another app in a linked chat
+
+A finished launch of the single session can continue with another app, or with another model of the same app (see
+[Switching app or model](GUI.md#views)). This is not the hand-off of a task (`handoff_task`), which
+«Decisiones» and the automatic continuity use:
+
+| | Linked chat | Hand-off (`handoff_task`) |
+| --- | --- | --- |
+| Who starts it | A person, with the button of the card | A person's decision, or the policy when it allows automatic hand-offs |
+| When | The app is not working and no review of its result is open; also when it waits for its quota | Only while a usage limit holds the task |
+| The task | A new task with its own launch, folder permission and click; the old one keeps its state and its result (a quota wait ends only if the person says so) | The same task, claimed by the other app for its next attempt |
+| What the new app receives | The person's message and the context they saw: a summary, the visible conversation or nothing | The task and its checkpoint: the saved patch and its summary |
+| How many times | As many as the person wants | Up to the hand-off limit of the policy |
+
+- **The internal session never passes.** In both cases the other app starts a session of its own. The transcript of the
+  first one (the files it read, its commands and their output) is not read, copied or resumed. In a linked chat this is
+  also true when only the model changes.
+- **Privacy is checked against the old task.** `GET /gui/api/executors/launch/{task_id}/context` and
+  `POST …/continue-link` ask whether the chosen app may receive data of the old task's class. If it may not, they give
+  the reason `data_not_allowed`, no context and no link; with «Nothing» no data leaves the old chat, so the link is allowed. Detected secrets are covered before the context leaves the
+  server, and the launch goes through the [secret gate](#the-secret-gate-before-a-launch) like any other.
+- **Known limit of this step.** That check protects the way the page takes. The launch itself looks only at the data
+  class of the new task: a caller that posts directly to `POST /gui/api/executors/launch`, or a person who copies the
+  text by hand, does not go through the check of the old task. Closing this gap needs the context and the link to be
+  part of the launch, which is a later step.
+
 ### Only a person turns an executor on
 
 Turning an executor on is the person's decision, made in the GUI, one executor at a time. The rules:
