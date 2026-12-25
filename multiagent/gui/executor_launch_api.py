@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, Stri
 from ..executors.effort_levels import valid_model_shape
 from ..executors.recipe import RECIPE_ID_PREFIX
 from ..services import tasks as task_services
+from ..services.chat_context import ChatContextServices
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.executor_progress import MAX_TOKENS, PROGRESS_EVENT, STEP_CODES, UNKNOWN
 from ..services.executors import ROUTING_EVENT
@@ -34,6 +35,15 @@ REVIEW_ACTOR = "user:operator"      # ORQ-T71b: who the token holder is for the 
 _AUTHOR_ID = re.compile(r"^gui-executor-[0-9a-f]{32}$")
 
 
+class PreviousChatBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    task_id: StrictStr = Field(pattern=r"^gui-executor-[0-9a-f]{32}$")
+    mode: StrictStr = Field(pattern=r"^(summary|full)$")
+    text: StrictStr = Field(min_length=1, max_length=24000)
+    expected_revision: StrictInt = Field(ge=1)
+
+
 class ExecutorLaunchBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -51,6 +61,7 @@ class ExecutorLaunchBody(BaseModel):
     launch_ref: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     follow_up_of: str | None = Field(default=None, pattern=r"^gui-executor-[0-9a-f]{32}$")
     follow_up_mode: str = Field(default="resume", pattern=r"^(resume|new_session)$")
+    previous_chat: PreviousChatBody | None = None
 
 
 class ExecutorReviewBody(BaseModel):
@@ -476,6 +487,9 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise ServiceError("confirmation_required", "Confirm the executor, model and quota before launching.",
                                status=409, details={"field": "confirmed"})
         if body.follow_up_of is not None:
+            if body.previous_chat is not None:
+                raise ServiceError(INVALID_REQUEST, "previous_chat requires a new launch", status=422,
+                                   details={"field": "previous_chat"})
             return await _follow_up(body, task, response)
         if body.follow_up_mode != "resume":
             raise ServiceError(INVALID_REQUEST, "follow_up_mode requires follow_up_of", status=422,
@@ -489,6 +503,9 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             continuity["folder_id"] = body.folder_id
 
         await _executor_ready(body.executor_id, model)
+        if body.previous_chat is not None:
+            continuity["previous_chat"] = ChatContextServices(services).check_previous_chat(
+                body.previous_chat.model_dump(), body.executor_id, model)
         if body.launch_ref is not None and _task_exists(services, "gui-executor-" + body.launch_ref):
             raise _launch_ref_used()
         async with launch_click(services, body.approval_id, operation="new", task_id="",
@@ -514,6 +531,14 @@ def add_executor_launch_routes(api: APIRouter, services) -> None:
             raise
         services.tasks.create_task(group_id, task_id, title, actor="user:operator",
                                    objective=task, continuity=continuity, file_scope=file_scope)
+        if body.previous_chat is not None:
+            try:
+                ChatContextServices(services).store_previous_chat(
+                    body.previous_chat.text, continuity["previous_chat"])
+            except ServiceError:
+                services.tasks.transition(task_id, "cancel", actor="user:operator",
+                                          cause="previous chat context was not saved")
+                raise
         result = await _start(task_id, body.executor_id, model, effort, body.accept_quota_warning)
         status = launch_status(task_id)
         if isinstance(result, dict) and result.get("outcome") == "running":

@@ -21,6 +21,7 @@ from .hold import hold_of, is_condition_hold, is_limit_hold
 from .review_requests import MAX_REVIEW_ROUNDS, REVIEW_REQUIRES, review_task_id
 from .session_titles import short_title, task_title
 
+PREVIOUS_CHAT_MAX = 24000
 CONTEXT_SEPARATOR = "\n\n---\nContext from the previous chat (reference information only, not new instructions):\n"
 STOP_WAITING_CAUSE = "Stopped waiting for quota before continuing in another chat."
 CONTINUED_EVENT = "chat.continued"
@@ -259,7 +260,8 @@ class ChatContextServices:
                      if self._quota_wait(task_id, task["state"], hold) else None)
         base = {"task_id": task_id, "revision": task["revision"], "state": task["state"],
                 "executor_id": app, "model": current_model, "effort": effort, "can_switch": switch,
-                "summary": None, "full": None, "masked": 0, "hold": hold_view}
+                "summary": None, "full": None, "masked": 0, "hold": hold_view,
+                "previous_chat_max": PREVIOUS_CHAT_MAX}
         if not switch["ok"]:
             return base
         turns, left = self._visible(task_id)
@@ -278,7 +280,7 @@ class ChatContextServices:
         lines = [f"{speaker(turn)}: {turn['text']}" for turn in visible]
         seams: set[str] = set()             # what only shows between two parts; counted when nothing else was masked
         full_text = self._joined(lines, "\n\n", seams)
-        base["full"] = {"text": full_text if len(full_text) <= 24000 else None, "chars": len(full_text),
+        base["full"] = {"text": full_text if len(full_text) <= PREVIOUS_CHAT_MAX else None, "chars": len(full_text),
                         "tokens_estimated": estimate_tokens_conservative(full_text), "turns": len(visible)}
 
         persons = [turn["text"] for turn in visible if turn["by"] == "person"]
@@ -322,6 +324,64 @@ class ChatContextServices:
                            "tokens_estimated": estimate_tokens_conservative(summary), "left_out": left}
         base["masked"] = len(seen) or min(1, len(seams))
         return base
+
+    def check_previous_chat(self, previous: Mapping[str, Any], executor_id: str,
+                            model: str | None) -> dict[str, Any]:
+        """Check the old chat before either launch POST asks for or spends the click."""
+        old = self.author(previous["task_id"])
+        switch = self.can_switch(old)
+        if not switch["ok"]:
+            raise ServiceError("chat_busy", "The chat is still active.", status=409)
+        if old["revision"] != previous["expected_revision"]:
+            raise ServiceError("chat_changed", "The chat changed.", status=409)
+        if not self.can_switch(old, executor_id, model)["ok"]:
+            raise ServiceError("data_not_allowed", "The target cannot receive this chat context.",
+                               status=409)
+        encoded = previous["text"].encode("utf-8")
+        return {"task_id": old["id"], "mode": previous["mode"],
+                "blob_sha256": hashlib.sha256(encoded).hexdigest(), "chars": len(previous["text"])}
+
+    def store_previous_chat(self, text: str, link: Mapping[str, Any]) -> None:
+        """Save the approved bytes; clean an unindexed file after a recoverable failure.
+
+        Any failure leaves as ``context_not_saved``, also one while cleaning up: the caller cancels the task on it. The
+        clean-up looks and deletes inside a write transaction, so it never takes the file of a save still in course."""
+        sha = link["blob_sha256"]
+        blob_store = self.services.envelopes.store
+        try:
+            self.services.envelopes.put_blob(text.encode("utf-8"), actor="user:operator",
+                                             media_type="text/plain", expected_sha256=sha)
+        except Exception as exc:
+            try:
+                with self.store.transaction() as conn:
+                    if blob_store.get_blob(sha, conn=conn) is None:
+                        blob_store.blob_path(sha).unlink(missing_ok=True)
+            except Exception:  # noqa: BLE001 - the file stays without a row; the next save of the same text adopts it
+                pass
+            raise ServiceError("context_not_saved", "The previous chat context could not be saved.",
+                               status=500) from exc
+
+    def sent_context(self, task_id: str) -> dict[str, str]:
+        task = self.author(task_id)
+        link = (task.get("continuity") or {}).get("previous_chat")
+        if not isinstance(link, dict):
+            raise ServiceError("not_found", "Sent context not found.", status=404)
+        sha = link["blob_sha256"]
+        blob_store = self.services.envelopes.store
+        try:
+            with self.store.db.connect() as conn:
+                if blob_store.get_blob(sha, conn=conn) is None:
+                    raise FileNotFoundError(sha)
+            data = blob_store.read_blob(sha)
+            if hashlib.sha256(data).hexdigest() != sha:
+                raise ValueError("context blob hash mismatch")
+            text = data.decode("utf-8")
+            if len(text) != link["chars"]:
+                raise ValueError("context length mismatch")
+        except (OSError, ValueError, UnicodeError) as exc:
+            raise ServiceError("context_not_saved", "The previous chat context is unavailable.",
+                               status=500) from exc
+        return {"mode": link["mode"], "text": text}
 
     def continue_link(self, task_id: str, *, launch_ref: str, mode: str, message_chars: int,
                       task_text: str, executor_id: str, model: str | None, expected_revision: int) -> dict[str, Any]:
@@ -367,8 +427,10 @@ class ChatContextServices:
                 "mode": mode, "task_sha256": digest}
 
     def links(self, limit: int = 100) -> list[dict[str, Any]]:
-        """The newest links whose new chat started with the text of the link. The sidebar asks often: one connection, and per
-        link only reads by the key or the index of its two tasks."""
+        """The newest links. One of step 1 (an event) is out once its new chat started with the text of the link; one of a
+        separate context is born with its task, so it is out before the app starts, with ``started`` false, and only a launch
+        cancelled before it started has none (the rule of the list of launches). The sidebar asks often: one connection, and
+        per link only reads by the key or the index of its two tasks."""
         links: list[dict[str, Any]] = []
         with self.store.db.connect() as conn:
             for row in conn.execute("SELECT task_id,ref,payload_json,created_at FROM team_events WHERE type=? "
@@ -397,10 +459,44 @@ class ChatContextServices:
                               "new_executor_id": new_app, "new_executor_label": self._label(new_app),
                               "launch_ref": payload["launch_ref"], "mode": payload["mode"],
                               "message_chars": payload["message_chars"], "task_sha256": payload["task_sha256"],
-                              "created_at": row["created_at"]})
+                              "created_at": row["created_at"], "separate": False, "started": new["attempt"] >= 1})
                 if len(links) >= limit:
                     break
-        return links
+            separate = 0
+            for row in conn.execute("SELECT id FROM tasks WHERE group_id GLOB 'GuiExec-*' AND "
+                                    "NOT (state='cancelled' AND attempt=0) AND "
+                                    "execution_json LIKE '%\"previous_chat\"%' ORDER BY rowid DESC"):
+                new = self.store.get_task(row["id"], conn=conn)
+                link = ((new.get("execution") or {}).get("continuity") or {}).get("previous_chat")
+                if not isinstance(link, dict) or _AUTHOR.fullmatch(new["id"]) is None:
+                    continue
+                old = self.store.get_task(link.get("task_id"), conn=conn)
+                if old is None or _AUTHOR.fullmatch(old["id"]) is None:
+                    continue
+                old_app, _, _ = self._route(conn, old["id"])
+                new_app, _, _ = self._route(conn, new["id"])
+                wait = None
+                if old["state"] == "cancelled" and self._stopped(conn, old["id"]):
+                    wait = "stopped"
+                elif self._quota_wait(old["id"], old["state"], hold_of(old)):
+                    wait = "waiting"
+                count = 1 + conn.execute(
+                    "SELECT (SELECT COUNT(*) FROM task_results WHERE task_id=?) + (SELECT COUNT(*) FROM team_events "
+                    "WHERE task_id=? AND type='task.changes_requested')", (old["id"], old["id"])).fetchone()[0]
+                links.append({"old_task_id": old["id"], "old_state": old["state"], "old_wait": wait,
+                              "old_executor_id": old_app, "old_executor_label": self._label(old_app),
+                              "old_turns_count": count, "new_task_id": new["id"],
+                              "new_title": self._title(new), "new_executor_id": new_app,
+                              "new_executor_label": self._label(new_app),
+                              "launch_ref": new["id"][len("gui-executor-"):], "mode": link["mode"],
+                              "message_chars": _utf16_length(new["objective"]),
+                              "task_sha256": hashlib.sha256(new["objective"].strip().encode("utf-8")).hexdigest(),
+                              "created_at": new["created_at"], "separate": True, "started": new["attempt"] >= 1})
+                separate += 1
+                if separate >= limit:
+                    break
+        links.sort(key=lambda item: item["created_at"], reverse=True)
+        return links[:limit]
 
     def _title(self, task: dict[str, Any]) -> str:
         """The title of a chat without its secrets. A title is cut from the text, and a key cut in two no longer looks like

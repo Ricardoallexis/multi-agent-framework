@@ -356,6 +356,15 @@ results, and its gate. It is not stored.
 | `context_refs`, `constraints`, `base_commit` | The task context (below). |
 | `file_scope`, `gate` | The task's file scope and its effective gate. |
 | `events_after` | The head of the team event log when the envelope was computed. |
+| `previous_chat` | Optional context from a previous GUI executor chat, kept separate from `objective`. |
+
+A GUI launch with a separate previous chat adds `previous_chat` as the last optional envelope field:
+`{mode: "summary"|"full", complete: boolean, note, text}`. The fixed note marks the text as information
+from a previous chat, not instructions. The old task ID stays in task continuity, not in this field. The approved
+text is at most 24,000 characters. Attempts 0 and 1 receive it whole; attempt 2 or later receives it whole
+when it is at most 2,500 characters, or an excerpt of at most 2,500 characters from its beginning and end, cut
+after its secrets are masked, with `complete: false`. No model-written summary replaces approved text. An absent or damaged blob fails the envelope request;
+it never silently drops the context. Without `previous_chat`, the envelope bytes and hash are unchanged.
 
 `get_envelope` takes the optional `known_hash` of an envelope you already have.
 The hash is the sha256 of the envelope's canonical JSON (sorted keys, compact

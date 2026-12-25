@@ -35,6 +35,10 @@ def add_chat_context_routes(api: APIRouter, services) -> None:
                 model: str | None = Query(None, max_length=128)):
         return chat.context(task_id, executor_id, model)
 
+    @api.get("/executors/launch/{task_id}/sent-context")
+    def sent_context(task_id: str):
+        return chat.sent_context(task_id)
+
     @api.post("/executors/launch/{task_id}/continue-link")
     def continue_link(task_id: str, body: ContinueLinkBody):
         return chat.continue_link(task_id, launch_ref=body.launch_ref, mode=body.mode,

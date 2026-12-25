@@ -142,7 +142,7 @@ def test_task_envelope_has_exactly_the_contract_fields_in_order():
 
 def test_task_envelope_data_class_is_optional_and_leaves_a_legacy_envelope_untouched():
     legacy = envelope()
-    assert "data_class" not in legacy and OPTIONAL_TASK_ENVELOPE_FIELDS == ("data_class", "review_feedback")
+    assert "data_class" not in legacy and OPTIONAL_TASK_ENVELOPE_FIELDS == ("data_class", "review_feedback", "previous_chat")
     classified = envelope(data_class="restricted")
     assert tuple(classified) == (*TASK_ENVELOPE_FIELDS, "data_class") and classified["data_class"] == "restricted"
     # A legacy envelope keeps its hash; a classified one reads back as it was written; the scope hash ignores the class.

@@ -94,6 +94,7 @@ from ..context.snapshot import (
 from ..context.summary import SummaryAccess, SummaryPolicy, ValidationIssue, summarize_context
 from ..context.workflow import EVENT_CONTEXT_COMPACTED, EVENT_CONTEXT_COMPACTION_SKIPPED, minimum_summary_tokens
 from ..db.envelope_store import HARD_MAX_BLOB_BYTES, EnvelopeStore
+from ..egress_guard import redact as _redact
 from ..secret_gate import scan_text as _scan_secrets
 from ..tasks import graph
 from ..tasks import release as release_policy
@@ -106,6 +107,7 @@ from ..tasks.envelopes import (
     MAX_RESULT_BYTES,
     MAX_REVIEW_FEEDBACK_CHARS,
     MAX_REVIEW_RESULT_REFS,
+    PREVIOUS_CHAT_NOTE,
     REFERENCE_SCHEMES,
     RESOLVABLE_SCHEMES,
     TASK_ENVELOPE_SCHEMA,
@@ -124,6 +126,7 @@ from ..tasks.envelopes import (
     validate_task_result,
 )
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError, service_errors
+from .hold import continuity_of
 from .tasks import _TASK_ID, TERMINAL_STATES, _text
 
 if TYPE_CHECKING:
@@ -223,6 +226,20 @@ def _within(root: Path, path: Path) -> None:
         inside = False
     if not inside:
         raise ValueError("A link takes this file out of the framework's data folder")
+
+
+def _previous_chat_excerpt(text: str) -> str:
+    """The start and the end of an approved context, 2,500 characters at most, for an attempt after the first.
+
+    The secrets of the whole text are masked before it is cut: a key cut in two no longer looks like one, and the secret
+    gate, which only sees the excerpt, would let the piece go. Masked again because a mask can bring two parts together.
+    """
+    for _ in range(3):
+        found = _scan_secrets(text)
+        if not found:
+            break
+        text = _redact(text, found)
+    return text if len(text) <= 2500 else text[:1249] + "…" + text[-1250:]
 
 
 def secret_types_in(text: str, ours: Iterable[str]) -> list[str]:
@@ -692,6 +709,27 @@ class EnvelopeServices:
             context = self.store.task_context(task_id, conn=conn) or {}
             gate = task["gate"] or self._tasks._group_or_missing(task["group_id"], conn).get("default_gate", [])
             feedback = self._review_feedback(conn, task_id, task["attempt"], deps)
+            previous = None
+            link = continuity_of(task).get("previous_chat")
+            if isinstance(link, Mapping):
+                sha = link.get("blob_sha256")
+                try:
+                    if not isinstance(sha, str) or self.store.get_blob(sha, conn=conn) is None:
+                        raise FileNotFoundError("context blob row missing")
+                    data = self.store.read_blob(sha)
+                    if hashlib.sha256(data).hexdigest() != sha:
+                        raise ValueError("context blob hash mismatch")
+                    text = data.decode("utf-8")
+                    if len(text) != link.get("chars"):
+                        raise ValueError("context length mismatch")
+                except (OSError, ValueError, UnicodeError) as exc:
+                    raise ServiceError("context_not_saved", "The previous chat context is unavailable.",
+                                       status=500) from exc
+                complete = task["attempt"] <= 1 or len(text) <= 2500
+                if not complete:
+                    text = _previous_chat_excerpt(text)
+                previous = {"mode": link["mode"], "complete": complete,
+                            "note": PREVIOUS_CHAT_NOTE, "text": text}
         try:
             envelope = build_task_envelope(
                 task_id=task_id, group_id=task["group_id"], revision=task["revision"], attempt=task["attempt"],
@@ -700,7 +738,7 @@ class EnvelopeServices:
                 context_refs=context.get("context_refs", []), file_scope=task["file_scope"],
                 constraints=context.get("constraints", []), gate=gate,
                 base_commit=context.get("base_commit", ""), events_after=head, data_class=data_class,
-                review_feedback=feedback)
+                review_feedback=feedback, previous_chat=previous)
         except EnvelopeError as error:
             raise _from_envelope_error(error) from None
         if known_hash is not None and known_hash == task_envelope_sha256(envelope):

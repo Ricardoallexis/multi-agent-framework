@@ -180,6 +180,29 @@ attempt records its usual `cancelled` outcome and the task is left paused; work 
 neither pauses the app nor writes agy's kill switch. **Apagar todos** (`stop-all`) also finds the runs that are not in
 the background and keeps its pause and kill switch.
 
+## Previous chat context in a GUI launch
+
+A new GUI executor launch may send `previous_chat` separately from the person's task: the old chat ID,
+`summary` or `full` mode, the exact approved text (1 to 24,000 characters), and its expected revision.
+The server checks that the old task is a GUI chat, is no longer busy, has not changed, and may share its
+data with the destination. It does this before requesting the launch click and again before spending it.
+Follow-ups cannot take this field. The ordinary confirmation, click, folder permission, and secret review
+still apply. The text enters the task envelope with a fixed information-only note and no old chat ID.
+Attempts 0 and 1 get all approved text. Later attempts get all of it up to 2,500 characters, or an
+excerpt of at most 2,500 characters from its beginning and end. The secrets of the whole text are masked before
+that excerpt is cut, so no piece of a key passes the secret gate unseen, also after a hand-off to another app.
+A missing or damaged blob stops the launch. The link is listed as soon as the task exists, with `started: false`
+until the app starts; a launch cancelled before it started has none.
+
+The new task's continuity records the link and a blob hash in the same transaction as the task. The text
+is stored after task creation and before launch. A handled save failure cancels the unstarted task and
+removes any blob file that has no database row; a preexisting blob is retained. If the process dies between
+writing the file and inserting its row, an orphan file remains; there is no collector. If it dies after creating
+the task and before saving the text, an open task that never started stays in the list: its context is missing, so it
+cannot launch, and the person sends the message again in a new chat. If this task is later
+handed to another app, its previous-chat context travels with it, while the old task's data class is not
+checked again. Closing that hand-off gap requires changes outside this launch path.
+
 ## The secret gate before a launch
 
 Every launch and every resume of a task passes the [secret gate](security/secret-gate.md) first, whatever the
