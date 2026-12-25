@@ -9,6 +9,12 @@ export const WORLD_MIN_HEIGHT = 600;
 export const COORDINATOR_SIZE = { w: 164, h: 70 };
 export const LAYER_OF_KIND = { assign: "assignment", hands_off: "handoff", reviews: "review", consults: "question" };
 
+const COLUMN_BELOW = 600;        // a canvas narrower than this gets one column
+const SCROLLBAR_ROOM = 40;
+// In a column, each kind of relation has its own thread in the right lane (pixels from the right edge) and its own height at the
+// border of an area, so no line or arrow hides another.
+const THREADS = { handoff: { lane: 26, y: 25 }, review: { lane: 18, y: 45 }, question: { lane: 10, y: 65 } };
+const START_BELOW = 10;          // a line leaves an area a little below the arrow that comes in
 const MARGIN = 18;
 const GAP_X = 20;
 const GAP_Y = 24;
@@ -102,7 +108,61 @@ export function drawableRelations(scene) {
   return relations;
 }
 
-export function layoutScene(scene) {
+// Whether a canvas of this width gets one column. A column can be shorter than the wide plan, so the page scrollbar goes away and
+// the canvas grows a few pixels: a plan that is already a column stays one until there is clearly more room, or it would alternate.
+export const isColumn = (width, wasColumn = false) =>
+  Number.isFinite(width) && width < COLUMN_BELOW + (wasColumn ? SCROLLBAR_ROOM : 0);
+
+// A narrow plan uses its measured canvas width as world units. The two outside lanes keep lines clear of labels and positions.
+function layoutColumn(scene, width) {
+  const worldWidth = Math.max(300, width);
+  const areas = asArray(scene?.areas);
+  const hasCoordinator = Boolean(scene?.orchestrator?.enabled);
+  const left = 38;
+  const zoneWidth = worldWidth - 2 * left;
+  let cursor = MARGIN;
+  const coordinator = hasCoordinator
+    ? { x: round((worldWidth - COORDINATOR_SIZE.w) / 2), y: cursor, w: COORDINATOR_SIZE.w, h: COORDINATOR_SIZE.h }
+    : null;
+  if (coordinator) cursor += coordinator.h + GAP_Y;
+  const zones = areas.map((area) => {
+    const members = asArray(area.members);
+    const zone = { id: String(area.id), area, x: left, y: cursor, w: zoneWidth,
+      h: zoneHeight(members.length), nodes: [] };
+    members.forEach((member, position) => {
+      zone.nodes.push({ key: `member:${zone.id}:${member.id ?? position}`, member,
+        x: left + 14, y: cursor + ZONE_HEAD + position * (MEMBER_H + MEMBER_GAP),
+        w: zoneWidth - 28, h: MEMBER_H });
+    });
+    cursor += zone.h + GAP_Y;
+    return zone;
+  });
+  const height = Math.ceil(cursor - (zones.length ? GAP_Y : 0) + MARGIN);
+  const boxes = Object.fromEntries(zones.map((zone) => [zone.id, zone]));
+  const relations = drawableRelations(scene);
+  if (coordinator) {
+    boxes.__coordinator = coordinator;
+    for (const zone of zones) relations.push({ key: `assign:${zone.id}`, kind: "assign", layer: "assignment", from: "__coordinator", to: zone.id });
+  }
+  const placed = relations.map((relation) => {
+    const target = boxes[relation.to];
+    const assignment = relation.kind === "assign";
+    const source = boxes[relation.from];
+    const thread = THREADS[relation.layer];
+    const lane = assignment ? 14 : worldWidth - thread.lane;
+    const start = assignment
+      ? { x: source.x, y: source.y + source.h / 2 }
+      : { x: source.x + source.w, y: source.y + thread.y + START_BELOW };
+    const end = { x: assignment ? target.x : target.x + target.w, y: target.y + (assignment ? 25 : thread.y) };
+    return { ...relation,
+      d: `M${round(start.x)} ${round(start.y)}L${round(lane)} ${round(start.y)}L${round(lane)} ${round(end.y)}L${round(end.x)} ${round(end.y)}`,
+      mid: { x: round(lane), y: round((start.y + end.y) / 2) } };
+  });
+  return { column: true, bounds: { width: worldWidth, height }, coordinator, zones, relations: placed };
+}
+
+export function layoutScene(scene, width, column = isColumn(width)) {
+  if (column) return layoutColumn(scene, width);
   const areas = asArray(scene?.areas);
   const hasCoordinator = Boolean(scene?.orchestrator?.enabled);
   const rows = rowSizes(areas.length);

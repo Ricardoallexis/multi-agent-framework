@@ -10,7 +10,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import subprocess
 import threading
@@ -591,13 +590,11 @@ def test_wave_3_history_and_project_page_are_accessible_at_390_px(wave_cases):
 def test_wave_4_apps_usage_offices_and_floor_plan_are_accessible_at_390_px(wave_cases):
     cases = wave_cases(4)
     screens_seen(cases, 4)
-    assert problems(cases, skip_small=FLOOR_PLAN_NODE.match) == []
+    assert problems(cases) == []
 
 
 @needs_node
 @needs_edge
-@pytest.mark.xfail(strict=True, reason="Finding F1: the floor plan's nodes are SVG groups 18 to 28 px high at 390 px; a 44 px target needs "
-                                       "a redesign of the plan (a list of its agents or a bigger scale), not a small fix")
 def test_wave_4_floor_plan_nodes_are_44_px_high_at_390_px(wave_cases):
     cases = [case for case in wave_cases(4) if case["screen"] == "floor-plan"]
     assert [entry for case in cases for entry in case["small"]] == []
@@ -609,6 +606,3 @@ def test_wave_5_chat_with_follow_up_and_the_live_step_are_accessible_at_390_px(w
     cases = wave_cases(5)
     screens_seen(cases, 5)
     assert problems(cases) == []
-
-
-FLOOR_PLAN_NODE = re.compile(r"^g ")   # the SVG nodes of the plan: see finding F1

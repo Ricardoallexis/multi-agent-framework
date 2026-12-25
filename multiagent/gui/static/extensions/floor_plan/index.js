@@ -11,7 +11,7 @@ import { currentMode } from "../../js/gui-mode.js";
 import { onLanguageChange, t } from "../../js/i18n.js";
 import { officeHref, routeHref } from "../../js/route.js";
 import { HELP } from "./help.js";
-import { charsFor, layoutScene } from "./layout.js";
+import { charsFor, isColumn, layoutScene } from "./layout.js";
 import {
   LAYERS, PAN_STEP, WHEEL_IN_FACTOR, WHEEL_OUT_FACTOR, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR,
   areaName, canZoomIn, canZoomOut, clampView, clip, describeScene, fitView, keyAction, layerLabel, memberName, memberTitle,
@@ -71,8 +71,10 @@ function Plan({ token, officeId }) {
   const [zoom, setZoom] = useState(null);                // null shows everything (fit)
   const [layers, setLayers] = useState(() => Object.fromEntries(LAYERS.map((layer) => [layer, true])));
   const [selected, setSelected] = useState(null);
+  const [canvas, setCanvas] = useState({ width: null, column: false });
   const svgRef = useRef(null);
   const canvasRef = useRef(null);
+  const measured = useRef(canvas);
   const pointers = useRef(new Map());
   const gesture = useRef({ origin: null, dragging: false, pinch: 0 });
   const latest = useRef({ zoom: null, shown: null, bounds: null });
@@ -104,7 +106,19 @@ function Plan({ token, officeId }) {
   }, [token, officeId]);
 
   const usable = sceneUsable(scene);
-  const layout = useMemo(() => (usable ? layoutScene(scene) : null), [scene, usable]);
+  useEffect(() => {
+    if (!usable || !canvasRef.current || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (measured.current.width === width) return;
+      measured.current = { width, column: isColumn(width, measured.current.column) };
+      setCanvas(measured.current);
+      setZoom(null);
+    });
+    observer.observe(canvasRef.current);
+    return () => observer.disconnect();
+  }, [usable]);
+  const layout = useMemo(() => (usable ? layoutScene(scene, canvas.width, canvas.column) : null), [scene, usable, canvas]);
   const bounds = layout ? layout.bounds : { width: 900, height: 600 };
   const view = zoom ? clampView(zoom, bounds) : null;
   const shown = view || fitView(bounds);
@@ -152,7 +166,7 @@ function Plan({ token, officeId }) {
       state.pinch = distance;
       return;
     }
-    if (!state.dragging && state.origin && movedEnough(state.origin, point)) {
+    if (!state.dragging && latest.current.zoom && state.origin && movedEnough(state.origin, point)) {
       state.dragging = true;
       try { canvasRef.current.setPointerCapture(event.pointerId); } catch (_) { /* a pointer that is gone cannot be captured */ }
     }
@@ -229,9 +243,7 @@ function Plan({ token, officeId }) {
         <${Help} topic="floor_plan.layers" compact=${true} />
       </div>
 
-      <div class=${"floor-plan-canvas" + (view ? " is-zoomed" : "")} ref=${canvasRef}
-        onWheel=${onWheel} onPointerDown=${onPointerDown} onPointerMove=${onPointerMove}
-        onPointerUp=${onPointerEnd} onPointerCancel=${onPointerEnd} onKeyDown=${onKeyDown}>
+      <div class=${"floor-plan-drawing" + (layout.column ? " is-compact" : "")} onWheel=${onWheel} onKeyDown=${onKeyDown}>
         <div class="floor-plan-tools" role="group" aria-label=${t("ext.floor_plan.zoom")}>
           <button type="button" class="floor-plan-zoom" aria-label=${t("ext.floor_plan.zoom_in")} disabled=${!canZoomIn(view, bounds)}
             ...${helpFor("floor_plan.zoom")} onClick=${() => applyZoom(ZOOM_IN_FACTOR)}>+</button>
@@ -240,10 +252,14 @@ function Plan({ token, officeId }) {
           <button type="button" class="floor-plan-zoom is-fit" disabled=${!canZoomOut(view, bounds)}
             ...${helpFor("floor_plan.zoom")} onClick=${() => setZoom(null)}>${t("ext.floor_plan.zoom_fit")}</button>
         </div>
+      <div class=${"floor-plan-canvas" + (view ? " is-zoomed" : "")} ref=${canvasRef}
+        onPointerDown=${onPointerDown} onPointerMove=${onPointerMove}
+        onPointerUp=${onPointerEnd} onPointerCancel=${onPointerEnd}>
         <ul class="sr-only" aria-label=${t("ext.floor_plan.list_label")}>
           ${describeScene(scene, layout.relations).map((line, index) => html`<li key=${index}>${line}</li>`)}
         </ul>
-        <svg ref=${svgRef} class="floor-plan-svg" viewBox=${viewBoxText(shown)} preserveAspectRatio="xMidYMid meet"
+        <svg ref=${svgRef} class="floor-plan-svg" width=${bounds.width} height=${bounds.height}
+          viewBox=${viewBoxText(shown)} preserveAspectRatio="xMidYMid meet"
           role="group" aria-label=${planLabel(scene, layout)}>
           <defs>
             <marker id="floor-plan-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto" markerUnits="userSpaceOnUse">
@@ -289,6 +305,7 @@ function Plan({ token, officeId }) {
             </g>`;
   }))}
         </svg>
+      </div>
       </div>
       <p class="floor-plan-selected" role="status" aria-live="polite">${selectedLine(entries.get(selectedKey))}</p>
       <${Help} topic="floor_plan.zoom" compact=${true} />

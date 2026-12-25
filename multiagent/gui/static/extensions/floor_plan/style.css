@@ -91,6 +91,11 @@
   border-top: 4px double var(--bad);
 }
 
+.floor-plan-drawing {
+  position: relative;
+  min-width: 0;
+}
+
 .floor-plan-canvas {
   position: relative;
   width: 100%;
@@ -136,6 +141,32 @@
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--panel);
+}
+
+.floor-plan-drawing.is-compact {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.floor-plan-drawing.is-compact .floor-plan-tools {
+  position: static;
+  align-self: flex-end;
+}
+
+.floor-plan-drawing.is-compact .floor-plan-canvas {
+  aspect-ratio: auto;
+  min-height: 0;
+  max-height: none;
+  touch-action: pan-y;
+}
+
+.floor-plan-drawing.is-compact .floor-plan-canvas.is-zoomed {
+  touch-action: none;
+}
+
+.floor-plan-drawing.is-compact .floor-plan-svg {
+  height: auto;
 }
 
 .floor-plan-zoom {

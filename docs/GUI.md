@@ -1420,7 +1420,7 @@ Reloading the page starts clean.
 Each office card links to «Nuevo chat» with «Pídele algo a la oficina». Each area also has «Pedir a esta área»,
 which opens that office's area-scoped, single-session workflow list.
 
-Floor plan (`#floor_plan/<office>`): the office as a drawing. Each area is a box with its positions and a privacy label; lines show the coordinator's assignments and the hand-off, review and question relations, which you can hide by layer. It opens fitted; use the zoom buttons, Ctrl and the wheel, a pinch or the keys +, - and 0. It reads the office scene every few seconds and changes nothing.
+Floor plan (`#floor_plan/<office>`): the office as a drawing. Each area is a box with its positions and a privacy label; lines show the coordinator's assignments and the hand-off, review and question relations, which you can hide by layer. On narrow screens, the coordinator appears above one column of areas at a readable size; scroll the page to see the whole plan. The zoom buttons sit above the drawing. It opens fitted; use the zoom buttons, Ctrl and the wheel, a pinch or the keys +, - and 0. When zoomed in, drag the drawing to move it. Turning the phone or changing the width fits the plan again and keeps the selected position. It reads the office scene every few seconds and changes nothing.
 
 ## What this browser remembers
 
