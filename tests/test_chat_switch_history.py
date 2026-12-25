@@ -19,7 +19,7 @@ from pathlib import Path
 import pytest
 import uvicorn
 
-from edge_gate import needs_edge
+from edge_gate import STYLES_IN_JS, EdgeServer, needs_edge
 from multiagent.api import create_app
 from multiagent.gui import STATIC_DIR
 from multiagent.gui.security import ApprovalSessions
@@ -654,7 +654,7 @@ def test_the_fold_the_mark_and_the_note_fit_a_phone_with_large_targets_and_contr
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         cases = run_edge(r"""
@@ -662,7 +662,7 @@ def test_the_fold_the_mark_and_the_note_fit_a_phone_with_large_targets_and_contr
             await resize(width, 844);
             await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
             await send("Page.navigate", { url: "__URL__?" + width + scheme });
-            for (let i = 0; !(await evaluate(`window.ready === true && document.readyState === "complete" && [...document.querySelectorAll("link[rel=stylesheet]")].every((link) => link.sheet) && location.search === "?${width}${scheme}"`)); i++) {
+            for (let i = 0; !(await evaluate(`window.ready === true && document.readyState === "complete" && __STYLES_IN__ && location.search === "?${width}${scheme}"`)); i++) {
               if (i > 1200) throw new Error("the page did not load");
               await new Promise((resolve) => setTimeout(resolve, 25));
             }
@@ -675,7 +675,7 @@ def test_the_fold_the_mark_and_the_note_fit_a_phone_with_large_targets_and_contr
               cases.push({ width, scheme, lang, simple, opened: await evaluate("window.opened"), ...(await evaluate("measure()")) });
             }
           }
-        """.replace("__URL__", f"http://127.0.0.1:{server.server_port}/t65.html"), tmp_path)
+        """.replace("__URL__", f"http://127.0.0.1:{server.server_port}/t65.html").replace("__STYLES_IN__", STYLES_IN_JS), tmp_path)
     finally:
         server.shutdown()
         server.server_close()

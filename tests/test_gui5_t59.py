@@ -21,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, EdgeServer, needs_edge
 from multiagent.gui import STATIC_DIR
 from tests.test_ux_t02 import ALL_VIEWS, CUSTOMIZE, NODE, _browser, needs_node, run_node
 
@@ -377,7 +377,7 @@ def test_in_a_real_browser_the_focus_stays_in_the_group_and_everything_fits_at_3
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         result = subprocess.run([NODE, "--input-type=module", "-e", DRIVE, f"http://127.0.0.1:{server.server_port}/t59.html",

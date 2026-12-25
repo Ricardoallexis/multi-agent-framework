@@ -7,6 +7,7 @@ close of a sprint: ``MAF_EDGE=1 python -m pytest tests/test_gui_rwd.py``.
 """
 from __future__ import annotations
 
+import http.server
 import os
 from pathlib import Path
 
@@ -24,6 +25,17 @@ else:
 
 EDGE_ACTIVE_REASON = "Edge is available"
 needs_edge = pytest.mark.skipif(bool(_REASON), reason=_REASON or EDGE_ACTIVE_REASON)
+
+
+class EdgeServer(http.server.ThreadingHTTPServer):
+    """The local server of a page made of many files. The queue of the standard one holds 5 connections: on a busy machine
+    one of Edge's can be refused, and the page is then drawn without that style sheet."""
+    request_queue_size = 128
+    daemon_threads = True
+
+
+# In the page: every style sheet arrived with its rules. One whose request failed still has a ``sheet``, but an empty one.
+STYLES_IN_JS = '[...document.querySelectorAll("link[rel=stylesheet]")].every((link) => link.sheet?.cssRules.length > 0)'
 
 # CI-T05: the one way every Edge script closes its browser. ``browser.kill()`` alone closes nothing on Windows (the
 # process node starts exits and leaves the real Edge under another PID), so it asks Edge to quit over the DevTools

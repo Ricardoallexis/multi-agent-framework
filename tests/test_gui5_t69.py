@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, STYLES_IN_JS, EdgeServer, needs_edge
 from multiagent.gui import STATIC_DIR
 from tests.test_ux_t02 import NODE, needs_node
 
@@ -218,7 +218,7 @@ DRIVE = EDGE_CLOSE_JS + r"""
       await send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
       await send("Page.navigate", { url: url + "?" + width + scheme });
-      await until(`window.ready === true && document.readyState === "complete" && [...document.querySelectorAll("link[rel=stylesheet]")].every((link) => link.sheet) && location.search === "?${width}${scheme}"`, "the page");
+      await until(`window.ready === true && document.readyState === "complete" && __STYLES_IN__ && location.search === "?${width}${scheme}"`, "the page");
       for (const lang of ["es", "en"]) {
         await evaluate(`draw("${lang}")`);
         await until(`document.querySelectorAll('#root input[name^="chain-quota"]:checked').length === 2`, "the two settings");
@@ -262,10 +262,10 @@ def test_in_a_real_browser_each_radio_is_beside_the_first_line_of_its_text_and_t
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        result = subprocess.run([NODE, "--input-type=module", "-e", DRIVE, f"http://127.0.0.1:{server.server_port}/t69.html",
+        result = subprocess.run([NODE, "--input-type=module", "-e", DRIVE.replace("__STYLES_IN__", STYLES_IN_JS), f"http://127.0.0.1:{server.server_port}/t69.html",
                                  str(EDGE), str(tmp_path / "edge-profile")], capture_output=True, text=True, encoding="utf-8",
                                 timeout=120, env=os.environ.copy())
     finally:

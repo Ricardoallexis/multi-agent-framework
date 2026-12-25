@@ -17,7 +17,7 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from edge_gate import EDGE, EDGE_CLOSE_JS, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, EdgeServer, needs_edge
 from multiagent.gui import STATIC_DIR
 from multiagent.gui.security import require_json, require_token
 from multiagent.gui.setup_api import APP_STEPS, HELP_LINKS, TOOL_TO_APP, add_setup_routes
@@ -349,7 +349,7 @@ def test_in_edge_simple_mode_do_it_for_me_guide_me_catalog_and_rwd(tmp_path):
         def log_message(self, *args):
             pass
 
-    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     script = EDGE_CLOSE_JS + r"""
       import { spawn } from "node:child_process";
