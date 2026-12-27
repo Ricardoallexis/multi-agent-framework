@@ -7,16 +7,18 @@ import { html, useEffect, useMemo, useRef, useState } from "../../vendor/htm-pre
 import { ApiError, apiGet } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
-import { currentMode } from "../../js/gui-mode.js";
+import { currentMode, onModeChange } from "../../js/gui-mode.js";
+import { displayName, duplicateDisplayNames } from "../../js/readable-name.js";
 import { onLanguageChange, t } from "../../js/i18n.js";
 import { officeHref, routeHref } from "../../js/route.js";
 import { HELP } from "./help.js";
 import { charsFor, isColumn, layoutScene } from "./layout.js";
 import {
   LAYERS, PAN_STEP, WHEEL_IN_FACTOR, WHEEL_OUT_FACTOR, ZOOM_IN_FACTOR, ZOOM_OUT_FACTOR,
-  areaName, canZoomIn, canZoomOut, clampView, clip, describeScene, fitView, keyAction, layerLabel, memberName, memberTitle,
-  movedEnough, nodeLabel, panView, pinchOf, planLabel, planProgress, pointToFraction, privacyText, sceneUsable,
-  selectedLine, selectionStillThere, stateInfo, unitsPerPixel, viewBoxText, zoomView,
+  areaName, areaTitle, canZoomIn, canZoomOut, clampView, clip, describeScene, fitView, keyAction, layerLabel,
+  memberExactId, memberName, memberTitle, movedEnough, nodeLabel, panView, pinchOf, planLabel, planProgress,
+  pointToFraction, privacyText, sceneLabels, sceneUsable, selectedLine, selectionStillThere, stateInfo, unitsPerPixel,
+  viewBoxText, zoomView,
 } from "./model.js";
 import { createScenePoller } from "./scene-poller.js";
 
@@ -35,7 +37,9 @@ function useLanguageRefresh() {
 function OfficePicker({ token }) {
   const [offices, setOffices] = useState(null);
   const [failed, setFailed] = useState(false);
+  const [mode, setMode] = useState(currentMode);
   useLanguageRefresh();
+  useEffect(() => onModeChange(setMode), []);
   useEffect(() => {
     let active = true;
     apiGet(LIST_PATH, token).then(
@@ -44,15 +48,23 @@ function OfficePicker({ token }) {
     );
     return () => { active = false; };
   }, [token]);
+  const labels = offices ? offices.map((office) => officeLabel(office, "", mode)) : [];
+  const duplicates = duplicateDisplayNames(labels, (label) => label);
   return html`<section class="floor-plan-view" aria-label=${t("ext.floor_plan.aria")}>
     ${failed && html`<p class="message error" role="alert">${t("ext.floor_plan.picker_error")}</p>`}
     ${!failed && offices === null && html`<p class="muted" role="status">${t("ext.floor_plan.loading")}</p>`}
     ${offices && offices.length === 0 && html`<p class="muted" role="status">${t("ext.floor_plan.picker_empty")}</p>`}
     ${offices && offices.length > 0 && html`<p class="muted">${t("ext.floor_plan.picker")}</p>
       <ul class="floor-plan-offices">
-        ${offices.map((office) => html`<li key=${office.id}>
-          <a class="btn secondary" href=${routeHref("floor_plan", office.id)} ...${helpFor("floor_plan.tabs")}>${officeLabel(office, "", currentMode())}</a>
-        </li>`)}
+        ${offices.map((office, index) => {
+    const label = labels[index];
+    const showId = duplicates.has(label) || (mode === "advanced" && office.id && label !== office.id);
+    return html`<li key=${office.id}>
+          <a class="btn secondary" href=${routeHref("floor_plan", office.id)} title=${office.id} ...${helpFor("floor_plan.tabs")}>
+            ${label}${showId && html` <span class="muted small">${office.id}</span>`}
+          </a>
+        </li>`;
+  })}
       </ul>
       <${Help} topic="floor_plan.tabs" compact=${true} />`}
   </section>`;
@@ -61,7 +73,7 @@ function OfficePicker({ token }) {
 // GUI5-T31b: the name of an office. Without a name, the advanced mode falls back to the id; the simple mode never shows it.
 export function officeLabel(office, fallbackId = "", mode = "advanced") {
   const name = typeof office?.name === "string" ? office.name.trim() : "";
-  if (name) return name;
+  if (name) return displayName(name, office?.id || fallbackId);
   return mode === "simple" ? t("ext.floor_plan.unnamed_office") : String(office?.id || fallbackId || "");
 }
 
@@ -72,6 +84,7 @@ function Plan({ token, officeId }) {
   const [layers, setLayers] = useState(() => Object.fromEntries(LAYERS.map((layer) => [layer, true])));
   const [selected, setSelected] = useState(null);
   const [canvas, setCanvas] = useState({ width: null, column: false });
+  const [mode, setMode] = useState(currentMode);
   const svgRef = useRef(null);
   const canvasRef = useRef(null);
   const measured = useRef(canvas);
@@ -79,6 +92,7 @@ function Plan({ token, officeId }) {
   const gesture = useRef({ origin: null, dragging: false, pinch: 0 });
   const latest = useRef({ zoom: null, shown: null, bounds: null });
   useLanguageRefresh();
+  useEffect(() => onModeChange(setMode), []);
 
   // A new office starts from nothing: the zoom and the selection belong to one plan.
   useEffect(() => {
@@ -204,23 +218,34 @@ function Plan({ token, officeId }) {
     choose(key);
   };
 
-  const names = new Map((usable ? scene.areas : []).map((area) => [String(area.id), areaName(area)]));
+  const labels = useMemo(() => (usable ? sceneLabels(scene) : null), [scene, usable]);
+  const names = new Map((usable ? scene.areas : []).map((area) => {
+    const label = labels.areaLabels.get(area) || areaName(area);
+    const areaId = typeof area.id === "string" ? area.id.trim() : "";
+    return [String(area.id), labels.duplicateAreas.has(label) && areaId ? `${label} (${areaId})` : label];
+  }));
   const coordinatorState = usable ? stateInfo(scene.orchestrator?.state) : null;
   const progress = usable ? planProgress(scene) : "";
-  const officeName = officeLabel(usable ? scene.office : null, officeId, currentMode());
+  const officeName = officeLabel(usable ? scene.office : null, officeId, mode);
   const entries = new Map();                            // what the line under the plan says about each position
   if (layout) {
     if (layout.coordinator) entries.set("coordinator", { kind: "coordinator", state: coordinatorState.text });
     for (const zone of layout.zones) {
+      const zoneLabel = labels.areaLabels.get(zone.area) || areaName(zone.area);
+      const areaId = typeof zone.area?.id === "string" ? zone.area.id.trim() : "";
+      const areaText = labels.duplicateAreas.has(zoneLabel) && areaId ? `${zoneLabel} (${areaId})` : zoneLabel;
       for (const node of zone.nodes) {
-        entries.set(node.key, { kind: "member", name: memberName(node.member), area: areaName(zone.area), state: stateInfo(node.member.state).text });
+        const label = labels.memberLabels.get(node.member) || memberName(node.member);
+        const exact = memberExactId(node.member);
+        const memberText = labels.duplicateMembers.has(label) && exact ? `${label} (${exact})` : label;
+        entries.set(node.key, { kind: "member", name: memberText, area: areaText, state: stateInfo(node.member.state).text });
       }
     }
   }
 
   return html`<section class="floor-plan-view" aria-label=${t("ext.floor_plan.aria")}>
     <div class="floor-plan-head">
-      <span class="floor-plan-office">${officeName}</span>
+      <span class="floor-plan-office" title=${officeId}>${officeName}${mode === "advanced" && officeId && officeName !== officeId && html` <span class="muted small">${officeId}</span>`}</span>
       <nav class="floor-plan-tabs" aria-label=${t("ext.floor_plan.tabs")}>
         <a class="btn floor-plan-tab is-current" href=${routeHref("floor_plan", officeId)} aria-current="page" ...${helpFor("floor_plan.tabs")}>${t("ext.floor_plan.tab.plan")}</a>
         <a class="btn secondary floor-plan-tab" href=${routeHref("offices")} ...${helpFor("floor_plan.tabs")}>${t("ext.floor_plan.tab.list")}</a>
@@ -229,6 +254,7 @@ function Plan({ token, officeId }) {
       <a class="btn secondary floor-plan-ask" href=${officeHref(officeId)} ...${helpFor("floor_plan.ask")}>${t("ext.floor_plan.ask")}</a>
       <${Help} topic="floor_plan.ask" compact=${true} />
     </div>
+    <p class="muted">${t("ext.floor_plan.intro")}</p>
 
     ${problem === "missing" && html`<p class="message error" role="alert">${t("ext.floor_plan.note.missing")}</p>`}
     ${problem === "offline" && html`<p class="message" role="status">${t("ext.floor_plan.note.offline")}</p>`}
@@ -269,12 +295,16 @@ function Plan({ token, officeId }) {
           ${layout.zones.map((zone) => {
     const limit = Math.floor(charsFor(zone.w - 40) * 0.75);
     const status = stateInfo(zone.area.state).text;
+    const zoneLabel = labels.areaLabels.get(zone.area) || areaName(zone.area);
+    const areaId = typeof zone.area?.id === "string" ? zone.area.id.trim() : "";
+    const showZoneId = Boolean(areaId) && (labels.duplicateAreas.has(zoneLabel) || mode === "advanced");
+    const zoneStatus = showZoneId ? `${status} · ${areaId}` : status;
     return html`<g key=${zone.id} class="floor-plan-zone-group">
-              <title>${areaName(zone.area)}. ${privacyText(zone.area.data_class)}. ${status}</title>
+              <title>${areaTitle(zone.area, status, zoneLabel)}</title>
               <rect class="floor-plan-zone" x=${zone.x} y=${zone.y} width=${zone.w} height=${zone.h} rx="24" />
-              <text class="floor-plan-zone-label" x=${zone.x + 20} y=${zone.y + 30}>${clip(areaName(zone.area), limit)}</text>
+              <text class="floor-plan-zone-label" x=${zone.x + 20} y=${zone.y + 30}>${clip(zoneLabel, limit)}</text>
               <text class="floor-plan-zone-level" x=${zone.x + 20} y=${zone.y + 50}>${clip(privacyText(zone.area.data_class), charsFor(zone.w - 40))}</text>
-              <text class="floor-plan-zone-level" x=${zone.x + 20} y=${zone.y + 68}>${clip(status, charsFor(zone.w - 40))}</text>
+              <text class="floor-plan-zone-level" x=${zone.x + 20} y=${zone.y + 68}>${clip(zoneStatus, charsFor(zone.w - 40))}</text>
             </g>`;
   })}
           ${layout.relations.filter((relation) => layers[relation.layer]).map((relation) => html`<path key=${relation.key}
@@ -292,16 +322,24 @@ function Plan({ token, officeId }) {
           ${layout.zones.map((zone) => zone.nodes.map((node) => {
     const info = stateInfo(node.member.state);
     const picked = selectedKey === node.key;
+    const zoneLabel = labels.areaLabels.get(zone.area) || areaName(zone.area);
+    const label = labels.memberLabels.get(node.member) || memberName(node.member);
+    const exactId = memberExactId(node.member);
+    const isDuplicate = labels.duplicateMembers.has(label);
+    const showNodeId = Boolean(exactId) && (isDuplicate || mode === "advanced");
+    const nodeDisplay = isDuplicate && exactId ? `${label} (${exactId})` : label;
+    const stateLine = showNodeId ? `${info.text} · ${exactId}` : info.text;
     return html`<g key=${node.key} class=${"floor-plan-node is-" + info.tone + (picked ? " is-selected" : "")}
-              tabindex="0" role="button" aria-pressed=${picked ? "true" : "false"} aria-label=${nodeLabel(node.member, zone.area)}
+              tabindex="0" role="button" aria-pressed=${picked ? "true" : "false"}
+              aria-label=${nodeLabel({ ...node.member, name: nodeDisplay }, { ...zone.area, name: zoneLabel })}
               ...${helpFor("floor_plan.node")} onClick=${() => choose(node.key)} onKeyDown=${nodeKeys(node.key)}>
-              <title>${memberTitle(node.member, zone.area)}</title>
+              <title>${memberTitle(node.member, zone.area, label, zoneLabel)}</title>
               <rect class="floor-plan-node-shape" x=${node.x} y=${node.y} width=${node.w} height=${node.h} rx="14" />
               ${node.member.kind === "person"
       ? html`<circle class="floor-plan-avatar" cx=${node.x + 24} cy=${node.y + node.h / 2} r="13" />`
       : html`<rect class="floor-plan-avatar" x=${node.x + 11} y=${node.y + node.h / 2 - 13} width="26" height="26" rx="7" />`}
-              <text class="floor-plan-node-title" x=${node.x + 46} y=${node.y + 19}>${clip(memberName(node.member), charsFor(node.w - 56))}</text>
-              <text class="floor-plan-node-state" x=${node.x + 46} y=${node.y + 34}>${clip(info.text, charsFor(node.w - 56))}</text>
+              <text class="floor-plan-node-title" x=${node.x + 46} y=${node.y + 19}>${clip(label, charsFor(node.w - 56))}</text>
+              <text class="floor-plan-node-state" x=${node.x + 46} y=${node.y + 34}>${clip(stateLine, charsFor(node.w - 56))}</text>
             </g>`;
   }))}
         </svg>

@@ -254,7 +254,7 @@ def test_the_tree_nests_reports_and_the_forest_keeps_every_root(node_root):
     assert out["tree"] == [["a", [["b", [["d", []]]], ["c", []]]]]
     assert out["forest"] == [["a", []], ["z", []]]
     assert out["cycle"] == [["x", [["y", []]]]]          # each position is drawn once: no loop
-    assert out["members"] == "Ana (human), m2 (agent)" and out["none"] == "Nadie"
+    assert out["members"] == "Ana (human), M2 (agent)" and out["none"] == "Nadie"
     assert out["assignment"] == "ana en lead" and out["link"] == "a revisa a b"
 
 

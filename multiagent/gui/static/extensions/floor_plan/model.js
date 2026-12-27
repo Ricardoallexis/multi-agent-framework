@@ -3,6 +3,7 @@
 // Pure helpers of the floor plan (GUI4-T07): texts of states and privacy, the list equivalent of the drawing, and the
 // arithmetic of the view (fit, zoom, pan). No DOM and no network; every text comes through t().
 import { t } from "../../js/i18n.js";
+import { displayName, duplicateDisplayNames, isCodeLike } from "../../js/readable-name.js";
 
 export const SCENE_SCHEMA = "maf.office-scene/1";
 export const LAYERS = ["assignment", "handoff", "review", "question"];
@@ -60,16 +61,40 @@ export function planProgress(scene) {
 }
 
 export function memberName(member) {
-  return String(member?.name || member?.id || t("ext.floor_plan.member"));
+  return displayName(member?.name, member?.id) || String(t("ext.floor_plan.member"));
 }
 
-export function memberTitle(member, area) {
+export function memberExactId(member) {
+  const id = typeof member?.id === "string" ? member.id.trim() : "";
+  const rawName = typeof member?.name === "string" ? member.name.trim() : "";
+  if (rawName && isCodeLike(rawName, id) && id && rawName !== id) return `${rawName} · ${id}`;
+  return id || rawName;
+}
+
+export function memberTitle(member, area, label = memberName(member), areaLabel = areaName(area)) {
   const role = member?.role ? ` (${member.role})` : "";
-  return `${memberName(member)}${role}, ${areaName(area)}`;
+  const exact = memberExactId(member);
+  const suffix = exact ? ` (${exact})` : "";
+  return `${label}${role}, ${areaLabel}${suffix}`;
 }
 
 export function areaName(area) {
-  return String(area?.name || area?.id || t("ext.floor_plan.area"));
+  return displayName(area?.name, area?.id) || String(t("ext.floor_plan.area"));
+}
+
+export function areaTitle(area, status, label = areaName(area)) {
+  const id = typeof area?.id === "string" && area.id.trim() ? ` (${area.id.trim()})` : "";
+  return `${label}${id}. ${privacyText(area?.data_class)}. ${status}`;
+}
+
+export function sceneLabels(scene) {
+  const areas = asArray(scene?.areas);
+  const areaLabels = new Map(areas.map((area) => [area, areaName(area)]));
+  const duplicateAreas = duplicateDisplayNames(areas, (area) => areaLabels.get(area));
+  const members = areas.flatMap((area) => asArray(area.members));
+  const memberLabels = new Map(members.map((member) => [member, memberName(member)]));
+  const duplicateMembers = duplicateDisplayNames(members, (member) => memberLabels.get(member));
+  return { areaLabels, duplicateAreas, memberLabels, duplicateMembers };
 }
 
 // Cut a long label so it stays in its box; the full text goes to the tooltip and the screen-reader label.
@@ -92,13 +117,21 @@ export function describeScene(scene, relations = []) {
       ? t("ext.floor_plan.list.coordinator_plan", { state, progress })
       : t("ext.floor_plan.list.coordinator", { state }));
   }
+  const { areaLabels, duplicateAreas, memberLabels, duplicateMembers } = sceneLabels(scene);
   const names = new Map();
   for (const area of asArray(scene?.areas)) {
-    names.set(String(area.id), areaName(area));
-    const members = asArray(area.members).map((member) =>
-      t("ext.floor_plan.list.member", { name: memberName(member), state: stateInfo(member.state).text }));
+    const label = areaLabels.get(area) || areaName(area);
+    const areaId = typeof area.id === "string" ? area.id.trim() : "";
+    const areaText = duplicateAreas.has(label) && areaId ? `${label} (${areaId})` : label;
+    names.set(String(area.id), areaText);
+    const members = asArray(area.members).map((member) => {
+      const mLabel = memberLabels.get(member) || memberName(member);
+      const exactId = memberExactId(member);
+      const mText = duplicateMembers.has(mLabel) && exactId ? `${mLabel} (${exactId})` : mLabel;
+      return t("ext.floor_plan.list.member", { name: mText, state: stateInfo(member.state).text });
+    });
     items.push(t("ext.floor_plan.list.area", {
-      area: areaName(area), level: privacyLevel(area.data_class), state: stateInfo(area.state).text,
+      area: areaText, level: privacyLevel(area.data_class), state: stateInfo(area.state).text,
       members: members.length ? t("ext.floor_plan.list.positions", { list: members.join("; ") }) : t("ext.floor_plan.list.no_positions"),
     }));
   }
@@ -112,7 +145,8 @@ export function describeScene(scene, relations = []) {
 }
 
 export function planLabel(scene, layout) {
-  return t("ext.floor_plan.svg_label", { office: String(scene?.office?.name || scene?.office?.id || ""), count: layout.zones.length });
+  const office = displayName(scene?.office?.name, scene?.office?.id) || String(scene?.office?.id || "");
+  return t("ext.floor_plan.svg_label", { office, count: layout.zones.length });
 }
 
 export function nodeLabel(member, area) {

@@ -12,6 +12,8 @@ import { routeHref } from "./route.js";
 import { StatusChip } from "./ui/index.js";
 import { VERSION_STATUS, versionStatusText } from "./ui/labels.js";
 import { TeamCardBody, TeamDiffBody } from "./team-card.js";   // CHT-T05: the same card as the chat
+import { currentMode, onModeChange } from "./gui-mode.js";
+import { displayName, duplicateDisplayNames, readableName } from "./readable-name.js";
 import { currentLanguage, t } from "./i18n.js";
 
 const BASE = "/gui/api/teams";
@@ -58,7 +60,7 @@ export const versionText = (version) => version ? t("teams.version.prefix") + ve
 
 // The members of a position as text ("Ana (human)"); an empty list reads as nobody.
 export const membersText = (members) => Array.isArray(members) && members.length
-  ? members.map((member) => (member.name || member.id) + (member.kind ? " (" + member.kind + ")" : "")).join(", ") : t("teams.member.none");
+  ? members.map((member) => displayName(member.name, member.id) + (member.kind ? " (" + member.kind + ")" : "")).join(", ") : t("teams.member.none");
 
 // The org chart as a forest of { position, children }: the roots first, each with the positions that report to it.
 // A position is drawn once even if the data were inconsistent (a cycle never hangs the view).
@@ -112,33 +114,45 @@ function useLoad(path, token) {
   return [state, load];
 }
 
-export function TeamList({ data }) {
+const teamDisplayName = (entry, fallbackId = "") => {
+  const id = entry && entry.bundle ? String(entry.bundle) : String(fallbackId || "");
+  const given = entry && typeof entry.name === "string" ? entry.name : "";
+  return displayName(given, id) || id;
+};
+
+export function TeamList({ data, mode = "advanced" }) {
   const teams = Array.isArray(data && data.teams) ? data.teams : [];
   if (!teams.length) return html`<p>${t("teams.list.empty")}</p>`;
+  const duplicates = duplicateDisplayNames(teams, (entry) => teamDisplayName(entry));
   return html`<div class="usage-table-wrap"><table class="usage-table">
     <caption class="sr-only">${t("teams.list.caption")}</caption>
     <thead><tr><th scope="col">${t("teams.list.team")}</th><th scope="col">${t("teams.list.approved_version")}</th><th scope="col">${t("teams.list.pending_proposal")}</th></tr></thead>
-    <tbody>${teams.map((entry) => html`<tr key=${entry.bundle}>
-      <th scope="row"><a href=${routeHref("teams", entry.bundle)}>${entry.bundle}</a></th>
+    <tbody>${teams.map((entry) => {
+      const label = teamDisplayName(entry);
+      const showId = duplicates.has(label) || mode === "advanced";
+      return html`<tr key=${entry.bundle}>
+      <th scope="row"><a href=${routeHref("teams", entry.bundle)} title=${entry.bundle}>${label}</a>${showId && html` <span class="muted small">${entry.bundle}</span>`}</th>
       <td>${entry.approved ? t("teams.version.prefix") + entry.approved.version + " · " + when(entry.approved.decided_at) : t("teams.version.none")}</td>
       <td>${entry.pending ? html`<${StatusChip} status="proposed" labels=${VERSION_STATUS} /> ${t("teams.version.prefix") + entry.pending.version + " · " + when(entry.pending.proposed_at)}` : t("teams.version.none")}</td>
-    </tr>`)}</tbody>
+    </tr>`;
+    })}</tbody>
   </table></div>`;
 }
 
-function TreeNode({ node }) {
+function TreeNode({ node, mode = "advanced" }) {
   const { position } = node;
   const status = POSITION_STATUS[position.status] || { text: position.status };
+  const roleLabel = displayName(position.name, position.role_id) || position.role_id;
   return html`<li>
-    <strong>${position.role_id}</strong> <${StatusChip} status=${position.status} labels=${POSITION_STATUS} variant="inline" />
+    <strong title=${position.role_id}>${roleLabel}</strong>${mode === "advanced" && roleLabel !== position.role_id && html` <span class="muted small">${position.role_id}</span>`} <${StatusChip} status=${position.status} labels=${POSITION_STATUS} variant="inline" />
     ${position.pending_removal && html` <span class="badge">${t("teams.position.pending_removal")}</span>`}
     <div class="muted small">${position.purpose}</div>
     <div class="small">${t("teams.position.has")}: ${membersText(position.members)}. ${t("teams.position.status")}: ${status.text}.</div>
-    ${node.children.length > 0 && html`<ul>${node.children.map((child) => html`<${TreeNode} key=${child.position.role_id} node=${child} />`)}</ul>`}
+    ${node.children.length > 0 && html`<ul>${node.children.map((child) => html`<${TreeNode} key=${child.position.role_id} node=${child} mode=${mode} />`)}</ul>`}
   </li>`;
 }
 
-export function OrgChartView({ chart }) {
+export function OrgChartView({ chart, mode = "advanced" }) {
   const tree = buildTree(chart);
   const links = Array.isArray(chart.links) ? chart.links.filter((link) => link.type !== "reports_to") : [];
   const [copied, setCopied] = useState(null);
@@ -151,10 +165,10 @@ export function OrgChartView({ chart }) {
       ${chart.pending_version_id ? " " + t("teams.org.pending") : ""}</p>
     ${chart.forest && html`<p class="notice">${t("teams.org.forest")}</p>`}
     <h4>${t("teams.org.chart")}</h4><${Help} topic="teams.chart" />
-    ${tree.length ? html`<ul class="team-tree" aria-label=${t("teams.org.roles_aria")}>${tree.map((node) => html`<${TreeNode} key=${node.position.role_id} node=${node} />`)}</ul>`
+    ${tree.length ? html`<ul class="team-tree" aria-label=${t("teams.org.roles_aria")}>${tree.map((node) => html`<${TreeNode} key=${node.position.role_id} node=${node} mode=${mode} />`)}</ul>`
       : html`<p>${t("teams.org.empty")}</p>`}
     <h4>${t("teams.org.other_links")}</h4><${Help} topic="teams.links" />
-    ${links.length ? html`<ul>${links.map((link, index) => html`<li key=${index}>${link.from} ${LINK_TEXT[link.type] || link.type} ${link.to}</li>`)}</ul>`
+    ${links.length ? html`<ul>${links.map((link, index) => html`<li key=${index} title=${link.from + " · " + link.to}>${readableName(link.from)} ${LINK_TEXT[link.type] || link.type} ${readableName(link.to)}</li>`)}</ul>`
       : html`<p>${t("teams.org.no_links")}</p>`}
     <h4>${t("teams.org.mermaid")}</h4><${Help} topic="teams.mermaid" />
     <pre class="data" tabindex="0" aria-label=${t("teams.org.mermaid_aria")}><code>${chart.mermaid}</code></pre>
@@ -209,7 +223,7 @@ function VersionDiff({ token, versionId }) {
 
 // Approve or reject the pending proposal, each behind a confirmation with an optional note. The service answers; its
 // error is shown as it came (for example, a proposal that someone already decided), and the page reads again.
-function Decision({ token, pending, onDone }) {
+function Decision({ token, bundle, teamName, pending, onDone }) {
   const [confirm, setConfirm] = useState(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
@@ -233,6 +247,7 @@ function Decision({ token, pending, onDone }) {
   };
   const box = (action, title, confirmLabel, text, okText, danger) => html`<${Confirm} title=${title} confirmLabel=${confirmLabel}
     keepLabel=${t("teams.decision.keep_pending")} danger=${danger} busy=${busy} onKeep=${() => setConfirm(null)} onConfirm=${() => decide(action, okText)}>
+    <p class="small"><strong>${t("teams.decision.target", { name: teamName || bundle, id: bundle })}</strong></p>
     <p class="muted">${text}</p>
     <label for="team-note">${t("teams.decision.note")}</label><${Help} topic="teams.note" />
     <textarea id="team-note" rows="2" maxlength="4000" value=${note} ...${helpFor("teams.note")} onInput=${(event) => setNote(event.target.value)}></textarea>
@@ -251,7 +266,7 @@ function Decision({ token, pending, onDone }) {
   </div>`;
 }
 
-function TeamDetail({ token, bundle, reload }) {
+function TeamDetail({ token, bundle, reload, mode = "advanced" }) {
   const path = BASE + "/" + enc(bundle);
   const [list, loadList] = useLoad(BASE, token);
   const [chart, loadChart] = useLoad(path + "/org-chart", token);
@@ -261,15 +276,16 @@ function TeamDetail({ token, bundle, reload }) {
   useEffect(() => { reload.current = refresh; return () => { reload.current = null; }; });
   const entry = list.data && Array.isArray(list.data.teams) ? list.data.teams.find((item) => item.bundle === bundle) : null;
   const pending = entry ? entry.pending : null;
+  const teamName = teamDisplayName(entry, bundle);
   return html`<div>
     <p><a href=${routeHref("teams")}>${t("teams.detail.all_teams")}</a></p>
-    <h4>${t("teams.detail.team")} ${bundle}</h4>
+    <h4>${t("teams.detail.team")} <span title=${bundle}>${teamName}</span>${mode === "advanced" && html` <span class="muted small">${bundle}</span>`}</h4>
     <p>${t("teams.detail.approved_version")} ${entry ? (entry.approved ? versionText(entry.approved) : t("teams.version.none")) : "…"}.</p>
     <h4>${t("teams.detail.pending_proposal")}</h4><${Help} topic="teams.decision" />
     ${list.error && html`<${Failure} error=${list.error} />`}
-    ${pending ? html`<${Decision} token=${token} pending=${pending} onDone=${refresh} />` : html`<p>${t("teams.detail.no_pending")}</p>`}
+    ${pending ? html`<${Decision} token=${token} bundle=${bundle} teamName=${teamName} pending=${pending} onDone=${refresh} />` : html`<p>${t("teams.detail.no_pending")}</p>`}
     ${chart.error && html`<${Failure} error=${chart.error} />`}
-    ${chart.data ? html`<${OrgChartView} chart=${chart.data} />` : !chart.error && html`<p role="status" aria-live="polite">${t("teams.loading.org_chart")}</p>`}
+    ${chart.data ? html`<${OrgChartView} chart=${chart.data} mode=${mode} />` : !chart.error && html`<p role="status" aria-live="polite">${t("teams.loading.org_chart")}</p>`}
     <h4>${t("teams.detail.versions")}</h4><${Help} topic="teams.versions" />
     ${versions.error && html`<${Failure} error=${versions.error} />`}
     ${versions.data && html`<${VersionsTable} versions=${versions.data.versions || []} openId=${openId} onOpen=${setOpenId} />`}
@@ -280,6 +296,8 @@ function TeamDetail({ token, bundle, reload }) {
 export function Teams({ token, route }) {
   const bundle = route && route.id ? route.id : null;
   const [teams, loadTeams] = useLoad(BASE, token);
+  const [mode, setMode] = useState(currentMode);
+  useEffect(() => onModeChange(setMode), []);
   const reload = useRef(null);
   const refresh = () => { if (bundle) { if (reload.current) reload.current(); } else loadTeams(); };
   const busy = !bundle && teams.loading;
@@ -291,10 +309,10 @@ export function Teams({ token, route }) {
         <${Help} topic="teams.refresh" compact=${true} />
       </div>
     </div>
-    ${bundle ? html`<${TeamDetail} key=${bundle} token=${token} bundle=${bundle} reload=${reload} />` : html`<div>
+    ${bundle ? html`<${TeamDetail} key=${bundle} token=${token} bundle=${bundle} reload=${reload} mode=${mode} />` : html`<div>
       <h4>${t("teams.page.list_heading")}</h4><${Help} topic="teams.list" />
       ${teams.error && html`<${Failure} error=${teams.error} />`}
-      ${teams.loading && !teams.data ? html`<p role="status" aria-live="polite">${t("teams.loading.teams")}</p>` : teams.data && html`<${TeamList} data=${teams.data} />`}
+      ${teams.loading && !teams.data ? html`<p role="status" aria-live="polite">${t("teams.loading.teams")}</p>` : teams.data && html`<${TeamList} data=${teams.data} mode=${mode} />`}
     </div>`}
   </div>`;
 }

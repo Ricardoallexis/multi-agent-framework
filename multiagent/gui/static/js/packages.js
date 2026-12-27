@@ -94,6 +94,7 @@ export function Packages({ token }) {
   const rows = packageRows(payload, mode);
   const advanced = mode === "advanced";
   return html`<div class="packages">
+    <p class="muted">${t("packages.intro")}</p>
     <section class="packages-block" aria-label=${t("packages.install")}>
       <h3 class="packages-title">${t("packages.install")}</h3>
       <${Help} topic="packages.install_zip" />
@@ -143,7 +144,8 @@ export function Packages({ token }) {
       <ul class="packages-list">
         ${rows.map((row) => html`<li key=${row.name} class=${"package-row" + (row.degraded ? " degraded" : "")}>
           <div class="package-main">
-            <span class="package-name">${row.name}</span>
+            <span class="package-name" title=${row.name}>${row.displayName}</span>
+            ${row.showId && html`<span class="package-meta muted small">${row.name}</span>`}
             <span class="package-meta muted small">${[row.levelText, row.versionText, row.origin].filter(Boolean).join(" · ")}</span>
             <span class=${"package-state" + (row.degraded ? " degraded" : "")}>${row.stateText}</span>
             ${row.functionsText && html`<span class="package-meta muted small">${row.functionsText}</span>`}
@@ -159,6 +161,7 @@ export function Packages({ token }) {
             <${Help} topic="packages.remove" scope=${row.name} compact=${true} />
           </div>
           ${removing === row.name && html`<div class="package-confirm" role="alert">
+            <p class="small"><strong>${t("packages.remove_target", { name: row.displayName, id: row.name })}</strong></p>
             <p class="small">${REMOVE_NOTICE}</p>
             <button type="button" class="btn" disabled=${busy} ...${helpFor("packages.remove", { scope: row.name })} onClick=${() => remove(row.name)}>${row.removeLabel}</button>
             <button type="button" class="btn secondary" ...${helpFor("packages.remove", { scope: row.name })} onClick=${() => setRemoving(null)}>${t("packages.cancel")}</button>

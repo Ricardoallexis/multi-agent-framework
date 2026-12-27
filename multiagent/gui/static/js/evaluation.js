@@ -144,7 +144,13 @@ function SetDetail({ token, setName, reload }) {
     ${runs.loading && !runs.data ? html`<p role="status" aria-live="polite">${t("evaluation.loading_runs")}</p>`
       : runs.data && html`<${RunsTable} runs=${list} baselineId=${comparison.data && comparison.data.base_id} />`}
     <h4>${t("evaluation.compare_heading")}</h4><${Help} topic="evaluation.compare" />
-    ${noBaseline ? html`<p>${t("evaluation.no_baseline_compare")} <code>multiagent eval baseline set</code>.</p>`
+    ${noBaseline ? html`<div>
+      <p>${t("evaluation.no_baseline_compare")}</p>
+      <details>
+        <summary ...${helpFor("evaluation.compare")}>${t("evaluation.admin_details")}</summary>
+        <p class="muted small">${t("evaluation.baseline_command_hint")} <code>multiagent eval baseline set</code>.</p>
+      </details>
+    </div>`
       : comparison.error ? html`<${Failure} error=${comparison.error} />`
       : comparison.loading && !comparison.data ? html`<p role="status" aria-live="polite">${t("evaluation.loading_comparison")}</p>`
       : comparison.data && html`<${ComparisonView} comparison=${comparison.data} />`}

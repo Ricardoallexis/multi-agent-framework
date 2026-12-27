@@ -1,6 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 import { t, onLanguageChange } from "./i18n.js";
+import { duplicateDisplayNames, readableName } from "./readable-name.js";
 // «Paquetes» (PAQ-T02), pure part: the rows of the list, the body of an install, the name taken from a file and the texts. No DOM
 // and no network, so Node tests it. A row never carries a path: the origin is the `source_label` the server keeps (the name of the
 // file the person chose), and what the server sends as `path` is not part of the payload at all.
@@ -47,15 +48,26 @@ export function bytesToBase64(bytes) {
 // The «Confiar en las funciones de este paquete» box: advanced mode, and a package that has code (L3).
 export const trustBoxVisible = (mode, level) => mode === "advanced" && level === "code";
 
+const packageDisplayName = (item) => {
+  const given = [item?.display_name, item?.title].find((value) => typeof value === "string" && value.trim()) || "";
+  // A title written by a person stays as it is; the package's own name repeated there is still a code.
+  return (given.trim() !== String(item?.name || "") && given.trim()) || readableName(item?.name) || String(item?.name || "");
+};
+
 // The rows of the list. `payload` is GET /gui/api/packages; `mode` the mode of the page.
 export function packageRows(payload, mode) {
   const list = payload && Array.isArray(payload.packages) ? payload.packages : [];
-  return list.map((item) => {
+  const names = list.map(packageDisplayName);
+  const duplicates = duplicateDisplayNames(names, (label) => label);
+  return list.map((item, index) => {
     const state = item.state || "ok";
     const copy = (item.source || "copy") === "copy";
     const functions = item.functions || {};
+    const label = names[index];
     return {
       name: item.name,
+      displayName: label,
+      showId: duplicates.has(label) || mode === "advanced",
       levelText: LEVEL_TEXT[item.level] || "",
       versionText: item.version ? "v" + item.version : "",
       origin: item.source_label || (item.source === "shipped" ? t("packages.shipped_origin") : t("packages.no_origin")),
