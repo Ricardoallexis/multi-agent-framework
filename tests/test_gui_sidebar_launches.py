@@ -270,7 +270,7 @@ def test_a_launch_row_has_its_title_folder_app_dot_and_the_address_of_its_chat()
     assert [row["key"] for row in rows] == ["launch:gui-executor-" + x for x in ("aa", "bb", "cc", "dd", "ee")]
     assert all(row["kind"] == "launch" for row in rows)
     assert [row["route"] for row in rows] == [["new/exec", "gui-executor-" + x] for x in ("aa", "bb", "cc", "dd", "ee")]
-    assert [row["title"] for row in rows] == ["Fix the page title", "Summarize", "Single session with executor", "Check",
+    assert [row["title"] for row in rows] == ["Fix the page title", "Summarize", "Chat with one app", "Check",
                                               "Never routed"]
     # The registered name of its folder; with no folder, or one removed from the register, «No project» (criterion 5).
     assert [row["project"] for row in rows] == ["sitio", "No project", "No project", "No project", "No project"]

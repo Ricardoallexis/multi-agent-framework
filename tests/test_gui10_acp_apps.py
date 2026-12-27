@@ -198,7 +198,7 @@ def test_consent_is_read_by_bundle_and_saved_without_a_scope():
     assert result["read"] == "/gui/api/connections/codex_acp/consent?bundle=office__area%20one"
     assert result["body"] == {"bundle": "office__area", "allow_write": True} and "scope" not in result["body"]
     assert result["off"] == {"bundle": "office__area", "allow_write": False}
-    assert result["note"] == "Consent does not activate executors, allow paid usage, or expand the working folder."
+    assert result["note"] == "Consent does not activate apps, allow paid usage, or expand the working folder."
     source = (APPS / "acp.js").read_text(encoding="utf-8")
     assert "apiPut(ACP_CONSENT_PATH, token, consentBody(bundle, allowWrite))" in source
     assert not re.search(r"api(?:Put|Post)\([^)]*scope", source)                # the server finds the scope from the package
@@ -313,7 +313,7 @@ SPANISH = {
     "ext.apps.acp.field.activated": "Activado", "ext.apps.acp.check_again": "Comprobar otra vez", "ext.apps.acp.probe.button": "Comprobar",
     "ext.apps.acp.install.button": "Instalar", "ext.apps.acp.consent.configure": "Configurar consentimiento del área",
     "ext.apps.acp.consent.allow_write": "Permitir escribir archivos en esta área",
-    "ext.apps.acp.consent.note": "El consentimiento no activa ejecutores, no permite uso de pago ni amplía la carpeta de trabajo.",
+    "ext.apps.acp.consent.note": "El consentimiento no activa apps, no permite uso de pago ni amplía la carpeta de trabajo.",
     "ext.apps.acp.start.button": "Empezar conversación con Codex ACP", "ext.apps.acp.unavailable": "ACP no disponible",
     "ext.apps.acp.choose_cli": "Elegir CLI", "ext.apps.acp.no_data_yet": "Sin dato todavía",
 }

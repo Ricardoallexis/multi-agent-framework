@@ -103,7 +103,7 @@ const es = {
   "ext.document_alerts.kind.web_page": "Página web",
   "ext.document_alerts.kind.model_output": "Salida de un modelo",
   "ext.document_alerts.kind.context_summary": "Resumen de contexto",
-  "ext.document_alerts.kind.executor_result": "Resultado de un ejecutor",
+  "ext.document_alerts.kind.executor_result": "Resultado de una app",
   "ext.document_alerts.kind.unknown": "Origen desconocido",
   "ext.document_alerts.policy.quarantine_warn": "Cuarentena con aviso",
   "ext.document_alerts.policy.pause": "Pausa para revisión",

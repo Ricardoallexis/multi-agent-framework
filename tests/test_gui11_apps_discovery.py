@@ -102,7 +102,7 @@ def test_advanced_mode_adds_the_read_commands_and_where_the_answer_is_saved():
 def test_the_fixed_note_says_what_the_consent_does_not_release_in_every_state():
     for answer in (None, "accepted", "declined"):
         view = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery(answer=answer))}, 'simple')));")
-        assert view["note"] == "This does not install apps, sign in, activate any executor, read credentials or spend quota."
+        assert view["note"] == "This does not install apps, sign in, activate any app, read credentials or spend quota."
 
 
 @needs_node
@@ -267,16 +267,18 @@ def test_every_new_text_exists_in_english_and_spanish():
 def test_the_spanish_card_and_the_home_note_read_in_spanish():
     view = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery())}, 'simple')));", language="es-ES")
     assert view["title"] == "Buscar apps en este equipo" and [button["label"] for button in view["buttons"]] == ["Buscar una vez", "Ahora no"]
-    assert view["note"] == "Esto no instala apps, no inicia sesión, no activa ningún ejecutor, no lee credenciales y no gasta cuota."
+    assert view["note"] == "Esto no instala apps, no inicia sesión, no activa ninguna app, no lee credenciales y no gasta cuota."
     rows = node("""
       console.log(JSON.stringify(start.startRows({ steps: [{ id: "connect", title: "Conectar", done: false, applicable: true }], pending: ["connect"], discovery: null })));
     """, language="es-ES")
     assert rows[0]["note"] == "Aún no se han buscado las apps. Abre «Apps y modelos» y elige «Buscar una vez»."
     built = node(f"""
       const view = model.buildAppsView({{ connections: [{json.dumps(unsearched_row('codex_cli'))}] }}, null, "simple");
-      console.log(JSON.stringify(view.executors[0].chip));
+      const card = view.executors[0];
+      console.log(JSON.stringify({{ chip: card.chip, state: card.simpleState, step: card.simpleStep }}));
     """, language="es-ES")
-    assert built == {"status": "unsearched", "label": "Sin buscar aún"}
+    # Nothing was measured, so the closed card names no missing step either.
+    assert built == {"chip": {"status": "unsearched", "label": "Sin buscar aún"}, "state": "Sin buscar aún", "step": ""}
 
 
 def test_no_text_of_the_card_is_injected_as_html_and_no_style_leaves_the_apps_prefix():

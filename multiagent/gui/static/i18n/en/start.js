@@ -7,7 +7,7 @@ export default {
   "start.step.install": "Install an office",
   "start.step.try_mock": "Try Mock and view the document",
   "start.step.connect": "Connect an app",
-  "start.step.activate": "Activate it",
+  "start.step.activate": "Activate the app",
   "start.step.real_run": "Run with your data and save the document",
   "start.restart_required": "Close this window and reopen the launcher to apply the model setting.",
   "start.times.begin": "Start: {at}",

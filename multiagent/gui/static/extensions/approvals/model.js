@@ -190,10 +190,10 @@ export function recoveryDestination(destination) {
 export function recoveryOrigin(location) {
   const row = plainObject(location);
   const source = cleanText(row.source);
-  const executor = cleanText(row.executor);
+  const executor = cleanText(row.executor).replace(/^executor:/, "");
   const parts = [
     source ? t("ext.approvals.recover.source", { source }) : "",
-    executor ? t("ext.approvals.recover.executor", { executor }) : "",
+    executor ? t("ext.approvals.recover.executor", { executor: appName(executor) }) : "",
     cutText(row.summary, RECOVER_SUMMARY_MAX),
   ].filter(Boolean);
   return parts.length > 0 ? parts.join(" · ") : t("ext.approvals.no_origin");

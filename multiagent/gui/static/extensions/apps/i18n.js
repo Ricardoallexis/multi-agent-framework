@@ -10,7 +10,7 @@ const en = {
   "ext.apps.discovery.summary_accepted": "Searching is on. “Refresh” and “Check again” measure again without asking.",
   "ext.apps.discovery.reads_intro": "Read-only commands that will run:",
   "ext.apps.discovery.stored": "Your answer is saved in {file} on this computer. The result of the search stays in memory and is measured again after a restart.",
-  "ext.apps.discovery.note": "This does not install apps, sign in, activate any executor, read credentials or spend quota.",
+  "ext.apps.discovery.note": "This does not install apps, sign in, activate any app, read credentials or spend quota.",
   "ext.apps.discovery.accept": "Search once",
   "ext.apps.discovery.decline": "Not now",
   "ext.apps.discovery.withdraw": "Withdraw consent",
@@ -50,7 +50,7 @@ const en = {
   "ext.apps.executable.auto": "Program: looked for in the usual places. Use “Choose file…” if it is installed somewhere else.",
   "ext.apps.executable.chosen": "Program you chose: {path}",
   "ext.apps.executable.chosen_version": "Program you chose: {path} (version {version})",
-  "ext.apps.executable.saved": "Saved: {name} answered with version {version}. Detection and the executor use this file now.",
+  "ext.apps.executable.saved": "Saved: {name} answered with version {version}. Detection and the app use this file now.",
   "ext.apps.executable.paused": "It was active, so it is paused: activate it again to use the new file.",
   "ext.apps.executable.cleared": "Chosen path removed. {name} is looked for in the usual places again.",
   "ext.apps.executable.nothing_to_clear": "There was no chosen path; nothing changed.",
@@ -73,9 +73,9 @@ const en = {
   "ext.apps.activation.state.ready": "Ready to activate",
   "ext.apps.activation.state.active": "Active",
   "ext.apps.activation.state.paused": "Paused",
-  "ext.apps.activation.executor": "the executor",
-  "ext.apps.activation.executors": "the executors",
-  "ext.apps.activation.stop_all.confirm": "Stop running work and pause all executors",
+  "ext.apps.activation.executor": "the app",
+  "ext.apps.activation.executors": "the apps",
+  "ext.apps.activation.stop_all.confirm": "Stop running work and pause all apps",
   "ext.apps.activation.stop_all.paused": "Paused: you turned it off with “Turn all off”",
   "ext.apps.activation.foreign_switch": "agy is off because of a file the app did not create; remove it yourself to activate agy",
   "ext.apps.activation.manual_enable": "You can also turn it on manually in catalog/models.yaml",
@@ -85,12 +85,12 @@ const en = {
   "ext.apps.activation.active_at": "Activated by you on {when}",
   "ext.apps.activation.active": "Activated by you",
   "ext.apps.activation.paused_changed": "Paused: the app changed after you activated it",
-  "ext.apps.activation.changed_review": "The executor changed: {changes}. Review it in Apps and models.",
+  "ext.apps.activation.changed_review": "The app changed: {changes}. Review it in Apps and models.",
   "ext.apps.activation.activate_name": "Activate {name}",
   "ext.apps.activation.stop_all.stopped_one": "Stopped 1 task",
   "ext.apps.activation.stop_all.stopped_many": "Stopped {count} tasks",
-  "ext.apps.activation.stop_all.paused_one": "1 executor was paused",
-  "ext.apps.activation.stop_all.paused_many": "{count} executors were paused",
+  "ext.apps.activation.stop_all.paused_one": "1 app was paused",
+  "ext.apps.activation.stop_all.paused_many": "{count} apps were paused",
   "ext.apps.activation.stop_all.foreign_switch": "The agy switch-off file was not created by the app; it was left untouched.",
   "ext.apps.activation.stop_all.write_failed": "Could not write the agy switch-off file.",
   "ext.apps.activation.session_unavailable": "Approvals are not active in this tab. Open the GUI with the link printed at startup or restart the GUI, then click “Activate” again.",
@@ -148,7 +148,7 @@ const en = {
   "ext.apps.reason_simple.quota_below_launch_floor": "Not enough quota is left to start new work on this app.",
   "ext.apps.reason_simple.unknown": "Not available right now.",
   "ext.apps.agy_notice": "This uses your agy subscription. Check your plan terms and keep AI credits turned off. Follow the quota shown by agy /usage; do not use shared or third-party accounts.",
-  "ext.apps.executor_enable_notice": "Activating an executor lets the framework start this app under your supervision and with your subscription. Only you can activate it here, one at a time.",
+  "ext.apps.executor_enable_notice": "Activating an app lets Multi-Agent open it under your supervision and with your subscription. Only you can activate it here, one at a time.",
   "ext.apps.version_failure.timed_out": "did not respond in time",
   "ext.apps.version_failure.probe_failed": "could not be run",
   "ext.apps.version_failure.uninterpretable": "unrecognized response",
@@ -303,7 +303,7 @@ const en = {
   "ext.apps.wait.checking": "Checking your apps",
   "ext.apps.wait.activations": "Reading which apps are active",
   "ext.apps.empty": "No configured tools to show.",
-  "ext.apps.executors": "Apps and executors",
+  "ext.apps.executors": "Apps",
   "ext.apps.models": "Models",
   "ext.apps.view": "Apps and models",
   "ext.apps.read_options_failed": "Could not read app and model categories",
@@ -372,7 +372,7 @@ const en = {
   "ext.apps.acp.area.none": "There are no office areas yet.",
   "ext.apps.acp.area_required": "The server cannot confirm an office area for that package.",
   "ext.apps.acp.consent.title": "Area consent",
-  "ext.apps.acp.consent.note": "Consent does not activate executors, allow paid usage, or expand the working folder.",
+  "ext.apps.acp.consent.note": "Consent does not activate apps, allow paid usage, or expand the working folder.",
   "ext.apps.acp.consent.loading": "Reading the consent…",
   "ext.apps.acp.consent.not_configured": "Not configured: permissions are denied until you configure it.",
   "ext.apps.acp.consent.read": "Configured: the agent may read and search in this area, not write.",
@@ -394,7 +394,7 @@ const en = {
   "ext.apps.acp.reason.acp_probe_required": "Check the adapter first.",
   "ext.apps.acp.reason.acp_session_limit": "Too many ACP conversations are open.",
   "ext.apps.acp.reason.executor_paused_changed": "Codex ACP changed and is paused: activate it again.",
-  "ext.apps.acp.reason.executor_stopped_by_person": "Codex ACP is paused because you turned all executors off.",
+  "ext.apps.acp.reason.executor_stopped_by_person": "Codex ACP is paused because you turned all apps off.",
   "ext.apps.acp.history.title": "Saved conversations",
   "ext.apps.acp.history.loading": "Reading the saved conversations…",
   "ext.apps.acp.history.failed": "Could not read the saved conversations: {message}",
@@ -505,7 +505,7 @@ const es = {
   "ext.apps.discovery.summary_accepted": "La búsqueda está activada. «Actualizar» y «Volver a comprobar» vuelven a medir sin preguntar.",
   "ext.apps.discovery.reads_intro": "Comandos de solo lectura que se ejecutarán:",
   "ext.apps.discovery.stored": "Tu respuesta se guarda en {file} en este equipo. El resultado de la búsqueda queda en memoria y se vuelve a medir tras reiniciar.",
-  "ext.apps.discovery.note": "Esto no instala apps, no inicia sesión, no activa ningún ejecutor, no lee credenciales y no gasta cuota.",
+  "ext.apps.discovery.note": "Esto no instala apps, no inicia sesión, no activa ninguna app, no lee credenciales y no gasta cuota.",
   "ext.apps.discovery.accept": "Buscar una vez",
   "ext.apps.discovery.decline": "Ahora no",
   "ext.apps.discovery.withdraw": "Retirar el permiso",
@@ -545,7 +545,7 @@ const es = {
   "ext.apps.executable.auto": "Programa: se busca en los sitios habituales. Usa «Elegir archivo…» si está instalado en otro sitio.",
   "ext.apps.executable.chosen": "Programa que elegiste: {path}",
   "ext.apps.executable.chosen_version": "Programa que elegiste: {path} (versión {version})",
-  "ext.apps.executable.saved": "Guardado: {name} respondió con la versión {version}. La detección y el ejecutor usan ahora este archivo.",
+  "ext.apps.executable.saved": "Guardado: {name} respondió con la versión {version}. La detección y la app usan ahora este archivo.",
   "ext.apps.executable.paused": "Estaba activo, así que quedó en pausa: actívalo otra vez para usar el archivo nuevo.",
   "ext.apps.executable.cleared": "Ruta elegida quitada. {name} se vuelve a buscar en los sitios habituales.",
   "ext.apps.executable.nothing_to_clear": "No había ruta elegida; no cambió nada.",
@@ -565,7 +565,7 @@ const es = {
     "more": [
       "Se abre la ventana de archivos del equipo. Solo sirve un archivo con el nombre exacto del programa, fuera de la carpeta de trabajo y de las carpetas de esta app.",
       "Antes de guardarlo se comprueba con «--version». Si no responde, no se guarda nada.",
-      "La ruta se guarda solo en esta instalación. Si el ejecutor estaba activo, queda en pausa hasta que lo actives otra vez."
+      "La ruta se guarda solo en esta instalación. Si la app estaba activa, queda en pausa hasta que la actives otra vez."
     ]
   },
   "help.apps.clear_file": {
@@ -573,7 +573,7 @@ const es = {
     "hint": "Olvida el programa que elegiste y vuelve a buscarlo en los sitios habituales.",
     "more": [
       "No borra ningún archivo del equipo: solo quita la ruta guardada.",
-      "Si el ejecutor estaba activo, queda en pausa hasta que lo actives otra vez."
+      "Si la app estaba activa, queda en pausa hasta que la actives otra vez."
     ]
   },
   "ext.apps.chip.unsearched": "No se midió nada. Elige «Buscar una vez» para buscar apps en este equipo.",
@@ -585,7 +585,7 @@ const es = {
     "hint": "Permite una mirada a las apps que tienes, su versión y si tienen sesión.",
     "more": [
       "Mientras no respondas, esta pantalla no mide nada y cada app dice «Sin buscar aún».",
-      "Solo ejecuta los comandos de solo lectura de la versión y la sesión. Nunca instala, inicia sesión, activa un ejecutor, lee credenciales ni gasta cuota.",
+      "Solo ejecuta los comandos de solo lectura de la versión y la sesión. Nunca instala, inicia sesión, activa una app, lee credenciales ni gasta cuota.",
       "Tu respuesta se guarda en este equipo. Puedes retirarla aquí cuando quieras y la búsqueda se detiene."
     ]
   },
@@ -609,7 +609,7 @@ const es = {
     "title": "Retirar el permiso",
     "hint": "Deja de buscar apps a partir de ahora.",
     "more": [
-      "Los ejecutores que ya activaste siguen activados.",
+      "Las apps que ya activaste siguen activadas.",
       "Las filas vuelven a «Sin buscar aún» hasta que permitas la búsqueda otra vez."
     ]
   },
@@ -651,8 +651,8 @@ const es = {
   "ext.apps.activation.state.ready": "Listo para activar",
   "ext.apps.activation.state.active": "Activo",
   "ext.apps.activation.state.paused": "En pausa",
-  "ext.apps.activation.executor": "el ejecutor",
-  "ext.apps.activation.executors": "los ejecutores",
+  "ext.apps.activation.executor": "la app",
+  "ext.apps.activation.executors": "las apps",
   "ext.apps.activation.stop_all.confirm": "Detiene lo que esté corriendo y pone todos en pausa",
   "ext.apps.activation.stop_all.paused": "En pausa: la apagaste con \"Apagar todos\"",
   "ext.apps.activation.foreign_switch": "agy está apagado por un archivo que no puso la app; quítalo tú para activarlo",
@@ -663,12 +663,12 @@ const es = {
   "ext.apps.activation.active_at": "Activado por ti el {when}",
   "ext.apps.activation.active": "Activado por ti",
   "ext.apps.activation.paused_changed": "En pausa: la aplicación cambió desde que la activaste",
-  "ext.apps.activation.changed_review": "El ejecutor cambió: {changes}. Revísalo en Apps y modelos.",
+  "ext.apps.activation.changed_review": "La app cambió: {changes}. Revísala en Apps y modelos.",
   "ext.apps.activation.activate_name": "Activar {name}",
   "ext.apps.activation.stop_all.stopped_one": "Se detuvo 1 tarea",
   "ext.apps.activation.stop_all.stopped_many": "Se detuvieron {count} tareas",
-  "ext.apps.activation.stop_all.paused_one": "1 ejecutor quedó en pausa",
-  "ext.apps.activation.stop_all.paused_many": "{count} ejecutores quedaron en pausa",
+  "ext.apps.activation.stop_all.paused_one": "1 app quedó en pausa",
+  "ext.apps.activation.stop_all.paused_many": "{count} apps quedaron en pausa",
   "ext.apps.activation.stop_all.foreign_switch": "El archivo de apagado de agy no lo puso la app; no se tocó.",
   "ext.apps.activation.stop_all.write_failed": "No se pudo escribir el apagado de agy.",
   "ext.apps.activation.session_unavailable": "Las aprobaciones no están activas en esta pestaña. Abre la GUI con el enlace que te dio el arranque o reinicia la GUI, y vuelve a pulsar «Activar».",
@@ -726,7 +726,7 @@ const es = {
   "ext.apps.reason_simple.quota_below_launch_floor": "No queda cupo suficiente para empezar trabajo nuevo en esta app.",
   "ext.apps.reason_simple.unknown": "No disponible ahora.",
   "ext.apps.agy_notice": "Usa tu suscripción de agy. Revisa las condiciones de tu plan y mantén desactivados los créditos de IA. Respeta la cuota que muestra agy /usage; no uses cuentas compartidas o de terceros.",
-  "ext.apps.executor_enable_notice": "Activar un ejecutor permite que el framework lance esta app bajo tu supervisión y usando tu suscripción. Solo lo activas tú, desde aquí y de uno en uno.",
+  "ext.apps.executor_enable_notice": "Activar una app permite que Multi-Agent la abra bajo tu supervisión y usando tu suscripción. Solo la activas tú, desde aquí y de una en una.",
   "ext.apps.version_failure.timed_out": "no respondió a tiempo",
   "ext.apps.version_failure.probe_failed": "no se pudo ejecutar",
   "ext.apps.version_failure.uninterpretable": "respuesta no reconocida",
@@ -881,7 +881,7 @@ const es = {
   "ext.apps.wait.checking": "Comprobando tus apps",
   "ext.apps.wait.activations": "Leyendo qué apps están activas",
   "ext.apps.empty": "No hay herramientas configuradas para mostrar.",
-  "ext.apps.executors": "Apps y ejecutores",
+  "ext.apps.executors": "Apps",
   "ext.apps.models": "Modelos",
   "ext.apps.view": "Apps y modelos",
   "ext.apps.read_options_failed": "No se pudieron leer las categorías de apps y modelos",
@@ -935,11 +935,11 @@ const es = {
   },
   "help.apps.view": {
     "title": "Apps y modelos",
-    "hint": "Estado de cada modelo y ejecutor, y solo el paso que falta.",
+    "hint": "Estado de cada modelo y app, y solo el paso que falta.",
     "more": [
       "Muestra si cada herramienta está instalada, con sesión o clave, habilitada y sus plantillas de permisos.",
       "En modo simple, cada tarjeta muestra su estado y su paso; abre Detalles para los datos técnicos.",
-      "Puedes guardar aquí una clave de Gemini u OpenAI. Un ejecutor solo se activa cuando lo pulsas tú."
+      "Puedes guardar aquí una clave de Gemini u OpenAI. Una app solo se activa cuando tú pulsas «Activar»."
     ]
   },
   "help.apps.refresh": {
@@ -951,7 +951,7 @@ const es = {
     ]
   },
   "help.apps.executors": {
-    "title": "Apps y ejecutores",
+    "title": "Apps",
     "hint": "Aplicaciones de línea de comandos y estado de sus plantillas.",
     "more": [
       "Incluye Claude, Codex, Copilot y Antigravity (agy) con su versión, sesión y permisos.",
@@ -997,7 +997,7 @@ const es = {
     "hint": "Elige qué certificados usan Gemini, OpenAI y Ollama para verificar la conexión.",
     "more": [
       "Un antivirus o un proxy que inspecciona TLS hace fallar la verificación. Con los certificados del sistema, la conexión usa el almacén de este equipo.",
-      "Es una decisión tuya y queda registrada. Vale para todos los proveedores; no cambia a los ejecutores.",
+      "Es una decisión tuya y queda registrada. Vale para todos los proveedores; no cambia a las apps.",
       "«Volver a los certificados de siempre» deja los que traen los clientes. Elegir tu propio archivo de certificados es una opción avanzada."
     ]
   },
@@ -1029,11 +1029,11 @@ const es = {
     "hint": "Copia estas líneas al portapapeles para pegarlas tú mismo.",
     "more": [
       "El servidor nunca edita el catálogo ni el archivo local por su cuenta.",
-      "Pégalas donde corresponda si decides habilitar esta herramienta, luego reinicia la aplicación. Un ejecutor se activa con «Activar»."
+      "Pégalas donde corresponda si decides habilitar esta herramienta, luego reinicia la aplicación. Una app se activa con «Activar»."
     ]
   },
   "help.apps.activate": {
-    "title": "Activar un ejecutor",
+    "title": "Activar una app",
     "hint": "Lee una nota fija y, si la aceptas, deja que el framework lance esta app.",
     "more": [
       "Solo lo activas tú, desde aquí y de uno en uno. Ni la línea de comandos, ni la API, ni los planes, ni los agentes pueden hacerlo.",
@@ -1052,7 +1052,7 @@ const es = {
   },
   "help.apps.deactivate": {
     "title": "Desactivar",
-    "hint": "Apaga este ejecutor al momento, sin nota.",
+    "hint": "Apaga esta app al momento, sin nota.",
     "more": [
       "El framework deja de poder lanzarlo hasta que lo actives otra vez.",
       "Lo que ya esté corriendo no se detiene con este botón: para eso está «Apagar todos»."
@@ -1060,14 +1060,14 @@ const es = {
   },
   "help.apps.stop_all": {
     "title": "Apagar todos",
-    "hint": "Detiene lo que esté corriendo y pone todos los ejecutores en pausa.",
+    "hint": "Detiene lo que esté corriendo y pone todas las apps en pausa.",
     "more": [
-      "Pide confirmación antes. Después, cada ejecutor se vuelve a activar a mano, uno por uno.",
+      "Pide confirmación antes. Después, cada app se vuelve a activar a mano, una por una.",
       "Para agy también escribe un archivo de apagado. Si ese archivo no lo puso la app, no lo toca."
     ]
   },
   "help.apps.paused": {
-    "title": "Ejecutor en pausa",
+    "title": "App en pausa",
     "hint": "Quedó en pausa y hay que revisar y activarlo otra vez.",
     "more": [
       "Pasa si cambió la ruta de la aplicación, su versión principal o la cuenta, o si pulsaste «Apagar todos».",
@@ -1111,7 +1111,7 @@ const es = {
   "ext.apps.acp.area.none": "Todavía no hay áreas de oficina.",
   "ext.apps.acp.area_required": "El servidor no puede confirmar un área de oficina para ese paquete.",
   "ext.apps.acp.consent.title": "Consentimiento del área",
-  "ext.apps.acp.consent.note": "El consentimiento no activa ejecutores, no permite uso de pago ni amplía la carpeta de trabajo.",
+  "ext.apps.acp.consent.note": "El consentimiento no activa apps, no permite uso de pago ni amplía la carpeta de trabajo.",
   "ext.apps.acp.consent.loading": "Leyendo el consentimiento…",
   "ext.apps.acp.consent.not_configured": "Sin configurar: los permisos se niegan hasta que lo configures.",
   "ext.apps.acp.consent.read": "Configurado: el agente puede leer y buscar en esta área, no escribir.",
@@ -1133,7 +1133,7 @@ const es = {
   "ext.apps.acp.reason.acp_probe_required": "Comprueba el adaptador primero.",
   "ext.apps.acp.reason.acp_session_limit": "Hay demasiadas conversaciones ACP abiertas.",
   "ext.apps.acp.reason.executor_paused_changed": "Codex ACP cambió y está en pausa: actívalo otra vez.",
-  "ext.apps.acp.reason.executor_stopped_by_person": "Codex ACP está en pausa porque apagaste todos los ejecutores.",
+  "ext.apps.acp.reason.executor_stopped_by_person": "Codex ACP está en pausa porque apagaste todas las apps.",
   "ext.apps.acp.history.title": "Conversaciones guardadas",
   "ext.apps.acp.history.loading": "Leyendo las conversaciones guardadas…",
   "ext.apps.acp.history.failed": "No se pudieron leer las conversaciones guardadas: {message}",
@@ -1190,7 +1190,7 @@ const es = {
     "hint": "Decide una vez qué puede hacer el agente en esta área.",
     "more": [
       "Sin él, toda petición de permiso del agente se niega.",
-      "No activa ejecutores, no permite uso de pago ni amplía la carpeta de trabajo."
+      "No activa apps, no permite uso de pago ni amplía la carpeta de trabajo."
     ]
   },
   "help.apps.acp_write": {
@@ -1825,7 +1825,7 @@ Object.assign(es, {
   },
   "help.apps.install_catalog": {
     "title": "Apps que puedes instalar",
-    "hint": "Instala cualquier asistente o ejecutor local que falte de la lista inicial.",
+    "hint": "Instala cualquier asistente o app local que falte de la lista inicial.",
     "more": [
       "Cada tarjeta indica si tiene plan gratis o es de pago, qué cuenta pide y los avisos de Windows.",
       "Nada se instala hasta confirmar «Hazlo por mí» o seguir «Guíame»."

@@ -39,7 +39,7 @@ export default {
   "model_picker.checked": "Comprobado",
   "model_picker.no_date": "sin fecha",
   "model_picker.disconnected": "Sin conectar ({count})",
-  "model_picker.empty": "No hay modelos ni ejecutores conectados para elegir.",
+  "model_picker.empty": "No hay modelos ni apps conectados para elegir.",
   "model_picker.auto": "Automático",
   "model_picker.auto_description": "El coordinador elige solo entre opciones permitidas y conectadas.",
   "model_picker.effort": "Esfuerzo",

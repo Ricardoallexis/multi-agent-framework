@@ -477,7 +477,7 @@ def test_the_existing_spanish_of_the_thread_did_not_change():
                  '"thread.acp.start.title": "Nueva conversación con Codex ACP"',
                  '"thread.acp.reason.acp_activation_required": "Codex ACP no está activado."',
                  '"thread.acp.reason.executor_paused_changed": "Codex ACP cambió y está en pausa: actívalo otra vez."',
-                 '"thread.acp.reason.executor_stopped_by_person": "Codex ACP está en pausa porque apagaste todos los ejecutores."'):
+                 '"thread.acp.reason.executor_stopped_by_person": "Codex ACP está en pausa porque apagaste todas las apps."'):
         assert line in es, line
     en = source(STATIC_DIR / "i18n" / "en" / "thread.js")
     for line in ('"thread.acp.title": "Codex ACP chat"', '"thread.acp.reason.acp_activation_required": "Codex ACP is not activated."',

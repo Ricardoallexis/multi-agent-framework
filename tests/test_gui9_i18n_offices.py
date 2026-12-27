@@ -147,7 +147,7 @@ def test_key_texts_follow_language_and_keep_model_values_as_data():
         "alertKind": "Documento",
         "channelEntry": "Entrada del canal",
         "workerReport": "Informe de un trabajador",
-        "executorResult": "Resultado de un ejecutor",
+        "executorResult": "Resultado de una app",
         "cloudAllowedFrom": "Modelos de la nube permitidos de esta área.",
         "dueUntil": "Vence hasta",
         "cardTitle": "Synthetic Office",

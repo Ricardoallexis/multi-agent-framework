@@ -72,7 +72,7 @@ console.log(JSON.stringify(view));
 """)
     assert result["label"] == "En pausa" and result["actions"] == ["review"]
     assert "Cambió la versión 2 → 3" in result["detail"] and "Cambió la cuenta" in result["detail"]
-    assert "Revísalo en Apps y modelos" in result["detail"]
+    assert "Revísala en Apps y modelos" in result["detail"]
 
 
 def test_tracking_puts_explanation_before_collapsed_diagnostics():

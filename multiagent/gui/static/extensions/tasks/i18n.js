@@ -260,7 +260,7 @@ const es = {
     "title": "Grupos de tareas",
     "hint": "Cada grupo lista sus tareas con su estado; abre una tarea para ver su detalle.",
     "more": [
-      "Un grupo creado desde la vista de ejecutores o desde la línea de comandos no tiene proyecto y también aparece.",
+      "Un grupo creado desde las tareas de apps o desde la línea de comandos no tiene proyecto y también aparece.",
       "El grupo más reciente va primero."
     ]
   },

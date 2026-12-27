@@ -39,7 +39,7 @@ export default {
   "model_picker.checked": "Checked",
   "model_picker.no_date": "date unavailable",
   "model_picker.disconnected": "Not connected ({count})",
-  "model_picker.empty": "No connected models or executors to choose from.",
+  "model_picker.empty": "No connected models or apps to choose from.",
   "model_picker.auto": "Auto",
   "model_picker.auto_description": "The coordinator chooses only from allowed, connected options.",
   "model_picker.effort": "Effort",

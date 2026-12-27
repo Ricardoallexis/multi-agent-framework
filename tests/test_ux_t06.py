@@ -194,7 +194,7 @@ def test_the_card_draws_two_missing_steps_with_their_actions_and_a_link_to_all_o
     all: byClass("first-steps-all").map((n) => [n.getAttribute("href"), text(n)]), label: card.getAttribute("aria-label") }));
 """, answer=pending("connect", "activate"))
     assert out["title"] == "First steps" and out["label"] == "First steps"
-    assert out["steps"] == ["Connect an app", "Activate it"]
+    assert out["steps"] == ["Connect an app", "Activate the app"]
     assert out["actions"] == [["a", "#apps", "Connect an app"], ["a", "#apps", "Activate an app"]]
     assert out["all"] == [["#start", "See all steps"]]
 

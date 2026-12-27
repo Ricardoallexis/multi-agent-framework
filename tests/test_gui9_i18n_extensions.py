@@ -54,8 +54,8 @@ def test_extension_models_follow_language_and_keep_dynamic_values():
     output = json.loads(result.stdout)
     assert output["es"]["activation"] == "Listo para activar"
     assert output["en"]["activation"] == "Ready to activate"
-    assert output["es"]["executorFallback"] == "el ejecutor"
-    assert output["en"]["executorFallback"] == "the executor"
+    assert output["es"]["executorFallback"] == "la app"
+    assert output["en"]["executorFallback"] == "the app"
     assert output["es"]["approval"]["title"] == "Envío con forma de secreto"
     assert output["en"]["approval"]["title"] == "Send containing secret-like content"
     assert output["es"]["approval"]["destination"] == "Codex · gpt-6.1"

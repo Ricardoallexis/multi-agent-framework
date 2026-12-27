@@ -5,11 +5,11 @@
 export const HELP = {
   "apps.view": {
     "title": "Apps and models",
-    "hint": "See each model and executor status, and only the step that is missing.",
+    "hint": "See each model and app status, and only the step that is missing.",
     "more": [
       "See whether each tool is installed, signed in or configured with a key, enabled, and using its permission template.",
       "In simple mode, each card shows its status and next step; open Details for technical data.",
-      "You can save a Gemini or OpenAI key here. An executor starts only when you activate it."
+      "You can save a Gemini or OpenAI key here. An app starts only when you activate it."
     ]
   },
   "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, ACP data, and file choices.", "Open this group to check the app again."]},
@@ -25,7 +25,7 @@ export const HELP = {
     ]
   },
   "apps.executors": {
-    "title": "Apps and executors",
+    "title": "Apps",
     "hint": "Command-line apps and the status of their templates.",
     "more": [
       "Includes Claude, Codex, Copilot, and Antigravity (agy), with their version, sign-in, and permissions.",
@@ -71,7 +71,7 @@ export const HELP = {
     "hint": "Choose which certificates Gemini, OpenAI, and Ollama use to check the connection.",
     "more": [
       "An antivirus or proxy that inspects TLS can make verification fail. With system certificates, the connection uses this computer's certificate store.",
-      "This is your choice and is recorded. It applies to all providers, not executors.",
+      "This is your choice and is recorded. It applies to all providers, not apps.",
       "“Use the usual certificates” restores the certificates included with the clients. Choosing your own certificate file is an advanced setting."
     ]
   },
@@ -103,11 +103,11 @@ export const HELP = {
     "hint": "Copy these lines to the clipboard so you can paste them yourself.",
     "more": [
       "The server never edits the catalog or local file by itself.",
-      "If you choose to enable this tool, paste the lines where they belong and restart the app. Activate an executor with “Activate”."
+      "If you choose to enable this tool, paste the lines where they belong and restart the app. Activate an app with “Activate”."
     ]
   },
   "apps.activate": {
-    "title": "Activate an executor",
+    "title": "Activate an app",
     "hint": "Read a fixed notice. If you accept it, the framework can start this app.",
     "more": [
       "Only you can activate it here, one at a time. The command line, API, plans, and agents cannot do this.",
@@ -126,7 +126,7 @@ export const HELP = {
   },
   "apps.deactivate": {
     "title": "Deactivate",
-    "hint": "Turn off this executor now, without a notice.",
+    "hint": "Turn off this app now, without a notice.",
     "more": [
       "The framework cannot start it again until you activate it.",
       "This button does not stop anything already running. Use “Turn all off” for that."
@@ -134,14 +134,14 @@ export const HELP = {
   },
   "apps.stop_all": {
     "title": "Turn all off",
-    "hint": "Stop running work and pause all executors.",
+    "hint": "Stop running work and pause all apps.",
     "more": [
-      "It asks first. Afterward, activate each executor again by hand, one at a time.",
+      "It asks first. Afterward, activate each app again by hand, one at a time.",
       "For agy, it also writes a switch-off file. If the app did not create that file, it leaves it alone."
     ]
   },
   "apps.paused": {
-    "title": "Executor paused",
+    "title": "App paused",
     "hint": "It is paused and must be reviewed before you activate it again.",
     "more": [
       "This happens if the app path, major version, or account changed, or if you clicked “Turn all off”.",
@@ -153,7 +153,7 @@ export const HELP = {
     "hint": "Allow one look for the apps you have, their version and whether they have a session.",
     "more": [
       "Until you answer, this screen measures nothing and every app says “Not searched yet”.",
-      "It only runs the read-only commands for the version and the session. It never installs, signs in, activates an executor, reads credentials or spends quota.",
+      "It only runs the read-only commands for the version and the session. It never installs, signs in, activates an app, reads credentials or spends quota.",
       "Your answer is saved on this computer. You can withdraw it here at any time and the searching stops."
     ]
   },
@@ -177,7 +177,7 @@ export const HELP = {
     "title": "Withdraw consent",
     "hint": "Stop searching for apps from now on.",
     "more": [
-      "Executors you already activated stay activated.",
+      "Apps you already activated stay activated.",
       "The rows go back to “Not searched yet” until you allow the search again."
     ]
   },
@@ -220,7 +220,7 @@ export const HELP = {
     "more": [
       "The file window of this computer opens. Only a file with the exact program name works, outside the working folder and this app's folders.",
       "It is checked with “--version” before it is saved. If it does not answer, nothing is saved.",
-      "The path is saved for this installation only. If the executor was active, it is paused until you activate it again."
+      "The path is saved for this installation only. If the app was active, it is paused until you activate it again."
     ]
   },
   "apps.clear_file": {
@@ -228,7 +228,7 @@ export const HELP = {
     "hint": "Forget the program you chose and look for it in the usual places again.",
     "more": [
       "No file on this computer is deleted: only the saved path is removed.",
-      "If the executor was active, it is paused until you activate it again."
+      "If the app was active, it is paused until you activate it again."
     ]
   },
   "apps.acp_install": {
@@ -260,7 +260,7 @@ export const HELP = {
     "hint": "Decide once what the agent may do in this area.",
     "more": [
       "Without it, every permission request of the agent is denied.",
-      "It does not activate executors, allow paid usage, or expand the working folder."
+      "It does not activate apps, allow paid usage, or expand the working folder."
     ]
   },
   "apps.acp_write": {

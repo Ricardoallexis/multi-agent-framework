@@ -86,7 +86,7 @@ def test_five_states():
     assert result["out"]["not_installed"]["actions"] == []
     expected_local = datetime.fromisoformat("2026-11-22T03:03:00+00:00").astimezone().strftime("%Y-%m-%d %H:%M")
     assert result["out"]["active"]["detail"] == f"Activado por ti el {expected_local}"
-    assert result["out"]["paused"]["detail"] == "El ejecutor cambió: Cambió la versión 2 → 3. Revísalo en Apps y modelos."
+    assert result["out"]["paused"]["detail"] == "La app cambió: Cambió la versión 2 → 3. Revísala en Apps y modelos."
 
 
 @needs_node
@@ -261,7 +261,7 @@ def test_stop_all_text_covers_the_kill_switch_answers():
       const base = {stopped_tasks: [], paused: ["codex_cli", "claude_cli"]};
       console.log(JSON.stringify(["written", "foreign", "failed"].map((k) => model.stopAllText({...base, kill_switch: k}))));
     """)
-    assert "2 ejecutores quedaron en pausa" in result[0] and "agy" not in result[0]
+    assert "2 apps quedaron en pausa" in result[0] and "agy" not in result[0]
     assert "no lo puso la app" in result[1] and "No se pudo escribir" in result[2]
 
 

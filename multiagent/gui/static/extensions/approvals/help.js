@@ -7,7 +7,7 @@ export const HELP = {
     "title": "Approvals",
     "hint": "Review secret-like content, external requests, and restricted bundle loads here.",
     "more": [
-      "Sends containing keys or tokens to external models or executors, and external requests such as OSV.dev, are stopped.",
+      "Sends containing keys or tokens to external models or apps, and external requests such as OSV.dev, are stopped.",
       "Approve only here, with a browser session and a one-time code, so another process cannot approve for you.",
       "A process running as you could read browser cookies or console output. Open this page yourself, and reject if unsure."
     ]

@@ -441,6 +441,6 @@ export const HELP = {
   "plan.delegation_proposed": {
     "title": "Delegation suggested",
     "hint": "The orchestrator reported context use at or above the delegation threshold; the decision is yours.",
-    "more": ["This notice records the reported token use, threshold, session, and source.", "It does not approve the plan or start a delegated executor."]
+    "more": ["This notice records the reported token use, threshold, session, and source.", "It does not approve the plan or start a delegated app."]
   }
 };

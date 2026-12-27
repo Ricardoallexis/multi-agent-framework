@@ -807,8 +807,8 @@ def test_folder_help_says_where_agents_work_in_each_mode():
     spanish = HELP_ES.read_text(encoding="utf-8")
     en_hint = re.search(r'"chat\.folder": \{\s*"title": "[^"]*",\s*"hint": "([^"]*)"', english)[1]
     es_hint = re.search(r'"help\.chat\.folder": \{\s*"title": "[^"]*",\s*"hint": "([^"]*)"', spanish)[1]
-    assert en_hint == ("An executor works here, read only until you allow edits; "
+    assert en_hint == ("An app works here, read only until you allow edits; "
                        "Coordinator and Single session just group the chat.")
-    assert es_hint == ("Aquí trabaja un ejecutor (solo lee si no permites editar); "
+    assert es_hint == ("Aquí trabaja una app (solo lee si no permites editar); "
                        "Coordinador y Sesión única solo agrupan la charla.")
     assert "the folder agents work in" not in en_hint.lower() and len(en_hint) <= 110 and len(es_hint) <= 110

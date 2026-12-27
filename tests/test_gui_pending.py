@@ -238,8 +238,8 @@ def test_the_approval_card_of_a_recovered_result_shows_task_attempt_executor_sou
     en, es = cards["en"], cards["es"]
     assert (en["title"], es["title"]) == ("Record a recovered task result", "Registrar un resultado recuperado")
     assert (en["destination"], es["destination"]) == ("Task T1 · attempt 2", "Tarea T1 · intento 2")
-    assert en["location"] == "From rejected:2 · Executor executor:claude_cli · Reviewed the module and listed six findings."
-    assert es["location"] == "Desde rejected:2 · Ejecutor executor:claude_cli · Reviewed the module and listed six findings."
+    assert en["location"] == "From rejected:2 · App Claude · Reviewed the module and listed six findings."
+    assert es["location"] == "Desde rejected:2 · App Claude · Reviewed the module and listed six findings."
     assert (en["typesText"], es["typesText"]) == ("None: checked before asking", "Ninguno: revisado antes de pedirlo")
     assert (en["approveLabel"], es["approveLabel"]) == ("Approve", "Aprobar")
     for card in (en, es):

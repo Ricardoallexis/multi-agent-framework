@@ -212,8 +212,7 @@
   min-width: 0;
 }
 
-.offices-office-actions,
-.offices-import-entry {
+.offices-office-actions {
   margin-top: 10px;
 }
 
@@ -430,6 +429,10 @@
 }
 
 /* «Create an office» (OFA-T11) */
+.offices-entries {
+  margin-top: 10px;
+}
+
 .offices-entries,
 .offices-create-actions {
   display: flex;

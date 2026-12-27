@@ -396,7 +396,7 @@ export default {
     "hint": "Descarta esta conversación y vuelve al inicio.",
     "more": [
       "Se borran las respuestas dadas hasta ahora.",
-      "No afecta a ninguna ejecución ni tarea de ejecutor que ya hayas lanzado."
+      "No afecta a ninguna ejecución ni tarea de una app que ya hayas lanzado."
     ]
   },
   "help.chat.form": {
@@ -474,7 +474,7 @@ export default {
     "hint": "Elige Orquestador o Sesión única antes de empezar.",
     "more": [
       "Orquestador conserva las preguntas del workflow, el equipo y el plan actuales.",
-      "Sesión única permite elegir un modelo del catálogo del sistema o un ejecutor conectado.",
+      "Sesión única permite elegir un modelo del catálogo del sistema o una app conectada.",
       "Puedes volver a elegir el modo antes de lanzar."
     ]
   },
@@ -489,9 +489,9 @@ export default {
   },
   "help.chat.single_model": {
     "title": "Modelo para la tarea",
-    "hint": "Elige un modelo admitido y conectado, o un ejecutor.",
+    "hint": "Elige un modelo admitido y conectado, o una app.",
     "more": [
-      "Se pueden elegir los modelos del catálogo del sistema cuyo proveedor está conectado; los ejecutores conectados aparecen en «Apps en tu PC» y abren la Sesión única con ejecutor.",
+      "Se pueden elegir los modelos del catálogo del sistema cuyo proveedor está conectado; las apps conectadas aparecen en «Apps en tu PC» y abren la Sesión única con esa app.",
       "Si un proveedor no tiene un modelo admitido, se muestra el motivo.",
       "El servidor valida de nuevo la elección al revisar y lanzar."
     ]
@@ -506,15 +506,15 @@ export default {
     ]
   },
   "help.chat.model_picker": {
-    "title": "Modelos y ejecutores conectados",
-    "hint": "Elige un modelo o ejecutor comprobado; vale para Coordinador y para Sesión única.",
+    "title": "Modelos y apps conectados",
+    "hint": "Elige un modelo o una app ya comprobados; vale para Coordinador y para Sesión única.",
     "more": [
-      "La lista muestra cuándo se comprobó cada conexión y la cuota de cada ejecutor.",
+      "La lista muestra cuándo se comprobó cada conexión y la cuota de cada app.",
       "Esta elección no lanza nada ni cambia el enrutamiento del workflow actual."
     ]
   },
   "help.chat.model_choice": {
-    "title": "Elegir modelo o ejecutor",
+    "title": "Elegir modelo o app",
     "hint": "Solo se pueden elegir opciones habilitadas y conectadas.",
     "more": [
       "Las opciones sin conexión aparecen plegadas con el motivo y el paso pendiente.",
@@ -581,8 +581,8 @@ export default {
     ]
   },
   "help.chat.executor_launch": {
-    "title": "Lanzar con un ejecutor",
-    "hint": "Revisa ejecutor, modelo, esfuerzo y cuota antes de aprobar.",
+    "title": "Lanzar con una app",
+    "hint": "Revisa la app, el modelo, el esfuerzo y la cuota antes de aprobar.",
     "more": [
       "Enviar lanza con lo que ves en «Dónde»: app, modelo, esfuerzo, cuota y carpeta. Tu envío es la aprobación.",
       "Solo pide confirmar si la tarea puede editar la carpeta, si la cuota está casi agotada o si la app trae un aviso de cuota.",
@@ -611,10 +611,10 @@ export default {
   },
   "help.chat.limit_notice": {
     "title": "Límite alcanzado",
-    "hint": "Aviso cuando un modelo o ejecutor agota su cuota o ritmo.",
+    "hint": "Aviso cuando un modelo o una app agota su cuota o ritmo.",
     "more": [
       "Muestra «vuelve a las HH:MM» en tu hora local si hay dato, o «sin hora conocida».",
-      "Nunca cambia de modelo ni de ejecutor por su cuenta en un mensaje nuevo.",
+      "Nunca cambia de modelo ni de app por su cuenta en un mensaje nuevo.",
       "Las sugerencias disponibles aparecen como botones para que elijas tú."
     ]
   },
@@ -623,7 +623,7 @@ export default {
     "hint": "Cambia la selección a otra opción disponible sin enviar nada.",
     "more": [
       "Conserva el texto que ya escribiste en la caja.",
-      "Solo cambia el modelo o ejecutor elegido; enviar o lanzar sigue siendo tuyo."
+      "Solo cambia el modelo o la app que elegiste; enviar o lanzar sigue siendo tuyo."
     ]
   },
   "help.chat.connection_checks": {
@@ -708,7 +708,7 @@ export default {
     "hint": "Abre las otras formas de empezar.",
     "more": [
       "Al empezar, elige Trabajar en un workflow, Continuar una ejecución o Ayuda.",
-      "El ejecutor está disponible cuando se permite; el formulario completo aparece en modo avanzado cuando se permite. Con proyectos recientes, el proyecto de la sesión también se elige aquí.",
+      "La app está disponible cuando se permite; el formulario completo aparece en modo avanzado cuando se permite. Con proyectos recientes, el proyecto de la sesión también se elige aquí.",
       "Al comenzar la conversación, las tres opciones de inicio salen de este menú. Elegir una opción no lanza nada."
     ]
   },
@@ -718,12 +718,12 @@ export default {
     "more": [
       "La pregunta de proyecto sigue en el flujo guiado.",
       "Puedes corregir el nombre antes de lanzar.",
-      "El lanzamiento con ejecutor no usa proyectos."
+      "El lanzamiento con una app no usa proyectos."
     ]
   },
   "help.chat.folder": {
     "title": "Carpeta del proyecto",
-    "hint": "Aquí trabaja un ejecutor (solo lee si no permites editar); Coordinador y Sesión única solo agrupan la charla.",
+    "hint": "Aquí trabaja una app (solo lee si no permites editar); Coordinador y Sesión única solo agrupan la charla.",
     "more": [
       "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
       "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",

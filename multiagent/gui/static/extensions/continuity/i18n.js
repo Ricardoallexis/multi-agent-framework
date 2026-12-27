@@ -96,7 +96,7 @@ const en = {
   "ext.continuity.policy.ask": "Ask first",
   "ext.continuity.policy.never": "Never",
   "ext.continuity.policy.candidates_title": "Candidate apps",
-  "ext.continuity.policy.no_candidates": "No apps have a configured executor.",
+  "ext.continuity.policy.no_candidates": "No apps are configured.",
   "ext.continuity.policy.defaults_note": "These are the framework defaults. You can change them below.",
   "ext.continuity.policy.title": "Continuity without credits",
   "ext.continuity.policy.read_error": "Could not read the policy{latest}: {message}",
@@ -167,8 +167,8 @@ const en = {
   "ext.continuity.settings.automatic_on_unknown": "On.",
   "ext.continuity.settings.automatic_explanation": "When it is on, a task stopped by a limit goes at once to the best app you marked «No prompt», without waiting for the threshold. Each hand-off leaves a notice on the session. It applies to new limits only, and turning it off brings back the mode above.",
   "ext.continuity.settings.automatic_not_title": "It does not allow:",
-  "ext.continuity.settings.automatic_not_released": "extra paid use, a paid API, an app you did not mark «No prompt», cutting a step that is running or an integration, a higher budget, or turning on executors.",
-  "ext.continuity.settings.not_released": "This setting does not enable executors, does not allow paid extra usage or a paid API, does not raise the budget and does not add destinations.",
+  "ext.continuity.settings.automatic_not_released": "extra paid use, a paid API, an app you did not mark «No prompt», cutting a step that is running or an integration, a higher budget, or turning on apps.",
+  "ext.continuity.settings.not_released": "This setting does not enable apps, does not allow paid extra usage or a paid API, does not raise the budget and does not add destinations.",
 };
 
 const es = {
@@ -264,7 +264,7 @@ const es = {
   "ext.continuity.policy.ask": "Pregunta antes",
   "ext.continuity.policy.never": "Nunca",
   "ext.continuity.policy.candidates_title": "Aplicaciones candidatas",
-  "ext.continuity.policy.no_candidates": "No hay aplicaciones con ejecutor configurado.",
+  "ext.continuity.policy.no_candidates": "No hay apps configuradas.",
   "ext.continuity.policy.defaults_note": "Son los valores predeterminados del framework: puedes cambiarlos más abajo.",
   "ext.continuity.policy.title": "Continuidad sin créditos",
   "ext.continuity.policy.read_error": "No se pudo leer la política{latest}: {message}",
@@ -397,8 +397,8 @@ const es = {
   "ext.continuity.settings.automatic_on_unknown": "Encendida.",
   "ext.continuity.settings.automatic_explanation": "Encendida, una tarea detenida por un límite pasa en el momento a la mejor app que marcaste «Sin preguntar», sin esperar al umbral. Cada relevo deja un aviso en la sesión. Solo vale para límites nuevos, y al apagarla vuelve el modo de arriba.",
   "ext.continuity.settings.automatic_not_title": "No permite:",
-  "ext.continuity.settings.automatic_not_released": "pago extra, una API de pago, una app que no marcaste «Sin preguntar», cortar un paso en marcha ni una integración, subir el presupuesto ni activar ejecutores.",
-  "ext.continuity.settings.not_released": "Esta configuración no activa ejecutores, no autoriza pago extra ni una API de pago, no sube el presupuesto y no añade destinos.",
+  "ext.continuity.settings.automatic_not_released": "pago extra, una API de pago, una app que no marcaste «Sin preguntar», cortar un paso en marcha ni una integración, subir el presupuesto ni activar apps.",
+  "ext.continuity.settings.not_released": "Esta configuración no activa apps, no autoriza pago extra ni una API de pago, no sube el presupuesto y no añade destinos.",
 };
 
 export default { en, es };

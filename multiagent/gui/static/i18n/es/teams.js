@@ -580,6 +580,6 @@ export default {
   "help.plan.delegation_proposed": {
     "title": "Delegación sugerida",
     "hint": "El orquestador declaró un uso de contexto igual o superior al umbral; la decisión es tuya.",
-    "more": ["Este aviso registra los tókenes declarados, el umbral, la sesión y la fuente.", "No aprueba el plan ni inicia un ejecutor delegado."]
+    "more": ["Este aviso registra los tókenes declarados, el umbral, la sesión y la fuente.", "No aprueba el plan ni inicia una app delegada."]
   }
 };

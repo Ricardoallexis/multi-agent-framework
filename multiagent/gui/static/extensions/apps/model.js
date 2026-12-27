@@ -664,12 +664,14 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     defaultOpen: mode === "simple" ? false : isPendingStep(row),
     // GUI5-T54b: an app nothing is known of yet (no fact, check running) is never «Install needed» or «Sign in needed»:
     // it is «Checking…» while it is measured, and «Did not respond in time · Retry» after the time limit.
+    // EXA-T05: before the person allows the search nothing was measured: no «Sign in needed» and no step.
     simpleState: activationPending ? t("ext.apps.checking")
+      : unsearched ? t("ext.apps.discovery.unsearched")
       : blank ? blankText()
       : checking && row.detection_timed_out === true ? t("ext.apps.checking")
       : savedWhileChecking ? chip.label
       : simpleState(row, view, limited, acpProbing),
-    simpleStep: activationPending || blank || savedWhileChecking || checking && row.detection_timed_out === true ? ""
+    simpleStep: activationPending || unsearched || blank || savedWhileChecking || checking && row.detection_timed_out === true ? ""
       : simpleStep(row, view, limited, acpProbing) || (heldBack ? "check" : ""),   // Details has «Check again»
     simpleQuota: simpleQuota(row.quota),
     missingLine: activationPending ? null : missingSummaryLine(row, action, chip, reasonText),

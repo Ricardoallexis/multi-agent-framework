@@ -283,7 +283,7 @@ export const HELP = {
     "hint": "Discard this conversation and return to the start.",
     "more": [
       "Your answers so far are discarded.",
-      "This does not affect runs or executor tasks you already launched."
+      "This does not affect runs or app tasks you already launched."
     ]
   },
   "chat.form": {
@@ -361,7 +361,7 @@ export const HELP = {
     "hint": "Choose Orchestrator or Single session before you start.",
     "more": [
       "Orchestrator keeps the current workflow questions, team, and plan.",
-      "Single session lets you choose a model from the system catalog or a connected executor.",
+      "Single session lets you choose a model from the system catalog or a connected app.",
       "You can change the mode before launch."
     ]
   },
@@ -376,9 +376,9 @@ export const HELP = {
   },
   "chat.single_model": {
     "title": "Task model",
-    "hint": "Choose a supported, connected model, or an executor.",
+    "hint": "Choose a supported, connected model, or an app.",
     "more": [
-      "Models in the system catalog with a connected provider can be chosen; connected executors are listed under “Apps on your PC” and open Single session with executor.",
+      "Models in the system catalog with a connected provider can be chosen; connected apps are listed under “Apps on your PC” and open Single session with that app.",
       "If a provider has no supported model, the reason is shown.",
       "The server checks your choice again when you review and launch."
     ]
@@ -393,15 +393,15 @@ export const HELP = {
     ]
   },
   "chat.model_picker": {
-    "title": "Connected models and executors",
-    "hint": "Choose a checked model or executor; it applies in Coordinator and in Single session.",
+    "title": "Connected models and apps",
+    "hint": "Choose a checked model or app; it applies in Coordinator and in Single session.",
     "more": [
-      "The list shows when each connection was checked and each executor's quota.",
+      "The list shows when each connection was checked and each app's quota.",
       "This choice does not launch anything or change the current workflow routing."
     ]
   },
   "chat.model_choice": {
-    "title": "Choose a model or executor",
+    "title": "Choose a model or app",
     "hint": "Only enabled and connected options can be selected.",
     "more": [
       "Unavailable options are collapsed and show the reason and the next step.",
@@ -470,8 +470,8 @@ export const HELP = {
   },
 
   "chat.executor_launch": {
-    "title": "Launch with an executor",
-    "hint": "Review the executor, model, effort, and quota before approval.",
+    "title": "Launch with an app",
+    "hint": "Review the app, model, effort, and quota before approval.",
     "more": [
       "Sending launches with what “Where” shows: app, model, effort, quota, and folder. Your send is the approval.",
       "It only asks you to confirm when the task can edit the folder, the quota is nearly used up, or the app brings a quota warning.",
@@ -503,10 +503,10 @@ export const HELP = {
 
   "chat.limit_notice": {
     "title": "Usage limit reached",
-    "hint": "Shown when a model or executor reaches its quota or rate limit.",
+    "hint": "Shown when a model or app reaches its quota or rate limit.",
     "more": [
       "It shows “resets at HH:MM” in your local time when available, or “no reset time known”.",
-      "A new message never switches models or executors on its own.",
+      "A new message never switches models or apps on its own.",
       "Available suggestions appear as buttons for you to choose."
     ]
   },
@@ -515,7 +515,7 @@ export const HELP = {
     "hint": "Select another available option without sending anything.",
     "more": [
       "Your text in the message box is kept.",
-      "Only the selected model or executor changes. You still choose when to send or launch."
+      "Only the selected model or app changes. You still choose when to send or launch."
     ]
   },
   "chat.connection_checks": {
@@ -571,16 +571,16 @@ export const HELP = {
   "chat.box_menu": {
     "title": "More options",
     "hint": "Open other ways to get started.",
-    "more": ["At the start, choose Work on a workflow, Continue a run, or Help.", "The executor is available when allowed; the full form is available in advanced mode when allowed. With recent projects, the session project is chosen here too.", "After the conversation starts, the three starting choices leave this menu. Choosing an option does not launch anything."]
+    "more": ["At the start, choose Work on a workflow, Continue a run, or Help.", "The app is available when allowed; the full form is available in advanced mode when allowed. With recent projects, the session project is chosen here too.", "After the conversation starts, the three starting choices leave this menu. Choosing an option does not launch anything."]
   },
   "chat.project_select": {
     "title": "Session project",
     "hint": "Choose a recent project or confirm one during the flow.",
-    "more": ["The guided flow still asks for a project.", "You can change the name before launch.", "Launching with an executor does not use projects."]
+    "more": ["The guided flow still asks for a project.", "You can change the name before launch.", "Launching with an app does not use projects."]
   },
   "chat.folder": {
     "title": "Project folder",
-    "hint": "An executor works here, read only until you allow edits; Coordinator and Single session just group the chat.",
+    "hint": "An app works here, read only until you allow edits; Coordinator and Single session just group the chat.",
     "more": [
       "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
       "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",

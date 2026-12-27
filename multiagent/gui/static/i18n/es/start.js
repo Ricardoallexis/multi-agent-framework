@@ -13,7 +13,7 @@ export default {
   "start.step.install": "Instala una oficina",
   "start.step.try_mock": "Prueba Mock y mira el documento",
   "start.step.connect": "Conecta una app",
-  "start.step.activate": "Actívalo",
+  "start.step.activate": "Activa la app",
   "start.step.real_run": "Ejecuta con tus datos y guarda el documento",
   "start.restart_required": "Cierra esta ventana y vuelve a abrir el iniciador para aplicar el ajuste de modelos.",
   "start.times.begin": "Inicio: {at}",
