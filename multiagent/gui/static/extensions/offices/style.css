@@ -429,6 +429,154 @@
   padding-left: 20px;
 }
 
+/* «Create an office» (OFA-T11) */
+.offices-entries,
+.offices-create-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.offices-create,
+.offices-create-draft,
+.offices-create-form,
+.offices-create-wait,
+.offices-create-notice,
+.offices-create-error,
+.offices-create-area {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.offices-create {
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+
+.offices-create .btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.offices-create p,
+.offices-create h3,
+.offices-create h4,
+.offices-create h5,
+.offices-create dl,
+.offices-create dd {
+  margin: 0;
+}
+
+.offices-create-head,
+.offices-create-area-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.offices-create-head > h3 {
+  flex: 1 1 auto;
+}
+
+.offices-create textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 112px;
+  padding: 10px 12px;
+}
+
+.offices-create-wait {
+  justify-items: start;
+}
+
+.offices-create-notice {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--warn);
+  border-radius: 8px;
+}
+
+.offices-create a {
+  display: inline-flex;
+  align-items: center;
+  min-width: var(--target);
+  min-height: var(--target);
+}
+
+.offices-create-areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offices-create-area {
+  align-content: start;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.offices-create-draft h4 {
+  font-size: 1.15rem;
+}
+
+.offices-create-area h5 {
+  font-size: 1rem;
+}
+
+.offices-create-area dt {
+  color: var(--muted);
+}
+
+.offices-create-area dd + dt {
+  margin-top: 8px;
+}
+
+.offices-create-private {
+  color: var(--muted);
+}
+
+.offices-create-private.is-private {
+  padding: 2px 8px;
+  border: 1px solid var(--warn);
+  border-radius: 999px;
+  background: var(--warn-soft);
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.offices-create summary {
+  display: list-item;
+  align-content: center;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+@media (max-width: 599.98px) {
+  .offices-create {
+    padding: 12px;
+  }
+}
+
+@media (forced-colors: active) {
+  .offices-create,
+  .offices-create-notice,
+  .offices-create-area,
+  .offices-create-private.is-private {
+    border-color: CanvasText;
+  }
+}
+
 /* OFA-T06: «Explain this office to me» and «Try in Mock», beside the import review card. */
 .offices-ia {
   display: grid;

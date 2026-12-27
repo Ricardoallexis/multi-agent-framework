@@ -266,7 +266,7 @@ def test_without_offices_the_page_says_what_one_is_and_nothing_opens_by_itself(m
       render(null, root);
     """)
     assert out["empty"].startswith("Todavía no tienes oficinas") and "Una oficina reúne áreas" in out["empty"]
-    assert out["importer"] == 0 and out["primary"] == ["Importar una oficina"]
+    assert out["importer"] == 0 and out["primary"] == ["Crear una oficina"]    # OFA-T11: creating one comes first
 
 
 # --- the import card -----------------------------------------------------------------------------------------------------

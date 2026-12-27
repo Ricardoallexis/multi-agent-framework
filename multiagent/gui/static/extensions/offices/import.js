@@ -94,6 +94,7 @@ export async function exportOffice({ token, officeId, area = null, includeCode =
 
 export function ImportOffice({
   token, into = null, reimport = null, onDone, initialCard = null, title = null, reviewChanges = false,
+  onBack = null, titleRef = null,    // OFA-T11: a card made from a draft goes back to that draft, with the reason if there is one
 }) {
   const [mode, setMode] = useState(currentMode);
   const [upload, setUpload] = useState(null);
@@ -120,6 +121,13 @@ export function ImportOffice({
     });
   }, []);
 
+  // The card of a draft no longer works: the draft is still there and makes a new one.
+  const goneToDraft = (failure) => {
+    if (!onBack || !["office_stage_expired", "office_changed_since_card"].includes(failure?.details?.reason)) return false;
+    onBack(t("ext.offices.create.error.stage_gone"));
+    return true;
+  };
+
   const refreshCard = useCallback(async (stageId) => {
     try {
       const updated = await apiGet(stagePath(stageId), token);
@@ -128,6 +136,7 @@ export function ImportOffice({
       return updated;
     } catch (failure) {
       const reason = failure?.details?.reason;
+      if (goneToDraft(failure)) return null;
       setError(failureText(failure));
       if (plainImport && failure?.status >= 400 && failure?.status < 500) forgetStage();
       if (reason === "office_stage_expired" || reason === "office_changed_since_card"
@@ -203,6 +212,7 @@ export function ImportOffice({
       if (decision === "reject") {
         await apiPost(stagePath(card.stage_id) + "/discard", token, {});
         if (plainImport) forgetStage();
+        if (onBack) { onBack(t("ext.offices.scan.denied")); return; }
         setCard(null);
         setUpload(null);
         setMessage(t("ext.offices.scan.denied"));
@@ -243,7 +253,7 @@ export function ImportOffice({
         setTrial(null);
         setForced(true);
         setError(needsTrial);
-      } else {
+      } else if (!goneToDraft(failure)) {
         setError(failureText(failure));
       }
     } finally {
@@ -258,8 +268,10 @@ export function ImportOffice({
     try {
       if (card?.stage_id) await apiPost(stagePath(card.stage_id) + "/discard", token, {});
       if (plainImport) forgetStage();
-      onDone();
+      if (onBack) onBack();
+      else onDone();
     } catch (failure) {
+      if (goneToDraft(failure)) return;
       setError(failureText(failure));
     } finally {
       setBusy(false);
@@ -267,16 +279,19 @@ export function ImportOffice({
   };
 
   const read = card ? cardView(card) : null;
-  const view = read && { ...read, notice: originNotice(read.notice) };
+  const origin = read && originNotice(read.notice);
+  const view = read && { ...read, notice: onBack && origin === t("ext.offices.import.origin_notice") ? t("ext.offices.create.origin") : origin };
   const gate = card ? rehearsalGate(card.import_checks, trial, { forced }) : null;
   const scanRunning = card?.scan?.state === "running";
   const advanced = mode === "advanced";
   const showIncludeCode = includeCodeVisible(mode);
-  return html`<section class="offices-importer" aria-label=${t("ext.offices.import.title")}>
+  return html`<section class="offices-importer" aria-label=${onBack ? title : t("ext.offices.import.title")}>
     <div class="offices-import-head">
-      <p class="offices-import-title"><strong>${importTitle({ title, reimport, into })}</strong></p>
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: helpScope })} onClick=${cancel}>${t("ext.offices.cancel")}</button>
-      <${Help} topic="offices.import_office" compact=${true} scope=${helpScope} />
+      <p class="offices-import-title" ref=${titleRef} tabIndex=${titleRef ? "-1" : undefined}><strong>${importTitle({ title, reimport, into })}</strong></p>
+      ${onBack ? html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.create_use", { scope: "card" })} onClick=${cancel}>${t("ext.offices.create.back")}</button>
+      <${Help} topic="offices.create_use" compact=${true} scope="card" />`
+        : html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: helpScope })} onClick=${cancel}>${t("ext.offices.cancel")}</button>
+      <${Help} topic="offices.import_office" compact=${true} scope=${helpScope} />`}
     </div>
     ${!card && html`<div class="offices-import-form">
       <label class="offices-import-field">${t("ext.offices.import.zip_file")}

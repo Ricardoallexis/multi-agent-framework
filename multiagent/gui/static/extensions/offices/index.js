@@ -11,6 +11,7 @@ import { Help, helpFor } from "../../js/help.js";
 import { officeHref, planThreadHref, routeHref } from "../../js/route.js";
 import { HELP } from "./help.js";
 import { ImportOffice, exportOffice, hasRememberedStage } from "./import.js";
+import { CreateOffice, focusIsFree, officeDraft, useOfficeDraft } from "./create.js";
 import { ExportAssistant, assistantHeld } from "./export-assistant.js";
 import { errorText, exportDownloadedText, exportFileName, exportWarningText, includeCodeVisible } from "./import-model.js";
 import { PrivacyPanel } from "./privacy.js";
@@ -105,10 +106,11 @@ function AreaDetails({ row, members }) {
   </details>`;
 }
 
-function OfficeCard({ office, detail, detailError, scene, offline, token, onImport, onChanged, privacyOpenFor, mode }) {
+function OfficeCard({ office, detail, detailError, scene, offline, token, onImport, onChanged, privacyOpenFor, mode, quiet = false }) {
   const rows = officeRows(scene, detail?.requirements, "simple");
   const simple = mode === "simple";
-  const status = officeStatus(office, scene, detail, { offline });
+  const read = officeStatus(office, scene, detail, { offline });
+  const status = quiet ? { ...read, next: "" } : read;    // OFA-T11: while an office is being created, the main button is there
   // The model behind each member is an internal name: only «Details» reads it.
   const technical = simple ? [] : officeRows(scene, detail?.requirements, mode).filter((row) => row.kind === "member");
   const asksFirst = status.next === "ask";
@@ -260,6 +262,13 @@ export function OfficesView({ token, route }) {
   // Back from #approvals with a plain import open, the card is there without pressing anything.
   const [importTarget, setImportTarget] = useState(() => (hasRememberedStage() ? {} : null));
   const privacyOpenFor = route?.id || null;
+  // OFA-T11: «Create an office». What it holds lives in create.js, so it is still there after a visit to another tab.
+  const creating = useOfficeDraft((state) => state.open);
+  const [installed, setInstalled] = useState("");
+  const createEntry = useRef(null);
+  const installedNotice = useRef(null);
+  const pressed = useRef(false);    // opened by a press: only then the panel takes the focus when it appears
+  useLayoutEffect(() => { if (installed && focusIsFree()) installedNotice.current?.focus(); }, [installed]);
 
   useEffect(() => onModeChange(setMode), []);
   useEffect(() => subscribeRegistry(() => setPlanAvailable(isRegisteredView("floor_plan"))), []);
@@ -332,7 +341,23 @@ export function OfficesView({ token, route }) {
     };
   }, [offices, token]);
 
-  const startImport = (target = {}) => setImportTarget(target);
+  const importing = importTarget !== null && !creating;    // one panel at a time
+  const startImport = (target = {}) => { officeDraft.close(); setInstalled(""); setImportTarget(target); };
+  const toggleCreate = () => {
+    setInstalled("");
+    pressed.current = !creating;
+    if (creating) {
+      officeDraft.close();
+      createEntry.current?.focus();
+    } else {
+      setImportTarget(null);
+      officeDraft.open();
+    }
+  };
+  const createdOffice = (name) => {
+    setInstalled(t("ext.offices.create.installed", { name }));
+    setRefreshKey((current) => current + 1);
+  };
   const finishImport = () => {
     setImportTarget(null);
     setRefreshKey((current) => current + 1);
@@ -344,22 +369,32 @@ export function OfficesView({ token, route }) {
       <${Help} topic="offices.tabs" compact=${true} scope="tab-list" />
       <${Help} topic="offices.tabs" compact=${true} scope="tab-plan" />
     </nav>`}
-    <div class="offices-actions offices-import-entry">
-      <button type="button" class=${"btn" + (offices?.length === 0 && importTarget === null ? "" : " secondary")} ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => mode === "simple" ? setImportTarget((target) => target === null ? {} : null) : startImport()}>
-        ${t("ext.offices.import.button")}</button>
-      <${Help} topic="offices.import_office" compact=${true} scope="import-office" />
+    <div class="offices-entries">
+      <div class="offices-actions offices-create-entry">
+        <button ref=${createEntry} type="button" class=${"btn" + (offices?.length === 0 && !creating && !importing ? "" : " secondary")} aria-expanded=${creating ? "true" : "false"}
+          ...${helpFor("offices.create", { scope: "entry" })} onClick=${toggleCreate}>${t("ext.offices.create.button")}</button>
+        <${Help} topic="offices.create" compact=${true} scope="entry" />
+      </div>
+      <div class="offices-actions offices-import-entry">
+        <button type="button" class="btn secondary" ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => mode === "simple" && importing ? setImportTarget(null) : startImport()}>
+          ${t("ext.offices.import.button")}</button>
+        <${Help} topic="offices.import_office" compact=${true} scope="import-office" />
+      </div>
     </div>
-    ${importTarget !== null && html`<${ImportOffice} token=${token} into=${importTarget.into || null}
+    ${!creating && officeDraft.hasWork() && html`<p class="muted small offices-create-saved">${t("ext.offices.create.saved")}</p>`}
+    ${installed && html`<p class="message small offices-create-installed" role="status" tabIndex="-1" ref=${installedNotice}>${installed}</p>`}
+    ${creating && html`<${CreateOffice} token=${token} focusFirst=${pressed.current} onClose=${toggleCreate} onInstalled=${createdOffice} />`}
+    ${importing && html`<${ImportOffice} token=${token} into=${importTarget.into || null}
       reimport=${importTarget.reimport || null} onDone=${finishImport} />`}
     ${listError && html`<p class="message error" role="alert">${listError}</p>`}
     ${offices === null && !listError && html`<p class="muted" role="status">${t("ext.offices.loading")}</p>`}
-    ${offices && offices.length === 0 && html`<div class="offices-empty" role="status">
+    ${offices && offices.length === 0 && !creating && html`<div class="offices-empty" role="status">
       <p>${t("ext.offices.empty")}</p><p>${t("ext.offices.empty_what")}</p></div>`}
     ${offices && offices.length > 0 && html`<div class="offices-list">
       ${offices.map((office) => html`<${OfficeCard} key=${office.id} office=${office}
         detail=${details[office.id]} detailError=${detailErrors[office.id]}
         scene=${scenes[office.id]} offline=${Boolean(offline[office.id])} token=${token}
-        mode=${mode}
+        mode=${mode} quiet=${creating}
         onImport=${startImport} onChanged=${() => setRefreshKey((current) => current + 1)}
         privacyOpenFor=${privacyOpenFor} />`)}
     </div>`}

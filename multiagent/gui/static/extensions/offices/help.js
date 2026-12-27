@@ -52,6 +52,55 @@ export const HELP = {
       "No level set means the area has not declared a level."
     ]
   },
+  "offices.create": {
+    "title": "Create an office",
+    "hint": "Say what you do and an AI prepares the office for you to review.",
+    "more": [
+      "The draft shows each area, what you ask it for and what it gives you. You can correct it as many times as you want.",
+      "Nothing is installed until you review the installation card and approve it.",
+      "The draft is kept while the app is open. Closing or reloading the app clears it."
+    ]
+  },
+  "offices.create_text": {
+    "title": "What you write",
+    "hint": "Describe your work and the jobs you want the team to handle.",
+    "more": [
+      "Everyday words are enough. You do not need to know how an office is built.",
+      "Do not write passwords or keys. If the text looks like it has one, nothing is sent until you review it."
+    ]
+  },
+  "offices.create_wait": {
+    "title": "Stop waiting",
+    "hint": "Go on without this answer.",
+    "more": [
+      "What you wrote and the current draft stay as they are.",
+      "If the answer still arrives, it is left out. The model may already have done the work."
+    ]
+  },
+  "offices.create_cloud": {
+    "title": "Remote model",
+    "hint": "A remote model receives the text and may cost money.",
+    "more": [
+      "Sending it asks the named model. Your corrections go to that same model until you close this panel.",
+      "Cancel keeps the text on this computer."
+    ]
+  },
+  "offices.create_change": {
+    "title": "Correct the draft",
+    "hint": "Say what should change and the AI prepares the draft again.",
+    "more": [
+      "There is no limit on corrections. The current draft stays in view until the new one arrives.",
+      "An area marked as private stays private."
+    ]
+  },
+  "offices.create_use": {
+    "title": "Use this draft",
+    "hint": "Turn the draft into an office you can review and install.",
+    "more": [
+      "The installation card opens with the areas and what each one needs. You approve once, there.",
+      "Going back to the draft installs nothing and keeps your text."
+    ]
+  },
   "offices.import_office": {
     "title": "Import an office",
     "hint": "Choose a .zip file to review the office before installing it.",
