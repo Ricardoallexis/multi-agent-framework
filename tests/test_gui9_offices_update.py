@@ -78,9 +78,10 @@ def test_chat_offers_reviewed_updates_and_office_controls_in_both_modes():
     assert '${!card && html`<div class="offices-import-form">' in importer
     assert "Archivo .zip" in importer
     assert '${showIncludeCode && html`<label class="offices-import-field">Ruta local de la carpeta' in importer
-    assert 'onClick=${() => doExport(row.id)}>Exportar área</button>' in offices
-    assert 'onClick=${() => doExport()}>Exportar oficina</button>' in offices
-    assert 'onClick=${() => onImport({ reimport: office.id })}>Reimportar</button>' in offices
+    # OFA-T10: these three are entries of «⋯» in both modes.
+    assert '{ label: "Exportar área", run: () => doExport(row.id),' in offices
+    assert '{ label: "Exportar oficina", run: () => doExport(),' in offices
+    assert '{ label: "Reimportar", run: () => onImport({ reimport: office.id }),' in offices
     assert 'onClick=${() => onImport({ into: office.id })}>Añadir un área</button>' in offices
     assert 'topic="offices.export" compact=${true} scope=${officeScope + "-" + row.id}' in offices
     assert 'topic="offices.import_office" compact=${true} scope=${officeScope + "-reimport"}' in offices

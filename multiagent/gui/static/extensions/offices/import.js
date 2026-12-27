@@ -14,8 +14,11 @@ import {
   errorText,
   exportFileName,
   exportWarningText,
-  includeCodeVisible,
+  importNeeds,
+  importSummary,
   importTitle,
+  includeCodeVisible,
+  originNotice,
   ZIP_UPLOAD_MAX_BYTES,
   zipBody,
 } from "./import-model.js";
@@ -263,7 +266,8 @@ export function ImportOffice({
     }
   };
 
-  const view = card ? cardView(card) : null;
+  const read = card ? cardView(card) : null;
+  const view = read && { ...read, notice: originNotice(read.notice) };
   const gate = card ? rehearsalGate(card.import_checks, trial, { forced }) : null;
   const scanRunning = card?.scan?.state === "running";
   const advanced = mode === "advanced";
@@ -296,52 +300,57 @@ export function ImportOffice({
     ${message && html`<p class="message small" role="status">${message}</p>`}
     ${view && html`<article class="offices-import-card" aria-label=${view.title}>
       <p class="offices-import-title"><strong>${view.title}</strong></p>
+      <ul class="offices-import-summary">${importSummary(view).map((line) => html`<li key=${line.key}><strong>${line.label}:</strong> ${line.text}</li>`)}</ul>
       <p class="offices-import-notice">${view.notice}</p>
       ${reviewChanges && html`<p><strong>${t("ext.offices.import.review_changes")}</strong></p>`}
-      <p class="offices-import-meta">${view.level}</p>
       <p class="offices-import-teams">${t("ext.offices.teams_note")}</p>
       <${Help} topic="offices.card" compact=${true} scope=${helpScope} />
-      ${view.fileChanges.length > 0 && html`<section class="offices-import-files" aria-label=${t("ext.offices.import.file_changes")}>
-        <p><strong>${t("ext.offices.import.file_changes")}</strong></p>
-        <ul>${view.fileChanges.map((file, index) => html`<li key=${file.area + "|" + file.path + "|" + index}>
-          ${file.area && html`<strong>${file.area}: </strong>`}${file.path} — ${file.change}
-        </li>`)}</ul>
-      </section>`}
-      <ul class="offices-import-areas">
-        ${view.areas.map((area) => html`<li key=${area.id} class="offices-import-area">
-          <div class="offices-import-row"><strong>${area.name}</strong>${area.change && html`<span>${area.change}</span>`}</div>
-          <p>${t("ext.offices.import.members")}: ${area.members.length
-            ? area.members.map((member) => [member.name, member.role].filter(Boolean).join(" · ")).join(", ")
-            : t("ext.offices.import.no_members")}</p>
-          <p>${area.requirement}</p>
-          <p>${t("ext.offices.level.label")}: ${area.level}</p>
-          <p>${t("ext.offices.import.workflows")}: ${declarationList(area.declares.workflows, advanced) || t("ext.offices.import.none_declared")}</p>
-          <p>${t("ext.offices.import.contracts")}: ${declarationList(area.declares.contracts, advanced) || t("ext.offices.import.none_declared")}</p>
-          <p>${t("ext.offices.import.team_roles")}: ${declarationList(area.declares.roles, advanced) || t("ext.offices.import.none_declared")}</p>
-          ${area.workflowDeclarations.map((workflow) => html`<div key=${workflow.id}>
-            ${workflow.roles.length
-              ? html`<p>${t("ext.offices.import.workflow_requires_roles", {
-                workflow: declarationList([workflow.id], advanced), roles: declarationList(workflow.roles, advanced),
-              })}</p>`
-              : html`<p>${t("ext.offices.import.workflow_no_roles", { workflow: declarationList([workflow.id], advanced) })}</p>`}
-            ${workflow.fileTools.length > 0 && html`<p>${view.fileToolsConfigured
-              ? t("ext.offices.import.workflow_uses_file_tools")
-              : t("ext.offices.import.workflow_needs_file_tools")}</p>
-              ${advanced && html`<p>${t("ext.offices.import.required_tools")}: ${workflow.fileTools.join(", ")}</p>`}`}
-          </div>`)}
-        </li>`)}
-      </ul>
+      ${importNeeds(view).map((need) => html`<p key=${need} class="offices-import-meta">${need}</p>`)}
       <div class="offices-import-code">
         <p>${view.code.present ? t("ext.offices.import.code_present") : t("ext.offices.import.code_absent")}</p>
-        ${advanced && view.code.files.length > 0 && html`<p>${t("ext.offices.import.code_files")}: ${view.code.files.join(", ")}</p>`}
-        ${view.code.functions.length > 0 && html`<p>${declaredFunctionsText(declarationList(view.code.functions, advanced), advanced)}</p>`}
         ${view.code.functionsUnverified && html`<p>${t("ext.offices.import.functions_unverified")}</p>`}
-        ${advanced && view.code.pythonContracts.length > 0 && html`<p>${t("ext.offices.import.python_contracts_unverified")}: ${view.code.pythonContracts.join(", ")}</p>`}
         ${view.code.pythonContractsUnverified && html`<p>${t("ext.offices.import.contracts_not_run")}</p>`}
         ${view.code.scanUnavailable && html`<p role="status">${t("ext.offices.import.scanner_unavailable")}</p>`}
         ${view.code.verdict && html`<p>${t("ext.offices.import.scan_result")}: ${view.code.verdict}</p>`}
         ${view.code.areas.map((item) => html`<p key=${item.id}>${item.name}: ${item.verdict}</p>`)}
       </div>
+      <details class="offices-import-technical" open=${reviewChanges}>
+        <summary>${t("ext.offices.import.technical")}</summary>
+        ${view.fileChanges.length > 0 && html`<section class="offices-import-files" aria-label=${t("ext.offices.import.file_changes")}>
+          <p><strong>${t("ext.offices.import.file_changes")}</strong></p>
+          <ul>${view.fileChanges.map((file, index) => html`<li key=${file.area + "|" + file.path + "|" + index}>
+            ${file.area && html`<strong>${file.area}: </strong>`}${file.path} — ${file.change}
+          </li>`)}</ul>
+        </section>`}
+        <ul class="offices-import-areas">
+          ${view.areas.map((area) => html`<li key=${area.id} class="offices-import-area">
+            <div class="offices-import-row"><strong>${area.name}</strong>${area.change && html`<span>${area.change}</span>`}</div>
+            ${advanced && html`<p><code>${area.id}</code></p>`}
+            <p>${t("ext.offices.import.members")}: ${area.members.length
+              ? area.members.map((member) => [member.name, member.role].filter(Boolean).join(" · ")).join(", ")
+              : t("ext.offices.import.no_members")}</p>
+            ${(advanced ? area.requirement : area.coverage) && html`<p>${advanced ? area.requirement : area.coverage}</p>`}
+            <p>${t("ext.offices.level.label")}: ${area.level}</p>
+            <p>${t("ext.offices.import.workflows")}: ${declarationList(area.declares.workflows, advanced) || t("ext.offices.import.none_declared")}</p>
+            <p>${t("ext.offices.import.contracts")}: ${declarationList(area.declares.contracts, advanced) || t("ext.offices.import.none_declared")}</p>
+            <p>${t("ext.offices.import.team_roles")}: ${declarationList(area.declares.roles, advanced) || t("ext.offices.import.none_declared")}</p>
+            ${area.workflowDeclarations.map((workflow) => html`<div key=${workflow.id}>
+              ${workflow.roles.length
+                ? html`<p>${t("ext.offices.import.workflow_requires_roles", {
+                  workflow: declarationList([workflow.id], advanced), roles: declarationList(workflow.roles, advanced),
+                })}</p>`
+                : html`<p>${t("ext.offices.import.workflow_no_roles", { workflow: declarationList([workflow.id], advanced) })}</p>`}
+              ${workflow.fileTools.length > 0 && html`<p>${view.fileToolsConfigured
+                ? t("ext.offices.import.workflow_uses_file_tools")
+                : t("ext.offices.import.workflow_needs_file_tools")}</p>
+                ${advanced && html`<p>${t("ext.offices.import.required_tools")}: ${workflow.fileTools.join(", ")}</p>`}`}
+            </div>`)}
+          </li>`)}
+        </ul>
+        ${advanced && view.code.files.length > 0 && html`<p>${t("ext.offices.import.code_files")}: ${view.code.files.join(", ")}</p>`}
+        ${view.code.functions.length > 0 && html`<p>${declaredFunctionsText(declarationList(view.code.functions, advanced), advanced)}</p>`}
+        ${advanced && view.code.pythonContracts.length > 0 && html`<p>${t("ext.offices.import.python_contracts_unverified")}: ${view.code.pythonContracts.join(", ")}</p>`}
+      </details>
       <${ImportAssistant} key=${card.stage_id} token=${token} stageId=${card.stage_id} checks=${card.import_checks} trial=${trial}
         forced=${forced} onTrial=${(result) => { setTrial(result); setForced(false); }} disabled=${busy} scope=${helpScope} />
       ${view.needsScanDecision && html`<div class="offices-import-actions" role="group" aria-label=${t("ext.offices.import.allow_scan")}>
@@ -358,7 +367,7 @@ export function ImportOffice({
       </label>
       <${Help} topic="offices.install" compact=${true} scope=${helpScope + "-risk"} />`}
       <div class="offices-import-actions">
-        <button type="button" class="btn" disabled=${busy || scanRunning || view.needsScanDecision || (view.riskAckRequired && !riskAck)}
+        <button type="button" class=${"btn" + (view.needsScanDecision ? " secondary" : "")} disabled=${busy || scanRunning || view.needsScanDecision || (view.riskAckRequired && !riskAck)}
           ...${helpFor("offices.install", { scope: helpScope + "-install" })}
           onClick=${install}>${busy ? t("ext.offices.import.installing") : reimport
             ? t("ext.offices.update.button") : t("ext.offices.install.button")}</button>

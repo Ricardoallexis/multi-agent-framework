@@ -16,6 +16,7 @@ import { createHeldStore } from "./export-assistant-model.js";
 import {
   TEXT_MAX, answerKind, approvalFor, canAsk, explainBody, failureView, pauseView, rehearsalGate, rehearsalView, rehearseBody, reportView, stagePath,
 } from "./import-assistant-model.js";
+import { plainReport, plainTrial } from "./import-model.js";
 
 // SEC-T04 pattern (export-assistant.js): the question that waits for a secret decision survives a visit to #approvals, which
 // unmounts the card. It lives in module memory only, by staged package: a reload starts clean. `openStages` remembers which
@@ -34,7 +35,8 @@ function Lines({ title, why = "", rows }) {
   </div>`;
 }
 
-function RehearsalResult({ view }) {
+// What happened, in plain words; the steps and the inputs of each flow are one press away. `full` keeps the raw names (advanced).
+function RehearsalResult({ view, full }) {
   return html`<div class="offices-ia-result" role="group" aria-label=${t("ext.offices.ia.result_title")}>
     <p><strong>${t("ext.offices.ia.result_title")}</strong></p>
     <p class=${view.failed ? "message error small" : "small"}>${view.stateText}</p>
@@ -42,15 +44,21 @@ function RehearsalResult({ view }) {
     <ul class="offices-ia-list">${view.flows.map((flow) => html`<li key=${flow.key}>
       <strong>${flow.title}</strong>
       ${flow.reasonText && html`<p class="small">${flow.reasonText}</p>`}
-      ${flow.steps.length > 0 && html`<ul class="offices-ia-list">${flow.steps.map((step, index) => html`<li key=${index}>${step}</li>`)}</ul>`}
-      ${flow.syntheticText && html`<p class="muted small">${flow.syntheticText}</p>`}
-      ${flow.missingText && html`<p class="small">${flow.missingText}</p>`}
     </li>`)}</ul>
     ${view.omittedText && html`<p class="muted small">${view.omittedText}</p>`}
     <p><strong>${t("ext.offices.ia.files_title")}</strong></p>
     ${view.files.length > 0
       ? html`<ul class="offices-ia-list">${view.files.map((file) => html`<li key=${file.path}><code>${file.text}</code></li>`)}</ul>`
       : html`<p class="muted small">${t("ext.offices.ia.files_none")}</p>`}
+    ${full.flows.length > 0 && html`<details class="offices-ia-technical">
+      <summary>${t("ext.offices.import.technical")}</summary>
+      <ul class="offices-ia-list">${full.flows.map((flow) => html`<li key=${flow.key}>
+        <strong>${flow.title}</strong>
+        ${flow.steps.length > 0 && html`<ul class="offices-ia-list">${flow.steps.map((step, index) => html`<li key=${index}>${step}</li>`)}</ul>`}
+        ${flow.syntheticText && html`<p class="muted small">${flow.syntheticText}</p>`}
+        ${flow.missingText && html`<p class="small">${flow.missingText}</p>`}
+      </li>`)}</ul>
+    </details>`}
   </div>`;
 }
 
@@ -61,7 +69,9 @@ function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, s
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const gate = rehearsalGate(checks, trial, { forced });
-  const view = rehearsalView(trial);
+  const view = rehearsalView(plainTrial(trial));
+  const [advanced, setAdvanced] = useState(() => currentMode() === "advanced");
+  useEffect(() => onModeChange((mode) => setAdvanced(mode === "advanced")), []);
 
   async function run() {
     if (trying || disabled) return;
@@ -89,7 +99,7 @@ function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, s
     </div>
     ${trying && html`<p class="muted small" role="status">${t("ext.offices.ia.rehearse_running")}</p>`}
     ${error && html`<p class="message error small" role="alert">${error}</p>`}
-    ${view && html`<${RehearsalResult} view=${view} />`}
+    ${view && html`<${RehearsalResult} view=${view} full=${advanced ? rehearsalView(trial) : view} />`}
   </div>`;
 }
 
@@ -164,7 +174,10 @@ function Conversation({ token, stageId, onClose, scope }) {
     }
   }
 
-  const view = reportView(answer || checks, { advanced });
+  const view = reportView(plainReport(answer || checks), { advanced });
+  const full = advanced ? reportView(answer || checks, { advanced }) : view;    // the raw names, only inside the technical details
+  const unverified = full && (full.unverifiedLines.length > 0 || full.unverifiedFiles.length > 0 || full.unverifiedFilesText || full.codeFiles.length > 0);
+  const technical = full && (advanced || unverified || [full.tools, full.needsRoot, full.unasked, full.missing].some((rows) => rows.length > 0));
   return html`<section class="offices-ia-panel" aria-label=${t("ext.offices.ia.title")}>
     <div class="offices-ia-head">
       <h4 class="offices-ia-title">${t("ext.offices.ia.title")}</h4>
@@ -182,7 +195,7 @@ function Conversation({ token, stageId, onClose, scope }) {
       <${Help} topic="offices.import_assistant_question" compact=${true} scope=${scope} />
       <p class="muted small">${t("ext.offices.ia.model_note")}</p>
       <div class="offices-ia-actions">
-        <button type="submit" class="btn" disabled=${busy || !canAsk(question)} ...${helpFor("offices.import_assistant_question", { scope })}>
+        <button type="submit" class="btn secondary" disabled=${busy || !canAsk(question)} ...${helpFor("offices.import_assistant_question", { scope })}>
           ${busy ? t("ext.offices.ia.explaining") : t("ext.offices.ia.explain")}</button>
       </div>
     </form>
@@ -223,34 +236,38 @@ function Conversation({ token, stageId, onClose, scope }) {
           ${area.workflows.filter((flow) => flow.description).map((flow) => html`<p key=${flow.id} class="small">${flow.id}: ${flow.description}</p>`)}
         </li>`)}</ul>
       </div>`}
-      ${view.tools.length > 0 && html`<div class="offices-ia-block">
-        <strong>${t("ext.offices.ia.tools")}</strong>
-        <ul class="offices-ia-list">${view.tools.map((tool) => html`<li key=${tool.key}>
-          <strong>${tool.title}</strong>${tool.id && html` <code>${tool.id}</code>`}
-          <p class="muted small">${tool.whereText}</p>
-          ${tool.note && html`<p class="small">${tool.note}</p>`}
-          <p class="small">${tool.readsText}</p>
-          <p class="small">${tool.writesText}</p>
-          <p class="small">${tool.permissionText}</p>
-        </li>`)}</ul>
-      </div>`}
-      <${Lines} title=${t("ext.offices.ia.needs_root")} rows=${view.needsRoot} why=${t("ext.offices.ia.needs_root_why")} />
-      <${Lines} title=${t("ext.offices.ia.unasked")} why=${t("ext.offices.ia.unasked_why")}
-        rows=${view.unasked.map((row) => row.where + ": " + row.inputs.join(", "))} />
-      <${Lines} title=${t("ext.offices.ia.missing")} why=${t("ext.offices.ia.missing_why")}
-        rows=${view.missing.map((row) => row.where + ": " + row.inputs.join(", "))} />
-      ${(view.unverifiedLines.length > 0 || view.unverifiedFiles.length > 0 || view.unverifiedFilesText || view.codeNotChecked) && html`<div class="offices-ia-block">
-        <strong>${t("ext.offices.ia.unverified")}</strong>
-        <ul class="offices-ia-list">
-          ${view.unverifiedLines.map((line, index) => html`<li key=${"f" + index}>${line}</li>`)}
-          ${view.unverifiedFiles.map((path) => html`<li key=${path}><code>${path}</code></li>`)}
-          ${view.unverifiedFilesText && html`<li>${view.unverifiedFilesText}</li>`}
-          ${view.codeNotChecked && html`<li>${t("ext.offices.ia.code_not_checked")}</li>`}
-        </ul>
-        ${view.codeFiles.length > 0 && html`<p class="small">${t("ext.offices.ia.code_files", { files: view.codeFiles.join(", ") })}</p>`}
-      </div>`}
+      ${view.codeNotChecked && html`<p class="small">${t("ext.offices.ia.code_not_checked")}</p>`}
       ${advanced && view.findings.length > 0 && html`<${Lines} title=${t("ext.offices.ia.findings")} rows=${view.findings.map((item) => item.text)} />`}
       ${!advanced && view.findingsCount > 0 && html`<p class="small">${t("ext.offices.ia.findings_count", { count: view.findingsCount })}</p>`}
+      ${technical && html`<details class="offices-ia-technical">
+        <summary>${t("ext.offices.import.technical")}</summary>
+        ${advanced && full.areas.map((area) => html`<p key=${area.id} class="small"><code>${area.id}</code> · ${area.workflowsText}</p>`)}
+        ${full.tools.length > 0 && html`<div class="offices-ia-block">
+          <strong>${t("ext.offices.ia.tools")}</strong>
+          <ul class="offices-ia-list">${full.tools.map((tool) => html`<li key=${tool.key}>
+            <strong>${tool.title}</strong>${tool.id && html` <code>${tool.id}</code>`}
+            <p class="muted small">${tool.whereText}</p>
+            ${tool.note && html`<p class="small">${tool.note}</p>`}
+            <p class="small">${tool.readsText}</p>
+            <p class="small">${tool.writesText}</p>
+            <p class="small">${tool.permissionText}</p>
+          </li>`)}</ul>
+        </div>`}
+        <${Lines} title=${t("ext.offices.ia.needs_root")} rows=${full.needsRoot} why=${t("ext.offices.ia.needs_root_why")} />
+        <${Lines} title=${t("ext.offices.ia.unasked")} why=${t("ext.offices.ia.unasked_why")}
+          rows=${full.unasked.map((row) => row.where + ": " + row.inputs.join(", "))} />
+        <${Lines} title=${t("ext.offices.ia.missing")} why=${t("ext.offices.ia.missing_why")}
+          rows=${full.missing.map((row) => row.where + ": " + row.inputs.join(", "))} />
+        ${unverified && html`<div class="offices-ia-block">
+          <strong>${t("ext.offices.ia.unverified")}</strong>
+          <ul class="offices-ia-list">
+            ${full.unverifiedLines.map((line, index) => html`<li key=${"f" + index}>${line}</li>`)}
+            ${full.unverifiedFiles.map((path) => html`<li key=${path}><code>${path}</code></li>`)}
+            ${full.unverifiedFilesText && html`<li>${full.unverifiedFilesText}</li>`}
+          </ul>
+          ${full.codeFiles.length > 0 && html`<p class="small">${t("ext.offices.ia.code_files", { files: full.codeFiles.join(", ") })}</p>`}
+        </div>`}
+      </details>`}
     </div>`}
   </section>`;
 }

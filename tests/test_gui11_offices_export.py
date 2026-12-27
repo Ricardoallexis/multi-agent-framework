@@ -318,17 +318,14 @@ def test_the_buttons_of_today_stay_and_the_entry_sits_beside_them():
     for key in ("ext.offices.export.office", "ext.offices.export.area", "ext.offices.reimport", "ext.offices.add_area",
                 "ext.offices.privacy.button", "ext.offices.remove.button"):
         assert f't("{key}")' in index, key
-    assert index.count("onClick=${() => doExport()}") == 1 and index.count("onClick=${() => doExport(row.id)}") == 1
+    assert index.count("run: () => doExport(),") == 1 and index.count("run: () => doExport(row.id),") == 1
     assert "exportOffice({ token, officeId: office.id, area, includeCode, post: apiPost })" in index
     assert 'BASE + "/" + encodeURIComponent(officeId) + "/export"' in plain      # the direct route is untouched
-    assert index.count('t("ext.offices.xa.entry")') == 2 and index.count("<${ExportAssistant}") == 1
-    # UX-T15: simple mode lists the entry inside «⋯» first; advanced mode keeps the buttons of e44964a.
-    simple_entry, advanced_entry = index.index('t("ext.offices.xa.entry")'), index.rindex('t("ext.offices.xa.entry")')
-    export_button, reimport = index.index("onClick=${() => doExport()}"), index.index('scope: officeScope + "-reimport"')
-    assert export_button < advanced_entry < reimport                      # advanced: the order of e44964a
-    menu_export = index.index("run: () => doExport() }")
-    menu_reimport = index.index("run: () => onImport({ reimport: office.id }) }")
-    assert menu_export < simple_entry < menu_reimport < export_button    # simple: the same order inside «⋯»
+    assert index.count('t("ext.offices.xa.entry")') == 1 and index.count("<${ExportAssistant}") == 1
+    # OFA-T10: both modes list the entry inside the same «⋯», in the order of e44964a.
+    menu_export, entry = index.index("run: () => doExport(),"), index.index('t("ext.offices.xa.entry")')
+    menu_reimport = index.index("run: () => onImport({ reimport: office.id }),")
+    assert menu_export < entry < menu_reimport
     assert 'from "./export-assistant.js"' in index and index.count("ExportAssistant") == 2
 
 

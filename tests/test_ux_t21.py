@@ -1,6 +1,6 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""UX-T21: the unapproved-team notice names its area in simple mode."""
+"""UX-T21: the unapproved-team notice names its area (OFA-T10: one notice for the whole office, the same in both modes)."""
 from __future__ import annotations
 
 import json
@@ -61,26 +61,24 @@ def run(language="en", mode="simple", areas=None):
 @needs_node
 def test_simple_mode_notices_name_their_area_in_english():
     out = run()
-    assert [(row["text"].startswith(f"Needs attention: The team of the {name} area has not been approved."), row["links"])
-            for row, name in zip(out["outside"], ["Work", "Review"])] == [(True, ["Approve the team"]), (True, [])], out["outside"]
-    assert len(out["outside"]) == 2
+    assert len(out["outside"]) == 1 and out["inside"] == []
+    assert out["outside"][0]["text"].startswith("2 teams to approve: Work and Review"), out["outside"]
+    assert out["outside"][0]["links"] == ["Review and approve Work"]        # «Review» has no address to open
 
 
 @needs_node
 def test_simple_mode_notices_name_their_area_in_spanish():
     out = run(language="es")
-    assert len(out["outside"]) == 2
-    for row, name in zip(out["outside"], ["Work", "Review"]):
-        assert row["text"].startswith(f"Funciona a medias: El equipo del área {name} no está aprobado."), row
-    assert [len(row["links"]) for row in out["outside"]] == [1, 0]
+    assert len(out["outside"]) == 1
+    assert out["outside"][0]["text"].startswith("Falta aprobar 2 equipos: Work y Review"), out["outside"]
+    assert out["outside"][0]["links"] == ["Revisar y aprobar Work"]
 
 
 @needs_node
 def test_an_area_without_a_name_keeps_the_plain_sentence():
     out = run(areas=[{"id": "work", "href": "#new/team/version"}, {"id": "review", "name": "", "href": ""}])
-    for row in out["outside"]:
-        assert row["text"].startswith("Needs attention: A team has not been approved."), row
-        assert "Area" not in row["text"].replace("Needs attention", "")
+    assert len(out["outside"]) == 1 and out["outside"][0]["links"] == ["Review and approve"]
+    assert out["outside"][0]["text"].startswith("2 teams to approveReview and approve"), out["outside"]
 
 
 @needs_node
@@ -88,18 +86,14 @@ def test_an_area_name_with_markup_is_shown_as_text():
     name = '<b>Work</b> "x"'
     out = run(areas=[{"id": "work", "name": name, "href": ""}])
     assert out["outside"][0]["text"].startswith(
-        'Needs attention: The team of the ' + name + ' area has not been approved.'), out["outside"]
+        '1 team to approve: ' + name), out["outside"]
     assert not out["outside"][0]["hasHtml"]
 
 
 @needs_node
-def test_advanced_mode_notice_inside_the_area_is_unchanged():
+def test_advanced_mode_has_the_same_single_notice():
     out = run(mode="advanced")
-    assert out["outside"] == []
-    assert len(out["inside"]) == 2
-    for row in out["inside"]:
-        assert row["text"].startswith("Needs attention: A team has not been approved."), row
-        assert "Work area" not in row["text"] and "Review area" not in row["text"]
+    assert out == run(mode="simple")
 
 
 def test_the_new_key_exists_in_english_and_spanish_with_the_area_placeholder():

@@ -1,8 +1,9 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Pure view data helpers for Offices; no DOM, storage, or network access.
-import { t } from "../../js/i18n.js";
+import { currentLanguage, t } from "../../js/i18n.js";
 import { knownAppName } from "../../js/app-names.js";
+import { teamThreadHref } from "../../js/route.js";
 
 export const POLL_MS = 4000;
 export const LEVEL_TEXT = Object.freeze({
@@ -56,6 +57,24 @@ export function stateText(state, serverLabel) {
   return typeof serverLabel === "string" && serverLabel ? serverLabel : t("ext.offices.member.free");
 }
 
+// OFA-T10: the page never shows an internal name. `menu_writer` reads "Menu writer"; the raw name stays inside «Details».
+export function declarationName(value) {
+  const title = String(value || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
+  return title ? title[0].toUpperCase() + title.slice(1) : "";
+}
+
+// The name a person gave stays as written; a value that is the id itself, or looks like one (snake_case, kebab-case), is spelled out.
+export function displayName(name, id, fallback) {
+  const text = typeof name === "string" ? name.trim() : "";
+  if (!text) return fallback;
+  return text === id || /^[a-z0-9]+(?:[_-]+[a-z0-9]+)+$/.test(text) ? declarationName(text) : text;
+}
+
+// "Menu and Shopping" in the language of the page.
+export function joinNames(names) {
+  return new Intl.ListFormat(currentLanguage(), { type: "conjunction" }).format(names);
+}
+
 export function levelText(value) {
   return LEVEL_TEXT[value || "none"] || LEVEL_TEXT.none;
 }
@@ -67,6 +86,14 @@ export function levelText(value) {
 export function appNameFromModel(modelId) {
   const family = /^[a-z]+/.exec(String(modelId || "").trim().toLowerCase());
   return family ? knownAppName(family[0]) : "";
+}
+
+// Who can cover an area, by the names people know. The server's sentence carries internal names, so only «Details» shows it.
+export function coverageText(requirement) {
+  if (!requirement || requirement.covered === false) return "";
+  const apps = (Array.isArray(requirement.by) ? requirement.by : [])
+    .map((item) => (item?.kind === "mock" ? "Mock" : knownAppName(item?.id) || appNameFromModel(item?.id))).filter(Boolean);
+  return apps.length ? t("ext.offices.coverage", { apps: [...new Set(apps)].join(", ") }) : "";
 }
 
 export function memberLine(member, mode = "advanced") {
@@ -110,12 +137,99 @@ export function sceneTargets(offices) {
   return offices.map((office) => office?.id).filter((id) => typeof id === "string" && id.length > 0);
 }
 
-// The header says «Lista» only when the office itself is fine and no area of the scene is degraded (a team waiting
-// for its approval counts; OfficeServices.get only counts the packages).
+// False when the office reports a fault or any area of the scene is degraded (a team waiting for its approval counts;
+// OfficeServices.get only counts the packages).
 export function officeWorks(office, scene) {
   if (office?.state && office.state !== "ok") return false;
   const areas = Array.isArray(scene?.areas) ? scene.areas : [];
   return !areas.some((area) => Array.isArray(area?.degraded) && area.degraded.length > 0);
+}
+
+const STEP_TEXT = Object.freeze({
+  requirement_missing: "ext.offices.step.connect_app",
+  installed_bundle_changed: "ext.offices.step.changed",
+  bundle_not_installed: "ext.offices.step.not_installed",
+  office: "ext.offices.step.office",
+  review: "ext.offices.state.review",
+});
+
+const isDegraded = (area, code) => Array.isArray(area?.degraded) && area.degraded.some((entry) => entry?.code === code);
+
+// "Text: Menu and Shopping", or only the text when one of the areas has no name to say.
+const withNames = (text, names) => names.length > 0 && names.every(Boolean)
+  ? t("ext.offices.notice.named", { text, areas: joinNames(names) }) : text;
+
+// The server gives the address with the raw id of the version; the page writes it as its own route does.
+const TEAM_HREF = "#new/team/";
+const teamHref = (href) => (href?.startsWith(TEAM_HREF) ? teamThreadHref(href.slice(TEAM_HREF.length)) : href);
+
+// Every team that waits for its approval. The scene is the fresher read; an area it does not carry is read from the detail.
+function teamsToApprove(areas, detail) {
+  const teams = areas.filter((area) => isDegraded(area, "team_not_approved")).map((area) => ({
+    areaId: area.id,
+    name: displayName(area.name, area.id, ""),
+    href: teamHref(degradedAction(area.degraded.find((entry) => entry?.code === "team_not_approved")).href),
+  }));
+  const inScene = new Set(areas.map((area) => area?.id));
+  for (const area of Array.isArray(detail?.areas) ? detail.areas : []) {
+    const status = area?.team?.status;
+    if (!status || status === "approved" || inScene.has(area.id)) continue;
+    teams.push({
+      areaId: area.id,
+      name: displayName(area.name, area.id, ""),
+      href: area.team.version_id ? teamThreadHref(area.team.version_id) : null,
+    });
+  }
+  return teams;
+}
+
+// What else is missing: one step for each kind, with the areas that need it.
+function otherSteps(areas, scene, office) {
+  const steps = new Map();
+  const add = (code, action, name) => {
+    const step = steps.get(code) || { code, ...action, names: [] };
+    if (name !== null) step.names.push(name);
+    steps.set(code, step);
+  };
+  for (const area of areas) {
+    const name = displayName(area?.name, area?.id, "");
+    for (const entry of Array.isArray(area?.degraded) ? area.degraded : []) {
+      if (entry?.code !== "team_not_approved") add(String(entry?.code || ""), degradedAction(entry), name);
+    }
+  }
+  if (!steps.size && !officeWorks({ state: scene.office?.state || office?.state }, null)) {
+    add("office", { label: t("ext.offices.fix.reimport"), href: null, action: "reimport" }, null);
+  }
+  const review = { label: t("ext.offices.fix.open_review"), href: "#pending", action: null };
+  for (const area of areas) if (area?.state === "review") add("review", review, displayName(area.name, area.id, ""));
+  if (scene.orchestrator?.state === "review") add("review", review, t("ext.offices.coordination"));
+  return [...steps.values()].map(({ names, ...step }) => ({
+    ...step, text: withNames(t(Object.hasOwn(STEP_TEXT, step.code) ? STEP_TEXT[step.code] : "ext.offices.step.other"), names),
+  }));
+}
+
+const isWorking = (scene, areas) => scene.orchestrator?.state === "doing" || areas.some((area) => area?.state === "doing"
+  || (Array.isArray(area?.members) && area.members.some((member) => member?.state === "doing")));
+
+const teamsLabel = (count) => (count === 1 ? t("ext.offices.status.approve_one") : t("ext.offices.status.approve_many", { count }));
+
+// OFA-T10: the ONE state of an office and its next step. The first that applies wins: offline, loading, working, teams to
+// approve, another step missing, ready. `teams` and `steps` say everything that is missing, whatever the state; `next` is
+// "approve", "step", "ask" (give it a job) or "" when there is nothing to do but wait.
+export function officeStatus(office, scene, detail, { offline = false } = {}) {
+  const areas = Array.isArray(scene?.areas) ? scene.areas : [];
+  const teams = scene ? teamsToApprove(areas, detail) : [];
+  const steps = scene ? otherSteps(areas, scene, office) : [];
+  const state = (kind, label, next) => ({ kind, label, next, teams, steps,
+    teamsText: teams.length ? withNames(teamsLabel(teams.length), teams.map((team) => team.name)) : "" });
+  if (offline) return state("offline", t("ext.offices.offline"), "");
+  if (!scene) return state("loading", t("ext.offices.loading_state"), "");
+  if (isWorking(scene, areas)) return state("working", t("ext.offices.status.working"), "ask");
+  if (teams.length) return state("approve", teamsLabel(teams.length), "approve");
+  if (steps.length) {
+    return state("step", steps.length === 1 ? t("ext.offices.status.step_one") : t("ext.offices.status.step_many", { count: steps.length }), "step");
+  }
+  return state("ready", t("ext.offices.status.ready"), "ask");
 }
 
 export function officeRows(scene, requirements, mode = "advanced") {
@@ -128,6 +242,7 @@ export function officeRows(scene, requirements, mode = "advanced") {
     key: "coordinator",
     kind: "orchestrator",
     name: t("ext.offices.coordination"),
+    title: t("ext.offices.coordination"),
     label: stateText(orchestrator.state || "idle", orchestrator.label),
     state: orchestrator.state || "idle",
     plan: orchestrator.plan || null,
@@ -139,8 +254,12 @@ export function officeRows(scene, requirements, mode = "advanced") {
       kind: "area",
       id: area.id,
       name: area.name || t("ext.offices.area.default"),
-      label: stateText(area.state || "idle", area.label),
+      title: displayName(area.name, area.id, t("ext.offices.area.default")),
+      // A team that nobody approved cannot take a job, so its area is never shown as free.
+      label: isDegraded(area, "team_not_approved") ? t("ext.offices.area.needs_approval") : stateText(area.state || "idle", area.label),
       state: area.state || "idle",
+      bundle: typeof area.bundle === "string" ? area.bundle : "",
+      coverage: coverageText(requirement),
       level: levelText(area.data_class),
       requirementText: typeof requirement?.text === "string" ? requirement.text : "",
       degraded: Array.isArray(area.degraded) ? area.degraded : [],
@@ -150,7 +269,10 @@ export function officeRows(scene, requirements, mode = "advanced") {
       rows.push({
         key: "member:" + area.id + ":" + member.id,
         kind: "member",
+        areaId: area.id,
+        id: typeof member.id === "string" ? member.id : "",
         name: member.name || t("ext.offices.member.default"),
+        title: displayName(member.name, member.id, t("ext.offices.member.default")),
         line: memberLine(member, mode),
         label: stateText(member.state || "idle", member.label),
         state: member.state || "idle",

@@ -8,7 +8,7 @@ export const HELP = {
     "hint": "See your offices, their areas, and the status of each role.",
     "more": [
       "The coordinator, teams, and their areas show the status reported by the app.",
-      "Notices show what is missing and how to fix it. The list updates every four seconds.",
+      "One notice for each office shows what is missing and how to fix it. The list updates every four seconds.",
       "Team permissions are declarations, not guarantees of what a team can do."
     ]
   },
@@ -22,17 +22,17 @@ export const HELP = {
   },
   "offices.member_state": {
     "title": "Role status",
-    "hint": "The status shows what each agent or person is doing now.",
+    "hint": "The status shows what each role is doing now.",
     "more": [
-      "Available means there is no active work for that role.",
+      "Not working now means there is no active work for that role.",
       "The status changes when new data arrives."
     ]
   },
   "offices.degraded": {
-    "title": "Office needs attention",
-    "hint": "The notice explains what is missing and how to fix it.",
+    "title": "What is missing",
+    "hint": "The notice gathers everything the office is missing and how to fix it.",
     "more": [
-      "A team may need approval, or an area may need an agent.",
+      "Each team is reviewed and approved on its own. An area may also need a connected app.",
       "If an office changed, review the notice and import it again."
     ]
   },
@@ -107,7 +107,7 @@ export const HELP = {
     "title": "Include code",
     "hint": "Custom code is included only when exporting in advanced mode.",
     "more": [
-      "The file may contain instructions that an active agent can run.",
+      "The file may contain instructions that an active app can run.",
       "Review the code before sharing the file."
     ]
   },
@@ -156,7 +156,7 @@ export const HELP = {
     "title": "Include code in the package",
     "hint": "Custom code is included only in advanced mode and only if you accept the risks.",
     "more": [
-      "The file may contain instructions that an active agent can run.",
+      "The file may contain instructions that an active app can run.",
       "Draft again after changing this option so the card matches it."
     ]
   },
@@ -169,10 +169,10 @@ export const HELP = {
     ]
   },
   "offices.ask": {
-    "title": "Ask the office",
+    "title": "Ask for a job",
     "hint": "Open New chat with this office selected.",
     "more": [
-      "Ask the office lets the coordinator prepare a draft plan.",
+      "Ask for a job lets the coordinator prepare a draft plan.",
       "Ask this area opens its options in Single session.",
       "Opening this screen does not save or run anything."
     ]

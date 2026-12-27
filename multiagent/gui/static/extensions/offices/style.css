@@ -43,6 +43,11 @@
   box-shadow: var(--shadow);
 }
 
+.offices-menu-item {
+  display: grid;
+  min-width: 0;
+}
+
 .offices-menu button {
   min-height: var(--target);
   border: 0;
@@ -101,12 +106,14 @@
   overflow-wrap: anywhere;
 }
 
-.offices-office-state.is-ok {
+.offices-office-state.is-ready,
+.offices-office-state.is-working {
   color: var(--ok);
 }
 
-.offices-office-state.is-degraded,
-.offices-degraded {
+.offices-office-state.is-approve,
+.offices-office-state.is-step,
+.offices-office-state.is-offline {
   color: var(--warn);
 }
 
@@ -144,25 +151,49 @@
   color: var(--muted);
 }
 
-.offices-degraded-list {
+/* The one notice of an office: everything that is missing, each with its way to fix it. */
+.offices-degraded {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 8px;
   min-width: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
+  margin: 8px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--warn);
+  border-radius: 8px;
 }
 
-.offices-degraded {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
+.offices-degraded p,
+.offices-empty p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.offices-degraded .btn {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.offices-step {
+  display: grid;
+  justify-items: start;
   gap: 8px;
+  min-width: 0;
+}
+
+.offices-details,
+.offices-import-technical {
   min-width: 0;
   overflow-wrap: anywhere;
 }
 
-.offices-degraded code {
+.offices-details > summary,
+.offices-import-technical > summary {
+  cursor: pointer;
+}
+
+.offices-details code {
   max-width: 100%;
   overflow-wrap: anywhere;
 }
@@ -251,6 +282,7 @@
 }
 
 .offices-import-areas,
+.offices-import-summary,
 .offices-import-warnings {
   display: grid;
   gap: 8px;
@@ -305,10 +337,6 @@
 /* The question to remove an area sits right after its fold, at the area's indent. */
 .offices-rows > .offices-remove-confirm {
   margin: 0 0 10px 12px;
-}
-
-.offices-team-notices {
-  margin-top: 8px;
 }
 
 .offices-privacy,

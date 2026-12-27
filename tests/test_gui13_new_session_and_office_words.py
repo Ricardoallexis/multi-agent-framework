@@ -24,12 +24,12 @@ STATES = ["idle", "done", "cancelled", "failed", "review", "changes", "doing", "
 CODES = ["installed_bundle_changed", "bundle_not_installed", "team_not_approved", "requirement_missing"]
 NEW_KEYS = [f"ext.offices.state.{s}" for s in STATES if s not in ("idle", "ready")] + [
     "ext.offices.fix.reimport", "ext.offices.fix.approve_team", "ext.offices.fix.connect_agent"]
-ENGLISH_STATES = {"idle": "Available", "done": "Done", "cancelled": "Cancelled", "failed": "Failed",
+ENGLISH_STATES = {"idle": "Not working now", "done": "Done", "cancelled": "Cancelled", "failed": "Failed",
                   "review": "Waiting for your review", "changes": "Changes requested", "doing": "In progress",
                   "todo": "Not started", "blocked": "Blocked", "ready": "Ready"}
 SPANISH_FROM_LABELS = {"done": "Terminada", "cancelled": "Cancelada", "failed": "Falló", "review": "Espera tu revisión",
                        "changes": "Cambios pedidos", "doing": "En curso", "todo": "Pendiente", "blocked": "Bloqueada",
-                       "ready": "Lista", "idle": "Libre"}
+                       "ready": "Lista", "idle": "Sin trabajo ahora"}
 
 
 def run_node(script: str):
@@ -88,10 +88,10 @@ def test_states_are_shown_by_state_not_by_the_server_text(language):
     """)
     coordinator, area, *members = out
     if language == "es":
-        assert [coordinator, area] == ["Libre", "Espera tu revisión"]
+        assert [coordinator, area] == ["Sin trabajo ahora", "Espera tu revisión"]
         assert members == [SPANISH_FROM_LABELS[s] for s in STATES]
     else:
-        assert [coordinator, area] == ["Available", "Waiting for your review"]
+        assert [coordinator, area] == ["Not working now", "Waiting for your review"]
         assert members == [ENGLISH_STATES[s] for s in STATES]
         assert "SERVER" not in out and "Libre" not in out
         assert not any(re.search(r"[áéíóúñ]", label) for label in out)
@@ -105,7 +105,7 @@ def test_an_unknown_state_keeps_the_server_label_and_none_means_free():
         areas: [{ id: "a", state: "weird", label: "", members: [{ id: "x" }] }] }, null);
       console.log(JSON.stringify(rows.map((r) => r.label)));
     """)
-    assert out == ["Raro", "Available", "Available"]
+    assert out == ["Raro", "Not working now", "Not working now"]
 
 
 @needs_node
@@ -127,9 +127,9 @@ def test_fixes_are_shown_by_code_and_keep_href_and_action(language):
         (None, "reimport"), (None, "reimport"), ("#new/team/v1", None), ("#apps", None), ("#x", None), (None, None)]
     assert labels[4] == "Texto del servidor" and labels[5] == ""
     if language == "es":
-        assert labels[:4] == ["Reimportar la oficina", "Reimportar la oficina", "Aprobar equipo", "Conectar un agente"]
+        assert labels[:4] == ["Reimportar la oficina", "Reimportar la oficina", "Revisar y aprobar", "Conectar una app"]
     else:
-        assert labels[:4] == ["Reimport the office", "Reimport the office", "Approve the team", "Connect an agent"]
+        assert labels[:4] == ["Reimport the office", "Reimport the office", "Review and approve", "Connect an app"]
 
 
 def _dictionaries():

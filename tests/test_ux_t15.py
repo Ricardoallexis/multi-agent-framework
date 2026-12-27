@@ -39,7 +39,7 @@ def run_node(body: str) -> dict:
 
 
 @needs_node
-def test_empty_list_opens_import_and_a_loaded_office_has_plan_tabs():
+def test_empty_list_keeps_import_closed_and_a_loaded_office_has_plan_tabs():
     out = run_node(r"""
       document.addEventListener = () => {};
       document.removeEventListener = () => {};
@@ -61,9 +61,13 @@ def test_empty_list_opens_import_and_a_loaded_office_has_plan_tabs():
       const find = (root, cls) => allElements(root).filter((n) => hasClass(n, cls));
       const root = document.createElement("div");
       render(html`<${OfficesView} token="token" route=${null} />`, root);
-      await waitUntil(() => find(root, "offices-empty").length > 0 && find(root, "offices-importer").length > 0);
-      const empty = { importer: find(root, "offices-importer").length,
-        primary: allElements(root).filter((n) => n.localName === "button" && hasClass(n, "btn") && !hasClass(n, "secondary")).length };
+      await waitUntil(() => find(root, "offices-empty").length > 0);
+      await new Promise((resolve) => setTimeout(resolve, 30));
+      const empty = { openedByItself: find(root, "offices-importer").length };          // OFA-T10: the actions are seen first
+      find(root, "offices-import-entry")[0].childNodes.find((n) => n.localName === "button").emit("click");
+      await waitUntil(() => find(root, "offices-importer").length > 0);
+      Object.assign(empty, { importer: find(root, "offices-importer").length,
+        primary: allElements(root).filter((n) => n.localName === "button" && hasClass(n, "btn") && !hasClass(n, "secondary")).length });
       allElements(find(root, "offices-importer")[0]).find((n) => n.localName === "button" && n.textContent.trim() === "Cancel").emit("click");
       await waitUntil(() => find(root, "offices-importer").length === 0 && find(root, "offices-empty").length > 0);
       await new Promise((resolve) => setTimeout(resolve, 30));
@@ -88,7 +92,7 @@ def test_empty_list_opens_import_and_a_loaded_office_has_plan_tabs():
       console.log(JSON.stringify({ empty, withoutPlan, tabs, firstOfMany }));
       render(null, root);
     """)
-    assert out["empty"]["importer"] == 1
+    assert out["empty"]["openedByItself"] == 0 and out["empty"]["importer"] == 1
     assert out["empty"]["closedAfterCancel"] and out["empty"]["reopened"]
     assert out["empty"]["primary"] <= 1
     assert out["withoutPlan"] == 0
@@ -100,7 +104,7 @@ def test_empty_list_opens_import_and_a_loaded_office_has_plan_tabs():
 
 
 @needs_node
-def test_simple_actions_are_in_keyboard_menus_and_advanced_actions_stay_visible():
+def test_actions_are_in_keyboard_menus_in_both_modes():
     out = run_node(r"""
       document.addEventListener = () => {};
       document.removeEventListener = () => {};
@@ -137,9 +141,9 @@ def test_simple_actions_are_in_keyboard_menus_and_advanced_actions_stay_visible(
       const officeActions = find(root, "offices-office-actions")[0];
       const area = find(root, "offices-area")[0];
       const simple = { officeButtons: buttons(officeActions).filter((n) => hasClass(n, "btn")).map((n) => n.textContent.trim()),
-        approve: allElements(root).filter((n) => n.localName === "a" && n.textContent.trim() === "Approve the team").length,
+        approve: allElements(root).filter((n) => n.localName === "a" && n.textContent.trim() === "Review and approve Work").length,
         areaTag: area.localName, areaOpen: area.hasAttribute("open"), ask: allElements(area).some((n) => n.localName === "a" && n.textContent.trim() === "Ask this area") };
-      // Both team notices stay in sight in simple mode, outside the folded areas: one with its link, one in plain text.
+      // OFA-T10: one notice for both teams, in sight outside the folded areas, with a link for the team that has an address.
       simple.teamNotices = find(root, "offices-degraded").filter(outsideFold).map((n) => ({ text: n.textContent.trim(),
         links: allElements(n).filter((child) => child.localName === "a").map((child) => child.textContent.trim()) }));
       // A person reaches «⋯» with Tab and presses Enter: the focus is on «⋯» when the menu opens.
@@ -179,19 +183,23 @@ def test_simple_actions_are_in_keyboard_menus_and_advanced_actions_stay_visible(
       await waitUntil(() => find(root, "offices-area").length > 0);
       const advanced = { office: buttons(find(root, "offices-office-actions")[0]).filter((n) => hasClass(n, "btn")).map((n) => n.textContent.trim()),
         areaTag: find(root, "offices-area")[0].localName,
-        area: buttons(find(root, "offices-area")[0]).filter((n) => hasClass(n, "btn")).map((n) => n.textContent.trim()) };
+        area: buttons(find(root, "offices-area")[0]).filter((n) => hasClass(n, "btn")).map((n) => n.textContent.trim()), menus: [] };
+      for (const more of find(root, "offices-more")) {
+        more.emit("click");
+        await waitUntil(() => find(root, "offices-menu").length > 0);
+        advanced.menus.push(allElements(find(root, "offices-menu")[0]).filter((n) => n.getAttribute("role") === "menuitem").map((n) => n.textContent.trim()));
+        more.emit("click");
+        await waitUntil(() => find(root, "offices-menu").length === 0);
+      }
       console.log(JSON.stringify({ simple, advanced }));
       render(null, root);
     """)
     simple, advanced = out["simple"], out["advanced"]
     assert simple["officeButtons"] == ["Add an area", "⋯"]
     assert simple["approve"] == 1
-    # UX-T21: each notice names its area; the sentence is compared whole, then the link text and the help follow it.
-    notices = [("Needs attention: The team of the Work area has not been approved.", ["Approve the team"]),
-               ("Needs attention: The team of the Review area has not been approved.", [])]
-    assert [(row["text"].startswith(sentence + "".join(links)), row["links"]) for row, (sentence, links) in
-            zip(simple["teamNotices"], notices)] == [(True, ["Approve the team"]), (True, [])], simple["teamNotices"]
-    assert len(simple["teamNotices"]) == 2
+    # UX-T21 / OFA-T10: the notice names every area, then the link text and the help follow the sentence.
+    assert len(simple["teamNotices"]) == 1 and simple["teamNotices"][0]["links"] == ["Review and approve Work"]
+    assert simple["teamNotices"][0]["text"].startswith("2 teams to approve: Work and ReviewReview and approve Work"), simple["teamNotices"]
     assert simple["areaTag"] == "details" and not simple["areaOpen"] and simple["ask"]
     assert simple["items"] == ["Export office", "Prepare the export with the assistant", "Import again", "Privacy", "Remove"]
     assert simple["focusOnOpen"] == "Export office"
@@ -200,9 +208,9 @@ def test_simple_actions_are_in_keyboard_menus_and_advanced_actions_stay_visible(
     assert simple["areaItems"] == ["Export area", "Remove"]
     assert simple["areaConfirm"]["outside"] and simple["areaConfirm"]["afterArea"], simple["areaConfirm"]
     assert "data is kept" in simple["areaConfirm"]["text"]
-    assert advanced["areaTag"] == "div"
-    assert all(label in advanced["office"] for label in ["Export office", "Import again", "Add an area", "Privacy", "Remove"])
-    assert all(label in advanced["area"] for label in ["Export area", "Remove"])
+    # OFA-T10: advanced mode folds the areas and keeps every action in the same menus.
+    assert advanced["areaTag"] == "details" and advanced["office"] == simple["officeButtons"] and advanced["area"] == ["⋯"]
+    assert advanced["menus"] == [simple["areaItems"], simple["areaItems"], simple["items"]]
 
 
 @needs_edge

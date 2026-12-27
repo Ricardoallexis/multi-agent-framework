@@ -196,11 +196,11 @@ def test_office_rows_from_a_scene():
     """)
     assert out == {
         "rows": [
-            ["orchestrator", "Coordinación", "Libre", "", ""],
-            ["area", "Área uno", "Libre", "", "Lo puedes cubrir con A o con B"],
-            ["member", "local_default", "Libre", "Modelo: local_default", ""],
-            ["area", "Área dos", "Libre", "", "Te falta un agente que pueda trabajar con archivos"],
-            ["member", "Responsable", "Libre", "persona: Responsable", ""],
+            ["orchestrator", "Coordinación", "Sin trabajo ahora", "", ""],
+            ["area", "Área uno", "Sin trabajo ahora", "", "Lo puedes cubrir con A o con B"],
+            ["member", "local_default", "Sin trabajo ahora", "Modelo: local_default", ""],
+            ["area", "Área dos", "Sin trabajo ahora", "", "Te falta un agente que pueda trabajar con archivos"],
+            ["member", "Responsable", "Sin trabajo ahora", "persona: Responsable", ""],
         ],
         "agent": "Modelo: local_default",
         "person": "persona: Responsable",
@@ -248,8 +248,8 @@ def test_degraded_actions():
       console.log(JSON.stringify(entries.map(degradedAction)));
     """)
     assert out == [
-        {"label": "Aprobar equipo", "href": "#new/team/v-1", "action": None},
-        {"label": "Conectar un agente", "href": "#apps", "action": None},
+        {"label": "Revisar y aprobar", "href": "#new/team/v-1", "action": None},
+        {"label": "Conectar una app", "href": "#apps", "action": None},
         {"label": "Reimportar la oficina", "href": None, "action": "reimport"},
     ]
 

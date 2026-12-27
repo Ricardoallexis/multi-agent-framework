@@ -8,7 +8,7 @@ import { currentMode, onModeChange } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { isRegisteredView, registerHelp, registerView, subscribeRegistry } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
-import { officeHref, planThreadHref, routeHref, teamThreadHref } from "../../js/route.js";
+import { officeHref, planThreadHref, routeHref } from "../../js/route.js";
 import { HELP } from "./help.js";
 import { ImportOffice, exportOffice, hasRememberedStage } from "./import.js";
 import { ExportAssistant, assistantHeld } from "./export-assistant.js";
@@ -16,10 +16,9 @@ import { errorText, exportDownloadedText, exportFileName, exportWarningText, inc
 import { PrivacyPanel } from "./privacy.js";
 import {
   createScenePoller,
-  degradedAction,
   degradedMessage,
   officeRows,
-  officeWorks,
+  officeStatus,
   sceneTargets,
 } from "./model.js";
 
@@ -30,33 +29,32 @@ const officePath = (id) => LIST_PATH + "/" + encodeURIComponent(id);
 const scenePath = (id) => officePath(id) + "/scene";
 const requestError = (error, fallbackKey) => (error && error.message) || t(fallbackKey);
 
-function fixHref(entry, action) {
-  const prefix = "#new/team/";
-  if (entry.code === "team_not_approved" && action.href?.startsWith(prefix)) {
-    return teamThreadHref(action.href.slice(prefix.length));
-  }
-  return action.href;
+// The ONE notice of an office: everything that is missing, with a link for each team (nothing approves several at once) and the
+// way to fix each other step. Only the first one is the main button, and only when it is the office's next step.
+function MissingNotice({ status, scope, busy, onImport }) {
+  const { teams, steps, teamsText, next } = status;
+  if (!teams.length && !steps.length) return null;
+  const firstTeam = teams.find((team) => team.href);
+  const style = (isFirst) => "btn small" + (isFirst ? "" : " secondary");
+  return html`<div class="offices-degraded">
+    ${teams.length > 0 && html`<p>${teamsText}</p>
+      ${firstTeam && html`<div class="offices-actions">${teams.filter((team) => team.href).map((team) => html`<a key=${team.areaId}
+        class=${style(next === "approve" && team === firstTeam)} href=${team.href} ...${helpFor("offices.degraded", { scope })}>
+        ${teams.length > 1 && team.name ? t("ext.offices.fix.approve_named", { area: team.name }) : t("ext.offices.fix.approve_team")}</a>`)}</div>`}`}
+    ${steps.map((step, index) => html`<div key=${step.code} class="offices-step">
+      <p>${step.text}</p>
+      ${step.href ? html`<a class=${style(next === "step" && index === 0)} href=${step.href} ...${helpFor("offices.degraded", { scope })}>${step.label}</a>`
+        : step.action === "reimport" ? html`<button type="button" class=${style(next === "step" && index === 0)} disabled=${busy}
+          ...${helpFor("offices.degraded", { scope })} onClick=${() => onImport()}>${step.label}</button>` : null}
+    </div>`)}
+    <${Help} topic="offices.degraded" compact=${true} scope=${scope} />
+  </div>`;
 }
 
-function DegradedLine({ entry, simple, areaName = "" }) {
-  const action = degradedAction(entry);
-  const href = fixHref(entry, action);
-  // An area with a name of its own says whose team it is; one without keeps the plain sentence, never «the Area area».
-  const message = entry.code === "team_not_approved" && areaName
-    ? t("ext.offices.team_not_approved_area", { area: areaName }) : degradedMessage(entry.code);
-  return html`<li class="offices-degraded">
-    <span>${t("ext.offices.degraded.prefix", { message })}</span>
-    ${!simple && html`<code class="small">${entry.code}</code>`}
-    ${href ? html`<a class="btn secondary small" href=${href} ...${helpFor("offices.degraded")}>${action.label}</a>`
-      : action.action === "reimport" ? html`<span class="muted small">${action.label}</span>` : null}
-    <${Help} topic="offices.degraded" compact=${true} />
-  </li>`;
-}
-
-function OfficeAskButton({ officeId, area = null }) {
+function OfficeAskButton({ officeId, area = null, primary = false }) {
   const scope = area ? "area-" + officeId + "-" + area : "office-" + officeId;
   return html`<div class="offices-session-action">
-    <a class="btn secondary small" href=${officeHref(officeId, area)} ...${helpFor("offices.ask", { scope })}>
+    <a class=${"btn small" + (primary ? "" : " secondary")} href=${officeHref(officeId, area)} ...${helpFor("offices.ask", { scope })}>
       ${area ? t("ext.offices.ask.area") : t("ext.offices.ask.office")}</a>
     <${Help} topic="offices.ask" compact=${true} scope=${scope} />
   </div>`;
@@ -79,9 +77,12 @@ function ActionMenu({ scope, items, disabled }) {
       onClick=${() => setOpen((value) => !value)}>⋯</button>
     <${Help} topic="offices.more" compact=${true} scope=${scope + "-more"} />
     ${open && html`<div class="offices-menu" role="menu">
-      ${items.map((item, index) => html`<button key=${item.label} ref=${index === 0 ? firstItem : null} type="button"
-        role="menuitem" disabled=${disabled} ...${item.help || helpFor("offices.more", { scope: scope + "-more" })}
-        onClick=${() => { close(); item.run(); }}>${item.label}</button>`)}
+      ${items.map((item, index) => html`<div key=${item.label} class="offices-menu-item" role="none">
+        <button ref=${index === 0 ? firstItem : null} type="button" role="menuitem" disabled=${disabled}
+          ...${item.help || helpFor("offices.more", { scope: scope + "-more" })}
+          onClick=${() => { close(); item.run(); }}>${item.label}</button>
+        ${item.hint}
+      </div>`)}
     </div>`}
   </div>`;
 }
@@ -91,14 +92,26 @@ function AreaBlock({ children }) {
   return children;
 }
 
+// Advanced mode: the internal names, the model of each member and the server's own words, folded away under each area.
+function AreaDetails({ row, members }) {
+  return html`<details class="offices-details">
+    <summary>${t("ext.offices.details")}</summary>
+    <p class="offices-meta">${t("ext.offices.details.id")}: <code>${row.id}</code></p>
+    ${row.bundle && html`<p class="offices-meta">${t("ext.offices.details.package")}: <code>${row.bundle}</code></p>`}
+    ${row.requirementText && html`<p class="offices-meta">${row.requirementText}</p>`}
+    ${row.degraded.map((entry) => html`<p key=${entry.code} class="offices-meta">${entry.code === "team_not_approved"
+      ? t("ext.offices.team_not_approved_area", { area: row.title }) : degradedMessage(entry.code)} <code>${entry.code}</code></p>`)}
+    ${members.map((member) => html`<p key=${member.key} class="offices-meta"><code>${member.id || member.name}</code> · ${member.line}</p>`)}
+  </details>`;
+}
+
 function OfficeCard({ office, detail, detailError, scene, offline, token, onImport, onChanged, privacyOpenFor, mode }) {
-  const rows = officeRows(scene, detail?.requirements, mode);
+  const rows = officeRows(scene, detail?.requirements, "simple");
   const simple = mode === "simple";
-  // Simple mode: a team waiting for approval is said in plain words beside the office actions, outside the folded areas,
-  // with its «Approve the team» link when the scene gives one and as plain text when it does not.
-  const areaNames = new Map((Array.isArray(scene?.areas) ? scene.areas : []).map((area) => [area.id, typeof area.name === "string" ? area.name.trim() : ""]));
-  const teamNotices = simple ? rows.filter((row) => row.kind === "area").flatMap((row) => row.degraded
-    .filter((entry) => entry.code === "team_not_approved").map((entry, index) => ({ key: row.id + ":" + index, entry, areaName: areaNames.get(row.id) || "" }))) : [];
+  const status = officeStatus(office, scene, detail, { offline });
+  // The model behind each member is an internal name: only «Details» reads it.
+  const technical = simple ? [] : officeRows(scene, detail?.requirements, mode).filter((row) => row.kind === "member");
+  const asksFirst = status.next === "ask";
   const [busy, setBusy] = useState(false);
   const [includeCode, setIncludeCode] = useState(false);
   const [message, setMessage] = useState(null);
@@ -160,112 +173,64 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
   return html`<article class="offices-card" aria-label=${office.name}>
     <div class="offices-card-head">
       <p class="offices-title">${office.name}</p>
-      <span class=${"offices-office-state" + (officeWorks(office, scene) ? " is-ok" : " is-degraded")}>
-        ${officeWorks(office, scene) ? t("ext.offices.state.ready") : t("ext.offices.state.degraded")}
-      </span>
+      <span class=${"offices-office-state is-" + status.kind} role="status">${status.label}</span>
     </div>
-    <${OfficeAskButton} officeId=${office.id} />
     ${detailError && html`<p class="message error small" role="alert">${detailError}</p>`}
-    ${offline && html`<p class="message error small" role="status">${t("ext.offices.offline")}</p>`}
-    ${!scene && !offline && !detailError && html`<p class="muted small" role="status">${t("ext.offices.loading_state")}</p>`}
+    <${MissingNotice} status=${status} scope=${officeScope} busy=${busy} onImport=${() => onImport({ reimport: office.id })} />
+    <${OfficeAskButton} officeId=${office.id} primary=${asksFirst} />
     ${scene && html`<div class="offices-rows">
       ${rows.map((row) => row.kind === "orchestrator"
         ? html`<div key=${row.key} class="offices-row offices-coordinator">
             <div class="offices-row-main">
-              <strong>${row.name}</strong><span class="offices-state">${row.label}</span>
+              <strong>${row.title}</strong><span class="offices-state">${row.label}</span>
             </div>
             ${row.plan && html`<p class="offices-meta">${t("ext.offices.plan.summary", { tasks: row.plan.tasks })} ·
               <a href=${planThreadHref(row.plan.proposal_id)} ...${helpFor("offices.plan")}>${t("ext.offices.plan.open")}</a></p>
               <${Help} topic="offices.plan" compact=${true} />`}
             <${Help} topic="offices.member_state" compact=${true} />
           </div>`
-        : row.kind === "area"
-          ? simple ? html`<${AreaBlock} key=${row.key}><details class="offices-row offices-area">
-              <summary class="offices-area-summary"><strong>${row.name}</strong><span class="offices-state">${row.label}</span>
+        : row.kind === "area" ? html`<${AreaBlock} key=${row.key}><details class="offices-row offices-area">
+              <summary class="offices-area-summary"><strong>${row.title}</strong><span class="offices-state">${row.label}</span>
                 <${OfficeAskButton} officeId=${office.id} area=${row.id} />
               </summary>
               <p class="offices-meta">${t("ext.offices.level.label")}: ${row.level}</p>
               <${Help} topic="offices.levels" compact=${true} />
-              ${row.requirementText && html`<p class="offices-meta">${row.requirementText}</p>`}
+              ${row.coverage && html`<p class="offices-meta">${row.coverage}</p>`}
               ${row.permissions && html`<p class="offices-meta">${row.permissions}</p><${Help} topic="offices.declared" compact=${true} />`}
               <${ActionMenu} scope=${officeScope + "-" + row.id} items=${[
-                { label: t("ext.offices.export.area"), help: helpFor("offices.export", { scope: officeScope + "-" + row.id }), run: () => doExport(row.id) },
-                { label: t("ext.offices.remove.button"), help: helpFor("offices.remove", { scope: officeScope + "-" + row.id }), run: () => setRemoving("area:" + row.id) },
+                { label: t("ext.offices.export.area"), run: () => doExport(row.id), help: helpFor("offices.export", { scope: officeScope + "-" + row.id }),
+                  hint: html`<${Help} topic="offices.export" compact=${true} scope=${officeScope + "-" + row.id} />` },
+                { label: t("ext.offices.remove.button"), run: () => setRemoving("area:" + row.id), help: helpFor("offices.remove", { scope: officeScope + "-" + row.id }),
+                  hint: html`<${Help} topic="offices.remove" compact=${true} scope=${officeScope + "-" + row.id} />` },
               ]} disabled=${busy} />
-              ${row.degraded.some((entry) => entry.code !== "team_not_approved") && html`<ul class="offices-degraded-list">
-                ${row.degraded.filter((entry) => entry.code !== "team_not_approved").map((entry) => html`<${DegradedLine} key=${entry.code} entry=${entry} simple=${simple} />`)}
-              </ul>`}
-              ${rows.filter((member) => member.kind === "member" && member.key.startsWith("member:" + row.id + ":"))
+              ${rows.filter((member) => member.kind === "member" && member.areaId === row.id)
                 .map((member) => html`<div key=${member.key} class="offices-row offices-member">
-                  <div class="offices-row-main"><strong>${member.name}</strong><span class="offices-state">${member.label}</span></div>
+                  <div class="offices-row-main"><strong>${member.title}</strong><span class="offices-state">${member.label}</span></div>
                   <p class="offices-meta">${member.line}</p>
                   <${Help} topic="offices.member_state" compact=${true} />
                 </div>`)}
+              ${!simple && html`<${AreaDetails} row=${row} members=${technical.filter((member) => member.areaId === row.id)} />`}
             </details>${removeConfirmation("area:" + row.id, row.id)}</${AreaBlock}>`
-          : html`<div key=${row.key} class="offices-row offices-area">
-              <div class="offices-row-main">
-                <strong>${row.name}</strong><span class="offices-state">${row.label}</span>
-              </div>
-              <p class="offices-meta">${t("ext.offices.level.label")}: ${row.level}</p>
-              <${Help} topic="offices.levels" compact=${true} />
-              ${row.requirementText && html`<p class="offices-meta">${row.requirementText}</p>`}
-              <${OfficeAskButton} officeId=${office.id} area=${row.id} />
-              ${row.permissions && html`<p class="offices-meta">${row.permissions}</p><${Help} topic="offices.declared" compact=${true} />`}
-              <div class="offices-actions">
-                <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.export", { scope: officeScope + "-" + row.id })}
-                  onClick=${() => doExport(row.id)}>${t("ext.offices.export.area")}</button>
-                <${Help} topic="offices.export" compact=${true} scope=${officeScope + "-" + row.id} />
-                <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.remove", { scope: officeScope + "-" + row.id })}
-                  onClick=${() => setRemoving("area:" + row.id)}>${t("ext.offices.remove.button")}</button>
-                <${Help} topic="offices.remove" compact=${true} scope=${officeScope + "-" + row.id} />
-              </div>
-              ${removeConfirmation("area:" + row.id, row.id)}
-              ${row.degraded.length > 0 && html`<ul class="offices-degraded-list">
-                ${row.degraded.map((entry) => html`<${DegradedLine} key=${entry.code} entry=${entry} simple=${simple} />`)}
-              </ul>`}
-            </div>`
-          : simple ? null : html`<div key=${row.key} class="offices-row offices-member">
-              <div class="offices-row-main">
-                <strong>${row.name}</strong><span class="offices-state">${row.label}</span>
-              </div>
-              <p class="offices-meta">${row.line}</p>
-              <${Help} topic="offices.member_state" compact=${true} />
-            </div>`)}
+          : null)}
     </div>`}
-    ${simple && scene && scene.truncated && html`<p class="muted small">${t("ext.offices.recent_data")}</p>`}
-    ${simple ? html`<div class="offices-actions offices-office-actions">
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: officeScope + "-add-area" })}
-        onClick=${() => onImport({ into: office.id })}>${t("ext.offices.add_area")}</button>
-      <${ActionMenu} scope=${officeScope} items=${[
-        { label: t("ext.offices.export.office"), help: helpFor("offices.export", { scope: officeScope }), run: () => doExport() },
-        { label: t("ext.offices.xa.entry"), help: helpFor("offices.export_assistant", { scope: officeScope }), run: () => setAssistantOpen((open) => !open) },
-        { label: t("ext.offices.reimport"), help: helpFor("offices.import_office", { scope: officeScope }), run: () => onImport({ reimport: office.id }) },
-        { label: t("ext.offices.privacy.button"), help: helpFor("offices.privacy", { scope: officeScope }), run: () => setPrivacyOpen((open) => !open) },
-        { label: t("ext.offices.remove.button"), help: helpFor("offices.remove", { scope: officeScope }), run: () => setRemoving("office") },
-      ]} disabled=${busy} />
-    </div>
-    ${teamNotices.length > 0 && html`<ul class="offices-degraded-list offices-team-notices">
-      ${teamNotices.map(({ key, entry, areaName }) => html`<${DegradedLine} key=${key} entry=${entry} simple=${simple} areaName=${areaName} />`)}
-    </ul>`}` : html`    <div class="offices-actions offices-office-actions">
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.export", { scope: officeScope })}
-        onClick=${() => doExport()}>${t("ext.offices.export.office")}</button>
-      <${Help} topic="offices.export" compact=${true} scope=${officeScope} />
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.export_assistant", { scope: officeScope })}
-        onClick=${() => setAssistantOpen((open) => !open)}>${t("ext.offices.xa.entry")}</button>
-      <${Help} topic="offices.export_assistant" compact=${true} scope=${officeScope} />
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: officeScope + "-reimport" })}
-        onClick=${() => onImport({ reimport: office.id })}>${t("ext.offices.reimport")}</button>
-      <${Help} topic="offices.import_office" compact=${true} scope=${officeScope + "-reimport"} />
+    ${scene && scene.truncated && html`<p class="muted small">${t("ext.offices.recent_data")}</p>`}
+    <div class="offices-actions offices-office-actions">
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: officeScope + "-add-area" })}
         onClick=${() => onImport({ into: office.id })}>${t("ext.offices.add_area")}</button>
       <${Help} topic="offices.import_office" compact=${true} scope=${officeScope + "-add-area"} />
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.privacy", { scope: officeScope })}
-        onClick=${() => setPrivacyOpen((open) => !open)}>${t("ext.offices.privacy.button")}</button>
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.remove", { scope: officeScope })}
-        onClick=${() => setRemoving("office")}>${t("ext.offices.remove.button")}</button>
-      <${Help} topic="offices.privacy" compact=${true} scope=${officeScope} />
-      <${Help} topic="offices.remove" compact=${true} scope=${officeScope} />
-    </div>`}
+      <${ActionMenu} scope=${officeScope} items=${[
+        { label: t("ext.offices.export.office"), run: () => doExport(), help: helpFor("offices.export", { scope: officeScope }),
+          hint: html`<${Help} topic="offices.export" compact=${true} scope=${officeScope} />` },
+        { label: t("ext.offices.xa.entry"), run: () => setAssistantOpen((open) => !open), help: helpFor("offices.export_assistant", { scope: officeScope }),
+          hint: html`<${Help} topic="offices.export_assistant" compact=${true} scope=${officeScope} />` },
+        { label: t("ext.offices.reimport"), run: () => onImport({ reimport: office.id }), help: helpFor("offices.import_office", { scope: officeScope + "-reimport" }),
+          hint: html`<${Help} topic="offices.import_office" compact=${true} scope=${officeScope + "-reimport"} />` },
+        { label: t("ext.offices.privacy.button"), run: () => setPrivacyOpen((open) => !open), help: helpFor("offices.privacy", { scope: officeScope }),
+          hint: html`<${Help} topic="offices.privacy" compact=${true} scope=${officeScope} />` },
+        { label: t("ext.offices.remove.button"), run: () => setRemoving("office"), help: helpFor("offices.remove", { scope: officeScope }),
+          hint: html`<${Help} topic="offices.remove" compact=${true} scope=${officeScope} />` },
+      ]} disabled=${busy} />
+    </div>
     ${privacyOpen && html`<${PrivacyPanel} token=${token} officeId=${office.id} areas=${detail?.areas || []}
       onClose=${() => setPrivacyOpen(false)} />`}
     ${assistantOpen && html`<${ExportAssistant} token=${token} officeId=${office.id}
@@ -285,7 +250,6 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
 export function OfficesView({ token, route }) {
   const [mode, setMode] = useState(currentMode);
   const [planAvailable, setPlanAvailable] = useState(() => isRegisteredView("floor_plan"));
-  const emptyAutoOpened = useRef(false);
   const [offices, setOffices] = useState(null);
   const [details, setDetails] = useState({});
   const [detailErrors, setDetailErrors] = useState({});
@@ -299,13 +263,6 @@ export function OfficesView({ token, route }) {
 
   useEffect(() => onModeChange(setMode), []);
   useEffect(() => subscribeRegistry(() => setPlanAvailable(isRegisteredView("floor_plan"))), []);
-  useEffect(() => {
-    if (offices?.length > 0) emptyAutoOpened.current = false;
-    if (mode === "simple" && offices?.length === 0 && !emptyAutoOpened.current) {
-      emptyAutoOpened.current = true;
-      setImportTarget((target) => target === null ? {} : target);
-    }
-  }, [mode, offices]);
 
   useEffect(() => {
     let active = true;
@@ -388,7 +345,7 @@ export function OfficesView({ token, route }) {
       <${Help} topic="offices.tabs" compact=${true} scope="tab-plan" />
     </nav>`}
     <div class="offices-actions offices-import-entry">
-      <button type="button" class="btn" ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => mode === "simple" ? setImportTarget((target) => target === null ? {} : null) : startImport()}>
+      <button type="button" class=${"btn" + (offices?.length === 0 && importTarget === null ? "" : " secondary")} ...${helpFor("offices.import_office", { scope: "import-office" })} onClick=${() => mode === "simple" ? setImportTarget((target) => target === null ? {} : null) : startImport()}>
         ${t("ext.offices.import.button")}</button>
       <${Help} topic="offices.import_office" compact=${true} scope="import-office" />
     </div>
@@ -396,7 +353,8 @@ export function OfficesView({ token, route }) {
       reimport=${importTarget.reimport || null} onDone=${finishImport} />`}
     ${listError && html`<p class="message error" role="alert">${listError}</p>`}
     ${offices === null && !listError && html`<p class="muted" role="status">${t("ext.offices.loading")}</p>`}
-    ${offices && offices.length === 0 && html`<p class="offices-empty" role="status">${t("ext.offices.empty")}</p>`}
+    ${offices && offices.length === 0 && html`<div class="offices-empty" role="status">
+      <p>${t("ext.offices.empty")}</p><p>${t("ext.offices.empty_what")}</p></div>`}
     ${offices && offices.length > 0 && html`<div class="offices-list">
       ${offices.map((office) => html`<${OfficeCard} key=${office.id} office=${office}
         detail=${details[office.id]} detailError=${detailErrors[office.id]}

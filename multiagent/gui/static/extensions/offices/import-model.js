@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure view data helpers for importing and exporting Offices; no DOM or network.
 import { t } from "../../js/i18n.js";
+import { coverageText, declarationName, displayName, joinNames } from "./model.js";
+
+export { declarationName };
 
 export const CHANGE_TEXT = Object.freeze({
   added: "ext.offices.change.added",
@@ -69,9 +72,65 @@ function levelDescription(level) {
   return level === "code" ? t("ext.offices.level.has_code") : t("ext.offices.level.instructions_only");
 }
 
-export function declarationName(value) {
-  const title = String(value || "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").trim();
-  return title ? title[0].toUpperCase() + title.slice(1) : "";
+// The server's fixed sentence about who wrote the office (OFFICE_NOTICE, services/offices.py) in the language and the words of
+// the page; any other text is shown as it came.
+const KNOWN_NOTICE = "Someone else wrote the instructions in this office. An active executor follows them within its working directory.";
+export const originNotice = (notice) => (notice === KNOWN_NOTICE ? t("ext.offices.import.origin_notice") : notice);
+
+const withDetail = (name, details) => (details.length
+  ? t("ext.offices.import.with_detail", { name, detail: details.join(", ") }) : name);
+
+// OFA-T10: the three lines the import card starts with: what it is, which areas it brings and which data it touches.
+export function importSummary(view) {
+  const list = (values) => (values.length ? joinNames(values) : t("ext.offices.import.summary.no_areas"));
+  return [
+    { key: "what", text: view.level },
+    { key: "areas", text: list(view.areas.map((area) => withDetail(area.name, area.change ? [area.change] : []))) },
+    { key: "data", text: list(view.areas.map((area) => withDetail(area.name, [area.level]))) },
+  ].map((line) => ({ ...line, label: t("ext.offices.import.summary." + line.key) }));
+}
+
+// What the office will still need after the install, in plain words; how to solve each one is in the technical details.
+export function importNeeds(view) {
+  const uncovered = view.areas.filter((area) => area.uncovered).map((area) => area.name);
+  return [
+    uncovered.length ? t("ext.offices.notice.named", { text: t("ext.offices.step.connect_app"), areas: joinNames(uncovered) }) : "",
+    !view.fileToolsConfigured && view.areas.some((area) => area.workflowDeclarations.some((flow) => flow.fileTools.length))
+      ? t("ext.offices.import.needs_folder") : "",
+  ].filter(Boolean);
+}
+
+const rows = (value, change) => (Array.isArray(value) ? value.map((item) => (item && typeof item === "object" ? change(item) : item)) : value);
+const named = (value) => (typeof value === "string" ? declarationName(value) : value);
+
+// The read of a package (/checks, /explain) with its areas, workflows, steps and inputs spelled out, for what is shown outside the
+// technical details. An area takes its own name everywhere, so the model's words still find it.
+export function plainReport(report) {
+  if (!report || typeof report !== "object") return report;
+  const names = new Map((Array.isArray(report.areas) ? report.areas : []).map((area) => [area?.id, displayName(area?.name, area?.id, "")]));
+  const areaName = (id) => names.get(id) || named(id);
+  const place = (row) => ({ ...row, area: areaName(row.area), workflow: named(row.workflow), step: named(row.step),
+    ...(Array.isArray(row.inputs) ? { inputs: row.inputs.map(named) } : {}) });
+  const inputs = (value) => rows(value, (item) => ({ ...item, from_input: named(item.from_input) }));
+  const explanation = report.explanation && typeof report.explanation === "object"
+    ? { ...report.explanation, areas: rows(report.explanation.areas, (row) => ({ ...row, area: areaName(row.area) })) } : report.explanation;
+  return {
+    ...report, explanation,
+    areas: rows(report.areas, (area) => ({ ...area, id: areaName(area.id), name: areaName(area.id),
+      workflows: rows(area.workflows, (flow) => ({ ...flow, id: named(flow.id) })) })),
+    tools: rows(report.tools, (row) => ({ ...place(row), reads: inputs(row.reads), writes: inputs(row.writes) })),
+    ...Object.fromEntries(["inputs", "inputs_unasked", "inputs_missing", "needs_file_tools_root"].map((key) => [key, rows(report[key], place)])),
+  };
+}
+
+// The same for the answer of «Try in Mock».
+export function plainTrial(trial) {
+  if (!trial || typeof trial !== "object") return trial;
+  return { ...trial, flows: rows(trial.flows, (flow) => ({ ...flow, area: named(flow.area), workflow: named(flow.workflow),
+    steps: rows(flow.steps, (step) => ({ ...step, id: named(step.id) })),
+    inputs: flow.inputs && typeof flow.inputs === "object"
+      ? Object.fromEntries(Object.entries(flow.inputs).map(([key, value]) => [key, Array.isArray(value) ? value.map(named) : value]))
+      : flow.inputs })) };
 }
 
 export function declaredFunctionsText(displayList, advanced) {
@@ -101,7 +160,7 @@ export function cardView(card) {
     })) : [];
   const scanUnavailable = scan.state === "not_installed"
     || Object.values(scanAreas).some((result) => result?.state === "not_installed");
-  const areaNames = new Map(areas.map((area) => [String(area?.id || ""), String(area?.name || t("ext.offices.area.default"))]));
+  const areaNames = new Map(areas.map((area) => [String(area?.id || ""), displayName(area?.name, area?.id, t("ext.offices.area.default"))]));
   return {
     title: String(officeName),
     notice: typeof card?.notice === "string" ? card.notice : "",
@@ -111,7 +170,7 @@ export function cardView(card) {
       const requirements = area?.requires && typeof area.requires === "object" ? area.requires : {};
       return {
         id: String(area?.id || ""),
-        name: String(area?.name || t("ext.offices.area.default")),
+        name: displayName(area?.name, area?.id, t("ext.offices.area.default")),
         level: areaLevel(area),
         members: (Array.isArray(area?.members) ? area.members : []).filter((member) => member && typeof member === "object")
           .map((member) => {
@@ -125,6 +184,8 @@ export function cardView(card) {
             };
           }),
         requirement: typeof requirements.text === "string" ? requirements.text : t("ext.offices.requirement.default"),
+        coverage: coverageText(requirements),
+        uncovered: requirements.covered === false,
         declares: {
           workflows: arrayOfStrings(declarations.workflows),
           contracts: arrayOfStrings(declarations.contracts),

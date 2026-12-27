@@ -366,7 +366,7 @@ def test_parse_office_route():
 def test_office_actions_link_to_scoped_routes():
     source = (STATIC_DIR / "extensions" / "offices" / "index.js").read_text(encoding="utf-8")
     assert 'href=${officeHref(officeId, area)}' in source
-    assert "<${OfficeAskButton} officeId=${office.id} />" in source
+    assert "<${OfficeAskButton} officeId=${office.id} primary=${asksFirst} />" in source
     assert "<${OfficeAskButton} officeId=${office.id} area=${row.id} />" in source
     assert "<OfficeAskButton" not in source      # a bare tag is an empty HTML element in htm, not the component
 
