@@ -191,22 +191,26 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   const [now, setNow] = useState(Date.now());
   const [, setNotices] = useState(0);   // GUI5-T39c: a launch notice draws the list again, so `fresh` below reads the address as it is
   const [lists, setLists] = useState({ offices: [], projects: [], folders: [] });   // GUI4-T03: the rows of «Oficinas» and «Proyectos»
-  const ticket = useRef(0);
+  const reading = useRef(null);   // GUI5-T78: the read of the chats that is on its way, or null
   const activityTicket = useRef(0);
   const start = useStartStatus(token);   // INI-T03: one shared request; «Inicio» leads the list while a step is missing
   useEffect(() => { refreshStart(token); }, [route.section]);
 
   // GUI5-T39c: the launches of «Single session» are read with the sessions and the runs; a read that fails keeps the rows
   // it had and adds no alert. The ages are counted from each read, so a launch made a moment ago says «ahora».
+  // GUI5-T78: one read at a time. The timer, an event or a reconnection that arrives while the answer is awaited asks for
+  // one more read when it ends, never for another one in parallel; a new token starts its own and the old answer is left out.
   async function load() {
-    const mine = ++ticket.current;
+    if (reading.current && reading.current.token === token) { reading.current.again = true; return; }
+    const mine = reading.current = { token, again: false };
     const [sessions, runs, launches, links] = await Promise.allSettled([
       apiGet("/gui/api/sessions?limit=" + SESSION_LIMIT, token),
       apiGet("/gui/api/runs?limit=" + RUN_LIMIT, token),
       apiGet("/gui/api/executors/launches?limit=" + LAUNCH_LIMIT, token),
       apiGet(LINKS_PATH, token),
     ]);
-    if (mine !== ticket.current) return;
+    if (mine !== reading.current) return;
+    reading.current = null;
     const ok = (result) => result.status === "fulfilled";
     setNow(Date.now());
     setData((previous) => ({
@@ -218,6 +222,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
       failed: [ok(sessions) ? "" : t("shell.sessions"), ok(runs) ? "" : t("shell.runs")].filter(Boolean),
       loaded: true,
     }));
+    if (mine.again) load();
   }
 
   // GUI5-T39c: the registered folders name the groups of the launches and of the sessions inside them (sidebar-model.js).

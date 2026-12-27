@@ -25,6 +25,7 @@ from ._common import (
     read_page,
     summarize_args,
     text_item,
+    within_root,
 )
 from .children import (
     MAX_LABEL_CHARS,
@@ -55,6 +56,7 @@ READER = "claude-jsonl/1"
 SEEN_VERSIONS = ("2.x",)  # `version` field of the CLI records
 _SUBAGENT_RE = re.compile(r"agent-[A-Za-z0-9_-]{1,64}")
 MAX_CHILD_META_BYTES = 64 * 1024  # agent-<id>.meta.json is a few lines
+MAX_HEADS = 20_000  # transcripts whose folder is remembered
 # Internal bookkeeping records: ignored without a warning (contract section 3).
 _IGNORED = {"file-history-snapshot", "queue-operation", "cost-state", "custom-title", "agent-name",
             "last-prompt", "permission-mode", "mode", "pr-link", "progress", "attachment", "ai-title",
@@ -192,10 +194,15 @@ class _ChildFold(JsonlFold):
 
 
 def _first_cwd(path: Path) -> str | None:
-    """Working folder of a transcript: the first record that has one. Reads from the head and stops there."""
+    """Working folder of a transcript: the first record that has one. Reads from the head and stops there.
+
+    A file that cannot be opened raises ``OSError``: that is not an answer to remember.
+    """
     records = iter_records(path)
     try:
-        for rec, _, _ in records:
+        for rec, _, status in records:
+            if status == "unavailable":
+                raise OSError("transcript unavailable")
             if rec is not None and (cwd := clean_cwd(rec.get("cwd"))) is not None:
                 return cwd
     finally:
@@ -209,6 +216,7 @@ class ClaudeReader:
     def __init__(self, config: SessionsConfig, index: MetaIndex):
         self.config = config
         self.index = index
+        self._heads = MetaIndex(MAX_HEADS)  # the folder of each transcript: a short text, so it may hold many more
 
     # ---- discovery ----
     def _project_files(self) -> dict[str, Path]:
@@ -308,14 +316,18 @@ class ClaudeReader:
         if self.config.claude_home is None or not (self.config.claude_home / "projects").is_dir():
             return [], ["source_unavailable: claude store not found"]
         desktop = self._desktop_meta()
+        roots = self.config.allowed_roots
         out: list[SessionSummary] = []
         for session, path in files.items():
+            # Only the chats of the allowed folders are ever shown, and the folder is in the head of the file: any other
+            # transcript is not read whole (a real store held 6.5 GB of them and none could be listed).
             subs = self._subagent_files(path)
-            main = self._summary(session, path, desktop.get(session), len(subs))
-            out.append(main)
-            parent_info = self._scan(path)
+            parent_cwd = self._head_cwd(path)
+            if within_root(parent_cwd, roots):
+                out.append(self._summary(session, path, desktop.get(session), len(subs)))
             for agent, apath in subs.items():
-                out.append(self._summary(session, apath, desktop.get(session), 0, parent_info, agent))
+                if within_root(self._head_cwd(apath) or parent_cwd, roots):
+                    out.append(self._summary(session, apath, desktop.get(session), 0, {"cwd": parent_cwd}, agent))
         return out, []
 
     def _resolve(self, native_id: str) -> tuple[str, str | None, Path, Path]:
@@ -337,10 +349,17 @@ class ClaudeReader:
 
     def _parent_cwd(self, main: Path) -> str | None:
         """Working folder a subagent inherits from its session: it sits in the first records, so the head is enough."""
-        scanned = self.index.peek("claude", main)
+        return self._head_cwd(main)
+
+    def _head_cwd(self, path: Path) -> str | None:
+        """Working folder a transcript names in its first records, without reading the rest of it."""
+        scanned = self.index.peek("claude", path)
         if scanned is not None:  # the whole-file scan is already cached: free
             return scanned["cwd"]
-        return self.index.get("claude-cwd", main, lambda: _first_cwd(main))
+        try:
+            return self._heads.get("claude-cwd", path, lambda: _first_cwd(path))
+        except OSError:  # locked or gone right now: unknown this time, and asked again the next one
+            return None
 
     def get_summary(self, native_id: str) -> SessionSummary:
         session, agent, path, main = self._resolve(native_id)

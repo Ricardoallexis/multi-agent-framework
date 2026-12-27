@@ -13,11 +13,13 @@ import threading
 import time
 import uuid
 from collections import defaultdict
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from session_fixtures import (
     CLAUDE_ID,
+    CLAUDE_OTHER,
     append,
     claude_user,
     jsonl,
@@ -504,9 +506,10 @@ def test_a_truncated_file_is_read_whole_and_an_empty_one_survives(tmp_path):
     assert reads.of(path.name) == len(shorter)
     assert row == only_row(registry_for(stores, "claude"))
     path.write_bytes(b"")  # nothing left: still a transcript, with no content and the times of the file
-    summaries, _ = registry._readers["claude"].list_summaries()
-    assert len(summaries) == 1 and summaries[0].tokens is None and summaries[0].models == []
-    assert summaries[0].created_at is not None and summaries[0].cwd is None
+    empty = registry._readers["claude"].get_summary(CLAUDE_ID)
+    assert empty.tokens is None and empty.models == []
+    assert empty.created_at is not None and empty.cwd is None
+    assert registry._readers["claude"].list_summaries()[0] == []  # it names no folder, so no list can show it
     path.write_bytes(data)  # and it can come back as it was
     assert only_row(registry) == only_row(registry_for(stores, "claude"))
 
@@ -717,6 +720,135 @@ def test_a_slow_listing_does_not_block_the_live_poll(tmp_path):
     assert page["items"] and summary["id"] == f"claude:{CLAUDE_ID}"
     assert waited < 0.5  # the listing needs 0.8 s; the poll did not queue behind it
     services.runs.close()
+
+
+def test_a_transcript_outside_the_allowed_folders_is_never_read_whole(tmp_path):
+    """The list shows only the chats of the allowed folders, so the head (its folder) is all it reads of any other."""
+    stores = make_stores(tmp_path)
+    outside = write_claude(stores, CLAUDE_OTHER, cwd=stores.other)
+    append(outside, [assistant_line(f"b{number}", 1, LONG_AGO) for number in range(200)])
+    child = {"type": "user", "timestamp": LONG_AGO, "message": {"role": "user", "content": "go"}}
+    jsonl(outside.parent / outside.stem / "subagents" / "agent-out.jsonl", [child])                       # borrows the outside folder
+    jsonl(outside.parent / outside.stem / "subagents" / "agent-in.jsonl", [child | {"cwd": str(stores.work)}])
+    inside = write_claude(stores)
+    copilot = write_copilot(stores, cwd=stores.other)
+    reads = Reads()
+    registry = registry_for(stores, "claude", "copilot", on_read=reads)
+    rows, _ = registry.find_sessions()
+    assert {row.id for row in rows} == {f"claude:{CLAUDE_ID}", f"claude:{CLAUDE_OTHER}:agent-in"}
+    assert reads.of(inside.name) == inside.stat().st_size and reads.of("agent-in.jsonl") > 0
+    assert reads.of(outside.name) == reads.of("agent-out.jsonl") == reads.of(copilot.name) == 0
+    # A listed row is the same one its own address gives.
+    assert all(registry.get_session(row.id).to_dict() == row.to_dict() for row in rows)
+
+
+def test_a_transcript_locked_for_a_moment_is_listed_once_it_can_be_read(tmp_path, monkeypatch):
+    stores = make_stores(tmp_path)
+    path = bulky_claude(stores)
+    registry = registry_for(stores, "claude")
+    real_open = open
+
+    def deny(file, *args, **kwargs):
+        if Path(file) == path:
+            raise PermissionError(13, "Permission denied", str(file))
+        return real_open(file, *args, **kwargs)
+
+    with monkeypatch.context() as locked:
+        locked.setattr(_common, "open", deny, raising=False)
+        assert registry.find_sessions()[0] == []
+    registry.invalidate()
+    assert only_row(registry).cwd == str(stores.work)  # the file did not change: the failed read was not remembered
+
+
+def test_calls_that_arrive_during_a_listing_share_it(tmp_path):
+    stores = make_stores(tmp_path)
+    write_claude(stores)
+    registry = registry_for(stores, "claude")
+    original = registry._readers["claude"].list_summaries
+    calls, entered, release = [], threading.Event(), threading.Event()
+
+    def slow():
+        calls.append(1)
+        entered.set()
+        assert release.wait(5)
+        return original()
+
+    registry._readers["claude"].list_summaries = slow
+    results: list[list[str]] = []
+    workers = [threading.Thread(target=lambda: results.append([row.id for row in registry.find_sessions()[0]])) for _ in range(5)]
+    workers[0].start()
+    assert entered.wait(2)
+    for worker in workers[1:]:
+        worker.start()
+    time.sleep(0.2)
+    release.set()
+    for worker in workers:
+        worker.join(5)
+    assert calls == [1] and results == [[f"claude:{CLAUDE_ID}"]] * 5
+    registry.find_sessions()
+    assert len(calls) == 2  # the next call, with nothing running, reads again
+
+
+def test_a_listing_that_fails_does_not_fail_the_calls_that_waited_for_it(tmp_path):
+    stores = make_stores(tmp_path)
+    write_claude(stores)
+    registry = registry_for(stores, "claude")
+    original = registry._readers["claude"].list_summaries
+    calls, entered, release = [], threading.Event(), threading.Event()
+
+    def first_fails():
+        calls.append(1)
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(5)
+            raise OSError("the disk went away")
+        return original()
+
+    registry._readers["claude"].list_summaries = first_fails
+    failures, rows = [], []
+
+    def leader():
+        try:
+            registry.find_sessions()
+        except OSError as exc:
+            failures.append(exc)
+
+    first = threading.Thread(target=leader)
+    first.start()
+    assert entered.wait(2)
+    second = threading.Thread(target=lambda: rows.extend(registry.find_sessions()[0]))
+    second.start()
+    time.sleep(0.1)
+    release.set()
+    first.join(5)
+    second.join(5)
+    assert len(failures) == 1 and [row.id for row in rows] == [f"claude:{CLAUDE_ID}"]
+
+
+def test_invalidate_during_a_listing_makes_the_next_call_read_again(tmp_path):
+    stores = make_stores(tmp_path)
+    write_claude(stores)
+    registry = registry_for(stores, "claude", scan_ttl=60)
+    original = registry._readers["claude"].list_summaries
+    calls, entered, release = [], threading.Event(), threading.Event()
+
+    def slow():
+        calls.append(1)
+        if len(calls) == 1:
+            entered.set()
+            assert release.wait(5)
+        return original()
+
+    registry._readers["claude"].list_summaries = slow
+    worker = threading.Thread(target=registry.find_sessions)
+    worker.start()
+    assert entered.wait(2)
+    registry.invalidate()
+    write_claude(stores, CLAUDE_OTHER)
+    assert len(registry.find_sessions()[0]) == 2  # not the listing that began before
+    release.set()
+    worker.join(5)
+    assert len(registry.find_sessions()[0]) == 2 and len(calls) == 2  # and the old one does not replace it
 
 
 # --- counts -----------------------------------------------------------------------------------------------------

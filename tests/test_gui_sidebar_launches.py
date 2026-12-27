@@ -673,3 +673,34 @@ def test_a_launch_in_a_folder_is_in_its_group_within_2_s_and_the_chat_does_not_m
     assert out["ended"]["dot"] == f"{words['finished']} ({words['complete'].lower()})" and out["rows"] == 1
     assert out["chat"] is True
     assert out["hashChanges"] == 0                                                 # criterion 7: the chat never moved
+
+
+@needs_node
+def test_the_sidebar_never_asks_for_the_chats_again_while_it_waits_for_them():
+    """A slow list used to pile up one request per event and per minute until the browser had no connection left."""
+    out = run_sidebar_scene(r"""
+      setCurrentMode("advanced");
+      const inner = globalThis.fetch;
+      const waiting = [];
+      let asked = 0;
+      globalThis.fetch = (path) => {
+        if (!path.startsWith("/gui/api/sessions?")) return inner(path);
+        asked += 1;
+        return new Promise((resolve) => waiting.push(() => resolve(reply({ sessions: api.sessions, next_cursor: null, warnings: [], hint: null }))));
+      };
+      const root = document.createElement("div");
+      const draw = (status) => render(html`<${Sidebar} token="fake" status=${status} route=${parseRoute("#sessions")} sections=${[]} mode="advanced" />`, root);
+      for (let turn = 0; turn < 4; turn += 1) { draw("connected"); await pause(30); draw("reconnecting"); await pause(30); }
+      const whileWaiting = asked;
+      const now = new Date().toISOString();
+      waiting.shift()();                 // the first answer is the old, empty list
+      await pause(60);
+      const after = asked;               // what was asked for meanwhile is read once, not four times
+      api.sessions = [{ id: "claude:notes", source: "claude", title: "Notes", cwd: "D:\\Example", status: "idle", task_ids: [], updated_at: now }];
+      waiting.shift()?.();
+      await pause(60);
+      const out = { whileWaiting, after, end: asked, titles: rows(root).map((row) => row.title) };
+      render(null, root);
+      console.log(JSON.stringify(out));
+    """)
+    assert out == {"whileWaiting": 1, "after": 2, "end": 2, "titles": ["Notes"]}

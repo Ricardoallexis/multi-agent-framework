@@ -6,7 +6,7 @@ from __future__ import annotations
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 
 from ._common import MetaIndex, normalize_ts, within_root
@@ -44,6 +44,15 @@ class _Listing:
     rows: tuple[list[SessionSummary], list[str]]
 
 
+@dataclass
+class _Flight:
+    """One listing being read right now: the calls that arrive meanwhile wait for it instead of reading it all again."""
+
+    signature: tuple
+    done: threading.Event = field(default_factory=threading.Event)
+    rows: tuple[list[SessionSummary], list[str]] | None = None  # stays ``None`` when the reading failed
+
+
 class SessionRegistry:
     """Readers plus the caches that keep repeated calls cheap.
 
@@ -51,9 +60,11 @@ class SessionRegistry:
       bytes appended since the last read.
     * The listing of each source, reused for ``scan_ttl`` seconds (and only while its root folders keep
       their modification time), so a burst of calls walks the folders once. ``invalidate`` drops it.
+    * One reading per source at a time: a call that needs a listing while another one is being built waits for
+      that one. Without this, each poll that arrived during a slow first listing read every transcript again.
 
     Nothing here holds a lock while it reads a file: a listing is built outside ``_scan_lock`` and only
-    swapped in under it, so a slow rescan never blocks another thread that is polling.
+    swapped in under it, so a slow rescan never blocks a thread that polls one session.
     """
 
     def __init__(self, config: SessionsConfig, *, scan_ttl: float = SCAN_TTL_SECONDS,
@@ -65,11 +76,13 @@ class SessionRegistry:
         self._clock = clock
         self._scan_lock = threading.RLock()
         self._scans: dict[str, _Listing] = {}
+        self._flights: dict[str, _Flight] = {}
 
     def invalidate(self) -> None:
         """Forget the cached listings: the next call walks the folders again (the per-file index stays)."""
         with self._scan_lock:
             self._scans.clear()
+            self._flights.clear()  # a listing that began before this call is not given to the ones that come after
 
     def _signature(self, name: str) -> tuple:
         """Modification time of the root folders of one source: a change there ends the listing early."""
@@ -89,10 +102,24 @@ class SessionRegistry:
             cached = self._scans.get(name)
             if cached is not None and cached.signature == signature and self._clock() - cached.at < self._scan_ttl:
                 return cached.rows
-        rows = self._readers[name].list_summaries()  # folder walks and file reads happen outside the lock
-        with self._scan_lock:
-            self._scans[name] = _Listing(self._clock(), signature, rows)
-        return rows
+            flight = self._flights.get(name)
+            waiting = flight is not None and flight.signature == signature
+            if not waiting:
+                flight = self._flights[name] = _Flight(signature)
+        if waiting:
+            flight.done.wait()
+            # The one that was reading reports its own failure; this call then reads for itself.
+            return flight.rows if flight.rows is not None else self._readers[name].list_summaries()
+        try:
+            flight.rows = self._readers[name].list_summaries()  # folder walks and file reads happen outside the lock
+        finally:
+            with self._scan_lock:
+                if self._flights.get(name) is flight:  # not dropped by ``invalidate`` nor replaced by a newer reading
+                    del self._flights[name]
+                    if flight.rows is not None:
+                        self._scans[name] = _Listing(self._clock(), signature, flight.rows)
+            flight.done.set()
+        return flight.rows
 
     def _allowed(self, summary: SessionSummary) -> bool:
         return within_root(summary.cwd, self.config.allowed_roots)

@@ -28,6 +28,7 @@ from ._common import (
     select_rows,
     summarize_args,
     text_item,
+    within_root,
 )
 from .children import (
     MAX_LABEL_CHARS,
@@ -272,8 +273,8 @@ class CopilotReader:
             return _EventsFold().result()
         return self.index.scan_jsonl("copilot", events, _EventsFold)
 
-    def _summary(self, native: str, d: Path, dbmeta: dict[str, dict], usage: dict[str, TokenUsage],
-                 extra: list[str]) -> SessionSummary:
+    def _workspace(self, d: Path) -> tuple[dict[str, str], bool]:
+        """``(fields of workspace.yaml, whether it is too large to read)`` of one session folder."""
         workspace = d / "workspace.yaml"
         def parse_workspace() -> tuple[dict[str, str], bool]:
             try:
@@ -284,7 +285,15 @@ class CopilotReader:
                 return parse_flat_yaml(raw.decode("utf-8", errors="replace")), False
             except OSError:
                 return {}, False
-        ws, too_large = self.index.get("copilot-workspace", workspace, parse_workspace)
+        return self.index.get("copilot-workspace", workspace, parse_workspace)
+
+    @staticmethod
+    def _cwd(ws: dict[str, str], meta: dict) -> str | None:
+        return clean_cwd(ws.get("cwd")) or clean_cwd(meta.get("cwd"))
+
+    def _summary(self, native: str, d: Path, dbmeta: dict[str, dict], usage: dict[str, TokenUsage],
+                 extra: list[str]) -> SessionSummary:
+        ws, too_large = self._workspace(d)
         extra = list(extra)
         if too_large:
             extra.append("workspace_yaml_skipped: file is larger than 1 MB")
@@ -301,7 +310,7 @@ class CopilotReader:
             warnings.append("no_local_history")
         return SessionSummary(
             id=f"copilot:{native}", source=Source.COPILOT, surface=surface, native_id=native, title=title,
-            cwd=clean_cwd(ws.get("cwd")) or clean_cwd(meta.get("cwd")),
+            cwd=self._cwd(ws, meta),
             created_at=normalize_ts(ws.get("created_at")) or info["first"] or mtime_ts(d), updated_at=updated,
             models=list(info["models"]), status=Status.ACTIVE if is_recent(updated) else Status.IDLE,
             child_count=info["subagents"], tokens=usage.get(native) or info["tokens"],
@@ -314,7 +323,9 @@ class CopilotReader:
         if home is None or not (home / "session-state").is_dir():
             return [], ["source_unavailable: copilot store not found"]
         dbmeta, usage, warns = self._db_info()
-        return [self._summary(n, d, dbmeta, usage, warns) for n, d in self._dirs().items()], warns
+        # The folder comes from two small sources, so the events of a session that cannot be shown are never read.
+        return [self._summary(n, d, dbmeta, usage, warns) for n, d in self._dirs().items()
+                if within_root(self._cwd(self._workspace(d)[0], dbmeta.get(n, {})), self.config.allowed_roots)], warns
 
     def get_summary(self, native_id: str) -> SessionSummary:
         d = self._dirs().get(native_id.lower()) if is_uuid(native_id) else None

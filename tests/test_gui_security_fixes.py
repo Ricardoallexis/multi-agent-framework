@@ -108,7 +108,8 @@ def test_an_oversized_copilot_workspace_yaml_is_skipped_with_a_warning(tmp_path)
     assert normal.cwd == str(stores.work) and normal.title == "Copilot ws"
     workspace.write_text(f"name: big\ncwd: {stores.work}\n" + "# padding\n" * 120_000, encoding="utf-8")
     assert workspace.stat().st_size > 1024 * 1024
-    big = reader.list_summaries()[0][0]
+    assert reader.list_summaries()[0] == []  # its folder is unknown, so no list can show it
+    big = reader.get_summary(COPILOT_ID)
     assert big.cwd is None and big.title != "big"  # nothing was read from it
     assert "workspace_yaml_skipped: file is larger than 1 MB" in big.warnings
 
