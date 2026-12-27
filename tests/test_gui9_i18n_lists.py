@@ -96,7 +96,7 @@ def test_known_labels_switch_language_while_ids_and_arbitrary_data_stay_raw():
     result = run_node(source)
     es, en = result["es"], result["en"]
     assert es["tryMock"]["actions"][0]["href"] == en["tryMock"]["actions"][0]["href"] == "#new/office/cafe/menu"
-    assert es["tryMock"]["title"] == en["tryMock"]["title"] == "Raw server title"
+    assert (es["tryMock"]["title"], en["tryMock"]["title"]) == ("Prueba Mock y mira el documento", "Try Mock and view the document")
     assert es["tryMock"]["actions"][0]["label"] == "Probar en Mock"
     assert en["tryMock"]["actions"][0]["label"] == "Try in Mock"
     assert (es["checking"], en["checking"]) == ("Comprobando…", "Checking…")
@@ -120,4 +120,4 @@ def test_known_reason_codes_are_only_presented_without_changing_the_code():
     source = (JS / "pending.js").read_text(encoding="utf-8")
     model = (JS / "pending-model.js").read_text(encoding="utf-8")
     assert 'review: "pending.review"' in model and 'credits_exhausted: "pending.credits_exhausted"' in model
-    assert re.search(r"reasonText\(item\)", source)
+    assert re.search(r"reasonText\(item, false\)", source)

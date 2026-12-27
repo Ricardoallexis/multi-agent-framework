@@ -3588,6 +3588,7 @@ function SingleExecutorSession({
   const failedAttempt = endedBadly && !chainAttempt;
   const attemptText = chainAttempt === "answer" ? t("new_session.track_answer")
     : attemptOutcome && !(endedBadly && chainAttempt) ? executorOutcomeText(attemptOutcome) : "";
+  const taskEnded = TRACK_FINAL_STATES.includes(taskState) || failedAttempt;
   const failureText = failedAttempt ? errorText({ code: "executor_failure", details: { failure_kind: failureKind || "other" } }) : "";
   const sessionLinks = {
     claude_cli: "claude", codex_cli: "codex", copilot_cli: "copilot", antigravity_cli: "antigravity",
@@ -3696,6 +3697,7 @@ function SingleExecutorSession({
     : baseLine && stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)
       ? { phase: "other", text: t("new_session.stopped"), clock: "" } : baseLine;
   const stoppable = Boolean(followId) && taskState === "running" && !stoppedNow && ["working", "stalled", "approval"].includes(trackLine?.phase);
+  const canRegisterSession = !taskEnded && !stoppedNow && (stoppable || ["working", "stalled", "approval"].includes(trackLine?.phase));
   const trackStarted = trackLine?.clock ? trackStart(trackTask, run?.clickedAt ?? null) : null;
   const answer = tracking.data?.latest_result || null;
   // GUI5-T49: the facts of the rule that suggests a review: the folder's permission, the files of the report, the minutes and
@@ -3795,15 +3797,16 @@ function SingleExecutorSession({
 
   // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
   const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
+  const ownHeading = simple || Boolean(reopenId) || parseRoute(location.hash).kind === "exec";
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class="ns-intro">
       ${chatTitle
-        ? simple ? html`<h2 class="ns-title" title=${chatTitle}>${chatTitle}</h2>` : html`<h3 class="ns-title" title=${chatTitle}>${chatTitle}</h3>`
-        : simple
-        ? html`<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>`
-        : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
+        ? ownHeading ? html`<h2 class="ns-title" title=${chatTitle}>${chatTitle}</h2>`
+          : html`<h3 class="ns-title" title=${chatTitle}>${chatTitle}</h3>`
+        : ownHeading ? html`<h2 class="ns-title">${t("main.new_session")}</h2>`
+          : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
       ${welcome && html`<${HomeMark} />`}
-      <p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_executor_lead")}</p>
+      ${!reopenId && !launched && !run && html`<p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_executor_lead")}</p>`}
     </div>
     ${(launched || run) && tracking.data?.task && html`<${ChatContext} key=${followId} token=${token} connections=${connections}
       facts=${{ appId: chatApp.executorId, appName: followAppName, task: tracking.data.task, chain,
@@ -3890,13 +3893,13 @@ function SingleExecutorSession({
       ${!simple && tracking.data?.task && html`<p>${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</p>`}
       ${!simple && attemptText && html`<p>${t("new_session.last_attempt")}: ${attemptText}</p>`}
       ${(!simple || tracking.data?.task || attemptOutcome || latestAttempt?.evidence || launched.launch?.evidence
-        || (latestAttempt?.notes || launched.launch?.notes || []).length > 0) && html`<details class="ns-executor-details" open=${!simple}>
+        || (latestAttempt?.notes || launched.launch?.notes || []).length > 0) && html`<details class="ns-executor-details" open=${!simple && !taskEnded}>
         <summary>${t("new_session.technical_details")}</summary>
-        ${tracking.data?.task && html`<p class="muted small">${t("new_session.status")}: ${tracking.data.task.state} · ${tracking.data.task.status}</p>`}
-        ${attemptOutcome && html`<p class="muted small">${t("new_session.last_attempt")}: ${attemptOutcome}</p>`}
+        ${tracking.data?.task && html`<p class="muted small">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</p>`}
+        ${attemptOutcome && html`<p class="muted small">${t("new_session.last_attempt")}: ${attemptText || executorOutcomeText(attemptOutcome)}</p>`}
         ${(latestAttempt?.evidence || launched.launch?.evidence) && html`<p class="muted small">${displayExecutorEvidence(latestAttempt?.evidence || launched.launch.evidence)}</p>`}
         ${(latestAttempt?.notes || launched.launch?.notes || []).map((note) => html`<p class="muted small" key=${note}>${displayExecutorNote(note)}</p>`)}
-        ${!simple && sessions.length === 0 && html`<p class="muted small">${t("new_session.waiting_for_session")}</p>`}
+        ${!simple && sessions.length === 0 && canRegisterSession && html`<p class="muted small">${t("new_session.waiting_for_session")}</p>`}
         ${!simple && sessions.map((session) => {
           const source = sessionLinks[session.executor_id];
           return source && session.readable && html`<p key=${session.session_id}><a class="btn secondary"

@@ -10,7 +10,7 @@ import { currentMode } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { CHECKING_TEXT, EXAMPLE_OFFICE_ID, EXAMPLE_PATH, OFFICES_PATH, POLL_MS, START_PATH, backToMockAction,
-  copyTimes, firstSteps, startRows, timesText } from "./start-model.js";
+  copyTimes, displayTimesText, firstSteps, startRows } from "./start-model.js";
 
 // ---- one shared answer, one request at a time --------------------------------------------------------------------------------
 let snapshot = { status: null, failed: false };
@@ -56,7 +56,7 @@ export function FirstStepsCard({ token }) {
     setMessage(null);
     try {
       const answer = await apiPost(action.path, token, action.body || {});
-      setMessage({ kind: "ok", text: (answer && answer.text) || t("start.done") });
+      setMessage({ kind: "ok", text: answer?.restart_required ? t("start.restart_required") : (answer && answer.text) || t("start.done") });
       setAsking(null);
       await refreshStart(token);
     } catch (error) {
@@ -128,7 +128,7 @@ export function Start({ token }) {
     try {
       const answer = await apiPost(action.path, token, action.body || {});
       if (action.path.endsWith("/settings/models")) setSwitched(answer && answer.models === "real" ? "real" : null);
-      setMessage({ kind: "ok", text: (answer && answer.text) || t("start.done") });
+      setMessage({ kind: "ok", text: answer?.restart_required ? t("start.restart_required") : (answer && answer.text) || t("start.done") });
       setAsking(null);
       if (action.path === EXAMPLE_PATH) await loadOffices();
       await refreshStart(token);
@@ -149,7 +149,7 @@ export function Start({ token }) {
 
   const rows = startRows(status ? { ...status, ...officeStatus } : null);
   const back = backToMockAction(status) || (switched === "real" ? backToMockAction({ models: "real" }) : null);
-  const text = timesText(status);
+  const text = displayTimesText(status);
   return html`<div class="start">
     <${Help} topic="start.steps" />
     ${!status && !failed && html`<p class="muted small" role="status" aria-busy="true">${CHECKING_TEXT}</p>`}

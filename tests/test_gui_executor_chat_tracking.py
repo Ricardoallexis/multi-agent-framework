@@ -459,11 +459,12 @@ def test_simple_mode_has_no_tracking_card_and_no_sessions_link_and_advanced_keep
     for key in ("simple-linked", "simple-waiting"):                      # criterion 5, simple mode
         simple = out[key]
         assert simple["links"] == 0 and simple["title"] is False and simple["waiting"] == 0, (key, simple)
-        assert simple["details"] is True and simple["open"] is False and simple["raw"] is True
+        assert simple["details"] is True and simple["open"] is False and simple["raw"] is False
         assert simple["state"] == done and simple["hash"] == 0
     linked, waiting = out["advanced-linked"], out["advanced-waiting"]
-    assert linked["links"] == 1 and linked["linksInside"] is True and linked["title"] is True and linked["open"] is True
-    assert waiting["links"] == 0 and waiting["waiting"] == 1 and waiting["waitingInside"] is True
+    assert linked["links"] == 1 and linked["linksInside"] is True and linked["title"] is True and linked["open"] is False
+    assert waiting["links"] == 0 and waiting["waiting"] == 0 and waiting["waitingInside"] is True
+    assert linked["raw"] is False and waiting["raw"] is False
     assert linked["state"] == waiting["state"] == done and linked["hash"] == waiting["hash"] == 0
 
 

@@ -4,7 +4,7 @@
 // the fixed texts. No DOM and no network, so Node tests it. The server decides which steps are done (GET /gui/api/start, INI-T02):
 // a step that is done never comes back, so nothing here remembers anything. Every title and hour is plain text.
 import { officeHref } from "./route.js";
-import { t, onLanguageChange } from "./i18n.js";
+import { t, currentLanguage, onLanguageChange } from "./i18n.js";
 
 export const POLL_MS = 4000;   // the same pace as the threads
 export let REAL_MODELS_NOTE = t("start.real_models_note");
@@ -57,7 +57,9 @@ export function startRows(status) {
   return status.steps
     .filter((step) => step && !step.done && (step.applicable === false || !pending || pending.has(step.id)))
     .map((step) => {
-      const row = { id: step.id, title: String(step.title || ""), actions: actionsFor(step.id, status) };
+      const key = "start.step." + step.id;
+      const title = t(key);
+      const row = { id: step.id, title: title === key ? String(step.title || "") : title, actions: actionsFor(step.id, status) };
       if (step.id === "try_mock") row.note = TRY_MOCK_NOTE;
       if (step.id === "connect" && unsearched) row.note = t("start.discovery_note");
       if (step.id === "activate" && step.applicable === false) row.note = unsearched ? t("start.discovery_note") : t("start.not_applicable");
@@ -79,9 +81,26 @@ export function inStartSidebar(status) {
   return Boolean(status) && status.all_done !== true && Array.isArray(status.pending) && status.pending.length > 0;
 }
 
-// The hours exactly as the server wrote them (`times_text`), to show and to copy.
+// The server's original log is kept for copying; the screen words its states in the chosen language.
 export function timesText(status) {
   return status && typeof status.times_text === "string" ? status.times_text : "";
+}
+
+export function displayTimesText(status) {
+  if (!status || !Array.isArray(status.steps) || !Array.isArray(status.times) || !status.install_started_at)
+    return timesText(status);
+  const done = new Map(status.times.map((item) => [item.id, item]));
+  const lines = [t("start.times.begin", { at: status.install_started_at })];
+  for (const step of status.steps) {
+    const key = "start.step." + step.id;
+    const title = t(key) === key ? String(step.title || step.id) : t(key);
+    const finished = done.get(step.id);
+    const state = finished
+      ? t("start.times.done", { at: finished.done_at, minutes: new Intl.NumberFormat(currentLanguage() === "es" ? "es-MX" : "en", { maximumFractionDigits: 1 }).format(finished.minutes) })
+      : t(step.applicable === false ? "start.times.not_applicable" : "start.times.pending");
+    lines.push(title + ": " + state);
+  }
+  return lines.join("\n");
 }
 
 // «Copiar»: writes timesText(status) and nothing else. `writeText` is navigator.clipboard.writeText.

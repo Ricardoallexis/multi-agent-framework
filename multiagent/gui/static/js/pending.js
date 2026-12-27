@@ -10,7 +10,7 @@ import { Help, helpFor } from "./help.js";
 import { t, currentLanguage, onLanguageChange } from "./i18n.js";
 import { NotificationsSwitch, notificationPermission, notificationsEnabled } from "./notifications-switch.js";   // UX-T03
 import { ALL_TAB, PENDING_SECTION, countPending, createPendingStore, filterTypes, itemTitle, newlyPending, openAlertItems,
-  pendingTabs, reasonText, routeTab, tabRoute, urgencyOrder } from "./pending-model.js";
+  pendingTabs, reasonCodeTitle, reasonText, routeTab, tabRoute, urgencyOrder } from "./pending-model.js";
 import { messageId, messagePath } from "./inbox-model.js";
 import { navigate } from "./route.js";
 import { relativeTime } from "./session-text.js";
@@ -231,10 +231,10 @@ function PendingAll() {
           <div class="pending-item-main">
             <span class="pending-type">${TYPE_LABELS[item.type] || t("pending.item")}</span>
             <a href=${itemHref(item.href)}
-              ...${cardLink(item, item.title)} ...${helpFor("pending.open", { scope: item.id })}>
-              ${item.title}
+              ...${cardLink(item, itemTitle(item, false))} ...${helpFor("pending.open", { scope: item.id })}>
+              ${itemTitle(item, false)}
             </a>
-            ${item.reason && html`<span class="pending-reason">${reasonText(item)}</span>`}
+            ${item.reason && html`<span class="pending-reason" title=${reasonCodeTitle(item)}>${reasonText(item, false)}</span>`}
             <time class="pending-since" dateTime=${item.since || null}>${formatSince(item.since)}</time>
           </div>
           <${Help} topic="pending.open" compact=${true} scope=${item.id} />
@@ -270,7 +270,7 @@ function BackgroundRuns({ simple, onNotice = null }) {
     } finally { setCancelBusy(false); }
   };
   if (simple && !policy.enabled && !background.length) return null;
-  const intro = policy.enabled ? t("pending.can_cancel") : simple ? t("pending.background_plain") : policy.reason;
+  const intro = policy.enabled ? t("pending.can_cancel") : simple ? t("pending.background_plain") : t("pending.policy_disabled");
 
   return html`<section class="pending-background" aria-label=${t("pending.background")}>
         <h3>${t("pending.background")}</h3>
@@ -280,7 +280,7 @@ function BackgroundRuns({ simple, onNotice = null }) {
         ${cancelError && html`<p role="alert">${cancelError}</p>`}
         ${background.length ? html`<ul class="pending-items">
           ${background.map((item) => html`<li class="pending-item pending-background-item" key=${item.id}>
-            <div class="pending-item-main"><span class="pending-type">${reasonText(item, simple)}</span>
+            <div class="pending-item-main"><span class="pending-type" title=${simple ? null : reasonCodeTitle(item)}>${reasonText(item, simple)}</span>
               <a href=${itemHref(item.href)} ...${helpFor("pending.open", { scope: item.id })}>${itemTitle(item, simple)}</a>
               <time class="pending-since" dateTime=${item.since || null}>${formatSince(item.since)}</time>
             </div>

@@ -380,13 +380,13 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
     assert out["review"]["launches"] == 1 and "Codex · gpt-test · Alto" in out["review"]["where"]
     launched = out["launched"]
     assert launched["body"]["effort"] == "high" and launched["body"]["confirmed"] is True
-    # GUI5-T39a: in simple mode the card under the chat only folds the raw values; the plain words are the app's bubble.
+    # GUI5-T77: the card under the chat folds readable states; the app's bubble says them too.
     # (the failure sentence, «Status» and «Last attempt» are all still said in simple mode, as before this card)
     for words in ("failure", "state", "outcome"):
         assert out["expected"][words] in launched["chat"], words
     assert launched["shown"].strip() == ""
     for raw in ("needs_changes", "quota_exhausted"):
-        assert raw not in launched["chat"] and raw not in launched["shown"] and raw in launched["folded"]
+        assert raw not in launched["chat"] and raw not in launched["shown"] and raw not in launched["folded"]
     assert launched["open"] is False and launched["box"] is True and launched["typing"] is True and launched["text"] == ""
     assert out["after"] == {"typing": False, "text": ""}
 

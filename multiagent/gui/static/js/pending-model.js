@@ -33,8 +33,7 @@ export function filterTypes(items) {
   return types.length > 1 ? types : [];
 }
 
-// UX-T03: the reason a person reads, from the code the server gives (reason_code). An unknown code shows the server's own
-// text, as before; an item without a code (an older server) is looked up by its reason.
+// The API keeps its codes; both modes use local words for approval and run waits.
 const REASON_KEYS = {
   review: "pending.review", credits_exhausted: "pending.credits_exhausted",
   human_review: "pending.reason.human_review", team_proposed: "pending.reason.team_proposed",
@@ -42,27 +41,37 @@ const REASON_KEYS = {
   user_decision: "task_waiting.awaiting_you", alert_open: "pending.reason.alert_open",
   running: "pending.reason.running", queued: "pending.reason.queued",
 };
-// In simple mode a reason is never a raw code: the approval kinds a person can see and the waits of a run have their own
-// words (a run's are the thread's), and any other code of those two types gets a plain sentence. Advanced mode keeps the
-// server's text for them, which can carry more detail (a count, an executor).
 const APPROVAL_REASON_KEYS = Object.fromEntries(["secret_send", "osv_query", "bundle_load", "memory_trust", "memory_conflict",
   "memory_delete", "result_recover", "group_authorize"].map((kind) => [kind, "pending.reason.approval." + kind]));
-const RUN_REASON_KEYS = Object.fromEntries(["tool_approval", "execute_step", "research", "escalation_approval",
-  "budget_exhausted", "content_review", "function_review", "function_failure"].map((code) => [code, "thread.reason." + code]));
+const RUN_REASON_KEYS = Object.fromEntries(["secret_review", "tool_approval", "execute_step", "research", "review",
+  "approval_pending", "recovery", "reconcile", "budget_exhausted", "escalation_approval", "limit_reached",
+  "content_review", "user_message", "budget_cut_approval", "egress_review", "function_review", "function_failure"
+].map((code) => [code, "pending.reason.run." + code]));
 const SIMPLE_FALLBACK_KEYS = { approval: "pending.reason.approval_unknown", run: "pending.reason.run_waiting" };
 
 export function reasonText(item, simple = false) {
   const reason = item && typeof item.reason === "string" ? item.reason : "";
   const code = item && typeof item.reason_code === "string" && item.reason_code ? item.reason_code : reason;
-  if (Object.hasOwn(REASON_KEYS, code)) return t(REASON_KEYS[code]);
   const type = item && item.type;
-  if (!simple || !Object.hasOwn(SIMPLE_FALLBACK_KEYS, type)) return reason;
-  const known = type === "approval" ? APPROVAL_REASON_KEYS : RUN_REASON_KEYS;
-  return t(Object.hasOwn(known, code) ? known[code] : SIMPLE_FALLBACK_KEYS[type]);
+  const known = type === "approval" ? APPROVAL_REASON_KEYS : type === "run" ? RUN_REASON_KEYS : null;
+  if (known && Object.hasOwn(known, code)) return t(known[code]);
+  if (Object.hasOwn(REASON_KEYS, code)) return t(REASON_KEYS[code]);
+  if (!Object.hasOwn(SIMPLE_FALLBACK_KEYS, type)) return reason;
+  return t(SIMPLE_FALLBACK_KEYS[type]);
+}
+
+// The tooltip of a reason in advanced mode: a code the GUI has no words for, or the server's sentence of the two approvals
+// that say more than the GUI does (which app, how many tasks).
+export function reasonCodeTitle(item) {
+  const code = item?.reason_code || item?.reason || "";
+  if (item?.type === "approval" && ["result_recover", "group_authorize"].includes(code)) return item.reason || null;
+  const known = item?.type === "approval" ? APPROVAL_REASON_KEYS : item?.type === "run" ? RUN_REASON_KEYS : null;
+  return known && code && !Object.hasOwn(known, code) && !Object.hasOwn(REASON_KEYS, code) ? code : null;
 }
 
 // UX-T03: the title of a row. In simple mode a proposed team version reads «Team cafe purchasing, version 1»: services.teams
-// gives no visible name for a bundle, so the name is its id with "__" and "_" as spaces. Advanced mode keeps the server's title.
+// gives no visible name for a bundle, so the name is its id with "__" and "_" as spaces. Advanced mode keeps the server's
+// title, except for approvals, whose title is worded here with the same facts.
 // Any other row shows its `subject` (its own readable name); without one it says what it is («Untitled run»), never an id.
 // An item from a server without `subject` keeps its title unless that title is its id.
 const UNTITLED_KEYS = { approval: "pending.untitled.approval", run: "pending.untitled.run", task: "pending.untitled.task",
@@ -72,6 +81,18 @@ const untitled = (type) => t(Object.hasOwn(UNTITLED_KEYS, type) ? UNTITLED_KEYS[
 
 export function itemTitle(item, simple = false) {
   const title = item && typeof item.title === "string" ? item.title : "";
+  if (!simple && item?.type === "approval") {
+    const code = item.reason_code || item.reason;
+    const subject = typeof item.subject === "string" ? item.subject.trim() : "";
+    if (["memory_trust", "memory_conflict", "memory_delete"].includes(code))
+      return subject ? t("pending.title.project_note", { subject }) : t("pending.title.project_note_plain");
+    if (code === "group_authorize") return subject ? t("pending.title.group", { subject }) : t("pending.title.group_plain");
+    if (code === "result_recover") {
+      const [, task, attempt] = /: (.+), attempt (\d+)$/.exec(title) || [];
+      return task ? t("pending.title.result_recover_of", { task, attempt }) : t("pending.title.result_recover");
+    }
+    return t("pending.untitled.approval");
+  }
   if (!simple || !item) return title;
   const version = item.version === null || item.version === undefined || item.version === "" ? null : item.version;
   const bundle = item.type === "team" && typeof item.bundle === "string" ? item.bundle : "";

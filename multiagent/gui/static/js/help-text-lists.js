@@ -681,7 +681,7 @@ export const HELP = {
     "title": "Start times",
     "hint": "The time of each completed step and minutes since start.",
     "more": [
-      "Copy puts this text on the clipboard exactly as shown. It does not copy settings.",
+      "Copy puts the server's original log on the clipboard. It does not copy settings.",
       "The person watching the trial excludes download time using their own timer."
     ]
   },

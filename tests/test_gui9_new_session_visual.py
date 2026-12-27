@@ -643,7 +643,7 @@ def test_a_resumed_executor_folder_chooses_no_executor_and_a_missing_office_degr
       render(null, officeRoot);
       console.log(JSON.stringify({ executor, missing }));
     """)
-    assert out["executor"] == {"title": "Single session with executor", "checked": True, "hash": "#new", "posts": []}   # UX-T07: the box opens on an app already chosen (not turned on: nothing was posted)
+    assert out["executor"] == {"title": "New chat", "checked": True, "hash": "#new", "posts": []}   # UX-T07: the box opens on an app already chosen (not turned on: nothing was posted)
     assert out["missing"]["hash"] == "#new" and out["missing"]["mode"] == "orchestrator"
     assert "That office is no longer available." in out["missing"]["notes"]
 

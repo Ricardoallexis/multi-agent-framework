@@ -16,7 +16,7 @@ from edge_gate import needs_edge
 from multiagent.gui import STATIC_DIR
 from tests.test_gui3_context_panel import _shell_dom_prelude
 from tests.test_gui5_t36 import _run_edge
-from tests.test_gui_start import STEP_IDS, TITLES, status
+from tests.test_gui_start import STEP_IDS, status
 from tests.test_ux_t01a import _draw, run_scene
 
 JS = STATIC_DIR / "js"
@@ -65,14 +65,14 @@ def test_the_card_has_up_to_three_steps_and_none_when_nothing_is_missing():
 
 
 @needs_node
-def test_the_install_step_of_the_card_links_to_offices_and_each_step_keeps_its_title():
+def test_the_install_step_of_the_card_links_to_offices_and_uses_local_title():
     out = run_node("""
       const { setLanguage } = await import(__I18N__);
       setLanguage("en");
       const { firstSteps } = await import(__START_MODEL__);
       console.log(JSON.stringify(firstSteps(%s)));
     """ % json.dumps(pending("install", "connect")))
-    assert out[0]["id"] == "install" and out[0]["title"] == TITLES["install"]
+    assert out[0]["id"] == "install" and out[0]["title"] == "Install an office"
     assert out[0]["action"]["kind"] == "link" and out[0]["action"]["href"] == "#offices"
     assert out[1]["action"] == {"kind": "link", "label": "Connect an agent", "href": "#apps"}
 
@@ -194,7 +194,7 @@ def test_the_card_draws_two_missing_steps_with_their_actions_and_a_link_to_all_o
     all: byClass("first-steps-all").map((n) => [n.getAttribute("href"), text(n)]), label: card.getAttribute("aria-label") }));
 """, answer=pending("connect", "activate"))
     assert out["title"] == "First steps" and out["label"] == "First steps"
-    assert out["steps"] == [TITLES["connect"], TITLES["activate"]]
+    assert out["steps"] == ["Connect an agent", "Activate it"]
     assert out["actions"] == [["a", "#apps", "Connect an agent"], ["a", "#apps", "Activate an agent"]]
     assert out["all"] == [["#start", "See all steps"]]
 
@@ -204,9 +204,10 @@ def test_the_card_text_is_spanish_in_spanish():
     out = run_dom("""
   drawCard();
   await waitUntil(() => byClass("first-steps").length === 1, 3000, "the card");
-  console.log(JSON.stringify({ title: text(byClass("first-steps-title")[0]), all: text(byClass("first-steps-all")[0]) }));
+  console.log(JSON.stringify({ title: text(byClass("first-steps-title")[0]), step: text(byClass("first-step-title")[0]),
+    all: text(byClass("first-steps-all")[0]) }));
 """, lang="es", answer=pending("connect"))
-    assert out == {"title": "Primeros pasos", "all": "Ver todos los pasos"}
+    assert out == {"title": "Primeros pasos", "step": "Conecta un agente", "all": "Ver todos los pasos"}
 
 
 @needs_node

@@ -184,10 +184,12 @@ def test_text_is_plain():
     hostile = "<img src=x onerror=alert(1)>"
     out = run_node(SETUP + """
       const value = %s;
+      value.steps[0].id = "unknown";
       value.steps[0].title = %s;
+      value.pending = ["unknown"];
       console.log(JSON.stringify(startRows(value)[0]));
     """ % (json.dumps(status()), json.dumps(hostile)))
-    assert out["title"] == hostile     # the model hands the title over untouched; the view only prints it as text
+    assert out["title"] == hostile     # an unknown step keeps the server title as plain text
     source = read("start.js") + read("start-model.js")
     assert "innerHTML" not in source and "dangerouslySetInnerHTML" not in source and "insertAdjacentHTML" not in source
     assert "style=" not in source

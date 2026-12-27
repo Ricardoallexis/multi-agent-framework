@@ -208,7 +208,8 @@ def test_simple_titles_never_show_an_id_and_say_what_each_row_is():
                                    "Tarea sin nombre", "Tarea sin nombre", "Aprobación pendiente", "Synthetic group",
                                    "Versión de equipo propuesta", "Documento sin nombre", "Ejecución sin nombre",
                                    "Old server title"]
-    assert out["en"]["advanced"] == [row["title"] for row in rows]           # advanced mode keeps the server's title
+    assert out["en"]["advanced"][6:8] == ["Approval needed", "Approval needed"]
+    assert out["es"]["advanced"][6:8] == ["Aprobación pendiente", "Aprobación pendiente"]
 
 
 @needs_node
@@ -245,9 +246,9 @@ def test_simple_reasons_word_every_approval_kind_and_run_wait_and_never_show_a_r
     assert es["approvals"][1] == "Una revisión en internet (OSV.dev) de los paquetes del equipo espera tu aprobación"
     assert en["approvals"][4] == "A project note contradicts one you confirmed. Review it before you trust it"
     assert (en["approvals"][-1], es["approvals"][-1]) == ("This waits for your approval", "Esto espera tu aprobación")
-    assert en["runs"] == ["Waiting for tool approval", "Waiting for content review", "This run waits for you"]
+    assert en["runs"] == ["A tool call waits for your approval.", "A step waits for you to review its content.", "This run waits for you"]
     assert es["runs"][-1] == "Esta ejecución te espera"
-    assert en["advanced"] == es["advanced"] == "osv_query"                   # advanced mode keeps the server's text
+    assert en["advanced"] == en["approvals"][1] and es["advanced"] == es["approvals"][1]
     assert en["legacy"] == "A team package from outside waits for your approval before it loads"
     assert en["question"] == es["question"] == "Choose a synthetic option"   # a question is already plain words
     assert (en["alert"], es["alert"]) == ("A document waits for your decision before the run goes on",
@@ -381,7 +382,7 @@ def test_simple_mode_is_one_list_by_urgency_with_review_buttons_and_no_tabs_or_r
     assert first["tablists"] == 0 and first["tabs"] == []                       # criterion 1
     assert [row["type"] for row in first["rows"]] == ["Approval", "Run", "Plan"]   # criterion 2
     assert [row["reason"] for row in first["rows"]] == [   # review fix 2: the approval kind is in plain words
-        "A check of the team's packages on the internet (OSV.dev) waits for your approval", "Review pending",
+        "A check of the team's packages on the internet (OSV.dev) waits for your approval", "A step waits for you to review its result.",
         "A proposed plan waits for your approval"]
     for row, source in zip(first["rows"], (APPROVAL, RUN, PLAN)):                # criterion 4
         assert row["review"] == {"tag": "a", "label": "Review", "href": source["href"], "cls": "btn secondary small pending-review"}
@@ -457,7 +458,7 @@ def test_advanced_mode_keeps_its_tabs_refresh_raw_titles_and_policy_reason():
     assert [row["title"] for row in out["rows"]] == [None, None]   # advanced rows keep their title link, as before
     assert [row["review"] for row in out["rows"]] == [None, None]
     assert "cafe__purchasing · v1" in out["page"] and "Team cafe purchasing" not in out["page"]
-    assert "The availability policy is disabled on this server." in out["backgroundText"]
+    assert "The availability policy is off on this server." in out["backgroundText"]
 
 
 @needs_node

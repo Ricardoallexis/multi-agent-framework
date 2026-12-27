@@ -137,7 +137,7 @@ function App({ token }) {
   useEffect(() => { window.scrollTo(0, 0); }, [section]);   // a new screen starts at its top, not at the old one's scroll
   const creating = section === NEW_SECTION;
   const folderPage = section === FOLDER_SECTION;   // UX-T12: the page of a folder, in both modes
-  const showHeading = !(creating && mode === "simple");   // every simple #new screen draws its own title
+  const showHeading = !(creating && (mode === "simple" || route.kind === "exec"));   // an open executor chat draws its own h2
   const tree = section === TREE_SECTION;
   const sections = allSections(mode);
   const current = sections.find((s) => s.id === section);
