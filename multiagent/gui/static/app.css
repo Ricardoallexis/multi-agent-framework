@@ -389,6 +389,14 @@ code.command { font: var(--fs-md) var(--mono); overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .progress.indeterminate .progress-fill { animation: none; } }
 @media (forced-colors: active) { .progress-fill { fill: Highlight; } .progress-track { border-color: CanvasText; } }
 
+/* Wait (UX-T23): what the page waits for. Its count goes beside the label: «Checking your apps · 3 of 5». */
+.wait { display: flex; flex-direction: column; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.wait > p { margin: 0; }
+.wait .progress { margin: 0 0 4px; }
+.wait .progress-head { justify-content: flex-start; gap: 0 .35em; }
+.wait .progress-text::before { content: "\B7\20"; }
+.wait-label, .wait-slow { font-weight: 600; }
+
 /* Tabs: the selected tab is bold, has the accent border and an underline, so it is not only a colour. */
 .tabs-wrap, .tab-panel { min-width: 0; }
 .tabs-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }

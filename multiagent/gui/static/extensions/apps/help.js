@@ -532,7 +532,7 @@ export const HELP = {
     ]
   },
   "apps.install_catalog": {
-    "title": "Starter catalog",
+    "title": "Apps you can install",
     "hint": "Install any missing assistant or local runner from the default list.",
     "more": [
       "Each card tells you whether it has a free plan or is paid, which account it uses, and any Windows notes.",

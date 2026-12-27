@@ -7,7 +7,7 @@ import { fmtDate } from "../../js/text.js";
 import { formatQuotaLines } from "../../js/quota-text.js";
 import { APP_NAMES } from "../../js/app-names.js";   // GUI5-T31c
 import { limitReachedText, quotaWarningText } from "../../js/new-session-model.js";
-import { activationView, manualEnableText } from "./activation-model.js";   // EJE-T02
+import { EXECUTOR_NAMES, activationView, manualEnableText } from "./activation-model.js";   // EJE-T02
 import { ACP_ID, acpView } from "./acp-model.js";   // ACP-T04
 import { isUnsearched, wasNotMeasured } from "./discovery-model.js";   // EXA-T05
 
@@ -533,8 +533,8 @@ export function rowsToCheck(payload, openedAt, force = false) {
 }
 
 // Runs `checkOne(id)` for every id, at most `limit` at a time (the server answers each one on its own thread). Each row leaves the
-// «checking» state by itself: `onDone(row, id)` when it answers, `onFail(id, error)` when it does not. Resolves with the counts.
-export async function runRowChecks(ids, checkOne, { limit = 4, onDone = () => {}, onFail = () => {} } = {}) {
+// «checking» state by itself: `onDone(row, id)` when it answers, `onFail(id, error)` when it does not, and then `onEnd(id)`. Resolves with the counts.
+export async function runRowChecks(ids, checkOne, { limit = 4, onDone = () => {}, onFail = () => {}, onEnd = () => {} } = {}) {
   const queue = [...ids];
   const counts = { ok: 0, failed: 0 };
   async function worker() {
@@ -548,10 +548,47 @@ export async function runRowChecks(ids, checkOne, { limit = 4, onDone = () => {}
         counts.failed += 1;
         onFail(id, failure);
       }
+      onEnd(id);
     }
   }
   await Promise.all(Array.from({ length: Math.max(1, Math.min(limit, queue.length)) }, worker));
   return counts;
+}
+
+// UX-T23: what the page waits for. `total` 0 is a wait with nothing to count (the list, or the states of the activations).
+export const newChecks = (total) => ({ total, done: 0, active: [] });
+export const checkStarted = (checks, id, at) => checks && { ...checks, active: [...checks.active, { id, at }] };
+// One more answer, good or not: a check that failed is over too.
+export const checkAnswered = (checks, id) => checks && { ...checks, done: Math.min(checks.total, checks.done + 1),
+  active: checks.active.filter((item) => item.id !== id) };
+
+// The props of `Wait`: the slow notice names the app that has been checked for the longest time.
+export function checksWait(checks, hasRows = true) {
+  const hint = t("common.wait.hint");
+  if (!checks.total) return { label: t(hasRows ? "ext.apps.wait.activations" : "ext.apps.loading"), total: null, hint };
+  const name = (item) => EXECUTOR_NAMES[item.id] || LABELS[item.id] || item.id;
+  const oldest = checks.active[0];
+  return {
+    label: t("ext.apps.wait.checking"),
+    detail: checks.active.length ? t("common.wait.now", { names: checks.active.map(name).join(", ") }) : "",
+    done: checks.done,
+    total: checks.total,
+    hint,
+    slowText: oldest ? t("common.wait.slow_named", { name: name(oldest) }) : null,
+    since: oldest ? oldest.at : null,
+  };
+}
+
+// UX-T23: the one main action of a card, "" when it has none. The buttons of the other actions are drawn as secondary ones.
+function primaryAction({ action, view, acp, tlsFix, simple, setupStatus }) {
+  const canOpen = !setupStatus || Boolean(setupStatus.allow_launch) && Boolean(setupStatus.console_supported);
+  const canActivate = Boolean(view?.actions.some((name) => name === "activate" || name === "review"));
+  if (action?.kind === "console" && (simple || view?.state !== "active") && !(action.optional && canActivate)) return canOpen ? "console" : "guide";
+  if (action?.kind === "guide") return "guide";
+  if (canActivate) return "activate";
+  if (acp && action?.kind === "acp_probe") return "probe";
+  if (tlsFix) return "tls";
+  return action?.kind === "key" ? "key" : "";
 }
 
 // Marks the rows `ids` of a payload as being measured (`"checking"`) or as not measurable (`"failed"`) with `ui_state`; `null` clears
@@ -579,15 +616,18 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
   const activationViewModel = kind === "executor" && activationsLoaded && !unsearched && !blank ? activationView(row, activationRow) : null;
   const conflict = activationViewModel?.state === "ready" &&
     (row.installed === false || ["probe_failed", "timed_out", "uninterpretable"].includes(row.version_result));
+  // UX-T23: a result saved by an earlier start is not a measurement: «Activate» waits for the check of this row.
+  const saved = row.saved === true;
+  const heldBack = saved && Boolean(activationViewModel?.actions.some((name) => name === "activate" || name === "review"));
   const view = conflict
     ? { ...activationViewModel, state: "conflict", label: t("ext.apps.status.conflict"), actions: [] }
-    : activationViewModel;
+    : heldBack ? { ...activationViewModel, actions: [] } : activationViewModel;
   // Without the answer of the server the chip stays what it was: an executor enabled by hand is «Listo», not «Listo para activar».
   // ACP-T04: an adapter that is installed but not probed is waiting for «Comprobar», not «Listo para activar».
   const acpProbing = row.id === ACP_ID && view?.state === "ready" && (row.missing_step === "probe" || activationRow?.probe_required === true);
   // GUI5-T54b: a saved result shows its age while it is measured again, and an app that timed out says so, even before the
   // states of the activations arrive.
-  const savedWhileChecking = checking && !blank && row.saved === true;
+  const savedWhileChecking = checking && !blank && saved;
   const chip = activationPending && !savedWhileChecking && row.detection_timed_out !== true
     ? { status: "checking", label: t("ext.apps.checking") }
     : checking
@@ -605,7 +645,10 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
       ? limitReachedText(row.limit || row.resets_at || row.paused_until)
       : mode === "simple" ? simpleReasonText(row.reason)
       : (REASONS[row.reason] ? t(REASONS[row.reason]) : row.reason || t("ext.apps.reason.unavailable") + ".");
-  const action = unsearched || blank || activationPending ? null : missingAction(row, kind, setupStatus, mode);
+  const missing = unsearched || blank || activationPending || savedWhileChecking ? null : missingAction(row, kind, setupStatus, mode);
+  const action = heldBack && missing?.kind === "enable_executor" ? null : missing;
+  const acp = row.id === ACP_ID && !blank ? acpView(row, activationRow) : null;
+  const tlsFix = tlsButton(row.tls_fix);
   const plan = action?.kind === "console" ? setupStatus?.plans?.[row.id]?.[action.step] || null : null;
   const technicalCommand = Array.isArray(plan?.command) && plan.command.length ? plan.command.join(" ") : (action?.commandText || null);
   return {
@@ -624,8 +667,10 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     simpleState: activationPending ? t("ext.apps.checking")
       : blank ? blankText()
       : checking && row.detection_timed_out === true ? t("ext.apps.checking")
+      : savedWhileChecking ? chip.label
       : simpleState(row, view, limited, acpProbing),
-    simpleStep: activationPending || blank || checking && row.detection_timed_out === true ? "" : simpleStep(row, view, limited, acpProbing),
+    simpleStep: activationPending || blank || savedWhileChecking || checking && row.detection_timed_out === true ? ""
+      : simpleStep(row, view, limited, acpProbing) || (heldBack ? "check" : ""),   // Details has «Check again»
     simpleQuota: simpleQuota(row.quota),
     missingLine: activationPending ? null : missingSummaryLine(row, action, chip, reasonText),
     chip,
@@ -641,12 +686,13 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     quota: row.id === "gemini" ? [t("ext.apps.gemini.no_quota")] : quotaLines(row.quota),
     warning: quotaWarningText(row.warning),
     canProbe: kind === "model",
-    acp: row.id === ACP_ID && !blank ? acpView(row, activationRow) : null,
+    acp,
     activation: view,
-    tlsFix: tlsButton(row.tls_fix),
+    tlsFix,
     tlsRevert: tlsButton(row.tls_revert),
     executable: kind === "executor" && !blank ? executableView(row) : null,   // EXA-T17
     reasonText,
+    primary: primaryAction({ action, view, acp, tlsFix, simple: mode === "simple", setupStatus }) || (kind === "model" && row.id !== "ollama" ? "key" : ""),
     checkedAt: row.detection_observed_at || row.checked_at || null,
     action,
     technicalCommand,
@@ -750,6 +796,7 @@ export function installCatalogView(connectionsPayload, setupStatus = null) {
       accountLabel,
       summaryLine,
       action,
+      primary: primaryAction({ action, simple: true, setupStatus }),
       technicalCommand: Array.isArray(plan?.command) && plan.command.length ? plan.command.join(" ") : (action.commandText || null),
       technicalSource: plan?.source || action.source || null,
       technicalSourceDate: plan?.source_date || action.sourceDate || null,

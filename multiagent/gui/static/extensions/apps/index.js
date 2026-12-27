@@ -11,15 +11,16 @@ import { errorText, fmtDate } from "../../js/text.js";
 import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
+import { Wait } from "../../js/ui/wait.js";   // UX-T23
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, defaultModelEffort, doItForMeSummary, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, checkAnswered, checkStarted, checksWait, defaultModelEffort, doItForMeSummary, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, newChecks, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel, AcpProbeButton } from "./acp.js";   // ACP-T04
 import { DiscoveryCard } from "./discovery.js";   // EXA-T05
 import { AgentsSection } from "./add-agent.js";   // EXA-T06
 import { RecipeSection } from "./recipe.js";
-import { DISCOVERY_PATH } from "./discovery-model.js";
+import { DISCOVERY_PATH, isUnanswered } from "./discovery-model.js";
 
 registerHelp(HELP, "apps");
 
@@ -50,6 +51,9 @@ const chipLabels = (chip = null) => ({
 });
 
 const CONSOLE_POLL_MS = 4000;
+
+// UX-T23: one main action per card (`item.primary`, model.js); a card that does not say it keeps its buttons as they are.
+const actionClass = (item, action) => (!item.primary || item.primary === action ? "btn" : "btn secondary");
 
 const asError = (failure) => (failure instanceof ApiError ? failure : new ApiError({ message: String(failure) }));
 
@@ -178,28 +182,26 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
     ${!canOpen && html`
       <p class="apps-status-line muted">${!allowLaunch
         ? t("ext.apps.console.disabled")
-        : t("ext.apps.console.windows_only")}</p>
-      ${!compact && tech.commandText && html`<${CopyBlock} label=${t("ext.apps.console.official_command_terminal")} text=${tech.commandText} scope=${scopeId + "-cmd"} />`}
-    `}
+        : t("ext.apps.console.windows_only")}</p>`}
     ${canOpen && phase === "idle" && html`<div class="apps-actions">
-      <button type="button" class="btn" disabled=${busyAny} ...${helpFor("apps.open_console", { scope: scopeId })}
+      <button type="button" class=${actionClass(item, "console")} disabled=${busyAny} ...${helpFor("apps.open_console", { scope: scopeId })}
         onClick=${() => { setError(null); setResult(null); setPhase("confirm"); }}>${t("ext.apps.do_it_for_me")}</button>
       <${Help} topic="apps.open_console" compact=${true} scope=${scopeId} />
     </div>`}
     ${canOpen && phase !== "idle" && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.console.confirm_label", { name: item.label })}>
       <p class="apps-confirm-summary">${summary}</p>
       <div class="apps-actions">
-        <button type="button" class="btn" ref=${confirmRef} data-help-exempt="confirm" disabled=${phase === "running"} onClick=${launch}>
+        <button type="button" class=${item.asking ? "btn secondary" : "btn"} ref=${confirmRef} data-help-exempt="confirm" disabled=${phase === "running"} onClick=${launch}>
           ${phase === "running" ? t("ext.apps.do_it.running") : t("ext.apps.do_it.confirm")}
         </button>
         <button type="button" class="btn secondary" data-help-exempt="confirm" disabled=${phase === "running"}
           onClick=${() => setPhase("idle")}>${t("ext.apps.cancel")}</button>
       </div>
     </div>`}
-    ${showTechnical && tech.commandText && html`<details class="apps-tech-details">
+    ${showTechnical && tech.commandText && html`<details class="apps-tech-details" open=${!canOpen || Boolean(error)}>
       <summary>${t("ext.apps.console.technical_details")}</summary>
       <div class="apps-tech-body">
-        <${CopyBlock} label=${t("ext.apps.console.official_command")} text=${tech.commandText} scope=${scopeId + "-techcmd"} />
+        <${CopyBlock} label=${t(canOpen ? "ext.apps.console.official_command" : "ext.apps.console.official_command_terminal")} text=${tech.commandText} scope=${scopeId + "-techcmd"} />
         ${tech.source && html`<p class="apps-step-text muted">${t("ext.apps.console.source")}: ${sourceHref
           ? html`<a href=${sourceHref}>${tech.source}</a>` : tech.source}${tech.sourceDate ? ` (${tech.sourceDate})` : ""}</p>`}
       </div>
@@ -208,10 +210,7 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
       ${t("ext.apps.console.closed", { code: result.console_exit_code ?? 0 })}
     </p>`}
     ${showSignInAfterConsole(ranStep, result) && html`<p class="apps-step-text">${t("ext.apps.install.sign_in_yourself")}</p>`}
-    ${error && html`<div role="alert">
-      <p class="message error apps-status-line">${consoleErrorText(error)}</p>
-      ${!compact && tech.commandText && html`<${CopyBlock} label=${t("ext.apps.console.official_command")} text=${tech.commandText} scope=${scopeId + "-errcmd"} />`}
-    </div>`}
+    ${error && html`<p class="message error apps-status-line" role="alert">${consoleErrorText(error)}</p>`}
   </div>`;
 }
 
@@ -227,7 +226,7 @@ function GuideMePanel({ item, action = null, token, setupStatus = null, onRechec
   const helpHref = guide.helpUrl || helpUrlFor(item.id, setupStatus);
 
   if (item.id === "ollama" && action?.kind === "guide") {
-    return html`<div class="apps-guide-wrap"><a class="btn secondary" href=${helpHref} ...${helpFor("apps.guide_me", { scope: scopeId })}>${t("ext.apps.guide_me")}</a></div>`;
+    return html`<div class="apps-guide-wrap"><a class=${item.primary === "guide" ? "btn" : "btn secondary"} href=${helpHref} ...${helpFor("apps.guide_me", { scope: scopeId })}>${t("ext.apps.guide_me")}</a></div>`;
   }
 
   function startGuide() {
@@ -261,7 +260,7 @@ function GuideMePanel({ item, action = null, token, setupStatus = null, onRechec
 
   return html`<div class="apps-guide-wrap">
     ${!open && html`<div class="apps-actions">
-      <button type="button" class="btn secondary" ...${helpFor("apps.guide_me", { scope: scopeId })} onClick=${startGuide}>
+      <button type="button" class=${item.primary === "guide" ? "btn" : "btn secondary"} ...${helpFor("apps.guide_me", { scope: scopeId })} onClick=${startGuide}>
         ${t("ext.apps.guide_me")}
       </button>
       <${Help} topic="apps.guide_me" compact=${true} scope=${scopeId} />
@@ -272,7 +271,7 @@ function GuideMePanel({ item, action = null, token, setupStatus = null, onRechec
         <p class="apps-guide-count muted">${t("ext.apps.guide.step_of", { current: stepIndex + 1, total: guide.steps.length })}</p>
         <p class="apps-guide-step">${guide.steps[stepIndex]}</p>
         <div class="apps-actions">
-          <button type="button" class="btn" disabled=${checking} ...${helpFor("apps.guide_next", { scope: scopeId })} onClick=${nextStep}>
+          <button type="button" class=${actionClass(item, "guide")} disabled=${checking} ...${helpFor("apps.guide_next", { scope: scopeId })} onClick=${nextStep}>
             ${checking ? t("ext.apps.guide.checking") : t("ext.apps.guide.next")}
           </button>
           <${Help} topic="apps.guide_next" compact=${true} scope=${scopeId} />
@@ -396,7 +395,7 @@ export function ProviderKeyForm({ item, token, open }) {
       <p class="apps-step-text">${t("ext.apps.key_form.enable_note")}</p>
     </div>`}
     <div class="apps-actions">
-      <button type="submit" class="btn" disabled=${saving || !key} ...${helpFor("apps.save_provider_key", { scope: item.id })}>
+      <button type="submit" class=${actionClass(item, "key")} disabled=${saving || !key} ...${helpFor("apps.save_provider_key", { scope: item.id })}>
         ${saving ? t("ext.apps.key_form.saving") : t("ext.apps.key_form.save")}</button>
       <${Help} topic="apps.save_provider_key" compact=${true} scope=${item.id} />
     </div>
@@ -470,10 +469,10 @@ function ActivationPanel({ item, token, onChanged, simple = false }) {
     ${view.detail && html`<p class="apps-step-text apps-activation-detail">${view.detail}${view.state === "paused"
       ? html`<${Help} topic="apps.paused" compact=${true} scope=${scope} />` : ""}</p>`}
     ${phase !== "note" && (can("activate") || can("review") || can("deactivate")) && html`<div class="apps-actions">
-      ${can("activate") && html`<button type="button" class="btn" disabled=${busy} ...${helpFor("apps.activate", { scope })}
+      ${can("activate") && html`<button type="button" class=${actionClass(item, "activate")} disabled=${busy} ...${helpFor("apps.activate", { scope })}
         onClick=${openNote}>${phase === "requesting" ? t("ext.apps.activation.preparing") : t("ext.apps.activation.activate")}</button>
       <${Help} topic="apps.activate" compact=${true} scope=${scope} />`}
-      ${can("review") && html`<button type="button" class=${simple ? "btn secondary" : "btn"} disabled=${busy} ...${helpFor("apps.paused", { scope: scope + "-review" })}
+      ${can("review") && html`<button type="button" class=${simple ? "btn secondary" : actionClass(item, "activate")} disabled=${busy} ...${helpFor("apps.paused", { scope: scope + "-review" })}
         onClick=${openNote}>${phase === "requesting" ? t("ext.apps.activation.preparing") : simple ? t("ext.apps.step.resume") : t("ext.apps.activation.review_activate")}</button>`}
       ${!simple && can("deactivate") && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.deactivate", { scope })}
         onClick=${turnOff}>${phase === "working" ? t("ext.apps.activation.deactivating") : t("ext.apps.activation.deactivate")}</button>
@@ -483,7 +482,7 @@ function ActivationPanel({ item, token, onChanged, simple = false }) {
       <p class="apps-step-title">${note.title}<${Help} topic="apps.activation_note" compact=${true} scope=${scope} /></p>
       ${note.lines.map((line, index) => html`<p key=${index} class="apps-step-text">${line}</p>`)}
       <div class="apps-actions">
-        <button type="button" class="btn" ref=${confirmRef} data-help-exempt="confirm" onClick=${accept}>${note.confirmLabel}</button>
+        <button type="button" class=${item.asking ? "btn secondary" : "btn"} ref=${confirmRef} data-help-exempt="confirm" onClick=${accept}>${note.confirmLabel}</button>
         <button type="button" class="btn secondary" data-help-exempt="confirm" onClick=${cancelNote}>${t("ext.apps.cancel")}</button>
       </div>
     </div>`}
@@ -610,7 +609,7 @@ function EffortCheckPanel({ item, models, token, onChecked }) {
         <p>${t("ext.apps.effort_check.note")}</p>
       </div>`}
       ${plan && plan.levels?.length > 0 && html`<div class="apps-actions">
-        <button type="button" class="btn" disabled=${phase !== "idle"} ...${helpFor("apps.effort_check_run", { scope })}
+        <button type="button" class=${actionClass(item, "effort")} disabled=${phase !== "idle"} ...${helpFor("apps.effort_check_run", { scope })}
           onClick=${run}>${t("ext.apps.effort_check.run", { runs: plan.runs })}</button>
         <${Help} topic="apps.effort_check_run" compact=${true} scope=${scope} />
       </div>`}
@@ -631,10 +630,12 @@ function EffortCheckPanel({ item, models, token, onChecked }) {
   </div>`;
 }
 
-function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange, mode = "advanced", setupStatus = null }) {
+function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange, mode = "advanced", setupStatus = null }) {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState(null);
-  const [open, setOpen] = useState(Boolean(item.defaultOpen));
+  const [open, setOpen] = useState(Boolean(given.defaultOpen));
+  const [asking, setAsking] = useState([]);   // UX-T23: the questions open in the Codex ACP panel (acp.js); the last one has the main button
+  const item = asking.length ? { ...given, primary: asking[asking.length - 1], asking: true } : given;
 
   async function recheck() {
     if (checking) return null;
@@ -681,6 +682,9 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
 
   const simple = mode === "simple";
   const hasQuickConsole = item.action && item.action.kind === "console";
+  const quickGuide = item.action?.kind === "guide" && item.simpleStep === "install";
+  // The step that the closed card already shows is repeated in Details with secondary buttons.
+  const detailsItem = simple && (hasQuickConsole || quickGuide) ? { ...item, primary: "summary" } : item;
   return html`<li class="apps-card">
     ${simple && html`<div class="apps-simple-summary">
       <strong class="apps-card-name">${item.label}</strong>
@@ -693,7 +697,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
           compact=${true} showTechnical=${false} />
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
-      ${item.action?.kind === "guide" && item.simpleStep === "install" && html`<div class="apps-simple-guided">
+      ${quickGuide && html`<div class="apps-simple-guided">
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
       ${!hasQuickConsole && item.action?.kind !== "guide" && item.simpleStep === "install" && html`<button type="button" class="btn secondary" ...${helpFor("apps.install_step", { scope: item.id })}
@@ -731,14 +735,14 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
           <dt>${t("ext.apps.field.checked")}</dt><dd>${item.checkedAt ? fmtDate(item.checkedAt) : t("ext.apps.no_date")}</dd>
         </dl>
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
-        ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${item} allowLaunch=${allowLaunch}
+        ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${detailsItem} allowLaunch=${allowLaunch}
           consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
         ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
         ${effortCheckModels(item, composerOptions).length > 0 && html`<${EffortCheckPanel} item=${item}
           models=${effortCheckModels(item, composerOptions)} token=${token} onChecked=${onEffortChecked} />`}
-        ${item.acp && html`<${AcpPanel} item=${item} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged}
+        ${item.acp && html`<${AcpPanel} item=${item} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} onAsking=${setAsking}
           probeOutside=${simple && item.simpleStep === "probe"} />`}
         ${item.executable && html`<${ExecutableChoice} item=${item} token=${token} onRowUpdated=${onRowUpdated}
           onActivationsChanged=${onActivationsChanged || (() => onActivationChanged(item.id))} />`}
@@ -747,7 +751,7 @@ function ToolCard({ item, composerOptions, onEffortChecked, allowLaunch, console
             ? t("ext.apps.tls.system_store")
             : t("ext.apps.tls.revert")}</p>
           <div class="apps-actions">
-            ${item.tlsFix && html`<button type="button" class="btn" disabled=${checking} ...${helpFor("apps.tls_fix", { scope: item.id })}
+            ${item.tlsFix && html`<button type="button" class=${actionClass(item, "tls")} disabled=${checking} ...${helpFor("apps.tls_fix", { scope: item.id })}
               onClick=${() => setTrust(item.tlsFix)}>${item.tlsFix.label}</button>`}
             ${item.tlsRevert && html`<button type="button" class="btn secondary" disabled=${checking} ...${helpFor("apps.tls_fix", { scope: item.id + "-revert" })}
               onClick=${() => setTrust(item.tlsRevert)}>${item.tlsRevert.label}</button>`}
@@ -833,21 +837,21 @@ function InstallCatalogSection({ items, allowLaunch, consoleSupported, token, se
             <strong class="apps-card-name">${entry.label}</strong>
             <span class="apps-catalog-meta">${entry.priceLabel} · ${entry.accountLabel}</span>
           </div>
-          <p class="apps-catalog-line">${entry.summaryLine}</p>
+          <p class="apps-catalog-line">${entry.description}</p>
           <div class="apps-simple-guided">
             ${entry.action.kind === "console" && html`<${ConsoleStep} item=${entry} action=${entry.action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
               token=${token} onDone=${checkOne} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
               compact=${true} showTechnical=${false} />`}
             <${GuideMePanel} item=${entry} action=${entry.action} token=${token} setupStatus=${setupStatus} onRecheck=${checkOne} scopePrefix="catalog-" />
           </div>
-          <details class="apps-catalog-details">
+          ${(entry.technicalCommand || entry.technicalSource) && html`<details class="apps-catalog-details">
             <summary>${t("ext.apps.details")}</summary>
             <div class="apps-catalog-tech">
               ${entry.technicalCommand && html`<${CopyBlock} label=${t("ext.apps.console.official_command")} text=${entry.technicalCommand} scope=${"catalog-" + entry.id} />`}
               ${entry.technicalSource && html`<p class="apps-step-text muted">${t("ext.apps.console.source")}: ${sourceHref
                 ? html`<a href=${sourceHref}>${entry.technicalSource}</a>` : entry.technicalSource}${entry.technicalSourceDate ? ` (${entry.technicalSourceDate})` : ""}</p>`}
             </div>
-          </details>
+          </details>`}
         </li>`;
       })}
     </ul>
@@ -870,77 +874,138 @@ export function AppsView({ token }) {
   const [discovery, setDiscovery] = useState(null);   // EXA-T05
   const [updatedAt, setUpdatedAt] = useState(null);
   const [now, setNow] = useState(Date.now());
+  const [checks, setChecks] = useState(null);   // UX-T23: what the page waits for (newChecks), null when nothing is pending
   const generation = useRef(0);
+  const [answers, setAnswers] = useState(0);   // how many times the search card was answered on this page
+  const searchTitle = useRef(null);
+  const asked = useRef(0);          // UX-T23: the reads of the activations are numbered: an older one never replaces a newer one
+  const shown = useRef(0);
+  const known = useRef(false);      // the states on the screen come from an answer of the server
 
-  const readOptions = () => apiGet("/gui/api/composer/options", token).then((value) => {
-    setComposerOptions(value);
-    setOptionsWarning(null);
-  }).catch((failure) => {
-    setComposerOptions(null);
-    setOptionsWarning(asError(failure));
-  });
+  function showActivations(turn, value) {
+    if (turn < shown.current) return;
+    shown.current = turn;
+    known.current = true;
+    setActivations(value);
+    setActivationsLoaded(true);
+    setActivationWarning(false);
+  }
+
+  // The read failed: the cards say what the connection says, with a notice.
+  function activationsFailed(turn) {
+    if (turn < shown.current) return;
+    known.current = false;
+    setActivations(null);
+    setActivationsLoaded(true);
+    setActivationWarning(true);
+  }
+
+  // Paints only while the load that asked is still the last one: an older answer, or its failure, changes nothing on the screen.
+  const ofLoad = (mine) => (paint) => (value) => { if (mine === generation.current) paint(value); };
+
+  const readOptions = () => {
+    const current = ofLoad(generation.current);
+    return apiGet("/gui/api/composer/options", token).then(current((value) => {
+      setComposerOptions(value);
+      setOptionsWarning(null);
+    }), current((failure) => {
+      setComposerOptions(null);
+      setOptionsWarning(asError(failure));
+    }));
+  };
 
   // Paint what the server already knows, then check unmeasured or stale rows four at a time.
   // Each checking row updates by itself when its answer arrives.
+  // UX-T23: the activations are asked at the same time as the list, so a measured card does not wait for the checks of the others;
+  // until the new answer the previous states stay. They are read again after the checks, only when there was one.
   async function loadAll(force = false) {
     const mine = ++generation.current;
+    const current = ofLoad(mine);
     const openedAt = new Date().toISOString();
     setLoading(true);
     setError(null);
     setSetupWarning(null);
     setOptionsWarning(null);
-    setActivationsLoaded(false);
     setActivationWarning(false);
-    setActivations(null);
+    if (!known.current) setActivationsLoaded(false);
+    setChecks(newChecks(0));
     // Each block paints when its own answer arrives and fails with its own notice.
-    apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch((failure) => setSetupWarning(asError(failure)));
-    apiGet(DISCOVERY_PATH, token).then(setDiscovery).catch(() => setDiscovery(null));   // EXA-T05: reading the answer measures nothing
+    apiGet("/gui/api/setup/status", token).then(current(setSetupStatus)).catch(current((failure) => setSetupWarning(asError(failure))));
+    apiGet(DISCOVERY_PATH, token).then(current(setDiscovery)).catch(current(() => setDiscovery(null)));   // EXA-T05: reading the answer measures nothing
+    const firstTurn = ++asked.current;
+    const firstRead = apiGet("/gui/api/executors/activations", token)
+      .then((value) => { current((states) => showActivations(firstTurn, states))(value); return true; }, () => false);
     let snapshot = null;
     try {
       snapshot = await apiGet("/gui/api/connections?cached=1", token);   // no detection and no quota read on the server
     } catch (failure) {
-      setError(asError(failure));
+      current(setError)(asError(failure));
     }
     if (mine !== generation.current) return;
     const ids = snapshot ? rowsToCheck(snapshot, openedAt, force) : [];
     if (snapshot) setConnections(markRows(snapshot, ids, "checking"));   // each of these rows says «Checking…» until its answer
     setLoading(false);
     if (snapshot) setUpdatedAt(new Date());
-    if (ids.length > 0) await runRowChecks(ids, (id) => apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check`, token, {}), {
+    if (ids.length === 0) {
+      readOptions();
+      const answered = await firstRead;
+      if (mine !== generation.current) return;
+      if (!answered) activationsFailed(firstTurn);
+      setChecks(null);
+      return;
+    }
+    setChecks(newChecks(ids.length));
+    await runRowChecks(ids, (id) => {
+      current(() => setChecks((checks) => checkStarted(checks, id, Date.now())))();
+      return apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check`, token, {});
+    }, {
       limit: 4,
-      onDone: (row) => {
-        if (mine === generation.current) mergeRow(row);
-      },
-      onFail: (id) => {
-        if (mine === generation.current) setConnections((current) => markRows(current, [id], "failed"));
-      },
+      onDone: current((row) => mergeRow(row)),
+      onFail: current((id) => setConnections((payload) => markRows(payload, [id], "failed"))),
+      onEnd: current((id) => setChecks((checks) => checkAnswered(checks, id))),
     });
     if (mine !== generation.current) return;
-    if (ids.length > 0) apiGet("/gui/api/setup/status", token).then(setSetupStatus).catch(() => {});
+    setChecks(known.current ? null : newChecks(0));   // the count is over; without any state yet, the page still waits for them
+    apiGet("/gui/api/setup/status", token).then(current(setSetupStatus)).catch(() => {});
     readOptions();   // after the checks, so the server answers from the rows it just measured
-    apiGet("/gui/api/executors/activations", token).then((value) => {
-      if (mine === generation.current) { setActivations(value); setActivationsLoaded(true); }
-    }).catch(() => {
-      if (mine === generation.current) { setActivationWarning(true); setActivationsLoaded(true); }
-    });
+    const turn = ++asked.current;
+    try {
+      const value = await apiGet("/gui/api/executors/activations", token);
+      if (mine === generation.current) showActivations(turn, value);
+    } catch (_) {
+      if (mine === generation.current) activationsFailed(turn);
+    }
+    if (mine === generation.current) setChecks(null);
   }
 
   useEffect(() => { loadAll(); }, [token]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
 
+  // UX-T23: an answer moves the search card and takes its button away. A focus that was lost with it goes to the title of the card.
+  useEffect(() => {
+    if (answers > 0 && (!document.activeElement || document.activeElement === document.body)) searchTitle.current?.focus();
+  }, [answers]);
+
   // EXA-T05: the PUT already brings the answer and the measured rows, so only what depends on them is read again.
   async function handleAnswered(saved) {
     if (saved && saved.discovery) setDiscovery(saved.discovery);
-    if (saved && Array.isArray(saved.connections)) setConnections({ connections: saved.connections });
+    if (saved && Array.isArray(saved.connections)) {
+      generation.current += 1;   // UX-T23: these rows are newer than the ones a load may still be waiting for
+      setConnections({ connections: saved.connections });
+      setLoading(false);
+      setChecks(null);
+    }
+    setAnswers((count) => count + 1);
+    const mine = generation.current;
+    const turn = ++asked.current;
     const [activationRes, setupRes, optionsRes] = await Promise.allSettled([
       apiGet("/gui/api/executors/activations", token),
       apiGet("/gui/api/setup/status", token),
       apiGet("/gui/api/composer/options", token),
     ]);
+    if (mine !== generation.current) return;   // a newer load reads the three again
     if (activationRes.status === "fulfilled") {
-      setActivations(activationRes.value);
-      setActivationsLoaded(true);
-      setActivationWarning(false);
+      showActivations(turn, activationRes.value);
     } else {
       setActivationsLoaded(true);
       setActivationWarning(true);
@@ -967,10 +1032,9 @@ export function AppsView({ token }) {
 
   // EJE-T02: after «Activar», «Desactivar» or «Apagar todos» the states are read again and the connection is measured again.
   async function handleActivationChanged(executorId) {
+    const turn = ++asked.current;
     try {
-      setActivations(await apiGet("/gui/api/executors/activations", token));
-      setActivationsLoaded(true);
-      setActivationWarning(false);
+      showActivations(turn, await apiGet("/gui/api/executors/activations", token));
     } catch (_) { /* the next «Actualizar» reads it again */ }
     if (!executorId) {
       loadAll();
@@ -983,11 +1047,8 @@ export function AppsView({ token }) {
 
   // EXA-T17: a new program file pauses an active executor; only the states are read again (the card already has its row).
   function reloadActivations() {
-    apiGet("/gui/api/executors/activations", token).then((value) => {
-      setActivations(value);
-      setActivationsLoaded(true);
-      setActivationWarning(false);
-    }).catch(() => {});
+    const turn = ++asked.current;
+    apiGet("/gui/api/executors/activations", token).then((value) => showActivations(turn, value)).catch(() => {});
   }
 
   async function recheckById(id) {
@@ -1011,6 +1072,14 @@ export function AppsView({ token }) {
     ];
   const selectedTab = tabs.find((item) => item.id === tab) || tabs[0];
   const items = tab === "apps" ? view.executors : tab === "local" ? modelGroups.localModels : modelGroups.cloudModels;
+  // UX-T23: the wait and the notices, the apps, the search, the catalog and the rest. A search nobody answered yet is the first step.
+  const searchFirst = Boolean(discovery) && isUnanswered(discovery);
+  const searchCard = discovery && (searchFirst || !loading || connections) && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} titleRef=${searchTitle} />`;
+  const afterCards = html`
+    ${!searchFirst && searchCard}
+    ${!error && view.installCatalog.length > 0 && html`<${InstallCatalogSection} items=${view.installCatalog}
+      allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
+      onRecheckRow=${recheckById} busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`}`;
 
   return html`<section class="apps-view" aria-label=${t("ext.apps.view")} aria-busy=${busy ? "true" : "false"}>
     ${mode !== "simple" && html`<div class="apps-head">
@@ -1029,16 +1098,14 @@ export function AppsView({ token }) {
         ...${helpFor("apps.refresh")} onClick=${() => loadAll(true)}>↻</button>
       <${Help} topic="apps.refresh" compact=${true} />
     </div>`}
+    ${checks && html`<${Wait} className="apps-wait" ...${checksWait(checks, Boolean(connections))} />`}
     ${error && html`<p class="message error" role="alert">${t("ext.apps.read_connections_failed")}: ${errorText(error)}</p>`}
     ${setupWarning && html`<p class="message" role="status">${t("ext.apps.read_templates_failed")}: ${errorText(setupWarning)}</p>`}
     ${activationWarning && html`<p class="message" role="status">${t("ext.apps.activation.fallback")}</p>`}
     ${optionsWarning && html`<p class="message" role="status">${t("ext.apps.read_options_failed")}: ${errorText(optionsWarning)}</p>`}
-    ${loading && !connections && html`<p class="muted" role="status">${t("ext.apps.loading")}</p>`}
     ${!loading && !error && view.empty && html`<p class="muted">${t("ext.apps.empty")}</p>`}
-    ${discovery && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} />`}
-    ${!loading && !error && view.installCatalog.length > 0 && html`<${InstallCatalogSection} items=${view.installCatalog}
-      allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
-      onRecheckRow=${recheckById} busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`}
+    ${searchFirst && searchCard}
+    ${view.empty && afterCards}
     ${!view.empty && html`
       ${mode !== "simple" && view.executors.length > 0 && view.canStopAll && html`<${StopAll} token=${token} onChanged=${() => handleActivationChanged(null)} />`}
       ${mode === "simple" && html`<section class="apps-section" aria-label=${t("ext.apps.tab.apps.simple")}>
@@ -1048,6 +1115,7 @@ export function AppsView({ token }) {
           consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus} onRowUpdated=${handleRowUpdated}
           onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
           busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>
+        ${afterCards}
         <${AgentsSection} mode=${mode} token=${token} />
         <${RecipeSectionSlot} mode=${mode} token=${token} />
       </section>
@@ -1078,6 +1146,7 @@ export function AppsView({ token }) {
               onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
               busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}
           </ul>` : html`<p class="muted">${t("ext.apps.empty_group")}</p>`}
+          ${afterCards}
           ${tab === "apps" && html`<${AgentsSection} mode=${mode} token=${token} />`}
           ${tab === "apps" && html`<${RecipeSectionSlot} mode=${mode} token=${token} />`}
         </section>

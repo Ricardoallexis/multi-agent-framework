@@ -214,7 +214,7 @@ def test_page_paints_cards_while_the_first_check_is_still_pending():
     completed = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
                                encoding="utf-8", timeout=60)
     assert completed.returncode == 0, completed.stderr
-    assert json.loads(completed.stdout) == {"card": True, "checking": True, "activate": False, "activationCalls": 0}
+    assert json.loads(completed.stdout) == {"card": True, "checking": True, "activate": False, "activationCalls": 1}
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -245,6 +245,7 @@ def test_two_page_openings_reuse_recent_check_and_refresh_forces_post():
       render(html`<${{AppsView}} token="fake" />`,root);
       await waitUntil(()=>activations===3,5000,'third activation read');
       const refresh=allElements(root).find((node)=>node.localName==='button' && node.textContent.trim()==='Refresh');
+      await waitUntil(()=>refresh && !refresh.disabled,5000,'the end of the load');
       refresh.emit('click');
       await waitUntil(()=>checks>before,5000,'forced check');
       console.log(JSON.stringify({{before,after:checks}}));

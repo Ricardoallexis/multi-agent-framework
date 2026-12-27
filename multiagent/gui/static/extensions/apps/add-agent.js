@@ -227,12 +227,17 @@ function AgentCard({ agent, token, onChanged, onRowUpdated }) {
         <strong class="apps-card-name apps-agent-name">${agent.name}</strong>
         <${StatusChip} status=${agent.state} labels=${stateLabels()} variant="inline" />
       </p>
-      <dl class="apps-facts">
+      <details class="apps-tech-details">
+        <summary>${t("ext.apps.details")}</summary>
+        <dl class="apps-facts">
         <dt>${t("ext.apps.agents.fact.program")}</dt><dd class="apps-agent-program"><code>${agent.executable}</code></dd>
         <dt>${t("ext.apps.agents.fact.args")}</dt>
         <dd>${agent.args.length === 0 ? t("ext.apps.agents.fact.args_none") : html`<ol class="apps-agent-args">
           ${agent.args.map((arg, index) => html`<li key=${index}><code>${arg}</code></li>`)}
         </ol>`}</dd>
+        </dl>
+      </details>
+      <dl class="apps-facts">
         ${agent.facts.map((fact) => html`<dt key=${"t" + fact.id}>${fact.label}</dt><dd key=${"d" + fact.id}>${fact.value}</dd>`)}
       </dl>
       <p class="apps-step-text muted apps-agent-scope">${agent.scopeLine}</p>
@@ -336,7 +341,7 @@ export function AgentsSection({ mode, token }) {
   const advanced = mode !== "simple";
   return html`<section class="apps-agents" aria-labelledby="apps-agents-title">
     <h4 id="apps-agents-title" class="apps-agents-title">${t("ext.apps.agents.title")}<${Help} topic="apps.agents" compact=${true} /></h4>
-    ${advanced ? html`<${AdvancedAgents} token=${token} />` : html`<p class="apps-step-text apps-agents-simple">${advancedOnlyText()}
+    ${advanced ? html`<${AdvancedAgents} token=${token} />` : html`<p class="apps-step-text apps-agents-simple">${advancedOnlyText()}${" "}
       <a class="apps-agents-link" href=${CUSTOMIZE_HREF}>${t("ext.apps.agents.customize_link")}</a></p>`}
   </section>`;
 }

@@ -3,7 +3,7 @@
 // The Codex ACP card of «Apps y agentes» (ACP-T04): the step that is missing (install, probe), the consent of an area and the start of a
 // conversation. The product never runs the install command: the panel shows it and the person runs it in their own console.
 import "./i18n.js";
-import { html, useEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
+import { html, useEffect, useLayoutEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
 import { acpStartHref } from "../../js/route.js";
@@ -13,6 +13,18 @@ import { ACP_DELETE_ALL_PATH, ACP_HISTORY_PATH, ACP_ID, ACP_LIST_PATH, ACP_PROBE
   historyStateText, notReadyFailure, officeChoices, rowsOfBundle } from "./acp-model.js";
 
 const asError = (failure) => (failure instanceof ApiError ? failure : new ApiError({ message: String(failure) }));
+
+// UX-T23: one main button in the card. `item.primary` names it (model.js); without one it is the button of the current step.
+const mainClass = (item, action) => (!item.primary || item.primary === action ? "btn" : "btn secondary");
+
+// A question open in this panel has the main button while it is on the screen: the card gives it to the last one opened.
+function useAsking(onAsking, id, shown) {
+  useLayoutEffect(() => {
+    if (!shown || !onAsking) return undefined;
+    onAsking((list) => [...list, id]);
+    return () => onAsking((list) => list.filter((item) => item !== id));
+  }, [id, shown]);
+}
 
 // «Comprobar» and «Comprobar otra vez» are the same probe: initialize only, never activation. It answers with the updated row.
 // EXA-T06: an agent of the person probes the same way, through its own path and id.
@@ -35,7 +47,7 @@ export function useProbe({ token, onRowUpdated, onChanged, path = ACP_PROBE_PATH
   return { busy, error, probe };
 }
 
-function InstallPanel({ install, probe }) {
+function InstallPanel({ item, install, probe }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState("");
   async function copy() {
@@ -50,7 +62,7 @@ function InstallPanel({ install, probe }) {
     <p class="apps-step-title">${t("ext.apps.acp.install.title")}</p>
     <p class="apps-step-text">${t("ext.apps.acp.install.detail")}</p>
     ${!open && html`<div class="apps-actions">
-      <button type="button" class="btn" ...${helpFor("apps.acp_install")} onClick=${() => setOpen(true)}>${t("ext.apps.acp.install.button")}</button>
+      <button type="button" class=${mainClass(item, "install")} ...${helpFor("apps.acp_install")} onClick=${() => setOpen(true)}>${t("ext.apps.acp.install.button")}</button>
       <${Help} topic="apps.acp_install" compact=${true} />
     </div>`}
     ${open && html`<div class="apps-confirm apps-acp-install-panel" role="group" aria-label=${t("ext.apps.acp.install.title")}>
@@ -71,7 +83,7 @@ function InstallPanel({ install, probe }) {
           ? html`<a href=${install.sourceHref}>${install.source}</a>` : install.source}</dd>`}
       </dl>
       <div class="apps-actions">
-        <button type="button" class="btn" disabled=${probe.busy} ...${helpFor("apps.acp_probe")}
+        <button type="button" class=${mainClass(item, "install")} disabled=${probe.busy} ...${helpFor("apps.acp_probe")}
           onClick=${probe.probe}>${probe.busy ? t("ext.apps.acp.probing") : t("ext.apps.acp.check_again")}</button>
         <${Help} topic="apps.acp_probe" compact=${true} />
       </div>
@@ -91,12 +103,12 @@ export function AcpProbeButton({ token, onRowUpdated, onChanged, problem = "" })
   </div>`;
 }
 
-function ProbeStep({ probe, problem }) {
+function ProbeStep({ item, probe, problem }) {
   return html`<div class="apps-step apps-acp-probe">
     <p class="apps-step-title">${t("ext.apps.acp.probe.title")}</p>
     <p class="apps-step-text">${t("ext.apps.acp.probe.detail")}</p>
     <div class="apps-actions">
-      <button type="button" class="btn" disabled=${probe.busy} ...${helpFor("apps.acp_probe")}
+      <button type="button" class=${mainClass(item, "probe")} disabled=${probe.busy} ...${helpFor("apps.acp_probe")}
         onClick=${probe.probe}>${probe.busy ? t("ext.apps.acp.probing") : t("ext.apps.acp.probe.button")}</button>
       <${Help} topic="apps.acp_probe" compact=${true} />
     </div>
@@ -152,7 +164,7 @@ async function deleteConversations(token, ids) {
   }
 }
 
-function ConsentBox({ token, bundle, history }) {
+function ConsentBox({ item, token, bundle, history, onAsking }) {
   const [consent, setConsent] = useState(null);       // null while it loads
   const [problem, setProblem] = useState("");
   const [editing, setEditing] = useState(false);
@@ -201,6 +213,8 @@ function ConsentBox({ token, bundle, history }) {
     }
   }
   const ofArea = rowsOfBundle(history.rows, bundle);
+  useAsking(onAsking, "consent", Boolean(consent) && editing);
+  useAsking(onAsking, "offer", offer && ofArea.length > 0);
   async function deleteArea() {   // only the person presses it: one deletion by id for each saved conversation of this area
     if (busy) return;
     setBusy(true); setProblem("");
@@ -234,7 +248,7 @@ function ConsentBox({ token, bundle, history }) {
         <${Help} topic="apps.acp_write" compact=${true} />
       </div>
       <div class="apps-actions">
-        <button type="button" class="btn" disabled=${busy} ...${helpFor("apps.acp_consent")}
+        <button type="button" class=${mainClass(item, "consent")} disabled=${busy} ...${helpFor("apps.acp_consent")}
           onClick=${save}>${busy ? t("ext.apps.acp.consent.saving") : t("ext.apps.acp.consent.save")}</button>
         <button type="button" class="btn secondary" disabled=${busy} data-help-exempt="confirm"
           onClick=${() => setEditing(false)}>${t("ext.apps.cancel")}</button>
@@ -255,7 +269,7 @@ function ConsentBox({ token, bundle, history }) {
     ${offer && ofArea.length > 0 && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.acp.history.title")}>
       <p class="apps-step-text">${t("ext.apps.acp.history.offer", { count: String(ofArea.length) })}</p>
       <div class="apps-actions">
-        <button type="button" class="btn" disabled=${busy} ...${helpFor("apps.acp_offer_delete")}
+        <button type="button" class=${mainClass(item, "offer")} disabled=${busy} ...${helpFor("apps.acp_offer_delete")}
           onClick=${deleteArea}>${busy ? t("ext.apps.acp.history.deleting") : t("ext.apps.acp.history.offer_delete")}</button>
         <${Help} topic="apps.acp_offer_delete" compact=${true} />
         <button type="button" class="btn secondary" disabled=${busy} data-help-exempt="confirm"
@@ -269,8 +283,9 @@ function ConsentBox({ token, bundle, history }) {
 }
 
 // The conversations this device saved (ACP-T05): open one to read it, or delete them all. Nothing here resumes the agent.
-function HistorySection({ token, history }) {
+function HistorySection({ item, token, history, onAsking }) {
   const [confirming, setConfirming] = useState(false);
+  useAsking(onAsking, "delete_all", confirming);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const [removed, setRemoved] = useState(null);   // how many the last «delete all» removed
@@ -309,7 +324,7 @@ function HistorySection({ token, history }) {
     ${confirming && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.acp.history.delete_all")}>
       <p class="message error apps-status-line" role="alert">${t("ext.apps.acp.history.delete_all.confirm")}</p>
       <div class="apps-actions">
-        <button type="button" class="btn" disabled=${busy} data-help-exempt="confirm"
+        <button type="button" class=${mainClass(item, "delete_all")} disabled=${busy} data-help-exempt="confirm"
           onClick=${deleteAll}>${busy ? t("ext.apps.acp.history.deleting") : t("ext.apps.acp.history.delete_all.yes")}</button>
         <button type="button" class="btn secondary" disabled=${busy} data-help-exempt="confirm"
           onClick=${() => setConfirming(false)}>${t("ext.apps.cancel")}</button>
@@ -323,11 +338,11 @@ function HistorySection({ token, history }) {
 }
 
 // «Empezar conversación» only navigates: the first message is written in the conversation view, which carries the package.
-function StartLink({ bundle, ready, probeNeeded }) {
+function StartLink({ item, bundle, ready, probeNeeded }) {
   const failure = ready ? null : notReadyFailure(probeNeeded);
   return html`<div class="apps-acp-start">
     ${ready && html`<div class="apps-actions">
-      <a class="btn" href=${acpStartHref(bundle)} ...${helpFor("apps.acp_start")}>${t("ext.apps.acp.start.button")}</a>
+      <a class=${mainClass(item, "start")} href=${acpStartHref(bundle)} ...${helpFor("apps.acp_start")}>${t("ext.apps.acp.start.button")}</a>
       <${Help} topic="apps.acp_start" compact=${true} />
     </div>`}
     ${failure && html`<div class="apps-acp-unavailable" role="alert">
@@ -342,7 +357,7 @@ function StartLink({ bundle, ready, probeNeeded }) {
 }
 
 // The area is chosen once for the consent and the conversation. Only an activated adapter shows them.
-function AreaSection({ token, canStart, probeNeeded, history }) {
+function AreaSection({ item, token, canStart, probeNeeded, history, onAsking }) {
   const areas = useAreas(token, true);
   const [bundle, setBundle] = useState("");
   return html`<div class="apps-step apps-acp-area">
@@ -357,22 +372,22 @@ function AreaSection({ token, canStart, probeNeeded, history }) {
     <${Help} topic="apps.acp_area" compact=${true} />
     ${areas.error && html`<p class="message error apps-status-line" role="alert">${t("ext.apps.acp.area.failed", { message: areas.error.message })}</p>`}
     ${!areas.loading && !areas.error && areas.groups.length === 0 && html`<p class="muted">${t("ext.apps.acp.area.none")}</p>`}
-    ${bundle && html`<${ConsentBox} token=${token} bundle=${bundle} history=${history} />`}
-    ${bundle && html`<${StartLink} bundle=${bundle} ready=${canStart} probeNeeded=${probeNeeded} />`}
+    ${bundle && html`<${ConsentBox} item=${item} token=${token} bundle=${bundle} history=${history} onAsking=${onAsking} />`}
+    ${bundle && html`<${StartLink} item=${item} bundle=${bundle} ready=${canStart} probeNeeded=${probeNeeded} />`}
   </div>`;
 }
 
 // The extra part of the Codex ACP card: the step that is missing comes first; consent and conversation only when activated.
-export function AcpPanel({ item, token, onRowUpdated, onChanged, probeOutside = false }) {
+export function AcpPanel({ item, token, onRowUpdated, onChanged, onAsking = null, probeOutside = false }) {
   const acp = item.acp;
   const probe = useProbe({ token, onRowUpdated, onChanged });
   const history = useHistory(token);
   const installable = acp.step === "install" && item.action && item.action.kind === "acp_install" && acp.install;
   return html`<div class="apps-acp-panel">
-    ${installable && html`<${InstallPanel} install=${acp.install} probe=${probe} />`}
-    ${acp.step === "probe" && !probeOutside && html`<${ProbeStep} probe=${probe} problem=${acp.problem} />`}
+    ${installable && html`<${InstallPanel} item=${item} install=${acp.install} probe=${probe} />`}
+    ${acp.step === "probe" && !probeOutside && html`<${ProbeStep} item=${item} probe=${probe} problem=${acp.problem} />`}
     ${probe.error && html`<p class="message error apps-status-line" role="alert">${probe.error.message}</p>`}
-    ${acp.activated && html`<${AreaSection} token=${token} canStart=${acp.canStart} probeNeeded=${acp.step === "probe"} history=${history} />`}
-    <${HistorySection} token=${token} history=${history} />
+    ${acp.activated && html`<${AreaSection} item=${item} token=${token} canStart=${acp.canStart} probeNeeded=${acp.step === "probe"} history=${history} onAsking=${onAsking} />`}
+    <${HistorySection} item=${item} token=${token} history=${history} onAsking=${onAsking} />
   </div>`;
 }

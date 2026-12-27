@@ -383,7 +383,7 @@
   padding-top: 4px;
 }
 
-/* GUI5-T54a: «Do it for me», «Guide me» and the starter catalog. Variables of app.css only. */
+/* GUI5-T54a: «Do it for me», «Guide me» and the apps you can install. Variables of app.css only. */
 .apps-simple-guided {
   display: flex;
   flex-wrap: wrap;
@@ -432,6 +432,7 @@
 }
 
 .apps-tech-details summary,
+.apps-discovery-more summary,
 .apps-catalog-details summary {
   cursor: pointer;
   min-height: var(--target);
@@ -505,6 +506,13 @@
   .apps-catalog-card .btn {
     width: 100%;
   }
+}
+
+/* UX-T23: the box of the wait of this page; the rest of its style is `.wait`, in app.css. */
+.apps-wait {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--bg);
 }
 
 /* EXA-T05: the card «Search for apps on this computer». Variables of app.css only. */

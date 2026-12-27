@@ -94,6 +94,10 @@ export function helpReadView(discovery, searchAnswer, advanced) {
   };
 }
 
+// UX-T23: the question nobody answered yet is the first step of the page; an answered one goes after the apps.
+export const isUnanswered = (discovery) => Boolean(discovery) && typeof discovery === "object"
+  && discovery.answer !== "accepted" && discovery.answer !== "declined";
+
 // What the card draws. `discovery` is GET /gui/api/connections/discovery (or the `discovery` of the PUT answer).
 export function discoveryView(discovery, mode = "advanced") {
   if (!discovery || typeof discovery !== "object") return null;

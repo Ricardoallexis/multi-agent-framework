@@ -292,7 +292,7 @@ def test_the_list_is_read_when_the_card_opens_and_after_each_deletion_never_on_a
     assert source.count("apiGet(ACP_LIST_PATH, token)") == 1 and "}, [token, round]);" in source
     assert "setInterval" not in source and "setTimeout" not in source
     assert source.count("history.reload()") == 3                                  # the switch, delete for the area, delete all
-    assert "const history = useHistory(token);" in source and "<${HistorySection} token=${token} history=${history} />" in source
+    assert "const history = useHistory(token);" in source and "<${HistorySection} item=${item} token=${token} history=${history} onAsking=${onAsking} />" in source
     assert "unreadable_file" in source and "row.readable ? html`<a href=${row.href}>" in source
 
 
