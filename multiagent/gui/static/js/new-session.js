@@ -3797,7 +3797,8 @@ function SingleExecutorSession({
 
   // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
   const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
-  const ownHeading = simple || Boolean(reopenId) || parseRoute(location.hash).kind === "exec";
+  // The page (main.js) draws the h2 unless this is simple mode or a chat opened from its address, so there is always one.
+  const ownHeading = simple || Boolean(reopenId);
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class="ns-intro">
       ${chatTitle

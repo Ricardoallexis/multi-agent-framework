@@ -311,8 +311,8 @@ def _reject_json_constant(value: str) -> None:
     raise ValueError(f"non-standard JSON constant: {value}")
 
 
-def _ask_once(argv: list[str], *, cwd: Path, stdin_text: str, timeout_seconds: float, output_cap_bytes: int,
-              env_extra: Mapping[str, str]) -> process.ProcessOutcome:
+def _ask_and_stop(argv: list[str], *, cwd: Path, stdin_text: str, timeout_seconds: float, output_cap_bytes: int,
+                  env_extra: Mapping[str, str]) -> process.ProcessOutcome:
     """Send one line, wait for the first line of the answer and stop the program.
 
     The input stays open until then: an ACP agent takes a closed input as the end of the conversation and leaves
@@ -348,7 +348,7 @@ def probe_codex_acp(executable: str | None, *, cwd: Path | str,
     """
     if executable is None:
         return {"status": "not_installed"}
-    runner = run or _ask_once
+    runner = run or _ask_and_stop
     try:
         folder = process.validate_cwd(cwd)
         outcome = runner([executable, *args], cwd=folder, stdin_text=_REQUEST,

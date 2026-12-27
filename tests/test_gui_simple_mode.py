@@ -274,7 +274,8 @@ def test_advanced_only_text_and_the_line_with_its_button():
 def test_new_session_heading_and_event_counter_follow_the_mode():
     main = (JS / "main.js").read_text(encoding="utf-8")
     # every simple #new screen (start, run, ACP, team and plan thread) draws its own title, so «New session» is not stacked above it
-    assert 'const showHeading = !(creating && mode === "simple");' in main
+    # GUI5-T77: an executor chat opened from its address draws its own title in both modes
+    assert 'const showHeading = !(creating && (mode === "simple" || route.kind === "exec"));' in main
     assert '${!showHeading ? null : section === "usage"' in main
     assert '${mode === "advanced" && lastEvent && html`<p class="muted small">${t("main.latest_event")} ${lastEvent}</p>`}' in main
     assert 'onEvent: (event) => { setLastEvent(event.id); publishEvent(event); }' in main
@@ -288,7 +289,8 @@ def test_simple_new_session_subviews_use_h2_below_the_home_h1():
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     create = (JS / "create-run.js").read_text(encoding="utf-8")
     assert '<h2 class="ns-title">${t("new_session.single_session")}</h2>' in source
-    assert '<h2 class="ns-title">${t("new_session.single_executor_session")}</h2>' in source
+    assert 'const ownHeading = simple || Boolean(reopenId);' in source
+    assert 'ownHeading ? html`<h2 class="ns-title">${t("main.new_session")}</h2>`' in source
     assert 'headingLevel=${currentMode() === "simple" ? 2 : 3}' in source
     assert 'headingLevel = 3' in create and '<h2>${t("create_run.title")}</h2>' in create
 

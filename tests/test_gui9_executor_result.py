@@ -72,8 +72,8 @@ console.log(JSON.stringify({{ chat: chat.join(" "), shown: shown.join(" "), fold
 def test_tracking_names_the_state_in_plain_words_and_folds_the_raw_values(tmp_path, mode):
     # GUI5-T30: plain words outside, raw values folded. GUI5-T39a: the plain words are first the app's bubble in the chat
     # (today's failure sentence); advanced mode has «Pide cambios» and «Límite de uso alcanzado» in the card, and simple mode
-    # keeps them as a small bubble under it. The raw task.state · task.status, the outcome, the evidence and the notes stay one click away under
-    # «Technical details» (open by default only in advanced mode).
+    # keeps them as a small bubble under it. The evidence and the notes stay one click away under «Technical details».
+    # GUI5-T77: those details use the same plain words, never the raw codes, and stay folded in both modes once the task ended.
     out = render_tracking(tmp_path, mode)
     assert out["chat"].startswith("Se alcanzó el límite de uso.")
     if mode == "advanced":
@@ -86,9 +86,10 @@ def test_tracking_names_the_state_in_plain_words_and_folds_the_raw_values(tmp_pa
         assert "Pide cambios" not in out["shown"] and "Límite de uso alcanzado" not in out["shown"]
     for raw in ("needs_changes", "quota_exhausted", "stderr", "failure:"):
         assert raw not in out["shown"] and raw not in out["chat"], raw
-    assert "needs_changes · needs_changes" in out["folded"] and "quota_exhausted" in out["folded"]
+    assert "needs_changes" not in out["folded"] and "quota_exhausted" not in out["folded"]
+    assert "Pide cambios" in out["folded"] and "Límite de uso alcanzado" in out["folded"]
     assert "Salida de error:" in out["folded"]
-    assert out["opened"] == [mode == "advanced"]
+    assert out["opened"] == [False]
 
 
 def _answer_and_card(source: str) -> tuple[str, str]:
