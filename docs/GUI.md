@@ -80,6 +80,8 @@ The default port is `APP_PORT` (8000).
 
 **Own window and shortcut.** On Windows, with the optional `[desktop]` extra (pywebview) and Edge WebView2 installed, the GUI opens in a window of its own by default; otherwise it opens in the browser. `--desktop` asks for the window and stops with an error if it cannot open, and `--browser` forces the browser tab. `--install-shortcut` creates or updates a Start menu shortcut that opens the GUI in its own window, and `--remove-shortcut` deletes it; both then exit, and neither changes the registry or `PATH`. Closing the window stops the server. In the window, the folder and program pickers open the Windows dialog in front of it (the window's own dialog is only the fallback), and closing the window also closes a dialog left open. The list of registered folders may take up to 30 seconds to notice a folder that changed inside; choosing, launching or removing a folder always checks it again at that moment.
 
+**Language of the folder picker (UX-T27).** The native Windows folder dialog follows the language of the GUI («Select project folder», «Elige la carpeta del proyecto») wherever you open it: New session, Sessions or the Projects sidebar, in the browser and in the desktop window. `POST /gui/api/project-folders/pick` accepts an optional `language` (`en` or `es`) and the server chooses the title from that fixed pair. The fallback dialog of pywebview takes no title of its own.
+
 **The token file.** On Windows the launcher keeps the token encrypted with DPAPI
 for the current Windows user, as one `maf-dpapi-v1:` line: another Windows
 account, another computer, a backup or anyone who can only read the file cannot
@@ -351,7 +353,7 @@ ejecución, Ayuda), also available as the commands `/workflow`, `/continuar` and
 `/ayuda` in the writing box. Free text proposes workflows as cards (name,
 description, origin). A model reads the text (GUI2-T17): the server sends it,
 with the declared workflows and their inputs, to the configured provider
-(`GUI_NEW_SESSION_MODEL`, default `local_default`; Mock answers from a fixture,
+(the one chosen in Apps and models, or `GUI_NEW_SESSION_MODEL`, default `local_default`; Mock answers from a fixture,
 so the result is deterministic) and checks the answer against those workflows
 and inputs. A valid proposal shows one card marked "Propuesto por: un modelo",
 and choosing it prefills the inputs it filled; the summary still waits for
@@ -685,6 +687,8 @@ already activated stays activated and available without it.
 **Check efforts.** In Apps and models, an active Codex or Copilot executor with unverified effort levels offers Check efforts. The panel lets a person choose a model and review the levels, run count, quota, and read-only scope before requesting a one-use approval. Stop prevents further levels from starting after the current level finishes, and the result of each level appears in the panel.
 
 **What Apps shows while it checks (UX-T23).** The page asks for the activation states at the same time as the saved list, so a measured card shows its real state without waiting for the others. Above the cards, one line counts the checks («Checking your apps · 3 of 5»; a check that fails counts too), names the apps being checked now and, after 10 seconds, the one that takes longer than usual; it goes away at the end. **Activate** appears only on an app measured since the server started and once its activation state was read; if that read fails, a notice says so and the cards show the connection status. **Refresh** keeps the known states until the new ones arrive. The order is: the wait and the notices, the app cards, the search card, «Apps you can install» and the rest. While the search question has no answer it comes first, with all its text in view; once answered, what was allowed and the way to withdraw it are under **Details**. Paths and official commands are in dropdowns, and each app card has one main button.
+
+**Model that prepares drafts (UX-T28).** Apps and models has a block to choose the model that writes the drafts of the whole app: projects, «New chat», offices (create, export, import) and command-line recipes. It lists the catalog models of Ollama, Gemini and OpenAI, each with where it runs and whether it may cost money; a model that cannot be used is disabled with its reason. The choice is saved in `gui-settings.json` (`draft_model`) and applies from the next draft, without a restart. With no choice, or if the chosen model left the catalog, `GUI_NEW_SESSION_MODEL` decides; the block says when a choice is ignored. A request reads the model once and ends with it. Choosing a cloud model is not permission to send: each chat still asks first, the yes travels with the model it was for (`cloud_model`) and another model asks again, and a sensitive area never uses a cloud one.
 
 In advanced mode each tool in the list is a fold: its 44 px summary shows the name, the state in words and,
 while folded, the missing step in one line. A tool with a pending step starts open; the
@@ -1157,6 +1161,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/map?project=<id>&only=active\|all` | Project, task and linked-session map. |
 | `GET /gui/api/work-progress?project=<id>` or `?group=<id>` | Read-only progress for segmented work (two or more tasks). Requires the GUI token. |
 | `POST /gui/api/projects/draft`, `/projects/plan`, `/projects/create` | Draft a project from a request (`gui_new_session_model`, once per draft), preview it with `projects.plan` and its `plan_sha256`, and create it only with that hash; the actor (`user:operator`) is fixed by the server. See [the API](API.md#gui-routes-local-token-protected). |
+| `POST /gui/api/offices/draft` | Draft an office from a request or a correction. With an optional `executor_id` and `model`, an active app prepares it instead of the drafting model (OFA-T12): the route checks the app, refuses secrets and texts that are too long before the click, and needs a one-use launch click bound to that app, model and exact input (`approval_id`). The app runs read-only in a task folder of the framework for at most 180 seconds; its answer is only text and is checked before it can be staged for the usual installation approval. A limit says when it resets, and a correction returns the areas and rules it left out (`missing_areas`, `fewer_rules`) |
 | `POST /gui/api/offices/{office_id}/export/draft`, `/export/preview`, `/export/download` | Draft a screened export of an office from a request, check the chosen package, and build the `.zip` only on download. See [the API](API.md#gui-routes-local-token-protected). |
 | `GET /gui/api/offices/stage/{stage_id}/checks`, `POST /gui/api/offices/stage/{stage_id}/explain`, `/rehearse` | Read the fixed report of a staged package, ask a model to explain it from screened text, and rehearse its flows once in Mock in a disposable folder. While a package whose tools write files has not been rehearsed, `POST …/install` answers `409 rehearsal_required`. See [the API](API.md#gui-routes-local-token-protected). |
 | `GET /gui/api/usage/plans`, `/usage/tokens`, `/usage/costs` | Plan measurements, token totals and estimated costs for Uso. |
@@ -1421,6 +1426,8 @@ office is and shows its buttons; nothing opens by itself and no scenes are reque
 
 **Create an office.** «Create an office» is the main button of Offices when there are none; «Import an office» stays beside it. Tell what you do and which work you want the team to handle, and press «Prepare draft». The draft shows the name, what the office is for and one card per area: what you ask it for, what it gives you, its rules, and a clear mark on the areas that handle private data. «What would you change?» corrects the draft as many times as you want; a correction never removes a private mark. «Use this draft» opens the same installation card as an import, with «Explain this office», «Try in Mock» and one approval; «Back to the draft» installs nothing. Before a remote model receives the text, the page names it and asks; the answer also covers the corrections until the panel is closed. A possible secret links to Approvals, and a missing model or a usage limit links to Apps and models; no model is switched by itself. The conversation is kept in memory while the app is open, also when you visit another tab, and a reload clears it.
 
+**Who prepares it (OFA-T13).** Choose the AI model set up here or one of your installed apps; the model row names the model and says whether it runs on this computer or in the cloud, and what is not ready stays in the list with its reason and a link to Apps and models. Choosing sends nothing. With an app, the button names it («Prepare with Claude») and each press is one read-only run that counts toward your usage limit; Copilot also needs you to choose its model, and the others keep it under «More options». The app receives only the texts of this panel and does not see your folders. It can take up to 3 minutes; «Stop waiting» does not stop the app. If an app reaches its limit, is busy or cannot answer, the panel says so and you choose what to do. When a correction by an app leaves out areas or rules, a notice names them before you install, with «Go back to the previous draft»; going back sends nothing.
+
 The view can also import an office from a `.zip` and shows its single review card before installation. The card starts
 with three lines: what it is, which areas it brings and which data it touches. Warnings about code, the scan and data
 stay in sight; members, coverage, declarations, functions and contracts are under **Ver detalles técnicos**. When required,
@@ -1554,6 +1561,8 @@ same in every browser. It starts as `simple`.
 | `PUT /gui/api/settings/chain-quota-warning` | body `{"mode": …}` and nothing else; only the GUI person (`user:gui@gui`) writes it, atomically, with its hour and actor; another value is a 422 |
 | `GET /gui/api/settings/chain-quota-accept-scope` | ORQ-T73b: `{"mode": "one_step" \| "whole_chain", "source": "default" \| "gui"}` (with `at` and `by` once written); reading never writes the file, and a value in the file that is not one of the two reads as `one_step` |
 | `PUT /gui/api/settings/chain-quota-accept-scope` | body `{"mode": …}` and nothing else; only the GUI person (`user:gui@gui`) writes it, atomically, with its hour and actor; another value is a 422 |
+| `GET /gui/api/settings/draft-model` | UX-T28: `{"model", "source": "gui" \| "config", "configured", "ignored", "models": [{"id", "name", "provider", "tier", "may_cost", "available", "reason"}]}`; reading never writes the file |
+| `PUT /gui/api/settings/draft-model` | body `{"model": "<catalog id>" \| null}`; `null` goes back to the configured one. Only the GUI person writes it; an unknown model is a 422 and one that cannot be used is a 409 with its reason |
 | `GET /gui/api/session` | `{"mock", "version", "mode"}` |
 
 These `/gui/api/settings` routes need the local token, and the `POST` and the `PUT` need `application/json`.
@@ -2057,7 +2066,7 @@ a JSON list or as values separated by `;`.
 | `GUI_CLAUDE_DESKTOP_DIR` | unset | Override Claude Desktop's session directory. |
 | `GUI_ALLOW_LAUNCH` | `true` | Allow the GUI to launch Claude Desktop sessions and the setup consoles of «Apps y modelos». |
 | `GUI_NEW_SESSION_INTERPRET` | `true` | Let a model read the free text of «Nuevo chat» and propose a workflow and inputs; `false` always compares words. |
-| `GUI_NEW_SESSION_MODEL` | `local_default` | Catalog model that reads that text (a local model sends nothing out). |
+| `GUI_NEW_SESSION_MODEL` | `local_default` | Catalog model that reads that text, used until a person chooses another in Apps and models (a local model sends nothing out). |
 | `GUI_TOKEN_FILE` | `~/.multiagent/gui-token` | GUI access-token file. |
 | `GUI_TOKEN_OUTSIDE_HOME` | `false` | Allow the token file outside the user's home folder. |
 | `INSTANCE_LABEL` | empty | Short plain-text name of this instance, shown in the header and the tab title. See «Instance label». |
