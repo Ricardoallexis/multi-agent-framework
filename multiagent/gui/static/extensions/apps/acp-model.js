@@ -21,6 +21,26 @@ export const consentReadPath = (bundle) => `${ACP_CONSENT_PATH}?bundle=${encodeU
 
 const yesNo = (value) => (value === true ? t("ext.apps.yes") : value === false ? t("ext.apps.no") : t("ext.apps.acp.no_data_yet"));
 
+// ACP-T12: «No» is only what an adapter answered; one that was not checked, or did not answer, is not incompatible.
+const compatibleText = (row) => (row.compatible === true ? t("ext.apps.yes")
+  : probeStatus(row) === "incompatible" ? t("ext.apps.no") : t("ext.apps.acp.not_checked"));
+const probeStatus = (row) => (row && row.acp_probe && typeof row.acp_probe === "object" ? row.acp_probe.status : undefined);
+
+const PROBE_PROBLEMS = {
+  timeout: "ext.apps.acp.problem.timeout",
+  empty_output: "ext.apps.acp.problem.empty_output",
+  launch_failed: "ext.apps.acp.problem.launch_failed",
+};
+
+// ACP-T12: what the last check found, in words, or "" when there is nothing to tell. The server keeps it with the row.
+export function probeProblem(row) {
+  const status = probeStatus(row);
+  if (row.compatible === true || typeof status !== "string" || status === "compatible" || status === "not_installed") return "";
+  if (status === "incompatible") return t("ext.apps.acp.problem.incompatible", { version: String(row.acp_probe.protocol_version ?? "?") });
+  const reason = String(row.acp_probe.reason || status);
+  return PROBE_PROBLEMS[reason] ? t(PROBE_PROBLEMS[reason]) : t("ext.apps.acp.problem.other", { code: reason });
+}
+
 // The step that comes first: the connection row says it; a saved activation whose probe went stale says «probe» too.
 export function acpStep(row, activation = null) {
   if (row && ["install", "probe", "enable"].includes(row.missing_step)) return row.missing_step;
@@ -32,7 +52,7 @@ export function acpStep(row, activation = null) {
 export function acpFacts(row) {
   const facts = [
     { id: "installed", label: t("ext.apps.acp.field.installed"), value: yesNo(row.installed) },
-    { id: "compatible", label: t("ext.apps.acp.field.compatible"), value: yesNo(row.compatible) },
+    { id: "compatible", label: t("ext.apps.acp.field.compatible"), value: compatibleText(row) },
     { id: "authenticated", label: t("ext.apps.acp.field.authenticated"), value: yesNo(row.authenticated) },
     { id: "activated", label: t("ext.apps.acp.field.activated"), value: yesNo(row.activated) },
     { id: "transport", label: t("ext.apps.acp.field.transport"), value: t("ext.apps.acp.transport_cli") },
@@ -61,6 +81,7 @@ export function acpView(row, activation = null) {
   return {
     facts: acpFacts(row),
     step,
+    problem: probeProblem(row),
     install: installPanel(row.install),
     activated: row.activated === true,
     // a conversation needs the adapter compatible and activated by the person, and no pending probe

@@ -730,7 +730,9 @@ that is missing comes first:
   simple mode this step only says it belongs to advanced mode.
 - **Check.** “Check” (or “Check again”) asks the installed adapter to introduce itself and nothing else. It never
   activates or signs in. “Activate” does not appear until the check is done; if the executable changes later, the card
-  asks for a new check and the saved activation is not paused for that.
+  asks for a new check and the saved activation is not paused for that. Until an adapter answers, “Compatible” says
+  “Not checked yet”; “No” means it answered with a protocol version the app cannot use. If the check fails, the card
+  says why beside the button (it did not answer in time, it closed without answering, it could not be opened).
 - **Activate.** “Activate” works as for every executor: a fixed notice, its fingerprint and the one-use approval that
   only you can press. No agent accepts the notice.
 

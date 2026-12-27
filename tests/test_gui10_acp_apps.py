@@ -54,11 +54,33 @@ def row(**fields):
 @needs_node
 def test_each_fact_is_shown_apart_and_authenticated_null_is_no_data_yet():
     facts = node(f"""console.log(JSON.stringify(acp.acpFacts({json.dumps(row(compatible=False))}).map((fact) => [fact.id, fact.value])));""")
-    assert facts == [["installed", "Yes"], ["compatible", "No"], ["authenticated", "No data yet"], ["activated", "No"], ["transport", "CLI"]]
+    assert facts == [["installed", "Yes"], ["compatible", "Not checked yet"], ["authenticated", "No data yet"], ["activated", "No"], ["transport", "CLI"]]
     full = node(f"""console.log(JSON.stringify(acp.acpFacts({json.dumps(row(authenticated=True, activated=True, version="2.12.0", protocol_version=1))})));""")
     assert [fact["id"] for fact in full] == ["installed", "compatible", "authenticated", "activated", "transport", "version", "protocol"]
     assert {fact["id"]: fact["value"] for fact in full} == {"installed": "Yes", "compatible": "Yes", "authenticated": "Yes", "activated": "Yes",
                                                              "transport": "CLI", "version": "2.12.0", "protocol": "1"}
+
+
+@needs_node
+@pytest.mark.parametrize(("probe", "compatible", "words"), [
+    ({"status": "no_response", "reason": "timeout"}, "Not checked yet", "did not answer in time"),
+    ({"status": "no_response", "reason": "empty_output"}, "Not checked yet", "closed without answering"),
+    ({"status": "no_response", "reason": "launch_failed"}, "Not checked yet", "could not be opened"),
+    ({"status": "invalid_response", "reason": "invalid_json"}, "Not checked yet", "Code: invalid_json"),
+    ({"status": "incompatible", "protocol_version": 7}, "No", "version 7 of the protocol"),
+])
+def test_a_check_that_failed_says_why_on_the_card(probe, compatible, words):
+    view = node(f"""console.log(JSON.stringify(acp.acpView({json.dumps(row(compatible=False, missing_step="probe", acp_probe=probe))})));""")
+    assert words in view["problem"]
+    assert {fact["id"]: fact["value"] for fact in view["facts"]}["compatible"] == compatible
+    assert node(f"""console.log(JSON.stringify(acp.acpView({json.dumps(row(acp_probe={"status": "compatible"}))}).problem));""") == ""
+    assert node(f"""console.log(JSON.stringify(acp.acpView({json.dumps(row(compatible=False))}).problem));""") == ""
+
+
+def test_the_reason_of_a_failed_check_is_drawn_beside_both_check_buttons():
+    source = (APPS / "acp.js").read_text(encoding="utf-8")
+    assert source.count("!probe.busy && !probe.error && problem &&") == 2 and "problem=${acp.problem}" in source
+    assert "problem=${item.acp.problem}" in (APPS / "index.js").read_text(encoding="utf-8")
 
 
 @needs_node

@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -292,3 +294,41 @@ def test_path_still_comes_before_the_known_places(known, monkeypatch, tmp_path):
     monkeypatch.setattr(shutil, "which", lambda name, *, path=None: str(installed / "codex-acp.exe") if path else None)
     monkeypatch.setattr(process, "resolve_executable", lambda name, cwd: name)
     assert resolve_codex_acp(known.working) == str(installed / "codex-acp.exe")
+
+
+FAKE_ADAPTER = """
+import json, sys, threading, time
+line = sys.stdin.readline()
+ended = threading.Event()
+threading.Thread(target=lambda: (sys.stdin.read(), ended.set()), daemon=True).start()
+if ended.wait(0.4):          # like codex-acp 2.12: it leaves without answering when its input is closed
+    sys.exit(0)
+if "silent" in sys.argv:
+    time.sleep(60)
+if "leaves" in sys.argv:
+    sys.exit(0)
+print(json.dumps({"jsonrpc": "2.0", "id": json.loads(line)["id"], "result": {"protocolVersion": 1, "agentCapabilities": {}}}), flush=True)
+time.sleep(60)               # an ACP agent stays up until it is stopped
+"""
+
+
+def test_the_input_stays_open_until_the_adapter_answers(tmp_path, monkeypatch):
+    script = tmp_path / "adapter.py"
+    script.write_text(FAKE_ADAPTER, encoding="utf-8")
+    started = time.monotonic()
+    result = probe_codex_acp(sys.executable, cwd=tmp_path, args=[str(script)])
+    assert result == {"status": "compatible", "protocol_version": 1, "capabilities": {}, "auth_methods": []}
+    assert time.monotonic() - started < PROBE_TIMEOUT_SECONDS     # it is stopped once it answered, not left to the limit
+    assert probe_codex_acp(sys.executable, cwd=tmp_path, args=[str(script), "leaves"]) == {
+        "status": "no_response", "reason": "empty_output"}
+    monkeypatch.setattr(acp_probe, "PROBE_TIMEOUT_SECONDS", 1.5)
+    assert probe_codex_acp(sys.executable, cwd=tmp_path, args=[str(script), "silent"]) == {
+        "status": "no_response", "reason": "timeout"}
+
+
+def test_the_processor_mask_is_passed_as_it_is_and_the_rest_is_still_blanked(tmp_path, monkeypatch):
+    # An empty mask is not the same as no mask: it says the processor can do nothing, and Codex stops with an error.
+    monkeypatch.setenv("OPENSSL_IA32CAP", "~0x0")
+    monkeypatch.setenv("SOME_PRIVATE_SETTING", "private")
+    extra = {name.upper(): value for name, value in acp_probe._clean_env_extra(tmp_path).items()}
+    assert "OPENSSL_IA32CAP" not in extra and extra["SOME_PRIVATE_SETTING"] == ""

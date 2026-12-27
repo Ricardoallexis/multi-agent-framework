@@ -375,6 +375,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- ACP-T12: «Check» on the Codex ACP card works with codex-acp 2.12. The app closed the adapter's input at once, which that version takes as the end of the conversation, and passed it an empty processor mask (`OPENSSL_IA32CAP`) that stopped Codex; now it waits for the answer and leaves that variable as it is. A check that fails says why beside the button, and «Compatible» says «Not checked yet» instead of «No» until an adapter really answers with another protocol version.
 - GUI5-T74: Notices say the real cause. «Apply the changes now» starts nothing, and asks no app, when the folder is read-only now or the work started read-only: it says so with a link to a new chat. Tasks and Project say that another app is reviewing the work and link to its chat. The notices of a chat no longer have a large gap around them, and what you write as soon as an emptied chat shows stays in the box.
 - GUI5-T73: A connection lost while sending no longer launches the same work twice. The app chat reads the task before it gives the text back, a retry keeps the first launch's name, and when it cannot know yet it says so with «Check again», which only reads. A retry that finds the first message already sent opens that chat and keeps the new text in the box.
 - CI-T10: Two tests match the product again: the chat may ask for the check of one app, and a check asked while the apps are measured joins that measurement on any machine speed.

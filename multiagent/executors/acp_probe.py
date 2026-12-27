@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from itertools import islice
 from pathlib import Path
 from typing import Any, Callable, Sequence
@@ -37,8 +38,9 @@ _REQUEST = json.dumps({
     "params": {"protocolVersion": PROTOCOL_VERSION, "clientCapabilities": {}},
 }, separators=(",", ":")) + "\n"
 _SAFE_KEY = re.compile(r"[A-Za-z][A-Za-z0-9_-]{0,63}\Z")
+# OPENSSL_IA32CAP is the processor mask of OpenSSL: blank means «no capabilities», not «unset», and Codex would not start.
 _ENV_KEEP = frozenset({
-    "APPDATA", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "HOME", "LOCALAPPDATA", "OS",
+    "APPDATA", "COMSPEC", "HOMEDRIVE", "HOMEPATH", "HOME", "LOCALAPPDATA", "OPENSSL_IA32CAP", "OS",
     "PATHEXT", "PROGRAMFILES", "PROGRAMFILES(X86)", "SYSTEMROOT", "TEMP",
     "TMP", "USERPROFILE", "WINDIR",
 })
@@ -309,6 +311,35 @@ def _reject_json_constant(value: str) -> None:
     raise ValueError(f"non-standard JSON constant: {value}")
 
 
+def _ask_once(argv: list[str], *, cwd: Path, stdin_text: str, timeout_seconds: float, output_cap_bytes: int,
+              env_extra: Mapping[str, str]) -> process.ProcessOutcome:
+    """Send one line, wait for the first line of the answer and stop the program.
+
+    The input stays open until then: an ACP agent takes a closed input as the end of the conversation and leaves
+    without answering (codex-acp 2.12 does), and one that did answer would stay up until the time limit.
+    """
+    handle = process.start(argv, cwd=cwd, stdin_text=None, timeout_seconds=timeout_seconds,
+                           output_cap_bytes=output_cap_bytes, env_extra=env_extra, duplex=True)
+    answer, too_large = "", False
+    try:
+        try:
+            handle.write_line(stdin_text.rstrip("\n"))
+        except OSError:
+            pass  # it has already left: what it printed, if anything, is still read below
+        while (line := handle.read_line()) is not None:  # ends with the program, which has its own time limit
+            if line.strip():
+                answer = line
+                break
+    except UnicodeDecodeError:
+        answer = "\ufffd"  # not text, so not JSON either
+    except ValueError:
+        too_large = True
+    finally:
+        handle.cancel()
+        outcome = handle.wait()
+    return replace(outcome, stdout_tail=answer, stdout_truncated=too_large, cancelled=False)
+
+
 def probe_codex_acp(executable: str | None, *, cwd: Path | str,
                     run: Callable[..., Any] | None = None, args: Sequence[str] = ()) -> dict[str, Any]:
     """Send exactly one fixed ACP initialize request and return bounded, parsed facts.
@@ -317,7 +348,7 @@ def probe_codex_acp(executable: str | None, *, cwd: Path | str,
     """
     if executable is None:
         return {"status": "not_installed"}
-    runner = run or process.run
+    runner = run or _ask_once
     try:
         folder = process.validate_cwd(cwd)
         outcome = runner([executable, *args], cwd=folder, stdin_text=_REQUEST,
