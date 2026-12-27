@@ -474,6 +474,9 @@ class UsageServices:
         """
         now = self._now()
         config, enabled = self._config(), self._enabled()
+        for app in ("codex", "copilot"):  # started together: the loop below then waits for the slower one, not for the sum
+            if app in enabled and self._live_allowed():
+                threading.Thread(target=self._live_plan, args=(app, now), name=f"live-quota-{app}", daemon=True).start()
         apps = []
         for app, build in (("claude", self._plan_claude), ("codex", self._plan_codex), ("copilot", self._plan_copilot),
                            ("antigravity", self._plan_antigravity)):
@@ -624,10 +627,13 @@ class UsageServices:
             entry["credits"] = None  # the database could not be read: no consumption figure, not even a 0
         return entry
 
+    def _live_allowed(self) -> bool:
+        settings = self._services.settings
+        return not settings.mock_mode or settings.apps_signals_real
+
     def _live_plan(self, app: str, now: datetime) -> tuple[Any, str | None]:
         """One bounded live reading per app and minute, including failures, across concurrent callers."""
-        settings = self._services.settings
-        if settings.mock_mode and not settings.apps_signals_real:
+        if not self._live_allowed():
             return None, None
         lock = self._codex_live_lock if app == "codex" else self._copilot_live_lock
         cache_name = "_codex_live_cache" if app == "codex" else "_copilot_live_cache"

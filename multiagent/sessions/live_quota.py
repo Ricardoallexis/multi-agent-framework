@@ -8,7 +8,8 @@ import math
 import re
 import tempfile
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -120,13 +121,33 @@ def parse_copilot_output(raw: bytes, now: datetime) -> tuple[CopilotQuota | None
                         premium.get("overageAllowedWithExhaustedQuota") is True, now), None
 
 
+def _empty_folder() -> tempfile.TemporaryDirectory[str]:
+    """A new folder to run in. One that cannot be removed yet must not cost the answer that was already read."""
+    return tempfile.TemporaryDirectory(prefix="multiagent-quota-", ignore_cleanup_errors=True)
+
+
+@contextmanager
+def _stopped_at_the_end() -> Iterator[list[process.ProcessHandle]]:
+    """Stop the children before their folder is removed: Windows keeps the working folder of a live program."""
+    children: list[process.ProcessHandle] = []
+    try:
+        yield children
+    finally:
+        for child in children:
+            child.cancel()
+            try:
+                child.wait(timeout=5)
+            except Exception:
+                pass
+
+
 def read_codex_live(executable: str, now: datetime) -> tuple[PlanObservation | None, str | None]:
     """Keep stdin open through both app-server requests; always stop the child we started."""
-    handle = None
     try:
-        with tempfile.TemporaryDirectory(prefix="multiagent-quota-") as folder:
+        with _empty_folder() as folder, _stopped_at_the_end() as children:
             handle = process.start([executable, "app-server"], cwd=Path(folder), stdin_text=None,
                                    timeout_seconds=TIMEOUT_SECONDS, output_cap_bytes=MAX_OUTPUT_BYTES, duplex=True)
+            children.append(handle)
             deadline = time.monotonic() + TIMEOUT_SECONDS
             handle.write_line(json.dumps({"id": 1, "method": "initialize", "params": {
                 "clientInfo": {"name": "multiagent", "version": "1"}}}))
@@ -150,13 +171,6 @@ def read_codex_live(executable: str, now: datetime) -> tuple[PlanObservation | N
             return None, _note("codex", "unreadable")
     except Exception:  # protocol and launch failures must not expose their raw text
         return None, _note("codex", "failed")
-    finally:
-        if handle is not None:
-            handle.cancel()
-            try:
-                handle.wait(timeout=1)
-            except Exception:
-                pass
 
 
 def read_copilot_live(executable: str, now: datetime) -> tuple[CopilotQuota | None, str | None]:
@@ -164,7 +178,7 @@ def read_copilot_live(executable: str, now: datetime) -> tuple[CopilotQuota | No
     request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "account.getQuota", "params": {}}, separators=(",", ":"))
     wire = f"Content-Length: {len(request.encode('utf-8'))}\r\n\r\n{request}"
     try:
-        with tempfile.TemporaryDirectory(prefix="multiagent-quota-") as folder:
+        with _empty_folder() as folder:
             outcome = process.run([executable, "--headless", "--stdio", "--no-auto-update", "--log-level", "error"],
                                   cwd=Path(folder), stdin_text=wire, timeout_seconds=TIMEOUT_SECONDS,
                                   output_cap_bytes=MAX_OUTPUT_BYTES)

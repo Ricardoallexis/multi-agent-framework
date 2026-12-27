@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import sys
 import threading
 import time
 from datetime import UTC, datetime
@@ -227,5 +228,53 @@ def test_a_test_never_starts_the_installed_apps_by_default(tmp_path, monkeypatch
     try:
         rows = {row["app"]: row.get("notes") for row in services.usage.plans()["apps"]}
         assert "source_unavailable: not read in tests" in rows["codex"] and "source_unavailable: not read in tests" in rows["copilot"]
+    finally:
+        services.runs.close()
+
+
+def _program(folder, body):
+    """A real child process that answers like an installed CLI (a fake handle cannot show what the system does)."""
+    script = folder / "fake.py"
+    script.write_text(body, encoding="utf-8")
+    if sys.platform == "win32":
+        program = folder / "codex.cmd"
+        program.write_text(f'@"{sys.executable}" "{script}" %*\r\n', encoding="utf-8")
+    else:
+        program = folder / "codex"
+        program.write_text(f'#!/bin/sh\nexec "{sys.executable}" "{script}" "$@"\n', encoding="utf-8")
+        program.chmod(0o755)
+    return str(program)
+
+
+def test_a_real_child_that_stays_open_is_read_and_its_folder_removed(tmp_path, monkeypatch):
+    # The app server stays up inside the temporary folder: on Windows the folder goes only after the program has ended.
+    (tmp_path / "work").mkdir()
+    monkeypatch.setattr(live_quota.tempfile, "tempdir", str(tmp_path / "work"))
+    program = _program(tmp_path, "import json, sys\nfor line in sys.stdin:\n    message = json.loads(line)\n"
+                       "    if message.get('id') == 1: print(json.dumps({'id': 1, 'result': {}}), flush=True)\n"
+                       f"    if message.get('id') == 2: print({json.dumps(json.dumps(_codex_reply()))}, flush=True)\n")
+    observed, note = live_quota.read_codex_live(program, NOW)
+    assert note is None and [window.used_percent for window in observed.windows] == [12, 4]
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_the_two_live_readings_run_at_the_same_time(tmp_path, monkeypatch):
+    services = make_services(make_stores(tmp_path), mock_mode=False, gui_session_sources=["codex", "copilot"],
+                             usage_copilot_cache_file=tmp_path / "no-cache.json")
+    services.usage.clock = lambda: NOW
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name))
+    both = threading.Barrier(2)
+    quota = live_quota.CopilotQuota(NOW, datetime(2027, 1, 1, tzinfo=UTC), 100, 60, 60, False, False, NOW)
+
+    def reading(answer):
+        def run(_exe, _now):
+            both.wait(5)          # breaks when the other one has not started
+            return answer
+        return run
+    services.usage.codex_runner = reading(live_quota.parse_codex_response(_codex_reply(), NOW))
+    services.usage.copilot_runner = reading((quota, None))
+    try:
+        kinds = {row["app"]: (row.get("source") or {}).get("kind") for row in services.usage.plans()["apps"]}
+        assert (kinds["codex"], kinds["copilot"]) == ("codex_app_server", "copilot_account_quota")
     finally:
         services.runs.close()
