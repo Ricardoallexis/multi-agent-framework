@@ -148,6 +148,10 @@ PRESETS = {"start": {"pending": ("/gui/api/start", START_PENDING), "done": ("/gu
 class _Handler(BaseHTTPRequestHandler):
     server_version = "FakeGui/1"
 
+    # One connection carries many files, as in the real app. With one connection per file (HTTP/1.0), a page of about 170
+    # files lost one of the largest when several browsers ran at once, and drew nothing.
+    protocol_version = "HTTP/1.1"
+
     def log_message(self, *args):   # quiet
         pass
 
@@ -187,6 +191,7 @@ class _Handler(BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "close")      # a stream has no length: its end is the end of the connection
             self.end_headers()
             try:
                 self.wfile.write(b": ok\n\n")
