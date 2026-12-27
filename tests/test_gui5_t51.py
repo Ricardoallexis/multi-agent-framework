@@ -366,7 +366,8 @@ def test_the_whole_approval_card_is_the_link_in_edge(tmp_path):
         assert case["anywhere"] and all(case["anywhere"]), case                  # a click anywhere on the card reaches its link
         assert case["helpStillClickable"] and case["focused"] and case["scroll"] <= 0 and case["targetMin"] >= 44, case
         assert case["opened"] == [case["href"]] and case["href"].startswith("#approvals/"), case   # the link opens the approval
-        assert "Review of the site" in case["name"], case                     # the name says what it opens
+        # the name says what it opens; advanced mode words the title of an approval itself (GUI5-T77)
+        assert {"simple": "Review of the site", "advanced": "Approval needed"}[case["page"]] in case["name"], case
 
 
 # --------------------------------------------------------------------------------------------- the view in a fake DOM
