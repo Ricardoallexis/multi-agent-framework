@@ -19,7 +19,7 @@ import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, barRows, buildGroups, chatLinks, chatRoute, countsOf, earlierChatOf, folderGroupKey, folderRows, GROUP_LIMIT, isCurrent, launchItems, LINKS_PATH, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, sessionRootsHint, splitHistory, subagentSummary, withRegisteredFolders } from "./sidebar-model.js";
+import { activityItems, appLabel, barRows, buildGroups, chatLinks, chatRoute, countsOf, earlierChatOf, FOLDER_ADDED_EVENT, folderGroupKey, folderRows, GROUP_LIMIT, isCurrent, launchItems, LINKS_PATH, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, splitHistory, subagentSummary, withRegisteredFolders } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeNewSessionFolder, writeSectionOpen } from "./shell-state.js";
@@ -55,6 +55,12 @@ function Item({ item, current, now, chat = false, currentOf = () => false }) {
     </a>
     ${item.children && item.children.length > 0 && html`<${SubRows} item=${item} currentOf=${currentOf} />`}
   </li>`;
+}
+
+// SES-T06: with no folder chosen there are no chats of the apps to show: both modes say so and link to the screen with the button.
+function ChooseFolders() {
+  return html`<p class="muted small">${t("shell.session_roots_hint")}</p>
+    <a class="side-item" href=${routeHref("sessions")}><span class="side-text"><span class="side-title">${t("shell.session_roots_link")}</span></span></a>`;
 }
 
 /* GUI5-T48 */
@@ -285,6 +291,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     const off = subscribe((event) => {
       refresh();
       if (event && event.type === EXECUTOR_LAUNCH_EVENT) { refreshFolders(); setNotices((count) => count + 1); }
+      if (event && event.type === FOLDER_ADDED_EVENT) refreshFolders();   // SES-T06
     });
     return () => { off(); refresh.cancel(); refreshFolders.cancel(); };
   }, [token]);
@@ -461,7 +468,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
       aria-busy=${activitiesMode ? (activityData.loaded && !activityData.loading ? "false" : "true") : (data.loaded ? "false" : "true")}>${summary}</p>
     ${activitiesMode && activityData.failed && html`<p class="message error small" role="alert">${t("shell.activities_read_failed")}</p>`}
     ${!activitiesMode && data.failed.length > 0 && html`<p class="message error small" role="alert">${t("shell.list_read_failed", { kinds: data.failed.join(t("shell.or")) })}</p>`}
-    ${!activitiesMode && data.loaded && data.hint && data.sessions.length === 0 && html`<p class="muted small">${t(sessionRootsHint(mode))}</p>`}
+    ${!activitiesMode && data.loaded && data.hint && data.sessions.length === 0 && html`<${ChooseFolders} />`}
     <div class="side-groups">
       ${recentGroups.map((group) => html`<${Group} key=${group.key} group=${group} route=${route} fresh=${fresh} now=${now} />`)}
     </div>
@@ -564,7 +571,7 @@ function SimpleHistory({ groups, data, mode, route, fresh, now, boards, register
   </${SideSection}>
   <${SideSection} id="recent" title=${t("shell.recent_chats")} count=${recent.length}>
     ${data.failed.length > 0 && html`<p class="message error small" role="alert">${t("shell.list_read_failed", { kinds: data.failed.join(t("shell.or")) })}</p>`}
-    ${data.loaded && data.hint && data.sessions.length === 0 && html`<p class="muted small">${t(sessionRootsHint(mode))}</p>`}
+    ${data.loaded && data.hint && data.sessions.length === 0 && html`<${ChooseFolders} />`}
     <ul class="group-items">
       ${rows.shown.map((item) => html`<${Item} key=${item.key} item=${item} chat=${true} current=${current(item)} now=${now} currentOf=${current} />`)}
     </ul>

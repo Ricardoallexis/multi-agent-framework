@@ -201,7 +201,10 @@ export function warningText(warning) {
 
 export const ROOTS_HELP = {
   get title() { return t("sessions.roots_title"); },
-  get intro() { return t("sessions.roots_intro_1") + t("sessions.roots_intro_2"); },
+  get privacy() { return t("sessions.roots_privacy"); },
+  get project() { return t("sessions.roots_project"); },
+  // SES-T06: folded under «Details for administrators»; a { title, hint, more } entry for <Help>, then the steps and the example.
+  get admin() { return { title: t("sessions.roots_admin"), hint: t("sessions.roots_admin_hint"), more: [t("sessions.roots_admin_more")] }; },
   get steps() { return [t("sessions.roots_step_1"), t("sessions.roots_step_2")]; },
   get example() { return t("sessions.roots_example"); },
 };

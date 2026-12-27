@@ -3,22 +3,26 @@
 // Sessions: the unified list of Claude, Codex, Copilot sessions and framework runs, plus one session's detail.
 // The list stays mounted (hidden) while a detail is open, so filters, loaded pages and scroll survive the trip.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
-import { ApiError, apiGet } from "./api.js";
+import { ApiError, apiGet, apiPost } from "./api.js";
+import { publishLocal } from "./bus.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { navigate, routeHref, threadHref } from "./route.js";
 import { groupRecentEntries } from "./command-palette-model.js";
+import { folderErrorText, folderWarningLines } from "./new-session-model.js";
 import { SessionDetail } from "./session-detail.js";
 import {
   ROOTS_HELP, SOURCES, SURFACES, folderName, modelsText, relativeTime, sessionTitle, sourceLabel, surfaceLabel,
   tokensText, warningText,
 } from "./session-text.js";
+import { FOLDER_ADDED_EVENT } from "./sidebar-model.js";
 import { errorText, fmtDate } from "./text.js";
 import { StatusChip } from "./ui/status-chip.js";
 
 const PAGE_SIZE = 50;
 const TEXT_APPLY_MS = 350;
 const CLOCK_TICK_MS = 30000;
+const FOLDERS_PATH = "/gui/api/project-folders";
 const MAX_AUTO_PAGES = 6; // pages fetched in a row while every row of them is a hidden subagent
 const EMPTY_FILTERS = { source: "", surface: "", cwd: "", since: "", until: "", text: "" };
 
@@ -86,14 +90,76 @@ function Filters({ draft, showSubagents, onChange, onClear, onToggleSubagents })
   </div>`;
 }
 
-function RootsHelp({ hint }) {
-  return html`<section class="panel roots-help" aria-labelledby="roots-title">
-    <h4 id="roots-title">${ROOTS_HELP.title}</h4>
-    <p>${ROOTS_HELP.intro}</p>
-    <${Help} topic="sessions.roots" />
-    <ol>${ROOTS_HELP.steps.map((step) => html`<li key=${step}>${step}</li>`)}</ol>
-    <p>${t("sessions.example")}<code>${ROOTS_HELP.example}</code></p>
-    ${hint && html`<p class="muted small">${t("sessions.server_warning")}<code>${hint}</code></p>`}
+// SES-T06: the setting gui_session_roots, its example and the server's hint, folded: only who administers the framework needs them.
+function RootsDetails({ hint, open, onToggle }) {
+  return html`<details class="session-filter-details" open=${open} onToggle=${(event) => onToggle(Boolean(event.currentTarget.open))}>
+    <summary ...${helpFor("sessions.roots", { scope: "admin" })}>${ROOTS_HELP.admin.title}</summary>
+    <div class="filters">
+      <${Help} topic="sessions.roots" entry=${ROOTS_HELP.admin} scope="admin" />
+      <ol>${ROOTS_HELP.steps.map((step) => html`<li key=${step}>${step}</li>`)}</ol>
+      <p>${t("sessions.example")}<code class="command">${ROOTS_HELP.example}</code></p>
+      ${hint && html`<p class="muted small">${t("sessions.server_warning")}<code class="command">${hint}</code></p>`}
+    </div>
+  </details>`;
+}
+
+// SES-T06: the person picks a folder in this PC's own folder window (the desktop app's, else the server's) and its chats join the
+// list. The folder is a project folder like any other: this only registers it and never asks for permission to edit. With no folder
+// yet (`first`) it is the panel that explains it; later it is a secondary button beside the filters. It is one component in one place,
+// so the button is the same element before and after and keeps the focus. The details open by themselves when no window can open.
+function FolderPick({ token, first, hint, onAdded }) {
+  const [state, setState] = useState({ busy: false, error: "", added: null });
+  const [details, setDetails] = useState(false);
+  const busy = useRef(false);
+  const button = useRef(null);
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (state.busy || !refocus.current) return;
+    refocus.current = false;
+    const at = document.activeElement;   // a disabled button loses the focus; what the person went to meanwhile keeps it
+    if (button.current && (!at || at === document.body)) button.current.focus();
+  }, [state.busy]);
+  async function pick() {
+    if (busy.current) return;
+    busy.current = true;
+    setState({ busy: true, error: "", added: null });
+    const next = { busy: false, error: "", added: null };
+    try {
+      const desktop = globalThis.multiagentDesktop;
+      const result = desktop && typeof desktop.pickFolder === "function"
+        ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+      if (result && !result.cancelled && result.folder) next.added = result.folder;
+    } catch (failure) {
+      const error = failure instanceof ApiError ? failure : new ApiError({ message: String(failure) });
+      next.error = folderErrorText(error) || errorText(error);
+      if (error.details.reason === "desktop_dialog_unavailable") setDetails(true);
+    }
+    busy.current = false;
+    refocus.current = true;
+    setState(next);
+    if (next.added) {
+      onAdded();
+      publishLocal({ type: FOLDER_ADDED_EVENT });
+    }
+  }
+  const warnings = folderWarningLines(state.added);
+  return html`<section class=${"roots-help" + (first ? " panel" : "")} aria-labelledby=${first ? "roots-title" : null}>
+    ${first && html`<h4 id="roots-title">${ROOTS_HELP.title}</h4>`}
+    ${first && html`<p>${ROOTS_HELP.privacy}</p>`}
+    <div key="pick" class="actions">
+      <button type="button" ref=${button} class=${"btn" + (first ? "" : " secondary small")} disabled=${state.busy}
+        ...${helpFor("sessions.roots")} onClick=${pick}>${state.busy ? t("sessions.roots_waiting")
+          : first ? t("sessions.roots_choose") : t("sessions.roots_add")}</button>
+      <${Help} topic="sessions.roots" compact=${true} />
+    </div>
+    <p key="project" class="muted small">${ROOTS_HELP.project}</p>
+    <div key="result" role="status">
+      ${state.added && html`<p>${t("sessions.roots_added", { name: state.added.name || state.added.path })}</p>`}
+      ${warnings.length > 0 && html`<ul class="warnings" aria-label=${t("sessions.roots_warnings")}>
+        ${warnings.map((line) => html`<li key=${line} class="note small">${line}</li>`)}</ul>`}
+    </div>
+    ${state.error && html`<p key="error" class="message error" role="alert">${state.error}</p>`}
+    ${(first || details) && html`<${RootsDetails} key="details" hint=${hint} open=${details} onToggle=${setDetails} />`}
   </section>`;
 }
 
@@ -298,11 +364,11 @@ function SessionList({ token, mode }) {
           onToggleSubagents=${setShowSubagents} />
       </details>
     </form>
+    ${data.loaded && html`<${FolderPick} token=${token} first=${noRoots} hint=${data.hint} onAdded=${() => setReload((value) => value + 1)} />`}
     <p class="muted" role="status" aria-live="polite" aria-busy=${loading ? "true" : "false"}>${summary}</p>
     ${error && html`<div class="message error" role="alert">${errorText(error)}
       <button type="button" class="btn secondary small" ...${helpFor("sessions.retry")} onClick=${() => setReload((value) => value + 1)}>${t("sessions.retry")}</button>
       <${Help} topic="sessions.retry" compact=${true} /></div>`}
-    ${noRoots && html`<${RootsHelp} hint=${data.hint} />`}
     ${data.loaded && !noRoots && rows.length === 0 && !loading && html`<div class="panel"><p>${hasFilters(applied)
       ? t("sessions.empty_filtered")
       : t("sessions.empty_allowed")}</p>

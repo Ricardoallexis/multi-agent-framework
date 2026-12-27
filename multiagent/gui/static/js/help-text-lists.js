@@ -10,7 +10,7 @@ export const HELP = {
     "hint": "Claude, Codex, and Copilot sessions and framework runs, newest first.",
     "more": [
       "This view only reads sessions. It does not change or delete them.",
-      "Only folders allowed by gui_session_roots are read.",
+      "Only the folders you allow are read.",
       "Open a row to see the full conversation and follow new messages."
     ]
   },
@@ -54,7 +54,7 @@ export const HELP = {
     "hint": "Show sessions in this folder or its subfolders.",
     "more": [
       "Enter a full path, such as C:\\projects\\web.",
-      "You still only see folders allowed by gui_session_roots.",
+      "You still only see the folders you allow.",
       "Framework runs have no folder, so this filter hides them."
     ]
   },
@@ -131,18 +131,18 @@ export const HELP = {
     "title": "No visible sessions",
     "hint": "Why the list may be empty.",
     "more": [
-      "The viewer shows only sessions in folders allowed by gui_session_roots (GUI_SESSION_ROOTS).",
-      "If a session is missing, check that its work folder is under an allowed path and restart the interface after changing the setting.",
+      "The list shows only sessions in the folders you allow.",
+      "If a session is missing, add its work folder with “Add folder”; the list is read again by itself.",
       "If filters are on, try clearing them."
     ]
   },
   "sessions.roots": {
     "title": "Allowed folders",
-    "hint": "For privacy, the viewer shows nothing until you allow folders.",
+    "hint": "Choose a folder on this computer to see the chats your apps had in it.",
     "more": [
-      "gui_session_roots (GUI_SESSION_ROOTS) lists the work folders whose sessions can be viewed.",
-      "Separate paths with a semicolon or use a JSON list. You can also put the same line in the local .env file.",
-      "Restart the interface after changing it."
+      "The button opens the folder window of this computer, and the list is read again when you choose.",
+      "Runs and tasks of this program can also appear, even outside those folders.",
+      "To take a folder off the list, open the folder list in “New chat”; no file is deleted."
     ]
   },
   "session.back": {

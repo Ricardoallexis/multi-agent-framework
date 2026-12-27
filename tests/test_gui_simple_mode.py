@@ -377,9 +377,9 @@ def test_the_help_texts_exist_and_the_css_block_is_marked():
 
 
 @needs_node
-def test_simple_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_setting():
-    # GUI5-T27 (fault 1b): with no session roots and no sessions, the simple sidebar never shows the internal setting
-    # gui_session_roots; it invites to choose a project folder in «New session». Advanced mode keeps its technical note.
+def test_the_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_setting():
+    # GUI5-T27 (fault 1b): with no session roots and no sessions, the sidebar never shows the internal setting
+    # gui_session_roots; it invites to choose folders. SES-T06: in both modes, with a link to the screen that has the button.
     from tests.test_gui9_launch import DOM_PRELUDE
 
     script = DOM_PRELUDE + r"""
@@ -420,13 +420,13 @@ def test_simple_sidebar_invites_to_choose_a_folder_instead_of_naming_the_roots_s
                             cwd=STATIC_DIR, timeout=60)
     assert result.returncode == 0, result.stderr
     out = json.loads(result.stdout)
-    invite = {"en": "To see your Claude, Codex and Copilot sessions here, choose a project folder in “New chat”.",
-              "es": "Para ver aquí tus sesiones de Claude, Codex y Copilot, elige una carpeta de proyecto en «Nuevo chat»."}
+    invite = {"en": "To see your Claude, Codex and Copilot chats here, choose the folders they are in.",
+              "es": "Para ver aquí tus chats de Claude, Codex y Copilot, elige las carpetas en las que están."}
     for lang in ("en", "es"):
-        simple = out[f"simple_{lang}"]
-        assert invite[lang] in simple, simple
-        assert not [text for text in simple if "gui_session_roots" in text], simple
-        assert [text for text in out[f"advanced_{lang}"] if "gui_session_roots" in text], out[f"advanced_{lang}"]
+        for mode in ("simple", "advanced"):
+            shown = out[f"{mode}_{lang}"]
+            assert invite[lang] in shown, shown
+            assert not [text for text in shown if "gui_session_roots" in text], shown
 
 
 def test_the_closed_list_of_advanced_routes_holds_every_advanced_section():
