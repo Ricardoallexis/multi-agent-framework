@@ -69,7 +69,7 @@ import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft } from "./thread-model.js";
 import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 import { readableName } from "./readable-name.js";
 
 const MODES = Object.keys(MODE_LABELS);
@@ -658,9 +658,10 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
     load();
   }
   const choose = () => run("pick", async () => {
+    const language = currentLanguage();
     const desktop = globalThis.multiagentDesktop;
     const result = desktop && typeof desktop.pickFolder === "function"
-      ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+      ? await desktop.pickFolder({ language }) : await apiPost(FOLDERS_PATH + "/pick", token, { language });
     if (!alive.current || !result || result.cancelled || !result.folder) return;
     onFolder(result.folder);
     close();
@@ -4181,9 +4182,10 @@ export function NewSession({ token, mock }) {
     setFolderNotice("");
     setFolderWork({ kind: "pick", name: "" });
     try {
+      const language = currentLanguage();
       const desktop = globalThis.multiagentDesktop;
       const result = desktop && typeof desktop.pickFolder === "function"
-        ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+        ? await desktop.pickFolder({ language }) : await apiPost(FOLDERS_PATH + "/pick", token, { language });
       if (result && !result.cancelled && result.folder) chooseFolder(result.folder);
     } catch (failure) {
       const error = asError(failure);

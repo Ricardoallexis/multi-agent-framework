@@ -19,6 +19,12 @@ class EmptyPickBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+class PickFolderBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    language: Literal["en", "es"] | None = None
+
+
 class FolderContextBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -47,9 +53,9 @@ def add_project_folder_routes(api: APIRouter, services: Any) -> None:
         return {"folders": await anyio.to_thread.run_sync(folders().list)}
 
     @api.post("/project-folders/pick")
-    async def pick_project_folder(body: EmptyPickBody, request: Request) -> dict[str, Any]:
+    async def pick_project_folder(body: PickFolderBody, request: Request) -> dict[str, Any]:
         picker = getattr(request.app.state, "folder_picker", None)
-        return await anyio.to_thread.run_sync(lambda: folders().pick(picker=picker))
+        return await anyio.to_thread.run_sync(lambda: folders().pick(picker=picker, language=body.language))
 
     @api.patch("/project-folders/{folder_id}")
     async def update_project_folder(folder_id: str, body: FolderContextBody) -> dict[str, Any]:

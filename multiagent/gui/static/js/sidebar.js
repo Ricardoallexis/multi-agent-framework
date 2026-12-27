@@ -26,7 +26,7 @@ import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen
 import { PendingLink } from "./pending.js";
 import { Icon } from "./ui/icon.js";
 import { StatusChip } from "./ui/status-chip.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 
 const SESSION_LIMIT = 100;
 const RUN_LIMIT = 50;
@@ -541,9 +541,10 @@ function SimpleHistory({ groups, data, mode, route, fresh, now, boards, register
     setAdding({ busy: true, error: "" });
     let error = "";
     try {
+      const language = currentLanguage();
       const desktop = globalThis.multiagentDesktop;
       const result = desktop && typeof desktop.pickFolder === "function"
-        ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+        ? await desktop.pickFolder({ language }) : await apiPost(FOLDERS_PATH + "/pick", token, { language });
       if (result && !result.cancelled && result.folder) {
         const pickedId = folderRows([result.folder])[0]?.id || "";
         focusKey.current = folderGroupKey(pickedId);

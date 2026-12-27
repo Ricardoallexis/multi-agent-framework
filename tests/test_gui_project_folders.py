@@ -459,7 +459,7 @@ def test_the_folder_row_sits_above_the_context_row_and_lists_folders_only_when_o
         ["GET", "/gui/api/project-folders", None],
         ["PATCH", "/gui/api/project-folders/fld-1", {"touch": True}],
         ["GET", "/gui/api/project-folders", None],
-        ["POST", "/gui/api/project-folders/pick", {}],
+        ["POST", "/gui/api/project-folders/pick", {"language": "en"}],
         ["GET", "/gui/api/project-folders", None],
         ["POST", "/gui/api/project-folders/fld-2/remove", {}],
     ]

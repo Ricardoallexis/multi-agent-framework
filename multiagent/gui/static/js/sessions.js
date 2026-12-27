@@ -6,7 +6,7 @@ import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalo
 import { ApiError, apiGet, apiPost } from "./api.js";
 import { publishLocal } from "./bus.js";
 import { Help, helpFor } from "./help.js";
-import { t } from "./i18n.js";
+import { currentLanguage, t } from "./i18n.js";
 import { navigate, routeHref, threadHref } from "./route.js";
 import { groupRecentEntries } from "./command-palette-model.js";
 import { folderErrorText, folderWarningLines } from "./new-session-model.js";
@@ -125,9 +125,10 @@ function FolderPick({ token, first, hint, onAdded }) {
     setState({ busy: true, error: "", added: null });
     const next = { busy: false, error: "", added: null };
     try {
+      const language = currentLanguage();
       const desktop = globalThis.multiagentDesktop;
       const result = desktop && typeof desktop.pickFolder === "function"
-        ? await desktop.pickFolder() : await apiPost(FOLDERS_PATH + "/pick", token, {});
+        ? await desktop.pickFolder({ language }) : await apiPost(FOLDERS_PATH + "/pick", token, { language });
       if (result && !result.cancelled && result.folder) next.added = result.folder;
     } catch (failure) {
       const error = failure instanceof ApiError ? failure : new ApiError({ message: String(failure) });

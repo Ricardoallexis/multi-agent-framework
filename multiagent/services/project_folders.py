@@ -666,9 +666,21 @@ class ProjectFolderServices:
             raise _not_found(folder_id)
         return self._present(entry)
 
-    def pick(self, *, picker: Callable[..., str | Path | None] | None = None) -> dict[str, Any]:
+    def pick(
+        self,
+        *,
+        picker: Callable[..., str | Path | None] | None = None,
+        language: str | None = None,
+    ) -> dict[str, Any]:
         """Open the native desktop folder dialog and register or bump the chosen folder."""
-        selected = desktop_picker.pick_folder(picker=picker)
+        titles = {"en": "Select project folder", "es": "Elige la carpeta del proyecto"}
+        if language is None:
+            title = titles["en"]
+        elif language in titles:
+            title = titles[language]
+        else:
+            raise _invalid_folder("language_invalid", "language must be en or es")
+        selected = desktop_picker.pick_folder(picker=picker, title=title)
         if selected is None:
             return {"cancelled": True, "folder": None}
         canonical_path, _, _ = self._validate_path(selected)
