@@ -344,8 +344,11 @@ class ConnectionServices:
                 "reads": reads, "reads_source_date": CONTRACT_DATE, "stored_in": "gui-settings.json",
                 "presets": presets, "help_read": self._help_read_view()}
 
-    def set_discovery(self, answer: str, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
-        """Save the person's answer. ``accepted`` makes the first measurement now; ``declined`` (also a withdrawal) stops them."""
+    def set_discovery(self, answer: str, *, actor: str = "user:gui", channel: str = "gui", measure: bool = True) -> dict[str, Any]:
+        """Save the person's answer. ``accepted`` makes the first measurement now; ``declined`` (also a withdrawal) stops them.
+
+        UX-T23: with ``measure=False`` nothing is measured here. The rows come as ``snapshot()`` knows them, and the page checks
+        each one with its own call, so the person sees how the search goes."""
         self._read_saved()                         # (the file is read before the lock: nothing below reads it)
         # The settings file is written FIRST, with no lock held (the end of the server never waits for it). Then, in one hold of
         # the lock, the new generation and the rows that fall are published from what the file says now: two answers that race
@@ -370,7 +373,7 @@ class ConnectionServices:
                     self._last.pop(identifier, None)
             self._forget_saved_apps()              # GUI5-T54b: a saved row of an app is never shown without the person's yes
         self._save_last()                          # (the file is written outside the lock)
-        return {"discovery": self.discovery(), **self.list()}
+        return {"discovery": self.discovery(), **(self.list() if measure else self.snapshot())}
 
     def _app_unmeasured(self, identifier: str, allowed: bool | None = None) -> bool:
         row = self._last.get(identifier)

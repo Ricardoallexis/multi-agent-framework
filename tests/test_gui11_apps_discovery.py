@@ -124,9 +124,9 @@ def test_the_presets_list_the_official_commands_and_agy_has_no_install():
 
 
 @needs_node
-def test_the_answer_body_never_carries_anything_but_the_answer():
+def test_the_answer_body_carries_the_answer_and_a_yes_asks_for_no_wait():
     bodies = node("console.log(JSON.stringify([discovery.answerBody('accepted'), discovery.answerBody('declined'), discovery.answerBody('anything else')]));")
-    assert bodies == [{"answer": "accepted"}, {"answer": "declined"}, {"answer": "declined"}]
+    assert bodies == [{"answer": "accepted", "measure": False}, {"answer": "declined"}, {"answer": "declined"}]
 
 
 # --- the rows before the answer --------------------------------------------------------------------------------------------
@@ -233,7 +233,9 @@ def test_search_once_does_not_read_everything_again():
     assert "onAnswered=${loadAll}" not in index and "onAnswered=${handleAnswered}" in index
     handler = index[index.index("async function handleAnswered"):index.index("function handleRowUpdated")]
     assert "saved.discovery" in handler and "saved.connections" in handler
-    assert '"/gui/api/connections"' not in handler and "loadAll" not in handler
+    assert '"/gui/api/connections"' not in handler
+    # UX-T23: only rows that came without a measurement are checked, once, by the usual load
+    assert handler.count("loadAll()") == 1 and "row?.measured === false" in handler[:handler.index("loadAll()")]
     for path in ("/gui/api/executors/activations", "/gui/api/setup/status", "/gui/api/composer/options"):
         assert f'apiGet("{path}"' in handler
 

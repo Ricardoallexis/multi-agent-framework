@@ -987,8 +987,14 @@ export function AppsView({ token }) {
   }, [answers]);
 
   // EXA-T05: the PUT already brings the answer and the measured rows, so only what depends on them is read again.
+  // UX-T23: after «Search once» the rows come without a measurement; the usual load checks them and shows the progress.
   async function handleAnswered(saved) {
     if (saved && saved.discovery) setDiscovery(saved.discovery);
+    if (saved && Array.isArray(saved.connections) && saved.connections.some((row) => row?.measured === false)) {
+      setAnswers((count) => count + 1);
+      await loadAll();
+      return;
+    }
     if (saved && Array.isArray(saved.connections)) {
       generation.current += 1;   // UX-T23: these rows are newer than the ones a load may still be waiting for
       setConnections({ connections: saved.connections });

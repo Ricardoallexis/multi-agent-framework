@@ -599,6 +599,29 @@ def test_after_an_answer_the_focus_goes_to_the_search_card_only_when_it_was_lost
 
 
 @needs_node
+def test_search_once_shows_the_progress_and_no_card_still_says_not_searched():
+    out = run_node(PAGE + FOCUS + r"""
+      const unsearched = { id: "codex_cli", kind: "executor", measured: true, reason: "consent_required", discovery: "consent_required", checked_at: now };
+      server.snapshot = { connections: [unsearched] }; server.activations = { executors: [] }; server.discovery = { answer: null };
+      open("simple"); await waitUntil(() => Boolean(search()) && cards().length === 1, 5000, "the page"); await settle();
+      const before = words(card("Codex CLI"));
+      server.snapshot = { connections: [blank("codex_cli")] }; server["check:codex_cli"] = codex;
+      hold.add("discovery"); hold.add("check:codex_cli"); button(search(), "Search once").emit("click");
+      const put = await take("discovery"); hold.delete("discovery"); server.discovery = { answer: "accepted" };
+      put.answer({ discovery: { answer: "accepted" }, connections: [blank("codex_cli")] });
+      const check = await take("check:codex_cli"); await settle();
+      const during = { wait: words(wait()), card: words(card("Codex CLI")) };
+      check.answer(codex); await settle();
+      console.log(JSON.stringify({ before, during, after: wait() === null, card: words(card("Codex CLI")) }));
+      render(null, root);
+    """)
+    assert "Not searched yet" in out["before"]
+    assert "0 of 1" in out["during"]["wait"] and "Now: Codex" in out["during"]["wait"]
+    assert "Not searched yet" not in out["during"]["card"] and "Checking" in out["during"]["card"]
+    assert out["after"] is True and "Not searched yet" not in out["card"]
+
+
+@needs_node
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
 def test_the_codex_acp_card_has_one_main_button_whatever_it_is_asking(mode):
     out = run_node(PAGE + f"""

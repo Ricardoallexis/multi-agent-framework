@@ -24,7 +24,8 @@ const HELP_APPS = ["codex", "copilot"];
 export const isUnsearched = (row) => Boolean(row) && row.reason === CONSENT_REQUIRED;
 export const wasNotMeasured = (row) => Boolean(row) && (row.reason === CONSENT_REQUIRED || row.discovery === CONSENT_REQUIRED);
 
-export const answerBody = (answer) => ({ answer: answer === "accepted" ? "accepted" : "declined" });
+// UX-T23: a yes comes back at once (measure: false) and the page checks the apps one by one, so the search shows its progress.
+export const answerBody = (answer) => (answer === "accepted" ? { answer: "accepted", measure: false } : { answer: "declined" });
 // EXA-T20a: the separate answer to reading the help. It goes to the same route and carries nothing else.
 export const helpReadBody = (answer) => ({ help_read: answer === "accepted" ? "accepted" : "declined" });
 

@@ -35,6 +35,7 @@ def test_simple_card_summary_has_one_state_quota_default_and_one_step(tmp_path):
       console.log(JSON.stringify({{
         state: item.simpleState, quota: item.simpleQuota, defaultText: model.defaultModelEffort(item, {{options: [{{id: 'codex_cli', models: ['gpt-test'], efforts: ['high']}}]}}),
         step: item.simpleStep, missingQuota: model.simpleQuota(null),
+        spanishQuota: (i18n.setLanguage('es'), model.simpleQuota({{windows: [{{used_percent: 64.5}}]}})),
         details: nodes.filter(n => n.type === 'details').length,
         buttons: nodes.filter(n => n.type === 'button').length,
       }}));
@@ -43,6 +44,7 @@ def test_simple_card_summary_has_one_state_quota_default_and_one_step(tmp_path):
     assert result["quota"] == "62 % used (38 % left)"
     assert result["step"] == "activate"
     assert result["missingQuota"] == ""
+    assert result["spanishQuota"] == "64,5 % usado (queda 35,5 %)"
     assert result["defaultText"] == "Default model and effort: gpt-test"
     assert result["details"] >= 1
 

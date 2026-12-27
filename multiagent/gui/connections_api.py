@@ -66,10 +66,12 @@ class DiscoveryBody(BaseModel):
     """EXA-T05: the person's answer. ``declined`` is also how the consent is withdrawn.
 
     EXA-T20a: ``help_read`` is the separate answer to reading the apps' ``--help``. A body carries exactly one answer.
+    UX-T23: with ``measure: false`` the search answer comes back at once, and the page checks each app itself, one by one.
     """
     model_config = ConfigDict(extra="forbid")
     answer: Literal["accepted", "declined"] | None = None
     help_read: Literal["accepted", "declined"] | None = None
+    measure: bool = True
 
     @model_validator(mode="after")
     def _one_answer(self):
@@ -164,7 +166,7 @@ def add_connection_routes(api: APIRouter, services) -> None:
     def set_discovery(body: DiscoveryBody):    # only this GUI route writes the answers; no /api/v1 or CLI route does
         if body.help_read is not None:
             return connections.set_help_read(body.help_read)
-        return connections.set_discovery(body.answer)
+        return connections.set_discovery(body.answer, measure=body.measure)
 
     @api.post("/connections/{connection_id}/check")
     def check_connection(connection_id: str, retry: bool = Query(False)):

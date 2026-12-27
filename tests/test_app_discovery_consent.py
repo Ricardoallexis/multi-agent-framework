@@ -73,6 +73,17 @@ def answer(world, value):
     return world.client.put("/gui/api/connections/discovery", headers=world.headers, json={"answer": value})
 
 
+def test_a_yes_without_the_measurement_answers_at_once_and_each_app_is_checked_by_its_own_call(world):
+    before = world.detector.calls
+    saved = world.client.put("/gui/api/connections/discovery", headers=world.headers, json={"answer": "accepted", "measure": False})
+    assert saved.status_code == 200 and saved.json()["discovery"]["answer"] == "accepted"
+    assert world.detector.calls == before
+    listed = {row["id"]: row for row in saved.json()["connections"]}
+    assert listed["codex_cli"]["measured"] is False and "reason" not in listed["codex_cli"]
+    checked = world.client.post("/gui/api/connections/codex_cli/check", headers=world.headers, json={})
+    assert checked.status_code == 200 and checked.json()["installed"] is True and world.detector.calls > before
+
+
 # --- nothing is measured without «accepted» ---------------------------------------------------------------------------------
 
 def test_without_the_setting_nothing_calls_the_detector_from_any_reader(world):

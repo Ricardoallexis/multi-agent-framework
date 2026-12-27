@@ -4,7 +4,7 @@
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
 import { fmtDate } from "../../js/text.js";
-import { formatQuotaLines } from "../../js/quota-text.js";
+import { formatQuotaLines, percentText } from "../../js/quota-text.js";
 import { APP_NAMES } from "../../js/app-names.js";   // GUI5-T31c
 import { limitReachedText, quotaWarningText } from "../../js/new-session-model.js";
 import { EXECUTOR_NAMES, activationView, manualEnableText } from "./activation-model.js";   // EJE-T02
@@ -32,7 +32,7 @@ export function effortCheckQuota(plan) {
     .map((value) => Math.min(100, Math.max(0, value)));
   if (!used.length) return t("ext.apps.effort_check.quota_unknown");
   const percent = Math.max(...used);
-  const number = (value) => String(Math.round(value * 10) / 10);
+  const number = quotaNumber;
   return t("ext.apps.effort_check.quota", { used: number(percent), left: number(100 - percent) });
 }
 
@@ -89,13 +89,16 @@ const VERSION_FAILURES = {
   uninterpretable: "ext.apps.version_failure.uninterpretable",
 };
 
+// The text around the figure has its own «%», so only the number is kept; Spanish writes it with a decimal comma.
+function quotaNumber(value) { return percentText(value).replace(/\s*%$/, ""); }
+
 export function simpleQuota(quota) {
   const values = (Array.isArray(quota?.windows) ? quota.windows : [])
     .map((window) => window?.used_percent)
     .filter((value) => typeof value === "number" && Number.isFinite(value));
   if (!values.length) return "";
   const used = Math.min(100, Math.max(0, Math.max(...values)));
-  const number = (value) => String(Math.round(value * 10) / 10);
+  const number = quotaNumber;
   return t("ext.apps.effort_check.quota", { used: number(used), left: number(100 - used) });
 }
 
