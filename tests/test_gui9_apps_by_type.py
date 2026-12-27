@@ -255,7 +255,13 @@ def test_effort_check_plan_quota_has_full_english_and_spanish_wording():
     source = (APPS / "model.js").read_text(encoding="utf-8")
     function = re.search(r"export function effortCheckQuota\(.*?\n\}", source, re.S)
     assert function
+    helper = re.search(r"^function quotaNumber\(.*\}$", source, re.M)
+    percent = re.search(r"export function percentText\(.*?\n\}", (STATIC_DIR / "js" / "quota-text.js").read_text(encoding="utf-8"), re.S)
+    assert helper and percent
     script = f"""
+      const currentLanguage = () => language;
+      {percent.group().replace('export function', 'function', 1)}
+      {helper.group()}
       {function.group().replace('export function', 'function', 1)}
       let language = "es";
       const t = (key, data = {{}}) => key.endsWith("quota_unknown")
