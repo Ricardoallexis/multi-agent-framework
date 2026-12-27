@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from ..services.errors import INVALID_REQUEST, NOT_FOUND, ServiceError
 from ..services.installed import ZIP_UPLOAD_MAX_BYTES
 from ..services.office_draft import OfficeDraftServices
+from .launch_click import launch_click
 
 ACTOR, CHANNEL = "user:gui", "gui"
 BODY_MAX_BYTES = ZIP_UPLOAD_MAX_BYTES * 4 // 3 + 64 * 1024
@@ -48,6 +49,8 @@ class _OfficeDraftBody(_Body):
     confirm_cloud: bool = Field(default=False, strict=True)
     approval_id: str | None = None
     cloud_model: str | None = None
+    executor_id: str | None = None
+    model: str | None = None
 
 
 class _OfficeDraftStageBody(_Body):
@@ -180,11 +183,17 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
 
     # OFA-T09: proposal and staging precede the dynamic office routes.
     @api.post("/offices/draft")
-    def draft_office(body: _OfficeDraftBody) -> dict[str, Any]:
-        return OfficeDraftServices(services).draft(
+    async def draft_office(body: _OfficeDraftBody) -> dict[str, Any]:
+        draft = OfficeDraftServices(services)
+        if body.executor_id is not None:
+            return await draft.app_draft(
+                body.text, executor_id=body.executor_id, model=body.model, previous=body.previous,
+                correction=body.correction, click=lambda fields: launch_click(
+                    services, body.approval_id, operation="office_draft", task_id="", fields=fields))
+        return await anyio.to_thread.run_sync(lambda: draft.draft(
             body.text, previous=body.previous, correction=body.correction,
             confirm_cloud=body.confirm_cloud, approval_id=body.approval_id,
-            cloud_model=body.cloud_model)
+            cloud_model=body.cloud_model))
 
     @api.post("/offices/draft/stage")
     async def stage_office_draft(body: _OfficeDraftStageBody) -> dict[str, Any]:

@@ -1,0 +1,125 @@
+# Copyright 2026 contributors
+# SPDX-License-Identifier: Apache-2.0
+"""Run one approved, read-only drafting task through a built-in app.
+
+This module knows nothing about offices: the caller owns the prompt and reads the answer, and the GUI route brings the
+person's click (``Click``), which is required, so nothing here can start an app without it."""
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from contextlib import AbstractAsyncContextManager
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import anyio
+
+from ..executors.effort_levels import valid_model_shape
+from .errors import ServiceError
+from .limits import LIMIT_REASONS, limit_notice
+
+ACTOR = "user:gui"
+# Checks and spends the one-use click for these exact fields; it raises when there is no valid click.
+Click = Callable[[dict[str, Any]], AbstractAsyncContextManager[Any]]
+TIMEOUT_SECONDS = 180
+
+
+class AppDraftServices:
+    """Generic drafting runner; the caller owns the prompt and response format."""
+
+    def __init__(self, services: Any) -> None:
+        self._services = services
+
+    def preflight(self, executor_id: str, model: str | None) -> tuple[str | None, str | None, dict[str, Any]]:
+        """Check every app and folder condition before asking for a click: ``(reason, model, more answer fields)``."""
+        selected = model.strip() if isinstance(model, str) else None
+        if model is not None and (not selected or not valid_model_shape(selected)):
+            return "app_unavailable", selected, {}
+        if executor_id == "copilot_cli" and not selected:
+            return "app_unavailable", selected, {}
+        try:
+            descriptor, _adapter, declaration = self._services.executors._executor(executor_id)
+            if not self._services.review_requests.enforces_read_only(executor_id):
+                return "app_unavailable", selected, {}
+            self._services.executors._check_model(executor_id, descriptor, selected, ACTOR)
+        except ServiceError as exc:
+            limit = self._limit(executor_id, exc)
+            return ("limit_reached", selected, {"limit": limit}) if limit else ("app_unavailable", selected, {})
+        if isinstance(declaration, Mapping) and declaration.get("workdir"):
+            return "app_folder_configured", selected, {}
+        if executor_id == "codex_cli":
+            root = Path(self._services.settings.executor_workdir_root)
+            if not any((parent / ".git").exists() for parent in (root, *root.parents)):
+                return "app_needs_git", selected, {}
+        return None, selected, {}
+
+    def _limit(self, executor_id: str, error: ServiceError) -> dict[str, Any] | None:
+        """The notice of a refusal that is a usage limit. A pause that ends by itself is one; an open one is not."""
+        details = error.details or {}
+        reason = str(details.get("reason") or error.code)
+        until = details.get("until") if reason == "executor_paused" else details.get("reset_at")
+        if reason in LIMIT_REASONS or "quota" in reason or (reason == "executor_paused" and until):
+            return limit_notice(self._services, executor_id, retry_at=until)
+        return None
+
+    async def run(self, *, click: Click, executor_id: str, model: str | None, fingerprint: str, payload: str,
+                  objective: str, title: str, group_prefix: str) -> dict[str, Any]:
+        """Spend the click, then store context, create one task, and retire it in all outcomes."""
+        fields = {"executor_id": executor_id, "model": model, "sha256": fingerprint}
+        async with click(fields):
+            return await anyio.to_thread.run_sync(lambda: self._one(
+                executor_id, model, payload, objective, title, group_prefix))
+
+    def _one(self, executor_id: str, model: str | None, payload: str,
+             objective: str, title: str, group_prefix: str) -> dict[str, Any]:
+        services = self._services
+        ref = uuid4().hex
+        group_id, task_id = group_prefix + ref, "app-draft-" + ref
+        encoded = payload.encode("utf-8")
+        blob = services.envelopes.put_blob(encoded, actor=ACTOR, media_type="text/plain")
+        services.tasks.create_group(group_id, title, actor=ACTOR, authorized=True)
+        try:
+            services.tasks.create_task(group_id, task_id, title, actor=ACTOR, objective=objective,
+                                       continuity={"mode": "manual", "previous_chat": {
+                                           "mode": "full", "blob_sha256": blob["sha256"], "chars": len(payload)}},
+                                       file_scope=[])
+            try:
+                outcome = services.executors.run_task(task_id, executor_id, model, actor=ACTOR,
+                                                      timeout_seconds=TIMEOUT_SECONDS, wait=True)
+                kind = outcome.get("outcome") if isinstance(outcome, dict) else None
+                reason = str((outcome or {}).get("reason") or "") if isinstance(outcome, dict) else ""
+                if kind == "submitted":
+                    return {"reason": "", "result": services.envelopes.get_result(task_id),
+                            "model": outcome.get("model") or model}
+                if kind == "waiting_turn":
+                    return {"reason": "waiting_turn"}
+                if kind == "timeout":
+                    return {"reason": "timeout"}
+                if kind == "quota_exhausted" or reason in LIMIT_REASONS:
+                    retry_at = ((outcome or {}).get("hold") or {}).get("reset_at")
+                    return {"reason": "limit_reached", "limit": limit_notice(services, executor_id,
+                                                                                retry_at=retry_at)}
+                if kind == "secret_review_required":
+                    return {"reason": "secret_in_text"}
+                # The app ran to its end but its answer was refused; anything else is an app that could not do the run.
+                ended = isinstance(outcome, dict) and outcome.get("run_status") == "completed"
+                return {"reason": "invalid_output" if ended else "app_unavailable"}
+            except ServiceError as exc:
+                limit = self._limit(executor_id, exc)
+                return {"reason": "limit_reached", "limit": limit} if limit else {"reason": "app_unavailable"}
+            except Exception:
+                return {"reason": "app_unavailable"}
+            finally:
+                try:
+                    services.tasks.transition(task_id, "cancel", actor=ACTOR,
+                                              cause="app draft finished")
+                except ServiceError:
+                    pass
+        except Exception:
+            # A task creation failure cannot leave an open task in this group.
+            try:
+                services.tasks.transition(task_id, "cancel", actor=ACTOR,
+                                          cause="app draft setup failed")
+            except ServiceError:
+                pass
+            raise
