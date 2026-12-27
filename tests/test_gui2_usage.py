@@ -50,6 +50,48 @@ const all = (v) => v == null ? [] : Array.isArray(v) ? v.flatMap(all) : typeof v
 
 
 @needs_node
+def test_plan_card_groups_windows_and_translates_sources_and_notes(node_root):
+    out = run_node(node_root, WALKER + r"""
+      import { PlanCard } from "./js/usage.js";
+      import { setLanguage } from "./js/i18n.js";
+      const app = { app: "antigravity", status: "ok", source: { kind: "agy_usage_command" },
+        notes: ["statusline_not_configured", "window_reset_since_observation",
+                "source_unavailable: codex live quota failed", "mystery_note"],
+        windows: [
+          { group: "Gemini Models", window: "weekly", used_percent: 10, state: "current" },
+          { group: "Gemini Models", window: "five_hour", used_percent: 20, state: "current" },
+          { group: "Claude and GPT models", window: "weekly", used_percent: 30, state: "current" }] };
+      const draw = (mode) => {
+        const view = expand(PlanCard({ app, mode }));
+        return { text: text(view), headings: all(view).filter((n) => n.type === "h5").map(text),
+          details: all(view).filter((n) => n.type === "details").length };
+      };
+      setLanguage("en"); const en = { advanced: draw("advanced"), simple: draw("simple") };
+      setLanguage("es"); const es = { advanced: draw("advanced"), simple: draw("simple") };
+      const kinds = ["codex_app_server", "codex_rollout", "copilot_account_quota", "copilot_cache", "agy_usage_command"];
+      const sources = (lang) => { setLanguage(lang); return kinds.map((kind) => text(expand(PlanCard({ app: {
+        app: "codex", status: "ok", source: { kind }, windows: [] } })))); };
+      console.log(JSON.stringify({ en, es, enSources: sources("en"), esSources: sources("es") }));
+    """)
+    for language in ("en", "es"):
+        assert out[language]["advanced"]["headings"] == ["Gemini Models", "Claude and GPT models"]
+        assert out[language]["advanced"]["details"] == 1
+        assert out[language]["simple"]["details"] == 0
+        assert "mystery_note" in out[language]["advanced"]["text"]
+        assert "mystery_note" not in out[language]["simple"]["text"]
+        assert "statusline_not_configured" not in out[language]["advanced"]["text"]
+    assert "Read from Antigravity" in out["en"]["advanced"]["text"]
+    assert "Leído de Antigravity" in out["es"]["advanced"]["text"]
+    assert "The window reset" in out["en"]["simple"]["text"]
+    assert "La ventana se reinició" in out["es"]["simple"]["text"]
+    assert all("_" not in phrase for phrase in out["enSources"] + out["esSources"])
+    assert "Read live from Codex" in out["enSources"][0]
+    assert "From your last Codex chat" in out["enSources"][1]
+    assert "Leído en vivo de Copilot" in out["esSources"][2]
+    assert "De la caché reciente de Copilot" in out["esSources"][3]
+
+
+@needs_node
 def test_plans_never_invent_a_percent_for_missing_snapshot_or_reset_and_keep_copilot_credits(node_root):
     out = run_node(node_root, WALKER + r"""
       import { PlanCard } from "./js/usage.js";

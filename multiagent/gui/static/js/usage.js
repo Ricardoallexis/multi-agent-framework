@@ -27,6 +27,18 @@ const STATE_LABEL = {
   limit_reached: "usage.limit_reached",
   unknown: "usage.no_value",
 };
+const PLAN_SOURCE_LABEL = {
+  codex_app_server: "usage.source_codex_live",
+  codex_rollout: "usage.source_codex_rollout",
+  copilot_account_quota: "usage.source_copilot_live",
+  copilot_cache: "usage.source_copilot_cache",
+  copilot_usage_events: "usage.source_copilot_events",
+  agy_usage_command: "usage.source_agy_live",
+  claude_statusline: "usage.source_claude_statusline",
+};
+const noteLabel = (note) => note === "statusline_not_configured" ? "usage.note_statusline_not_configured"
+  : note === "window_reset_since_observation" ? "usage.note_window_reset_since_observation"
+  : note.startsWith("source_unavailable:") ? "usage.note_source_unavailable" : null;
 const locale = () => currentLanguage() === "es" ? "es-MX" : "en";
 const number = (value) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(value);
 const money = (value) => typeof value === "number" && Number.isFinite(value)
@@ -42,16 +54,21 @@ const pctUsed = (value) => typeof value === "number" && Number.isFinite(value)
   ? t("usage.percent_used", { percent: number(value) }) : t("usage.unavailable");
 const amount = (value) => typeof value === "number" && Number.isFinite(value) ? number(value) : t("usage.unavailable");
 
-export function PlanCard({ app }) {
+export function PlanCard({ app, mode = "advanced" }) {
   const name = APPS[app.app] || app.app || t("usage.app");
   if (app.status === "disabled") return html`<article class="usage-card"><h4>${name}</h4><p>${t("usage.disabled_session")}</p></article>`;
   const windows = Array.isArray(app.windows) ? app.windows : [];
   const credits = app.credits;
   const claudeWithoutSnapshot = app.app === "claude" && !app.source;
   const status = SOURCE_STATUS[app.status] ? app.status : "not_available";
+  const sourceKey = PLAN_SOURCE_LABEL[app.source?.kind];
+  const sourceDescription = claudeWithoutSnapshot ? t("usage.claude_no_measurement")
+    : sourceKey ? t(sourceKey) : t("usage.no_source");
+  const notes = Array.isArray(app.notes) ? app.notes.filter((note) => typeof note === "string") : [];
+  const unknownNotes = notes.filter((note) => !noteLabel(note));
   return html`<article class="usage-card">
     <div class="usage-card-head"><h4>${name}</h4><${StatusChip} status=${status} labels=${SOURCE_STATUS} /></div>
-    <p class="muted small">${app.plan ? t("usage.plan_prefix") + app.plan : t("usage.no_plan")} · ${claudeWithoutSnapshot ? t("usage.claude_no_measurement") : app.source?.kind ? t("usage.source_prefix") + app.source.kind : t("usage.no_source")}${app.source?.observed_at ? t("usage.observed") + timestamp(app.source.observed_at) : ""}</p>
+    <p class="muted small">${app.plan ? t("usage.plan_prefix") + app.plan : t("usage.no_plan")} · ${sourceDescription}${app.source?.observed_at ? t("usage.observed") + timestamp(app.source.observed_at) : ""}</p>
     ${windows.length ? windows.map((window, index) => {
       const label = WINDOW_LABEL[window.window] ? t(WINDOW_LABEL[window.window]) : window.window || t("usage.window");
       const stateAllowsPercent = window.state === "current" || window.state === "limit_reached";
@@ -68,6 +85,7 @@ export function PlanCard({ app }) {
       const pace = typeof value === "number" && typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed > 0
         ? t("usage.pace_estimate") + pct(value / elapsed * 100) + "." : t("usage.pace_unavailable");
       return html`<div key=${window.window + "-" + index} class="usage-window">
+        ${window.group && !windows.slice(0, index).some((earlier) => earlier.group === window.group) && html`<h5>${window.group}</h5>`}
         ${typeof value === "number" ? html`<${Progress} label=${label} value=${value} tone=${window.state === "limit_reached" ? "danger" : "active"}
           valueText=${pctUsed(value)} />` : html`<div class="usage-no-bar"><strong>${label}:</strong> ${t("usage.percent_unavailable")}</div>`}
         <p class="muted small">${description}</p>
@@ -76,9 +94,10 @@ export function PlanCard({ app }) {
     }) : html`<p>${t("usage.no_usage")}</p>`}
     ${app.app === "copilot" && credits && html`<p class="usage-credit"><strong>${t("usage.copilot_credits")}</strong> ${credits.used == null ? t("usage.credit_use_unavailable") : amount(credits.used) + t("usage.credits")}
       ${credits.cap == null ? t("usage.no_credit_cap") : credits.used == null ? t("usage.of") + amount(credits.cap) + t("usage.credits") : t("usage.of") + amount(credits.cap) + " (" + pct(credits.cap > 0 ? credits.used / credits.cap * 100 : null) + ")"}</p>`}
-    ${Array.isArray(app.notes) && app.notes.length > 0 && html`<div class="usage-disclosure"><details>
-      <summary ...${helpFor("usage.plan_notes", { scope: app.app || "app" })}>${t("usage.source_notes")}${app.notes.length})</summary>
-      <ul>${app.notes.map((note, i) => html`<li key=${i}>${note}</li>`)}</ul>
+    ${notes.filter(noteLabel).map((note, i) => html`<p key=${i} class="muted small">${t(noteLabel(note))}</p>`)}
+    ${mode === "advanced" && unknownNotes.length > 0 && html`<div class="usage-disclosure"><details>
+      <summary ...${helpFor("usage.plan_notes", { scope: app.app || "app" })}>${t("usage.source_notes")}${unknownNotes.length})</summary>
+      <ul>${unknownNotes.map((note, i) => html`<li key=${i}>${note}</li>`)}</ul>
     </details><${Help} topic="usage.plan_notes" scope=${app.app || "app"} /></div>`}
   </article>`;
 }
@@ -167,12 +186,12 @@ export function SimpleUsage({ plans, refresh, detail = null, moreOpen = false, o
   </div>`;
 }
 
-function Plans({ data }) {
+function Plans({ data, mode }) {
   const apps = Array.isArray(data?.apps) ? data.apps : [];
   return html`<section aria-labelledby="usage-plans-title">
     <h3 id="usage-plans-title">${t("usage.plan_heading")}</h3><${Help} topic="usage.plans" />
     <p class="muted small">${data?.generated_at ? t("usage.measured") + timestamp(data.generated_at) : t("usage.awaiting_measurement")}</p>
-    <div class="usage-grid">${apps.length ? apps.map((app) => html`<${PlanCard} key=${app.app} app=${app} />`) : html`<p class="muted">${t("usage.plans_error")}</p>`}</div>
+    <div class="usage-grid">${apps.length ? apps.map((app) => html`<${PlanCard} key=${app.app} app=${app} mode=${mode} />`) : html`<p class="muted">${t("usage.plans_error")}</p>`}</div>
   </section>`;
 }
 
@@ -402,7 +421,7 @@ export function Usage({ token }) {
   };
   const body = (id) => {
     const extraSection = extra.find((section) => section.id === id);
-    return id === "plans" ? html`<${Plans} data=${data.plans} />` : id === "global" ? html`<${Global} today=${data.today} week=${data.week} period=${period} setPeriod=${setPeriod} />`
+    return id === "plans" ? html`<${Plans} data=${data.plans} mode=${mode} />` : id === "global" ? html`<${Global} today=${data.today} week=${data.week} period=${period} setPeriod=${setPeriod} />`
       : extraSection ? html`<${extraSection.component} token=${token} />` : html`<${Costs} data=${data.costs} token=${token} />`;
   };
   const usageBody = html`<div class="usage-title-row"><p class="muted">${t("usage.intro")}</p>

@@ -6,11 +6,11 @@ Read-only (but ``notify_budgets``, see below) and neutral of domain. Three quest
 same answer from Python, the token-protected ``/gui/api/usage/*`` routes, ``/api/v1/usage/costs`` and
 ``multiagent usage-report``:
 
-* ``plans()``: what each app's plan allows and how much is used, **only where the app leaves the number on
-  disk or documents it** (USO-T01). Codex: the percent and reset of its 5 hour and weekly windows. Claude:
+* ``plans()``: what each app's plan allows and how much is used, **only where the app reports or leaves the number**
+  (USO-T01). Codex: live app-server percent and reset of its 5 hour and weekly windows, with rollout fallback. Claude:
   the reset instant after a limit was hit, and the percent only if the operator saved a ``statusLine``
-  snapshot (``usage_claude_statusline_file``). Copilot: the local quota cache gives premium interactions left,
-  percent and reset; without it, AI credits used this month and the configured cap remain the fallback. Antigravity (agy):
+  snapshot (``usage_claude_statusline_file``). Copilot: live account quota, then the local quota cache, give premium
+  interactions left, percent and reset; AI credits used this month and the configured cap remain the final fallback. Antigravity (agy):
   the five hour and weekly windows per model group and per model, from ``agy -p /usage`` (no model is spent;
   run without a shell, with a time limit, cached for a minute). Everything
   else is listed in ``not_available`` and is never estimated or shown as 0.
@@ -60,6 +60,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from collections import defaultdict
@@ -75,6 +76,7 @@ from ..observability.usage import load_basis, totals_of
 from ..sessions import SessionsConfig
 from ..sessions._common import normalize_ts
 from ..sessions import usage_sources as sources
+from ..sessions import live_quota
 from ..sessions.usage_sources import PlanObservation, RateWindow, TokenEvent
 from .errors import INVALID_REQUEST, ServiceError, service_errors
 
@@ -127,7 +129,7 @@ CONVENTIONS = {
 RESET_CONFIDENCE = {sources.RESET_APP_EPOCH: "high", sources.RESET_RULE: "medium", sources.RESET_NONE: "none"}
 AGY_USAGE_ARGS = ("-p", "/usage", "--output-format", "text", "--print-timeout", "12s")  # /usage spends no model (GEM-T01)
 AGY_TIMEOUT_SECONDS = 15.0
-AGY_CACHE_SECONDS = 60.0   # plans() is polled; /usage is a network call, so the answer is reused this long
+AGY_CACHE_SECONDS = 60.0   # plans() is polled; program answers, including failures, are reused this long
 AgyRunner = Callable[[Sequence[str], float], tuple[int, str]]
 
 
@@ -302,6 +304,12 @@ class UsageServices:
         # Runs ``agy -p /usage``; a test replaces it with a fake so no real agy is ever started.
         self.agy_runner: AgyRunner = run_agy_usage
         self._agy_cache: tuple[float, datetime | None, tuple[sources.AgyLimit, ...], tuple[str, ...]] | None = None
+        self.codex_runner = live_quota.read_codex_live
+        self.copilot_runner = live_quota.read_copilot_live
+        self._codex_live_lock = threading.Lock()
+        self._copilot_live_lock = threading.Lock()
+        self._codex_live_cache = None
+        self._copilot_live_cache = None
         self._announced: set[str] = set()   # budget alerts already written as events (a cache: the events are the truth)
 
     # --- the engine (USO-T04) -------------------------------------------------------
@@ -454,7 +462,7 @@ class UsageServices:
 
     @service_errors
     def plans(self) -> dict[str, Any]:
-        """Plan usage per app: windows with percent and reset when the app leaves them on disk, else ``not_available``.
+        """Plan usage per app: windows with percent and reset from bounded live or saved readings, else ``not_available``.
 
         ``{generated_at, apps: [{app, status, plan, source, windows, credits, not_available, notes}]}``.
         ``status`` is ``ok`` (a window with a known percent), ``partial`` (only resets, hits or consumption),
@@ -545,8 +553,10 @@ class UsageServices:
                            notes, data=bool(windows))
 
     def _plan_codex(self, config: SessionsConfig, now: datetime) -> dict[str, Any]:
-        observed, found = sources.read_codex_plan(config.codex_home) if config.codex_home else (None, [])
-        notes = list(found)
+        live, live_note = self._live_plan("codex", now)
+        observed, found = (live, []) if live else (sources.read_codex_plan(config.codex_home)
+                                                    if config.codex_home else (None, []))
+        notes = [*([live_note] if live_note else []), *found]
         windows = [self._window_view(window, now) for window in observed.windows] if observed else []
         missing = self._missing_percents(windows)
         if any(window["state"] == "window_reset" for window in windows):
@@ -560,10 +570,11 @@ class UsageServices:
 
     def _plan_copilot(self, config: SessionsConfig, now: datetime) -> dict[str, Any]:
         settings = self._services.settings
+        live, live_note = self._live_plan("copilot", now)
         cache_path = settings.usage_copilot_cache_file
         if cache_path is None and (settings.apps_signals_real or not settings.mock_mode) and os.environ.get("LOCALAPPDATA"):
             cache_path = Path(os.environ["LOCALAPPDATA"]) / "copilot" / "copilot-user-cache.json"
-        cache = sources.read_copilot_quota_cache(cache_path, now) if cache_path is not None else None
+        cache = live or (sources.read_copilot_quota_cache(cache_path, now) if cache_path is not None else None)
         if cache is not None:
             remaining = cache.remaining
             total = cache.entitlement
@@ -580,19 +591,19 @@ class UsageServices:
                 view["used_percent"] = 100.0
             credits = {"unit": "premium_interaction", "remaining": remaining, "cap": total,
                        "used": max(0.0, total - remaining) if total is not None and remaining is not None else None,
-                       "cap_source": "copilot_cache", "unlimited": cache.unlimited,
+                       "cap_source": "copilot_account_quota" if live else "copilot_cache", "unlimited": cache.unlimited,
                        "overage_permitted": cache.overage_permitted}
-            observed = PlanObservation("copilot", "copilot_cache", cache.retrieved_at)
+            observed = PlanObservation("copilot", "copilot_account_quota" if live else "copilot_cache", cache.retrieved_at)
             missing = ["model_limits", "plan_name"]
             if used_percent is None:
                 missing.append("monthly_percent")
-            return self._entry("copilot", observed, [view], missing, [], data=True, credits=credits)
+            return self._entry("copilot", observed, [view], missing, [live_note] if live_note else [], data=True, credits=credits)
 
         start, reset = sources.month_start(now), sources.next_month(now)
         events, notes = (sources.read_copilot_tokens(config.copilot_home, start, reset)
                          if config.copilot_home else ([], ["source_unavailable: copilot store not configured"]))
         hit, found = sources.read_copilot_limit_hit(config.copilot_home, start) if config.copilot_home else (None, [])
-        notes = [*notes, *found]
+        notes = [*([live_note] if live_note else []), *notes, *found]
         nano = [event.nano_aiu for event in events if event.nano_aiu is not None]
         used = round(sum(nano) / sources.NANO_AIU_PER_CREDIT, 6) if nano else None
         cap = self._services.settings.usage_copilot_monthly_credits
@@ -612,6 +623,42 @@ class UsageServices:
         if not data and any(note.startswith("source_unavailable") for note in notes):
             entry["credits"] = None  # the database could not be read: no consumption figure, not even a 0
         return entry
+
+    def _live_plan(self, app: str, now: datetime) -> tuple[Any, str | None]:
+        """One bounded live reading per app and minute, including failures, across concurrent callers."""
+        settings = self._services.settings
+        if settings.mock_mode and not settings.apps_signals_real:
+            return None, None
+        lock = self._codex_live_lock if app == "codex" else self._copilot_live_lock
+        cache_name = "_codex_live_cache" if app == "codex" else "_copilot_live_cache"
+        with lock:
+            cached = getattr(self, cache_name)
+            if cached is not None and time.monotonic() - cached[0] < AGY_CACHE_SECONDS:
+                return cached[1], cached[2]
+            lookup_failed = False
+            try:
+                exe = shutil.which(app)
+                # A working checkout can contain an untrusted executable with the right name.
+                if exe is not None:
+                    path = Path(exe).resolve()
+                    project = Path(__file__).resolve().parents[2]
+                    checkout = project.parents[2] if project.parent.name == "worktrees" and project.parent.parent.name == ".local" else project
+                    current = Path.cwd().resolve()
+                    if path.is_relative_to(checkout) or path.is_relative_to(current):
+                        exe = None
+            except Exception:
+                exe, lookup_failed = None, True
+            if exe is None:
+                reason = "executable lookup failed" if lookup_failed else "not found in PATH"
+                result = (None, f"source_unavailable: {app} {reason}")
+            else:
+                try:
+                    runner = self.codex_runner if app == "codex" else self.copilot_runner
+                    result = runner(str(Path(exe).resolve()), now)
+                except Exception:
+                    result = (None, f"source_unavailable: {app} live quota failed")
+            setattr(self, cache_name, (time.monotonic(), *result))
+            return result
 
     _AGY_MISSING = ("plan_name", "credits_balance")  # the per-model limits are in the windows
 

@@ -1833,15 +1833,20 @@ reads the session.
 has reached its limit, without spending any quota.
 
 **How each tool is measured without spending.** Nothing here generates with a model.
-The source is the one each app already leaves for itself:
+The plan card asks Codex and Copilot for their current quota first. Both commands run in
+an empty temporary folder, with bounded output and an eight-second limit. A failed live
+reading is cached for one minute and becomes a note; the saved source remains the fallback.
 
 | Tool | Source | What it gives |
 | --- | --- | --- |
 | Claude | Its own session files; the `statusLine` JSON only if `usage_claude_statusline_file` is set | Tokens per message, the reset when a limit was hit, a percent only with the status-line file |
-| Codex | `token_count` events in its session files | Tokens, and the percent and reset of the 5-hour and weekly windows |
-| Copilot | Its local quota cache (below) | Premium interactions left, percent and monthly reset |
+| Codex | `codex app-server` account rate limits; session `token_count` events as fallback | Current 5-hour and weekly percent and reset; session tokens |
+| Copilot | `copilot --headless --stdio` account quota; local quota cache (below) as fallback | Current premium interactions left, percent and monthly reset |
 | agy | `agy -p /usage --output-format text` | The percent left and the reset of each window |
 | Gemini | None: the API reports no quota | The card says «La API de Gemini no informa la cuota.» |
+
+Connection verification keeps its own checks, and session tokens keep their existing readers.
+Mock mode starts neither program unless `apps_signals_real` is enabled.
 
 **What is read from Copilot's cache.** The file is `copilot-user-cache.json` under
 `%LOCALAPPDATA%\copilot`, or the path in `USAGE_COPILOT_CACHE_FILE`

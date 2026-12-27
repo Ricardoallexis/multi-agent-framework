@@ -1,6 +1,6 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Read-only readers of the usage the apps leave on disk (USO-T02; sources measured by USO-T01).
+"""Read-only readers of usage the apps leave on disk (USO-T02; sources measured by USO-T01).
 
 Pure functions: each takes the folder or file it reads as a parameter, and the time window or ``now`` as
 arguments. None looks at the real home folder, the environment or the clock, so a test points them at
@@ -12,9 +12,10 @@ What each app gives (USO-T01):
 * Claude: assistant records of ``projects/**/*.jsonl`` (tokens per message, deduplicated by message id),
   the ``quotaLimits`` record written when a limit is hit (reset instant, no percent), and, only if the
   operator configured it, the JSON a ``statusLine`` script received (``rate_limits`` with percent and reset).
-* Codex: ``token_count`` events of ``sessions/**/rollout-*.jsonl`` (cumulative tokens, plus ``rate_limits``
-  with the percent and reset of the 5 hour and weekly windows).
-* Copilot: the bounded user cache supplies premium-interaction quota facts; ``session-store.db`` table
+* Codex: ``token_count`` events of ``sessions/**/rollout-*.jsonl`` (cumulative tokens, plus fallback ``rate_limits``
+  with the percent and reset of the 5 hour and weekly windows when the live app-server reading fails).
+* Copilot: the bounded user cache supplies fallback premium-interaction quota facts when the live quota request fails;
+  ``session-store.db`` table
   ``assistant_usage_events`` supplies tokens and AI credits per call, and ``session.error`` limit hits.
 * Antigravity (agy): nothing on disk; the limits come from the text of ``agy -p /usage --output-format text``
   (``parse_agy_usage``, a pure parser: this module never starts agy).
@@ -99,7 +100,7 @@ class PlanObservation:
 
 @dataclass(frozen=True)
 class CopilotQuota:
-    """Only the permitted quota facts from Copilot's user cache."""
+    """Only the permitted quota facts from Copilot's live reply or user cache."""
 
     retrieved_at: datetime
     resets_at: datetime
