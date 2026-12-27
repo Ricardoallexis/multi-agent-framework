@@ -93,7 +93,9 @@ def test_tracking_names_the_state_in_plain_words_and_folds_the_raw_values(tmp_pa
 
 def _answer_and_card(source: str) -> tuple[str, str]:
     """The answer bubble's code and the tracking card's markup (GUI5-T39a)."""
-    answer = source.split("const answer = ", 1)[1].split("return html`", 1)[0]
+    # Another function of the file has an answer of its own: take the one that reads the result.
+    start = source.index("const answer = tracking.") + len("const answer = ")
+    answer = source[start:].split("return html`", 1)[0]
     card = source.split('aria-label="Seguimiento del ejecutor"', 1)[1].split("<${SessionBox}", 1)[0]
     return answer, card
 
