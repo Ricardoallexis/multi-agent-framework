@@ -8,6 +8,16 @@ import { t } from "./i18n.js";
 
 export const CUSTOMIZE_SECTION = "customize";
 export const LANGUAGE_CHOICES = ["auto", "en", "es"];
+
+// UX-T24: the blocks of the screen that fold, in order. The first one starts open; what the person opens or folds lasts while the
+// screen is open (nothing is stored), and an id that is not a block changes nothing.
+export const CUSTOMIZE_GROUPS = ["look", "notices", "screen"];
+export const startingGroups = () => Object.fromEntries(CUSTOMIZE_GROUPS.map((id, at) => [id, at === 0]));
+export function withGroup(groups, id, open) {
+  if (!CUSTOMIZE_GROUPS.includes(id) || groups[id] === Boolean(open)) return groups;
+  return { ...groups, [id]: Boolean(open) };
+}
+
 export const MODE_LABELS = {
   get auto() { return t("customize.auto"); },
   get always() { return t("customize.always"); },

@@ -83,3 +83,11 @@ export function barAria(row, bar) {
 
 // The words a screen reader gets for a bar: «Copilot CLI: 72 % used».
 export const rowAria = (row) => t("limits.used_aria", { app: appName(row.id), percent: percentText(row.used) });
+
+// UX-T24: the text of the chip, «62 % used (38 % left)», in the parts that must not break inside: what is used and what is left. The
+// chip puts them on one line, or one under the other when the bar is narrow.
+export function chipParts(row) {
+  const text = t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) });
+  const at = text.indexOf(" (");
+  return at < 0 ? [text] : [text.slice(0, at), text.slice(at + 1)];
+}

@@ -339,6 +339,7 @@ def test_the_toggles_are_44_px_and_fit_a_phone_and_a_desktop_in_edge(tmp_path):
       for (const [width, height] of [[390, 844], [1280, 800]]) {{
         await resize(width, height);
         await load(`<main class="content">${{markup}}</main>`, ".customize");
+        await evaluate(`document.querySelectorAll("details").forEach((node) => {{ node.open = true; }})`);   // UX-T24: the block starts folded
         cases.push({{ width, ...(await evaluate({json.dumps(TOGGLES)})) }});
       }}
     """

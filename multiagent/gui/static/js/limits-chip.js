@@ -4,14 +4,14 @@
 // It only reads GET /gui/api/connections (cached, no spend); it never probes, never switches an app
 // or a model, and never polls: it reads when it mounts and each time the popover opens. The logic is in limits-chip-model.js.
 // UX-T01a: the chip says «62 % used (38 % left)» in both modes (the user's rule for every quota percent). In simple mode its name is
-// left for screen readers; with no figure it shows only its name.
+// left for screen readers; with no figure it shows only its name. UX-T24: a narrow bar puts it on two lines, it never cuts it.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet } from "./api.js";
 import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
 import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
-import { appLimitRows, appName, barAria, chipRow, rowAria } from "./limits-chip-model.js";
+import { appLimitRows, appName, barAria, chipParts, chipRow, rowAria } from "./limits-chip-model.js";
 import { groupLabel, percentText } from "./quota-text.js";
 import { navigate } from "./route.js";
 import { Icon } from "./ui/icon.js";
@@ -84,7 +84,7 @@ export function LimitsChip() {
     <button type="button" class="tool-btn limit-chip" ref=${chip} aria-expanded=${open ? "true" : "false"} aria-controls="limits-popover"
       ...${helpFor("limits.chip")} onClick=${() => setOpen(!open)}>
       <span class="limit-chip-label"><${Icon} name="chart" /><span class=${"limit-chip-title" + (simple && top ? " sr-only" : "")}>${t("limits.title")}</span>
-        ${top && html`<span class="limit-chip-value">${t("limits.detail_summary", { used: percentText(top.used), left: percentText(top.remaining) })}</span>`}</span>
+        ${top && html`<span class="limit-chip-value">${chipParts(top).map((part, at) => html`${at > 0 && " "}<span class="limit-chip-part">${part}</span>`)}</span>`}</span>
       ${top && html`<progress class=${"limit-bar mini" + (top.limitReached ? " full" : "")} max="100" value=${top.used} aria-label=${rowAria(top)}>${percentText(top.used)}</progress>`}
     </button>
     <${Help} topic="limits.chip" entry=${helpEntry()} compact=${true} />
