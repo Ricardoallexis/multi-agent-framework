@@ -1318,8 +1318,10 @@ export function isSecretReviewRequired(interpretation) {
   return Boolean(interpretation && interpretation.reason === SECRET_REVIEW_REASON);
 }
 
-export function interpretBody(text, { confirmCloud = false, approvalId = "" } = {}) {
+// UX-T28: cloudModel is the model the person said yes to; the server asks again when another one is in use by then.
+export function interpretBody(text, { confirmCloud = false, approvalId = "", cloudModel = "" } = {}) {
   const body = { text: String(text || ""), confirm_cloud: Boolean(confirmCloud) };
+  if (confirmCloud && cloudModel) body.cloud_model = String(cloudModel);
   if (approvalId) body.approval_id = String(approvalId);
   return body;
 }
@@ -1474,12 +1476,13 @@ export function officeLevelRequiredText(failure) {
   return failure?.details?.reason === "office_level_required" ? t(OFFICE_LEVEL_REQUIRED_TEXT) : "";
 }
 
-export function createSecretReview({ text, requestText, confirmCloud = false, approvalId = "" }) {
+export function createSecretReview({ text, requestText, confirmCloud = false, approvalId = "", cloudModel = "" }) {
   return {
     text: String(text || ""),
     requestText: String(requestText || ""),
     confirmCloud: Boolean(confirmCloud),
     approvalId: String(approvalId || ""),
+    cloudModel: String(cloudModel || ""),
   };
 }
 
@@ -1488,6 +1491,7 @@ export function secretResendRequest(pending) {
     text: pending ? pending.requestText : "",
     confirmCloud: Boolean(pending && pending.confirmCloud),
     approvalId: pending ? String(pending.approvalId || "") : "",
+    cloudModel: pending ? String(pending.cloudModel || "") : "",
   };
 }
 

@@ -13,6 +13,23 @@ export const HELP = {
     ]
   },
   "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, ACP data, and file choices.", "Open this group to check the app again."]},
+  "apps.draft_model": {
+    "title": "Model that prepares drafts",
+    "hint": "Choose the model that writes the drafts of the whole app.",
+    "more": [
+      "The change is saved at once and applies from the next draft on, without a restart. A draft that is running ends with the model it started with.",
+      "A cloud model may cost money and asks in each chat before your text is sent. Choosing it here is not that permission.",
+      "A model without a key, turned off or not responding is shown disabled with its reason."
+    ]
+  },
+  "apps.draft_model_clear": {
+    "title": "Use the configured model",
+    "hint": "Clear your choice and go back to the model of the configuration.",
+    "more": [
+      "It applies from the next draft on, without a restart.",
+      "It deletes no key and does not change the configuration file."
+    ]
+  },
   "apps.other_services": {"title": "Other services", "hint": "Show local and cloud models.", "more": ["These services stay available in this folded group.", "Open it when you need a local or cloud model."]},
   "apps.signin_step": {"title": "How to sign in", "hint": "Open Details, where the console step to sign in is.", "more": ["Signing in from a console still asks for your confirmation.", "Check the app again afterwards."]},
   "apps.install_step": {"title": "How to install", "hint": "Open the installation instructions for this app.", "more": ["Installing in a console still asks for your confirmation.", "You can also install it yourself and check again."]},

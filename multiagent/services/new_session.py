@@ -38,6 +38,7 @@ from ..observability import TokenUsageRecord, estimate_call_cost
 from ..planning import validate_proposal as validate_plan_proposal
 from ..planning.chat import split_request
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError, service_errors
+from .gui_settings import cloud_yes, draft_model_in_use, one_draft_model
 from .usage import NEW_SESSION_USAGE_ID
 
 SOURCE_MODEL = "model"
@@ -115,9 +116,9 @@ class NewSessionServices:
 
     # --- the call, with the framework's guards ----------------------------------------------------------------
 
-    def _model_tier(self) -> ModelTier:
+    def _model_tier(self, model_id: str | None = None) -> ModelTier:
         system = self._services.system
-        model_id = self._services.settings.gui_new_session_model
+        model_id = model_id or draft_model_in_use(self._services)
         try:
             return ModelTier(system.catalog.model(model_id).tier)
         except KeyError:
@@ -128,8 +129,8 @@ class NewSessionServices:
         settings = self._services.settings
         system = self._services.system
         router = system.engine.router
-        model_id = settings.gui_new_session_model
-        tier = self._model_tier()
+        model_id = draft_model_in_use(self._services)
+        tier = self._model_tier(model_id)
         step_id = f"{NEW_SESSION_USAGE_ID}:{uuid.uuid4().hex}"
         outgoing = [prompt]
         chain = build_call_guards(GuardEnvironment(
@@ -183,17 +184,19 @@ class NewSessionServices:
     # --- the public call -------------------------------------------------------------------------------------
 
     @service_errors
-    def interpret(self, text: str, *, confirm_cloud: bool = False,
-                  approval_id: str | None = None, office: str | None = None) -> dict[str, Any]:
+    @one_draft_model
+    def interpret(self, text: str, *, confirm_cloud: bool = False, approval_id: str | None = None,
+                  office: str | None = None, cloud_model: str | None = None) -> dict[str, Any]:
         """Propose a workflow and inputs for ``text``.
 
         Returns ``{"source": "model" | "keywords", "reason": str, "proposal": {...} | None}``. ``proposal`` is
         ``{"workflow_id", "bundle", "inputs", "project_name", "explanation", "dropped"}`` and always names a workflow
         that exists; ``source`` ``keywords`` means the caller must use its own word matching, and ``reason`` says why
         (``disabled``, ``no_workflows``, ``office_not_normal``, ``model_error``, ``refused``, ``invalid_output`` or
-        ``no_match``).
+        ``no_match``). ``cloud_model`` is the model the person said yes to (:func:`gui_settings.cloud_yes`).
         """
         clean = self._clean(text)
+        confirm_cloud = cloud_yes(self._services, confirm_cloud, cloud_model)
         office_definition, _, office_classes = (
             self._office_context(office) if office is not None else (None, [], [])
         )
@@ -209,7 +212,7 @@ class NewSessionServices:
             return _fallback("office_not_normal")
         if tier != ModelTier.LOCAL and not confirm_cloud:
             return {**_fallback("cloud_confirmation_required"),
-                    "model": self._services.settings.gui_new_session_model, "tier": tier.value}
+                    "model": draft_model_in_use(self._services), "tier": tier.value}
         try:
             proposed = self._ask(self.build_prompt(clean, catalog), approval_id=approval_id, data_class=data_class)
         except _SecretReview as held:
@@ -223,7 +226,7 @@ class NewSessionServices:
             from .limits import limit_notice
             if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                 return {**_fallback("limit_reached"),
-                        "limit": limit_notice(self._services, self._services.settings.gui_new_session_model,
+                        "limit": limit_notice(self._services, draft_model_in_use(self._services),
                                               retry_at=exc.retry_at)}
             return _fallback("invalid_output" if isinstance(exc, StructuredOutputError) else "model_error")
         if proposed.needs_plan:
@@ -254,8 +257,9 @@ class NewSessionServices:
     # --- a plan from the same text (ARR3-T01) ------------------------------------------------------------------
 
     @service_errors
+    @one_draft_model
     def draft_plan(self, text: str, *, confirm_cloud: bool = False, approval_id: str | None = None,
-                   office: str | None = None) -> dict[str, Any]:
+                   office: str | None = None, cloud_model: str | None = None) -> dict[str, Any]:
         """Draft a plan of several workflows for ``text``. Nothing is saved, approved or started.
 
         Returns ``{schema, goal, group_id, planner, tasks, teams, proposal}``: ``planner`` is ``model`` (a real model
@@ -265,8 +269,9 @@ class NewSessionServices:
         ``propose``) and ``proposal`` the ``multiagent.plan_proposal/1`` document. When the draft cannot be made the
         answer has no ``proposal`` and says why in ``reason``: ``disabled``, ``no_workflows``, ``no_match``,
         ``cloud_confirmation_required`` (the same confirmation as ``interpret``) or ``secret_review_required``
-        (with its ``approval_id``)."""
+        (with its ``approval_id``). ``cloud_model`` is as in ``interpret``."""
         clean = self._clean(text)
+        confirm_cloud = cloud_yes(self._services, confirm_cloud, cloud_model)
         office_definition, office_bundles, office_classes = (
             self._office_context(office) if office is not None else (None, [], [])
         )
@@ -282,7 +287,7 @@ class NewSessionServices:
         if office is None:
             if tier != ModelTier.LOCAL and not confirm_cloud:
                 return {"reason": "cloud_confirmation_required",
-                        "model": self._services.settings.gui_new_session_model, "tier": tier.value}
+                        "model": draft_model_in_use(self._services), "tier": tier.value}
             group_id = PLAN_GROUP_PREFIX + uuid.uuid4().hex[:12]
             if self._services.system.engine.router.dry_run:
                 template = self._template(clean, catalog)
@@ -312,11 +317,11 @@ class NewSessionServices:
                                        status=409, details={"reason": "office_level_required",
                                                             "office": office, "area": area})
                 result = {"reason": "cloud_confirmation_required",
-                          "model": self._services.settings.gui_new_session_model, "tier": tier.value}
+                          "model": draft_model_in_use(self._services), "tier": tier.value}
                 return {**result, "office": office, "fallback_reason": None}
             elif not confirm_cloud:
                 result = {"reason": "cloud_confirmation_required",
-                          "model": self._services.settings.gui_new_session_model, "tier": tier.value}
+                          "model": draft_model_in_use(self._services), "tier": tier.value}
                 return {**result, "office": office, "fallback_reason": None}
             else:
                 planner = "model"

@@ -13,7 +13,7 @@ import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";   // UX-T23
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, checkAnswered, checkStarted, checksWait, defaultModelEffort, doItForMeSummary, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, newChecks, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, checkAnswered, checkStarted, checksWait, defaultModelEffort, doItForMeSummary, draftModelKey, draftModelView, draftReasonText, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, newChecks, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel, AcpProbeButton } from "./acp.js";   // ACP-T04
@@ -858,6 +858,76 @@ function InstallCatalogSection({ items, allowLaunch, consoleSupported, token, se
   </section>`;
 }
 
+// UX-T28: the person chooses the model that prepares drafts. The choice is saved at once; the server says what is in use.
+const DRAFT_MODEL_PATH = "/gui/api/settings/draft-model";
+
+function DraftModelSection({ token, connections, busy }) {
+  const measured = busy ? "" : draftModelKey(connections);   // read once at the start and again when the checks end
+  const [payload, setPayload] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState(null); // {ok, text, reading}
+  const turn = useRef(0);          // a reading older than the last request paints nothing
+
+  useEffect(() => {
+    const mine = ++turn.current;
+    apiGet(DRAFT_MODEL_PATH, token).then((value) => {
+      if (mine !== turn.current) return;
+      setPayload(value);
+      setMessage((shown) => (shown?.reading ? null : shown));
+    }, (failure) => {
+      if (mine === turn.current) setMessage({ ok: false, reading: true, text: `${t("ext.apps.draft_model.read_failed")}: ${errorText(asError(failure))}` });
+    });
+    return () => { turn.current += 1; };
+  }, [token, measured]);
+
+  async function choose(model) {
+    if (saving) return;
+    setSaving(true);
+    setMessage(null);
+    try {
+      const value = await apiPut(DRAFT_MODEL_PATH, token, { model });
+      turn.current += 1;           // a reading that is still on its way may be from before this change
+      setPayload(value);
+      setMessage({ ok: true, text: t("ext.apps.draft_model.saved") });
+    } catch (failure) {
+      const error = asError(failure);
+      setMessage({ ok: false, text: `${t("ext.apps.draft_model.save_failed")} ${error.details?.reason ? draftReasonText(error.details.reason) : errorText(error)}` });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  const view = draftModelView(payload);
+  if (!view && !message) return null;
+  return html`<section class="apps-section apps-draft-model" aria-label=${t("ext.apps.draft_model.title")}>
+    <div class="apps-section-head">
+      <h4>${t("ext.apps.draft_model.title")}</h4>
+      <${Help} topic="apps.draft_model" compact=${true} />
+    </div>
+    <p class="muted apps-step-text">${t("ext.apps.draft_model.lead")}</p>
+    ${view && view.ignoredText && html`<p class="apps-notice" role="status">${view.ignoredText}</p>`}
+    ${view && html`<div class="apps-draft-choices" role="group" aria-label=${t("ext.apps.draft_model.title")}>
+      ${view.rows.map((row) => html`<button key=${row.id} type="button" class="apps-draft-choice" aria-pressed=${row.checked ? "true" : "false"}
+          disabled=${!row.available} ...${helpFor("apps.draft_model")} onClick=${() => choose(row.id)}>
+        <span class="apps-draft-mark" aria-hidden="true"></span>
+        <span class="apps-draft-text">
+          <strong>${row.name}</strong>
+          <span class="muted">${row.origin}${row.configured ? ` · ${t("ext.apps.draft_model.configured")}` : ""}</span>
+          <span>${row.place}</span>
+          ${row.reasonText && html`<span class="apps-draft-reason">${row.reasonText}</span>`}
+        </span>
+      </button>`)}
+    </div>`}
+    ${view && view.chosen && html`<div class="apps-actions">
+      <button type="button" class="btn secondary" disabled=${saving} ...${helpFor("apps.draft_model_clear")}
+        onClick=${() => choose(null)}>${t("ext.apps.draft_model.clear")}</button>
+      <${Help} topic="apps.draft_model_clear" compact=${true} />
+    </div>`}
+    ${saving && html`<p class="apps-status-line muted" role="status">${t("ext.apps.draft_model.saving")}</p>`}
+    ${message && html`<p class=${"message apps-status-line " + (message.ok ? "ok" : "error")} role=${message.ok ? "status" : "alert"}>${message.text}</p>`}
+  </section>`;
+}
+
 export function AppsView({ token }) {
   const [connections, setConnections] = useState(null);
   const [setupStatus, setSetupStatus] = useState(null);
@@ -1081,6 +1151,7 @@ export function AppsView({ token }) {
   // UX-T23: the wait and the notices, the apps, the search, the catalog and the rest. A search nobody answered yet is the first step.
   const searchFirst = Boolean(discovery) && isUnanswered(discovery);
   const searchCard = discovery && (searchFirst || !loading || connections) && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} titleRef=${searchTitle} />`;
+  const draftModel = html`<${DraftModelSection} token=${token} connections=${connections} busy=${busy} />`;   // UX-T28
   const afterCards = html`
     ${!searchFirst && searchCard}
     ${!error && view.installCatalog.length > 0 && html`<${InstallCatalogSection} items=${view.installCatalog}
@@ -1125,6 +1196,7 @@ export function AppsView({ token }) {
         <${AgentsSection} mode=${mode} token=${token} />
         <${RecipeSectionSlot} mode=${mode} token=${token} />
       </section>
+      ${draftModel}
       <details class="apps-other-services"><summary ...${helpFor("apps.other_services")}>${t("ext.apps.other_services")}</summary>
         <section class="apps-section" aria-label=${t("ext.apps.other_local")}><h4>${t("ext.apps.other_local")}</h4>
           <ul class="apps-grid">${modelGroups.localModels.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
@@ -1156,7 +1228,8 @@ export function AppsView({ token }) {
           ${tab === "apps" && html`<${AgentsSection} mode=${mode} token=${token} />`}
           ${tab === "apps" && html`<${RecipeSectionSlot} mode=${mode} token=${token} />`}
         </section>
-      <//>`}
+      <//>
+      ${draftModel}`}
     `}
   </section>`;
 }

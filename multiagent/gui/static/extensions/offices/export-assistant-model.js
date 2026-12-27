@@ -58,10 +58,11 @@ export const correctionTooLong = (request, correction) => text(correction).trim(
 export const canRedraft = (request, correction) => text(correction).trim().length > 0 && canDraft(composeText(request, correction));
 
 // The body of POST …/export/draft. `confirmCloud` and `approvalId` are what the person did for this very text.
-export function draftBody(value, { includeCode = false, confirmCloud = false, approvalId = "" } = {}) {
+export function draftBody(value, { includeCode = false, confirmCloud = false, approvalId = "", cloudModel = "" } = {}) {
   const body = { text: text(value).trim() };
   if (includeCode === true) body.include_code = true;
   if (confirmCloud === true) body.confirm_cloud = true;
+  if (confirmCloud === true && cloudModel) body.cloud_model = cloudModel;      // UX-T28: the yes is for this model only
   if (approvalId) body.approval_id = approvalId;
   return body;
 }

@@ -20,6 +20,7 @@ from ..contracts import CliRecipeProposal, ModelTier
 from ..executors import defaults, effort_levels, generic_cli, process, recipe
 from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
+from .gui_settings import draft_model_in_use, one_draft_model
 
 FILE = "cli-recetas.json"
 SCHEMA = "maf.cli-recipes/1"
@@ -464,24 +465,24 @@ class CliRecipeServices:
                 [{"field": "help", "from": old, "to": result["help_sha256"]}])
         return result
 
+    @one_draft_model
     def draft(self, identifier: str, *, previous: Any = None, correction: str = "",
               confirm_cloud: bool = False, cloud_model: str | None = None,
               approval_id: str | None = None, actor: str = USER) -> dict[str, Any]:
         self._person(actor)
         help_text = self._cached_help(identifier)
         owner = self._services.new_session
-        settings = self._services.settings
-        base = {"model": settings.gui_new_session_model}
+        base = {"model": draft_model_in_use(self._services)}
         if not owner.enabled:
             return {"reason": "disabled", "draft": None, **base}
         tier = owner._model_tier()
         base["tier"] = tier.value
-        if cloud_model is not None and cloud_model != settings.gui_new_session_model:
+        if cloud_model is not None and cloud_model != base["model"]:
             confirm_cloud = False
         if tier != ModelTier.LOCAL and not confirm_cloud:
             try:
                 local_models = sorted(model_id for model_id, spec in self._services.system.catalog.models.items()
-                                      if model_id != settings.gui_new_session_model
+                                      if model_id != base["model"]
                                       and str(spec.tier).casefold() == ModelTier.LOCAL.value)[:5]
             except (AttributeError, TypeError):
                 local_models = []
@@ -519,7 +520,7 @@ class CliRecipeServices:
             if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                 from .limits import limit_notice
                 return {"reason": "limit_reached", "draft": None,
-                        "limit": limit_notice(self._services, settings.gui_new_session_model, retry_at=exc.retry_at),
+                        "limit": limit_notice(self._services, base["model"], retry_at=exc.retry_at),
                         **base}
             return {"reason": "invalid_output" if isinstance(exc, (ValidationError, StructuredOutputError))
                     else "model_error", "draft": None, **base}

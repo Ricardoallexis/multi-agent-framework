@@ -139,11 +139,13 @@ function Conversation({ token, stageId, onClose, scope }) {
     try {
       // A changed question does not carry the approval of the earlier one: it asks for its own.
       if (approval.current && !approvalFor(approvalText.current, approval.current, value)) { approval.current = ""; held.clear(stageId); }
-      let reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, { confirmCloud, approvalId: approval.current }));
+      let reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, {
+        confirmCloud, approvalId: approval.current, cloudModel: confirmedModel.current }));
       if (!alive.current) return;
       // The person already said yes to this very model in this box: the same yes is sent, any other model asks again.
       if (answerKind(reply) === "cloud_confirmation_required" && reply.model && reply.model === confirmedModel.current) {
-        reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, { confirmCloud: true, approvalId: approval.current }));
+        reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, {
+          confirmCloud: true, approvalId: approval.current, cloudModel: confirmedModel.current }));
         if (!alive.current) return;
       }
       const kind = answerKind(reply);

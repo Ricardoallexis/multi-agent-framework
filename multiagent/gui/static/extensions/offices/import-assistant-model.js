@@ -25,11 +25,12 @@ const object = (value) => (value && typeof value === "object" && !Array.isArray(
 export const canAsk = (value) => text(value).trim().length <= TEXT_MAX;
 
 // The body of POST …/explain. `confirmCloud` and `approvalId` are what the person did for this very question.
-export function explainBody(question, { confirmCloud = false, approvalId = "" } = {}) {
+export function explainBody(question, { confirmCloud = false, approvalId = "", cloudModel = "" } = {}) {
   const body = {};
   const clean = text(question).trim();
   if (clean) body.question = clean;
   if (confirmCloud === true) body.confirm_cloud = true;
+  if (confirmCloud === true && cloudModel) body.cloud_model = cloudModel;      // UX-T28: the yes is for this model only
   if (approvalId) body.approval_id = approvalId;
   return body;
 }

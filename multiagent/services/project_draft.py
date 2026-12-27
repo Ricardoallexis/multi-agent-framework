@@ -3,7 +3,7 @@
 """Create a project by talking (PRY-T06): a model drafts it once, the plan check verifies it, the person confirms once.
 
 The person says what they want to achieve. :meth:`ProjectDraftServices.draft` asks the model of "New session"
-(``settings.gui_new_session_model``, through the same guarded call as ``new_session``: egress policy, budget, secret
+(``gui_settings.draft_model_in_use``, through the same guarded call as ``new_session``: egress policy, budget, secret
 review, usage record and the cloud confirmation) for a draft: a title, stages with a title and tasks with a title and
 an objective, and nothing else. The service, never the model, turns that into a ``maf.project-template/1`` document
 (:func:`to_document`): the project key comes from the title, stage codes and task ids are numbered, and the owners,
@@ -34,6 +34,7 @@ from pydantic import ValidationError
 from ..contracts import ModelTier, ProjectDraftProposal, ProjectDraftStage
 from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
 from .errors import INVALID_REQUEST, INVALID_STATE, ServiceError, service_errors
+from .gui_settings import draft_model_in_use, one_draft_model
 from .new_session import TEXT_MAX, _BudgetCut, _Refused, _SecretReview
 from .projects import _revision
 
@@ -166,7 +167,7 @@ class ProjectDraftServices:
 
     def _local_models(self) -> list[str]:
         """The catalog's local models other than the one in use (where the person can choose one instead)."""
-        current = self._services.settings.gui_new_session_model
+        current = draft_model_in_use(self._services)
         models = self._services.system.catalog.models
         found = [model_id for model_id, spec in models.items()
                  if model_id != current and str(spec.tier).casefold() == ModelTier.LOCAL.value]
@@ -182,6 +183,7 @@ class ProjectDraftServices:
         return {"reason": reason, "draft": None, "check": None, **extra}
 
     @service_errors
+    @one_draft_model
     def draft(self, text: str, *, previous: Any = None, correction: str | None = None, confirm_cloud: bool = False,
               approval_id: str | None = None, cloud_model: str | None = None) -> dict[str, Any]:
         """Draft a project for ``text``; with ``previous`` and ``correction``, draft it again with the correction applied.
@@ -203,14 +205,13 @@ class ProjectDraftServices:
         if fix and before is None:
             raise _invalid("A correction needs the previous draft", path="previous")
         owner = self._services.new_session
-        settings = self._services.settings
-        base = {"model": settings.gui_new_session_model, "visibility": "private",
+        base = {"model": draft_model_in_use(self._services), "visibility": "private",
                 "executors_active": self._executors_active()}
         if not owner.enabled:
             return self._held("disabled", **base)
         tier = owner._model_tier()
         base["tier"] = tier.value
-        if confirm_cloud and cloud_model is not None and cloud_model != settings.gui_new_session_model:
+        if confirm_cloud and cloud_model is not None and cloud_model != base["model"]:
             confirm_cloud = False
         if tier != ModelTier.LOCAL and not confirm_cloud:
             return self._held("cloud_confirmation_required", **base, local_models=self._local_models())
@@ -228,7 +229,7 @@ class ProjectDraftServices:
             from .limits import limit_notice
             if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                 return self._held("limit_reached", **base,
-                                  limit=limit_notice(self._services, settings.gui_new_session_model, retry_at=exc.retry_at))
+                                  limit=limit_notice(self._services, base["model"], retry_at=exc.retry_at))
             return self._held("invalid_output" if isinstance(exc, (StructuredOutputError, ValidationError))
                               else "model_error", **base)
         try:
@@ -298,6 +299,7 @@ class ProjectDraftServices:
         return "\n\n".join(parts)
 
     @service_errors
+    @one_draft_model
     def draft_stage(self, project_id: str, text: str, *, expected_revision: int, previous: Any = None,
                     correction: str | None = None, confirm_cloud: bool = False,
                     approval_id: str | None = None, cloud_model: str | None = None) -> dict[str, Any]:
@@ -310,14 +312,13 @@ class ProjectDraftServices:
         expected_revision = _revision(expected_revision)
         project = self._services.projects.get(project_id)
         owner = self._services.new_session
-        settings = self._services.settings
-        base = {"model": settings.gui_new_session_model, "visibility": project["visibility"],
+        base = {"model": draft_model_in_use(self._services), "visibility": project["visibility"],
                 "executors_active": self._executors_active(), "expected_revision": expected_revision}
         if not owner.enabled:
             return self._held("disabled", **base)
         tier = owner._model_tier()
         base["tier"] = tier.value
-        if confirm_cloud and cloud_model is not None and cloud_model != settings.gui_new_session_model:
+        if confirm_cloud and cloud_model is not None and cloud_model != base["model"]:
             confirm_cloud = False
         if tier != ModelTier.LOCAL and not confirm_cloud:
             return self._held("cloud_confirmation_required", **base, local_models=self._local_models())
@@ -335,7 +336,7 @@ class ProjectDraftServices:
             from .limits import limit_notice
             if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                 return self._held("limit_reached", **base,
-                                  limit=limit_notice(self._services, settings.gui_new_session_model, retry_at=exc.retry_at))
+                                  limit=limit_notice(self._services, base["model"], retry_at=exc.retry_at))
             return self._held("invalid_output" if isinstance(exc, (StructuredOutputError, ValidationError))
                               else "model_error", **base)
         try:

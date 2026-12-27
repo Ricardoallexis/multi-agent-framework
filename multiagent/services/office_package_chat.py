@@ -21,6 +21,7 @@ from ..tools.files import register_file_tools
 from ..tools.mock import register_mock_tools
 from ..tools.registry import ToolRegistry
 from .errors import INVALID_REQUEST, INVALID_STATE, ServiceError, service_errors
+from .gui_settings import cloud_yes, draft_model_in_use, one_draft_model
 from .installed import CODE_FREE_SUFFIXES
 from .new_session import _BudgetCut, _Refused, _SecretReview
 from .offices import OFFICE_NOTICE
@@ -87,8 +88,10 @@ class OfficePackageChatServices:
         return names[:100]
 
     @service_errors
+    @one_draft_model
     def draft(self, office_id: str, text: str, *, confirm_cloud: bool = False,
-              include_code: bool = False, approval_id: str | None = None) -> dict[str, Any]:
+              include_code: bool = False, approval_id: str | None = None,
+              cloud_model: str | None = None) -> dict[str, Any]:
         if not isinstance(text, str) or not text.strip():
             raise ServiceError(INVALID_REQUEST, "text must not be empty", status=422,
                                details={"field": "text"})
@@ -122,8 +125,8 @@ class OfficePackageChatServices:
             fallback = "office_not_normal"
         elif tier != ModelTier.LOCAL and not cloud_allowed:
             fallback = "cloud_not_allowed"
-        elif tier != ModelTier.LOCAL and not confirm_cloud:
-            return {"reason": "cloud_confirmation_required", "model": self._services.settings.gui_new_session_model,
+        elif tier != ModelTier.LOCAL and not cloud_yes(self._services, confirm_cloud, cloud_model):
+            return {"reason": "cloud_confirmation_required", "model": draft_model_in_use(self._services),
                     "tier": tier.value, "receives": sorted(prompt_files)}
         source_name = "deterministic"
         proposal = OfficeExportProposal(summary=f"{source['definition'].name} contains {len(selected)} portable files.")
@@ -161,7 +164,7 @@ class OfficePackageChatServices:
                                        details={"reason": "office_export_invalid_proposal"}) from None
                 if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                     return {"reason": "limit_reached",
-                            "limit": limit_notice(self._services, self._services.settings.gui_new_session_model,
+                            "limit": limit_notice(self._services, draft_model_in_use(self._services),
                                                   retry_at=exc.retry_at)}
                 else:
                     fallback = "model_unavailable"
@@ -373,8 +376,9 @@ class OfficePackageChatServices:
         return protected, cloud_allowed
 
     @service_errors
+    @one_draft_model
     def explain(self, stage_id: str, question: str | None = None, *, confirm_cloud: bool = False,
-                approval_id: str | None = None) -> dict[str, Any]:
+                approval_id: str | None = None, cloud_model: str | None = None) -> dict[str, Any]:
         """Explain a staged package in plain words, and answer a question about it. Advisory only: it approves,
         trusts and installs nothing, and the privacy level is never lowered."""
         if question is not None:
@@ -399,8 +403,8 @@ class OfficePackageChatServices:
             fallback = "office_not_normal"
         elif tier != ModelTier.LOCAL and not cloud_allowed:
             fallback = "cloud_not_allowed"
-        elif tier != ModelTier.LOCAL and not confirm_cloud:
-            return {"reason": "cloud_confirmation_required", "model": self._services.settings.gui_new_session_model,
+        elif tier != ModelTier.LOCAL and not cloud_yes(self._services, confirm_cloud, cloud_model):
+            return {"reason": "cloud_confirmation_required", "model": draft_model_in_use(self._services),
                     "tier": tier.value, "receives": sorted(self._attached(checked))}
         explanation = self._baseline(report)
         source = "deterministic"
@@ -428,7 +432,7 @@ class OfficePackageChatServices:
                                        details={"reason": "office_import_invalid_explanation"}) from None
                 if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                     return {"reason": "limit_reached",
-                            "limit": limit_notice(self._services, self._services.settings.gui_new_session_model,
+                            "limit": limit_notice(self._services, draft_model_in_use(self._services),
                                                   retry_at=exc.retry_at)}
                 fallback = "model_unavailable"
             else:

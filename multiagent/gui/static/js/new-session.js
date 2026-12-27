@@ -4619,18 +4619,19 @@ export function NewSession({ token, mock }) {
     const pending = officeId ? officeCatalogRun.current : catalogRun.current;
     return pending || { entries: activeCatalog.entries, error: activeCatalog.error };
   };
-  const requestBody = (text, confirmCloud = false, approvalId = "") => {
-    if (!officeId) return interpretBody(text, { confirmCloud, approvalId });
+  const requestBody = (text, confirmCloud = false, approvalId = "", cloudModel = "") => {
+    if (!officeId) return interpretBody(text, { confirmCloud, approvalId, cloudModel });
     const body = officeRequestBody(text, officeId, confirmCloud);
+    if (confirmCloud && cloudModel) body.cloud_model = cloudModel;
     if (approvalId) body.approval_id = approvalId;
     return body;
   };
-  const askModel = (text, confirm_cloud = false, approval_id = "") =>
-    apiPost("/gui/api/new-session/interpret", token, requestBody(text, confirm_cloud, approval_id));
-  async function interpretText(text, confirmCloud = false, approvalId = "") {
-    const interpretation = await askModel(text, confirmCloud, approvalId);
+  const askModel = (text, confirm_cloud = false, approval_id = "", cloud_model = "") =>
+    apiPost("/gui/api/new-session/interpret", token, requestBody(text, confirm_cloud, approval_id, cloud_model));
+  async function interpretText(text, confirmCloud = false, approvalId = "", cloudModel = "") {
+    const interpretation = await askModel(text, confirmCloud, approvalId, cloudModel);
     if (officeId && mock && interpretation?.reason === "disabled") {
-      const plan = await apiPost("/gui/api/new-session/plan", token, requestBody(text, confirmCloud, approvalId));
+      const plan = await apiPost("/gui/api/new-session/plan", token, requestBody(text, confirmCloud, approvalId, cloudModel));
       if (plan && plan.proposal) return { ...interpretation, reason: "plan_suggested", plan_draft: plan };
     }
     return interpretation;
@@ -4827,21 +4828,22 @@ export function NewSession({ token, mock }) {
     const startKey = officeRouteKey.current;
     if (askedFor !== startKey) return;      // asked for another office, area or #new: never confirmed here
     let interpretation = declined;
+    const cloudModel = String(declined?.model || "");      // the yes is for the model the question named
     if (send) {
       setBusy(true);
       try {
-        interpretation = await interpretText(requestText, true);
+        interpretation = await interpretText(requestText, true, "", cloudModel);
       } catch (failure) {
         if (replyIsStale(startKey)) return;
         if (showOfficeLevelRequired(failure, {
           startKey,
-          retry: () => interpretText(requestText, true),
+          retry: () => interpretText(requestText, true, "", cloudModel),
           onResult: (answer) => {
             if (answer?.reason === "cloud_confirmation_required") {
               queuePendingCloud({ text, requestText, entries, interpretation: answer }, startKey);
             } else if (isSecretReviewRequired(answer)) {
               holdSecret(createSecretReview({
-                text, requestText, confirmCloud: true, approvalId: answer.approval_id || "",
+                text, requestText, confirmCloud: true, approvalId: answer.approval_id || "", cloudModel,
               }), draft);
             } else {
               finishInterpretation(text, entries, answer, draft);
@@ -4851,11 +4853,16 @@ export function NewSession({ token, mock }) {
         interpretation = secretInterpretationFromError(failure);
       } finally { setBusy(false); }
       if (replyIsStale(startKey)) return;
+      if (interpretation?.reason === "cloud_confirmation_required") {     // another model was chosen meanwhile: ask about that one
+        queuePendingCloud({ text, requestText, entries, interpretation }, startKey);
+        return;
+      }
       if (isSecretReviewRequired(interpretation)) {
         holdSecret(createSecretReview({
           text,
           requestText,
           confirmCloud: true,
+          cloudModel,
           approvalId: interpretation.approval_id || "",
         }), draft);
         return;
@@ -4881,12 +4888,12 @@ export function NewSession({ token, mock }) {
         return;
       }
       if (replyIsStale(startKey)) return;
-      interpretation = await interpretText(req.text, req.confirmCloud, req.approvalId);
+      interpretation = await interpretText(req.text, req.confirmCloud, req.approvalId, req.cloudModel);
     } catch (failure) {
       if (replyIsStale(startKey)) return;
       if (showOfficeLevelRequired(failure, {
         startKey,
-        retry: () => interpretText(req.text, req.confirmCloud, req.approvalId),
+        retry: () => interpretText(req.text, req.confirmCloud, req.approvalId, req.cloudModel),
         onResult: (answer) => {
           if (answer?.reason === "cloud_confirmation_required") {
             clearSecret();
@@ -4895,6 +4902,7 @@ export function NewSession({ token, mock }) {
           } else if (isSecretReviewRequired(answer)) {
             holdSecret(createSecretReview({
               text: current.text, requestText: current.requestText, confirmCloud: current.confirmCloud,
+              cloudModel: current.cloudModel,
               approvalId: answer.approval_id || current.approvalId || "",
             }), draft);
           } else {
@@ -4922,6 +4930,7 @@ export function NewSession({ token, mock }) {
         text: current.text,
         requestText: current.requestText,
         confirmCloud: current.confirmCloud,
+        cloudModel: current.cloudModel,
         approvalId: interpretation.approval_id || current.approvalId || "",
       }), draft);
       return;

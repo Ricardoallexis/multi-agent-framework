@@ -71,11 +71,11 @@ export function ExportAssistant({ token, officeId, onClose }) {
     setBusy(true); setError(null); setNotice(null); setDone("");
     try {
       const options = { includeCode: withCode, approvalId: approval.current };
-      let reply = await post("draft", draftBody(value, { ...options, confirmCloud }));
+      let reply = await post("draft", draftBody(value, { ...options, confirmCloud, cloudModel: confirmedModel.current }));
       if (!alive.current) return;
       // The person already said yes to this very model in this box: the same yes is sent, any other model asks again.
       if (answerKind(reply) === "cloud_confirmation_required" && reply.model && reply.model === confirmedModel.current) {
-        reply = await post("draft", draftBody(value, { ...options, confirmCloud: true }));
+        reply = await post("draft", draftBody(value, { ...options, confirmCloud: true, cloudModel: confirmedModel.current }));
         if (!alive.current) return;
       }
       const kind = answerKind(reply);

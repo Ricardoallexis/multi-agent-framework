@@ -60,6 +60,12 @@ class ChainQuotaAcceptScopeBody(BaseModel):
     mode: StrictStr
 
 
+class DraftModelBody(BaseModel):
+    """UX-T28: the catalog model that prepares drafts; ``null`` goes back to the configured one."""
+    model_config = ConfigDict(extra="forbid")
+    model: StrictStr | None
+
+
 def add_settings_routes(api: APIRouter, services: Any) -> None:
     def budget_view():
         resolved = services.gui_settings.resolve("budget")
@@ -109,6 +115,14 @@ def add_settings_routes(api: APIRouter, services: Any) -> None:
     @api.put("/settings/chain-quota-accept-scope")
     def set_chain_quota_accept_scope(body: ChainQuotaAcceptScopeBody):
         return services.gui_settings.set_chain_quota_accept_scope(body.mode)
+
+    @api.get("/settings/draft-model")
+    def read_draft_model():
+        return services.gui_settings.draft_model_view()
+
+    @api.put("/settings/draft-model")
+    def set_draft_model(body: DraftModelBody):
+        return services.gui_settings.set_draft_model(body.model)
 
     @api.get("/settings/concurrency")
     def read_concurrency():

@@ -21,6 +21,7 @@ from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
 from ..secret_gate import scan_text
 from .app_draft import AppDraftServices, Click
 from .errors import INVALID_REQUEST, ServiceError, service_errors
+from .gui_settings import draft_model_in_use, one_draft_model
 from .new_session import TEXT_MAX, _BudgetCut, _Refused, _SecretReview
 from .project_draft import _text
 
@@ -261,7 +262,7 @@ class OfficeDraftServices:
         return "\n\n".join(parts)
 
     def _local_models(self) -> list[str]:
-        current = self._services.settings.gui_new_session_model
+        current = draft_model_in_use(self._services)
         models = self._services.system.catalog.models
         found = [model_id for model_id, spec in models.items()
                  if model_id != current and str(spec.tier).casefold() == ModelTier.LOCAL.value]
@@ -272,6 +273,7 @@ class OfficeDraftServices:
         return {"reason": reason, "draft": None, **extra}
 
     @service_errors
+    @one_draft_model
     def draft(self, text: str, *, previous: Any = None, correction: str | None = None,
               confirm_cloud: bool = False, approval_id: str | None = None,
               cloud_model: str | None = None) -> dict[str, Any]:
@@ -281,13 +283,12 @@ class OfficeDraftServices:
         if fix and before is None:
             raise _invalid("A correction needs the previous draft", "previous")
         owner = self._services.new_session
-        settings = self._services.settings
-        base = {"model": settings.gui_new_session_model}
+        base = {"model": draft_model_in_use(self._services)}
         if not owner.enabled:
             return self._held("disabled", **base)
         tier = owner._model_tier()
         base["tier"] = tier.value
-        if confirm_cloud and cloud_model is not None and cloud_model != settings.gui_new_session_model:
+        if confirm_cloud and cloud_model is not None and cloud_model != base["model"]:
             confirm_cloud = False
         if tier != ModelTier.LOCAL and not confirm_cloud:
             return self._held("cloud_confirmation_required", **base, local_models=self._local_models())
@@ -305,7 +306,7 @@ class OfficeDraftServices:
             from .limits import limit_notice
             if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):
                 return self._held("limit_reached", **base,
-                                  limit=limit_notice(self._services, settings.gui_new_session_model, retry_at=exc.retry_at))
+                                  limit=limit_notice(self._services, base["model"], retry_at=exc.retry_at))
             return self._held("invalid_output" if isinstance(exc, (StructuredOutputError, ValidationError))
                               else "model_error", **base)
         try:

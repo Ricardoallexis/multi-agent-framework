@@ -438,6 +438,40 @@ export function canShowAllReady(item) {
   return item.available === true && !item.action && (!item.activation || item.activation.state === "active");
 }
 
+// UX-T28: «Model that prepares drafts». The server says which models there are, which one is in use and why one cannot be chosen.
+export function draftReasonText(reason) {
+  if (reason === "model_not_set") return t("ext.apps.draft_model.model_not_set");
+  return Object.hasOwn(REASONS, reason) ? t(REASONS[reason]) : t("ext.apps.reason.unavailable");
+}
+
+export function draftModelView(payload) {
+  const models = Array.isArray(payload?.models) ? payload.models : [];
+  if (models.length === 0) return null;
+  const current = models.find((row) => row.id === payload.model);
+  return {
+    chosen: payload.source === "gui",
+    ignoredText: payload.ignored
+      ? t("ext.apps.draft_model.ignored", { model: payload.ignored, current: current ? current.name : payload.model }) : "",
+    rows: models.map((row) => ({
+      id: row.id,
+      name: row.name || row.id,
+      origin: [APP_NAMES[row.provider] || row.provider, row.id].join(" · "),   // the id is the name the question of a cloud model uses
+      place: [t(row.tier === "local" ? "ext.apps.draft_model.local" : "ext.apps.draft_model.cloud"),
+        t(row.may_cost ? "ext.apps.draft_model.may_cost" : "ext.apps.draft_model.no_cost")].join(" · "),
+      checked: row.id === payload.model,
+      configured: row.id === payload.configured,
+      available: row.available === true,
+      reasonText: row.available === true ? "" : draftReasonText(row.reason),
+    })),
+  };
+}
+
+// Changes when a provider was measured again, so the block asks the server only then.
+export function draftModelKey(connectionsPayload) {
+  const rows = Array.isArray(connectionsPayload?.connections) ? connectionsPayload.connections : [];
+  return rows.filter((row) => MODEL_IDS.includes(row.id)).map((row) => [row.id, row.reason, row.checked_at].join(":")).join("|");
+}
+
 export function groupModelsByType(models, composerOptionsPayload = null) {
   const optionKinds = new Map((Array.isArray(composerOptionsPayload?.options) ? composerOptionsPayload.options : [])
     .filter((option) => option && typeof option.id === "string")

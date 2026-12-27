@@ -9,11 +9,15 @@ The server enforces only ``require_advanced_mode``; every other route is the sam
 """
 from __future__ import annotations
 
+import functools
 import json
 import os
 import re
 import tempfile
 import threading
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from math import isfinite
 from pathlib import Path
@@ -21,6 +25,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
 from ..config import DEFAULT_CONTINUITY_CANDIDATES
+from ..contracts import ModelTier
 from .errors import INVALID_REQUEST, INVALID_STATE, ServiceError
 from .concurrency import DEFAULT_MARGINS, MARGINS, MODES as CONCURRENCY_MODES, _instant, active_mode
 
@@ -60,6 +65,12 @@ CHAIN_QUOTA_WARNING_MODES = ("ask", "accept_on_confirm")
 # ``set_chain_quota_accept_scope`` and only for the GUI person.
 CHAIN_QUOTA_ACCEPT_SCOPE_KEY = "chain_quota_accept_scope"
 CHAIN_QUOTA_ACCEPT_SCOPES = ("one_step", "whole_chain")
+# UX-T28: the catalog model the person chose to prepare drafts. The same rule: a key of its own, written only by
+# ``set_draft_model`` and only for the GUI person. Without it ``gui_new_session_model`` decides.
+DRAFT_MODEL_KEY = "draft_model"
+DRAFT_MODEL_PROVIDERS = ("ollama", "gemini", "openai")
+# What the last check of a provider says that makes its models unusable (a limit is not here: it ends by itself).
+DRAFT_MODEL_BLOCKS = frozenset(("unreachable", "tls_certificate", "key_invalid", "no_access"))
 
 
 def load_file(local_dir: Path) -> dict[str, Any]:
@@ -108,6 +119,10 @@ def _written(local_dir: Path) -> dict[str, Any]:
         if (isinstance(chosen, dict) and chosen.get("mode") in modes
                 and all(isinstance(chosen.get(field), str) for field in ("at", "by"))):
             kept[key] = {field: chosen[field] for field in ("mode", "at", "by")}
+    chosen_model = raw.get(DRAFT_MODEL_KEY)
+    if (isinstance(chosen_model, dict) and chosen_model.get("model")
+            and all(isinstance(chosen_model.get(field), str) for field in ("model", "at", "by"))):
+        kept[DRAFT_MODEL_KEY] = {field: chosen_model[field] for field in ("model", "at", "by")}
     if isinstance(raw.get("acp_consents"), dict):
         kept["acp_consents"] = {scope: {"allow_write": entry["allow_write"],
                                         **({"keep_history": entry["keep_history"]}
@@ -148,6 +163,62 @@ def clear_desktop_window_answer(local_dir: Path) -> None:
     content = {"schema": GUI_SETTINGS_SCHEMA, **_written(Path(local_dir))}
     content.pop(DESKTOP_WINDOW_KEY, None)
     _write_file(Path(local_dir), content)
+
+
+# -------- UX-T28: the model that prepares drafts --------
+_DRAFT_MODEL: ContextVar[tuple[Any, str] | None] = ContextVar("maf_draft_model", default=None)
+
+
+def _draft_models(services: Any) -> dict[str, Any]:
+    """The catalog's models a person may choose to prepare drafts: they answer with a structure, from a known provider."""
+    models = getattr(getattr(getattr(services, "system", None), "catalog", None), "models", None) or {}
+    return {model_id: spec for model_id, spec in models.items()
+            if spec.provider in DRAFT_MODEL_PROVIDERS and spec.structured_output}
+
+
+def _chosen_draft_model(services: Any) -> str | None:
+    local_dir = getattr(services.settings, "local_dir", None)
+    return None if local_dir is None else _written(Path(local_dir)).get(DRAFT_MODEL_KEY, {}).get("model")
+
+
+def draft_model_in_use(services: Any) -> str:
+    """The one place that says which model prepares drafts: the person's choice while the catalog has it, otherwise
+    ``gui_new_session_model``. Inside a request (:func:`one_draft_model`) it is the model that request started with."""
+    held = _DRAFT_MODEL.get()
+    if held is not None and held[0] is services:
+        return held[1]
+    chosen = _chosen_draft_model(services)
+    return chosen if chosen in _draft_models(services) else services.settings.gui_new_session_model
+
+
+def cloud_yes(services: Any, confirm_cloud: bool, cloud_model: str | None) -> bool:
+    """The person's yes to send a text to a remote model. It is for the model the question named: with ``cloud_model`` it
+    counts only while that one is still in use, so another model chosen meanwhile asks again. Without it the caller named
+    no model and ``confirm_cloud`` counts as it always did."""
+    return bool(confirm_cloud) and (cloud_model is None or cloud_model == draft_model_in_use(services))
+
+
+@contextmanager
+def _hold_draft_model(services: Any) -> Iterator[None]:
+    held = _DRAFT_MODEL.get()
+    if held is not None and held[0] is services:
+        yield                       # a request inside another one (the plan of "New session") keeps the model of the first
+        return
+    token = _DRAFT_MODEL.set((services, draft_model_in_use(services)))
+    try:
+        yield
+    finally:
+        _DRAFT_MODEL.reset(token)
+
+
+def one_draft_model(method: Callable[..., Any]) -> Callable[..., Any]:
+    """Read the model once for the whole request of a service: its level (local or remote), the question that names it and
+    the call all use that one, so a change made meanwhile can never send out a text that was accepted as local."""
+    @functools.wraps(method)
+    def held(self: Any, *args: Any, **kwargs: Any) -> Any:
+        with _hold_draft_model(self._services):
+            return method(self, *args, **kwargs)
+    return held
 
 
 def _write_file(folder: Path, content: dict[str, Any]) -> None:
@@ -329,6 +400,60 @@ class GuiSettingsServices:
                                                      "by": f"{actor}@{channel}"}
             self._write(content)
         return self.chain_quota_accept_scope()
+
+    def _draft_model_rows(self) -> list[dict[str, Any]]:
+        settings = self.services.settings
+        try:        # what is known already: this measures nothing, and the result of an earlier run says nothing about now
+            known = {item["id"]: item.get("reason") for item in self.services.connections.snapshot()["connections"]
+                     if item.get("measured") and not item.get("saved")}
+        except Exception:  # noqa: BLE001 - without the connections the list is still useful
+            known = {}
+        rows = []
+        for model_id, spec in _draft_models(self.services).items():
+            reason = None
+            if spec.provider != "ollama" and not getattr(settings, f"{spec.provider}_api_key", None):
+                reason = "key_missing"
+            elif spec.provider == "openai" and not settings.openai_enabled:
+                reason = "disabled"
+            elif not spec.model or spec.model == "configure-me":
+                reason = "model_not_set"
+            elif known.get(spec.provider) in DRAFT_MODEL_BLOCKS:
+                reason = known[spec.provider]
+            local = str(spec.tier).casefold() == ModelTier.LOCAL.value
+            rows.append({"id": model_id, "name": spec.model, "provider": spec.provider,
+                         "tier": ModelTier.LOCAL.value if local else ModelTier.CLOUD.value,
+                         "may_cost": not local, "available": reason is None, "reason": reason})
+        return rows
+
+    def draft_model_view(self) -> dict[str, Any]:
+        """UX-T28: ``{model, source, configured, ignored, models}``. ``source`` is ``gui`` or ``config``; ``ignored`` is a
+        saved model the catalog no longer has. Never writes, and never asks a provider."""
+        chosen = _chosen_draft_model(self.services)
+        kept = chosen in _draft_models(self.services)
+        configured = self.services.settings.gui_new_session_model
+        return {"model": chosen if kept else configured, "source": "gui" if kept else "config", "configured": configured,
+                "ignored": chosen if chosen and not kept else None, "models": self._draft_model_rows()}
+
+    def set_draft_model(self, model: str | None, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
+        """UX-T28: choose the model that prepares drafts; ``None`` goes back to the configured one. Only the GUI person.
+        It is never a yes to send a text: a remote model still asks in each chat."""
+        if actor != "user:gui" or channel != "gui":
+            raise _invalid("actor", "Only a GUI user may choose the model that prepares drafts")
+        if model is not None:
+            row = next((item for item in self._draft_model_rows() if item["id"] == model), None)
+            if not isinstance(model, str) or row is None:
+                raise _invalid("model", "Unknown model")
+            if row["reason"] is not None:
+                raise ServiceError(INVALID_STATE, "This model cannot be used now", status=409,
+                                   details={"reason": row["reason"], "model": model})
+        with self._lock:
+            content = {"schema": GUI_SETTINGS_SCHEMA, **_written(self._dir)}
+            content.pop(DRAFT_MODEL_KEY, None)
+            if model is not None:
+                content[DRAFT_MODEL_KEY] = {"model": model, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                            "by": f"{actor}@{channel}"}
+            self._write(content)
+        return self.draft_model_view()
 
     def _set_answer(self, key: str, question: str, answer: str, actor: str, channel: str) -> dict[str, Any]:
         if actor != "user:gui" or channel != "gui":

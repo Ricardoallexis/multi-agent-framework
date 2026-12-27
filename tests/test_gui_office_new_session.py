@@ -387,7 +387,7 @@ def test_a_late_reply_never_lands_on_another_office():
     # VOF-T04: after the one-time level question the cloud question goes through one helper that adds the same route
     # key, and every call hands it the key its handler started with.
     assert "const pending = { ...question, routeKey: startKey };" in source
-    assert source.count("queuePendingCloud({") == source.count("}, startKey);") == 3
+    assert source.count("queuePendingCloud({") == source.count("}, startKey);") == 4      # UX-T28: a yes the server did not take
     body = source.split("  async function chooseOfficeLevel(", 1)[1].split("\n  }\n", 1)[0]
     assert "const startKey = officeRouteKey.current;" in body
     assert "const stale = () => replyIsStale(startKey) || startKey !== pending.routeKey" in body
@@ -602,11 +602,11 @@ class NewSessionDouble:
     def __init__(self):
         self.calls = []
 
-    def interpret(self, text, *, confirm_cloud=False, approval_id=None, office=None):
+    def interpret(self, text, *, confirm_cloud=False, approval_id=None, office=None, cloud_model=None):
         self.calls.append(("interpret", text, confirm_cloud, approval_id, office))
         return {"text": text, "confirm_cloud": confirm_cloud, "approval_id": approval_id, "office": office}
 
-    def draft_plan(self, text, *, confirm_cloud=False, approval_id=None, office=None):
+    def draft_plan(self, text, *, confirm_cloud=False, approval_id=None, office=None, cloud_model=None):
         self.calls.append(("plan", text, confirm_cloud, approval_id, office))
         return {"text": text, "confirm_cloud": confirm_cloud, "approval_id": approval_id, "office": office}
 

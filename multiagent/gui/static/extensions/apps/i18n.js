@@ -315,6 +315,20 @@ const en = {
   "ext.apps.tab.local.advanced": "Local",
   "ext.apps.tab.cloud.advanced": "API",
   "ext.apps.empty_group": "No apps or models in this category.",
+  "ext.apps.draft_model.title": "Model that prepares drafts",
+  "ext.apps.draft_model.lead": "Projects, “New chat”, offices and app recipes write their drafts with it. A cloud model asks in each chat before it receives your text, and a sensitive area never uses one.",
+  "ext.apps.draft_model.local": "On this computer",
+  "ext.apps.draft_model.cloud": "In the cloud",
+  "ext.apps.draft_model.no_cost": "no charge per use",
+  "ext.apps.draft_model.may_cost": "may cost money",
+  "ext.apps.draft_model.configured": "set in the configuration",
+  "ext.apps.draft_model.model_not_set": "No model name is configured.",
+  "ext.apps.draft_model.ignored": "The model you chose ({model}) is no longer in the list. {current} is used instead.",
+  "ext.apps.draft_model.clear": "Use the configured model",
+  "ext.apps.draft_model.saving": "Saving…",
+  "ext.apps.draft_model.saved": "Saved. It applies from the next draft on.",
+  "ext.apps.draft_model.save_failed": "The model was not changed.",
+  "ext.apps.draft_model.read_failed": "Could not read which model prepares drafts",
   "ext.apps.other_services": "Other services",
   "ext.apps.other_local": "On your PC",
   "ext.apps.other_cloud": "In the cloud",
@@ -893,6 +907,20 @@ const es = {
   "ext.apps.tab.local.advanced": "Locales",
   "ext.apps.tab.cloud.advanced": "API",
   "ext.apps.empty_group": "No hay apps ni modelos en esta categoría.",
+  "ext.apps.draft_model.title": "Modelo para preparar borradores",
+  "ext.apps.draft_model.lead": "Proyectos, «Nuevo chat», oficinas y recetas de apps escriben sus borradores con él. Un modelo en la nube pregunta en cada chat antes de recibir tu texto, y un área sensible nunca lo usa.",
+  "ext.apps.draft_model.local": "En este equipo",
+  "ext.apps.draft_model.cloud": "En la nube",
+  "ext.apps.draft_model.no_cost": "sin cobro por uso",
+  "ext.apps.draft_model.may_cost": "puede costar dinero",
+  "ext.apps.draft_model.configured": "el de la configuración",
+  "ext.apps.draft_model.model_not_set": "Falta configurar el nombre del modelo.",
+  "ext.apps.draft_model.ignored": "El modelo que elegiste ({model}) ya no está en la lista. Se usa {current}.",
+  "ext.apps.draft_model.clear": "Usar el modelo de la configuración",
+  "ext.apps.draft_model.saving": "Guardando…",
+  "ext.apps.draft_model.saved": "Guardado. Vale desde el próximo borrador.",
+  "ext.apps.draft_model.save_failed": "No se cambió el modelo.",
+  "ext.apps.draft_model.read_failed": "No se pudo leer qué modelo prepara los borradores",
   "ext.apps.other_services": "Otros servicios",
   "ext.apps.other_local": "En tu PC",
   "ext.apps.other_cloud": "En la nube",
@@ -917,6 +945,23 @@ const es = {
     "title": "Detalles",
     "hint": "Muestra los datos técnicos y las acciones adicionales de esta app.",
     "more": ["Aquí están las comprobaciones, las pruebas, los datos ACP y la elección de archivo.", "Abre este grupo para comprobar la app otra vez."]
+  },
+  "help.apps.draft_model": {
+    "title": "Modelo para preparar borradores",
+    "hint": "Elige el modelo que escribe los borradores de toda la aplicación.",
+    "more": [
+      "El cambio se guarda al momento y vale desde el próximo borrador, sin reiniciar. Un borrador en marcha termina con el modelo con el que empezó.",
+      "Uno en la nube puede costar dinero y pregunta en cada chat antes de enviar tu texto. Elegirlo aquí no es ese permiso.",
+      "Un modelo sin clave, apagado o que no responde sale desactivado con su motivo."
+    ]
+  },
+  "help.apps.draft_model_clear": {
+    "title": "Usar el modelo de la configuración",
+    "hint": "Borra tu elección y vuelve al modelo de la configuración.",
+    "more": [
+      "Vale desde el próximo borrador, sin reiniciar.",
+      "No borra ninguna clave ni cambia el archivo de configuración."
+    ]
   },
   "help.apps.other_services": {
     "title": "Otros servicios",

@@ -20,6 +20,7 @@ from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
 from ..model_router import ModelBinding
 from ..observability import TokenUsageRecord, estimate_call_cost
 from ..services.errors import INVALID_REQUEST, ServiceError
+from ..services.gui_settings import draft_model_in_use
 
 _MOCK_LOCK = threading.Lock()
 _USAGE_ID = "planning:propose"
@@ -60,7 +61,7 @@ def propose(services: Any, request: Mapping[str, Any], confirm_cloud: bool) -> M
     if not catalog:
         raise _error("No workflows are available to plan")
     settings, system = services.settings, services.system
-    model_id = settings.gui_new_session_model
+    model_id = draft_model_in_use(services)      # read once: the level below and the call use this one
     try:
         tier = ModelTier(system.catalog.model(model_id).tier)
     except KeyError:

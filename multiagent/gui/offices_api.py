@@ -66,6 +66,7 @@ class _ExportBody(_Body):
 class _ExportDraftBody(_Body):
     text: str = Field(min_length=1, max_length=2000)
     confirm_cloud: bool = Field(default=False, strict=True)
+    cloud_model: str | None = Field(default=None, max_length=120)    # UX-T28: the model the yes was for
     include_code: bool = Field(default=False, strict=True)
     approval_id: str | None = None
 
@@ -80,6 +81,7 @@ class _ExportChoiceBody(_Body):
 class _ImportExplainBody(_Body):
     question: str | None = Field(default=None, min_length=1, max_length=2000)
     confirm_cloud: bool = Field(default=False, strict=True)
+    cloud_model: str | None = Field(default=None, max_length=120)
     approval_id: str | None = None
 
 
@@ -246,7 +248,8 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
     @api.post("/offices/stage/{stage_id}/explain")
     def explain_office_stage(stage_id: str, body: _ImportExplainBody) -> dict[str, Any]:
         return services.office_package_chat.explain(
-            stage_id, body.question, confirm_cloud=body.confirm_cloud, approval_id=body.approval_id)
+            stage_id, body.question, confirm_cloud=body.confirm_cloud, cloud_model=body.cloud_model,
+            approval_id=body.approval_id)
 
     @api.post("/offices/stage/{stage_id}/rehearse")
     def rehearse_office_stage(stage_id: str, body: _RehearseBody) -> dict[str, Any]:
@@ -276,8 +279,8 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
         if body.include_code:
             services.gui_settings.require_advanced_mode("office_export_code")
         return _read_office(office_id, lambda target: services.office_package_chat.draft(
-            target, body.text, confirm_cloud=body.confirm_cloud, include_code=body.include_code,
-            approval_id=body.approval_id))
+            target, body.text, confirm_cloud=body.confirm_cloud, cloud_model=body.cloud_model,
+            include_code=body.include_code, approval_id=body.approval_id))
 
     @api.post("/offices/{office_id}/export/preview")
     def preview_office_export(office_id: str, body: _ExportChoiceBody) -> dict[str, Any]:
