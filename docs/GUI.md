@@ -1419,6 +1419,8 @@ the view is open, each scene is refreshed every four seconds and when the page b
 the last scene stays visible with a reconnect notice. With no installed offices, the page says what an
 office is and shows its buttons; nothing opens by itself and no scenes are requested.
 
+**Create an office.** «Create an office» is the main button of Offices when there are none; «Import an office» stays beside it. Tell what you do and which work you want the team to handle, and press «Prepare draft». The draft shows the name, what the office is for and one card per area: what you ask it for, what it gives you, its rules, and a clear mark on the areas that handle private data. «What would you change?» corrects the draft as many times as you want; a correction never removes a private mark. «Use this draft» opens the same installation card as an import, with «Explain this office», «Try in Mock» and one approval; «Back to the draft» installs nothing. Before a remote model receives the text, the page names it and asks; the answer also covers the corrections until the panel is closed. A possible secret links to Approvals, and a missing model or a usage limit links to Apps and models; no model is switched by itself. The conversation is kept in memory while the app is open, also when you visit another tab, and a reload clears it.
+
 The view can also import an office from a `.zip` and shows its single review card before installation. The card starts
 with three lines: what it is, which areas it brings and which data it touches. Warnings about code, the scan and data
 stay in sight; members, coverage, declarations, functions and contracts are under **Ver detalles técnicos**. When required,
@@ -1740,7 +1742,7 @@ Done steps never come back: the server keeps them, and the screen reads `pending
 
 | Step | Actions |
 | --- | --- |
-| `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Importar una oficina» (link to `#offices`) |
+| `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Crear o importar una oficina» (link to `#offices`) |
 | `try_mock` | «Probar en Mock» (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en el hilo» |
 | `connect` | «Conectar una app» (link to «Apps y modelos») |
 | `activate` | «Activar una app» (link to «Apps y modelos»; the activation itself is there, never here) |

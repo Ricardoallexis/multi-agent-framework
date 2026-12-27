@@ -218,7 +218,7 @@ def test_the_install_step_of_the_card_opens_offices():
   const link = byClass("first-step-action")[0];
   console.log(JSON.stringify({ href: link.getAttribute("href"), name: text(link), steps: byClass("first-step").length }));
 """, answer=pending(*STEP_IDS))
-    assert out == {"href": "#offices", "name": "Import an office", "steps": 3}
+    assert out == {"href": "#offices", "name": "Create or import an office", "steps": 3}
 
 
 @needs_node
@@ -300,7 +300,7 @@ EDGE_BODY = r"""
           en: ["Install an office", "Try it in Mock and see the document", "Connect an app"],
           es: ["Instalar una oficina", "Probarlo en Mock y ver el documento", "Conectar una app"],
         };
-        const labels = { en: ["Import an office", "Try in Mock", "Connect an app"], es: ["Importar una oficina", "Probar en Mock", "Conectar una app"] };
+        const labels = { en: ["Create or import an office", "Try in Mock", "Connect an app"], es: ["Crear o importar una oficina", "Probar en Mock", "Conectar una app"] };
         const heading = { en: ["First steps", "See all steps", "Welcome"], es: ["Primeros pasos", "Ver todos los pasos", "Bienvenida"] };
         const [width, height] = [390, 844];
         await resize(width, height);

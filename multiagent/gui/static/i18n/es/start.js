@@ -5,7 +5,7 @@ export default {
   "help.start.times": {"title":"Tiempos de Inicio","hint":"La hora de cada paso hecho y los minutos desde el inicio.","more":["«Copiar» pone el registro original del servidor en el portapapeles. No copia ninguna configuración.","Quien observa la prueba descuenta las descargas con su propio cronómetro."]},
   "help.start.real_models": {"title":"Pasar a modelos reales","hint":"Cambia el ajuste de modelos a reales. Se aplica al abrir Iniciar de nuevo.","more":["Los modelos reales pueden costar dinero o usar tu cuota. Antes de cambiar, esta pantalla te pide confirmar.","Se ofrece cuando ya probaste en Mock y ves el documento en el hilo.","Puedes volver a Mock aquí mismo cuando quieras."]},
   "help.start.office_example": {"title":"Instalar la oficina de ejemplo","hint":"Solo se ofrece en una copia del proyecto.","more":["La oficina se copia cuando pulsas el botón; no se instala al abrir el programa.","Sus equipos quedan propuestos y no se aprueba ninguno."]},
-  "help.start.office_import": {"title":"Importar una oficina","hint":"Abre «Oficinas» para importar una oficina propia.","more":["En una copia instalada del framework, importa una oficina propia desde un archivo.","Sus equipos quedan propuestos hasta que tú los apruebes."]},
+  "help.start.office_import": {"title":"Crear o importar una oficina","hint":"Abre «Oficinas» para crear la tuya o importar una que ya tengas.","more":["Para crearla, cuentas a qué te dedicas y una IA prepara un borrador. Para importarla, eliges su archivo.","Sus equipos quedan propuestos hasta que tú los apruebes."]},
 
   "start.real_models_note": "Los modelos reales pueden costar dinero o usar tu cuota. Puedes volver a Mock aquí mismo",
   "start.try_mock_note": "Cuando termine, verás el documento en el hilo",
@@ -21,7 +21,7 @@ export default {
   "start.times.pending": "pendiente",
   "start.times.not_applicable": "no aplica",
   "start.install_example": "Instalar la oficina de ejemplo",
-  "start.import_office": "Importar una oficina",
+  "start.import_office": "Crear o importar una oficina",
   "start.try_mock": "Probar en Mock",
   "start.connect_agent": "Conectar una app",
   "start.activate_agent": "Activar una app",

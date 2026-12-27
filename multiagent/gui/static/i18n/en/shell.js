@@ -95,7 +95,7 @@ export default {
   "shell.folder_not_found": "This folder was not found.",
   "shell.folder_read_failed": "The folder could not be read.",
   "shell.folder_link_failed": "The link could not be saved.",
-  "shell.add_office": "Import an office",
+  "shell.add_office": "Create or import an office",
   "shell.new_in": "New conversation in {name}",
   "shell.show_more": "Show {count} more",
   "shell.show_fewer": "Show fewer",

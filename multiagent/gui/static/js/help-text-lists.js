@@ -703,10 +703,10 @@ export const HELP = {
     ]
   },
   "start.office_import": {
-    "title": "Import an office",
-    "hint": "Open Offices to import your own office.",
+    "title": "Create or import an office",
+    "hint": "Open Offices to create yours or import one you already have.",
     "more": [
-      "In an installed framework copy, import your own office from a file.",
+      "To create it, say what you do and an AI prepares a draft. To import it, choose its file.",
       "Its teams remain proposed until you approve them."
     ]
   }

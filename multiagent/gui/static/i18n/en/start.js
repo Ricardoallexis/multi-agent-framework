@@ -15,7 +15,7 @@ export default {
   "start.times.pending": "pending",
   "start.times.not_applicable": "not applicable",
   "start.install_example": "Install the example office",
-  "start.import_office": "Import an office",
+  "start.import_office": "Create or import an office",
   "start.try_mock": "Try in Mock",
   "start.connect_agent": "Connect an app",
   "start.activate_agent": "Activate an app",

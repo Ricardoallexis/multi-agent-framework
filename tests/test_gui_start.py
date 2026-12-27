@@ -104,7 +104,7 @@ def test_install_actions():
     assert [(a["kind"], a.get("path"), a.get("href")) for a in out["yes"]] == [
         ("post", "/gui/api/offices/example", None), ("link", None, "#offices")]
     assert out["yes"][0]["label"] == "Instalar la oficina de ejemplo"
-    assert out["yes"][1]["label"] == "Importar una oficina"
+    assert out["yes"][1]["label"] == "Crear o importar una oficina"
     assert [(a["kind"], a.get("href")) for a in out["no"]] == [("link", "#offices")]
     assert out["unknown"] == out["no"]
 

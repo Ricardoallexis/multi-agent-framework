@@ -95,7 +95,7 @@ export default {
   "shell.folder_not_found": "No se encontró esta carpeta.",
   "shell.folder_read_failed": "No se pudo leer la carpeta.",
   "shell.folder_link_failed": "No se pudo guardar el vínculo.",
-  "shell.add_office": "Importar una oficina",
+  "shell.add_office": "Crear o importar una oficina",
   "shell.new_in": "Nueva conversación en {name}",
   "shell.show_more": "Ver {count} más",
   "shell.show_fewer": "Ver menos",
