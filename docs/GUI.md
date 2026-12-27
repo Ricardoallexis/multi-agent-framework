@@ -46,6 +46,15 @@ language to the selector in `js/customize-model.js`, and extend
 `currentLanguage()` to recognize it. Keep the English entry as the fallback for
 missing translations.
 
+**Words on screen.** Visible texts avoid internal words («executor», «bundle», «adapter»): the connected
+command-line tools are «apps», a bundle is a «package» («paquete»), and a team is something you «review and approve»
+(«revisar y aprobar»). The `MOCK` notices, and what a text says about cost, privacy and approvals, stay explicit.
+
+**Readable names.** When something has no name written by a person, the screens show its identifier as words
+(`purchase_orders` reads «Purchase orders», and `__` becomes « · »). The exact identifier stays in the tooltip, in
+advanced mode, in two rows that would read the same, and in every link and request. A title written by a person is
+shown as it is.
+
 ## Start
 
 From an installed project environment, run either command, or use
@@ -376,7 +385,7 @@ model is pure (`js/new-session-model.js`) and is tested with Node. The proposal 
 
 **Using an office.** The office selector, in the context row above the «Nuevo chat» box,
 lists «Ninguna» and the installed offices. Choosing an office opens `#new/office/<id>` in Orquestador; its
-interpretation and plan requests include that office. «Pídele algo a la oficina» opens
+interpretation and plan requests include that office. «Pedirle un trabajo» opens
 the same route. «Pedir a esta área» opens `#new/office/<id>/<area>` in Sesión única,
 where workflows are grouped by area and only the selected area's workflows are listed.
 The office label shows its highest data level. If any area is not Normal, this flow
@@ -675,6 +684,8 @@ already activated stays activated and available without it.
 **Read the help** is a second question in the same card, shown after **Search once** and saved apart (`app_help_read`, `PUT /gui/api/connections/discovery` with `{"help_read"}`): with its own yes the product runs `codex --help` and `copilot --help` once per new version and keeps only the effort levels the help lists, marked not checked yet; the help text is never saved, shown or sent to a model, and the composer offers the same levels as before.
 **Check efforts.** In Apps and models, an active Codex or Copilot executor with unverified effort levels offers Check efforts. The panel lets a person choose a model and review the levels, run count, quota, and read-only scope before requesting a one-use approval. Stop prevents further levels from starting after the current level finishes, and the result of each level appears in the panel.
 
+**What Apps shows while it checks (UX-T23).** The page asks for the activation states at the same time as the saved list, so a measured card shows its real state without waiting for the others. Above the cards, one line counts the checks («Checking your apps · 3 of 5»; a check that fails counts too), names the apps being checked now and, after 10 seconds, the one that takes longer than usual; it goes away at the end. **Activate** appears only on an app measured since the server started and once its activation state was read; if that read fails, a notice says so and the cards show the connection status. **Refresh** keeps the known states until the new ones arrive. The order is: the wait and the notices, the app cards, the search card, «Apps you can install» and the rest. While the search question has no answer it comes first, with all its text in view; once answered, what was allowed and the way to withdraw it are under **Details**. Paths and official commands are in dropdowns, and each app card has one main button.
+
 In advanced mode each tool in the list is a fold: its 44 px summary shows the name, the state in words and,
 while folded, the missing step in one line. A tool with a pending step starts open; the
 others start folded. In simple mode there are no tabs and every card is closed: it shows the name, one state
@@ -866,6 +877,8 @@ session filters remain under a collapsed **Filters** section in both modes.
 Details include subagents; keyboard navigation and live follow over
 server-sent events (SSE) are supported.
 
+**Folders whose chats are shown.** With no folder allowed, the list shows «Choose the folders whose chats you want to see» and a **Choose folder** button. The button opens the folder window of the computer; the list is read again when a folder is chosen, and canceling changes nothing. With folders, the same button is **Add folder**, under the filters. The folder is also added as a project folder in «New chat», with read permission only (one that was already there keeps its permission), and any warning about it (for example, that it is too broad) is shown. The `gui_session_roots` setting still works: its steps and example are in the folded **Details for administrators**, which opens by itself when the computer cannot show a folder window. The sidebar links to this screen when there are no app chats to show.
+
 **Session titles and simple mode.** Each session shows a short title. When the framework launched the session from a task, the title is the task's own: the first line of what the person wrote, cut at 60 characters on a word boundary. An app keeps the first prompt it received as its title, and for a framework task that prompt is written by the framework, so it is never shown: a chat that has only that prompt reads «Task from the framework». In simple mode, opening a session shows the title, state, app, folder name (the full path is in the tooltip) and how long ago it changed, then the conversation: what the person asked and the answers. IDs, models, tokens, system notes, usage records and unknown records stay out; a closed line counts the hidden records and the reading notices, and tells the person they show in advanced mode. The prompt the framework wrote for an app is a closed line that opens to show its text. Advanced mode shows everything as before.
 
 **Shortcuts in the conversation header.** The header of a session and the
@@ -919,6 +932,8 @@ they are tabs. Each section has an address: `#usage/plans`, `#usage/global`,
 the advanced mode and leaves every detail folded in the simple mode.
 
 **Usage and Jobs at once.** The Usage page has two tabs: **Usage** (`#usage`) and **Jobs at once** (`#usage/at-once`, the same card as before, under one name in its tab, title and help). The tab is in the address, so Back returns to the other one, and the sidebar keeps Usage marked on both; the old `#concurrency` address opens the second tab. Each app is one card with its windows (for example Codex with «Five hours» and «Week»), each with its reset: «today at 18:00» or the date. A line above the cards names the window closest to its limit, only when it is past 50 %. «More detail» is a button that opens the plans, overall and cost sections.
+
+**Fast to reopen, careful with the pace.** The page keeps what it read from each local chat and reads only the part added since, so opening Usage again does not reread unchanged chats. A window says that it is too early to calculate the pace before 10 % of its period has passed, gives a plain warning instead of a figure when the projection goes past 100 %, and shows no pace once the limit is reached.
 
 In API and budget you set a monthly amount in USD for each API provider and
 choose Warn or Cut. An empty amount means no budget; 0 means do not spend. Cut
@@ -1387,21 +1402,26 @@ On Windows, a batch launcher may additionally prompt `Terminate batch job
 
 ## Offices
 
-**Oficinas** (`#offices`) lists installed offices, their coordinator, areas and members. Each row shows the state reported
-by the office scene; an area also shows its data level and the capability coverage text. Team permission declarations are
-shown as declarations, not as runtime guarantees.
+**Oficinas** (`#offices`) lists installed offices. Each card says one thing about the office: offline, loading,
+working, how many teams wait for approval, how many other steps are missing, or ready. It is ready only when every
+team is approved and nothing else is missing. One notice lists everything that is missing: each team has its own link
+to its team conversation (nothing approves several at once), a missing capability links to Apps y modelos, and a
+changed or missing area offers to import the office again. The main button is the next step, or «Pedirle un trabajo»
+when the office is ready; asking for a job stays available either way.
 
-An area with a degraded state displays what is missing and an available fix. Team approval opens its team conversation,
-and missing capabilities link to Apps y modelos. A changed or missing area is identified for reimport; the view does not
-perform that reimport. Diagnostic codes are shown only in advanced mode.
+Areas are folded in both modes. Inside, an area shows its data level, what it can work with and its members. «⋯» holds
+export, the export assistant, import again, privacy and remove. Advanced mode adds **Detalles** to each area, with
+internal names, package, diagnostic codes and the model of each member. Team permission declarations are shown as
+declarations, not as runtime guarantees.
 
 The view reads the office list and area requirements, then requests a scene immediately for each installed office. While
 the view is open, each scene is refreshed every four seconds and when the page becomes visible again. If a refresh fails,
-the last scene stays visible with a reconnect notice. With no installed offices, no office cards are drawn and no scenes
-are requested.
+the last scene stays visible with a reconnect notice. With no installed offices, the page says what an
+office is and shows its buttons; nothing opens by itself and no scenes are requested.
 
-The view can also import an office from a `.zip` and shows its single review card before installation. The card lists each
-area's members, capability coverage, data level and declarations, along with any code and scan verdict. When required,
+The view can also import an office from a `.zip` and shows its single review card before installation. The card starts
+with three lines: what it is, which areas it brings and which data it touches. Warnings about code, the scan and data
+stay in sight; members, coverage, declarations, functions and contracts are under **Ver detalles técnicos**. When required,
 the person can allow one OSV query and then install the office; installation approves the teams listed on the card.
 Reimport shows only added, changed or removed areas, and an individual area can be added to an installed office. Offices
 and individual areas can be exported as `.zip` files or removed from the list; removal keeps their data. Code export is
@@ -1433,7 +1453,7 @@ there, with the assistant and the question as you left them, and the next attemp
 question changed meanwhile, the approval of the earlier one is not sent.
 Reloading the page starts clean.
 
-Each office card links to «Nuevo chat» with «Pídele algo a la oficina». Each area also has «Pedir a esta área»,
+Each office card links to «Nuevo chat» with «Pedirle un trabajo». Each area also has «Pedir a esta área»,
 which opens that office's area-scoped, single-session workflow list.
 
 Floor plan (`#floor_plan/<office>`): the office as a drawing. Each area is a box with its positions and a privacy label; lines show the coordinator's assignments and the hand-off, review and question relations, which you can hide by layer. On narrow screens, the coordinator appears above one column of areas at a readable size; scroll the page to see the whole plan. The zoom buttons sit above the drawing. It opens fitted; use the zoom buttons, Ctrl and the wheel, a pinch or the keys +, - and 0. When zoomed in, drag the drawing to move it. Turning the phone or changing the width fits the plan again and keeps the selected position. It reads the office scene every few seconds and changes nothing.
@@ -1598,7 +1618,7 @@ for these steps.
 
 **Apps and models also loads fast the first time (GUI5-T54b).** When the server starts and the person already said yes to searching for apps, it measures the apps once in the background (it never delays the start). Each app gets its row as soon as its own measurement ends; the slowest app no longer holds the others back. A request for an app that is being measured (the page's own check, the composer options, the activation status, and the check or answer that comes right after the person gives the search permission) waits for that measurement instead of starting another one, so the apps are measured once. Every app has a time limit (12 seconds): an app that does not answer in time reads **Did not respond in time** with **Retry**, and it keeps what the activation knew of it (a slow app never changes a fingerprint, so it never pauses or resumes an activation, and the activation never measures the apps again for it). An app is never probed twice at once (a probe cut off by the time limit that still runs, a running measurement or another check of that app holds the next one back, and a Retry keeps showing **Checking…** until it ends). A measurement that was running when the person withdrew the search permission is dropped: nothing of it is stored, saved or shown, and the server's end cancels it. The last result is saved in the local folder (`apps-last-result.json`: only the rows the GUI already shows, never the raw facts of the detector). After a restart, the snapshot draws those rows at once with their own age (**Checked 2 h ago · checking…**) and the page measures them again. A saved app row is never shown while the search permission is withdrawn.
 
-**Set an app up without technical steps (GUI5-T54a).** In «Apps y modelos», a card that needs a step (install, sign in, or agy's notice) shows **Do it for me** and **Guide me**, in simple mode too, and no command on screen: the command, its official source and its date are under **Technical details**. **Do it for me** opens a visible console on this PC that shows the command and its source and runs it only after the person presses Enter; the server takes no command from the page. The commands are fixed and dated in `multiagent/setup/guided.py`: package installs (winget, npm), each app's own sign-in command and, only where the vendor documents no package, its official install script (agy: Google's script from its Quickstart page). Ollama has no **Do it for me**: **Guide me** opens its official Windows page to download its installer. When agy is signed in but its notice is not accepted yet, the card says **One step left: open agy once and accept its notice**, never that a sign-in is needed; **Do it for me** opens agy in a visible window and the person accepts the notice there. The starter catalog lists Claude Code, agy, Copilot CLI, Codex CLI and Ollama with their free or paid plan and the account each needs. Dates on the page (**Activated by you on …**, the end of a pause) are in local time.
+**Set an app up without technical steps (GUI5-T54a).** In «Apps y modelos», a card that needs a step (install, sign in, or agy's notice) shows **Do it for me** and **Guide me**, in simple mode too, and no command on screen: the command, its official source and its date are under **Technical details**. **Do it for me** opens a visible console on this PC that shows the command and its source and runs it only after the person presses Enter; the server takes no command from the page. The commands are fixed and dated in `multiagent/setup/guided.py`: package installs (winget, npm), each app's own sign-in command and, only where the vendor documents no package, its official install script (agy: Google's script from its Quickstart page). Ollama has no **Do it for me**: **Guide me** opens its official Windows page to download its installer. When agy is signed in but its notice is not accepted yet, the card says **One step left: open agy once and accept its notice**, never that a sign-in is needed; **Do it for me** opens agy in a visible window and the person accepts the notice there. “Apps you can install” lists Claude Code, agy, Copilot CLI, Codex CLI and Ollama with their free or paid plan and the account each needs. Dates on the page (**Activated by you on …**, the end of a pause) are in local time.
 
 ## Adding a view, a panel section or help texts
 

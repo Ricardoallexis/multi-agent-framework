@@ -217,7 +217,7 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
           results.push({ mode, id: starter.id, ...before,
             menuClosed: !allElements(root).some((node) => hasClass(node, "ns-plus-menu")),
             phase: expected.phase,
-            cards: allElements(root).some((node) => node.localName === "button" && node.textContent.includes("plain")) });
+            cards: allElements(root).some((node) => node.localName === "button" && node.textContent.includes("Plain")) });
           render(null, root);
         }
       }

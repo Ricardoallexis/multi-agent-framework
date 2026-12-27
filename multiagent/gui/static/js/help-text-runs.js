@@ -7,7 +7,7 @@
 export const HELP = {
   "runs.section": {
     "title": "Runs",
-    "hint": "Start framework workflows here and decide what happens at each step.",
+    "hint": "Start guided workflows here and decide what happens at each step.",
     "more": [
       "A run is a workflow with its inputs that advances one step at a time.",
       "Saved runs appear on the left, newest first; on the right, you can see the selected run or the form for a new one.",
@@ -27,7 +27,7 @@ export const HELP = {
     "hint": "Saved runs, newest first.",
     "more": [
       "Each row shows the workflow, project, status, and creation time.",
-      "If a run came from a bundle, its name appears at the end of the row.",
+      "If a run came from a package, its name appears at the end of the row.",
       "Select a row to open its details."
     ]
   },
@@ -70,7 +70,7 @@ export const HELP = {
     "more": [
       "“Live” means the server notifies the screen as soon as the run changes.",
       "When live updates are disconnected, the screen refreshes every 10 seconds until the connection returns.",
-      "Bundle runs are also checked every 10 seconds."
+      "Runs from a package are also checked every 10 seconds."
     ]
   },
   "run.steps": {
@@ -563,7 +563,7 @@ export const HELP = {
     "title": "Start conversation",
     "hint": "Open a live conversation with the ACP agent and send this message.",
     "more": [
-      "Needs the adapter checked and activated.",
+      "Needs the app checked and activated.",
       "If ACP is not available, nothing switches to CLI by itself: you choose."
     ]
   },
