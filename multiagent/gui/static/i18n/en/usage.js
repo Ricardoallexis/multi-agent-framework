@@ -65,6 +65,7 @@ export default {
   "usage.source_claude_statusline": "From your Claude status line",
   "usage.note_statusline_not_configured": "Claude's status line is not configured, so its current percentage is unavailable.",
   "usage.note_window_reset_since_observation": "The window reset after the last reading; its current percentage is unavailable.",
+  "usage.note_reset_unreadable": "A limit does not say when it resets.",
   "usage.note_source_unavailable": "This source is unavailable right now.",
   "usage.no_source": "Source not identified",
   "usage.observed": " · observed ",

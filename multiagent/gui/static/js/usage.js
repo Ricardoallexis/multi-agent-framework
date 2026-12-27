@@ -38,6 +38,7 @@ const PLAN_SOURCE_LABEL = {
 };
 const noteLabel = (note) => note === "statusline_not_configured" ? "usage.note_statusline_not_configured"
   : note === "window_reset_since_observation" ? "usage.note_window_reset_since_observation"
+  : note.startsWith("usage_reset_unreadable:") ? "usage.note_reset_unreadable"
   : note.startsWith("source_unavailable:") ? "usage.note_source_unavailable" : null;
 const locale = () => currentLanguage() === "es" ? "es-MX" : "en";
 const number = (value) => new Intl.NumberFormat(locale(), { maximumFractionDigits: 1 }).format(value);

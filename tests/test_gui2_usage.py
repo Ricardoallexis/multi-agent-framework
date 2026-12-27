@@ -56,7 +56,7 @@ def test_plan_card_groups_windows_and_translates_sources_and_notes(node_root):
       import { setLanguage } from "./js/i18n.js";
       const app = { app: "antigravity", status: "ok", source: { kind: "agy_usage_command" },
         notes: ["statusline_not_configured", "window_reset_since_observation",
-                "source_unavailable: codex live quota failed", "mystery_note"],
+                "source_unavailable: codex live quota failed", "usage_reset_unreadable: a limit has no reset time", "mystery_note"],
         windows: [
           { group: "Gemini Models", window: "weekly", used_percent: 10, state: "current" },
           { group: "Gemini Models", window: "five_hour", used_percent: 20, state: "current" },
@@ -80,6 +80,7 @@ def test_plan_card_groups_windows_and_translates_sources_and_notes(node_root):
         assert "mystery_note" in out[language]["advanced"]["text"]
         assert "mystery_note" not in out[language]["simple"]["text"]
         assert "statusline_not_configured" not in out[language]["advanced"]["text"]
+    assert "usage_reset_unreadable" not in out["es"]["advanced"]["text"] and "Un límite no dice cuándo se reinicia." in out["es"]["simple"]["text"]
     assert "Read from Antigravity" in out["en"]["advanced"]["text"]
     assert "Leído de Antigravity" in out["es"]["advanced"]["text"]
     assert "The window reset" in out["en"]["simple"]["text"]

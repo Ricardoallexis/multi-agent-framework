@@ -33,7 +33,7 @@ export default {
   "pending.background": "En segundo plano",
   "pending.can_cancel": "Puedes pedir cancelar una ejecución en curso.",
   "pending.cancel": "Cancelar",
-  "pending.no_background": "No hay ejecuciones en fondo.",
+  "pending.no_background": "No hay ejecuciones en segundo plano.",
   "pending.confirm_cancel": "Confirmar cancelación",
   "pending.cancel_confirm": "¿Pedir la cancelación de esta ejecución?",
   "pending.yes_cancel": "Sí, cancelar",

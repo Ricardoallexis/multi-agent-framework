@@ -244,7 +244,7 @@ function PendingAll() {
     </section>`;
 }
 
-// «En fondo»: the runs that are running or queued (AVA-T05). A cancellation is an inbox message, never a direct decision.
+// «En segundo plano»: the runs that are running or queued (AVA-T05). A cancellation is an inbox message, never a direct decision.
 // UX-T03: in simple mode the section is not drawn while the availability policy is off and nothing runs, and it says in plain
 // words what happens instead of the server's reason; advanced mode keeps the server's reason.
 function BackgroundRuns({ simple, onNotice = null }) {
