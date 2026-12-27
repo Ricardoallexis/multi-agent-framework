@@ -217,3 +217,15 @@ def test_executable_lookup_failure_is_only_a_short_note(tmp_path, monkeypatch):
         assert "PRIVATE_LOOKUP_DETAIL" not in repr(row)
     finally:
         services.runs.close()
+
+
+def test_a_test_never_starts_the_installed_apps_by_default(tmp_path, monkeypatch):
+    from multiagent.executors import process
+    monkeypatch.setattr(process, "start", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("a real app started")))
+    services = make_services(make_stores(tmp_path), mock_mode=False, gui_session_sources=["codex", "copilot"])
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name))
+    try:
+        rows = {row["app"]: row.get("notes") for row in services.usage.plans()["apps"]}
+        assert "source_unavailable: not read in tests" in rows["codex"] and "source_unavailable: not read in tests" in rows["copilot"]
+    finally:
+        services.runs.close()
