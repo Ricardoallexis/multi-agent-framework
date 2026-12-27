@@ -566,7 +566,8 @@ def test_real_server_first_launch_survives_a_dropped_approved_connection_once(wo
         if (tries === 499) throw new Error("The fake app did not finish");
         await pause(20);
       }
-      await advance(4000);
+      // The page sets its 4 s timer again a moment after it draws the task: one move of the clock may come before that.
+      for (let turn = 0; turn < 5 && !byClass(root, "ns-executor-response"); turn += 1) { await advance(4000); await pause(200); }
       await waitUntil(() => Boolean(byClass(root, "ns-executor-response")), 5000, "the fake app answer");
       console.log(JSON.stringify({ before, after: { box: box(root).value, alerts: alerts(root) }, id: cutId }));
       render(null, root);
