@@ -361,6 +361,7 @@ def test_no_new_code_path_launches_an_executor_task():
             found.add(relative)
     assert found == {"api.py", "gui/executor_launch_api.py",
                      "services/effort_check.py",      # the person-approved effort check of an app (EXA-T20c)
+                     "services/app_draft.py",         # OFA-T12: a draft by a built-in app; needs the person's click, refuses recipes
                      "gui/approvals_api.py",          # a person approves a condition in the GUI (resume_met)
                      "services/watcher.py",           # the condition watcher: it leaves a recipe's wait alone
                      "services/review_chain.py"}      # ORQ-T72a/b: only the steps of a chain the person confirmed once
