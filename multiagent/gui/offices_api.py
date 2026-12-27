@@ -14,6 +14,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..services.errors import INVALID_REQUEST, NOT_FOUND, ServiceError
 from ..services.installed import ZIP_UPLOAD_MAX_BYTES
+from ..services.office_draft import OfficeDraftServices
 
 ACTOR, CHANNEL = "user:gui", "gui"
 BODY_MAX_BYTES = ZIP_UPLOAD_MAX_BYTES * 4 // 3 + 64 * 1024
@@ -38,6 +39,20 @@ class _FolderBody(_Body):
 
 class _StageInstallBody(_Body):
     approval_id: str = Field(min_length=1)
+
+
+class _OfficeDraftBody(_Body):
+    text: str = Field(min_length=1, max_length=2000)
+    previous: Any = None
+    correction: str | None = Field(default=None, max_length=1000)
+    confirm_cloud: bool = Field(default=False, strict=True)
+    approval_id: str | None = None
+    cloud_model: str | None = None
+
+
+class _OfficeDraftStageBody(_Body):
+    draft: Any
+    language: Literal["en", "es"] = "en"
 
 
 class _ExportBody(_Body):
@@ -162,6 +177,18 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
     @api.post("/offices/example", status_code=201)
     def install_example_office(body: _EmptyBody) -> dict[str, Any]:
         return services.offices.install_example(actor=ACTOR, channel=CHANNEL)
+
+    # OFA-T09: proposal and staging precede the dynamic office routes.
+    @api.post("/offices/draft")
+    def draft_office(body: _OfficeDraftBody) -> dict[str, Any]:
+        return OfficeDraftServices(services).draft(
+            body.text, previous=body.previous, correction=body.correction,
+            confirm_cloud=body.confirm_cloud, approval_id=body.approval_id,
+            cloud_model=body.cloud_model)
+
+    @api.post("/offices/draft/stage")
+    async def stage_office_draft(body: _OfficeDraftStageBody) -> dict[str, Any]:
+        return await anyio.to_thread.run_sync(lambda: OfficeDraftServices(services).stage(body.draft, language=body.language))
 
     @api.get("/offices/{office_id}")
     def get_office(office_id: str) -> dict[str, Any]:

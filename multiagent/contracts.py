@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from enum import Enum
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -417,6 +417,25 @@ class ProjectDraftProposal(StrictModel):
 
     title: str = Field(min_length=1, max_length=120)
     stages: list[ProjectDraftStage] = Field(min_length=1, max_length=12)
+
+
+class OfficeDraftArea(StrictModel):
+    """Plain language for one area; package identity and capabilities belong to the server."""
+
+    name: str = Field(min_length=1, max_length=120)
+    purpose: str = Field(min_length=1, max_length=600)
+    asks: str = Field(min_length=1, max_length=600)
+    delivers: str = Field(min_length=1, max_length=600)
+    rules: list[Annotated[str, Field(min_length=1, max_length=400)]] = Field(default_factory=list, max_length=6)
+    sensitive: bool = Field(strict=True)
+
+
+class OfficeDraftProposal(StrictModel):
+    """Only text and a sensitivity flag from a conversation about a new office."""
+
+    name: str = Field(min_length=1, max_length=120)
+    description: str = Field(min_length=1, max_length=1200)
+    areas: list[OfficeDraftArea] = Field(min_length=1, max_length=8)
 
 
 class CliRecipeProposal(StrictModel):
