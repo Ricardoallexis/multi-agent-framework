@@ -47,6 +47,15 @@ export function paceOf(app) {
   return { ...found, kind: window.used_percent > found.elapsed ? "fast" : "ok" };
 }
 
+// The estimate shown beside one plan window; keep the decision separate from rendering.
+export function paceEstimate(used, elapsed, state) {
+  if (state === "limit_reached" || (finite(used) && used >= 100)) return { kind: "reached" };
+  if (!finite(used) || !finite(elapsed) || elapsed < 0) return { kind: "unavailable" };
+  if (elapsed < 10) return { kind: "early" };
+  const percent = used / elapsed * 100;
+  return percent > 100 ? { kind: "over" } : { kind: "estimate", percent };
+}
+
 export const usagePace = (plans) => (Array.isArray(plans && plans.apps) ? plans.apps : [])
   .filter((app) => app && app.status !== "disabled").map(paceOf);
 

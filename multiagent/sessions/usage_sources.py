@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Read-only readers of usage the apps leave on disk (USO-T02; sources measured by USO-T01).
 
-Pure functions: each takes the folder or file it reads as a parameter, and the time window or ``now`` as
+Readers take the folder or file they read as a parameter, and the time window or ``now`` as
 arguments. None looks at the real home folder, the environment or the clock, so a test points them at
 a temporary folder and nothing real is ever read. Only numbers, model names, times and limit facts leave
 here: never a message, a title, a working folder, a session id or a request id.
@@ -26,15 +26,18 @@ column allow-list. Every reader skips what it cannot read and reports it as a sh
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 import re
 import sqlite3
+from collections import OrderedDict
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from threading import Lock
+from typing import Any, BinaryIO
 
 from ._common import MAX_LINE_BYTES, int_or_none, normalize_ts, open_ro, select_rows
 from .models import is_uuid
@@ -317,31 +320,122 @@ def _claude_window(rate_type: object) -> str:
     return UNKNOWN_WINDOW
 
 
-def read_claude_limit_hits(claude_home: Path, since: datetime) -> tuple[list[LimitHit], list[str]]:
-    """The latest rejected request per window since ``since``, from the ``quotaLimits`` records of the transcripts.
+_CLAUDE_LIMIT_CACHE_MAX = 4096  # an entry is a few numbers; fewer entries than recent files would never hit
+_claude_limit_lock = Lock()  # one transcript scan at a time, shared by simultaneous plan requests
 
-    The record gives the reset instant (an epoch, exact) but no percent, and only exists after the limit was hit.
+
+@dataclass(frozen=True, slots=True)
+class _ClaudeLimitFile:
+    signature: tuple[int, int, int, int, int]  # device, inode, size, mtime_ns, ctime_ns
+    offset: int  # start of an incomplete final line, if any
+    mark: bytes  # digest of the last bytes before ``offset``: an append leaves them as they were
+    hits: tuple[LimitHit, ...]
+    pending: tuple[LimitHit, ...]  # a valid last line without a newline; re-read if the file grows
+
+
+_claude_limit_files: OrderedDict[str, _ClaudeLimitFile] = OrderedDict()
+
+
+def _claude_limit_mark(handle: BinaryIO, offset: int) -> bytes:
+    """Digest of up to 512 bytes before ``offset``; leaves ``handle`` at ``offset``."""
+    start = max(0, offset - 512)
+    handle.seek(start)
+    return hashlib.blake2b(handle.read(offset - start), digest_size=16).digest()
+
+
+def _claude_limit_hit(record: Mapping[str, Any]) -> LimitHit | None:
+    limits = _claude_limits_of(record)
+    at = parse_instant(record.get("timestamp"))
+    if limits is None or at is None or limits.get("status") != "rejected":
+        return None
+    rate_type = limits.get("rateLimitType", limits.get("rate_limit_type"))
+    resets = _epoch(limits.get("resetsAt", limits.get("resets_at")))
+    return LimitHit(app="claude", at=at, window=_claude_window(rate_type), resets_at=resets,
+                    reset_source=RESET_APP_EPOCH if resets else RESET_NONE,
+                    detail=rate_type if isinstance(rate_type, str) else None)
+
+
+def _claude_limit_line(line: bytes) -> LimitHit | None:
+    try:
+        record = json.loads(line)
+    except (ValueError, RecursionError):
+        return None
+    return _claude_limit_hit(record) if isinstance(record, dict) else None
+
+
+def _claude_file_hits(path: Path) -> tuple[LimitHit, ...]:
+    """Return cached facts, reading only appended bytes after the last complete line."""
+    key = str(path)
+    try:
+        info = path.stat()
+    except OSError:
+        _claude_limit_files.pop(key, None)
+        return ()
+    signature = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+    prior = _claude_limit_files.get(key)
+    if prior is not None and prior.signature == signature:
+        _claude_limit_files.move_to_end(key)
+        return prior.hits + prior.pending
+    growing = (prior is not None and signature[:2] == prior.signature[:2]
+               and signature[2] > prior.signature[2] and signature[2] >= prior.offset)
+    offset = prior.offset if growing else 0
+    hits = list(prior.hits) if growing else []
+    pending: list[LimitHit] = []
+    try:
+        with open(path, "rb") as handle:
+            if prior is not None and offset and _claude_limit_mark(handle, offset) != prior.mark:
+                handle.seek(0)  # rewritten in place, not appended to: read it all again
+                offset, hits = 0, []
+            while True:
+                line = handle.readline(MAX_LINE_BYTES + 1)
+                if not line:
+                    break
+                size = len(line)
+                if size > MAX_LINE_BYTES and not line.endswith(b"\n"):
+                    while line and not line.endswith(b"\n"):  # drop the rest of an oversized line in bounded chunks
+                        line = handle.readline(MAX_LINE_BYTES)
+                        size += len(line)
+                    if line:
+                        offset += size
+                    continue
+                hit = (_claude_limit_line(line) if b'"quotaLimits"' in line or b'"rate_limit_info"' in line else None)
+                if line.endswith(b"\n"):
+                    if hit is not None:
+                        hits.append(hit)
+                    offset += size
+                elif hit is not None:
+                    pending.append(hit)
+            mark = _claude_limit_mark(handle, offset)
+    except OSError:
+        _claude_limit_files.pop(key, None)
+        return ()
+    # The signature is the one from before the read: a chat that is being written now differs next time and goes on from ``offset``.
+    _claude_limit_files[key] = _ClaudeLimitFile(signature, offset, mark, tuple(hits), tuple(pending))
+    _claude_limit_files.move_to_end(key)
+    while len(_claude_limit_files) > _CLAUDE_LIMIT_CACHE_MAX:
+        _claude_limit_files.popitem(last=False)
+    return tuple(hits + pending)
+
+
+def read_claude_limit_hits(claude_home: Path, since: datetime) -> tuple[list[LimitHit], list[str]]:
+    """The latest rejected request per window since ``since``, from cached transcript facts.
+
+    The cache stores only limit facts and file positions, never transcript text. The lock lets concurrent
+    requests share the same scan, including the first scan of a newly changed file.
     """
     base = Path(claude_home) / "projects"
     if not base.is_dir():
         return [], ["source_unavailable: claude projects folder not found"]
-    latest: dict[str, LimitHit] = {}
-    for path in _recent_files(base, "*.jsonl", since):
-        for record in _json_lines(path, (b'"quotaLimits"', b'"rate_limit_info"')):
-            limits = _claude_limits_of(record)
-            at = parse_instant(record.get("timestamp"))
-            if limits is None or at is None or at < since or limits.get("status") != "rejected":
-                continue
-            rate_type = limits.get("rateLimitType", limits.get("rate_limit_type"))
-            resets = _epoch(limits.get("resetsAt", limits.get("resets_at")))
-            window = _claude_window(rate_type)
-            key = str(rate_type) if isinstance(rate_type, str) else window
-            hit = LimitHit(app="claude", at=at, window=window, resets_at=resets,
-                           reset_source=RESET_APP_EPOCH if resets else RESET_NONE,
-                           detail=rate_type if isinstance(rate_type, str) else None)
-            if key not in latest or hit.at >= latest[key].at:
-                latest[key] = hit
-    return sorted(latest.values(), key=lambda hit: (hit.window, hit.detail or "")), []
+    with _claude_limit_lock:
+        latest: dict[str, LimitHit] = {}
+        for path in _recent_files(base, "*.jsonl", since):
+            for hit in _claude_file_hits(path):
+                if hit.at < since:
+                    continue
+                key = hit.detail if hit.detail is not None else hit.window
+                if key not in latest or hit.at >= latest[key].at:
+                    latest[key] = hit
+        return sorted(latest.values(), key=lambda hit: (hit.window, hit.detail or "")), []
 
 
 def read_claude_statusline(path: Path) -> tuple[PlanObservation | None, list[str]]:

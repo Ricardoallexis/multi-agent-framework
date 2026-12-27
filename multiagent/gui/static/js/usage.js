@@ -10,7 +10,7 @@ import { appLimitRows, chipRow } from "./limits-chip-model.js";
 import { percentText } from "./quota-text.js";
 import { currentMode, onModeChange } from "./gui-mode.js";
 import { navigate } from "./route.js";
-import { BUDGET_MODES, budgetChanged, openTab, budgetPayload, budgetRows, budgetValid, paceText, parseAmount, sourceText, usagePace, usageTabFromHash } from "./usage-model.js";
+import { BUDGET_MODES, budgetChanged, openTab, budgetPayload, budgetRows, budgetValid, paceEstimate, paceText, parseAmount, sourceText, usagePace, usageTabFromHash } from "./usage-model.js";
 import { Progress, Tabs, LevelBadge, StatusChip, levelInfo } from "./ui/index.js";
 
 const APPS = { claude: "Claude", codex: "Codex", copilot: "Copilot", antigravity: "Antigravity" };
@@ -82,15 +82,17 @@ export function PlanCard({ app, mode = "advanced" }) {
       const description = reset ? state : noCap ? t("usage.no_cap") : claudeWithoutSnapshot && window.state === "current"
         ? t("usage.claude_no_pct")
         : state + (window.resets_at ? t("usage.reset_at") + timestamp(window.resets_at) : "");
-      const elapsed = window.elapsed_percent;
-      const pace = typeof value === "number" && typeof elapsed === "number" && Number.isFinite(elapsed) && elapsed > 0
-        ? t("usage.pace_estimate") + pct(value / elapsed * 100) + "." : t("usage.pace_unavailable");
+      const estimate = paceEstimate(value, window.elapsed_percent, window.state);
+      const pace = estimate.kind === "estimate" ? t("usage.pace_estimate") + pct(estimate.percent) + "."
+        : estimate.kind === "early" ? t("usage.pace_early")
+        : estimate.kind === "over" ? t("usage.pace_over")
+        : estimate.kind === "reached" ? null : t("usage.pace_unavailable");
       return html`<div key=${window.window + "-" + index} class="usage-window">
         ${window.group && !windows.slice(0, index).some((earlier) => earlier.group === window.group) && html`<h5>${window.group}</h5>`}
         ${typeof value === "number" ? html`<${Progress} label=${label} value=${value} tone=${window.state === "limit_reached" ? "danger" : "active"}
           valueText=${pctUsed(value)} />` : html`<div class="usage-no-bar"><strong>${label}:</strong> ${t("usage.percent_unavailable")}</div>`}
         <p class="muted small">${description}</p>
-        <p class="muted small">${pace}</p>
+        ${pace && html`<p class="muted small">${pace}</p>`}
       </div>`;
     }) : html`<p>${t("usage.no_usage")}</p>`}
     ${app.app === "copilot" && credits && html`<p class="usage-credit"><strong>${t("usage.copilot_credits")}</strong> ${credits.used == null ? t("usage.credit_use_unavailable") : amount(credits.used) + t("usage.credits")}
