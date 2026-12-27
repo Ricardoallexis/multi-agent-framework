@@ -499,6 +499,56 @@
   justify-items: start;
 }
 
+/* OFA-T13: «Who prepares it?». The row of a choice comes from .check-inline of app.css: 44 px and the radio on the first line. */
+.offices-create-who {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 4px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.offices-create-who > legend {
+  padding: 0 4px;
+  font-weight: 600;
+}
+
+.offices-create-choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.offices-create-choice {
+  cursor: pointer;
+}
+
+.offices-create-choice > span {
+  min-width: 0;
+}
+
+.offices-create-choice-name {
+  font-weight: 600;
+}
+
+.offices-create-choice:has(> input:disabled) {
+  cursor: default;
+}
+
+.offices-create-choice:has(> input:disabled) .offices-create-choice-name {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.offices-create-model {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
 .offices-create-notice {
   padding: 12px;
   border: 1px solid var(--line);
@@ -574,6 +624,7 @@
 @media (forced-colors: active) {
   .offices-create,
   .offices-create-notice,
+  .offices-create-who,
   .offices-create-area,
   .offices-create-private.is-private {
     border-color: CanvasText;

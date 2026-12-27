@@ -61,6 +61,7 @@ MODEL = r"""
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   const office = m.createOfficeDraft({ now: () => 5 });
   const good = (name = "First") => ({ reason: "", draft: { ...draft, name }, model: "small", tier: "local" });
+  await office.loadOptions(async () => ({ options: [{ id: "ollama", kind: "local", selectable: true, enabled: true, available: true }] }));   // OFA-T13
 """
 
 
@@ -248,6 +249,7 @@ PAGE = DOM_PRELUDE + r"""
         fail: (status) => resolve({ ok: false, status, json: async () => ({ detail: { code: "x_code", message: "raw server text" } }) }) }));
     }
     if (url === "/gui/api/offices") return ok({ offices: cfg.offices });
+    if (url === "/gui/api/composer/options") return ok({ options: cfg.options || [{ id: "ollama", kind: "local", selectable: true, enabled: true, available: true }] });   // OFA-T13
     if (url.includes("/stage/")) { calls.push({ url, body: null }); return ok(cfg.card); }
     if (url.endsWith("/scene")) return ok({ office: { id: "o", name: "O", state: "ok" }, orchestrator: { state: "idle" }, areas: [{ id: "a", name: "Menu", state: "idle", members: [], degraded: [] }] });
     return ok({ ...cfg.offices[0], requirements: { areas: [] }, areas: [] });
@@ -462,6 +464,8 @@ WALK = PAGE.replace("globalThis.fetch = async", "const unused = async").replace(
 def test_the_walk_through_the_real_server_installs_the_office_with_one_approval(world):  # noqa: F811
     adapter = Scripted()
     made = world(adapter=adapter)
+    made.connections.fresh_snapshot = lambda *args, **kwargs: {"connections": [        # OFA-T13: the choice reads this list
+        {"id": "ollama", "kind": "model", "enabled": True, "available": True}]}
     app = create_app(services=made)
     app.state.approval_sessions.bootstrap_code = "synthetic-start-code"
     with socket.socket() as probe:
@@ -532,7 +536,8 @@ EDGE_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" conten
   const cfg = __CFG__, root = document.getElementById("root");
   const answer = (payload) => ({ ok: true, status: 200, json: async () => payload });
   window.waiting = [];
-  window.fetch = async (path, options = {}) => options.method === "POST" ? new Promise((resolve) => window.waiting.push((body) => resolve(answer(body)))) : answer({ offices: [] });
+  window.fetch = async (path, options = {}) => options.method === "POST" ? new Promise((resolve) => window.waiting.push((body) => resolve(answer(body))))
+    : answer(String(path).includes("/composer/options") ? { options: cfg.options || [{ id: "ollama", kind: "local", selectable: true, enabled: true, available: true }] } : { offices: [] });
   window.cfg = cfg;
   window.show = (mode, language) => { render(null, root); officeDraft.finish(); window.waiting = []; setCurrentMode(mode); setLanguage(language);
     render(html`<${OfficesView} token="fake" route=${null} />`, root); };

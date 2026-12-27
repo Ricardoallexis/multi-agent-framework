@@ -5,13 +5,16 @@
 // has, with its one approval. Nothing is installed or sent to a remote model without a press. The conversation lives in memory
 // (create-model.js, pure and tested with Node): leaving the panel or the tab keeps it, and a reload starts clean. Every text of the
 // model is drawn as a text node, never as markup.
+// OFA-T13: the person chooses who prepares the draft. With an app the button names it and is the permission: launch-click.js asks the
+// server for the one-use click of that press, and each press is one run.
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
 import { currentLanguage, t } from "../../js/i18n.js";
+import { launchWithClick } from "../../js/launch-click.js";
 import { Wait } from "../../js/ui/wait.js";
 import {
-  CORRECTION_MAX, TEXT_MAX, cloudView, createOfficeDraft, draftView, errorText, mainAction, noticeView, tooLongText,
+  CORRECTION_MAX, MODEL_CHOICE, TEXT_MAX, chosen, cloudView, createOfficeDraft, draftView, errorText, lostView, mainAction, noticeView, tooLongText, whoView,
 } from "./create-model.js";
 import { ImportOffice } from "./import.js";
 
@@ -34,14 +37,19 @@ export const focusIsFree = (asked = null) => { const at = document.activeElement
 
 const button = (isMain) => "btn" + (isMain ? "" : " secondary");
 const WAITS = { draft: "ext.offices.create.wait.draft", correct: "ext.offices.create.wait.correct", stage: "ext.offices.create.wait.stage" };
+const APP_WAITS = { draft: "ext.offices.create.wait.app_draft", correct: "ext.offices.create.wait.app_correct" };
+const APP_SLOW_MS = 60000;                // an app takes longer than a model; the server stops it after 3 minutes
 
 // What came of the last request, beside the control it came from: the wait, the question about a remote model, a reason or an error.
 // Each one has its key: Preact does not clear a ref when it draws the next one in the same node, and the focus would go to that node.
 function Outcome({ at, state, send, outcome, onReturn }) {
   if (state.where !== at) return null;
   if (state.phase) {
+    const app = APP_WAITS[at] ? state.asker : "";
     return html`<div key="wait" class="offices-create-wait">
-      <${Wait} label=${t(WAITS[at])} hint=${t("ext.offices.create.wait.hint")} since=${state.since} />
+      ${app ? html`<${Wait} label=${t(APP_WAITS[at], { app })} detail=${t("ext.offices.create.wait.app_detail")} hint=${t("ext.offices.create.wait.app_hint", { app })}
+          slowAfterMs=${APP_SLOW_MS} since=${state.since} />`
+        : html`<${Wait} label=${t(WAITS[at])} hint=${t("ext.offices.create.wait.hint")} since=${state.since} />`}
       <button type="button" class="btn secondary" ...${helpFor("offices.create_wait", { scope: at })}
         onClick=${() => { officeDraft.stopWaiting(); onReturn(); }}>${t("ext.offices.create.stop")}</button>
       <${Help} topic="offices.create_wait" compact=${true} scope=${at} />
@@ -74,9 +82,54 @@ function Outcome({ at, state, send, outcome, onReturn }) {
   </div>`;
 }
 
-function TellForm({ state, main, send, box, children }) {
+// «Who prepares it?»: the configured model and the apps, as radio buttons. What cannot be used stays in view, off and with its reason.
+function WhoPicker({ state, who, scope, onRetry }) {
+  const select = who.models.length > 0 && html`<div class="offices-create-model">
+    <label for=${"offices-create-model-" + scope}>${t("ext.offices.create.who.app_model", { app: who.app })}</label>
+    <select id=${"offices-create-model-" + scope} value=${who.model} ...${helpFor("offices.create_model", { scope })}
+      onChange=${(event) => officeDraft.chooseModel(event.target.value)}>
+      <option value="" selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>
+      ${who.models.map((model) => html`<option key=${model} value=${model} selected=${model === who.model}>${model}</option>`)}
+    </select>
+    <${Help} topic="offices.create_model" compact=${true} scope=${scope} />
+  </div>`;
+  return html`<fieldset class="offices-create-who" disabled=${Boolean(state.phase)}>
+    <legend>${t("ext.offices.create.who.title")}</legend>
+    <${Help} topic="offices.create_who" compact=${true} scope=${scope} />
+    ${who.reading && html`<${Wait} label=${t("ext.offices.create.who.reading")} />`}
+    ${who.failed && html`<div class="offices-create-actions" role="status">
+      <p>${t("ext.offices.create.who.failed")}</p>
+      <button type="button" class="btn secondary" ...${helpFor("offices.create_who", { scope })} onClick=${onRetry}>${t("ext.offices.create.who.retry")}</button>
+    </div>`}
+    ${!who.reading && who.none && html`<p>${t("ext.offices.create.who.none")}</p>`}
+    ${!who.reading && html`<div class="offices-create-choices">${who.rows.map((row) => html`<label key=${row.id} class="check-inline offices-create-choice">
+      <input type="radio" name=${"offices-create-who-" + scope} value=${row.id} checked=${row.on} disabled=${!row.usable} ...${helpFor("offices.create_who", { scope })}
+        onChange=${() => officeDraft.choose(row.id)} />
+      <span><span class="offices-create-choice-name">${row.label}</span>${row.note && html` <small class="muted">· ${row.note}</small>`}</span>
+    </label>`)}</div>`}
+    ${!who.reading && who.someOff && html`<p><a href="#apps">${who.none ? t("ext.offices.xa.apps_link") : t("ext.offices.create.who.fix")}</a></p>`}
+    ${select && (who.needsModel ? select : html`<details class="offices-create-more">
+      <summary>${t("ext.offices.create.who.more")}</summary>
+      ${select}
+    </details>`)}
+  </fieldset>`;
+}
+
+// Under the button: what is still missing to press it, or who receives the text.
+function sendNote(state, who, correct) {
+  if (who.hint) return who.hint;
+  const now = chosen(state);
+  if (!now) return "";
+  if (now.id !== MODEL_CHOICE) return t(correct ? "ext.offices.create.who.app_note_correction" : "ext.offices.create.who.app_note", { app: now.name });
+  return state.confirmedModel ? t("ext.offices.create.confirmed", { model: state.confirmedModel }) : t("ext.offices.create.model_note");
+}
+
+function TellForm({ state, main, who, send, box, onRetry, children }) {
   const long = tooLongText(state.text, TEXT_MAX);
   const waiting = Boolean(state.phase);
+  const note = sendNote(state, who, false);
+  const label = who.app ? t(state.answer ? "ext.offices.create.again_app" : "ext.offices.create.send_app", { app: who.app })
+    : state.answer ? t("ext.offices.create.again") : t("ext.offices.create.send");
   return html`<form class="offices-create-form" onSubmit=${(event) => { event.preventDefault(); officeDraft.ask(send); }}>
     <label for="offices-create-text">${t("ext.offices.create.text_label")}</label>
     <textarea id="offices-create-text" ref=${box} value=${state.text} readOnly=${waiting} aria-invalid=${long ? "true" : "false"}
@@ -85,12 +138,12 @@ function TellForm({ state, main, send, box, children }) {
     <${Help} topic="offices.create_text" compact=${true} />
     <p id="offices-create-example" class="muted small">${t("ext.offices.create.example")}</p>
     ${long && html`<p id="offices-create-long" class="message error small" role="status">${long}</p>`}
-    <p class="muted small">${state.confirmedModel ? t("ext.offices.create.confirmed", { model: state.confirmedModel })
-      : t("ext.offices.create.model_note")}</p>
+    <${WhoPicker} state=${state} who=${who} scope="tell" onRetry=${onRetry} />
     <div class="offices-create-actions">
-      <button type="submit" class=${button(main === "prepare")} disabled=${!officeDraft.ready()} ...${helpFor("offices.create_text")}>
-        ${state.answer ? t("ext.offices.create.again") : t("ext.offices.create.send")}</button>
+      <button type="submit" class=${button(main === "prepare")} disabled=${!officeDraft.ready()}
+        ...${helpFor("offices.create_text", { also: note ? "offices-create-note" : "" })}>${label}</button>
     </div>
+    ${note && html`<p id="offices-create-note" class="muted small">${note}</p>`}
     ${children}
   </form>`;
 }
@@ -124,20 +177,27 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   const fix = useRef(null);
   const cardTitle = useRef(null);
   const told = useRef(null);
+  const whoFold = useRef(null);
   const asked = useRef(null);               // the button that sent the request
   const waiting = Boolean(state.phase);
   // What the person told folds under a draft; it opens for what comes of a request sent from there.
   const toldNow = Boolean(state.answer) && state.where === "draft" && Boolean(state.phase || state.pending || state.notice || state.error);
-  const send = (path, body) => apiPost(path, token, body);
+  const who = whoView(state);
+  // Who corrects the draft folds under its name; it opens when there is something to choose: nobody can do it, or the last one did not.
+  const whoNow = Boolean(state.answer) && (!chosen(state) || (state.where === "correct" && Boolean(state.notice || state.error)));
+  const send = (path, body) => (body.executor_id ? launchWithClick(path, token, body) : apiPost(path, token, body));
+  const readOptions = (path) => apiGet(path, token);
 
   useEffect(() => {
     let active = true;
+    officeDraft.loadOptions(readOptions);              // also on the way back from «Apps and models»
     if (!cardRead) officeDraft.reloadCard((path) => apiGet(path, token)).then(() => { if (active) setCardRead(true); });
     return () => { active = false; };
   }, []);
   useLayoutEffect(() => { if (focusFirst && cardRead) (cardTitle.current || heading.current || box.current)?.focus(); }, [cardRead]);
   useLayoutEffect(() => { if (waiting) asked.current = document.activeElement; }, [waiting]);
   useLayoutEffect(() => { if (toldNow && told.current) told.current.open = true; }, [toldNow]);
+  useLayoutEffect(() => { if (whoNow && whoFold.current) whoFold.current.open = true; }, [whoNow]);
   // An answer arrived: the focus goes to it, unless the person went somewhere else meanwhile.
   useLayoutEffect(() => {
     if (state.arrivals === seen.current) return;
@@ -158,7 +218,15 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   const draft = state.answer ? draftView(state.answer) : null;
   const long = tooLongText(state.correction, CORRECTION_MAX);
   const result = (at) => html`<${Outcome} at=${at} state=${state} send=${send} outcome=${outcome} onReturn=${back} />`;
-  const tell = html`<${TellForm} state=${state} main=${main} send=${send} box=${box}>${result("draft")}<//>`;
+  const retry = () => { officeDraft.retryOptions(readOptions); };
+  const tell = html`<${TellForm} state=${state} main=${main} who=${who} send=${send} box=${box} onRetry=${retry}>${result("draft")}<//>`;
+  const lost = draft ? lostView(state.answer) : [];
+  const note = sendNote(state, who, true);
+  const swap = state.other && html`<div class="offices-create-actions">
+    <button type="button" class="btn secondary" disabled=${waiting} ...${helpFor("offices.create_previous")}
+      onClick=${() => { officeDraft.showOther(); heading.current?.focus(); }}>${t(state.other.newer ? "ext.offices.create.newer" : "ext.offices.create.previous")}</button>
+    <${Help} topic="offices.create_previous" compact=${true} />
+  </div>`;
   return html`<section class="offices-create" aria-label=${t("ext.offices.create.button")}>
     <div class="offices-create-head">
       <h3>${t("ext.offices.create.button")}</h3>
@@ -170,6 +238,11 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
       <p class="muted small">${t("ext.offices.create.draft_state")} ${draft.madeText}</p>
       <h4 tabIndex="-1" ref=${heading}>${draft.name}</h4>
       <p>${draft.description}</p>
+      ${lost.length > 0 ? html`<div class="offices-create-notice offices-create-lost" role="group" aria-label=${t("ext.offices.create.lost_title")}>
+        ${lost.map((line) => html`<p key=${line}>${line}</p>`)}
+        ${swap && html`<p>${t("ext.offices.create.lost_way_out")}</p>`}
+        ${swap}
+      </div>` : swap}
       <ul class="offices-create-areas" aria-label=${t("ext.offices.create.areas")}>${draft.areas.map((area, index) => html`<${AreaCard} key=${index} area=${area} />`)}</ul>
       ${draft.hasPrivate && html`<p class="muted small">${t("ext.offices.create.private_note")}</p>`}
       <form class="offices-create-form" onSubmit=${(event) => { event.preventDefault(); officeDraft.ask(send, { correct: true }); }}>
@@ -177,14 +250,19 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
         <textarea id="offices-create-correction" ref=${fix} value=${state.correction} readOnly=${waiting} aria-invalid=${long ? "true" : "false"}
           ...${helpFor("offices.create_change", { also: "offices-create-change-hint" + (long ? " offices-create-change-long" : "") })}
           onInput=${(event) => officeDraft.setCorrection(event.target.value)}></textarea>
-        <p id="offices-create-change-hint" class="muted small">${t("ext.offices.create.change_hint")}${state.confirmedModel
-          ? " " + t("ext.offices.create.confirmed", { model: state.confirmedModel }) : ""}</p>
+        <p id="offices-create-change-hint" class="muted small">${t("ext.offices.create.change_hint")}</p>
         ${long && html`<p id="offices-create-change-long" class="message error small" role="status">${long}</p>`}
+        <details class="offices-create-who-fold" ref=${whoFold}>
+          <summary>${who.name ? t("ext.offices.create.who.now", { name: who.name }) : t("ext.offices.create.who.title")}</summary>
+          <${WhoPicker} state=${state} who=${who} scope="correct" onRetry=${retry} />
+        </details>
         <div class="offices-create-actions">
-          <button type="submit" class=${button(main === "correct")} disabled=${!officeDraft.ready(true)} ...${helpFor("offices.create_change")}>
-            ${t("ext.offices.create.correct")}</button>
+          <button type="submit" class=${button(main === "correct")} disabled=${!officeDraft.ready(true)}
+            ...${helpFor("offices.create_change", { also: note ? "offices-create-change-note" : "" })}>
+            ${who.app ? t("ext.offices.create.correct_app", { app: who.app }) : t("ext.offices.create.correct")}</button>
           <${Help} topic="offices.create_change" compact=${true} />
         </div>
+        ${note && html`<p id="offices-create-change-note" class="muted small">${note}</p>`}
         ${result("correct")}
       </form>
       <div class="offices-create-actions">

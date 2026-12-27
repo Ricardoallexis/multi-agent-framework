@@ -69,12 +69,29 @@ export const HELP = {
       "Do not write passwords or keys. If the text looks like it has one, nothing is sent until you review it."
     ]
   },
+  "offices.create_who": {
+    "title": "Who prepares it",
+    "hint": "Choose the app or the model that prepares the draft.",
+    "more": [
+      "Choosing sends nothing. The button names the app, and each press asks it once.",
+      "An app receives only the texts of this panel, cannot change your files and counts toward your usage limit.",
+      "Nobody is changed by itself. If one reaches its limit, you choose another."
+    ]
+  },
+  "offices.create_model": {
+    "title": "Model of the app",
+    "hint": "Choose which of its models the app uses for this draft.",
+    "more": [
+      "Without a choice, the app uses its usual one. Copilot always needs you to choose.",
+      "Some models use up your limit faster than others."
+    ]
+  },
   "offices.create_wait": {
     "title": "Stop waiting",
     "hint": "Go on without this answer.",
     "more": [
       "What you wrote and the current draft stay as they are.",
-      "If the answer still arrives, it is left out. The model may already have done the work."
+      "If the answer still arrives, it is left out. The model or the app does not stop: it may finish the work and use up your limit."
     ]
   },
   "offices.create_cloud": {
@@ -91,6 +108,14 @@ export const HELP = {
     "more": [
       "There is no limit on corrections. The current draft stays in view until the new one arrives.",
       "An area marked as private stays private."
+    ]
+  },
+  "offices.create_previous": {
+    "title": "The other draft",
+    "hint": "Switch between this draft and the one before it.",
+    "more": [
+      "Going back sends nothing and installs nothing. Both drafts stay while the app is open.",
+      "The last correction returns to its box, so you can say it another way."
     ]
   },
   "offices.create_use": {
