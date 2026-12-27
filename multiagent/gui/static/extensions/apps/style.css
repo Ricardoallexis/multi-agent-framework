@@ -119,6 +119,7 @@
 
 .apps-draft-choice:disabled {
   background: transparent;
+  color: var(--muted);
   cursor: default;
 }
 

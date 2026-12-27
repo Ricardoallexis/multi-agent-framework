@@ -468,6 +468,20 @@ def test_the_block_lists_each_model_with_its_place_cost_and_reason(mode, languag
 
 
 @needs_node
+def test_one_model_with_several_entries_in_the_catalog_is_one_row():
+    twins = [row(LOCAL, "qwen3:8b", "ollama", "local"), row("local_reasoning", "qwen3:8b", "ollama", "local"),
+             row(REMOTE, "gemini-example", "gemini", reason="key_missing"), row("gemini_fast", "gemini-example", "gemini"),
+             row(OTHER_REMOTE, "configure-me", "openai", reason="key_missing")]
+    out = run_node(f"""
+      const m = await import({json.dumps((APPS / 'model.js').as_uri())});
+      const rows = (change) => m.draftModelView({{ ...{json.dumps({**PAYLOAD, "models": twins})}, ...change }}).rows.map((item) => [item.id, item.name, item.checked]);
+      console.log(JSON.stringify({{ first: rows({{}}), other: rows({{ model: "local_reasoning" }}) }}));
+    """)
+    assert out["first"] == [[LOCAL, "qwen3:8b", True], ["gemini_fast", "gemini-example", False], [OTHER_REMOTE, "OpenAI", False]]
+    assert out["other"][0] == ["local_reasoning", "qwen3:8b", True]      # the entry in use always stays in view
+
+
+@needs_node
 def test_choosing_saves_at_once_and_the_configured_one_comes_back():
     out = run_node(PAGE + BLOCK + f"""
       server[DRAFT] = {json.dumps(PAYLOAD)};

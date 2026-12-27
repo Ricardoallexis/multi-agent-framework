@@ -444,8 +444,22 @@ export function draftReasonText(reason) {
   return Object.hasOwn(REASONS, reason) ? t(REASONS[reason]) : t("ext.apps.reason.unavailable");
 }
 
+const NO_NAME = "configure-me";       // the name in the catalog of a model that nobody configured
+
+// The catalog has entries with the same model of the same provider: one row for each model, and the entry in use, or the configured
+// one, or one that can be used, stands for it.
+function draftModels(payload) {
+  const best = new Map();
+  const rank = (row) => (row.id === payload.model ? 3 : row.id === payload.configured ? 2 : row.available === true ? 1 : 0);
+  for (const row of Array.isArray(payload?.models) ? payload.models : []) {
+    const key = JSON.stringify([row.provider, row.name || row.id]);
+    if (!best.has(key) || rank(row) > rank(best.get(key))) best.set(key, row);
+  }
+  return [...best.values()];
+}
+
 export function draftModelView(payload) {
-  const models = Array.isArray(payload?.models) ? payload.models : [];
+  const models = draftModels(payload);
   if (models.length === 0) return null;
   const current = models.find((row) => row.id === payload.model);
   return {
@@ -454,7 +468,7 @@ export function draftModelView(payload) {
       ? t("ext.apps.draft_model.ignored", { model: payload.ignored, current: current ? current.name : payload.model }) : "",
     rows: models.map((row) => ({
       id: row.id,
-      name: row.name || row.id,
+      name: row.name && row.name !== NO_NAME ? row.name : APP_NAMES[row.provider] || row.id,
       origin: [APP_NAMES[row.provider] || row.provider, row.id].join(" · "),   // the id is the name the question of a cloud model uses
       place: [t(row.tier === "local" ? "ext.apps.draft_model.local" : "ext.apps.draft_model.cloud"),
         t(row.may_cost ? "ext.apps.draft_model.may_cost" : "ext.apps.draft_model.no_cost")].join(" · "),
