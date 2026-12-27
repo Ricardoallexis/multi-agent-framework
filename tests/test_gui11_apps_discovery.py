@@ -182,8 +182,8 @@ def test_home_says_apps_were_not_searched_and_never_asks_for_a_search_itself():
     note = "Apps have not been searched for yet. Open Apps & models and choose “Search once”."
     assert [row["note"] for row in rows["none"]] == [note, note]
     assert rows["none"][0]["actions"] == [{"kind": "link", "label": "Connect an agent", "href": "#apps"}]
-    assert [row.get("note") for row in rows["accepted"]] == [None, "Not applicable: no CLI executor was detected on this computer."]
-    assert [row.get("note") for row in rows["old"]] == [None, "Not applicable: no CLI executor was detected on this computer."]
+    assert [row.get("note") for row in rows["accepted"]] == [None, "Not applicable: no app was detected on this computer."]
+    assert [row.get("note") for row in rows["old"]] == [None, "Not applicable: no app was detected on this computer."]
 
 
 def test_home_and_the_apps_screen_start_nothing_and_only_a_press_writes_the_answer():

@@ -323,8 +323,8 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
       // GUI5-T02: the three starting choices live in the plus menu, so open it first.
       const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
       plus.emit("click", { target: plus });
-      await waitUntil(() => Boolean(button("Trabajar en un workflow")), 5000, "workflow starter in the plus menu");
-      button("Trabajar en un workflow").emit("click", { target: button("Trabajar en un workflow") });
+      await waitUntil(() => Boolean(button("Usar un flujo guiado")), 5000, "workflow starter in the plus menu");
+      button("Usar un flujo guiado").emit("click", { target: button("Usar un flujo guiado") });
       await waitUntil(() => Boolean(button("review_inventory")), 5000, "inventory workflow card");
       button("review_inventory").emit("click", { target: button("review_inventory") });
       await waitUntil(() => root.textContent.includes("Pregunta 1 de 2: Task"), 5000, "first workflow question");
@@ -379,7 +379,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
         localOnlyLockedWhileOfficeListLoads, cloudModeHiddenWhileOfficeListLoads,
         noLocalModelNoticeWhileConnectionsLoad, noLocalModelNoticeAfterConnectionsFail,
         createdBeforeConfirm, previewBody: previewCall.body, createBody: createCall.body,
-        originText: pendingText.includes("Origen del workflow") && pendingText.includes("Bundle «demo__inventory»"),
+        originText: pendingText.includes("Origen del workflow") && pendingText.includes("Paquete «demo__inventory»"),
       }));
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", new_session).replace("__GUI_MODE__", gui_mode)
     out = run_node(script)

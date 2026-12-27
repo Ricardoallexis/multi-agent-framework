@@ -14,9 +14,9 @@ export default {
   "runs.detail.loading": "Cargando la ejecución…",
   "runs.detail.prefix": "Ejecución",
   "runs.detail.meta": " · creada {created} · actualizada {updated} · {source} · modo: {mode}",
-  "runs.detail.bundle": "bundle «{bundle}»",
+  "runs.detail.bundle": "paquete «{bundle}»",
   "runs.detail.workflow": "workflow incluido",
-  "runs.notice.bundle_poll": "Las ejecuciones de un bundle todavía no llegan por el flujo en vivo; la vista se actualiza cada 10 segundos.",
+  "runs.notice.bundle_poll": "Las ejecuciones de un paquete todavía no llegan por el flujo en vivo; la vista se actualiza cada 10 segundos.",
   "runs.notice.connection_poll": "Se perdió la conexión en vivo; la vista se actualiza cada 10 segundos hasta que vuelva.",
   "runs.error.refresh": "No se pudo actualizar: {message}",
   "runs.error.run": "Error de la ejecución: {message}",
@@ -254,7 +254,7 @@ export default {
   "runs.click.not_valid": "Esa aprobación ya no vale. Vuelve a leer la petición y aprueba otra vez.",
   "help.runs.section": {
     "title": "Ejecuciones",
-    "hint": "Aquí lanzas workflows del framework y decides qué pasa en cada paso.",
+    "hint": "Aquí lanzas flujos guiados y decides qué pasa en cada paso.",
     "more": [
       "Una ejecución es un workflow con sus entradas que avanza paso a paso.",
       "A la izquierda están las ejecuciones guardadas, la más reciente primero; a la derecha, el detalle de la elegida o el formulario de una nueva.",
@@ -274,7 +274,7 @@ export default {
     "hint": "Las ejecuciones guardadas, la más reciente primero.",
     "more": [
       "Cada fila muestra el workflow, el proyecto, el estado y cuándo se creó.",
-      "Si la ejecución viene de un bundle, su nombre aparece al final de la fila.",
+      "Si la ejecución viene de un paquete, su nombre aparece al final de la fila.",
       "Pulsa una fila para abrir su detalle."
     ]
   },
@@ -316,7 +316,7 @@ export default {
     "more": [
       "«En vivo» significa que el servidor avisa en cuanto la ejecución cambia.",
       "Con «Sin conexión en vivo» la pantalla se actualiza sola cada 10 segundos hasta que vuelva la conexión.",
-      "Las ejecuciones de un bundle también se consultan cada 10 segundos."
+      "Las ejecuciones de un paquete también se consultan cada 10 segundos."
     ]
   },
   "help.run.steps": {
@@ -825,7 +825,7 @@ export default {
     "title": "Empezar conversación",
     "hint": "Abre una conversación en vivo con el agente ACP y envía este mensaje.",
     "more": [
-      "Necesita el adaptador comprobado y activado.",
+      "Necesita la app comprobada y activada.",
       "Si ACP no está disponible, nada pasa a CLI por su cuenta: tú eliges."
     ]
   },

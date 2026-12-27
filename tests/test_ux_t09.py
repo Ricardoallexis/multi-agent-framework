@@ -71,7 +71,7 @@ def test_simple_home_has_three_suggestions_and_folds_the_recent_lists():
     """)
     assert out["outside"] == 0 and out["inside"] >= 2          # criterion 1: nothing of the lists outside the closed details
     assert out["open"] is False and out["summary"] == "Pick up something recent"
-    assert out["suggestions"] == ["Work on a workflow", "Continue a run", "Help"]    # criterion 3: the first three STARTERS
+    assert out["suggestions"] == ["Use a guided flow", "Resume previous work", "Help"]    # criterion 3: the first three STARTERS
     assert out["folderCards"] == 2 and out["recentCards"] >= 1    # criterion 2: the same folders and conversations are inside
 
 
@@ -81,12 +81,12 @@ def test_a_suggestion_writes_its_text_in_the_box_and_sends_nothing():
       await waitUntil(() => suggestionButtons().length === 3, 5000, "the suggestions");
       const before = calls.length;
       click(suggestionButtons()[1]);
-      await waitUntil(() => byId("ns-composer-input").value === "Continue a run", 5000, "the text in the box");
+      await waitUntil(() => byId("ns-composer-input").value === "Resume previous work", 5000, "the text in the box");
       await pause(120);
       console.log(JSON.stringify({ value: byId("ns-composer-input").value,
         writes: calls.slice(before).filter((call) => call.method !== "GET").length }));
     """)
-    assert out == {"value": "Continue a run", "writes": 0}
+    assert out == {"value": "Resume previous work", "writes": 0}
 
 
 @needs_node
@@ -115,14 +115,14 @@ def test_plus_has_no_suggestions_in_simple_mode_and_keeps_them_in_advanced():
       const entries = (byClass("ns-plus-slot") && !byClass("ns-plus-slot").hidden) ? await plusEntries() : [];     // simple mode with an office may have no «＋» at all
       console.log(JSON.stringify({ entries }));
     """, offices=BAKERY, hash_="#new/office/bakery")
-    assert not {"Work on a workflow", "Continue a run", "Help"} & set(simple["entries"])
+    assert not {"Use a guided flow", "Resume previous work", "Help"} & set(simple["entries"])
     advanced = scene(r"""
       await waitUntil(() => Boolean(byClass("ns-plus")), 5000, "the box");
       const entries = await plusEntries();
       console.log(JSON.stringify({ entries, fold: allElements(root).some((n) => n.localName === "details" && hasClass(n, "ns-resume")),
         suggestions: allElements(root).some((n) => hasClass(n, "ns-suggestion")) }));
     """, mode="advanced", offices=BAKERY, hash_="#new/office/bakery")
-    assert {"Work on a workflow", "Continue a run", "Help"} <= set(advanced["entries"])
+    assert {"Use a guided flow", "Resume previous work", "Help"} <= set(advanced["entries"])
     assert advanced["fold"] is False and advanced["suggestions"] is False      # advanced keeps today's home page
 
 

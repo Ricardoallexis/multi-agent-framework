@@ -299,12 +299,12 @@ def test_the_invitation_shows_once_when_the_first_item_arrives_with_notification
     """.replace("__RUN__", json.dumps(RUN)))
     assert out["empty"]["invite"] is None and out["empty"]["rows"] == 0          # criterion 5: 0 pending, no invitation
     assert out["arrived"]["invite"] == {
-        "text": "Want a notice when something waits for you? Turn it on in Settings.",
+        "text": "Get a notification when you need to decide something. Set it in Settings.",
         "link": ["Settings", "#customize"], "ok": ["Got it"], "role": "status"}
     assert out["closed"]["invite"] is None and out["closed"]["mark"] == "seen"
     assert out["again"]["rows"] == 1 and out["again"]["invite"] is None          # after «Got it» it does not come back
     spanish = run_pending("console.log(JSON.stringify(look()));", lang="es", items=[RUN])
-    assert spanish["invite"]["text"] == "¿Quieres un aviso cuando algo te espere? Actívalo en Ajustes."
+    assert spanish["invite"]["text"] == "Recibe un aviso cuando tengas que decidir algo. Actívalo en Ajustes."
     assert spanish["invite"]["ok"] == ["Entendido"] and spanish["invite"]["link"] == ["Ajustes", "#customize"]
 
 

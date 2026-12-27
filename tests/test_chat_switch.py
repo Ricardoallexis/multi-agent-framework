@@ -904,7 +904,7 @@ def test_the_menu_keeps_the_open_app_and_the_focus_when_the_apps_finish_loading(
       const kept = appRow(root, "copilot_cli");
       await pause(100);
     """ + show("{ reading, sameRow: kept === appRow(root, 'copilot_cli'), panel: Boolean(option(root, 'model', 'gpt-6-luna')) }"))
-    assert "Checking executor connections…" in out["reading"] and "No executors are connected." not in out["reading"]
+    assert "Checking app connections…" in out["reading"] and "No apps are connected." not in out["reading"]
     assert out["sameRow"] is True and out["panel"] is True
 
 
@@ -938,7 +938,7 @@ def test_connections_that_cannot_be_read_are_told_and_read_again_the_next_time()
       await openMenuOf(root);
       await waitUntil(() => Boolean(appRow(root, "copilot_cli")), 5000, "the apps");
     """ + show("{ failed, later: plainOf(byId(root, 'ns-executor-popover')), alerts: alerts(root) }"))
-    assert "No executors are connected." not in out["failed"]
+    assert "No apps are connected." not in out["failed"]
     assert "Copilot" in out["later"] and out["alerts"] == []
 
 

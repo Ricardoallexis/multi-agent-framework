@@ -132,7 +132,7 @@ def test_activation_not_applicable_has_no_action_or_pending_entry():
       console.log(JSON.stringify({ row, pending: value.pending, copied: timesText(value) }));
     """ % json.dumps(value))
     assert out["row"]["actions"] == []
-    assert out["row"]["note"] == "No aplica: no se detectó ningún ejecutor CLI en este equipo."
+    assert out["row"]["note"] == "No aplica: no se detectó ninguna app en este equipo."
     assert "activate" not in out["pending"]
     assert out["copied"] == value["times_text"]
 

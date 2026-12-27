@@ -47,18 +47,18 @@ console.log(JSON.stringify({
   unknown: err("opaque_code", {}),
 }));
 """)
-    assert result["missing"] == ("No se pudo iniciar el ejecutor: no se encontró Codex. Comprueba que su CLI "
+    assert result["missing"] == ("No se pudo iniciar la app: no se encontró Codex. Comprueba que su CLI "
                                  "esté instalado y disponible desde la consola del sistema.")
     assert "Claude no está disponible" in result["unavailable"]
     assert "ruta de la aplicación, cuenta" in result["changed"]
-    assert "Revísalo en Apps y modelos" in result["changed"]
+    assert "Revísala en Apps y modelos" in result["changed"]
     assert all(value == "Se alcanzó el límite de uso." for value in result["limits"])
     assert result["other"] == "La ejecución falló."
     assert result["permission"] == "Permiso denegado."
     assert result["invalid"] == "Esta acción ya no está disponible."
     assert result["blocked"] == "La sesión ya está abierta."
     assert result["auth"] == "Falló la autenticación."
-    assert result["stopped"] == "El ejecutor está en pausa porque lo apagaste. Revísalo en Apps y modelos."
+    assert result["stopped"] == "La app está en pausa porque la apagaste. Revísala en Apps y modelos."
     assert result["unknown"] == "No se pudo completar la acción (opaque_code)."
     assert "raw server" not in json.dumps(result)
 

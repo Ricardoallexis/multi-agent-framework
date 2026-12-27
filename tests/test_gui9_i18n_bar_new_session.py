@@ -63,7 +63,7 @@ def test_translation_keys_cover_the_user_visible_t04_components():
     model_picker = ui_text(JS / "model-picker.js")
 
     assert "Menú" in shell and "Sin asignar" in shell
-    assert "¿Qué quieres hacer?" in new_session and "Trabajar en un workflow" in new_session
+    assert "¿Qué quieres hacer?" in new_session and "Usar un flujo guiado" in new_session
     assert "Revisar y lanzar" in new_session and "Límite alcanzado" in new_session
     assert "Crear ejecución" in create_run and "Este campo es obligatorio" in create_run
     assert "Conecta un modelo" in model_picker and "Reintentar" in model_picker

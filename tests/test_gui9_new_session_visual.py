@@ -595,7 +595,7 @@ def test_one_click_on_a_recent_folder_restores_its_context_and_lists_its_session
     assert all(card["tag"] == "button" for card in out["listed"])
     assert "site-web" in names[0] and "Bakery" in names[0] and "Single session" in names[0]
     assert [card["badge"] for card in out["listed"]] == ["Read only", "Unavailable", "Read only", "Read only"]
-    assert "Single session with executor" in names[2] and "Coordinator" in names[3]
+    assert "Chat with one app" in names[2] and "Coordinator" in names[3]
     assert "+ Choose folder…" in out["section"] and "Recent folders" in out["section"]
     # Simple mode shows no internal key or id: no folder id, no office id, no mode key.
     assert not re.search(r"fld-\d|bakery-01|gone-office|single-executor|orchestrator", out["section"]), out["section"]

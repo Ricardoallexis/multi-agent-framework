@@ -138,10 +138,10 @@ def test_reasons_are_worded_from_their_code_and_an_unknown_code_shows_the_server
       console.log(JSON.stringify(result));
     """)
     en, es = out["en"], out["es"]
-    assert en["known"] == ["Waiting for your review", "A new version of this team waits for your approval",
+    assert en["known"] == ["Waiting for your review", "Review and approve this proposed team",
                            "A proposed plan waits for your approval", "An app reached its usage limit. Choose how to continue",
                            "Review pending", "Credits used up", "Waiting for your decision"]
-    assert es["known"][:4] == ["Espera tu revisión", "Una versión nueva de este equipo espera tu aprobación",
+    assert es["known"][:4] == ["Espera tu revisión", "Revisa y aprueba este equipo propuesto",
                                "Un plan propuesto espera tu aprobación", "Una app llegó a su límite de uso. Elige cómo seguir"]
     assert es["known"][4:] == ["Revisión pendiente", "Se agotaron los créditos", "Espera tu decisión"]
     assert en["unknown"] == es["unknown"] == "Choose a synthetic option"
@@ -419,7 +419,7 @@ def test_chips_filter_by_type_only_when_there_is_more_than_one_type():
 def test_a_team_version_shows_a_readable_title_and_no_double_underscore_in_simple_mode():
     out = run_scene(FACTS + "console.log(JSON.stringify(facts()));", items=[TEAM])
     assert out["rows"][0]["title"] == "Team cafe purchasing, version 1"         # criterion 7
-    assert out["rows"][0]["reason"] == "A new version of this team waits for your approval"
+    assert out["rows"][0]["reason"] == "Review and approve this proposed team"
     assert "__" not in out["page"]
     spanish = run_scene(FACTS + "console.log(JSON.stringify(facts()));", items=[TEAM], lang="es")
     assert spanish["rows"][0]["title"] == "Equipo cafe purchasing, versión 1"

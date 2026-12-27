@@ -245,7 +245,7 @@ def test_a_reopened_chain_chat_rebuilds_the_card_and_opening_it_reads_the_connec
     """)
     closed, opened = out["closed"], out["opened"]
     assert closed["expanded"] == "false" and closed["rows"] == 0 and closed["tag"] == "button"
-    assert "Contexto de este chat" in closed["text"] and "Trabaja ahora: Codex" in closed["text"]
+    assert "Detalles" in closed["text"] and "Trabaja ahora: Codex" in closed["text"]
     assert closed["controls"] and "help-chat-context-card-hint" in closed["described"].split()
     assert closed["beforeLog"] is True                                     # near the heading, above the conversation
     assert opened["expanded"] == "true" and opened["body"] is False and opened["reads"] == 1

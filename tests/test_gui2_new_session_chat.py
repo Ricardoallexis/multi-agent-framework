@@ -280,7 +280,7 @@ def test_matching_is_deterministic_on_names_and_descriptions_and_ignores_accents
     assert out["ties"] == ["null|a_flow", "null|b_flow", "x|a_flow"]                              # ties: built-in first, then by id
     assert out["limited"] == 1
     assert out["words"] == ["reunion", "organizo", "direccion"]
-    assert out["origins"] == ["Bundle «general»"] * 3 + ["Incluido con el framework", "Bundle «synthetic»"]
+    assert out["origins"] == ["Paquete «general»"] * 3 + ["Incluido con el framework", "Paquete «synthetic»"]
 
 
 @needs_node
@@ -295,7 +295,7 @@ def test_commands_starters_and_card_texts():
       }));
     """)
     assert out["commands"] == ["workflow", "continuar", "ayuda"]
-    assert [item["label"] for item in out["starters"]] == ["Trabajar en un workflow", "Continuar una ejecución", "Ayuda"]
+    assert [item["label"] for item in out["starters"]] == ["Usar un flujo guiado", "Seguir un trabajo", "Ayuda"]
     assert [item["id"] for item in out["starters"]] == out["commands"]          # a starter is the same as its command
     assert out["parsed"] == [
         {"name": "workflow", "rest": ""}, {"name": "workflow", "rest": "resumen del acta"}, {"name": "workflow", "rest": ""},
@@ -323,11 +323,11 @@ def test_each_menu_starter_reaches_the_same_phase_as_its_written_command():
       console.log(JSON.stringify({states, english}));
     """.replace("__I18N__", i18n))
     assert out["states"] == [
-        {"id": "workflow", "label": "Trabajar en un workflow", "picked": "choose", "written": "choose", "sameSuggestions": True},
-        {"id": "continuar", "label": "Continuar una ejecución", "picked": "continue", "written": "continue", "sameSuggestions": True},
+        {"id": "workflow", "label": "Usar un flujo guiado", "picked": "choose", "written": "choose", "sameSuggestions": True},
+        {"id": "continuar", "label": "Seguir un trabajo", "picked": "continue", "written": "continue", "sameSuggestions": True},
         {"id": "ayuda", "label": "Ayuda", "picked": "welcome", "written": "welcome", "sameSuggestions": True},
     ]
-    assert out["english"] == ["Work on a workflow", "Continue a run", "Help"]
+    assert out["english"] == ["Use a guided flow", "Resume previous work", "Help"]
 
 
 SPEC = {
@@ -388,7 +388,7 @@ FLOW = """
   step({ type: "send", text: "/ayuda" });
   log.help = { phase: s.phase, last: s.messages[s.messages.length - 1].text, count: s.messages.length };
   step({ type: "reset" });
-  step({ type: "command", name: "workflow", rest: "", echo: "Trabajar en un workflow", catalog });
+  step({ type: "command", name: "workflow", rest: "", echo: "Usar un flujo guiado", catalog });
   log.chip = { phase: s.phase, showAll: s.showAll, n: s.suggestions.length, first: s.messages[0].text, order: s.suggestions.map((x) => x.key) };
   step({ type: "send", text: "quiero un resumen del acta", catalog });
   log.free = { phase: s.phase, source: s.source, showAll: s.showAll, keys: s.suggestions.map((x) => x.key),
@@ -464,7 +464,7 @@ def test_the_conversation_flows_from_the_greeting_to_the_summary_without_running
     assert "/workflow" in log["help"]["last"] and "/continuar" in log["help"]["last"] and "/ayuda" in log["help"]["last"]
     assert "Nada se ejecuta hasta que pulses «Lanzar»" in log["help"]["last"]
     assert log["chip"]["phase"] == "choose" and log["chip"]["showAll"] is True and log["chip"]["n"] == len(CATALOG)
-    assert log["chip"]["first"] == "Trabajar en un workflow"                      # the chip label is what the user "said"
+    assert log["chip"]["first"] == "Usar un flujo guiado"                      # the chip label is what the user "said"
     assert log["chip"]["order"][0] == "|social_post"                              # built-in first, then bundles by name and id
     assert log["free"]["phase"] == "choose" and log["free"]["source"] == "keywords" and log["free"]["showAll"] is False
     assert log["free"]["cards"][0] == "summarize_document:resumen+acta"

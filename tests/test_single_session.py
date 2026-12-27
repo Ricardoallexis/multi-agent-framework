@@ -29,7 +29,7 @@ def test_single_session_enters_through_one_box_and_executor_still_requires_revie
     view = ui_text(MODEL.parent / "new-session.js")
     assert 'option value="single">Sesión única</option>' in view
     assert view.count('<textarea id="ns-composer-input"') == 1
-    assert "Usar un ejecutor" in view[view.index('class="ns-plus-menu"'):view.index('</div>`}', view.index('class="ns-plus-menu"'))]
+    assert "Usar una app" in view[view.index('class="ns-plus-menu"'):view.index('</div>`}', view.index('class="ns-plus-menu"'))]
     # GUI5-T38: «↑» is the approval; the review card still comes first when a reason asks for it.
     # UX-T16b: the box stays open for a follow-up in the same chat; otherwise it is closed while a launch is pending.
     assert 'onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}' in view

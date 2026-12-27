@@ -96,7 +96,7 @@ def test_one_box_menu_and_limit_banners_stay_visible_in_each_mode():
     assert view.count('<textarea id="ns-composer-input"') == 1
     assert 'id="single-task"' not in view and 'id="single-executor-task"' not in view
     assert "¿Cómo quieres empezar?" not in view
-    assert 'aria-label="Más opciones"' in view and "Usar un ejecutor" in view and "Ver como formulario" in view
+    assert 'aria-label="Más opciones"' in view and "Usar una app" in view and "Ver como formulario" in view
     assert "adjunto" not in view.lower() and "attachment" not in view.lower()
     assert 'value="connect"' in picker and "Conectar otro… (" in picker
     assert 'Modo MOCK: respuestas sintéticas, sin modelos.' in view
@@ -229,7 +229,7 @@ def test_each_welcome_starter_is_reached_from_the_plus_menu_in_simple_and_advanc
     assert len(results) == 3
     for item in results:
         assert item["wrapHidden"] is False and item["menuClosed"] is True
-        assert item["menu"] == ["Trabajar en un workflow", "Continuar una ejecución", "Ayuda"]
+        assert item["menu"] == ["Usar un flujo guiado", "Seguir un trabajo", "Ayuda"]
         assert item["described"] is True and item["elsewhere"] == 0
         assert item["mockNotes"] == (1 if item["mode"] == "advanced" else 0)
         assert item["statusClass"] == ("sr-only" if item["mode"] == "simple" else "muted small")

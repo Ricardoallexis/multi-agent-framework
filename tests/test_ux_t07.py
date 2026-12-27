@@ -277,7 +277,7 @@ def test_advanced_plus_menu_keeps_the_technical_names():
       await pause();
       console.log(JSON.stringify({ entries: await plusEntries() }));
     """, mode="advanced")
-    assert "Use an executor" in out["entries"] and "View as form" in out["entries"]
+    assert "Use an app" in out["entries"] and "View as form" in out["entries"]
 
 
 @needs_node
@@ -380,7 +380,7 @@ def test_simple_coordinator_of_an_office_shows_the_welcome_starters_as_suggestio
         mockNotes: allElements(root).filter((node) => hasClass(node, "ns-mock-note")).length }));
     """, offices=BAKERY)
     assert out["noOffice"] == ["Use a model instead of an app"]
-    assert out["starters"] == ["Work on a workflow", "Continue a run", "Help"] and out["described"] is True and out["mockNotes"] == 0
+    assert out["starters"] == ["Use a guided flow", "Resume previous work", "Help"] and out["described"] is True and out["mockNotes"] == 0
     assert out["plusHidden"] is True      # the Coordinator offers no app, form or starter in «＋» here
 
 
