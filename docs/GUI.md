@@ -1708,8 +1708,8 @@ Done steps never come back: the server keeps them, and the screen reads `pending
 | --- | --- |
 | `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Importar una oficina» (link to `#offices`) |
 | `try_mock` | «Probar en Mock» (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en el hilo» |
-| `connect` | «Conectar un agente» (link to «Apps y modelos») |
-| `activate` | «Activar un agente» (link to «Apps y modelos»; the activation itself is there, never here) |
+| `connect` | «Conectar una app» (link to «Apps y modelos») |
+| `activate` | «Activar una app» (link to «Apps y modelos»; the activation itself is there, never here) |
 | `real_run` | «Pasar a modelos reales», only with `offer_real`; then «Correr con tus datos» (link to `#new`) |
 
 - **«Pasar a modelos reales»** first shows the fixed note «Los modelos reales pueden costar dinero o usar tu cuota.

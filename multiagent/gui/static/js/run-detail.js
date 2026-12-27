@@ -22,6 +22,7 @@ import { Progress } from "./ui/progress.js";
 import { StatusChip } from "./ui/status-chip.js";
 import { Tabs } from "./ui/tabs.js";
 import { t } from "./i18n.js";
+import { readableName } from "./readable-name.js";
 
 const DEGRADED_POLL_MS = 10000;
 const REFRESH_DEBOUNCE_MS = 250;
@@ -550,7 +551,7 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
       <p class="muted">${t("runs.detail.prefix")} <code>${view.id}</code>${t("runs.detail.meta", {
         created: fmtDate(view.created_at),
         updated: fmtDate(view.updated_at),
-        source: view.bundle ? t("runs.detail.bundle", { bundle: view.bundle }) : t("runs.detail.workflow"),
+        source: view.bundle ? t("runs.detail.bundle", { bundle: readableName(view.bundle) }) : t("runs.detail.workflow"),
         mode: MODE_LABELS[view.execution_mode] || view.execution_mode,
       })}</p>
     </header>

@@ -74,7 +74,7 @@ def test_the_install_step_of_the_card_links_to_offices_and_uses_local_title():
     """ % json.dumps(pending("install", "connect")))
     assert out[0]["id"] == "install" and out[0]["title"] == "Install an office"
     assert out[0]["action"]["kind"] == "link" and out[0]["action"]["href"] == "#offices"
-    assert out[1]["action"] == {"kind": "link", "label": "Connect an agent", "href": "#apps"}
+    assert out[1]["action"] == {"kind": "link", "label": "Connect an app", "href": "#apps"}
 
 
 @needs_node
@@ -194,8 +194,8 @@ def test_the_card_draws_two_missing_steps_with_their_actions_and_a_link_to_all_o
     all: byClass("first-steps-all").map((n) => [n.getAttribute("href"), text(n)]), label: card.getAttribute("aria-label") }));
 """, answer=pending("connect", "activate"))
     assert out["title"] == "First steps" and out["label"] == "First steps"
-    assert out["steps"] == ["Connect an agent", "Activate it"]
-    assert out["actions"] == [["a", "#apps", "Connect an agent"], ["a", "#apps", "Activate an agent"]]
+    assert out["steps"] == ["Connect an app", "Activate it"]
+    assert out["actions"] == [["a", "#apps", "Connect an app"], ["a", "#apps", "Activate an app"]]
     assert out["all"] == [["#start", "See all steps"]]
 
 
@@ -207,7 +207,7 @@ def test_the_card_text_is_spanish_in_spanish():
   console.log(JSON.stringify({ title: text(byClass("first-steps-title")[0]), step: text(byClass("first-step-title")[0]),
     all: text(byClass("first-steps-all")[0]) }));
 """, lang="es", answer=pending("connect"))
-    assert out == {"title": "Primeros pasos", "step": "Conecta un agente", "all": "Ver todos los pasos"}
+    assert out == {"title": "Primeros pasos", "step": "Conecta una app", "all": "Ver todos los pasos"}
 
 
 @needs_node
@@ -297,10 +297,10 @@ def test_the_welcome_screen_mounts_the_card_and_the_texts_exist_in_both_language
 
 EDGE_BODY = r"""
         const titles = {
-          en: ["Install an office", "Try it in Mock and see the document", "Connect an agent"],
-          es: ["Instalar una oficina", "Probarlo en Mock y ver el documento", "Conectar un agente"],
+          en: ["Install an office", "Try it in Mock and see the document", "Connect an app"],
+          es: ["Instalar una oficina", "Probarlo en Mock y ver el documento", "Conectar una app"],
         };
-        const labels = { en: ["Import an office", "Try in Mock", "Connect an agent"], es: ["Importar una oficina", "Probar en Mock", "Conectar un agente"] };
+        const labels = { en: ["Import an office", "Try in Mock", "Connect an app"], es: ["Importar una oficina", "Probar en Mock", "Conectar una app"] };
         const heading = { en: ["First steps", "See all steps", "Welcome"], es: ["Primeros pasos", "Ver todos los pasos", "Bienvenida"] };
         const [width, height] = [390, 844];
         await resize(width, height);

@@ -23,6 +23,7 @@ import { appLimitRows } from "./limits-chip-model.js";
 import { NEAR_LIMIT_PERCENT } from "./usage-model.js";
 import { compactTokens } from "./subagents-text.js";
 import { currentLanguage, t } from "./i18n.js";
+import { readableName } from "./readable-name.js";
 
 export const COMMANDS = ["workflow", "continuar", "ayuda"];
 export const MAX_SUGGESTIONS = 4;
@@ -1540,7 +1541,7 @@ export const entryKey = (entry) => (entry.bundle || "") + "|" + entry.id;
 const byOrigin = (a, b) => compare(a.bundle || "", b.bundle || "") || compare(a.id, b.id);
 
 export function originLabel(entry) {
-  return entry.bundle ? t("new_session.bundle_origin", { name: entry.bundle }) : t("new_session.framework_origin");
+  return entry.bundle ? t("new_session.bundle_origin", { name: readableName(entry.bundle) }) : t("new_session.framework_origin");
 }
 
 // The line a workflow card shows under its name.

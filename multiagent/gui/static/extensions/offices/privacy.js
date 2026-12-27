@@ -28,7 +28,7 @@ async function decideApproval(token, approvalId, sha256, decision) {
   return apiPost(approvalPath(approvalId, "decision"), token, { code: challenge.code, decision });
 }
 
-export function PrivacyPanel({ token, officeId, areas = [], onClose }) {
+export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }) {
   const [payload, setPayload] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -203,7 +203,7 @@ export function PrivacyPanel({ token, officeId, areas = [], onClose }) {
 
   const pending = Boolean(pendingLower || pendingCloud);
   const scope = "privacy-" + officeId;
-  return html`<section class="offices-privacy" aria-label=${t("ext.offices.privacy.aria_label", { office: officeId })}>
+  return html`<section class="offices-privacy" aria-label=${t("ext.offices.privacy.aria_label", { office: name || officeId })}>
     <div class="offices-privacy-head">
       <p class="offices-privacy-title">${t("ext.offices.privacy.title")}</p>
       <button type="button" class="btn secondary small" disabled=${busy || pending}

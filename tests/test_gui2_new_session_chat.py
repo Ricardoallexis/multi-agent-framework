@@ -142,6 +142,7 @@ def test_the_model_is_pure_and_matching_is_deterministic_with_no_dead_hooks():
         'import { NEAR_LIMIT_PERCENT } from "./usage-model.js";',   # GUI5-T38: pure as well (test_gui10_usage.py)
         'import { compactTokens } from "./subagents-text.js";',     # GUI5-T39a: text only (checked below)
         'import { currentLanguage, t } from "./i18n.js";',
+        'import { readableName } from "./readable-name.js";',        # UX-T25: pure as well (test_ux_t25.py)
     ]
     tokens_text = source("subagents-text.js")                       # GUI5-T39a: «18.5 k tokens» touches no page or network
     for forbidden in ("fetch(", "apiPost", "apiGet", "document.", "window.", "localStorage"):
@@ -280,7 +281,7 @@ def test_matching_is_deterministic_on_names_and_descriptions_and_ignores_accents
     assert out["ties"] == ["null|a_flow", "null|b_flow", "x|a_flow"]                              # ties: built-in first, then by id
     assert out["limited"] == 1
     assert out["words"] == ["reunion", "organizo", "direccion"]
-    assert out["origins"] == ["Paquete «general»"] * 3 + ["Incluido con el framework", "Paquete «synthetic»"]
+    assert out["origins"] == ["Paquete «General»"] * 3 + ["Incluido con el framework", "Paquete «Synthetic»"]
 
 
 @needs_node

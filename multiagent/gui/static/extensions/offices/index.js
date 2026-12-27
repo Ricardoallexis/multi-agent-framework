@@ -231,7 +231,7 @@ function OfficeCard({ office, detail, detailError, scene, offline, token, onImpo
           hint: html`<${Help} topic="offices.remove" compact=${true} scope=${officeScope} />` },
       ]} disabled=${busy} />
     </div>
-    ${privacyOpen && html`<${PrivacyPanel} token=${token} officeId=${office.id} areas=${detail?.areas || []}
+    ${privacyOpen && html`<${PrivacyPanel} token=${token} officeId=${office.id} name=${office.name} areas=${detail?.areas || []}
       onClose=${() => setPrivacyOpen(false)} />`}
     ${assistantOpen && html`<${ExportAssistant} token=${token} officeId=${office.id}
       onClose=${() => setAssistantOpen(false)} />`}

@@ -21,7 +21,7 @@ export const HELP = {
     ]
   },
   "floor_plan.ask": {
-    "title": "Ask the office",
+    "title": "Ask for a job",
     "hint": "Open a conversation with this office.",
     "more": [
       "You write what you need and the coordinator shares it among the areas.",

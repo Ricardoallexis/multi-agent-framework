@@ -19,7 +19,7 @@ JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 STEP_IDS = ["install", "try_mock", "connect", "activate", "real_run"]
-TITLES = {"install": "Instalar una oficina", "try_mock": "Probarlo en Mock y ver el documento", "connect": "Conectar un agente",
+TITLES = {"install": "Instalar una oficina", "try_mock": "Probarlo en Mock y ver el documento", "connect": "Conectar una app",
           "activate": "Activarlo", "real_run": "Correr con tus datos y guardar el documento"}
 
 
@@ -115,8 +115,8 @@ def test_other_step_actions_are_links():
     by_id = {row["id"]: row for row in out}
     assert by_id["try_mock"]["actions"] == [{"kind": "link", "label": "Probar en Mock", "href": "#new"}]
     assert by_id["try_mock"]["note"] == "Cuando termine, verás el documento en el hilo"
-    assert by_id["connect"]["actions"] == [{"kind": "link", "label": "Conectar un agente", "href": "#apps"}]
-    assert by_id["activate"]["actions"] == [{"kind": "link", "label": "Activar un agente", "href": "#apps"}]
+    assert by_id["connect"]["actions"] == [{"kind": "link", "label": "Conectar una app", "href": "#apps"}]
+    assert by_id["activate"]["actions"] == [{"kind": "link", "label": "Activar una app", "href": "#apps"}]
     assert [a["kind"] for a in by_id["real_run"]["actions"]] == ["link"]     # no offer_real: only the link
 
 

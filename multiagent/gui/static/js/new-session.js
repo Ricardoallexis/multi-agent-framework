@@ -70,6 +70,7 @@ import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft } from "./thread-model.js";
 import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
 import { t } from "./i18n.js";
+import { readableName } from "./readable-name.js";
 
 const MODES = Object.keys(MODE_LABELS);
 const SINGLE_PREVIEW_PATH = "/gui/api/runs/preview";
@@ -371,7 +372,7 @@ function Cards({ items, source, disabled, canShowAll, onPick, onShowAll }) {
     <div class="ns-cards" role="group" aria-label=${t("new_session.workflows")}>
       ${items.map(({ entry, matched }) => html`<button key=${entry.bundle + "|" + entry.id} type="button" class="ns-card" disabled=${disabled}
         ...${helpFor("chat.suggestion")} onClick=${() => onPick(entry)}>
-        <span class="ns-card-name">${entry.id}</span>
+        <span class="ns-card-name" title=${entry.id}>${readableName(entry.id)}</span>
         <span class="ns-card-desc">${cardDescription(entry)}</span>
         ${cardOrigin(entry, currentMode()) && html`<span class="ns-card-meta">${t("new_session.origin", { origin: cardOrigin(entry, currentMode()) })}</span>`}
         ${source === SOURCE_MODEL && html`<span class="ns-card-meta">${t("new_session.proposed_by_model")}</span>`}
@@ -491,7 +492,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     <${Help} topic="chat.confirm" />
     <dl class="ns-answers">
       <div class="ns-answer"><dt>${t("create_run.workflow_source")}</dt>
-        <dd>${originLabel(conv.workflow)}</dd></div>
+        <dd title=${conv.workflow.bundle || null}>${originLabel(conv.workflow)}</dd></div>
       ${answerRows(conv).filter((row) => !row.empty).map((row) => html`<div key=${row.key} class="ns-answer"><dt>${row.label}</dt>
         <dd>${row.empty ? html`<span class="muted">${t("new_session.no_answer")}</span>` : row.value}</dd></div>`)}
     </dl>

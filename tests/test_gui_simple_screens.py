@@ -564,7 +564,7 @@ def test_plus_menu_has_no_form_in_simple():
     """)
     assert result["simple"] == ["executor"] and result["advanced"] == ["executor", "form"]
     assert result["originSimple"] == ""
-    assert result["originAdvanced"] == result["label"] == "Paquete «pack»"
+    assert result["originAdvanced"] == result["label"] == "Paquete «Pack»"
     assert result["builtIn"] == "Incluido con el framework"
 
 
