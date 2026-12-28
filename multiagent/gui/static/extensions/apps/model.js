@@ -427,11 +427,57 @@ export function missingSummaryLine(row, action, chip, reasonText) {
   return null;
 }
 
-// EXA-T05: the «sign in yourself» line depends on the step that was launched, not on the step the row shows now:
-// a good install makes the row say «login» and a failed one leaves it on «install».
+// EXA-T05 / UX-T30: the «sign in yourself» line depends on the step that was launched, never on a missing exit code
+// or a recheck that already confirms the app is ready or still uninstalled.
 export function showSignInAfterConsole(ranStep, result) {
   if (ranStep !== "install" || !result) return false;
-  return (result.console_exit_code ?? 0) === 0;
+  if (result.recheckRow && (result.recheckRow.available === true || result.recheckRow.installed === false)) return false;
+  return typeof result.console_exit_code === "number" && Number.isFinite(result.console_exit_code) && result.console_exit_code === 0;
+}
+
+// UX-T30: after the visible console closes, only the recheck decides whether the app is ready (never a raw or missing exit code).
+export function consoleOutcome(ranStep, state, updatedRow, label = "") {
+  if (!state) return null;
+  const name = label || updatedRow?.id || t("ext.apps.activation.executor");
+  const hasExitCode = typeof state.console_exit_code === "number" && Number.isFinite(state.console_exit_code);
+  const detailsText = hasExitCode
+    ? t("ext.apps.console.exit_code_detail", { code: state.console_exit_code })
+    : t("ext.apps.console.exit_code_missing");
+  if (state.state && state.state !== "closed") {
+    return { tone: "error", text: t("ext.apps.console.poll_failed"), detailsText };
+  }
+  if (!updatedRow || typeof updatedRow !== "object") {
+    return { tone: "error", text: t("ext.apps.console.recheck_failed", { name }), detailsText };
+  }
+  if (updatedRow.available === true) {
+    return { tone: "ok", text: t("ext.apps.console.outcome.ready", { name }), detailsText };
+  }
+  if (updatedRow.reason === "consent_required") {
+    return { tone: "notice", text: t("ext.apps.console.outcome.consent_required", { name }), detailsText };
+  }
+  if (updatedRow.detection_timed_out === true || updatedRow.reason === "detection_timed_out") {
+    return { tone: "error", text: t("ext.apps.console.outcome.timed_out", { name }), detailsText };
+  }
+  if (updatedRow.installed === false || updatedRow.missing_step === "install") {
+    return { tone: "error", text: t("ext.apps.console.outcome.install", { name }), detailsText };
+  }
+  if (updatedRow.id === ACP_ID && updatedRow.missing_step === "probe") {
+    return { tone: ranStep === "install" ? "notice" : "error", text: t("ext.apps.console.outcome.probe", { name }), detailsText };
+  }
+  if (isAgyNoticePending(updatedRow) || (updatedRow.id === "antigravity_cli" && updatedRow.installed !== false && updatedRow.reason === "notice_not_accepted")) {
+    return { tone: ranStep === "install" ? "notice" : "error", text: t("ext.apps.console.outcome.notice", { name }), detailsText };
+  }
+  if (updatedRow.missing_step === "session" || updatedRow.session === "signed_out") {
+    return { tone: ranStep === "install" ? "notice" : "error", text: t("ext.apps.console.outcome.session", { name }), detailsText };
+  }
+  if (updatedRow.missing_step === "enable" || updatedRow.reason === "disabled") {
+    return { tone: "notice", text: t("ext.apps.console.outcome.enable", { name }), detailsText };
+  }
+  if (updatedRow.reason === "session_unverifiable") {
+    return { tone: "notice", text: t("ext.apps.console.outcome.session_unverifiable", { name }), detailsText };
+  }
+  const reason = REASONS[updatedRow.reason] ? t(REASONS[updatedRow.reason]) : t("ext.apps.reason.unavailable");
+  return { tone: "error", text: t("ext.apps.console.outcome.other", { name, reason }), detailsText };
 }
 
 export function canShowAllReady(item) {

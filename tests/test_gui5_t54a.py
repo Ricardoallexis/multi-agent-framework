@@ -450,7 +450,7 @@ def test_in_edge_simple_mode_do_it_for_me_guide_me_catalog_and_rwd(tmp_path):
     assert out["phoneOverflow"] <= 0 and out["desktopOverflow"] <= 0
     assert out["minBtnHeight390"] >= 44
     assert out["postsBeforeConfirm"] == 0
-    assert out["consolePosts"][0]["body"] == {"id": "antigravity_cli", "step": "notice"}
+    assert out["consolePosts"][0]["body"] == {"id": "antigravity_cli", "step": "notice", "language": "es"}
     assert "agy" in out["confirmSummary"].lower()
     assert out["whereToAsk"] == {"text": "Dónde preguntar", "href": "https://code.claude.com/docs", "target": None}
     assert out["claudeChecks"] >= 4

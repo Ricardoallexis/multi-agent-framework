@@ -46,12 +46,13 @@ HELP_LINKS: dict[str, str] = {
 
 
 class ConsoleStepRequest(BaseModel):
-    """Strict request body: accepts only a tool identifier and a fixed step, never a command."""
+    """Strict request body: accepts only a tool identifier, a fixed step, and an optional UI language, never a command."""
 
     model_config = ConfigDict(extra="forbid")
 
     id: str = Field(min_length=1, max_length=64)
     step: Literal["install", "login", "notice"]
+    language: Literal["en", "es"] | None = None
 
 
 def _settings_of(services: Any) -> Any:
@@ -169,6 +170,8 @@ def add_setup_routes(api: APIRouter, services: Any) -> None:
             value = getattr(services, attr, None)
             if value is not None:
                 extra[key] = value
+        if body.language is not None:
+            extra["language"] = body.language
         try:
             result = guide_fn(app, body.step, policy=policy, evidence=evidence, context="packaged_process",
                               background=True, **extra)

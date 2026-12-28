@@ -70,8 +70,8 @@ export const HELP = {
     "hint": "Open a visible console on this computer with the official command.",
     "more": [
       "It asks first and allows only one console at a time.",
-      "Press Enter in the console to run the command. The server never runs a hidden installation.",
-      "The page does not wait: it says “Console open…” and checks the status every few seconds. When you close the console, it checks again and updates the row."
+      "The window explains what to do and tells you when you can close it. The server never runs a hidden installation.",
+      "While it is open, this screen waits without repeating the button. When you close it, the app is checked automatically and only marked ready if the check passes."
     ]
   },
   "apps.probe": {

@@ -8,12 +8,12 @@ import { registerHelp, registerView } from "../../js/extensions.js";
 import { currentMode } from "../../js/gui-mode.js";   // SIM-T03
 import { Help, helpFor } from "../../js/help.js";
 import { errorText, fmtDate } from "../../js/text.js";
-import { t } from "../../js/i18n.js";
+import { currentLanguage, t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";   // UX-T23
 import { HELP } from "./help.js";
-import { buildAppsView, canShowAllReady, checkAnswered, checkStarted, checksWait, defaultModelEffort, doItForMeSummary, draftModelKey, draftModelView, draftReasonText, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, newChecks, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
+import { buildAppsView, canShowAllReady, checkAnswered, checkStarted, checksWait, consoleOutcome, defaultModelEffort, doItForMeSummary, draftModelKey, draftModelView, draftReasonText, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, newChecks, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
 import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel, AcpProbeButton } from "./acp.js";   // ACP-T04
@@ -106,8 +106,27 @@ function technicalPlanFor(item, action, setupStatus) {
   return { commandText, source, sourceDate };
 }
 
-function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true }) {
-  const [phase, setPhase] = useState("idle"); // idle | confirm | running
+function ConsoleOutcome({ ranStep, result, label }) {
+  const outcome = consoleOutcome(ranStep, result, result?.recheckRow || null, label);
+  if (!outcome) return null;
+  const statusClass = outcome.tone === "ok"
+    ? "message ok apps-status-line"
+    : outcome.tone === "error"
+      ? "message error apps-status-line"
+      : "apps-notice apps-status-line";
+  return html`<div class="apps-step-group">
+    <p class=${statusClass} role=${outcome.tone === "error" ? "alert" : "status"}>${outcome.text}</p>
+    ${outcome.detailsText && html`<details class="apps-tech-details">
+      <summary>${t("ext.apps.details")}</summary>
+      <div class="apps-tech-body">
+        <p class="apps-step-text muted">${outcome.detailsText}</p>
+      </div>
+    </details>`}
+  </div>`;
+}
+
+function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true, onOutcome = null }) {
+  const [phase, setPhase] = useState("idle"); // idle | confirm | running | checking
   const [result, setResult] = useState(null);
   const [ranStep, setRanStep] = useState(null);   // EXA-T05: the step that was launched, whatever the row says afterwards
   const [error, setError] = useState(null);
@@ -120,16 +139,27 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
   // ARR2-T05: the server answers 202 «open» at once; this polls the console state until it closes.
   const [consoleId, setConsoleId] = useState(null);
   const finishRef = useRef(null);
-  finishRef.current = (state) => {
-    if (state.state === "closed") {
-      setResult(state);
-      onDone();
-    } else {
-      setError(new ApiError({ code: "console_failed", message: t("ext.apps.console.poll_failed") }));
-    }
+  finishRef.current = async (state) => {
     setConsoleId(null);
-    onBusyChange(false);
-    setPhase("idle");
+    try {
+      if (state.state === "closed") {
+        setPhase("checking");
+        let updatedRow = null;
+        try {
+          updatedRow = await onDone();
+        } catch (_) {
+          updatedRow = null;
+        }
+        const finalResult = { ...state, recheckRow: updatedRow || null };
+        setResult(finalResult);
+        if (onOutcome) onOutcome({ ranStep, result: finalResult });
+      } else {
+        setError(new ApiError({ code: "console_failed", message: t("ext.apps.console.poll_failed") }));
+      }
+    } finally {
+      onBusyChange(false);
+      setPhase("idle");
+    }
   };
 
   useEffect(() => {
@@ -157,13 +187,21 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
     setError(null);
     setResult(null);
     try {
-      const answer = await apiPost("/gui/api/setup/console", token, { id: item.id, step: action.step });
+      const answer = await apiPost("/gui/api/setup/console", token, { id: item.id, step: action.step, language: currentLanguage() });
       if (answer.console_id) {
         setConsoleId(answer.console_id);
         return;
       }
-      setResult(answer);
-      onDone();
+      setPhase("checking");
+      let updatedRow = null;
+      try {
+        updatedRow = await onDone();
+      } catch (_) {
+        updatedRow = null;
+      }
+      const finalResult = { ...answer, recheckRow: updatedRow || null };
+      setResult(finalResult);
+      if (onOutcome) onOutcome({ ranStep: action.step, result: finalResult });
     } catch (failure) {
       setError(asError(failure));
     }
@@ -185,10 +223,10 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
         : t("ext.apps.console.windows_only")}</p>`}
     ${canOpen && phase === "idle" && html`<div class="apps-actions">
       <button type="button" class=${actionClass(item, "console")} disabled=${busyAny} ...${helpFor("apps.open_console", { scope: scopeId })}
-        onClick=${() => { setError(null); setResult(null); setPhase("confirm"); }}>${t("ext.apps.do_it_for_me")}</button>
+        onClick=${() => { setError(null); setResult(null); setPhase("confirm"); }}>${busyAny ? t("ext.apps.console.other_open_button") : t("ext.apps.do_it_for_me")}</button>
       <${Help} topic="apps.open_console" compact=${true} scope=${scopeId} />
     </div>`}
-    ${canOpen && phase !== "idle" && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.console.confirm_label", { name: item.label })}>
+    ${canOpen && (phase === "confirm" || (phase === "running" && !consoleId)) && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.console.confirm_label", { name: item.label })}>
       <p class="apps-confirm-summary">${summary}</p>
       <div class="apps-actions">
         <button type="button" class=${item.asking ? "btn secondary" : "btn"} ref=${confirmRef} data-help-exempt="confirm" disabled=${phase === "running"} onClick=${launch}>
@@ -198,6 +236,12 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
           onClick=${() => setPhase("idle")}>${t("ext.apps.cancel")}</button>
       </div>
     </div>`}
+    ${canOpen && phase === "running" && consoleId && html`<p class="message apps-status-line" role="status">
+      ${t("ext.apps.console.waiting")}
+    </p>`}
+    ${canOpen && phase === "checking" && html`<p class="message apps-status-line" role="status">
+      ${t("ext.apps.console.rechecking")}
+    </p>`}
     ${showTechnical && tech.commandText && html`<details class="apps-tech-details" open=${!canOpen || Boolean(error)}>
       <summary>${t("ext.apps.console.technical_details")}</summary>
       <div class="apps-tech-body">
@@ -206,9 +250,7 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
           ? html`<a href=${sourceHref}>${tech.source}</a>` : tech.source}${tech.sourceDate ? ` (${tech.sourceDate})` : ""}</p>`}
       </div>
     </details>`}
-    ${result && html`<p class="message ok apps-status-line" role="status">
-      ${t("ext.apps.console.closed", { code: result.console_exit_code ?? 0 })}
-    </p>`}
+    ${result && html`<${ConsoleOutcome} ranStep=${ranStep} result=${result} label=${item.label} />`}
     ${showSignInAfterConsole(ranStep, result) && html`<p class="apps-step-text">${t("ext.apps.install.sign_in_yourself")}</p>`}
     ${error && html`<p class="message error apps-status-line" role="alert">${consoleErrorText(error)}</p>`}
   </div>`;
@@ -298,7 +340,7 @@ function GuideMePanel({ item, action = null, token, setupStatus = null, onRechec
   </div>`;
 }
 
-function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, busyAny, onBusyChange, setupStatus = null }) {
+function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, onConsoleDone = null, onConsoleOutcome = null, busyAny, onBusyChange, setupStatus = null }) {
   const action = item.action;
   if (!action) {
     if (!canShowAllReady(item)) return null;
@@ -313,7 +355,7 @@ function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, bu
   if (action.kind === "console") {
     return html`<div class="apps-step-group">
       <${ConsoleStep} item=${item} action=${action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
-        token=${token} onDone=${onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} />
+        token=${token} onDone=${onConsoleDone || onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} onOutcome=${onConsoleOutcome} />
       <${GuideMePanel} item=${item} action=${action} token=${token} setupStatus=${setupStatus} onRecheck=${onRecheck} scopePrefix="details-" />
     </div>`;
   }
@@ -635,15 +677,17 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
   const [checkError, setCheckError] = useState(null);
   const [open, setOpen] = useState(Boolean(given.defaultOpen));
   const [asking, setAsking] = useState([]);   // UX-T23: the questions open in the Codex ACP panel (acp.js); the last one has the main button
+  const [consoleDone, setConsoleDone] = useState(null);
   const item = asking.length ? { ...given, primary: asking[asking.length - 1], asking: true } : given;
 
-  async function recheck() {
+  async function runCheck() {
     if (checking) return null;
     setChecking(true);
     setCheckError(null);
     try {
       const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/check?retry=1`, token, {});   // GUI5-T54b: the person asked again
       onRowUpdated(updated);
+      if (onActivationsChanged) onActivationsChanged();
       return updated;
     } catch (failure) {
       setCheckError(asError(failure));
@@ -651,6 +695,11 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
     } finally {
       setChecking(false);
     }
+  }
+
+  function recheck() {
+    setConsoleDone(null);
+    return runCheck();
   }
 
   async function probe() {
@@ -693,10 +742,11 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
       ${defaultModelEffort(item, composerOptions) && html`<span class="apps-simple-default">${defaultModelEffort(item, composerOptions)}</span>`}
       ${hasQuickConsole && html`<div class="apps-simple-guided">
         <${ConsoleStep} item=${item} action=${item.action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
-          token=${token} onDone=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
-          compact=${true} showTechnical=${false} />
+          token=${token} onDone=${runCheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
+          compact=${true} showTechnical=${false} onOutcome=${setConsoleDone} />
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
+      ${consoleDone && !hasQuickConsole && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} />`}
       ${quickGuide && html`<div class="apps-simple-guided">
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
@@ -736,7 +786,8 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
         </dl>
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
         ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${detailsItem} allowLaunch=${allowLaunch}
-          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
+          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} onConsoleDone=${runCheck} onConsoleOutcome=${setConsoleDone} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
+        ${!simple && consoleDone && item.action?.kind !== "console" && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} />`}
         ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
@@ -1131,6 +1182,7 @@ export function AppsView({ token }) {
     try {
       const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check?retry=1`, token, {});
       handleRowUpdated(updated);
+      reloadActivations();
       return updated;
     } catch (_) {
       return null;

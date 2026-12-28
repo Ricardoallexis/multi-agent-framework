@@ -80,6 +80,57 @@ NPM_FAILURES: tuple[tuple[str, str, re.Pattern], ...] = (
                 r"\bproxy\b|SELF_SIGNED_CERT|UNABLE_TO_VERIFY_LEAF_SIGNATURE|CERT_[A-Z_]+|ERR_SOCKET_TIMEOUT", re.I)),
 )
 NPM_DETAIL_LIMIT = 1000
+LANGUAGE_ENV = "MAF_SETUP_LANGUAGE"
+
+_NPM_FAILURES_ES = {
+    "npm_missing": "npm no está instalado ni en PATH. Instala Node.js (que incluye npm) y vuelve a intentarlo.",
+    "permissions": "npm no tuvo permiso para escribir donde instala los paquetes globales. Revisa los permisos de la carpeta.",
+    "package_not_found": "npm no encontró el paquete. Revisa el nombre del paquete en la fuente de arriba.",
+    "network": "npm no pudo conectar con el registro. Revisa la red, el proxy y los certificados.",
+}
+
+_CONSOLE_TEXT = {
+    "en": {
+        "source": "Source ({source_date}): {source}",
+        "command": "Command: {command}",
+        "what_to_do": {
+            "install": "What to do: press Enter to start installing, follow any prompts in this window, and wait until it finishes.",
+            "login": "What to do: press Enter to start signing in, complete sign-in in your browser or here, and wait until this window says it finished.",
+            "notice": "What to do: press Enter to open Antigravity (agy), read and accept its notice, then close it.",
+        },
+        "how_to_know": "How to know when it finishes: wait until this window says “Finished. You can close this window now.”",
+        "start_prompt": "Press Enter to start, or close this window to cancel... ",
+        "missing_tool": "{tool} is not on PATH. Install the prerequisite and try again.",
+        "claude_verified": "Claude publisher signature verified.",
+        "claude_unverified": "Claude publisher signature could not be verified. Check the official installer before use.",
+        "finished_ok": "Finished. You can close this window now. Return to the app — it will check automatically.",
+        "finished_problem": "Finished with a problem. You can close this window now and check the app to see what is still needed.",
+        "close_prompt": "You can close this window now (or press Enter)... ",
+        "detail_heading": "Technical detail:",
+    },
+    "es": {
+        "source": "Fuente ({source_date}): {source}",
+        "command": "Comando: {command}",
+        "what_to_do": {
+            "install": "Qué hacer: pulsa Enter para empezar a instalar, sigue los avisos que salgan aquí y espera a que termine.",
+            "login": "Qué hacer: pulsa Enter para iniciar sesión, complétala en tu navegador o aquí y espera a que esta ventana avise que terminó.",
+            "notice": "Qué hacer: pulsa Enter para abrir Antigravity (agy), lee y acepta su aviso y luego ciérralo.",
+        },
+        "how_to_know": "Cómo saber que terminó: espera hasta que esta ventana diga «Terminó. Ya puedes cerrar esta ventana.»",
+        "start_prompt": "Pulsa Enter para empezar, o cierra esta ventana para cancelar... ",
+        "missing_tool": "{tool} no está en PATH. Instala el requisito previo y vuelve a intentarlo.",
+        "claude_verified": "Se verificó la firma del editor de Claude.",
+        "claude_unverified": "No se pudo verificar la firma del editor de Claude. Revisa el instalador oficial antes de usarlo.",
+        "finished_ok": "Terminó. Ya puedes cerrar esta ventana. Al cerrarla, la app comprobará sola.",
+        "finished_problem": "Terminó con un problema. Ya puedes cerrar esta ventana y revisar en la app qué falta.",
+        "close_prompt": "Ya puedes cerrar esta ventana (o pulsa Enter)... ",
+        "detail_heading": "Detalle técnico:",
+    },
+}
+
+
+def _normalize_language(language: str | None) -> str:
+    return "es" if isinstance(language, str) and language.strip().lower().startswith("es") else "en"
 
 
 def explain_npm_failure(text: str | None) -> dict:
@@ -95,12 +146,14 @@ def explain_npm_failure(text: str | None) -> dict:
     return {"family": "technical_detail", "message": None, "detail": detail}
 
 
-def _print_npm_failure(text: str | None) -> None:
+def _print_npm_failure(text: str | None, *, language: str = "en") -> None:
+    lang = _normalize_language(language)
     explained = explain_npm_failure(text)
     if explained["message"]:
-        print(explained["message"], flush=True)
+        message = _NPM_FAILURES_ES.get(explained["family"], explained["message"]) if lang == "es" else explained["message"]
+        print(message, flush=True)
     if explained["detail"]:
-        print("Technical detail:\n" + explained["detail"], flush=True)
+        print(_CONSOLE_TEXT[lang]["detail_heading"] + "\n" + explained["detail"], flush=True)
 
 
 def step_plan(app: str, step: str) -> dict:
@@ -113,22 +166,28 @@ def step_plan(app: str, step: str) -> dict:
 
 
 def console_step(app: str, step: str, *, wait=input, run=subprocess.run,
-                 find=launch_safety.find_executable) -> int:
+                 find=launch_safety.find_executable, language: str | None = None) -> int:
     """Run only inside the new console, after the person's Enter key."""
+    lang = _normalize_language(language)
+    texts = _CONSOLE_TEXT[lang]
     plan = step_plan(app, step)
     if plan["command"] is None:
         print(plan["message"], flush=True)
         return 0
     command = plan["command"]
-    print(f"{app} · {step}\nSource ({plan['source_date']}): {plan['source']}", flush=True)
-    print("Command: " + " ".join(command), flush=True)
-    wait("Press Enter to run this command here, or close this window to cancel... ")
+    print(f"{app} · {step}\n" + texts["source"].format(source_date=plan["source_date"], source=plan["source"]), flush=True)
+    print(texts["command"].format(command=" ".join(command)), flush=True)
+    print(texts["what_to_do"][step], flush=True)
+    print(texts["how_to_know"], flush=True)
+    wait(texts["start_prompt"])
     executable = find(command[0])
     if not executable:
         if command[0] == "npm":
-            print(NPM_FAILURES[0][1], flush=True)
+            print(_NPM_FAILURES_ES["npm_missing"] if lang == "es" else NPM_FAILURES[0][1], flush=True)
         else:
-            print(f"{command[0]} is not on PATH. Install the prerequisite and try again.", flush=True)
+            print(texts["missing_tool"].format(tool=command[0]), flush=True)
+        print(texts["finished_problem"], flush=True)
+        wait(texts["close_prompt"])
         return 1
     # Sources are official package installs (winget/npm), official CLI subcommands and, only
     # where the vendor documents no package, the vendor's own install script from its official
@@ -142,7 +201,7 @@ def console_step(app: str, step: str, *, wait=input, run=subprocess.run,
     if captured:
         errors = getattr(result, "stderr", None)
         if exit_code != 0:
-            _print_npm_failure(errors)
+            _print_npm_failure(errors, language=lang)
         elif errors:
             print(errors, flush=True)
     if app == "claude" and step == "install" and exit_code == 0:
@@ -159,17 +218,16 @@ def console_step(app: str, step: str, *, wait=input, run=subprocess.run,
             exit_code = verified.returncode
         else:
             exit_code = 1
-        print("Claude publisher signature verified." if exit_code == 0 else
-              "Claude publisher signature could not be verified. Check the official installer before use.", flush=True)
-    print(f"Command finished (exit {exit_code}). Return to the app to recheck.", flush=True)
-    wait("Press Enter to close this window... ")
+        print(texts["claude_verified"] if exit_code == 0 else texts["claude_unverified"], flush=True)
+    print(texts["finished_ok"] if exit_code == 0 else texts["finished_problem"], flush=True)
+    wait(texts["close_prompt"])
     return exit_code
 
 
 def guide_step(app: str, step: str, *, launcher=subprocess.Popen,
                detector=detect, system: str | None = None, policy: Any = None,
                evidence: Any = None, context: str = "packaged_process",
-               background: bool = False) -> dict:
+               background: bool = False, language: str | None = None) -> dict:
     """Open a console and remeasure with INS-T02 once the person closes it.
 
     By default this waits for the close, as the CLI expects. With
@@ -191,12 +249,12 @@ def guide_step(app: str, step: str, *, launcher=subprocess.Popen,
     handed_over = False
     try:
         if not background:
-            return _open_and_recheck(plan, launcher=launcher, detector=detector, context=context)
+            return _open_and_recheck(plan, launcher=launcher, detector=detector, context=context, language=language)
         console_id = uuid4().hex
         _set_state({"console_id": console_id, "app": app, "step": step, "state": "open",
                     "console_exit_code": None, "recheck": None, "reason": None})
         try:
-            handle, child = _open_console(plan, launcher)
+            handle, child = _open_console(plan, launcher, language=language)
         except Exception:
             _set_state({"state": "failed", "reason": "launch_failed"})
             raise
@@ -224,7 +282,7 @@ def _set_state(values: dict) -> None:
         _console_state = {**(_console_state or {}), **values} if "console_id" not in values else dict(values)
 
 
-def _open_console(plan: dict, launcher):
+def _open_console(plan: dict, launcher, *, language: str | None = None):
     """Write the before-action evidence and open the console; returns the open file and the child."""
     app, step = plan["app"], plan["step"]
     folder = Path(os.environ.get("LOCAL_DIR") or LOCAL_ROOT).resolve() / "setup-evidence"
@@ -237,6 +295,7 @@ def _open_console(plan: dict, launcher):
     package_root = str(Path(__file__).resolve().parents[2])
     env = launch_safety.launch_environment()
     env["PYTHONPATH"] = os.pathsep.join(filter(None, (package_root, env.get("PYTHONPATH"))))
+    env[LANGUAGE_ENV] = _normalize_language(language)
     handle = destination.open("x", encoding="utf-8")
     try:
         handle.write(json.dumps({"before_action": plan}, ensure_ascii=False) + "\n")
@@ -259,8 +318,8 @@ def _wait_and_recheck(plan: dict, handle, child, detector, context: str) -> dict
     return {"plan": plan, "console_exit_code": exit_code, "recheck": report}
 
 
-def _open_and_recheck(plan: dict, *, launcher, detector, context: str) -> dict:
-    handle, child = _open_console(plan, launcher)
+def _open_and_recheck(plan: dict, *, launcher, detector, context: str, language: str | None = None) -> dict:
+    handle, child = _open_console(plan, launcher, language=language)
     return _wait_and_recheck(plan, handle, child, detector, context)
 
 
@@ -283,7 +342,7 @@ def _wait_in_background(plan: dict, handle, child, detector, context: str, conso
 def _main(argv: list[str]) -> int:
     if len(argv) != 3 or argv[0] != "--console":
         raise ValueError("Console helper accepts only a fixed app and step")
-    return console_step(argv[1], argv[2])
+    return console_step(argv[1], argv[2], language=os.environ.get(LANGUAGE_ENV))
 
 
 if __name__ == "__main__":

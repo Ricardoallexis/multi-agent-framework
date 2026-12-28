@@ -41,8 +41,8 @@ def component_module(tmp_path):
     source = source.replace("export function AppsView(", "function AppsView(")
     prefix = f"""
 import {{ html }} from {json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())};
-import {{ t }} from {json.dumps((STATIC_DIR / "js" / "i18n.js").as_uri())};
-import {{ buildAppsView, canShowAllReady, defaultModelEffort, effortCheckModels, groupModelsByType }} from {json.dumps((APPS / "model.js").as_uri())};
+import {{ currentLanguage, t }} from {json.dumps((STATIC_DIR / "js" / "i18n.js").as_uri())};
+import {{ buildAppsView, canShowAllReady, consoleOutcome, defaultModelEffort, effortCheckModels, groupModelsByType }} from {json.dumps((APPS / "model.js").as_uri())};
 const useState = (initial) => {{
   const value = globalThis.__states[globalThis.__hook++];
   return [value === undefined ? initial : value, () => {{}}];

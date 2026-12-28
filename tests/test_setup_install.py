@@ -207,3 +207,23 @@ def test_cli_subcommands_reach_guided_step(monkeypatch, capsys):
     assert json.loads(capsys.readouterr().out) == {"ok": True}
     with pytest.raises(SystemExit):
         cli.build_parser().parse_args(["setup", "install", "agy"])
+
+
+def test_console_supports_spanish_instructions_with_unchanged_command(monkeypatch, capsys):
+    events = []
+    monkeypatch.setattr(guided.launch_safety, "launch_environment", lambda: {"SAFE": "1"})
+
+    def wait(message):
+        events.append(("enter", message, capsys.readouterr().out))
+
+    def run(argv, **kwargs):
+        events.append(("run", argv, kwargs))
+        return SimpleNamespace(returncode=0)
+
+    assert guided.console_step(
+        "codex", "login", wait=wait, run=run, find=lambda _: "C:/fake/codex.exe", language="es"
+    ) == 0
+    assert events[0][0] == "enter" and events[1][0] == "run" and events[2][0] == "enter"
+    assert events[1][1] == ["C:/fake/codex.exe", "login"]
+    assert "Qué hacer:" in events[0][2] and "Cómo saber que terminó:" in events[0][2]
+    assert "Ya puedes cerrar esta ventana" in events[2][2] and "Ya puedes cerrar esta ventana" in events[2][1]
