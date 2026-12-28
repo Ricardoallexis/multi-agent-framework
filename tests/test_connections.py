@@ -323,3 +323,221 @@ def test_the_history_choice_is_saved_without_a_consent_and_closes_the_live_conve
     assert client.get("/gui/api/connections/codex_acp/consent?bundle=b", headers=headers).json()["keep_history"] is True
     off = client.put(path, headers=headers, json={"bundle": "b", "keep_history": False}).json()
     assert off["keep_history"] is False and off["configured"] is False and closed == ["office/area", "office/area"]
+
+
+def test_copilot_live_account_quota_verifies_session_and_rejects_stale_failed_or_unentitled(tmp_path, monkeypatch):
+    """USO-T16 (F1): live ``copilot_account_quota`` proves session like ``copilot_cache``, never enabling or unpausing."""
+    from multiagent.executors.copilot import CopilotAdapter
+    from multiagent.executors.registry import ExecutorRegistry
+    from multiagent.services import ExecutorServices
+    from multiagent.services import usage as usage_module
+    from multiagent.sessions import live_quota
+    from session_fixtures import make_services, make_stores
+
+    now = datetime(2026, 11, 20, 12, tzinfo=timezone.utc)
+    reset = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    stores = make_stores(tmp_path)
+    cache_file = tmp_path / "copilot-user-cache.json"
+    services = make_services(stores, apps_signals_real=True, usage_copilot_cache_file=cache_file)
+    try:
+        services.usage.clock = lambda: now
+        services.connections.clock = lambda: now
+        services.connections.detector = lambda **kw: {"contexts": {"packaged_process": {"apps": [
+            {"app": "copilot", "detection": "detected", "version": "1.0.0", "session": {"state": "unknown"}}]}}}
+        monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name) if name == "copilot" else None)
+
+        live = live_quota.CopilotQuota(now, reset, 100, 60, 60, False, False, now)
+        services.usage.copilot_runner = lambda exe, at: (live, None)
+
+        # Recent live quota does not activate an unactivated executor.
+        disabled = services.connections.check("copilot_cli")
+        assert (disabled["session"], disabled["verification"]) == ("signed_in", "verified")
+        assert (disabled["enabled"], disabled["reason"], disabled["available"]) == (False, "disabled", False)
+        assert services.executor_activations.active_ids() == []
+
+        # Enable copilot_cli in the registry (simulating active state without touching executors.py).
+        evidence = {"status": "supported", "source": "test fixture", "provenance": "test",
+                    "scope": "copilot_cli", "observed_at": "2026-11-20", "values": ["copilot-model"]}
+        config = {"version": 1, "executors": {"copilot_cli": {
+            "surface": "copilot_cli", "adapter_id": "copilot_cli", "enabled": True, "model_support": evidence}}}
+        paused_flag = {"reason": None}
+        services.executors = ExecutorServices(services, registry=ExecutorRegistry(config, [CopilotAdapter()]))
+        original_status = services.executors.status
+        services.executors.status = lambda: {
+            "executors": [{**item, "pause_reason": paused_flag["reason"], "paused_until": "2026-11-20T13:00:00Z" if paused_flag["reason"] else None}
+                          for item in original_status()["executors"]]
+        }
+
+        ready = services.connections.check("copilot_cli")
+        assert (ready["session"], ready["verification"], ready["reason"], ready["available"]) == (
+            "signed_in", "verified", None, True)
+        assert "session_note" not in ready
+        assert ready["quota"]["observed_at"] == "2026-11-20T12:00:00Z"
+
+        # Unlimited live quota (status == "partial") and reached monthly limit both count as verified session.
+        services.usage._copilot_live_cache = None
+        services.usage.copilot_runner = lambda exe, at: (
+            live_quota.CopilotQuota(now, reset, None, None, None, True, False, now), None)
+        unlimited = services.connections.check("copilot_cli")
+        assert (unlimited["session"], unlimited["verification"], unlimited["reason"], unlimited["available"]) == (
+            "signed_in", "verified", None, True)
+
+        services.usage._copilot_live_cache = None
+        services.usage.copilot_runner = lambda exe, at: (
+            live_quota.CopilotQuota(now, reset, 100, 0, 0, False, False, now), None)
+        limited = services.connections.check("copilot_cli")
+        assert (limited["session"], limited["verification"], limited["reason"], limited["available"]) == (
+            "signed_in", "verified", "limit_reached", False)
+        assert limited["limit"]["code"] == "limit_reached"
+
+        # A pause is never cleared by live quota.
+        services.usage._copilot_live_cache = None
+        services.usage.copilot_runner = lambda exe, at: (live, None)
+        paused_flag["reason"] = "plan_limit"
+        paused = services.connections.check("copilot_cli")
+        assert (paused["reason"], paused["available"]) == ("quota_paused", False)
+        paused_flag["reason"] = None
+
+        # Existing copilot_cache source still verifies session when live fails.
+        cache_file.write_text(
+            '{"retrievedAt":"2026-11-20T10:00:00Z","response":{"quota_reset_date_utc":"2026-12-01T00:00:00Z",'
+            '"quota_snapshots":{"premium_interactions":{"entitlement":100,"remaining":40,"percent_remaining":40}}}}',
+            encoding="utf-8",
+        )
+        services.usage._copilot_live_cache = None
+        services.usage.copilot_runner = lambda exe, at: (None, "source_unavailable: copilot live quota failed")
+        from_cache = services.connections.check("copilot_cli")
+        assert (from_cache["session"], from_cache["verification"], from_cache["reason"], from_cache["available"]) == (
+            "signed_in", "verified", None, True)
+
+        # Failed live quota + stale previous-month cache stays unverified / sign-in needed.
+        cache_file.write_text(
+            '{"retrievedAt":"2026-10-20T10:00:00Z","response":{"quota_reset_date_utc":"2026-11-01T00:00:00Z",'
+            '"quota_snapshots":{"premium_interactions":{"entitlement":100,"remaining":40,"percent_remaining":40}}}}',
+            encoding="utf-8",
+        )
+        services.usage._copilot_live_cache = None
+        services.usage.copilot_runner = lambda exe, at: (None, "source_unavailable: copilot live quota failed")
+        failed = services.connections.check("copilot_cli")
+        assert (failed["session"], failed["verification"], failed["reason"], failed["available"]) == (
+            "unknown", "unverified", "session_unverifiable", False)
+
+        # Unentitled / other-account reply (hasQuota=False) stays sign-in needed.
+        import json
+        raw_no_quota = json.dumps({"jsonrpc": "2.0", "id": 1, "result": {"quotaSnapshots": {"premium_interactions": {
+            "hasQuota": False, "isUnlimitedEntitlement": False, "entitlementRequests": 100,
+            "usedRequests": 0, "remainingPercentage": 100, "resetDate": "2026-12-01T00:00:00Z"}}}}).encode("utf-8")
+        wire = b"Content-Length: " + str(len(raw_no_quota)).encode() + b"\r\n\r\n" + raw_no_quota
+        services.usage._copilot_live_cache = None
+        services.usage.copilot_runner = lambda exe, at: live_quota.parse_copilot_output(wire, at)
+        other_account = services.connections.check("copilot_cli")
+        assert (other_account["session"], other_account["verification"], other_account["reason"], other_account["available"]) == (
+            "unknown", "unverified", "session_unverifiable", False)
+
+        # Synthetic not_available or window_reset quota entries with copilot_account_quota source do not verify session.
+        services.usage.plans = lambda: {"apps": [{"app": "copilot", "status": "not_available", "windows": [],
+                                                  "source": {"kind": "copilot_account_quota", "observed_at": "2026-11-20T12:00:00Z"}}]}
+        assert services.connections.check("copilot_cli")["reason"] == "session_unverifiable"
+        services.usage.plans = lambda: {"apps": [{"app": "copilot", "status": "partial",
+                                                  "windows": [{"window": "monthly", "state": "window_reset", "used_percent": None,
+                                                               "resets_at": "2026-11-01T00:00:00Z"}],
+                                                  "source": {"kind": "copilot_account_quota", "observed_at": "2026-10-20T12:00:00Z"}}]}
+        assert services.connections.check("copilot_cli")["reason"] == "session_unverifiable"
+    finally:
+        services.runs.close()
+
+
+def test_agy_notice_accepted_from_activation_or_settings_never_activates_or_unpauses(tmp_path):
+    """USO-T16 (F2): one helper answers notice acceptance from settings or GUI activation across all three sites."""
+    from multiagent.executors.antigravity import NOTICE_ID
+    from multiagent.services.connections import settings_notice
+    from session_fixtures import make_services, make_stores
+
+    services = make_services(make_stores(tmp_path))
+    try:
+        assert services.settings.antigravity_notice_accepted == ""
+        services.connections.detector = lambda **kw: {"contexts": {"packaged_process": {"apps": [
+            {"app": app, "detection": "detected", "path": f"C:\\synthetic\\{app}.exe", "version": "1.2.3",
+             "session": {"state": "unknown" if app in {"copilot", "agy"} else "signed_in"}}
+            for app in ("claude", "codex", "copilot", "agy")]}}}
+        services.connections.require_discovery_consent = True
+        services.usage.plans = lambda: {"apps": [{"app": "antigravity", "status": "ok", "windows": [
+            {"window": "weekly", "group": "Gemini", "used_percent": 10, "resets_at": "2026-12-01T00:00:00Z"}]}]}
+
+        # Before activation and without setting: unsearched and searched both report notice_accepted=False.
+        assert settings_notice(services.settings, services.executor_activations) is False
+        unsearched_before = services.connections.check("antigravity_cli")
+        assert (unsearched_before["discovery"], unsearched_before["notice_accepted"], unsearched_before["enabled"]) == (
+            "consent_required", False, False)
+        assert (unsearched_before["reason"], unsearched_before["available"]) == ("consent_required", False)
+
+        services.connections.set_discovery("accepted", measure=False)
+        before = services.connections.check("antigravity_cli")
+        assert (before["notice_accepted"], before["enabled"], before["reason"], before["missing_step"], before["available"]) == (
+            False, False, "notice_not_accepted", "enable", False)
+
+        # Activate agy via GUI flow: notice is accepted through activation, with setting still empty.
+        asked = services.executor_activations.request("antigravity_cli")
+        services.user_approvals.decide(asked["approval_id"], "approve")
+        services.executor_activations.activate("antigravity_cli", asked["approval_id"])
+
+        assert services.settings.antigravity_notice_accepted == ""
+        assert settings_notice(services.settings) is False
+        assert settings_notice(services.settings, services.executor_activations) is True
+
+        ready = services.connections.check("antigravity_cli")
+        assert (ready["notice_accepted"], ready["enabled"], ready["session"], ready["reason"], ready["available"]) == (
+            True, True, "signed_in", None, True)
+
+        # Unreadable/mismatched activation notice stays False; active agy without quota shows usage_unavailable, never notice_not_accepted.
+        assert settings_notice(services.settings, SimpleNamespace(notice_accepted=lambda _id: "agy-third-party-notice/0")) is False
+        assert settings_notice(services.settings, SimpleNamespace(notice_accepted=lambda _id: (_ for _ in ()).throw(RuntimeError("boom")))) is False
+        services.usage.plans = lambda: {"apps": [{"app": "antigravity", "status": "not_available", "windows": []}]}
+        no_usage = services.connections.check("antigravity_cli")
+        assert (no_usage["notice_accepted"], no_usage["enabled"], no_usage["reason"], no_usage["available"]) == (
+            True, True, "usage_unavailable", False)
+        services.usage.plans = lambda: {"apps": [{"app": "antigravity", "status": "ok", "windows": [
+            {"window": "weekly", "group": "Gemini", "used_percent": 10, "resets_at": "2026-12-01T00:00:00Z"}]}]}
+
+        # Quota pause on an active agy stays quota_paused (never unpaused by notice acceptance).
+        real_status = services.executors.status
+        services.executors.status = lambda: {"executors": [
+            {**item, "pause_reason": "plan_limit", "paused_until": "2026-12-01T00:00:00Z"}
+            if item["executor_id"] == "antigravity_cli" else item
+            for item in real_status()["executors"]]}
+        quota_paused = services.connections.check("antigravity_cli")
+        assert (quota_paused["notice_accepted"], quota_paused["reason"], quota_paused["available"]) == (
+            True, "quota_paused", False)
+        services.executors.status = real_status
+
+        # Even if discovery consent is withdrawn (_unsearched path), active GUI activation keeps notice_accepted=True.
+        services.connections.set_discovery("declined", measure=False)
+        unsearched_active = services.connections.check("antigravity_cli")
+        assert (unsearched_active["discovery"], unsearched_active["notice_accepted"], unsearched_active["enabled"]) == (
+            "consent_required", True, True)
+        assert (unsearched_active["reason"], unsearched_active["available"]) == (None, True)
+
+        # Pausing via stop_all drops active notice acceptance and is never cleared by checking connections.
+        services.executors.background = SimpleNamespace(active=lambda: [], cancel=lambda task_id: False)
+        services.executor_activations.stop_all()
+        assert services.executor_activations._read()["antigravity_cli"]["paused"] is not None
+        assert settings_notice(services.settings, services.executor_activations) is False
+        unsearched_paused = services.connections.check("antigravity_cli")
+        assert (unsearched_paused["notice_accepted"], unsearched_paused["enabled"], unsearched_paused["available"]) == (
+            False, False, False)
+
+        services.connections.set_discovery("accepted", measure=False)
+        paused = services.connections.check("antigravity_cli")
+        assert (paused["notice_accepted"], paused["enabled"], paused["reason"], paused["available"]) == (
+            False, False, "notice_not_accepted", False)
+        assert services.executor_activations._read()["antigravity_cli"]["paused"] is not None
+
+        # Setting antigravity_notice_accepted alone gives notice_accepted=True but never activates or unpauses.
+        services.settings.antigravity_notice_accepted = NOTICE_ID
+        assert settings_notice(services.settings, services.executor_activations) is True
+        with_setting = services.connections.check("antigravity_cli")
+        assert (with_setting["notice_accepted"], with_setting["enabled"], with_setting["reason"], with_setting["available"]) == (
+            True, False, "disabled", False)
+        assert services.executor_activations.active_ids() == []
+    finally:
+        services.runs.close()

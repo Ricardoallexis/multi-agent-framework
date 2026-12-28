@@ -393,6 +393,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- USO-T16: Copilot counts as signed in when its live account quota was just read, not only from its cache, and Antigravity honors the notice accepted when it was activated on screen. Neither one activates an app or lifts a pause.
 - OFA-T14: Offices made from a draft, and offices whose steps name no routing profile, can be launched again: automatic effort is only sent for steps that accept it. A refused launch now says so in one sentence, keeps the server reason under "Details", and no longer shows "Ready".
 - UX-T31: Drafts prepared by an app no longer leave technical rows in Projects or Sessions: simple mode hides them and advanced mode lists them as "Internal draft".
 - USO-T14: «Usage» reads the Codex and Copilot plan quota live from the installed programs, without spending any of it, and falls back to what each app saved when a live reading fails. Each reading has a time and size limit, runs in an empty folder and is kept for a minute. The windows of Antigravity stand under the name of their model group, and sources and notes are said in words in both languages.

@@ -99,8 +99,16 @@ HELP_READ_COMMAND = ("--help",)
 _HELP_VERSION = re.compile(r"[0-9A-Za-z][0-9A-Za-z.+-]{0,63}")
 
 
-def settings_notice(settings: Any) -> bool:
-    return getattr(settings, "antigravity_notice_accepted", None) == NOTICE_ID
+def settings_notice(settings: Any, activations: Any = None) -> bool:
+    """True when Antigravity's third-party notice is accepted in settings or in an active GUI activation."""
+    if getattr(settings, "antigravity_notice_accepted", None) == NOTICE_ID:
+        return True
+    if activations is None:
+        return False
+    try:
+        return activations.notice_accepted("antigravity_cli") == NOTICE_ID
+    except Exception:  # noqa: BLE001 - unreadable activation state counts as not accepted
+        return False
 
 
 def _is_windows() -> bool:
@@ -1288,7 +1296,6 @@ class ConnectionServices:
                 row["acp_probe"] = dict(self._acp_probe_result)
             return
         app = APPS[identifier]
-        settings = self._services.settings
         if not self.discovery_allowed():
             self._unsearched(row, app)
             return
@@ -1331,7 +1338,7 @@ class ConnectionServices:
         row["enabled"] = bool(state and state["enabled"])
         if app == "agy":
             row["notice_id"] = NOTICE_ID
-            row["notice_accepted"] = settings.antigravity_notice_accepted == NOTICE_ID
+            row["notice_accepted"] = self._agy_notice_accepted()
         if fact.get("detection") == "timed_out":
             row["reason"] = "detection_timed_out"       # GUI5-T54b: nothing is known about the app: not «disabled», not «missing»
         elif row["installed"] is False:
@@ -1352,6 +1359,10 @@ class ConnectionServices:
             row["reason"] = "version_check_failed"
         self._quota(row, app, plans)
 
+    def _agy_notice_accepted(self) -> bool:
+        """One check for agy notice acceptance across measured and unsearched connection rows."""
+        return settings_notice(self._services.settings, getattr(self._services, "executor_activations", None))
+
     def _unsearched(self, row: dict[str, Any], app: str) -> None:
         """The row of an app nobody looked for yet: nothing was measured, and nothing is claimed.
 
@@ -1368,7 +1379,7 @@ class ConnectionServices:
         row["enabled"] = activated
         if app == "agy":
             row["notice_id"] = NOTICE_ID
-            row["notice_accepted"] = settings_notice(self._services.settings)
+            row["notice_accepted"] = self._agy_notice_accepted()
         if not activated:
             row["reason"] = CONSENT_REQUIRED
 
@@ -1393,16 +1404,21 @@ class ConnectionServices:
             for item in entry.get("windows", [])
         ):
             row["reason"] = "quota_paused"
-        # CUO-T01: the cache is a session signal and a hard premium-interaction limit.
+        # CUO-T01 / USO-T16: live account quota or fresh cache proves the Copilot session and hard limit.
         if app == "copilot":
-            cache = (entry.get("source") or {}).get("kind") == "copilot_cache"
-            if cache:
+            source_kind = (entry.get("source") or {}).get("kind")
+            monthly = next((item for item in entry.get("windows", []) if item.get("window") == "monthly"), None)
+            quota_verified = (
+                source_kind in {"copilot_cache", "copilot_account_quota"}
+                and entry.get("status") in {"ok", "partial"}
+                and (monthly is None or monthly.get("state") != "window_reset")
+            )
+            if quota_verified:
                 row["verification"] = "verified"
                 row["session"] = "signed_in"
                 row.pop("session_note", None)
                 if row["reason"] == "session_unverifiable":
                     row["reason"] = None
-                monthly = next((item for item in entry.get("windows", []) if item.get("window") == "monthly"), None)
                 if monthly and monthly.get("state") == "limit_reached":
                     row["limit"] = {"code": "limit_reached", "resets_at": monthly.get("resets_at"),
                                     "target": "copilot_cli", "suggestions": []}
