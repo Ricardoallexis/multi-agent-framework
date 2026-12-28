@@ -106,8 +106,8 @@ function technicalPlanFor(item, action, setupStatus) {
   return { commandText, source, sourceDate };
 }
 
-function ConsoleOutcome({ ranStep, result, label }) {
-  const outcome = consoleOutcome(ranStep, result, result?.recheckRow || null, label);
+function ConsoleOutcome({ ranStep, result, label, activation = null }) {
+  const outcome = consoleOutcome(ranStep, result, result?.recheckRow || null, label, activation);
   if (!outcome) return null;
   const statusClass = outcome.tone === "ok"
     ? "message ok apps-status-line"
@@ -125,7 +125,7 @@ function ConsoleOutcome({ ranStep, result, label }) {
   </div>`;
 }
 
-function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true, onOutcome = null }) {
+function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true, onOutcome = null, activation = null }) {
   const [phase, setPhase] = useState("idle"); // idle | confirm | running | checking
   const [result, setResult] = useState(null);
   const [ranStep, setRanStep] = useState(null);   // EXA-T05: the step that was launched, whatever the row says afterwards
@@ -250,7 +250,7 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
           ? html`<a href=${sourceHref}>${tech.source}</a>` : tech.source}${tech.sourceDate ? ` (${tech.sourceDate})` : ""}</p>`}
       </div>
     </details>`}
-    ${result && html`<${ConsoleOutcome} ranStep=${ranStep} result=${result} label=${item.label} />`}
+    ${result && html`<${ConsoleOutcome} ranStep=${ranStep} result=${result} label=${item.label} activation=${activation} />`}
     ${showSignInAfterConsole(ranStep, result) && html`<p class="apps-step-text">${t("ext.apps.install.sign_in_yourself")}</p>`}
     ${error && html`<p class="message error apps-status-line" role="alert">${consoleErrorText(error)}</p>`}
   </div>`;
@@ -353,9 +353,10 @@ function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, on
     </div>`;
   }
   if (action.kind === "console") {
+    const serverActivation = item.serverActivation !== undefined ? item.serverActivation : (item.activation || null);
     return html`<div class="apps-step-group">
       <${ConsoleStep} item=${item} action=${action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
-        token=${token} onDone=${onConsoleDone || onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} onOutcome=${onConsoleOutcome} />
+        token=${token} onDone=${onConsoleDone || onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} onOutcome=${onConsoleOutcome} activation=${serverActivation} />
       <${GuideMePanel} item=${item} action=${action} token=${token} setupStatus=${setupStatus} onRecheck=${onRecheck} scopePrefix="details-" />
     </div>`;
   }
@@ -514,7 +515,7 @@ function ActivationPanel({ item, token, onChanged, simple = false }) {
       ${can("activate") && html`<button type="button" class=${actionClass(item, "activate")} disabled=${busy} ...${helpFor("apps.activate", { scope })}
         onClick=${openNote}>${phase === "requesting" ? t("ext.apps.activation.preparing") : t("ext.apps.activation.activate")}</button>
       <${Help} topic="apps.activate" compact=${true} scope=${scope} />`}
-      ${can("review") && html`<button type="button" class=${simple ? "btn secondary" : actionClass(item, "activate")} disabled=${busy} ...${helpFor("apps.paused", { scope: scope + "-review" })}
+      ${can("review") && html`<button type="button" class=${actionClass(item, "activate")} disabled=${busy} ...${helpFor("apps.paused", { scope: scope + "-review" })}
         onClick=${openNote}>${phase === "requesting" ? t("ext.apps.activation.preparing") : simple ? t("ext.apps.step.resume") : t("ext.apps.activation.review_activate")}</button>`}
       ${!simple && can("deactivate") && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("apps.deactivate", { scope })}
         onClick=${turnOff}>${phase === "working" ? t("ext.apps.activation.deactivating") : t("ext.apps.activation.deactivate")}</button>
@@ -678,23 +679,39 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
   const [open, setOpen] = useState(Boolean(given.defaultOpen));
   const [asking, setAsking] = useState([]);   // UX-T23: the questions open in the Codex ACP panel (acp.js); the last one has the main button
   const [consoleDone, setConsoleDone] = useState(null);
+  const pendingChecks = useRef(0);
+  const latestCheck = useRef(0);
   const item = asking.length ? { ...given, primary: asking[asking.length - 1], asking: true } : given;
 
-  async function runCheck() {
-    if (checking) return null;
+  async function runChecking(work, current = () => true) {
+    pendingChecks.current += 1;
     setChecking(true);
     setCheckError(null);
     try {
-      const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/check?retry=1`, token, {});   // GUI5-T54b: the person asked again
-      onRowUpdated(updated);
-      if (onActivationsChanged) onActivationsChanged();
+      const updated = await work();
+      if (current()) onRowUpdated(updated);
       return updated;
     } catch (failure) {
-      setCheckError(asError(failure));
+      if (current()) setCheckError(asError(failure));
       return null;
     } finally {
-      setChecking(false);
+      pendingChecks.current = Math.max(0, pendingChecks.current - 1);
+      if (pendingChecks.current === 0) setChecking(false);
     }
+  }
+
+  async function runCheck({ force = false } = {}) {
+    if (checking && !force) return null;
+    const mine = ++latestCheck.current;
+    return runChecking(async () => {
+      const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/check?retry=1`, token, {});   // GUI5-T54b: the person asked again
+      if (mine === latestCheck.current && onActivationsChanged) await onActivationsChanged();
+      return updated;
+    }, () => mine === latestCheck.current);
+  }
+
+  function consoleRecheck() {
+    return runCheck({ force: true });
   }
 
   function recheck() {
@@ -704,34 +721,19 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
 
   async function probe() {
     if (checking) return;
-    setChecking(true);
-    setCheckError(null);
-    try {
-      onRowUpdated(await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/probe`, token, {}));
-    } catch (failure) {
-      setCheckError(asError(failure));
-    } finally {
-      setChecking(false);
-    }
+    await runChecking(() => apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/probe`, token, {}));
   }
 
   // ARR3-T07: a trust decision of the person. The server writes it, records it and tries the connection again.
   async function setTrust(button) {
     if (checking) return;
-    setChecking(true);
-    setCheckError(null);
-    try {
-      onRowUpdated(await apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/tls-trust`, token, { trust: button.trust }));
-    } catch (failure) {
-      setCheckError(asError(failure));
-    } finally {
-      setChecking(false);
-    }
+    await runChecking(() => apiPost(`/gui/api/connections/${encodeURIComponent(item.id)}/tls-trust`, token, { trust: button.trust }));
   }
 
   const simple = mode === "simple";
   const hasQuickConsole = item.action && item.action.kind === "console";
   const quickGuide = item.action?.kind === "guide" && item.simpleStep === "install";
+  const serverActivation = item.serverActivation !== undefined ? item.serverActivation : (item.activation || null);
   // The step that the closed card already shows is repeated in Details with secondary buttons.
   const detailsItem = simple && (hasQuickConsole || quickGuide) ? { ...item, primary: "summary" } : item;
   return html`<li class="apps-card">
@@ -742,11 +744,11 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
       ${defaultModelEffort(item, composerOptions) && html`<span class="apps-simple-default">${defaultModelEffort(item, composerOptions)}</span>`}
       ${hasQuickConsole && html`<div class="apps-simple-guided">
         <${ConsoleStep} item=${item} action=${item.action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
-          token=${token} onDone=${runCheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
-          compact=${true} showTechnical=${false} onOutcome=${setConsoleDone} />
+          token=${token} onDone=${consoleRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
+          compact=${true} showTechnical=${false} onOutcome=${setConsoleDone} activation=${serverActivation} />
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
-      ${consoleDone && !hasQuickConsole && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} />`}
+      ${consoleDone && !hasQuickConsole && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} activation=${serverActivation} />`}
       ${quickGuide && html`<div class="apps-simple-guided">
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
@@ -786,8 +788,8 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
         </dl>
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
         ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${detailsItem} allowLaunch=${allowLaunch}
-          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} onConsoleDone=${runCheck} onConsoleOutcome=${setConsoleDone} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
-        ${!simple && consoleDone && item.action?.kind !== "console" && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} />`}
+          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} onConsoleDone=${consoleRecheck} onConsoleOutcome=${setConsoleDone} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
+        ${!simple && consoleDone && item.action?.kind !== "console" && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} activation=${serverActivation} />`}
         ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
         ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
           token=${token} onChanged=${onActivationChanged} />`}
@@ -1175,14 +1177,14 @@ export function AppsView({ token }) {
   // EXA-T17: a new program file pauses an active executor; only the states are read again (the card already has its row).
   function reloadActivations() {
     const turn = ++asked.current;
-    apiGet("/gui/api/executors/activations", token).then((value) => showActivations(turn, value)).catch(() => {});
+    return apiGet("/gui/api/executors/activations", token).then((value) => showActivations(turn, value)).catch(() => {});
   }
 
   async function recheckById(id) {
     try {
       const updated = await apiPost(`/gui/api/connections/${encodeURIComponent(id)}/check?retry=1`, token, {});
       handleRowUpdated(updated);
-      reloadActivations();
+      await reloadActivations();
       return updated;
     } catch (_) {
       return null;

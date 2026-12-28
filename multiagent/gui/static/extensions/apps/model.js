@@ -105,6 +105,7 @@ export function simpleQuota(quota) {
 function isAgyNoticePending(row, activation = null) {
   if (!row || row.id !== "antigravity_cli" || row.installed === false || row.available === true) return false;
   if (row.session === "signed_out") return false;
+  if (activation && activation.state !== "active") return false;
   const noticePending = row.reason === "notice_not_accepted" || row.notice_accepted === false;
   if (!noticePending) return false;
   return row.session === "signed_in" || activation?.state === "active" || row.enabled === true;
@@ -112,14 +113,14 @@ function isAgyNoticePending(row, activation = null) {
 
 // One word for the closed card and the step that follows it. A row that is not available never reads «Ready»: with no other
 // known cause it needs a session or a key, and its console step sits in «Details».
-function simpleKind(row, activation, limited, acpProbing) {
+function simpleKind(row, activation, limited, acpProbing, serverActivation = activation) {
   if (limited) return "limit";
   if (activation?.state === "paused") return "paused";
   // GUI5-T54b: an app that did not answer in time is neither «not installed» nor «sign in»: nothing is known, so «Retry».
   if (row.detection_timed_out === true) return "timed_out";
   if (row.installed === false || activation?.state === "not_installed") return "install";
   if (acpProbing) return "probe";
-  if (isAgyNoticePending(row, activation)) return "notice";
+  if (isAgyNoticePending(row, serverActivation)) return "notice";
   if (activation?.state === "no_session") return "signin";
   if (activation?.state === "ready") return "activate";
   // A model (local or cloud) that is not available has no session to sign in to: its Details say what is missing.
@@ -127,12 +128,12 @@ function simpleKind(row, activation, limited, acpProbing) {
   return "ready";
 }
 
-export function simpleState(row, activation, limited, acpProbing = false) {
-  return t(`ext.apps.state.${simpleKind(row, activation, limited, acpProbing)}`);
+export function simpleState(row, activation, limited, acpProbing = false, serverActivation = activation) {
+  return t(`ext.apps.state.${simpleKind(row, activation, limited, acpProbing, serverActivation)}`);
 }
 
-export function simpleStep(row, activation, limited, acpProbing = false) {
-  const kind = simpleKind(row, activation, limited, acpProbing);
+export function simpleStep(row, activation, limited, acpProbing = false, serverActivation = activation) {
+  const kind = simpleKind(row, activation, limited, acpProbing, serverActivation);
   if (kind === "paused") return activation.actions?.includes("review") ? "resume" : "";
   if (kind === "activate") return activation.actions?.includes("activate") ? "activate" : "";
   return ["install", "notice", "probe", "signin", "check"].includes(kind) ? kind : "";   // «timed_out»: the card's «Retry» button is the step
@@ -228,8 +229,8 @@ export const advancedStepText = () => t("ext.apps.advanced_step");
 // EJE-T02: «Activar» is not a file edit, so an executor keeps its button in both modes.
 const ADVANCED_STEP_KINDS = ["enable_model"];
 
-export function missingAction(row, kind, setupStatus, mode = "advanced") {
-  const action = advancedAction(row, kind, setupStatus);
+export function missingAction(row, kind, setupStatus, mode = "advanced", activation = null) {
+  const action = advancedAction(row, kind, setupStatus, activation);
   if (mode !== "simple" || !action) return action;
   if (action.kind === "acp_install") return { kind: "advanced_only", title: action.title, text: t("ext.apps.acp.install.advanced_only") };
   if (ADVANCED_STEP_KINDS.includes(action.kind)) return { kind: "advanced_only", title: action.title, text: advancedStepText() };
@@ -251,7 +252,7 @@ export function missingAction(row, kind, setupStatus, mode = "advanced") {
   return action;
 }
 
-function advancedAction(row, kind, setupStatus) {
+function advancedAction(row, kind, setupStatus, activation = null) {
   if (row.available === true) return null;
   const step = row.missing_step;
   if (row.id === ACP_ID && (step === "install" || step === "probe")) {   // ACP-T04: install runs fixed console command; probe stays in acp.js
@@ -259,7 +260,7 @@ function advancedAction(row, kind, setupStatus) {
       ? consoleAction(row, "install", t("ext.apps.acp.install.title"), t("ext.apps.acp.install.detail"), setupStatus)
       : { kind: "acp_probe", title: t("ext.apps.acp.probe.title"), detail: t("ext.apps.acp.probe.detail") };
   }
-  if (isAgyNoticePending(row)) {
+  if (isAgyNoticePending(row, activation)) {
     return consoleAction(row, "notice", t("ext.apps.notice.agy.title"), t("ext.apps.notice.agy.detail"), setupStatus);
   }
   if (step === "install") {
@@ -436,7 +437,7 @@ export function showSignInAfterConsole(ranStep, result) {
 }
 
 // UX-T30: after the visible console closes, only the recheck decides whether the app is ready (never a raw or missing exit code).
-export function consoleOutcome(ranStep, state, updatedRow, label = "") {
+export function consoleOutcome(ranStep, state, updatedRow, label = "", activation = null) {
   if (!state) return null;
   const name = label || updatedRow?.id || t("ext.apps.activation.executor");
   const hasExitCode = typeof state.console_exit_code === "number" && Number.isFinite(state.console_exit_code);
@@ -464,7 +465,7 @@ export function consoleOutcome(ranStep, state, updatedRow, label = "") {
   if (updatedRow.id === ACP_ID && updatedRow.missing_step === "probe") {
     return { tone: ranStep === "install" ? "notice" : "error", text: t("ext.apps.console.outcome.probe", { name }), detailsText };
   }
-  if (isAgyNoticePending(updatedRow) || (updatedRow.id === "antigravity_cli" && updatedRow.installed !== false && updatedRow.reason === "notice_not_accepted")) {
+  if (isAgyNoticePending(updatedRow, activation) || ((!activation || activation.state === "active") && updatedRow.id === "antigravity_cli" && updatedRow.installed !== false && updatedRow.reason === "notice_not_accepted")) {
     return { tone: ranStep === "install" ? "notice" : "error", text: t("ext.apps.console.outcome.notice", { name }), detailsText };
   }
   if (updatedRow.missing_step === "session" || updatedRow.session === "signed_out") {
@@ -742,7 +743,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
       ? limitReachedText(row.limit || row.resets_at || row.paused_until)
       : mode === "simple" ? simpleReasonText(row.reason)
       : (REASONS[row.reason] ? t(REASONS[row.reason]) : row.reason || t("ext.apps.reason.unavailable") + ".");
-  const missing = unsearched || blank || activationPending || savedWhileChecking ? null : missingAction(row, kind, setupStatus, mode);
+  const missing = unsearched || blank || activationPending || savedWhileChecking ? null : missingAction(row, kind, setupStatus, mode, activationRow);
   const action = heldBack && missing?.kind === "enable_executor" ? null : missing;
   const acp = row.id === ACP_ID && !blank ? acpView(row, activationRow) : null;
   const tlsFix = tlsButton(row.tls_fix);
@@ -767,9 +768,9 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
       : blank ? blankText()
       : checking && row.detection_timed_out === true ? t("ext.apps.checking")
       : savedWhileChecking ? chip.label
-      : simpleState(row, view, limited, acpProbing),
+      : simpleState(row, view, limited, acpProbing, activationRow),
     simpleStep: activationPending || unsearched || blank || savedWhileChecking || checking && row.detection_timed_out === true ? ""
-      : simpleStep(row, view, limited, acpProbing) || (heldBack ? "check" : ""),   // Details has «Check again»
+      : simpleStep(row, view, limited, acpProbing, activationRow) || (heldBack ? "check" : ""),   // Details has «Check again»
     simpleQuota: simpleQuota(row.quota),
     missingLine: activationPending ? null : missingSummaryLine(row, action, chip, reasonText),
     chip,
@@ -787,6 +788,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     canProbe: kind === "model",
     acp,
     activation: view,
+    serverActivation: activationRow,
     tlsFix,
     tlsRevert: tlsButton(row.tls_revert),
     executable: kind === "executor" && !blank ? executableView(row) : null,   // EXA-T17

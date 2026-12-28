@@ -304,6 +304,7 @@ class UsageServices:
         # Runs ``agy -p /usage``; a test replaces it with a fake so no real agy is ever started.
         self.agy_runner: AgyRunner = run_agy_usage
         self._agy_cache: tuple[float, datetime | None, tuple[sources.AgyLimit, ...], tuple[str, ...]] | None = None
+        self._agy_lock = threading.RLock()
         self.codex_runner = live_quota.read_codex_live
         self.copilot_runner = live_quota.read_copilot_live
         self._codex_live_lock = threading.Lock()
@@ -666,6 +667,24 @@ class UsageServices:
             setattr(self, cache_name, (time.monotonic(), *result))
             return result
 
+    def forget_failed_plan(self, app: str) -> bool:
+        """Forget a cached live quota reading for ``app`` only when it was a failure; reuse good readings."""
+        if app in ("copilot", "copilot_cli"):
+            with self._copilot_live_lock:
+                cached = self._copilot_live_cache
+                if cached is not None and cached[1] is None:
+                    self._copilot_live_cache = None
+                    return True
+                return False
+        if app in ("agy", "antigravity", "antigravity_cli"):
+            with self._agy_lock:
+                cached = self._agy_cache
+                if cached is not None and (cached[1] is None or not cached[2]):
+                    self._agy_cache = None
+                    return True
+                return False
+        return False
+
     _AGY_MISSING = ("plan_name", "credits_balance")  # the per-model limits are in the windows
 
     def _plan_antigravity(self, config: SessionsConfig, now: datetime) -> dict[str, Any]:
@@ -676,12 +695,13 @@ class UsageServices:
         if self._services.settings.mock_mode and not self._services.settings.apps_signals_real:
             return self._entry("antigravity", None, [], list(self._AGY_MISSING),
                                ["source_unavailable: mock mode does not start agy"], data=False)
-        cached = self._agy_cache
-        if cached is not None and time.monotonic() - cached[0] < AGY_CACHE_SECONDS:
-            _, observed_at, limits, raw_notes = cached
-        else:
-            observed_at, limits, raw_notes = self._read_agy_usage(now)
-            self._agy_cache = (time.monotonic(), observed_at, limits, raw_notes)
+        with self._agy_lock:
+            cached = self._agy_cache
+            if cached is not None and time.monotonic() - cached[0] < AGY_CACHE_SECONDS:
+                _, observed_at, limits, raw_notes = cached
+            else:
+                observed_at, limits, raw_notes = self._read_agy_usage(now)
+                self._agy_cache = (time.monotonic(), observed_at, limits, raw_notes)
         windows = []
         for limit in limits:
             view = self._window_view(limit.to_rate_window(), now)

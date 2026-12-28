@@ -932,6 +932,10 @@ class ConnectionServices:
                 known = self._last.get(identifier)
             return dict(known) if known is not None else {**self._blank_row(identifier), "measured": False}
         try:
+            if retry:
+                forget = getattr(self._services.usage, "forget_failed_plan", None)
+                if callable(forget):
+                    forget(APPS[identifier])
             return self._check_row(identifier, batch, plans, token.generation, remeasure=True)
         finally:
             self._release_probe((identifier,), token)

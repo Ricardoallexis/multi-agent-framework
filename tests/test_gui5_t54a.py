@@ -167,11 +167,17 @@ def test_agy_signed_in_notice_pending_never_says_sign_in_needed(lang, expected_s
       console.log(JSON.stringify({{ cases: out, summary: m.doItForMeSummary("antigravity_cli", "notice") }}));
     """)
     for case in out["cases"]:
-        assert case["simpleState"] == expected_state
         assert "Sign in needed" not in case["simpleState"] and "Falta iniciar sesión" not in case["simpleState"]
-        assert case["simpleStep"] == "notice"
-        assert case["kind"] == "console" and case["step"] == "notice"
-        assert case["tech"] == "agy"
+        if case["act"] == "ready":
+            assert case["simpleState"] == ("Activation needed" if lang == "en" else "Falta activar")
+            assert case["simpleStep"] == "activate"
+            assert case["kind"] == "enable_executor" and case.get("step") is None
+            assert case.get("tech") is None
+        else:
+            assert case["simpleState"] == expected_state
+            assert case["simpleStep"] == "notice"
+            assert case["kind"] == "console" and case["step"] == "notice"
+            assert case["tech"] == "agy"
     assert "agy" in out["summary"].lower()
 
 

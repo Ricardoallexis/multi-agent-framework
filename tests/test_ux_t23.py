@@ -493,7 +493,7 @@ def test_each_card_has_at_most_one_main_action(mode, console):
     cards = out["out"]
     assert cards["Claude Code"] == [step] and cards["Codex CLI"] == ["Activate"]
     assert cards["GitHub Copilot CLI"] == ["Activate"]                       # an optional sign-in never competes with it
-    assert cards["Antigravity (agy)"] == [step]
+    assert cards["Antigravity (agy)"] == ["Activate"]                         # UX-T32: activating it already accepts its notice
     assert cards["Gemini"] == ["Use the system store"] and cards["OpenAI"] == ["Save key"] and cards["Ollama"] == ["Guide me"]
     assert out["catalog"] and all(len(item) == 1 for item in out["catalog"])
 

@@ -69,7 +69,7 @@ STEP_DATES: dict[tuple[str, str], str] = {
 # EXA-T05: only four npm failures are explained, each by stable markers of npm itself. Any other text is shown as a technical
 # detail and never interpreted. The order matters: a missing package is told apart before the network families.
 NPM_FAILURES: tuple[tuple[str, str, re.Pattern], ...] = (
-    ("npm_missing", "npm is not installed or not on PATH. Install Node.js, which includes npm, and try again.",
+    ("npm_missing", "Node.js is missing. Install it from its official website and click “Do it for me” again.",
      re.compile(r"npm['\"]? is not recognized|npm: (?:command )?not found|spawn npm ENOENT", re.I)),
     ("permissions", "npm was not allowed to write where it installs global packages. Check the folder permissions.",
      re.compile(r"\bEACCES\b|\bEPERM\b|permission denied|operation not permitted", re.I)),
@@ -83,7 +83,7 @@ NPM_DETAIL_LIMIT = 1000
 LANGUAGE_ENV = "MAF_SETUP_LANGUAGE"
 
 _NPM_FAILURES_ES = {
-    "npm_missing": "npm no está instalado ni en PATH. Instala Node.js (que incluye npm) y vuelve a intentarlo.",
+    "npm_missing": "Falta Node.js. Instálalo desde su página oficial y pulsa otra vez «Hazlo por mí».",
     "permissions": "npm no tuvo permiso para escribir donde instala los paquetes globales. Revisa los permisos de la carpeta.",
     "package_not_found": "npm no encontró el paquete. Revisa el nombre del paquete en la fuente de arriba.",
     "network": "npm no pudo conectar con el registro. Revisa la red, el proxy y los certificados.",
@@ -100,7 +100,7 @@ _CONSOLE_TEXT = {
         },
         "how_to_know": "How to know when it finishes: wait until this window says “Finished. You can close this window now.”",
         "start_prompt": "Press Enter to start, or close this window to cancel... ",
-        "missing_tool": "{tool} is not on PATH. Install the prerequisite and try again.",
+        "missing_tool": "A program needed for this step is missing: {tool}. Install it, close this window, and click “Do it for me” again.",
         "claude_verified": "Claude publisher signature verified.",
         "claude_unverified": "Claude publisher signature could not be verified. Check the official installer before use.",
         "finished_ok": "Finished. You can close this window now. Return to the app — it will check automatically.",
@@ -118,7 +118,7 @@ _CONSOLE_TEXT = {
         },
         "how_to_know": "Cómo saber que terminó: espera hasta que esta ventana diga «Terminó. Ya puedes cerrar esta ventana.»",
         "start_prompt": "Pulsa Enter para empezar, o cierra esta ventana para cancelar... ",
-        "missing_tool": "{tool} no está en PATH. Instala el requisito previo y vuelve a intentarlo.",
+        "missing_tool": "Falta un programa que este paso necesita: {tool}. Instálalo, cierra esta ventana y pulsa otra vez «Hazlo por mí».",
         "claude_verified": "Se verificó la firma del editor de Claude.",
         "claude_unverified": "No se pudo verificar la firma del editor de Claude. Revisa el instalador oficial antes de usarlo.",
         "finished_ok": "Terminó. Ya puedes cerrar esta ventana. Al cerrarla, la app comprobará sola.",
