@@ -55,12 +55,14 @@ import openInAppEn from "../i18n/en/open-in-app.js";
 import openInAppEs from "../i18n/es/open-in-app.js";
 import officeLevelQuestionEn from "../i18n/en/office-level-question.js";
 import officeLevelQuestionEs from "../i18n/es/office-level-question.js";
+import questionCardsEn from "../i18n/en/question-cards.js";
+import questionCardsEs from "../i18n/es/question-cards.js";
 import quickGuideEn from "../i18n/en/quick-guide.js";
 import quickGuideEs from "../i18n/es/quick-guide.js";
 import { readLanguagePreference, writeLanguagePreference } from "./shell-state.js";
 const dictionaries = {
-  en: { ...mainEn, ...customizeEn, ...commandPaletteEn, ...shellEn, ...newSessionEn, ...chatSwitchEn, ...createRunEn, ...modelPickerEn, ...runsEn, ...threadEn, ...commonEn, ...teamsEn, ...plansEn, ...workMapEn, ...agentTreeEn, ...startEn, ...sessionsEn, ...packagesEn, ...pendingEn, ...taskWaitingEn, ...usageEn, ...limitsChipEn, ...evaluationEn, ...panelEn, ...subagentsEn, ...openInAppEn, ...officeLevelQuestionEn, ...quickGuideEn },
-  es: { ...mainEs, ...customizeEs, ...commandPaletteEs, ...shellEs, ...newSessionEs, ...chatSwitchEs, ...createRunEs, ...modelPickerEs, ...runsEs, ...threadEs, ...commonEs, ...teamsEs, ...plansEs, ...workMapEs, ...agentTreeEs, ...startEs, ...sessionsEs, ...packagesEs, ...pendingEs, ...taskWaitingEs, ...usageEs, ...limitsChipEs, ...evaluationEs, ...panelEs, ...subagentsEs, ...openInAppEs, ...officeLevelQuestionEs, ...quickGuideEs },
+  en: { ...mainEn, ...customizeEn, ...commandPaletteEn, ...shellEn, ...newSessionEn, ...chatSwitchEn, ...createRunEn, ...modelPickerEn, ...runsEn, ...threadEn, ...commonEn, ...teamsEn, ...plansEn, ...workMapEn, ...agentTreeEn, ...startEn, ...sessionsEn, ...packagesEn, ...pendingEn, ...taskWaitingEn, ...usageEn, ...limitsChipEn, ...evaluationEn, ...panelEn, ...subagentsEn, ...openInAppEn, ...officeLevelQuestionEn, ...questionCardsEn, ...quickGuideEn },
+  es: { ...mainEs, ...customizeEs, ...commandPaletteEs, ...shellEs, ...newSessionEs, ...chatSwitchEs, ...createRunEs, ...modelPickerEs, ...runsEs, ...threadEs, ...commonEs, ...teamsEs, ...plansEs, ...workMapEs, ...agentTreeEs, ...startEs, ...sessionsEs, ...packagesEs, ...pendingEs, ...taskWaitingEs, ...usageEs, ...limitsChipEs, ...evaluationEs, ...panelEs, ...subagentsEs, ...openInAppEs, ...officeLevelQuestionEs, ...questionCardsEs, ...quickGuideEs },
 };
 const listeners = new Set();
 

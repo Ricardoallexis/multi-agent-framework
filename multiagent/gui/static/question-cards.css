@@ -1,0 +1,30 @@
+/* Copyright 2026 Ricardoallexis and contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* GUI5-T79: the questions of an app, one at a time (js/question-cards.js). The card is a .panel, the rows of the options come
+   from .check-inline and the buttons from .btn; this sheet goes after app.css and uses its colours. */
+.question-cards { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.question-cards-step { margin: 0; color: var(--muted); font-size: var(--fs-sm); }
+.question-cards-title { margin: 4px 0; font-weight: 600; }
+.question-cards-options { min-width: 0; margin: 0; padding: 0; border: 0; }
+.question-cards-options > legend { max-width: 100%; margin: 4px 0; padding: 0; font-weight: 600; }
+.question-cards-option { min-width: 0; margin-top: 8px; padding-inline: 12px; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+.question-cards-option:hover { background: var(--hover); }
+.question-cards-option:has(input[type="radio"]:checked) { border-color: var(--line-strong); background: var(--accent-soft); }
+.question-cards-option > .check-inline { cursor: pointer; }
+.question-cards-option > input[type="text"] { margin-bottom: 12px; }
+.question-cards-option > span, .question-cards-option .check-inline > span { flex: 1 1 auto; min-width: 0; }
+.question-cards-option small, .question-cards-row small { display: block; color: var(--muted); font-size: var(--fs-sm); }
+.question-cards-recommended { min-height: 0; color: var(--text); }
+.question-cards-counter { margin: -4px 0 12px; font-variant-numeric: tabular-nums; }
+.question-cards-note { min-height: 0; }
+.question-cards-note:empty { margin: 0; }
+.question-cards-hint { margin: 8px 0 0; }
+.question-cards-actions { align-items: center; margin: 12px 0 0; }
+.question-cards-forward { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-inline-start: auto; }
+.question-cards-shortcut { width: 100%; margin-top: 8px; }
+.question-cards-help { display: flex; flex-wrap: wrap; gap: 20px; margin: 16px 10px 0; } /* the 44 px target of a «?» reaches 10 px past its circle */
+[data-help="off"] .question-cards-help { display: none; }
+.question-cards-rows { margin: 0; padding: 0; list-style: none; }
+.question-cards-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); }
+.question-cards-row > span { min-width: 0; }
+.question-cards-row > .btn { flex: none; }

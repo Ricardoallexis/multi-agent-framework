@@ -1,0 +1,92 @@
+// Copyright 2026 Ricardoallexis and contributors
+// SPDX-License-Identifier: Apache-2.0
+// The help entries live here, not in help-text.js: the card passes them to <Help entry>. See js/question-cards.js.
+export default {
+  "question_cards.label": "Preguntas de la app",
+  "question_cards.step": "Pregunta {number} de {total}",
+  "question_cards.recommended": "Recomendada",
+  "question_cards.why": "Por qué: {why}",
+  "question_cards.other": "Otra respuesta",
+  "question_cards.other_placeholder": "Escríbela aquí",
+  "question_cards.counter": "El mensaje llevará {used} de {max} caracteres.",
+  "question_cards.back": "Atrás",
+  "question_cards.skip": "Omitir",
+  "question_cards.next": "Siguiente",
+  "question_cards.to_review": "Revisar",
+  "question_cards.done": "Listo",
+  "question_cards.use_recommended": "Usar las {count} recomendadas",
+  "question_cards.missing": "Elige una opción, escribe tu respuesta u omítela.",
+  "question_cards.missing_required": "Elige una opción o escribe tu respuesta.",
+  "question_cards.required": "Hay que contestarla: la app la necesita y no tiene una respuesta recomendada que usar en tu lugar.",
+  "question_cards.skip_note": "Si la omites, se envía ya y usará «{answer}».",
+  "question_cards.skip_note_free": "Si la omites, se envía ya: la app decidirá y te dirá qué eligió.",
+  "question_cards.review": "Repaso",
+  "question_cards.review_title": "¿Está bien así?",
+  "question_cards.skipped": "Omitida: usará «{answer}»",
+  "question_cards.skipped_free": "Omitida: la app decidirá y te dirá qué eligió",
+  "question_cards.change": "Cambiar",
+  "question_cards.answer": "Contestar",
+  "question_cards.row_action": "{action}: {question}",
+  "question_cards.send": "Enviar",
+  "question_cards.sending": "Enviando…",
+  "question_cards.sent": "Enviado en un solo mensaje",
+  "question_cards.sent_title": "Tus respuestas",
+  "question_cards.send_failed": "No se pudo enviar. Tus respuestas siguen aquí: inténtalo de nuevo.",
+  "question_cards.too_long_written": "El mensaje lleva {used} caracteres y caben {max}. Acorta lo que escribiste en «{question}».",
+  "question_cards.too_long": "El mensaje lleva {used} caracteres y caben {max}. Elige o escribe una respuesta más corta en «{question}».",
+  "question_cards.message_title": "Respuestas a tus preguntas:",
+  "question_cards.message_answer": "- {question}: {answer}",
+  "question_cards.message_skipped": "- {question}: omitida; usa la recomendada: {answer}",
+  "question_cards.message_skipped_free": "- {question}: omitida; decide tú y dime qué elegiste",
+  "question_cards.message_not_permission": "Omitir no es un permiso: no autoriza nada.",
+  "question_cards.help_answer": {
+    "title": "Contestar una pregunta",
+    "hint": "Elige una opción o escribe la tuya; elegir no avanza solo.",
+    "more": [
+      "La app escribió la pregunta y las opciones; la recomendada es la que ella usaría.",
+      "Si ninguna te sirve, escribe tu respuesta en «Otra respuesta».",
+      "Todas las respuestas viajan juntas en un mensaje de hasta 500 caracteres.",
+    ],
+  },
+  "question_cards.help_move": {
+    "title": "Ir de una pregunta a otra",
+    "hint": "Puedes regresar cuando quieras: lo que elegiste se conserva.",
+    "more": [
+      "Nada se envía al pasar de una pregunta a otra.",
+      "Con dos preguntas o más, al final hay un repaso con todas tus respuestas.",
+    ],
+  },
+  "question_cards.help_skip": {
+    "title": "Omitir una pregunta",
+    "hint": "La app sigue con su recomendada o decide ella; no es un permiso.",
+    "more": [
+      "Si la pregunta tiene una opción recomendada, la app usará esa.",
+      "Si no la tiene, la app decidirá y te dirá qué eligió.",
+      "Omitir no autoriza nada: los permisos se siguen pidiendo aparte.",
+    ],
+  },
+  "question_cards.help_recommended": {
+    "title": "Usar las recomendadas",
+    "hint": "Elige la recomendada en todas y te lleva al repaso; todavía no envía.",
+    "more": [
+      "Cambia lo que ya habías elegido en estas preguntas.",
+      "En el repaso puedes cambiar cualquiera antes de enviar.",
+    ],
+  },
+  "question_cards.help_change": {
+    "title": "Cambiar una respuesta",
+    "hint": "Abre esa pregunta y después vuelve al repaso.",
+    "more": [
+      "Las demás respuestas no cambian.",
+      "Una pregunta omitida se puede contestar aquí.",
+    ],
+  },
+  "question_cards.help_send": {
+    "title": "Enviar las respuestas",
+    "hint": "Manda todas tus respuestas a la app en un solo mensaje.",
+    "more": [
+      "Después de enviarlas ya no se cambian aquí; puedes corregir en el chat.",
+      "Si el mensaje no cabe, no se envía cortado: se dice cuál respuesta acortar.",
+    ],
+  },
+};

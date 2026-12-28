@@ -1,0 +1,92 @@
+// Copyright 2026 Ricardoallexis and contributors
+// SPDX-License-Identifier: Apache-2.0
+// The help entries live here, not in help-text.js: the card passes them to <Help entry>. See js/question-cards.js.
+export default {
+  "question_cards.label": "Questions from the app",
+  "question_cards.step": "Question {number} of {total}",
+  "question_cards.recommended": "Recommended",
+  "question_cards.why": "Why: {why}",
+  "question_cards.other": "Another answer",
+  "question_cards.other_placeholder": "Write it here",
+  "question_cards.counter": "The message will have {used} of {max} characters.",
+  "question_cards.back": "Back",
+  "question_cards.skip": "Skip",
+  "question_cards.next": "Next",
+  "question_cards.to_review": "Review",
+  "question_cards.done": "Done",
+  "question_cards.use_recommended": "Use the {count} recommended ones",
+  "question_cards.missing": "Choose an option, write your answer or skip it.",
+  "question_cards.missing_required": "Choose an option or write your answer.",
+  "question_cards.required": "This one needs an answer: the app depends on it and has no recommended answer to use instead.",
+  "question_cards.skip_note": "If you skip it, it is sent now and the app will use “{answer}”.",
+  "question_cards.skip_note_free": "If you skip it, it is sent now: the app will decide and tell you what it chose.",
+  "question_cards.review": "Review",
+  "question_cards.review_title": "Is this right?",
+  "question_cards.skipped": "Skipped: it will use “{answer}”",
+  "question_cards.skipped_free": "Skipped: the app will decide and tell you what it chose",
+  "question_cards.change": "Change",
+  "question_cards.answer": "Answer",
+  "question_cards.row_action": "{action}: {question}",
+  "question_cards.send": "Send",
+  "question_cards.sending": "Sending…",
+  "question_cards.sent": "Sent in one message",
+  "question_cards.sent_title": "Your answers",
+  "question_cards.send_failed": "It could not be sent. Your answers are still here: try again.",
+  "question_cards.too_long_written": "The message has {used} characters and {max} fit. Shorten what you wrote in “{question}”.",
+  "question_cards.too_long": "The message has {used} characters and {max} fit. Choose or write a shorter answer in “{question}”.",
+  "question_cards.message_title": "Answers to your questions:",
+  "question_cards.message_answer": "- {question}: {answer}",
+  "question_cards.message_skipped": "- {question}: skipped; use the recommended one: {answer}",
+  "question_cards.message_skipped_free": "- {question}: skipped; decide yourself and tell me what you chose",
+  "question_cards.message_not_permission": "Skipping is not a permission: it does not authorize anything.",
+  "question_cards.help_answer": {
+    "title": "Answer a question",
+    "hint": "Choose an option or write your own; choosing does not move on by itself.",
+    "more": [
+      "The app wrote the question and the options; the recommended one is what it would use.",
+      "If none of them fits, write yours in “Another answer”.",
+      "All the answers travel together in one message of up to 500 characters.",
+    ],
+  },
+  "question_cards.help_move": {
+    "title": "Go from one question to another",
+    "hint": "You can go back at any time: what you chose is kept.",
+    "more": [
+      "Nothing is sent when you go from one question to another.",
+      "With two questions or more, a review of all your answers comes at the end.",
+    ],
+  },
+  "question_cards.help_skip": {
+    "title": "Skip a question",
+    "hint": "The app goes on with its recommended answer or decides; it is not a permission.",
+    "more": [
+      "If the question has a recommended option, the app will use that one.",
+      "If it has none, the app will decide and tell you what it chose.",
+      "Skipping does not authorize anything: permissions are still asked for separately.",
+    ],
+  },
+  "question_cards.help_recommended": {
+    "title": "Use the recommended ones",
+    "hint": "Chooses the recommended answer in all of them and opens the review; it does not send yet.",
+    "more": [
+      "It replaces what you had already chosen in these questions.",
+      "In the review you can change any of them before sending.",
+    ],
+  },
+  "question_cards.help_change": {
+    "title": "Change an answer",
+    "hint": "Opens that question and then comes back to the review.",
+    "more": [
+      "The other answers do not change.",
+      "A skipped question can be answered here.",
+    ],
+  },
+  "question_cards.help_send": {
+    "title": "Send the answers",
+    "hint": "Sends all your answers to the app in one message.",
+    "more": [
+      "Once sent they cannot be changed here; you can correct them in the chat.",
+      "If the message does not fit, it is not cut: the card says which answer to shorten.",
+    ],
+  },
+};
