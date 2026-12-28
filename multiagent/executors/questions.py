@@ -4,20 +4,31 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Mapping
 from typing import Any
 
 
 _GUI_TASK = re.compile(r"gui-executor-[0-9a-f]{32}\Z")
 _QUESTION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
+_MAX_QUESTIONS = 4
+_MAX_OPTIONS = 4
+_ID_LIMIT = 64
+_HEADER_LIMIT = 30
+_QUESTION_LIMIT = 200
+_LABEL_LIMIT = 60
+_DETAIL_LIMIT = 160
 
 QUESTION_INSTRUCTION = (
     "For this GUI chat task only, you may add optional result field questions: up to 4 objects with "
     "id, header (at most 30 characters), question (at most 200 characters), options (2 to 4 objects "
     "with label at most 60 and description at most 160 characters), optional recommended (zero-based "
     "option position), why (at most 160 characters), and optional required (defaults to false). "
+    "Omit the questions field if you have no questions. Write the questions and options in the language of "
+    "the request. Do not include an \"Other\" option: the card already lets the user write another answer. "
     "Ask only if the answer changes the result. Give a recommended option and explain why. "
-    "Never ask for passwords or keys. Never use questions to ask permission to send, pay, delete, or publish."
+    "Never ask for passwords or keys. Never use questions to ask permission to send, pay, delete, or publish. "
+    "If you cannot continue for any other reason, say why in the summary."
 )
 
 
@@ -26,64 +37,93 @@ def is_gui_chat_task(task_id: str) -> bool:
     return bool(_GUI_TASK.fullmatch(task_id))
 
 
-def _text(value: Any, limit: int, *, required: bool = True) -> str | None:
-    """The clean text, or None when it is not valid. An optional text may be missing or null: apps write both."""
-    if value is None and not required:
-        return ""
+def _clean(value: Any) -> str:
+    """Collapse whitespace and newlines into single spaces and drop control or surrogate characters."""
     if not isinstance(value, str):
-        return None
-    cleaned = value.strip()
-    if (len(cleaned) > limit or (required and not cleaned)
-            or any(ord(char) < 32 or ord(char) == 127 or 0xD800 <= ord(char) <= 0xDFFF for char in cleaned)):
-        return None
-    return cleaned
+        return ""
+    filtered = "".join(
+        " " if char.isspace() else char
+        for char in value
+        if (ord(char) >= 32 or char.isspace()) and ord(char) != 127 and not 0xD800 <= ord(char) <= 0xDFFF
+    )
+    return " ".join(filtered.split())
+
+
+def _bounded(value: Any, limit: int) -> str:
+    """Clean ``value`` and shorten it with an ellipsis when it passes ``limit``."""
+    text = _clean(value)
+    if len(text) <= limit:
+        return text
+    return text[:limit - 1].rstrip() + "…"
+
+
+def _question_id(value: Any, position: int, used: set[str]) -> str:
+    """Keep a valid id, repair one with invalid characters, or invent one; ensure uniqueness within 64 chars."""
+    cleaned = _clean(value)
+    if _QUESTION_ID.fullmatch(cleaned):
+        base = cleaned
+    else:
+        ascii_text = unicodedata.normalize("NFKD", cleaned).encode("ascii", "ignore").decode("ascii")
+        repaired = re.sub(r"[^A-Za-z0-9_-]+", "-", ascii_text).strip("-_")[:_ID_LIMIT].rstrip("-_")
+        base = repaired if _QUESTION_ID.fullmatch(repaired) else f"q-{position}"
+    identifier = base
+    number = 2
+    while identifier in used:
+        suffix = f"-{number}"
+        identifier = base[:_ID_LIMIT - len(suffix)] + suffix
+        number += 1
+    used.add(identifier)
+    return identifier
+
+
+def _normalize_options(choices: Any) -> tuple[list[dict[str, str]], list[int]]:
+    """Keep up to four non-empty options (plain strings or mappings) and track their original indices."""
+    if not isinstance(choices, list):
+        return [], []
+    options: list[dict[str, str]] = []
+    kept_indices: list[int] = []
+    for index, choice in enumerate(choices):
+        if len(options) == _MAX_OPTIONS:
+            break
+        if isinstance(choice, str):
+            label, description = _bounded(choice, _LABEL_LIMIT), ""
+        elif isinstance(choice, Mapping):
+            label = _bounded(choice.get("label"), _LABEL_LIMIT)
+            description = _bounded(choice.get("description"), _DETAIL_LIMIT)
+        else:
+            continue
+        if not label:
+            continue
+        options.append({"label": label, "description": description})
+        kept_indices.append(index)
+    return options, kept_indices
 
 
 def normalize_questions(value: Any) -> list[dict[str, Any]]:
-    """Keep at most four valid questions; malformed items never reject a result."""
+    """Keep at most four repairable questions; malformed items never reject a result."""
     if not isinstance(value, list):
         return []
     questions: list[dict[str, Any]] = []
     used: set[str] = set()
     for raw in value:
-        if len(questions) == 4:
+        if len(questions) == _MAX_QUESTIONS:
             break
         if not isinstance(raw, Mapping):
             continue
-        identifier = _text(raw.get("id"), 64)
-        header = _text(raw.get("header"), 30)
-        question = _text(raw.get("question"), 200)
-        why = _text(raw.get("why"), 160, required=False)
-        choices = raw.get("options")
-        if (identifier is None or not _QUESTION_ID.fullmatch(identifier) or header is None
-                or question is None or why is None or not isinstance(choices, list)
-                or not 2 <= len(choices) <= 4):
+        question = _bounded(raw.get("question"), _QUESTION_LIMIT)
+        if not question:
             continue
-        options: list[dict[str, str]] = []
-        for choice in choices:
-            if not isinstance(choice, Mapping):
-                break
-            label = _text(choice.get("label"), 60)
-            description = _text(choice.get("description"), 160, required=False)
-            if label is None or description is None:
-                break
-            options.append({"label": label, "description": description})
-        if len(options) != len(choices):
+        options, kept_indices = _normalize_options(raw.get("options"))
+        if len(options) < 2:
             continue
-        recommended = raw.get("recommended")
-        if recommended is not None and (isinstance(recommended, bool) or not isinstance(recommended, int)
-                                     or not 0 <= recommended < len(options)):
-            continue
-        if raw.get("required") is not None and not isinstance(raw["required"], bool):
-            continue
-        base = identifier
-        number = 2
-        while identifier in used:
-            suffix = f"-{number}"
-            identifier = base[:64 - len(suffix)] + suffix
-            number += 1
-        used.add(identifier)
-        required = raw.get("required", False) is True and recommended is None
+        header = _bounded(raw.get("header"), _HEADER_LIMIT) or _bounded(question, _HEADER_LIMIT)
+        why = _bounded(raw.get("why"), _DETAIL_LIMIT)
+        raw_recommended = raw.get("recommended")
+        recommended = None
+        if not isinstance(raw_recommended, bool) and isinstance(raw_recommended, int) and raw_recommended in kept_indices:
+            recommended = kept_indices.index(raw_recommended)
+        required = raw.get("required") is True and recommended is None
+        identifier = _question_id(raw.get("id"), len(questions) + 1, used)
         normalized: dict[str, Any] = {
             "id": identifier, "header": header, "question": question, "options": options,
             "why": why, "required": required,

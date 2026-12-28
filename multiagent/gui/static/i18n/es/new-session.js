@@ -617,6 +617,7 @@ export default {
   "new_session.chain_stop.reviewer_unknown": "Se detuvo: {reviewer} no dio un veredicto claro. Lee su revisión y decide.",
   "new_session.chain_stop.author_blocked": "Se detuvo: {author} te necesita para seguir. Mira lo que pide.",
   "new_session.chain_stop.author_failed": "Se detuvo: {author} no pudo aplicar los cambios. Mira su última respuesta.",
+  "new_session.chain_stop.author_questions": "Se detuvo: {author} necesita una respuesta para seguir. Contesta sus preguntas.",
   "new_session.chain_stop.stopped_by_person": "Se detuvo. Nada más empieza solo. Si {author} estaba aplicando cambios, el trabajo de esa vuelta quedó cancelado.",
   "new_session.chain_stop.failed": "Se detuvo porque un paso falló. Nada más empieza solo; puedes pedirlo otra vez.",
   "new_session.chain_cause.quota_other": "Se detuvo antes de un paso: el aviso que aceptaste era de {accepted} de Antigravity (agy), y ese paso usa {needed}. {left} No se lanzó nada más.",

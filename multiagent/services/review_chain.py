@@ -1301,12 +1301,16 @@ class ReviewChainServices:
         except ServiceError:
             self.stop_reason(author_id, "author_failed", plan_ref=plan_ref)
             return
-        if result.get("verdict") in ("blocked", "failed"):
+        asks = bool(result.get("questions")) and result.get("verdict") != "failed"
+        if result.get("verdict") in ("blocked", "failed") and not asks:
             self.stop_reason(author_id, "author_" + result["verdict"], plan_ref=plan_ref)
             return
         paths = sensitive_paths(result, Path(self.services.settings.data_dir))
         if paths:
             self.stop_reason(author_id, "sensitive_path", paths[0], plan_ref=plan_ref)
+            return
+        if asks:
+            self.stop_reason(author_id, "author_questions", plan_ref=plan_ref)
             return
         routes = self.services.executors.status(author_id)["task"].get("routings") or []
         route = routes[-1] if routes else {}

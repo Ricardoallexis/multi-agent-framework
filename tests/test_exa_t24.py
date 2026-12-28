@@ -51,11 +51,11 @@ def test_questions_are_normalized_without_rejecting_the_result():
          if key not in ("recommended", "required")},
         {**QUESTION, "id": "sixth"},
     ]))
-    assert [item["id"] for item in result["questions"]] == ["format", "format-2", "fourth", "fifth"]
+    assert [item["id"] for item in result["questions"]] == ["format", "long", "format-2", "third"]
     assert result["questions"][0]["required"] is False
-    assert result["questions"][2].get("recommended") is None
-    assert result["questions"][2]["required"] is True
-    assert result["questions"][3]["required"] is False
+    assert result["questions"][1]["question"] == "x" * 199 + "…"
+    assert result["questions"][3].get("recommended") is None
+    assert result["questions"][3]["required"] is True
     assert result["summary"] == RESULT["summary"]
 
 
@@ -77,9 +77,14 @@ def test_question_lengths_and_total_result_size_are_bounded():
              "options": [{"label": "L" * 60, "description": "D" * 160}] * 2,
              "why": "W" * 160}
     assert len(_validate(_result(questions=[valid]))["questions"]) == 1
-    for change in ({"header": "H" * 31}, {"why": "W" * 161},
-                   {"options": [{"label": "L" * 61, "description": "ok"}] * 2}):
-        assert _validate(_result(questions=[{**valid, **change}]))["questions"] == []
+    for change, check in (
+        ({"header": "H" * 31}, lambda item: item["header"] == "H" * 29 + "…"),
+        ({"why": "W" * 161}, lambda item: item["why"] == "W" * 159 + "…"),
+        ({"options": [{"label": "L" * 61, "description": "ok"}] * 2},
+         lambda item: item["options"][0]["label"] == "L" * 59 + "…"),
+    ):
+        kept = _validate(_result(questions=[{**valid, **change}]))["questions"]
+        assert len(kept) == 1 and check(kept[0])
     assert len(canonical_json(_validate(_result(questions=[valid])))) <= MAX_RESULT_BYTES
 
 

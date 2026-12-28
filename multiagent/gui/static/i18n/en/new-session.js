@@ -617,6 +617,7 @@ export default {
   "new_session.chain_stop.reviewer_unknown": "It stopped: {reviewer} gave no clear verdict. Read its review and decide.",
   "new_session.chain_stop.author_blocked": "It stopped: {author} needs you before it can go on. Look at what it asks for.",
   "new_session.chain_stop.author_failed": "It stopped: {author} could not apply the changes. Look at its last answer.",
+  "new_session.chain_stop.author_questions": "It stopped: {author} needs an answer before it can go on. Answer its questions.",
   "new_session.chain_stop.stopped_by_person": "Stopped. Nothing else starts by itself. If {author} was applying changes, the work of that round was cancelled.",
   "new_session.chain_stop.failed": "It stopped because a step failed. Nothing else starts by itself; you can ask again.",
   "new_session.chain_cause.quota_other": "It stopped before a step: the warning you accepted was about {accepted} of Antigravity (agy), and that step uses {needed}. {left} Nothing else was started.",

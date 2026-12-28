@@ -396,6 +396,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- EXA-T25: A question from an app is no longer lost over a small defect: a long title, a line break, an invalid id or plain-text options are repaired within the same limits. The app is told not to add its own «Other» option and to write in the language of the request. When an app asks something during automatic corrections, the rounds stop and wait for the person's answer instead of sending unfinished work to a reviewer.
 - USO-T16: Copilot counts as signed in when its live account quota was just read, not only from its cache, and Antigravity honors the notice accepted when it was activated on screen. Neither one activates an app or lifts a pause.
 - OFA-T14: Offices made from a draft, and offices whose steps name no routing profile, can be launched again: automatic effort is only sent for steps that accept it. A refused launch now says so in one sentence, keeps the server reason under "Details", and no longer shows "Ready".
 - UX-T31: Drafts prepared by an app no longer leave technical rows in Projects or Sessions: simple mode hides them and advanced mode lists them as "Internal draft".

@@ -606,7 +606,7 @@ def test_every_stop_leaves_an_action_and_its_sentence_offers_only_what_can_be_do
       console.log(JSON.stringify(found));
     """.replace("__SETUP__", setup).replace("__WANTED__", wanted)
        .replace("__MODEL_JS__", json.dumps((JS / "new-session-model.js").as_uri())), lang)
-    assert len(out) == 15
+    assert len(out) == 16
     for cause, seen in out.items():
         line = seen["line"]
         assert wanted in seen["actions"] and seen["posts"] == 0, (cause, seen)

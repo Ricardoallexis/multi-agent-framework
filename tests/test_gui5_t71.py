@@ -31,7 +31,7 @@ WARNING = {"step": "reviewing", "task_id": "", "attempt_seq": 1, "band": "launch
            "executor_id": "antigravity_cli"}
 STOPS = sorted({key.removeprefix("new_session.chain_stop.") for key in texts("en") if key.startswith("new_session.chain_stop.")}
                & set("sensitive_path quota permission out_of_plan no_read_only restart start_refused no_free_place reviewer_blocked "
-                     "reviewer_failed reviewer_unknown author_blocked author_failed stopped_by_person failed".split()))
+                     "reviewer_failed reviewer_unknown author_blocked author_failed author_questions stopped_by_person failed".split()))
 # Every place of a chain that works or waits for the person's answer to a warning, and every other one.
 OPEN = [("reviewing", None), ("analyzing", None), ("applying", None), ("waiting_person", "quota_warning")]
 CLOSED = [("waiting_person", None), *(("stopped" if stop == "stopped_by_person" else "waiting_person", stop) for stop in STOPS)]

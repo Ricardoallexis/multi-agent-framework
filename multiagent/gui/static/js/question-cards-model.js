@@ -101,9 +101,12 @@ export function reviewRows(state) {
 
 // --- The message --------------------------------------------------------------------------------------------------------
 
-// The short name of a question. Only this name is ever shortened, never an answer.
-function nameOf(question) {
-  const name = question.header || question.question;
+// The short name of a question. Uses the question text when the title is missing or repeats in the batch; only this name is
+// ever shortened, never an answer.
+function nameOf(question, questions = []) {
+  const repeated = Boolean(question.header)
+    && questions.filter((item) => item?.header && item.header.toLowerCase() === question.header.toLowerCase()).length > 1;
+  const name = (!question.header || repeated ? question.question : question.header) || question.header || "";
   const letters = Array.from(name);
   return letters.length > NAME_MAX ? letters.slice(0, NAME_MAX - 1).join("").trimEnd() + "…" : name;
 }
@@ -111,7 +114,7 @@ function nameOf(question) {
 // One line for each question. A question still open counts as skipped, so the counter shows a likely length.
 function messageLine(state, index) {
   const question = state.questions[index];
-  const name = nameOf(question);
+  const name = nameOf(question, state.questions);
   const text = answerText(state, index);
   if (text) return t("question_cards.message_answer", { question: name, answer: text });
   const used = recommendedLabel(question);
@@ -137,5 +140,5 @@ export function tooLongText(state) {
   const lengths = state.questions.map((question, index) => characters(answerText(state, index) || recommendedLabel(question)));
   const longest = lengths.indexOf(Math.max(...lengths));
   return t(state.answers[longest].kind === "other" ? "question_cards.too_long_written" : "question_cards.too_long",
-    { used, max: ANSWERS_MAX, question: nameOf(state.questions[longest]) });
+    { used, max: ANSWERS_MAX, question: nameOf(state.questions[longest], state.questions) });
 }
