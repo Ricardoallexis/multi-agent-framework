@@ -28,6 +28,7 @@ from ..services.limits import LIMIT_ERRORS, limit_notice, require_cloud_confirma
 from ..services.runs import pending_tool_approval
 from ..services.workflow_inputs import missing_required
 from ..workflows import condition_is_true
+from .composer_options_api import composer_executor_options
 from .run_click import approve_run
 
 EVENTS_SHOWN = 200
@@ -598,9 +599,7 @@ def build_router(services) -> APIRouter:
     def composer_executors():
         """Enabled executor choices and only the model/effort values supported by evidence."""
         executors = getattr(services, "executors", None)
-        if executors is None:
-            return {"executors": []}
-        options = executors._composer_options()
+        options = composer_executor_options(executors)
         recipes = getattr(services, "cli_recipes", None)
         for row in options.get("executors", []):
             if recipes is not None and row.get("surface") == "recipe_cli":
