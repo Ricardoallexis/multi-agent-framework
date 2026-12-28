@@ -289,8 +289,9 @@ def test_conversation_log_stays_mounted_before_the_first_message():
     # leaves the flex flow, so the welcome view gains no gap from it.
     view = (JS / "new-session.js").read_text(encoding="utf-8")
     css = CSS.read_text(encoding="utf-8")
-    assert '<${Messages} messages=${conv.messages} />' in view
+    assert '\n    <${Messages} messages=${shownMessages} />' in view      # OFA-T14: conv.messages, less «ready» while an error shows
     assert 'conv.messages.length > 0 && html`<${Messages}' not in view
+    assert 'shownMessages.length > 0 && html`<${Messages}' not in view
     assert 'class="ns-thread" role="log"' in view
     assert ".ns-thread:empty { position: absolute; }" in css
 
@@ -478,7 +479,8 @@ def test_auto_effort_uses_existing_step_preferences_and_option_reason_precedence
       const model = await import({json.dumps((JS / "new-session-model.js").as_uri())});
       const picker = await import({json.dumps((JS / "model-picker-model.js").as_uri())});
       const routing = {{steps:[
-        {{step_id:"answer",status:"catalog_default",effort_options:["medium","high","max"]}},
+        {{step_id:"answer",profile_id:"eco",status:"catalog_default",effort_options:["medium","high","max"]}},
+        {{step_id:"no_profile",profile_id:null,status:"catalog_default",effort_options:["medium","high","max"]}},
         {{step_id:"function",status:"function",effort_options:["medium","high","max"]}},
         {{step_id:"unsupported",status:"catalog_default",effort_options:["low"]}},
       ]}};

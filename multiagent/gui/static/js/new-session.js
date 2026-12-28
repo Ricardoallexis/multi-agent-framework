@@ -118,6 +118,8 @@ const displayExecutorEvidence = (evidence) => {
     ? t("new_session.executor_stderr", { stderr: "" }) + raw.slice(stderrPrefix.length)
     : raw;
 };
+const START_REFUSED = { refused: "common.error.start_refused" };   // OFA-T14: what a refused launch says
+
 const mergeRoutingPreferences = (automatic, overrides) => {
   const merged = { ...automatic };
   for (const [step, preference] of Object.entries(overrides || {})) {
@@ -488,7 +490,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     });
   };
   return html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")} tabindex="-1" ref=${boxRef}>
-    <p class="ns-confirm-title"><strong>${t("new_session.ready_to_launch", { workflow: conv.workflow.id })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
+    <p class="ns-confirm-title"><strong>${launchError || previewError ? readableName(conv.workflow.id) : t("new_session.ready_to_launch", { workflow: conv.workflow.id })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
     <${Help} topic="chat.confirm" />
     <dl class="ns-answers">
       <div class="ns-answer"><dt>${t("create_run.workflow_source")}</dt>
@@ -561,11 +563,11 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
       onChange=${(event) => setConfirmReal(event.target.checked)} /> ${t("create_run.confirm_real_text")}</label>
       <${Help} topic="create.confirm_real" /></div>`}
     <${PreviewPanel} preview=${preview} error=${previewError} loading=${previewing} />
-    ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
+    ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError, START_REFUSED)}</p>`}
     ${fileToolsNotice && fileToolsMissing && html`<p class="message error small" role="alert">${fileToolsNotice}</p>`}
     ${fileToolsNotice && !fileToolsMissing && html`<p class="hint" role="status">${fileToolsNotice}</p>`}
     ${blockers.length > 0 && html`<p id="ns-blockers" class="hint" role="status">${t("new_session.blockers_summary", { blockers: blockers.join(" ") })}</p>`}
-    <p class="hint" role="status">${t("new_session.launch_ready")}</p>
+    ${!launchError && !previewError && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
     ${changedRoutes.length > 0 && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.routing")}
       onClick=${() => setRoutingOverrides({})}>${t("new_session.reset_routing")}</button>`}
     <div class="actions">
@@ -1297,13 +1299,13 @@ export function SingleSession({
     ${welcome && start}
     ${ready && html`<${Messages} messages=${[{ id: "task", role: "user", text: task }]} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
-    ${error && html`<p class="message error" role="alert">${folderErrorText(error) || errorText(error)}</p>`}
+    ${error && html`<p class="message error" role="alert">${folderErrorText(error) || errorText(error, START_REFUSED)}</p>`}
     ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")}>
       <p><strong>${t("new_session.model")}:</strong> ${displayKnownModel(model)}</p><p><strong>${t("new_session.project")}:</strong> ${project || t("new_session.single_session")}</p>
       ${folder && html`<p title=${folder.path}><strong>${t("new_session.folder")}:</strong> ${folder.name || folder.path} (${folderLinkText(folder)})</p>`}
       <p><strong>${t("new_session.task")}:</strong> ${task}</p>
       <${PreviewPanel} preview=${preview} error=${null} loading=${false} headingLevel=${currentMode() === "simple" ? 3 : 4} />
-      <p class="muted small">${t("new_session.launch_ready")}</p>
+      ${!error && html`<p class="muted small">${t("new_session.launch_ready")}</p>`}
       ${cloudSelected && html`<label class="check"><input type="checkbox" checked=${confirmCloud}
         ...${helpFor("chat.cloud_confirm")} onChange=${(event) => setConfirmCloud(event.target.checked)} />
         ${t("new_session.confirm_cloud_task")}</label><${Help} topic="chat.cloud_confirm" compact=${true} />`}
@@ -5175,6 +5177,9 @@ export function NewSession({ token, mock }) {
   const singleFollowUp = simpleHome
     ? html`${followUpLine}<${WelcomeAfter} token=${token} disabled=${false} onPick=${(starter) => setDraft(starter.label)}>${welcomeLists}<//>`
     : followUpLine;
+  // OFA-T14: while the summary shows an error, the chat does not keep saying that the work is ready to start.
+  const readyLine = conv.phase === "confirm" && (launchError || previewError) ? t("launch.ready", { workflow: conv.workflow.id }) : "";
+  const shownMessages = readyLine ? conv.messages.filter((message) => message.role !== "assistant" || message.text !== readyLine) : conv.messages;
   const officeListNotice = html`${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;   // UX-T07: a resumed folder whose office is gone says so on the app screen too
   if (sessionKind === "single" && !officeId) return html`<${SingleSession} token=${token} mock=${mock} connections=${connections.data}
@@ -5318,7 +5323,7 @@ export function NewSession({ token, mock }) {
         : t("new_session.workflow_list_failed", { error: errorText(activeCatalog.error) })}</p>
       <button type="button" class="btn secondary" ...${helpFor("chat.retry")} onClick=${() => { retryCatalog(); if (composer.current) composer.current.focus(); }}>${t("new_session.retry")}</button>
       <${Help} topic="chat.retry" compact=${true} /></div>`}
-    <${Messages} messages=${conv.messages} />
+    <${Messages} messages=${shownMessages} />
     ${planDraft && html`<${PlanDraftCard} token=${token} draft=${planDraft} catalog=${activeCatalog.entries}
       onSaved=${(href) => { setPlanDraft(null); location.hash = href; }} onCancel=${() => setPlanDraft(null)} />`}
     ${officeLevelQuestion && html`<div class="ns-msg ns-bot notice" role="group" aria-label=${t("new_session.privacy_question")}>

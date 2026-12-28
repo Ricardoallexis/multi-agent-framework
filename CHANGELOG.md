@@ -393,6 +393,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- OFA-T14: Offices made from a draft, and offices whose steps name no routing profile, can be launched again: automatic effort is only sent for steps that accept it. A refused launch now says so in one sentence, keeps the server reason under "Details", and no longer shows "Ready".
 - UX-T31: Drafts prepared by an app no longer leave technical rows in Projects or Sessions: simple mode hides them and advanced mode lists them as "Internal draft".
 - USO-T14: «Usage» reads the Codex and Copilot plan quota live from the installed programs, without spending any of it, and falls back to what each app saved when a live reading fails. Each reading has a time and size limit, runs in an empty folder and is kept for a minute. The windows of Antigravity stand under the name of their model group, and sources and notes are said in words in both languages.
 - GUI5-T77: A finished app chat no longer says it waits for a session, nor «New chat» over its own title, and its technical details start folded. «First steps» and «Pending» say their steps, reasons and titles in the language of the GUI instead of the server's English and codes; a possible sending of private information says so plainly.

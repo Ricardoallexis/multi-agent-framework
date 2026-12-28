@@ -1913,11 +1913,12 @@ export function runBody(state, { mode = "auto", sensitive = false } = {}) {
   };
 }
 
+// Only a step with a profile takes an effort: the server refuses a preference for any other step (OFA-T14).
 export function automaticEffortPreferences(routing, effort) {
   if (!["medium", "high", "max"].includes(effort)) return {};
   const steps = Array.isArray(routing?.steps) ? routing.steps : [];
   return Object.fromEntries(steps
-    .filter((step) => step?.step_id && step.status !== "function"
+    .filter((step) => step?.step_id && step.profile_id && step.status !== "function"
       && Array.isArray(step.effort_options) && step.effort_options.includes(effort))
     .map((step) => [step.step_id, { effort }]));
 }

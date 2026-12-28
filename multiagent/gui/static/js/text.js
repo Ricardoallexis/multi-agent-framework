@@ -138,7 +138,7 @@ export function fmtJson(value) {
 const CLICK_TEXT = { missing_or_invalid_session: "no_session", approval_session_unavailable: "no_session",
   invalid_or_expired_code: "expired", request_changed: "changed", approval_not_valid: "not_valid" };
 
-export function errorText(error) {
+export function errorText(error, { refused = "common.error.invalid_request" } = {}) {
   const details = error?.details || {};
   const executor = ({ codex_cli: "Codex", claude_cli: "Claude", copilot_cli: "Copilot",
     antigravity_cli: "Antigravity (agy)" })[details.executor_id] || details.executor_id || t("new_session.executor");
@@ -187,8 +187,13 @@ export function errorText(error) {
       const issues = [];
       for (const item of details.errors || []) if (item && item.msg) issues.push(item.msg);
       for (const issue of details.issues || []) if (issue && issue.message) issues.push(issue.message);
-      return t("new_session.error_unexpected", { code: error?.code || "unknown" })
-        + (issues.length ? t("common.error.issue_suffix", { issues: issues.join("; ") }) : "");
+      const suffix = issues.length ? t("common.error.issue_suffix", { issues: issues.join("; ") }) : "";
+      if (error?.code === "invalid_request") {   // OFA-T14: a sentence first, then the server's own reason (always as text)
+        const reason = error.message && error.message !== error.code ? error.message : "";
+        return t(refused) + (reason || suffix ? " " + t("common.error.details", {
+          details: t("common.error.unknown", { message: reason, issues: suffix, code: error.code }) }) : "");
+      }
+      return t("new_session.error_unexpected", { code: error?.code || "unknown" }) + suffix;
     }
   }
 }
