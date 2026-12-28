@@ -76,6 +76,7 @@ from .contract import (
     Permission, RunStatus,
 )
 from .limits import LimitContext
+from .questions import QUESTION_INSTRUCTION, is_gui_chat_task
 
 ADAPTER_ID = "codex_cli"
 ADAPTER_VERSION = "1"
@@ -506,7 +507,9 @@ class CodexExecutorAdapter:
         skeleton_line = json.dumps(skeleton, ensure_ascii=False)
         return "\n".join([
             "You are executing one task for the multi-agent framework. This run is not a conversation: nobody can",
-            "answer questions, so do not ask any; if something is unclear, say so in your result.",
+            ("answer questions, so do not ask any; if something is unclear, say so in your result."
+             if not is_gui_chat_task(request.task_id) else
+             "answer questions directly; include them in the result as described below when needed."),
             "",
             "Rules:",
             f"- Work only inside the current working folder. {rule}",
@@ -541,6 +544,7 @@ class CodexExecutorAdapter:
             "report://<id> reference (an id of up to 100 letters, "
             "digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the working "
             "folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. segment).",
+            *((QUESTION_INSTRUCTION,) if is_gui_chat_task(request.task_id) else ()),
             f"- The whole object must fit in {MAX_RESULT_BYTES} bytes.",
             "",
         ])

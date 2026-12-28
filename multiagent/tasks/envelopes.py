@@ -45,6 +45,8 @@ from dataclasses import dataclass
 from typing import Any
 
 from .graph import REQUIRES
+from ..executors.questions import normalize_questions
+from ..secret_gate import scan_text as _scan_secrets
 
 TASK_ENVELOPE_SCHEMA = "multiagent.task_envelope/1"
 TASK_RESULT_SCHEMA = "multiagent.task_result/1"
@@ -100,7 +102,7 @@ _CLASSIFICATION_EXCLUDED_FIELDS = ("data_class",)
 _DATA_CLASS = re.compile(r"[a-z][a-z0-9_]{0,39}")
 TASK_RESULT_FIELDS = ("schema", "task_id", "attempt", "agent", "base_commit", "patch", "summary",
                       "decisions", "contract_changes", "tests_not_run", "requests")
-OPTIONAL_TASK_RESULT_FIELDS = ("verdict", "risks", "usage", "paths")
+OPTIONAL_TASK_RESULT_FIELDS = ("verdict", "risks", "usage", "paths", "questions")
 
 _GATE_ALIASES = {"tests": "command:test", "commit": "command:commit"}
 # Same identifiers as ORQ-1 (services.tasks) and command names as ORQ-2 (tasks.commands), repeated
@@ -507,6 +509,9 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
     for field, value in expected.items():
         if field in data and data[field] != value:
             raise EnvelopeError(field, f"{field} {data[field]!r} does not match the task ({value!r})")
+    questions = normalize_questions(data["questions"]) if "questions" in data else None
+    if questions is not None and _scan_secrets(canonical_json(questions).decode("utf-8")):
+        raise EnvelopeError("questions", "questions hold text that looks like a secret")
     result = {
         "schema": TASK_RESULT_SCHEMA, **expected,
         "base_commit": _commit("base_commit", data.get("base_commit")),
@@ -523,6 +528,7 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
                                    chars=MAX_RISK_CHARS)} if "risks" in data else {}),
         **({"usage": _usage(data["usage"])} if "usage" in data else {}),
         **({"paths": _result_paths(data["paths"])} if "paths" in data else {}),
+        **({"questions": questions} if questions is not None else {}),
     }
     size = len(canonical_json(result))
     if size > MAX_RESULT_BYTES:

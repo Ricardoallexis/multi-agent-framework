@@ -92,6 +92,7 @@ from .contract import (
 )
 from .limits import LimitContext
 from .privacy import decide_privacy
+from .questions import QUESTION_INSTRUCTION, is_gui_chat_task
 
 _logger = logging.getLogger(__name__)
 
@@ -273,7 +274,9 @@ def _render(request: ExecutorLaunchRequest) -> str:
         "",
         _RULES[permission],
         "Work only inside the current folder. Do not commit, push, merge, tag or change any git setting. Do not change "
-        "agy's settings or permissions. Do not ask the user questions: if you cannot continue, say why in the summary.",
+        + ("agy's settings or permissions. Do not ask the user questions: if you cannot continue, say why in the summary."
+         if not is_gui_chat_task(request.task_id) else
+         "agy's settings or permissions. Do not ask the user questions directly: return them in the result when needed."),
         UNTRUSTED_DATA_CLAUSE,
         "",
         f"TASK ENVELOPE (canonical JSON, schema {TASK_ENVELOPE_SCHEMA}):",
@@ -302,6 +305,7 @@ def _render(request: ExecutorLaunchRequest) -> str:
         "letters, digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the "
         "working folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. "
         "segment). The whole task result object must fit in 16384 bytes.",
+        QUESTION_INSTRUCTION if is_gui_chat_task(request.task_id) else None,
         fallback,
         "",
     ) if part is not None)

@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- EXA-T24: Claude, Codex, Copilot, and Antigravity can return up to four bounded, secret-screened questions with the result of a chat task.
 - GUI5-T79: A card shows the questions of an app one at a time, with Back, Skip, a final review and one message with every answer. No screen uses it yet.
 - OFA-T16: New office drafts report unrun checks, compared area changes, a coordinator, and text-only capability warnings. Generated packages suggest every area without inventing an order, use the draft's language for fixed wording, and pass revision comments to new and example office prompts.
 - OFA-T13: «Create an office» asks who prepares the draft: the AI model set up here, named with where it runs, or one of your installed apps (Claude, Codex, Copilot or Antigravity). The button names the app and each press is one run; choosing sends nothing and nobody is switched by itself. Each reason an app can give has its own words and way out, a correction says which areas or rules it left out, and the previous draft is one press away.

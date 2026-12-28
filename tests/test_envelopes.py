@@ -339,7 +339,7 @@ def test_task_result_preserves_known_optionals_and_drops_unknown_fields():
     res = submit(result(verdict=" ready ", risks=[" retry may delay output "],
                         usage={"tokens": 42, "seconds": 1.5, "model": " local "},
                         paths=["report://run_1", "reports/summary.txt"], command="ignored"))
-    assert tuple(res) == TASK_RESULT_FIELDS + OPTIONAL_TASK_RESULT_FIELDS
+    assert (*res, "questions") == TASK_RESULT_FIELDS + OPTIONAL_TASK_RESULT_FIELDS   # EXA-T24: test_exa_t24
     assert res["verdict"] == "ready"
     assert res["risks"] == ["retry may delay output"]
     assert res["usage"] == {"tokens": 42, "seconds": 1.5, "model": "local"}
