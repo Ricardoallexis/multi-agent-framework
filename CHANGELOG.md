@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- OFA-T18: Creating an office is a conversation. Each answer says what it changed, what the app says it did not do and what to check; beside it, a live card shows the coordinator and the areas, marks new and changed ones, and lets you edit their texts. A package without code installs from one sentence and one row of buttons, and a link opens the new office. The warning about areas that promise more than a text no longer appears when a person does the work or the text is meant for it.
 - OFA-T15: The server can give a waiting area step of an installed office to an activated, read-only app after a one-use confirmation, with the area privacy and cloud permission checked first; the draft goes to the normal human review.
 - EXA-T24: Claude, Codex, Copilot, and Antigravity can return up to four bounded, secret-screened questions with the result of a chat task.
 - GUI5-T79: A card shows the questions of an app one at a time, with Back, Skip, a final review and one message with every answer. No screen uses it yet.

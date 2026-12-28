@@ -63,7 +63,7 @@ function RehearsalResult({ view, full }) {
 }
 
 // «Try in Mock»: the fixed line, the state of the rehearsal that installing may need, the button and the last result.
-function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, scope }) {
+function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, scope, tryButton }) {
   const [trying, setTrying] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
@@ -92,11 +92,11 @@ function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, s
   return html`<div class="offices-ia-trial">
     <p class=${"offices-ia-gate is-" + gate.kind} role=${gate.kind === "required" ? "alert" : "status"}>${gate.text}</p>
     <p class="muted small">${t("ext.offices.ia.rehearse_line")}</p>
-    <div class="offices-ia-actions">
+    ${tryButton && html`<div class="offices-ia-actions">
       <button type="button" class="btn secondary" disabled=${trying || disabled} ...${helpFor("offices.rehearse", { scope })}
         onClick=${run}>${trying ? t("ext.offices.ia.rehearse_running") : t("ext.offices.ia.rehearse")}</button>
       <${Help} topic="offices.rehearse" compact=${true} scope=${scope} />
-    </div>
+    </div>`}
     ${trying && html`<p class="muted small" role="status">${t("ext.offices.ia.rehearse_running")}</p>`}
     ${error && html`<p class="message error small" role="alert">${error}</p>`}
     ${view && html`<${RehearsalResult} view=${view} full=${advanced ? rehearsalView(trial) : view} />`}
@@ -276,7 +276,8 @@ function Conversation({ token, stageId, onClose, scope }) {
 
 // What import.js draws beside the review card. `checks` is the card's `import_checks`; `trial` the last answer of «Try in Mock»
 // (kept by the card, since the install needs to know it); `forced` is set after the install answered 409 rehearsal_required.
-export function ImportAssistant({ token, stageId, checks, trial, forced = false, onTrial, disabled = false, scope = "new-office" }) {
+// `tryButton` is false when the card has the button of the trial in its own row (OFA-T18).
+export function ImportAssistant({ token, stageId, checks, trial, forced = false, onTrial, disabled = false, scope = "new-office", tryButton = true }) {
   const [open, setOpenState] = useState(() => openStages.has(stageId));
   const setOpen = (change) => setOpenState((value) => {
     const next = typeof change === "function" ? change(value) : change;
@@ -292,6 +293,6 @@ export function ImportAssistant({ token, stageId, checks, trial, forced = false,
     </div>
     ${open && html`<${Conversation} token=${token} stageId=${stageId} scope=${here} onClose=${() => setOpen(false)} />`}
     <${TryInMock} token=${token} stageId=${stageId} checks=${checks} trial=${trial} forced=${forced} onTrial=${onTrial}
-      disabled=${disabled} scope=${scope + "-trial"} />
+      disabled=${disabled} scope=${scope + "-trial"} tryButton=${tryButton} />
   </section>`;
 }

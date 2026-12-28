@@ -76,11 +76,39 @@ APP_CONTEXT_MAX = 24000
 APP_ENTRY_MAX = 290      # a whole ``decisions`` or ``risks`` entry; the task result takes 300
 NOT_PRIVATE = frozenset({"no", "private no", "private: no", "privada no", "privada: no"})
 # Verbs of work an area cannot do. Nouns such as "publicaciones", "programa" or "a long run" are left out on purpose.
-ACTION_WORDS = re.compile(r"\b(?:programar|programming|codificar|coding|ejecutar|ejecuta|publicar|publica|publishes|publish|"
+ACTION_WORDS = re.compile(r"\b(?:programar|programming|codificar|coding|ejecutar|ejecutan?|ejecutar[aá]n?|publicar|publican?|"
+                          r"publicar[aá]n?|publishes|publish|"
                           r"publishing|executes?|executing|programs? (?:the |a )?(?:site|website|page|app|code|software)|"
                           r"desplegar|deploys?|deploying|navegar|navega|browses?|browsing|"
-                          r"runs? (?:the |its |their )?(?:code|tests?|scripts?|programs?|commands?))\b", re.I)
-INSTRUCTIONS_FOR = re.compile(r"\b(?:instrucciones|instructions|gu[ií]as?|guides?|pasos|steps)\s+(?:para|for|to|on)\b[^.;]*", re.I)
+                          r"programan? (?:el|la|los|las|un|una|tu|su|tus|sus) (?:sitios?|p[aá]ginas?|webs?|apps?|aplicaci[oó]n|c[oó]digo|software)|"
+                          r"runs? (?:the |its |their )?(?:code|tests?|scripts?|programs?|commands?|site|website))\b", re.I)
+# A second job after the instructions («... y publica el sitio», "... and also publishes the site") is not part of them.
+INSTRUCTIONS_FOR = re.compile(r"\b(?:instrucciones|instructions|gu[ií]as?|guides?|pasos|steps)\s+(?:para|for|to|on)\b"
+                              r"(?:(?!\b(?:y|and)\s+(?:adem[aá]s\s+|tambi[eé]n\s+|also\s+|then\s+)?(?:programa|ejecuta|publica|despliega|navega|"
+                              r"programs|executes|publishes|deploys|browses|runs)\b)[^.;])*", re.I)
+# The same verbs when the area does not claim the work: it is what the text is for («textos para publicar», "ready to publish"), a
+# person does it («los textos que la persona publica») or the area says it does not («no publica»). Text that starts with «Para
+# publicar» is the job of the area, and «lo que la persona pide y publica los textos» has another subject: both still warn.
+_ES_VERB = r"(?:programar|codificar|ejecutar|publicar|desplegar|navegar)(?:l[oa]s?|se)?"
+_EN_VERB = r"(?:program|code|execute|publish|deploy|browse|run)"
+_ES_DOES = r"(?:programan?|codifican?|ejecutan?|publican?|despliegan?|navegan?|" + _ES_VERB + ")"
+_EN_DOES = r"(?:" + _EN_VERB + r"|programs|codes|executes|publishes|deploys|browses|runs)"
+_EN_DOING = r"(?:programming|coding|executing|publishing|deploying|browsing|running)"
+_ES_PERSON = r"(?:personas?|alguien|usted(?:es)?|usuari[oa]s?|clientes?|dueñ[oa]s?)"
+_EN_PERSON = r"(?:person|people|someone|users?|clients?|customers?|owners?)"
+NOT_THE_AREA = re.compile("|".join((
+    rf"(?<=[\w,)»”\"] )(?<!\bsirve )para (?:\w+r(?:l[oa]s?|se)?(?:,| y| o| e| u) ){{0,3}}{_ES_VERB}\b",
+    rf"(?<=[\w,)»”\"] )(?<!\bis )(?<!\bable )to (?:\w+(?:,| and| or) ){{0,3}}{_EN_VERB}\b",
+    rf"(?<!\bresponsible )\bfor {_EN_DOING}\b", rf"\bantes de {_ES_VERB}\b", rf"\bbefore {_EN_DOING}\b",
+    rf"\b{_ES_PERSON}(?: (?:l[oa]s?|se|a|puede|pueden|luego|después|ya))* {_ES_DOES}\b",
+    rf"\bque (?:\w+ )?{_ES_PERSON}(?: (?!l[oa]s?\b)\w+){{1,3}} {_ES_DOES}\b(?! (?:el|l[oa]s?|un|una|sus?|tus?)\b)",
+    rf"\bque (?:l[oa]s? )?{_ES_DOES} (?:(?:el|la|los|las|una?) )?{_ES_PERSON}\b",
+    rf"\b{_EN_PERSON}(?: (?:can|will|may|then|later))* {_EN_DOES}\b",
+    rf"\b{_EN_PERSON}(?! (?:and|or)\b)(?: (?!it\b|them\b)\w+){{1,3}} {_EN_DOES}\b(?! (?:the|an?|it|its|them|their|your)\b)",
+    rf"\byou (?:\w+ ){{0,3}}{_EN_VERB}\b",
+    rf"\b(?:no|nunca|jamás|sin)(?: (?:l[oa]s?|se|puede|debe))* {_ES_DOES}\b(?:(?: ni| o) {_ES_DOES}\b)*",
+    rf"(?:\b(?:not|never|cannot)|n['’]t) {_EN_DOES}\b(?:(?: or| nor) {_EN_DOES}\b)*", rf"\bwithout {_EN_DOING}\b",
+)), re.I)
 SPANISH_WORDS = frozenset({"que", "para", "con", "una", "uno", "los", "las", "del", "por", "prepara",
                            "revisa", "texto", "borrador", "aviso", "pedido", "pedidos", "área", "oficina"})
 ENGLISH_WORDS = frozenset({"the", "with", "for", "and", "from", "draft", "review", "request", "office",
@@ -135,7 +163,8 @@ def _notes(result: Mapping[str, Any]) -> list[str]:
 
 def _promises_action(area: Mapping[str, Any]) -> bool:
     """Whether the area says it does what it can only write about. Its rules are left out: they often forbid it."""
-    return any(ACTION_WORDS.search(INSTRUCTIONS_FOR.sub("", area[field])) for field in ("purpose", "delivers"))
+    texts = (" ".join(area[field].split()) for field in ("purpose", "delivers"))
+    return any(ACTION_WORDS.search(NOT_THE_AREA.sub("", INSTRUCTIONS_FOR.sub("", text))) for text in texts)
 
 
 def _draft_info(draft: Mapping[str, Any], *, before: Mapping[str, Any] | None = None,

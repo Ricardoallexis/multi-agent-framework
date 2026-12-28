@@ -126,6 +126,30 @@ export const HELP = {
       "Going back to the draft installs nothing and keeps your text."
     ]
   },
+  "offices.create_edit": {
+    "title": "Edit an area",
+    "hint": "Change the texts of this area yourself.",
+    "more": [
+      "Save changes keeps them in this draft. Nothing is sent and nothing is installed.",
+      "The next correction starts from what you wrote. Private data is set in Privacy after installing."
+    ]
+  },
+  "offices.create_tabs": {
+    "title": "Conversation and office",
+    "hint": "Switch between what you say and the office it makes.",
+    "more": [
+      "Conversation has your messages and what each answer changed.",
+      "Office has the coordinator and the areas of the draft. The number says how many areas there are."
+    ]
+  },
+  "offices.create_open": {
+    "title": "Open the office",
+    "hint": "Go to your new office, ready to write to it.",
+    "more": [
+      "Opening it starts nothing: you write what you need and send it.",
+      "Close leaves you here. You can open the office later from its own card."
+    ]
+  },
   "offices.import_office": {
     "title": "Import an office",
     "hint": "Choose a .zip file to review the office before installing it.",
@@ -310,8 +334,8 @@ export const HELP = {
     ]
   },
   "offices.rehearse": {
-    "title": "Try in Mock",
-    "hint": "Run the office once in a disposable copy with made-up data.",
+    "title": "Try with example data",
+    "hint": "Run the office once in a disposable copy with example data.",
     "more": [
       "It runs in a temporary folder that is deleted when it ends. Nothing is installed and your folder is not touched.",
       "Code you have not accepted is not run: those steps show as not tried.",

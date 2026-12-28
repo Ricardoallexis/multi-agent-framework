@@ -8,11 +8,14 @@
 // the person stopped waiting for never replaces a newer one.
 // OFA-T13: the person chooses who prepares it: the configured model or one of their apps. The choice is kept for the visit and only
 // the person changes it; choosing sends nothing.
+// OFA-T18: the conversation is kept turn by turn, with what each answer changed as the server compared it, and the texts of an area
+// can be edited by hand. A request that ends without a draft adds nothing: the draft, the words and the conversation stay as they were.
 import { appName } from "../../js/app-names.js";
 import { limitReachedText } from "../../js/new-session-model.js";
 import { pickerGroups } from "../../js/model-picker-model.js";
 import { resetText } from "../../js/quota-text.js";
 import { t } from "../../js/i18n.js";
+import { joinNames } from "./model.js";
 
 export const OPTIONS_PATH = "/gui/api/composer/options";
 export const DRAFT_MODEL_PATH = "/gui/api/settings/draft-model";
@@ -181,12 +184,95 @@ export function cloudView(pending) {
   };
 }
 
+// --- what an answer changed ---
+
+const FIELDS = {
+  purpose: "ext.offices.create.field.purpose", asks: "ext.offices.create.field.asks", delivers: "ext.offices.create.field.delivers",
+  rules: "ext.offices.create.field.rules", sensitive: "ext.offices.create.field.sensitive",
+};
+const names = (value) => list(value).map(text).filter(Boolean);
+const fieldNames = (value) => joinNames(names(value).filter((field) => Object.hasOwn(FIELDS, field)).map((field) => t(FIELDS[field])));
+
+// The comparison of the server ({added, removed, modified}), or null when the answer brings none.
+function changesOf(answer) {
+  const changes = answer && answer.changes;
+  if (!changes || typeof changes !== "object") return null;
+  return { added: names(changes.added), removed: names(changes.removed),
+    modified: list(changes.modified).filter((row) => row && text(row.area)).map((row) => ({ area: row.area, fields: names(row.fields) })) };
+}
+
+// The areas that are in both drafts, in the order of each one.
+function sameOrder(before, after) {
+  const read = (draft) => list(draft.areas).map((area) => text(area && area.name).toLowerCase());
+  const old = read(before), now = read(after);
+  return old.filter((name) => now.includes(name)).join("\n") === now.filter((name) => old.includes(name)).join("\n");
+}
+
+// What an answer says it did, line by line: [{key, text}]. The server compares the areas; the name, the description and the order are
+// compared here, so a change in one of them is never told as «nothing changed». The order is only the one of the list: no area waits
+// for another.
+function changeLines(reply, before) {
+  const after = reply.draft, count = list(after.areas).length;
+  if (!before) return [{ key: "first", text: count === 1 ? t("ext.offices.create.talk.first_one") : t("ext.offices.create.talk.first", { count }) }];
+  const changes = changesOf(reply);
+  const lines = [];
+  if (changes && changes.added.length) lines.push({ key: "added", text: t("ext.offices.create.talk.added", { areas: joinNames(changes.added) }) });
+  if (changes && changes.removed.length) lines.push({ key: "removed", text: t("ext.offices.create.talk.removed", { areas: joinNames(changes.removed) }) });
+  for (const row of changes ? changes.modified : []) {
+    const fields = fieldNames(row.fields);
+    lines.push({ key: "modified", text: fields ? t("ext.offices.create.talk.modified", { area: row.area, fields }) : t("ext.offices.create.talk.modified_area", { area: row.area }) });
+  }
+  if (text(before.name) !== text(after.name)) lines.push({ key: "name", text: t("ext.offices.create.talk.renamed", { name: text(after.name) }) });
+  if (text(before.description) !== text(after.description)) lines.push({ key: "description", text: t("ext.offices.create.talk.described") });
+  if (!sameOrder(before, after)) lines.push({ key: "order", text: t("ext.offices.create.talk.reordered") });
+  return lines.length ? lines : [{ key: "none", text: t(changes ? "ext.offices.create.talk.nothing" : "ext.offices.create.talk.again") }];
+}
+
+// One turn of the conversation as it is shown: {kind: "person" | "note", text}, or the answer of an app or a model. The notes are what the
+// app says of itself, so they go under its name; the warning is of the server. Everything is plain text.
+export function turnView(turn) {
+  if (turn.kind === "person") return { kind: "person", text: turn.text };
+  if (turn.kind === "back") return { kind: "note", text: t("ext.offices.create.talk.back") };
+  if (turn.kind === "edit") return { kind: "note", text: t("ext.offices.create.talk.edited", { area: turn.area }) };
+  const reply = turn.reply;
+  const author = reply.executor_id ? appName(reply.executor_id) : t("ext.offices.create.talk.ai");
+  const limits = names(reply.limits);
+  return {
+    kind: "answer", author, lines: changeLines(reply, turn.before),
+    notesTitle: reply.executor_id ? t("ext.offices.create.talk.not_done", { app: author }) : t("ext.offices.create.talk.not_done_ai"),
+    notes: names(reply.notes),
+    warning: limits.length ? t(limits.length === 1 ? "ext.offices.create.talk.limits_one" : "ext.offices.create.talk.limits", { areas: joinNames(limits) }) : "",
+  };
+}
+
+// Whether an answer says something beside its changes: what was not done or a warning. The person reads it before the office.
+export const hasAdvice = (answer) => names(answer && answer.notes).length + names(answer && answer.limits).length > 0;
+
+// The mark of each area of an answer: "" when it is as it was. The server only gives names: of several equal ones, the last are the new.
+function areaMarks(answer) {
+  const changes = changesOf(answer) || { added: [], modified: [] };
+  const byHand = list(answer.by_hand);
+  const fresh = [...changes.added];
+  const marks = list(answer.draft.areas).map((area) => text(area && area.name));
+  for (let index = marks.length - 1; index >= 0; index -= 1) {
+    const name = marks[index], at = fresh.indexOf(name);
+    if (at >= 0) fresh.splice(at, 1);
+    const row = at < 0 && changes.modified.find((item) => item.area === name);
+    const fields = row ? fieldNames(row.fields) : "";
+    marks[index] = byHand.includes(index) ? t("ext.offices.create.mark.by_hand") : at >= 0 ? t("ext.offices.create.mark.new")
+      : fields ? t("ext.offices.create.mark.changed", { fields }) : row ? t("ext.offices.create.mark.changed_area") : "";
+  }
+  return marks;
+}
+
 // What the draft shows. Everything is plain text; the view draws it as text nodes.
 export function draftView(answer) {
   if (answerKind(answer) !== "draft") return null;
-  const areas = list(answer.draft.areas).map((area) => ({
+  const marks = areaMarks(answer);
+  const areas = list(answer.draft.areas).map((area, index) => ({
     name: text(area && area.name), purpose: text(area && area.purpose), asks: text(area && area.asks),
     delivers: text(area && area.delivers), rules: list(area && area.rules).map(text).filter(Boolean), isPrivate: Boolean(area && area.sensitive),
+    mark: marks[index],
   }));
   const local = answer.tier === "local";
   return {
@@ -195,20 +281,58 @@ export function draftView(answer) {
     madeText: answer.executor_id ? t("ext.offices.create.made_app", { app: appName(answer.executor_id) })
       : local ? t("ext.offices.create.made_local") : t("ext.offices.create.made_remote", { model: text(answer.model) }),
     areas,
+    areaNames: joinNames(areas.map((area) => area.name)),
     hasPrivate: areas.some((area) => area.isPrivate),
   };
 }
 
 // What a correction left out, as the server compared it: the person sees it beside the draft, before using it.
 export function lostView(answer) {
-  const names = (value) => list(value).map(text).filter(Boolean).join(", ");
-  const areas = names(answer && answer.missing_areas), rules = names(answer && answer.fewer_rules);
+  const areas = names(answer && answer.missing_areas).join(", "), rules = names(answer && answer.fewer_rules).join(", ");
   return [areas && t("ext.offices.create.lost_areas", { areas }), rules && t("ext.offices.create.lost_rules", { areas: rules })].filter(Boolean);
 }
 
-// The one main button of each moment. A correction that is written comes first: using the draft then would leave it out.
+// --- an area edited by hand ---
+
+export const EDIT_FIELDS = ["name", "purpose", "asks", "delivers", "rules"];
+const EDIT_MAX = { name: 120, purpose: 600, asks: 600, delivers: 600 };    // the limits of the server (OfficeDraftArea)
+const RULE_MAX = 400, RULES_MAX = 6;
+const ruleLines = (value) => text(value).split("\n").map((line) => line.trim()).filter(Boolean);
+
+// What is wrong with the fields of an area, or "" when they can be saved. The rules go one per line.
+export function editError(values) {
+  for (const field of ["name", "purpose", "asks", "delivers"]) {
+    if (!lengthOf(values[field])) return t("ext.offices.create.edit.empty", { field: t(EDIT_LABELS[field]) });
+    if (lengthOf(values[field]) > EDIT_MAX[field]) {
+      return t("ext.offices.create.edit.too_long", { field: t(EDIT_LABELS[field]), count: lengthOf(values[field]), max: EDIT_MAX[field] });
+    }
+  }
+  const rules = ruleLines(values.rules);
+  if (rules.length > RULES_MAX) return t("ext.offices.create.edit.many_rules", { count: rules.length, max: RULES_MAX });
+  const long = Math.max(0, ...rules.map(lengthOf));
+  return long > RULE_MAX ? t("ext.offices.create.edit.long_rule", { count: long, max: RULE_MAX }) : "";
+}
+
+export const EDIT_LABELS = {
+  name: "ext.offices.create.edit.name", purpose: "ext.offices.create.edit.purpose", asks: "ext.offices.create.asks",
+  delivers: "ext.offices.create.delivers", rules: "ext.offices.create.edit.rules",
+};
+
+// The answer with one area edited by hand. The private mark is not a text and stays as it is.
+function withEdit(answer, index, values) {
+  const area = answer.draft.areas[index], name = text(values.name).trim();
+  const next = { ...area, name, rules: ruleLines(values.rules) };
+  for (const field of ["purpose", "asks", "delivers"]) next[field] = text(values[field]).trim();
+  if (JSON.stringify(next) === JSON.stringify({ ...area, rules: list(area.rules) })) return null;
+  return { ...answer, by_hand: [...new Set([...list(answer.by_hand), index])],
+    draft: { ...answer.draft, areas: answer.draft.areas.map((item, at) => (at === index ? next : item)) } };
+}
+
+// The one main button of each moment. What is written comes first, the fields of an area or a correction: using the draft then would
+// leave it out.
 export function mainAction(state) {
   if (state.pending) return "cloud";
+  if (state.editing) return "edit";
   if (!state.answer) return "prepare";
   return lengthOf(state.correction) > 0 ? "correct" : "use";
 }
@@ -232,6 +356,9 @@ const blank = () => ({
   correction: "",       // what the person would change
   basis: "",            // the text the draft on screen was made from; a correction goes with it, not with later edits of the box
   answer: null,         // the last answer with a draft
+  turns: [],            // the conversation: {kind: "person", text}, {kind: "answer", reply, before}, {kind: "back"} or {kind: "edit", area}
+  editing: null,        // {index, values}: the area whose fields are open
+  done: null,           // {id, name}: the office that was just installed, until the panel is closed
   phase: "",            // "" | "drafting" | "staging"
   where: "draft",       // the control the last request came from: "draft" | "correct" | "stage"; its outcome is shown beside it
   since: null,          // when the wait began
@@ -260,7 +387,7 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
   const arrive = (change) => set({ phase: "", since: null, ...change, arrivals: state.arrivals + 1 });
 
   // Something can be sent now: nothing else is on its way, somebody usable is chosen and the text has a valid length.
-  const ready = (correct = false) => !state.phase && Boolean(chosen(state)) && fits(correct ? state.basis : state.text, TEXT_MAX)
+  const ready = (correct = false) => !state.phase && !state.editing && Boolean(chosen(state)) && fits(correct ? state.basis : state.text, TEXT_MAX)
     && (!correct || Boolean(state.answer && fits(state.correction, CORRECTION_MAX)));
 
   async function ask(send, { correct = false } = {}) {
@@ -289,7 +416,9 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
     if (kind === "draft") {
       approval = { id: "", key: "" };
       const other = state.answer ? { answer: state.answer, basis: state.basis, correction: correct ? state.correction : "", newer: false } : null;
-      arrive({ answer: reply, basis: request, other, ...(correct ? { correction: "" } : {}) });
+      const turns = [...state.turns, { kind: "person", text: (correct ? state.correction : request).trim() },
+        { kind: "answer", reply, before: correct ? state.answer.draft : null }];
+      arrive({ answer: reply, basis: request, other, turns, ...(correct ? { correction: "" } : {}) });
     } else if (kind === "cloud_confirmation_required" && !app) {
       arrive({ pending: { answer: reply, correct }, confirmedModel: "" });
     } else {
@@ -302,8 +431,8 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
     get state() { return state; },
     subscribe(listener) { listeners.add(listener); return () => { listeners.delete(listener); }; },
     hasWork: () => Boolean(state.answer || state.card || state.phase || lengthOf(state.text) > 0),
-    open() { set({ open: true }); },
-    close() { set({ open: false, confirmedModel: "" }); },
+    open() { set({ open: true, done: null }); },
+    close() { set({ open: false, confirmedModel: "", done: null }); },
     setText(value) { if (!state.phase) set({ text: text(value) }); },
     setCorrection(value) { if (!state.phase) set({ correction: text(value) }); },
     // Reads who can prepare the draft. The first time it proposes one; after that only the person changes it, even if it is gone.
@@ -324,6 +453,22 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       set({ choice: id, ...(id === state.choice ? {} : { pending: null }) });
     },
     chooseModel(name) { if (!state.phase && state.choice) set({ models: { ...state.models, [state.choice]: text(name) } }); },
+    // The fields of one area at a time. Saving sends nothing: the edited draft goes with the next correction or to the installation card.
+    startEdit(index) {
+      const area = state.answer && state.answer.draft.areas[index];
+      if (state.phase || state.editing || !area) return;
+      set({ editing: { index, values: { name: text(area.name), purpose: text(area.purpose), asks: text(area.asks), delivers: text(area.delivers), rules: list(area.rules).join("\n") } } });
+    },
+    setEdit(field, value) {
+      if (state.editing && EDIT_FIELDS.includes(field)) set({ editing: { ...state.editing, values: { ...state.editing.values, [field]: text(value) } } });
+    },
+    cancelEdit() { set({ editing: null }); },
+    saveEdit() {
+      if (!state.editing || editError(state.editing.values)) return;
+      const { index, values } = state.editing;
+      const answer = withEdit(state.answer, index, values);
+      set({ editing: null, ...(answer ? { answer, turns: [...state.turns, { kind: "edit", area: answer.draft.areas[index].name }] } : {}) });
+    },
     ready,
     ask,
     confirmCloud(send) {
@@ -337,14 +482,16 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
     stopWaiting() { if (state.phase) { turn += 1; set({ phase: "", since: null }); } },
     // Back to the draft that a correction or a new draft replaced, or forward again. Both stay, with the correction between them.
     showOther() {
-      if (state.phase || !state.other) return;
+      if (state.phase || state.editing || !state.other) return;
       const { answer, basis, correction, newer } = state.other;
       const typed = lengthOf(state.correction) > 0 && !(newer && state.correction === correction);
-      set({ answer, basis, correction: typed ? state.correction : newer ? "" : correction, pending: null, notice: null, error: null,
+      const last = state.turns.at(-1);
+      const turns = last && last.kind === "back" ? state.turns.slice(0, -1) : [...state.turns, { kind: "back" }];    // going forward again takes the note away
+      set({ answer, basis, turns, correction: typed ? state.correction : newer ? "" : correction, pending: null, notice: null, error: null,
         other: { answer: state.answer, basis: state.basis, correction, newer: !newer } });
     },
     async stage(send, language) {
-      if (state.phase || !state.answer) return;
+      if (state.phase || state.editing || !state.answer) return;
       const mine = ++turn;
       set({ phase: "staging", where: "stage", since: now(), pending: null, notice: null, error: null });
       try {
@@ -367,13 +514,14 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       if (state.card && state.card.stage_id === stageId) set(change);
     },
     backToDraft(message = "") { arrive({ card: null, where: "stage", error: message ? { message } : null }); },
-    // Installed: the conversation is over. Returns the name of the office for the notice.
-    finish() {
+    // Installed: the conversation is over. Returns the name of the office for the notice. With its id the panel stays with the way in.
+    finish(officeId = "") {
       const name = text(state.answer && state.answer.draft && state.answer.draft.name);
       turn += 1;
       approval = { id: "", key: "" };
       const { options, optionsFailed, inUse, choice, models } = state;       // who prepares it is kept for the visit
-      set({ ...blank(), options, optionsFailed, inUse, choice, models, arrivals: state.arrivals });
+      const done = text(officeId) ? { id: officeId, name } : null;
+      set({ ...blank(), options, optionsFailed, inUse, choice, models, arrivals: state.arrivals, open: Boolean(done), done });
       return name;
     },
   };

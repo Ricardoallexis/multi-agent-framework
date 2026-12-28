@@ -143,6 +143,34 @@ export function importTitle({ title, reimport, into }) {
     ? t("ext.offices.add_area") : t("ext.offices.import.button"));
 }
 
+// OFA-T18: whether the package itself says it has nothing but instructions: no code of any kind, nothing the scanner found or still has
+// to look at, and no risk to accept. What is missing or unknown counts as code, so the card keeps all its warnings.
+const QUIET_SCANS = new Set(["off", "not_installed"]);
+function isTextOnly(card) {
+  const code = card?.code, scan = card?.scan;
+  const none = (value) => Array.isArray(value) && value.length === 0;
+  return card?.level === "data" && Boolean(code) && code.present === false && none(code.files) && none(code.functions) && none(code.python_contracts)
+    && code.functions_unverified === false && code.python_contracts_unverified === false && card.risk_ack_required === false
+    && Boolean(scan) && QUIET_SCANS.has(scan.state)
+    && Object.values(scan.areas && typeof scan.areas === "object" ? scan.areas : {}).every((result) => QUIET_SCANS.has(result?.state));
+}
+
+// The short card of such a package: one sentence and the names of its areas. Only a draft is known to bring a coordinator: the card of an
+// imported package does not say it. `touches` appears when an area works with data that is not normal, and `noLevel` names the areas
+// that no app can work on until the person chooses their level.
+export function plainCard(view, { draft = false } = {}) {
+  const count = view.areas.length;
+  const areas = count === 1 ? t("ext.offices.import.plain.one_area") : t("ext.offices.import.plain.areas", { count });
+  const unset = view.areas.filter((area) => area.level === t("ext.offices.level.none"));
+  const special = view.areas.filter((area) => area.level !== t("ext.offices.level.normal") && !unset.includes(area));
+  return {
+    text: t(draft ? "ext.offices.import.plain.with_coordinator" : "ext.offices.import.plain.without_coordinator", { areas }),
+    areas: view.areas.map((area) => area.name).join(" · "),
+    touches: special.length ? t("ext.offices.import.summary.data") + ": " + joinNames(special.map((area) => withDetail(area.name, [area.level]))) : "",
+    noLevel: unset.length ? t("ext.offices.import.plain.no_level", { areas: joinNames(unset.map((area) => area.name)) }) : "",
+  };
+}
+
 export function cardView(card) {
   const areas = Array.isArray(card?.areas) ? card.areas : [];
   const scan = card?.scan && typeof card.scan === "object" ? card.scan : {};
@@ -165,6 +193,7 @@ export function cardView(card) {
     title: String(officeName),
     notice: typeof card?.notice === "string" ? card.notice : "",
     level: levelDescription(card?.level),
+    textOnly: isTextOnly(card),
     areas: areas.map((area) => {
       const declarations = area?.declares && typeof area.declares === "object" ? area.declares : {};
       const requirements = area?.requires && typeof area.requires === "object" ? area.requires : {};

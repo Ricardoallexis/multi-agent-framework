@@ -264,6 +264,7 @@ export function OfficesView({ token, route }) {
   const privacyOpenFor = route?.id || null;
   // OFA-T11: «Create an office». What it holds lives in create.js, so it is still there after a visit to another tab.
   const creating = useOfficeDraft((state) => state.open);
+  const justInstalled = useOfficeDraft((state) => Boolean(state.done));    // the panel only has the way into the office that was installed
   const [installed, setInstalled] = useState("");
   const createEntry = useRef(null);
   const installedNotice = useRef(null);
@@ -343,16 +344,18 @@ export function OfficesView({ token, route }) {
 
   const importing = importTarget !== null && !creating;    // one panel at a time
   const startImport = (target = {}) => { officeDraft.close(); setInstalled(""); setImportTarget(target); };
-  const toggleCreate = () => {
+  const closeCreate = () => {
     setInstalled("");
-    pressed.current = !creating;
-    if (creating) {
-      officeDraft.close();
-      createEntry.current?.focus();
-    } else {
-      setImportTarget(null);
-      officeDraft.open();
-    }
+    pressed.current = false;
+    officeDraft.close();
+    createEntry.current?.focus();
+  };
+  const toggleCreate = () => {
+    if (creating && !justInstalled) { closeCreate(); return; }
+    setInstalled("");
+    pressed.current = true;
+    setImportTarget(null);
+    officeDraft.open();
   };
   const createdOffice = (name) => {
     setInstalled(t("ext.offices.create.installed", { name }));
@@ -371,7 +374,7 @@ export function OfficesView({ token, route }) {
     </nav>`}
     <div class="offices-entries">
       <div class="offices-actions offices-create-entry">
-        <button ref=${createEntry} type="button" class=${"btn" + (offices?.length === 0 && !creating && !importing ? "" : " secondary")} aria-expanded=${creating ? "true" : "false"}
+        <button ref=${createEntry} type="button" class=${"btn" + (offices?.length === 0 && !creating && !importing ? "" : " secondary")} aria-expanded=${creating && !justInstalled ? "true" : "false"}
           ...${helpFor("offices.create", { scope: "entry" })} onClick=${toggleCreate}>${t("ext.offices.create.button")}</button>
         <${Help} topic="offices.create" compact=${true} scope="entry" />
       </div>
@@ -383,7 +386,7 @@ export function OfficesView({ token, route }) {
     </div>
     ${!creating && officeDraft.hasWork() && html`<p class="muted small offices-create-saved">${t("ext.offices.create.saved")}</p>`}
     ${installed && html`<p class="message small offices-create-installed" role="status" tabIndex="-1" ref=${installedNotice}>${installed}</p>`}
-    ${creating && html`<${CreateOffice} token=${token} focusFirst=${pressed.current} onClose=${toggleCreate} onInstalled=${createdOffice} />`}
+    ${creating && html`<${CreateOffice} token=${token} focusFirst=${pressed.current} onClose=${closeCreate} onInstalled=${createdOffice} />`}
     ${importing && html`<${ImportOffice} token=${token} into=${importTarget.into || null}
       reimport=${importTarget.reimport || null} onDone=${finishImport} />`}
     ${listError && html`<p class="message error" role="alert">${listError}</p>`}

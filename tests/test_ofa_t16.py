@@ -104,6 +104,39 @@ def test_a_requested_change_reaches_the_second_prompt_of_new_and_example_offices
         assert comment not in first and comment in second
 
 
+def _warned(text):
+    from multiagent.services.office_draft import _promises_action
+    found = {_promises_action({"purpose": purpose, "delivers": delivers, "asks": "", "rules": []})
+             for purpose, delivers in ((text, "A text"), ("Writes", text))}
+    assert len(found) == 1, text                              # what it does and what it gives you count the same
+    return found.pop()
+
+
+@pytest.mark.parametrize("text", [
+    "Textos listos para publicar", "Un texto para publicar en redes", "Escribe los textos que la persona publica",
+    "Un menú para programar la semana", "Textos breves, para revisar, programar y publicar en redes", "Avisos que la persona revisa y publica",
+    "Un texto que publica la persona", "Ayuda a la persona a publicar", "Comprueba los textos antes de publicar", "Escribe textos; no publica ni ejecuta nada",
+    "Texts ready to publish", "A text to publish on social media", "Writes the texts that the person publishes", "Texts you can publish",
+    "Los textos que las personas publican", "Una guía para programar y publicar la página", "Steps to build and publish the site",
+    "Notices the owner reviews and publishes", "Drafts ready for publishing", "Checks the texts before publishing", "Writes texts and never publishes or runs code",
+])
+def test_an_action_that_is_not_of_the_area_is_not_warned(text):
+    assert _warned(text) is False
+
+
+@pytest.mark.parametrize("text", [
+    "Publica el sitio", "Programa la página", "Ejecuta el código", "Escribe y publica los textos", "Para publicar el sitio", "Se encarga de publicar el sitio",
+    "Escribe textos para publicar y los publica", "Escribe lo que la persona pide y publica los textos", "Escribe lo que la persona pide y lo publica",
+    "Ayuda a la persona y publica en redes", "Programa la página para publicar el menú", "No solo escribe: publica en redes",
+    "Writes and publishes the shop texts", "Publishes the site", "Programs the page", "Runs the code", "Its job is to publish the site",
+    "Is responsible for publishing the site", "Writes what you ask and publishes it", "Helps the owner and publishes on social media",
+    "Prepara instrucciones para el equipo y también publica el sitio", "Prepares instructions for the team and also publishes the site",
+    "Sus textos se publican en redes", "Publicará el menú cada semana", "Runs the website",
+])
+def test_an_action_of_the_area_is_warned(text):
+    assert _warned(text) is True
+
+
 @pytest.mark.parametrize("purpose, delivers, rules, warned", [
     ("Escribir publicaciones para redes", "Publicaciones y el programa de la semana", ["Nunca ejecutes ni publiques nada"], False),
     ("Preparar instrucciones para publicar el sitio", "Una guía para programar la página", [], False),

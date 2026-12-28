@@ -19,11 +19,12 @@ import {
   importTitle,
   includeCodeVisible,
   originNotice,
+  plainCard,
   ZIP_UPLOAD_MAX_BYTES,
   zipBody,
 } from "./import-model.js";
 import { ImportAssistant, forgetAssistant } from "./import-assistant.js";
-import { rehearsalGate, rehearsalRequiredText } from "./import-assistant-model.js";
+import { failureView, rehearsalGate, rehearsalRequiredText, rehearseBody } from "./import-assistant-model.js";
 
 const BASE = "/gui/api/offices";
 // The card of a plain import survives a visit to #approvals, which unmounts this view (SEC-T04 pattern of the export assistant):
@@ -105,6 +106,9 @@ export function ImportOffice({
   const [message, setMessage] = useState(null);
   const [error, setError] = useState("");
   const [trial, setTrial] = useState(null);       // the last answer of «Try in Mock» for this card (OFA-T06)
+  const [trying, setTrying] = useState(false);    // OFA-T18: the trial of the short card, whose button is in its row
+  const stageNow = useRef("");                    // an answer that arrives for another card is left out
+  stageNow.current = card?.stage_id || "";
   const [forced, setForced] = useState(false);    // the install answered 409 rehearsal_required: the card's record is not enough
   const approvedForTrial = useRef("");            // the approval already decided before that 409, so a second install does not decide again
   const helpScope = reimport ? "reimport-" + reimport : into ? "area-" + into : "new-office";
@@ -243,9 +247,9 @@ export function ImportOffice({
           riskAck: card.risk_ack_required === true && riskAck === true,
         });
       }
-      await apiPost(stagePath(card.stage_id) + "/install", token, { approval_id: card.approval_id });
+      const installed = await apiPost(stagePath(card.stage_id) + "/install", token, { approval_id: card.approval_id });
       if (plainImport) forgetStage();
-      onDone();
+      onDone(installed);
     } catch (failure) {
       const needsTrial = rehearsalRequiredText(failure);
       if (needsTrial) {
@@ -258,6 +262,28 @@ export function ImportOffice({
       }
     } finally {
       setBusy(false);
+    }
+  };
+
+  // The same trial that import-assistant.js offers; that component draws its state and its result under the row.
+  const tryIt = async () => {
+    if (!card || busy || trying) return;
+    const stage = card.stage_id;
+    setTrying(true);
+    setError("");
+    try {
+      const result = await apiPost(stagePath(stage) + "/rehearse", token, rehearseBody());
+      if (stageNow.current !== stage) return;
+      setTrial(result);
+      setForced(false);
+    } catch (failure) {
+      if (stageNow.current !== stage) return;
+      if (goneToDraft(failure)) return;
+      const failed = failureView(failure);
+      if (failed.stale) setTrial(null);
+      setError(failed.text);
+    } finally {
+      setTrying(false);
     }
   };
 
@@ -285,13 +311,24 @@ export function ImportOffice({
   const scanRunning = card?.scan?.state === "running";
   const advanced = mode === "advanced";
   const showIncludeCode = includeCodeVisible(mode);
+  // OFA-T18: a new package that is only instructions gets a short card. An import over something installed keeps the full one: it has
+  // changes to review.
+  const plain = view && view.textOnly && !reimport && !into && !reviewChanges ? plainCard(view, { draft: Boolean(onBack) }) : null;
+  const backButton = (look) => (onBack ? html`<button type="button" class=${"btn secondary" + look} disabled=${busy} ...${helpFor("offices.create_use", { scope: "card" })} onClick=${cancel}>${t("ext.offices.create.back")}</button>
+      <${Help} topic="offices.create_use" compact=${true} scope="card" />`
+    : html`<button type="button" class=${"btn secondary" + look} disabled=${busy} ...${helpFor("offices.import_office", { scope: helpScope })} onClick=${cancel}>${t("ext.offices.cancel")}</button>
+      <${Help} topic="offices.import_office" compact=${true} scope=${helpScope} />`);
+  const installButton = view && html`<button type="button" class=${"btn" + (view.needsScanDecision ? " secondary" : "")} disabled=${busy || scanRunning || view.needsScanDecision || (view.riskAckRequired && !riskAck)}
+    ...${helpFor("offices.install", { scope: helpScope + "-install" })}
+    onClick=${install}>${busy ? t("ext.offices.import.installing") : reimport
+      ? t("ext.offices.update.button") : t("ext.offices.install.button")}</button>`;
+  const warnings = card && Array.isArray(card.warnings) && card.warnings.length > 0 && html`<ul class="offices-import-warnings">
+    ${card.warnings.map((warning, index) => html`<li key=${index}>${exportWarningText(warning)}</li>`)}
+  </ul>`;
   return html`<section class="offices-importer" aria-label=${onBack ? title : t("ext.offices.import.title")}>
     <div class="offices-import-head">
       <p class="offices-import-title" ref=${titleRef} tabIndex=${titleRef ? "-1" : undefined}><strong>${importTitle({ title, reimport, into })}</strong></p>
-      ${onBack ? html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.create_use", { scope: "card" })} onClick=${cancel}>${t("ext.offices.create.back")}</button>
-      <${Help} topic="offices.create_use" compact=${true} scope="card" />`
-        : html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.import_office", { scope: helpScope })} onClick=${cancel}>${t("ext.offices.cancel")}</button>
-      <${Help} topic="offices.import_office" compact=${true} scope=${helpScope} />`}
+      ${!plain && backButton("")}
     </div>
     ${!card && html`<div class="offices-import-form">
       <label class="offices-import-field">${t("ext.offices.import.zip_file")}
@@ -313,22 +350,36 @@ export function ImportOffice({
     </div>`}
     ${error && html`<p class="message error small" role="alert">${error}</p>`}
     ${message && html`<p class="message small" role="status">${message}</p>`}
-    ${view && html`<article class="offices-import-card" aria-label=${view.title}>
+    ${view && html`<article class=${"offices-import-card" + (plain ? " is-plain" : "")} aria-label=${view.title}>
       <p class="offices-import-title"><strong>${view.title}</strong></p>
-      <ul class="offices-import-summary">${importSummary(view).map((line) => html`<li key=${line.key}><strong>${line.label}:</strong> ${line.text}</li>`)}</ul>
+      ${plain ? html`<p>${plain.text}</p>
+      <p class="offices-import-names">${plain.areas}</p>
+      ${plain.touches && html`<p class="offices-import-meta">${plain.touches}</p>`}
+      ${plain.noLevel && html`<p class="offices-import-meta">${plain.noLevel}</p>`}` : html`<ul class="offices-import-summary">${importSummary(view).map((line) => html`<li key=${line.key}><strong>${line.label}:</strong> ${line.text}</li>`)}</ul>
+      `}
       <p class="offices-import-notice">${view.notice}</p>
       ${reviewChanges && html`<p><strong>${t("ext.offices.import.review_changes")}</strong></p>`}
       <p class="offices-import-teams">${t("ext.offices.teams_note")}</p>
       <${Help} topic="offices.card" compact=${true} scope=${helpScope} />
       ${importNeeds(view).map((need) => html`<p key=${need} class="offices-import-meta">${need}</p>`)}
-      <div class="offices-import-code">
+      ${plain && html`<div class="offices-import-row-main">
+        <div class="offices-import-choice">${installButton}<${Help} topic="offices.install" compact=${true} scope=${helpScope + "-install"} /></div>
+        <div class="offices-import-choice">
+          <button type="button" class="btn secondary" disabled=${busy || trying} ...${helpFor("offices.rehearse", { scope: helpScope + "-row" })}
+            onClick=${tryIt}>${trying ? t("ext.offices.ia.rehearse_running") : t("ext.offices.ia.rehearse")}</button>
+          <${Help} topic="offices.rehearse" compact=${true} scope=${helpScope + "-row"} />
+        </div>
+        <div class="offices-import-choice is-last">${backButton(" offices-import-back")}</div>
+      </div>
+      ${trying && html`<p class="muted small" role="status">${t("ext.offices.ia.rehearse_running")}</p>`}`}
+      ${!plain && html`<div class="offices-import-code">
         <p>${view.code.present ? t("ext.offices.import.code_present") : t("ext.offices.import.code_absent")}</p>
         ${view.code.functionsUnverified && html`<p>${t("ext.offices.import.functions_unverified")}</p>`}
         ${view.code.pythonContractsUnverified && html`<p>${t("ext.offices.import.contracts_not_run")}</p>`}
-        ${view.code.scanUnavailable && html`<p role="status">${t("ext.offices.import.scanner_unavailable")}</p>`}
+        ${view.code.scanUnavailable && !view.textOnly && html`<p role="status">${t("ext.offices.import.scanner_unavailable")}</p>`}
         ${view.code.verdict && html`<p>${t("ext.offices.import.scan_result")}: ${view.code.verdict}</p>`}
         ${view.code.areas.map((item) => html`<p key=${item.id}>${item.name}: ${item.verdict}</p>`)}
-      </div>
+      </div>`}
       <details class="offices-import-technical" open=${reviewChanges}>
         <summary>${t("ext.offices.import.technical")}</summary>
         ${view.fileChanges.length > 0 && html`<section class="offices-import-files" aria-label=${t("ext.offices.import.file_changes")}>
@@ -367,7 +418,7 @@ export function ImportOffice({
         ${advanced && view.code.pythonContracts.length > 0 && html`<p>${t("ext.offices.import.python_contracts_unverified")}: ${view.code.pythonContracts.join(", ")}</p>`}
       </details>
       <${ImportAssistant} key=${card.stage_id} token=${token} stageId=${card.stage_id} checks=${card.import_checks} trial=${trial}
-        forced=${forced} onTrial=${(result) => { setTrial(result); setForced(false); }} disabled=${busy} scope=${helpScope} />
+        forced=${forced} onTrial=${(result) => { setTrial(result); setForced(false); }} disabled=${busy} scope=${helpScope} tryButton=${!plain} />
       ${view.needsScanDecision && html`<div class="offices-import-actions" role="group" aria-label=${t("ext.offices.import.allow_scan")}>
         <button type="button" class="btn" disabled=${busy} ...${helpFor("offices.install", { scope: helpScope + "-scan" })}
           onClick=${() => scanDecision("approve")}>${t("ext.offices.import.allow_scan")}</button>
@@ -381,19 +432,14 @@ export function ImportOffice({
         ${t("ext.offices.import.risk_ack")}
       </label>
       <${Help} topic="offices.install" compact=${true} scope=${helpScope + "-risk"} />`}
-      <div class="offices-import-actions">
-        <button type="button" class=${"btn" + (view.needsScanDecision ? " secondary" : "")} disabled=${busy || scanRunning || view.needsScanDecision || (view.riskAckRequired && !riskAck)}
-          ...${helpFor("offices.install", { scope: helpScope + "-install" })}
-          onClick=${install}>${busy ? t("ext.offices.import.installing") : reimport
-            ? t("ext.offices.update.button") : t("ext.offices.install.button")}</button>
+      ${!plain && html`<div class="offices-import-actions">
+        ${installButton}
         ${scanRunning && html`<button type="button" class="btn secondary" disabled=${busy}
           ...${helpFor("offices.card", { scope: helpScope + "-refresh" })} onClick=${() => refreshCard(card.stage_id)}>${t("ext.offices.import.refresh_card")}</button>
           <${Help} topic="offices.card" compact=${true} scope=${helpScope + "-refresh"} />`}
         <${Help} topic="offices.install" compact=${true} scope=${helpScope + "-install"} />
-      </div>
-      ${Array.isArray(card.warnings) && card.warnings.length > 0 && html`<ul class="offices-import-warnings">
-        ${card.warnings.map((warning, index) => html`<li key=${index}>${exportWarningText(warning)}</li>`)}
-      </ul>`}
+      </div>`}
+      ${warnings}
     </article>`}
   </section>`;
 }

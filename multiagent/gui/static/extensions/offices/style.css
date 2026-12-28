@@ -615,13 +615,205 @@
   cursor: pointer;
 }
 
+/* OFA-T18: the conversation and the live card of the office, side by side while both fit. */
+.offices-create-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr));
+  align-items: start;
+  gap: 16px;
+  min-width: 0;
+}
+
+.offices-create-talk {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* What is written next is close to its button, and who receives it sits beside it. */
+.offices-create-composer {
+  gap: 8px;
+}
+
+.offices-create .offices-create-composer textarea {
+  min-height: 72px;
+}
+
+.offices-create-who-fold {
+  min-width: 0;
+}
+
+.offices-create-who-fold[open] {
+  flex: 1 1 100%;
+}
+
+.offices-create-turns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.offices-create-turn {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.offices-create-turn.is-person {
+  justify-self: end;
+  max-width: 88%;
+  padding: 10px 14px;
+  border: 1px solid transparent;
+  border-radius: 14px;
+  background: var(--accent-soft);
+  white-space: pre-wrap;
+}
+
+.offices-create-turn.is-note {
+  text-align: center;
+}
+
+.offices-create-not-done,
+.offices-create-warning {
+  padding: 8px 12px;
+  border-left: 3px solid var(--line);
+}
+
+.offices-create-warning {
+  border-left-color: var(--warn);
+}
+
+.offices-create-not-done ul {
+  margin: 4px 0 0;
+  padding-left: 20px;
+}
+
+.offices-create-draft {
+  align-content: start;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.offices-create-coordinator {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+}
+
+.offices-create-coordinator h5 {
+  font-size: 1rem;
+}
+
+.offices-create-coordinator dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+}
+
+.offices-create-area.is-marked {
+  border-color: var(--accent);
+}
+
+.offices-create-mark {
+  padding: 2px 8px;
+  border: 1px solid var(--accent);
+  border-radius: 8px;
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+.offices-create-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+}
+
+.offices-create-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--target);
+}
+
+.offices-create .offices-create-field textarea {
+  min-height: 72px;
+}
+
+.offices-create-done {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  overflow-wrap: anywhere;
+}
+
+.offices-create-done p {
+  margin: 0;
+}
+
+/* OFA-T18: the short installation card: one row, the way back at its far end. */
+.offices-import-card.is-plain > p {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.offices-import-names {
+  font-weight: 600;
+}
+
+.offices-import-row-main,
+.offices-import-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.offices-import-choice.is-last {
+  margin-left: auto;
+}
+
+.offices-import-row-main .offices-import-back {
+  border-color: transparent;
+  background: transparent;
+}
+
 @media (max-width: 599.98px) {
-  .offices-create {
+  .offices-create,
+  .offices-create-draft {
     padding: 12px;
+  }
+
+  .offices-import-choice.is-last {
+    margin-left: 0;
   }
 }
 
 @media (forced-colors: active) {
+  .offices-create-turn.is-person,
+  .offices-create-coordinator,
+  .offices-create-mark,
+  .offices-create-draft,
+  .offices-create-done,
+  .offices-import-row-main .offices-import-back,
   .offices-create,
   .offices-create-notice,
   .offices-create-who,

@@ -292,16 +292,16 @@ def test_the_fixed_line_and_the_button_texts_exist_in_both_languages():
       console.log(JSON.stringify([ui.t("ext.offices.ia.rehearse"), ui.t("ext.offices.ia.entry"), ui.t("ext.offices.ia.rehearse_line"),
         ui.t("ext.offices.ia.rehearse_running"), ui.t("ext.offices.ia.error.busy"), ui.t("ext.offices.ia.gate.required")]));
     """)
-    assert en == ["Try in Mock", "Explain this office to me",
-                  "Try in Mock runs in a temporary folder with made-up data, and the folder is deleted when it ends.",
+    assert en == ["Try with example data", "Explain this office to me",
+                  "The trial runs in a temporary folder with example data, and the folder is deleted when it ends.",
                   "Trying the office in a disposable copy…", "Another trial is running.",
-                  "This office writes files. Try it in Mock before installing."]
+                  "This office writes files. Try it with example data before installing."]
     es = run_node(f"""{preamble("es")}
       console.log(JSON.stringify([ui.t("ext.offices.ia.rehearse"), ui.t("ext.offices.ia.rehearse_running"),
         ui.t("ext.offices.ia.error.busy"), ui.t("ext.offices.ia.gate.required")]));
     """)
-    assert es == ["Probar en Mock", "Probando la oficina en una copia desechable…", "Hay otra prueba en curso.",
-                  "Esta oficina escribe archivos. Pruébala en Mock antes de instalarla."]
+    assert es == ["Probar con datos de ejemplo", "Probando la oficina en una copia desechable…", "Hay otra prueba en curso.",
+                  "Esta oficina escribe archivos. Pruébala con datos de ejemplo antes de instalarla."]
 
 
 @needs_node
@@ -320,7 +320,7 @@ def test_a_writing_package_needs_a_trial_and_a_failed_trial_does_not_block():
       console.log(JSON.stringify(gates));
     """)
     assert out["required"]["blocksInstall"] is True and out["required"]["kind"] == "required"
-    assert out["required"]["text"] == "This office writes files. Try it in Mock before installing."
+    assert out["required"]["text"] == "This office writes files. Try it with example data before installing."
     assert out["recommended"]["blocksInstall"] is False and out["recommended"]["kind"] == "recommended"
     assert "recommended" in out["recommended"]["text"] and out["none"]["blocksInstall"] is False
     assert out["done"]["blocksInstall"] is False and out["done"]["kind"] == "done"
