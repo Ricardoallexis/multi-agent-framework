@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- OFA-T15: The server can give a waiting area step of an installed office to an activated, read-only app after a one-use confirmation, with the area privacy and cloud permission checked first; the draft goes to the normal human review.
 - EXA-T24: Claude, Codex, Copilot, and Antigravity can return up to four bounded, secret-screened questions with the result of a chat task.
 - GUI5-T79: A card shows the questions of an app one at a time, with Back, Skip, a final review and one message with every answer. No screen uses it yet.
 - OFA-T16: New office drafts report unrun checks, compared area changes, a coordinator, and text-only capability warnings. Generated packages suggest every area without inventing an order, use the draft's language for fixed wording, and pass revision comments to new and example office prompts.

@@ -63,15 +63,16 @@ class AppDraftServices:
         return None
 
     async def run(self, *, click: Click, executor_id: str, model: str | None, fingerprint: str, payload: str,
-                  objective: str, title: str, group_prefix: str) -> dict[str, Any]:
+                  objective: str, title: str, group_prefix: str,
+                  timeout_seconds: int = TIMEOUT_SECONDS) -> dict[str, Any]:
         """Spend the click, then store context, create one task, and retire it in all outcomes."""
         fields = {"executor_id": executor_id, "model": model, "sha256": fingerprint}
         async with click(fields):
             return await anyio.to_thread.run_sync(lambda: self._one(
-                executor_id, model, payload, objective, title, group_prefix))
+                executor_id, model, payload, objective, title, group_prefix, timeout_seconds))
 
     def _one(self, executor_id: str, model: str | None, payload: str,
-             objective: str, title: str, group_prefix: str) -> dict[str, Any]:
+             objective: str, title: str, group_prefix: str, timeout_seconds: int) -> dict[str, Any]:
         services = self._services
         ref = uuid4().hex
         group_id, task_id = group_prefix + ref, "app-draft-" + ref
@@ -85,7 +86,7 @@ class AppDraftServices:
                                        file_scope=[])
             try:
                 outcome = services.executors.run_task(task_id, executor_id, model, actor=ACTOR,
-                                                      timeout_seconds=TIMEOUT_SECONDS, wait=True)
+                                                      timeout_seconds=timeout_seconds, wait=True)
                 kind = outcome.get("outcome") if isinstance(outcome, dict) else None
                 reason = str((outcome or {}).get("reason") or "") if isinstance(outcome, dict) else ""
                 if kind == "submitted":

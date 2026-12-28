@@ -1,0 +1,32 @@
+# Copyright 2026 contributors
+# SPDX-License-Identifier: Apache-2.0
+"""GUI door for a person's one-use approval of an office area app step."""
+from __future__ import annotations
+
+from typing import Any
+
+from fastapi import APIRouter
+from pydantic import BaseModel, ConfigDict, Field
+
+from .launch_click import launch_click
+from .runs import run_view
+
+
+class AppStepBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    executor_id: str = Field(min_length=1, max_length=120)
+    model: str | None = Field(default=None, max_length=200)
+    approval_id: str | None = Field(default=None, max_length=256)
+
+
+def add_office_app_step_routes(api: APIRouter, services: Any) -> None:
+    @api.post("/runs/{run_id}/app-step")
+    async def app_step(run_id: str, body: AppStepBody) -> dict[str, Any]:
+        result = await services.office_app_step.run(
+            run_id, executor_id=body.executor_id, model=body.model,
+            click=lambda fields: launch_click(services, body.approval_id,
+                                              operation="office_app_step", task_id=run_id, fields=fields))
+        if result["reason"] == "":
+            return {**result, "run": run_view(services, result["run"])}
+        return result
