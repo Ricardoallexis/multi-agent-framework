@@ -199,7 +199,8 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
 
     @api.post("/offices/draft/stage")
     async def stage_office_draft(body: _OfficeDraftStageBody) -> dict[str, Any]:
-        return await anyio.to_thread.run_sync(lambda: OfficeDraftServices(services).stage(body.draft, language=body.language))
+        return await anyio.to_thread.run_sync(lambda: OfficeDraftServices(services).stage(
+            body.draft, screen_language=body.language))
 
     @api.get("/offices/{office_id}")
     def get_office(office_id: str) -> dict[str, Any]:

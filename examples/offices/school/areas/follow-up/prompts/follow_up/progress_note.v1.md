@@ -4,3 +4,5 @@ Student or reference (if provided):
 Observations:
 {observations}
 Return a JSON object with one key, `note`, whose value is the progress note, ready for review.
+
+{revision_feedback}

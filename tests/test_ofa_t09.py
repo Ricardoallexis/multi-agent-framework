@@ -86,7 +86,8 @@ def test_stage_is_deterministic_and_checked_then_waits_for_approval(world):
         assert len(names) == 1 + 2 * 5
         office = yaml.safe_load(archive.read("office.yaml"))
         assert office["orchestrator"]["enabled"] is True
-        assert office["orchestrator"]["default_plan"] == [{"area": "menu", "workflow": "draft"}]
+        assert office["orchestrator"]["default_plan"] == [
+            {"area": "menu", "workflow": "draft"}, {"area": "menu-2", "workflow": "draft"}]
         assert [item["id"] for item in office["areas"]] == ["menu", "menu-2"]
         assert office["areas"][1]["sensitivity"] == "sensitive"
         prompt = archive.read("areas/menu/prompts/menu/draft.v1.md").decode()
