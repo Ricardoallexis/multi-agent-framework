@@ -43,6 +43,7 @@ export default {
   "app.name.unknown": "Another app",
   "shell.workflows": "Workflows",
   "shell.no_project": "No project",
+  "shell.internal_draft": "Internal draft",
   "shell.unassigned": "Unassigned",
   "shell.advanced_only": "This view is for advanced mode",
   "shell.more_information": "More information: {title}",

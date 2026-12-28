@@ -15,7 +15,7 @@ import {
   ROOTS_HELP, SOURCES, SURFACES, folderName, modelsText, relativeTime, sessionTitle, sourceLabel, surfaceLabel,
   tokensText, warningText,
 } from "./session-text.js";
-import { FOLDER_ADDED_EVENT } from "./sidebar-model.js";
+import { FOLDER_ADDED_EVENT, isInternalDraft } from "./sidebar-model.js";
 import { errorText, fmtDate } from "./text.js";
 import { StatusChip } from "./ui/status-chip.js";
 
@@ -181,7 +181,7 @@ function Row({ session, now, mode }) {
       <span class=${"badge src src-" + session.source}>${sourceLabel(session.source)}</span>
       <span class="badge">${surfaceLabel(session.surface)}</span>
       ${session.parent_id && html`<span class="badge">${t("sessions.subagent")}</span>`}
-      <span class="session-title">${sessionTitle(session)}</span>
+      <span class="session-title">${isInternalDraft(session) ? t("shell.internal_draft") : sessionTitle(session)}</span>
       <${StatusChip} status=${session.status} labels="session" />
     </span>
     <span class="row-line muted small">${t("sessions.folder")}${session.cwd || (session.source === "framework" ? t("sessions.no_folder_run") : t("sessions.no_folder"))}</span>
@@ -215,7 +215,8 @@ function SessionList({ token, mode }) {
   const ticket = useRef(0);
   const subagentsRef = useRef(showSubagents);
   subagentsRef.current = showSubagents;
-  const visible = (rows) => (subagentsRef.current ? rows : rows.filter((s) => !s.parent_id));
+  // UX-T31: the drafts an app prepared are internal: simple mode leaves them out, like the sidebar.
+  const visible = (rows) => rows.filter((s) => (subagentsRef.current || !s.parent_id) && !(mode === "simple" && isInternalDraft(s)));
 
   // Fetches from `after`, continuing while a whole page was hidden subagents so the list never looks empty by accident.
   async function fetchRows(filters, after, mine) {

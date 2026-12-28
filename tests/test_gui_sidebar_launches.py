@@ -244,6 +244,88 @@ def test_a_session_in_a_registered_folder_takes_its_name_and_the_others_keep_the
 
 
 @needs_node
+def test_the_drafts_an_app_prepared_leave_no_row_in_simple_mode_and_a_readable_one_in_advanced():
+    out = run_node(MODEL + r"""
+      const { setCurrentMode } = await import(__GUI_MODE__);
+      const work = "C:\\Users\\person\\.maf\\executor_runs\\";
+      const hex = (digit) => digit.repeat(32);
+      const json = '{"name":"Web team","areas":[]}';
+      const sessions = [
+        { id: "codex:d1", source: "codex", title: json, cwd: work + "task-app-draft-" + hex("a"), status: "idle" },   // not linked yet
+        { id: "claude:d2", source: "claude", title: json, cwd: "/tmp/elsewhere", status: "idle", task_ids: ["app-draft-" + hex("b")] },
+        { id: "copilot:d3", source: "copilot", title: null, cwd: work + "task-app-draft-" + hex("c") + "\\", status: "idle",
+          task_ids: ["app-draft-" + hex("c")] },
+        { id: "codex:chat", source: "codex", title: "Why is app-draft-" + hex("a") + " listed?", cwd: "D:\\Projects\\notes",
+          status: "idle", task_ids: ["T-app-draft-7"] },
+        { id: "codex:named", source: "codex", title: "My folder", cwd: "D:\\Projects\\task-app-draft-notes", status: "idle" },
+      ];
+      const pick = (items) => items.map((item) => [item.key, item.title, item.project, item.route.join("/")]);
+      const out = {};
+      for (const mode of ["simple", "advanced"]) {
+        setCurrentMode(mode);                      // the bar gives no mode: it is the one on screen
+        out[mode] = pick(m.sessionItems(sessions));
+      }
+      setLanguage("es");
+      out.spanish = m.sessionItems(sessions.slice(0, 1), { mode: "advanced" })[0].title;
+      out.asked = m.sessionItems(sessions, { mode: "simple" }).length;
+      out.kept = sessions.length;
+      console.log(JSON.stringify(out));
+    """.replace("__GUI_MODE__", uri("gui-mode.js")))
+    chat = ["codex:chat", "Why is app-draft-" + "a" * 32 + " listed?", "notes", "sessions/codex:chat"]
+    named = ["codex:named", "My folder", "task-app-draft-notes", "sessions/codex:named"]
+    # The task's id decides (its link, or the work folder the framework names after it); a title or a similar folder does not.
+    assert out["simple"] == [chat, named]
+    assert out["advanced"] == [[key, "Internal draft", "No project", "sessions/" + key]
+                               for key in ("codex:d1", "claude:d2", "copilot:d3")] + [chat, named]
+    assert (out["spanish"], out["asked"], out["kept"]) == ("Borrador interno", 2, 5)
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["simple", "advanced"])
+def test_the_list_of_sessions_follows_the_same_rule_for_the_drafts(mode):
+    out = run_node(DOM_PRELUDE + r"""
+      const { render, html } = await import(__PREACT__);
+      const { setLanguage } = await import(__I18N__);
+      const { setCurrentMode } = await import(__MODE__);
+      const { Sessions } = await import(__SESSIONS__);
+      setLanguage("en");
+      setCurrentMode("__GUI_MODE__");
+      document.addEventListener = () => {};
+      document.removeEventListener = () => {};
+      const at = "2026-12-20T10:00:00Z";
+      const row = (id, extra) => ({ id, native_id: id, source: "codex", surface: "cli", title: '{"name":"Web team"}', status: "idle",
+        cwd: "D:\\Projects\\notes", created_at: at, updated_at: at, parent_id: null, models: [], tokens: null, child_count: 0, task_ids: [], ...extra });
+      const pages = [
+        [row("d1", { cwd: "C:\\maf\\executor_runs\\task-app-draft-" + "a".repeat(32) })],     // a whole page of drafts: the next one is read
+        [row("d2", { task_ids: ["app-draft-" + "b".repeat(32)] }), row("chat", { title: "Why is app-draft-1 listed?" })],
+      ];
+      let reads = 0;
+      globalThis.fetch = async (path) => ({ ok: true, status: 200, json: async () => {
+        if (!String(path).startsWith("/gui/api/sessions")) return {};
+        const page = pages[reads++] || [];
+        return { sessions: page, next_cursor: reads < pages.length ? "next" : null, warnings: [], hint: null };
+      } });
+      const root = document.createElement("div");
+      render(html`<${Sessions} token="fake" route=${{ section: "sessions", id: null }} active=${true} mode="__GUI_MODE__" />`, root);
+      const titles = () => allElements(root).filter((node) => hasClass(node, "session-title")).map((node) => node.textContent);
+      await waitUntil(() => titles().length > 0, 5000, "rows");
+      const more = allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === "Load more");
+      if (more) { more.emit("click"); await waitUntil(() => titles().length > 1, 5000, "the second page"); }
+      const shown = titles();
+      const box = allElements(root).find((node) => node.localName === "input" && node.type === "checkbox");   // «Show subagents»
+      if (box) { box.checked = true; box.emit("change", { target: box, currentTarget: box }); await new Promise((resolve) => setTimeout(resolve, 50)); }
+      process.stdout.write(JSON.stringify({ shown, withSubagents: titles(), box: Boolean(box), text: root.textContent }) + "\n", () => process.exit(0));
+    """.replace("__PREACT__", json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri()))
+        .replace("__I18N__", uri("i18n.js")).replace("__SESSIONS__", uri("sessions.js")).replace("__MODE__", uri("gui-mode.js"))
+        .replace("__GUI_MODE__", mode))
+    expected = ["Why is app-draft-1 listed?"]
+    if mode == "advanced":
+        expected = ["Internal draft", "Internal draft"] + expected
+    assert out["shown"] == expected and out["withSubagents"] == expected
+    assert '{"name"' not in out["text"]
+
+
+@needs_node
 def test_a_launch_row_has_its_title_folder_app_dot_and_the_address_of_its_chat():
     out = run_node(MODEL + r"""
       const folders = [{ id: "F1", name: "sitio", path: "D:\\Projects\\Example\\site-web" }];

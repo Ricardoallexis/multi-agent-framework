@@ -392,6 +392,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- UX-T31: Drafts prepared by an app no longer leave technical rows in Projects or Sessions: simple mode hides them and advanced mode lists them as "Internal draft".
 - USO-T14: «Usage» reads the Codex and Copilot plan quota live from the installed programs, without spending any of it, and falls back to what each app saved when a live reading fails. Each reading has a time and size limit, runs in an empty folder and is kept for a minute. The windows of Antigravity stand under the name of their model group, and sources and notes are said in words in both languages.
 - GUI5-T77: A finished app chat no longer says it waits for a session, nor «New chat» over its own title, and its technical details start folded. «First steps» and «Pending» say their steps, reasons and titles in the language of the GUI instead of the server's English and codes; a possible sending of private information says so plainly.
 - GUI5-T78: The list of chats and the pages that use it no longer freeze on a computer with many saved chats. A transcript whose folder is not one of the allowed ones is no longer read whole just to be left out of the list, calls that arrive during a reading share it, and the sidebar never asks again while it waits. With 2,500 saved transcripts (6.8 GB) the first reading went from about 40 s to about 2 s.

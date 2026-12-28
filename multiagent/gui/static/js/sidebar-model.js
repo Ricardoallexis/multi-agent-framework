@@ -205,6 +205,13 @@ export const isLaunchSession = (session, launchIds) => {
     || (Array.isArray(session.task_ids) && session.task_ids.some((id) => launchIds.has(id)));
 };
 
+// UX-T31: the session of a draft an app prepared (services/app_draft.py). Its task is `app-draft-<hex>`: the id says so, in
+// `task_ids` or in the work folder named after it before the link. The title and a person's folder with a similar name never do.
+const DRAFT_TASK = /^app-draft-/;
+const DRAFT_WORKDIR = /(?:^|[\\/])task-app-draft-[0-9a-f]{32}[\\/]*$/;
+export const isInternalDraft = (session) => DRAFT_WORKDIR.test(String(session?.cwd || ""))
+  || (Array.isArray(session?.task_ids) && session.task_ids.some((id) => DRAFT_TASK.test(String(id))));
+
 // GUI5-T48: one send leaves ONE row. The app's own session of a launch is left out when it is the launch's: the same app, in the
 // launch's registered folder, born from the launch until NATIVE_WINDOW_MS after it (NATIVE_SLACK_MS of clock slack before), AND
 // still titled with the framework's own prompt (title_internal: its first message is not the person's). A title that merely equals
@@ -227,19 +234,22 @@ export function standsForLaunch(session, launch, registered) {
 // list has them with their real status), and so are subagents (they belong to their parent session).
 // GUI5-T39c: `launches` (GET /gui/api/executors/launches) leaves out the sessions their rows stand for (isLaunchSession,
 // standsForLaunch), and `folders` (GET /gui/api/project-folders) gives a session in a registered folder that folder's name (folderOf).
-export function sessionItems(sessions, { launches = [], folders = [] } = {}) {
+// UX-T31: simple mode leaves out the internal drafts; advanced mode lists them with a readable name and in no project.
+export function sessionItems(sessions, { launches = [], folders = [], mode = currentMode() } = {}) {
   const launchList = (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id);
   const launchIds = new Set(launchList.map((launch) => launch.task_id));
   const registered = folderRows(folders);
   return (sessions || [])
     .filter((session) => session.source !== "framework" && !session.parent_id && !isLaunchSession(session, launchIds)
+      && !(mode === "simple" && isInternalDraft(session))
       && !launchList.some((launch) => standsForLaunch(session, launch, registered)))
     .map((session) => {
       const dot = sessionDot(session.status);
       const home = folderOf(session.cwd, registered);
+      const draft = isInternalDraft(session);
       return {
-        key: session.id, kind: "session", app: session.source, title: sessionTitle(session), folderId: home?.id || "",
-        project: home?.name || folderName(session.cwd) || noProjectLabel(), folder: session.cwd || "",
+        key: session.id, kind: "session", app: session.source, title: draft ? t("shell.internal_draft") : sessionTitle(session), folderId: home?.id || "",
+        project: home?.name || (draft ? "" : folderName(session.cwd)) || noProjectLabel(), folder: session.cwd || "",
         dot, detail: sessionStatus(session.status).label, updatedAt: session.updated_at || session.created_at || null,
         route: ["sessions", session.id],
       };
