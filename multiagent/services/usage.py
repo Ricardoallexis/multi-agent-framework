@@ -561,6 +561,8 @@ class UsageServices:
             if hit.window in known:  # the live reading or snapshot knows this window's percent: the hit only says when it was rejected
                 known[hit.window]["last_hit_at"] = _iso(hit.at)
                 continue
+            if live is not None and hit.window == sources.MODEL_WEEKLY:
+                continue  # the limit of one model must not pause the app when its own reading says it has room
             windows.append(self._window_view(RateWindow(hit.window, None, hit.resets_at, None, hit.reset_source), now,
                                              last_hit_at=hit.at, detail=hit.detail))
         missing = self._missing_percents(windows)

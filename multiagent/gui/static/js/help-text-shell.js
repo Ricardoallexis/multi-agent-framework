@@ -501,7 +501,7 @@ export const HELP = {
 
   "chat.questions_back": {
     "title": "Back to the questions",
-    "hint": "Close the free answer and show the question cards again.",
+    "hint": "Keep what you wrote and show the questions with their choices again.",
     "more": [
       "What you had chosen in the cards is still there.",
       "What you wrote in the box stays too, and nothing is sent until you press Send."

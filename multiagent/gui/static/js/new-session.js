@@ -2875,7 +2875,7 @@ function SingleExecutorSession({
     resultRef: tracking.data?.latest_result?.ref, state: taskState, token, hooks: { useEffect, useRef, useState },
     isWriting: () => Boolean(followText.trim()) || (Boolean(composerInput()) && document.activeElement === composerInput()),
     onMoved: () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
-      (data) => { if (!posting.current && !cutGuard.current) refreshAfterAccept(data); return true; }, () => false) });
+      (data) => { if (posting.current || cutGuard.current) return false; refreshAfterAccept(data); return true; }, () => false) });
   useEffect(() => (followDraft === null ? undefined : () => settleQuestion(false)), [followDraft]);
   useEffect(() => () => settleWait(false), [questionBatch.key, taskState]);   // another answer, or this screen is gone
   // The answers whose confirmation is still open do not outlive what they answer: another window may have gone on.
@@ -3279,7 +3279,8 @@ function SingleExecutorSession({
       setTracking({ data: checking.beforeData, error: null });
       setRun(checking.beforeRun);
       setFollowSent(null);
-      if (!checking.fromCard) setFollowText(checking.text);
+      if (checking.issue) setResumeIssue(checking.issue);      // its button stays, with the reason and the answers it is about
+      else if (!checking.fromCard) setFollowText(checking.text);
       setLaunchError(checking.error);
       setFollowReceipt(null);
     }
@@ -3364,6 +3365,7 @@ function SingleExecutorSession({
     setFollowReceipt(null);
     setFoundFirst((found) => found && { kept: false });
     followGate.current = beforeData?.task?.attempt ?? 0;
+    const issue = mode === "new_session" ? liveIssue : null;   // a new session that cannot start leaves its offer as it was
     setFollowDraft(null);
     setResumeIssue(null);
     setFollowNotice("");
@@ -3397,7 +3399,8 @@ function SingleExecutorSession({
       const err = asError(failure);
       if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return false; }
       if (!round && err.cut) {
-        await checkCut({ kind: "follow", taskId, text, error: err, beforeData, beforeRun, fromCard });
+        await checkCut({ kind: "follow", taskId, text, error: err, beforeData, beforeRun, issue,
+          fromCard: fromCard || mode === "new_session" });
         return false;
       }
       followGate.current = null;
@@ -3422,7 +3425,8 @@ function SingleExecutorSession({
         setTracking({ data: beforeData, error: null });
         setRun(beforeRun);
         setFollowSent(null);
-        if (mode === "resume" && !fromCard) setFollowText(text);   // a new session's text is saved with the task and its button stays
+        if (issue) setResumeIssue(issue);
+        else if (mode === "resume" && !fromCard) setFollowText(text);   // a new session's text is saved with the task and its button stays
         if (err.code === "follow_up_busy") setFollowNotice("follow_up_busy");
         else if (err.code === "follow_up_not_ready") setFollowNotice("follow_up_not_ready");
         else {

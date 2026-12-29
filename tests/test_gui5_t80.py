@@ -496,6 +496,42 @@ def test_a_refused_new_session_keeps_its_button_and_never_copies_the_answers_int
 
 
 @needs_node
+@pytest.mark.parametrize("cut", [False, True])
+def test_a_new_session_that_does_not_start_gives_its_offer_back_with_the_card(cut):
+    """Refused, or the connection was cut and the server never got it: the reason, the button and the answers stay; the box is empty."""
+    out = asked(r"""
+      const root = await asks({ mode: "advanced" });
+      await pick(root);
+      api.routes["POST /gui/api/executors/launch"] = () => { taskView = { ...taskView, state: "needs_changes" };
+        api.routes["GET " + STATUS_PATH] = () => reply(statusOf("needs_changes", FIRST));
+        return refused(422, "invalid_request", { code: "resume_not_supported" }); };
+      sendCards(root);
+      await waitFor(() => Boolean(named(root, "new_session.follow_up_new_session")), "the other conversation");
+      await pause(60);
+      const look = () => ({ offer: Boolean(named(root, "new_session.follow_up_new_session")), reason: byClass(root, "ns-follow-resume")?.textContent || "",
+        cards: Boolean(cards(root)), picked: cards(root) ? picked(root) : null });
+      const before = look();
+      api.routes["POST /gui/api/approvals/apr-1/challenge"] = () => reply({ code: "code-1", sha256: "same" });
+      api.routes["POST /gui/api/approvals/apr-1/decision"] = () => reply({ state: "approved" });
+      api.routes["POST /gui/api/executors/launch"] = (body) => {
+        if (!__CUT__) return refused(409, "invalid_state", { reason: "executor_paused" });
+        if (!body.approval_id) return reply({ detail: { code: "invalid_state", message: "click", details: { reason: "user_click_required",
+          cause: "executor_launch_click", approval_id: "apr-1", sha256: "same" } } }, 409);
+        throw new TypeError("Failed to fetch");
+      };
+      const sent = () => follows().filter((call) => call.body.follow_up_mode === "new_session" && (!__CUT__ || call.body.approval_id)).length;
+      click(named(root, "new_session.follow_up_new_session"));
+      await waitFor(() => sent() === 1, "the new session");
+      await waitUntil(() => !byClass(root, "ns-cut-status") && look().offer, 9000, "what the server says");
+      await pause(60);
+      console.log(JSON.stringify({ before, after: look(), box: sendBox(root)?.value ?? "", sent: sent(), console: consoleProblems }));
+      render(null, root);
+    """.replace("__CUT__", json.dumps(cut)))
+    assert out["before"]["offer"] and out["before"]["cards"] and out["before"]["picked"] == 0, out
+    assert out["after"] == out["before"] and out["box"] == "" and out["sent"] == 1 and out["console"] == [], out
+
+
+@needs_node
 def test_without_questions_a_refused_resume_looks_as_before():
     out = asked(r"""
       taskView = taskOf("submitted", 1);
@@ -792,6 +828,30 @@ def test_a_task_that_never_matches_the_status_does_not_hold_the_decisions_for_ev
       render(null, root);
     """)
     assert out == {"unread": 0, "more": 0, "pollers": 0, "console": []}, out
+
+
+@needs_node
+def test_a_later_change_of_another_window_is_seen_after_a_first_disagreement():
+    out = asked(r"""
+      const root = await asks();
+      taskView = taskOf("accepted", 1, { questions: [TONE] });           // the status does not tell it yet
+      await advance(4000); await pause(40);
+      const first = Boolean(cards(root));
+      taskView = taskOf("submitted", 2);
+      api.routes["GET " + STATUS_PATH] = () => reply(statusOf("submitted", SECOND));
+      await advance(4000);
+      await waitFor(() => !cards(root), "the next answer");
+      console.log(JSON.stringify({ first, answer: words(root).includes("Added a test."), console: consoleProblems }));
+      render(null, root);
+    """)
+    assert out == {"first": True, "answer": True, "console": []}, out
+
+
+@needs_node
+def test_going_back_from_the_review_of_the_answers_puts_the_focus_on_its_title():
+    source = (JS / "chat-questions.js").read_text(encoding="utf-8")
+    assert "focusFirst(`#${id} legend`, `#${id} .question-cards-title`)" in source
+    assert "question-cards-title" in (JS / "question-cards.js").read_text(encoding="utf-8")
 
 
 @needs_node

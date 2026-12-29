@@ -351,6 +351,35 @@ def test_claude_parse_usage_reads_only_session_and_all_models_windows_without_pr
         assert live_quota.parse_claude_usage(bad, CLAUDE_NOW) == (None, "source_unavailable: claude live quota unreadable")
 
 
+def test_claude_reset_without_a_time_or_a_known_zone_is_left_empty_instead_of_guessed():
+    for unclear in ("40% used · resets soon", "40% used · resets Dec 28, 11:30pm (Nowhere/Unknown)"):
+        observed, note = live_quota.parse_claude_usage(_claude_reply(session=unclear), CLAUDE_NOW)
+        assert note is None and observed is not None
+        five = next(w for w in observed.windows if w.window == "five_hour")
+        assert (five.used_percent, five.resets_at, five.reset_source) == (40.0, None, "none"), unclear
+
+
+def test_the_two_claude_calls_share_one_time_limit(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from multiagent.executors import process
+    from multiagent.services import connections
+
+    now = {"at": 50.0}
+    limits_given = []
+
+    def run(argv, **kwargs):
+        limits_given.append(kwargs["timeout_seconds"])
+        now["at"] += 7.0
+        text = "2.1.346 (Claude Code)" if len(limits_given) == 1 else _claude_reply()
+        return SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail=text)
+
+    monkeypatch.setattr(process, "run", run)
+    monkeypatch.setattr(live_quota.time, "monotonic", lambda: now["at"])
+    assert live_quota.read_claude_live(str(tmp_path / "claude"), CLAUDE_NOW)[0] is not None
+    assert limits_given == [live_quota.TIMEOUT_SECONDS, live_quota.CLAUDE_TOTAL_SECONDS - 7.0]
+    assert live_quota.CLAUDE_TOTAL_SECONDS < connections.APP_TIME_LIMIT_SECONDS
+
+
 def test_claude_live_runner_checks_version_and_exact_argv_in_empty_folder(tmp_path, monkeypatch):
     from types import SimpleNamespace
     from multiagent.executors import process
@@ -381,7 +410,7 @@ def test_claude_live_runner_checks_version_and_exact_argv_in_empty_folder(tmp_pa
         "--strict-mcp-config", "--setting-sources", "",
     ]
     assert calls[1][1]["stdin_text"] == ""
-    assert calls[1][1]["timeout_seconds"] == live_quota.TIMEOUT_SECONDS
+    assert 0 < calls[1][1]["timeout_seconds"] <= live_quota.TIMEOUT_SECONDS
     assert calls[1][1]["output_cap_bytes"] == live_quota.MAX_OUTPUT_BYTES
     assert not Path(calls[0][1]["cwd"]).exists() and not Path(calls[1][1]["cwd"]).exists()
 
@@ -618,6 +647,35 @@ def test_claude_mock_and_live_failure_fallback_to_statusline_and_hits(tmp_path, 
         mono["now"] = 281.0  # +181s: Claude expires (> 180s)
         services.usage.plans()
         assert len(claude_calls) == 3
+    finally:
+        services.runs.close()
+
+
+def test_the_limit_of_one_claude_model_does_not_pause_the_app_when_its_own_reading_says_it_has_room(tmp_path, monkeypatch):
+    from usage_fixtures import NOW as FIXTURE_NOW, epoch, write_claude, write_jsonl
+
+    stores = make_stores(tmp_path)
+    write_claude(stores.claude)
+    write_jsonl(stores.claude / "projects" / "proj" / "11111111-2222-4333-8444-555555555555.jsonl", [
+        {"type": "assistant", "timestamp": "2026-10-11T11:30:00Z", "isApiErrorMessage": True, "error": "rate_limit",
+         "apiErrorStatus": 429, "message": {"id": "synthetic-2", "model": "<synthetic>", "usage": {"input_tokens": 0, "output_tokens": 0},
+                                            "content": [{"type": "text", "text": "You've hit your weekly limit"}]},
+         "quotaLimits": {"status": "rejected", "resetsAt": epoch("2026-10-15T00:00:00Z"), "rateLimitType": "seven_day_opus",
+                         "overageStatus": "rejected", "isUsingOverage": False}},
+    ], mtime="2026-10-11T11:30:01Z")
+    services = make_services(stores, mock_mode=False, gui_session_sources=["claude"])
+    services.usage.clock = lambda: FIXTURE_NOW
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name))
+    answer = {"live": False}
+    services.usage.claude_runner = lambda _exe, now: live_quota.parse_claude_usage(
+        _claude_reply(session="10% used · resets Oct 11, 3pm (UTC)", weekly="20% used · resets Oct 17, 12am (UTC)"), now,
+    ) if answer["live"] else (None, "source_unavailable: claude live quota failed")
+    windows = lambda: [w["window"] for w in next(app for app in services.usage.plans()["apps"] if app["app"] == "claude")["windows"]]  # noqa: E731
+    try:
+        assert "model_weekly" in windows()                    # without the reading, the refusal is all there is
+        answer["live"] = True
+        services.usage._claude_live_cache = None
+        assert windows() == ["five_hour", "weekly"]
     finally:
         services.runs.close()
 

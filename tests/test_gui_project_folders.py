@@ -372,7 +372,8 @@ def run_folder_scene(scene: str) -> dict:
         .replace("__I18N__", json.dumps((JS / "i18n.js").as_uri())) \
         .replace("__PREACT__", json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())) \
         .replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri()))
-    result = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
+    # by stdin: Windows takes no command line over 32 767 characters
+    result = subprocess.run([NODE, "--input-type=module"], input=script, capture_output=True, text=True,
                             encoding="utf-8", timeout=120, env=os.environ.copy())
     assert result.returncode == 0, result.stderr
     return json.loads(result.stdout)

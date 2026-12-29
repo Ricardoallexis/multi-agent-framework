@@ -46,7 +46,7 @@ export function useChatQuestions({ taskId, attempt, resultRef, state, token, isW
     if (!key || !resting) return undefined;
     let active = true;
     let reading = false;
-    let agreed = false;                                  // the status was read again and it still tells another attempt
+    let agreed = "";                                     // what the task said when the status was read again and told otherwise
     let timer = 0;                                       // it starts after a first read that leaves something to look at again
     const repeat = () => { if (active && !timer) timer = setInterval(look, READ_MS); };
     const look = () => {
@@ -55,9 +55,10 @@ export function useChatQuestions({ taskId, attempt, resultRef, state, token, isW
       apiGet("/gui/api/tasks/" + encodeURIComponent(taskId), token).then((task) => {
         reading = false;
         if (!active) return;
-        if (!agreed && (task?.attempt > attempt || (task?.state && task.state !== state))) {
+        const said = [task?.attempt, task?.state].join(":");
+        if (agreed !== said && (task?.attempt > attempt || (task?.state && task.state !== state))) {
           repeat();
-          Promise.resolve(latest.current.onMoved?.()).then((done) => { if (active && done) { agreed = true; look(); } });
+          Promise.resolve(latest.current.onMoved?.()).then((done) => { if (active && done) { agreed = said; look(); } });
           return;
         }
         const result = task?.result?.attempt === attempt ? task.result : null;
@@ -125,7 +126,7 @@ export function ChatQuestions({ batch, app, stuck = false, hidden = false, onSen
     ${listed ? html`<ul class="question-cards-rows">${batch.questions.map((item) => html`<li class="question-cards-row" key=${item.id}>
         <span>${item.question}<small>${item.options.map((option) => option.label).join(" · ")}</small></span></li>`)}</ul>
       <button type="button" class="btn secondary" ...${helpFor("chat.questions_back")}
-        onClick=${() => { batch.back(); focusFirst(`#${id} legend`); }}>${t("chat_questions.back")}</button>
+        onClick=${() => { batch.back(); focusFirst(`#${id} legend`, `#${id} .question-cards-title`); }}>${t("chat_questions.back")}</button>
       <${Help} topic="chat.questions_back" compact=${true} />` : null}
     ${batch.asked ? html`<div hidden=${!cards}>
       ${stuck ? null : html`<p class="muted small">${t("chat_questions.reload_note")}</p>`}

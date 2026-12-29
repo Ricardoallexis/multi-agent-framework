@@ -170,6 +170,8 @@ RUNNING_LAUNCH = r"""
       let status = statusOf(T);
       const stamps = [];
       api.routes["GET " + STATUS_PATH] = () => { stamps.push(Date.now()); return reply(status); };
+      api.routes["GET /gui/api/tasks/" + TASK_ID] = () => reply({ task_id: TASK_ID, attempt: 1, state: status.task.state,
+        result: { attempt: 1 } });                                   // GUI5-T80: its answer asks nothing
       const root = await reopen("#new/exec/" + TASK_ID, { lang: __LANG__ });
       await waitFor(() => Boolean(stateNode(root)), "the status bubble");
       await pause(100);

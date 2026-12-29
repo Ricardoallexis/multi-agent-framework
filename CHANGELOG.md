@@ -401,6 +401,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- A new session that does not start keeps its button and its reason instead of copying your answers into the box, a chat notices what another window did after a first disagreement, and the limit of a single Claude model no longer looks like the limit of the whole app when its own reading says there is room.
 - Keep the app or the model that a person chooses in the chat at the very moment its list appears; the first one of the list no longer replaces it (CI-T16).
 - Office areas: while an app writes a step, its run is listed as work in the background and not as something waiting for you; when the text arrives, one notice says so. Run lists and search show "Office · Area" instead of the workflow id, and the internal task groups of those drafts are closed when the app ends and hidden from Tasks in simple mode (OFA-T22).
 - OFA-T21: The text an app writes for an office step arrives whole: a long title or a split entry no longer refuses it, and text the app puts next to the title is kept. The step now says whether the app is working, failed (with the reason) or delivered, whether it lacked information, and whether an area can use an app at all; cancelling the run stops the app, or never starts it if it was still being checked, and the window keeps answering meanwhile.

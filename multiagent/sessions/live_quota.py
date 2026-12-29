@@ -23,6 +23,7 @@ MAX_OUTPUT_BYTES = 64 * 1024
 MAX_MESSAGES = 64
 _PLAN = re.compile(r"[A-Za-z0-9_-]{1,32}\Z")
 CLAUDE_USAGE_MIN_VERSION = (2, 1, 346)  # checked against Claude Code 2.1.346 (verified to run /usage locally)
+CLAUDE_TOTAL_SECONDS = 11.0  # both calls together: the apps' screen waits 12 s for every quota (connections.APP_TIME_LIMIT_SECONDS)
 CLAUDE_USAGE_ARGS = (
     "-p", "/usage", "--output-format", "json", "--no-session-persistence",
     "--strict-mcp-config", "--setting-sources", "",
@@ -255,7 +256,9 @@ def parse_claude_usage(raw: str, now: datetime) -> tuple[PlanObservation | None,
             if not math.isfinite(percent) or not 0.0 <= percent <= 100.0:
                 continue
             reset_text = limits.find_reset_text(raw_line)
-            resets_at = limits.resolve_reset(observed_at=now, text=reset_text).reset_at if reset_text is not None else None
+            reset = limits.resolve_reset(observed_at=now, text=reset_text) if reset_text is not None else None
+            # low = no time in the text, or a zone this computer does not know: no instant is better than an invented one
+            resets_at = reset.reset_at if reset is not None and reset.confidence != limits.ResetConfidence.LOW else None
             reset_source = RESET_APP_EPOCH if resets_at is not None else RESET_NONE
             windows.append(RateWindow(window_name, percent, resets_at, minutes, reset_source))
             seen.add(window_name)
@@ -266,6 +269,7 @@ def parse_claude_usage(raw: str, now: datetime) -> tuple[PlanObservation | None,
 
 def read_claude_live(executable: str, now: datetime) -> tuple[PlanObservation | None, str | None]:
     """Check Claude Code version first, then ask ``claude -p /usage`` in an empty folder without a model call."""
+    deadline = time.monotonic() + CLAUDE_TOTAL_SECONDS
     try:
         with _empty_folder() as folder:
             version_outcome = process.run(
@@ -284,7 +288,7 @@ def read_claude_live(executable: str, now: datetime) -> tuple[PlanObservation | 
                 [executable, *CLAUDE_USAGE_ARGS],
                 cwd=Path(folder),
                 stdin_text="",
-                timeout_seconds=TIMEOUT_SECONDS,
+                timeout_seconds=min(TIMEOUT_SECONDS, max(1.0, deadline - time.monotonic())),
                 output_cap_bytes=MAX_OUTPUT_BYTES,
             )
         if outcome.exit_code != 0 or outcome.timed_out or outcome.stdout_truncated:
