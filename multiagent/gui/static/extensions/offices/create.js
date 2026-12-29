@@ -19,7 +19,7 @@ import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";
 import {
   CORRECTION_MAX, EDIT_FIELDS, EDIT_LABELS, MODEL_CHOICE, TEXT_MAX, chosen, cloudView, createOfficeDraft, draftView, editError, errorText, hasAdvice, lostView,
-  mainAction, noticeView, tooLongText, turnView, whoView,
+  mainAction, noticeView, reviewerView, tooLongText, turnView, whoView,
 } from "./create-model.js";
 import { ImportOffice } from "./import.js";
 
@@ -57,7 +57,7 @@ function useNarrow() {
 
 const button = (isMain) => "btn" + (isMain ? "" : " secondary");
 const WAITS = { draft: "ext.offices.create.wait.draft", correct: "ext.offices.create.wait.correct", stage: "ext.offices.create.wait.stage" };
-const APP_WAITS = { draft: "ext.offices.create.wait.app_draft", correct: "ext.offices.create.wait.app_correct" };
+const APP_WAITS = { draft: "ext.offices.create.wait.app_draft", correct: "ext.offices.create.wait.app_correct", review: "ext.offices.create.wait.app_review" };
 const APP_SLOW_MS = 60000;                // an app takes longer than a model; the server stops it after 3 minutes
 
 // What came of the last request, beside the control it came from: the wait, the question about a remote model, a reason or an error.
@@ -91,7 +91,7 @@ function Outcome({ at, state, send, outcome, onReturn }) {
     </div>`;
   }
   if (state.notice) {
-    const notice = noticeView(state.notice);
+    const notice = noticeView(state.notice, at === "review");
     return html`<div key="notice" class="offices-create-notice" role="alert" tabIndex="-1" ref=${outcome}>
       <p>${notice.text}${notice.link ? html` <a href=${notice.link.href}>${notice.link.label}</a>` : null}</p>
       <p>${t("ext.offices.create.kept")}</p>
@@ -171,9 +171,18 @@ function TellForm({ state, main, who, send, box, onRetry, children }) {
 
 // One turn: what the person wrote, what an app or a model answered, or a line about something the person did in the panel.
 // `lost` is what the draft in view left out: it goes with its answer, next to the way back.
-function Turn({ turn, last, lost = null }) {
+function Turn({ turn, last, lost = null, turnIndex, locked, onApplied }) {
   if (turn.kind === "note") return html`<li class="offices-create-turn is-note muted small">${turn.text}</li>`;
   if (turn.kind === "person") return html`<li class="offices-create-turn is-person"><span class="sr-only">${t("ext.offices.create.talk.you")}: </span><p>${turn.text}</p></li>`;
+  if (turn.kind === "review") return html`<li class="offices-create-turn is-answer" tabIndex="-1" ref=${last}>
+    <p><strong>${t("ext.offices.create.review.suggests", { app: turn.author })}</strong></p>
+    ${turn.suggestions.length ? html`<ul class="offices-create-suggestions">${turn.suggestions.map((suggestion, index) => html`<li key=${index}>
+      <p>${suggestion}</p><button type="button" class="btn secondary" disabled=${locked} aria-label=${t("ext.offices.create.review.apply") + ": " + suggestion}
+        ...${helpFor("offices.create_apply", { scope: "review-" + turnIndex + "-" + index })}
+        onClick=${() => { officeDraft.applySuggestion(turnIndex, index); onApplied(); }}>${t("ext.offices.create.review.apply")}</button>
+      <${Help} topic="offices.create_apply" compact=${true} scope=${"review-" + turnIndex + "-" + index} />
+    </li>`)}</ul>` : html`<p>${turn.empty}</p>`}
+  </li>`;
   const lines = lost ? turn.lines.filter((line) => line.key !== "removed") : turn.lines;    // the notice below says it
   return html`<li class="offices-create-turn is-answer" tabIndex="-1" ref=${last}>
     <p><strong>${turn.author}</strong></p>
@@ -270,10 +279,11 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   const [cardRead, setCardRead] = useState(() => !officeDraft.state.card);   // a card from before is read again before it is shown
   const narrow = useNarrow();
   // A correction is answered in the conversation, and so is a first draft with something to read beside its changes.
-  const inTalk = state.where === "correct" || (state.where === "draft" && hasAdvice(state.answer));
+  const inTalk = state.where === "correct" || state.where === "review" || (state.where === "draft" && hasAdvice(state.answer));
   // The tab the person chose holds until the next answer, which shows itself in its own place. Coming back opens the office, unless
-  // the last answer has something to read.
-  const [picked, setPicked] = useState(() => ({ tab: state.answer && !state.phase && !state.notice && !state.error && !hasAdvice(state.answer) ? "office" : "", at: state.arrivals }));
+  // the last answer has something to read or an opinion is the last thing in the conversation.
+  const [picked, setPicked] = useState(() => ({ tab: state.answer && !state.phase && !state.notice && !state.error && !hasAdvice(state.answer)
+    && state.turns.at(-1)?.kind !== "review" ? "office" : "", at: state.arrivals }));
   const seen = useRef(state.arrivals);
   const outcome = useRef(null);
   const heading = useRef(null);
@@ -290,6 +300,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   // Starting over folds under the conversation; it opens for what comes of a request sent from there.
   const toldNow = Boolean(state.answer) && state.where === "draft" && Boolean(state.phase || state.pending || state.notice || state.error);
   const who = whoView(state);
+  const reviewer = reviewerView(state);
   // Who corrects the draft folds under its name; it opens when there is something to choose: nobody can do it, or the last one did not.
   const whoNow = Boolean(state.answer) && (!chosen(state) || (state.where === "correct" && Boolean(state.notice || state.error)));
   const tab = picked.tab && picked.at === state.arrivals ? picked.tab : inTalk || toldNow ? "talk" : "office";
@@ -319,7 +330,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   // Back to the other draft: its name takes the focus once its tab is in view.
   useLayoutEffect(() => { if (toHeading.current) { toHeading.current = false; heading.current?.focus(); } });
 
-  const back = () => (state.where === "correct" ? fix.current : state.where === "stage" ? heading.current : box.current)?.focus();
+  const back = () => (state.where === "correct" || state.where === "review" ? fix.current : state.where === "stage" ? heading.current : box.current)?.focus();
   if (state.done) return html`<${Installed} office=${state.done} onClose=${onClose} />`;
   if (state.card && !cardRead) return html`<section class="offices-create" aria-label=${t("ext.offices.create.button")}>
     <${Wait} label=${t("ext.offices.create.wait.open")} /></section>`;
@@ -357,11 +368,13 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
     ${swap}
   </div>`;
   const answers = state.turns.map((turn, index) => (turn.kind === "answer" ? index : -1)).filter((index) => index >= 0);
+  const reviewLast = state.turns.at(-1)?.kind === "review" ? state.turns.length - 1 : -1;
   // The answer of the draft in view: after an edit by hand the draft is no longer the one of the answer, but it still comes from it.
-  const current = state.turns.at(-1)?.kind === "back" ? -1 : answers.at(-1);
+  const current = state.other?.newer ? -1 : answers.at(-1);
   const conversation = html`<section class="offices-create-talk" aria-label=${t("ext.offices.create.talk.title")} hidden=${narrow && tab !== "talk"}>
-    <ol class="offices-create-turns" role="log" aria-label=${t("ext.offices.create.talk.title")}>${state.turns.map((turn, index) => html`<${Turn} key=${index} turn=${turnView(turn)}
-      last=${index === answers.at(-1) ? lastTurn : null} lost=${index === current ? lost : null} />`)}</ol>
+    <ol class="offices-create-turns" role="log" aria-label=${t("ext.offices.create.talk.title")}>${state.turns.map((turn, index) => html`<${Turn} key=${index} turn=${turnView(turn)} turnIndex=${index}
+      last=${index === (reviewLast >= 0 ? reviewLast : answers.at(-1)) ? lastTurn : null} lost=${index === current ? lost : null}
+      locked=${waiting || Boolean(state.editing)} onApplied=${() => fix.current?.focus()} />`)}</ol>
     ${lost && current === -1 ? lost : null}
     <form class="offices-create-form offices-create-composer" onSubmit=${(event) => { event.preventDefault(); officeDraft.ask(send, { correct: true }); }}>
       <label for="offices-create-correction">${t("ext.offices.create.change_label")}</label>
@@ -382,6 +395,33 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
       <p class="muted small"><span id="offices-create-change-hint">${t("ext.offices.create.change_hint")}</span>${note && html` <span id="offices-create-change-note">${note}</span>`}</p>
       ${result("correct")}
     </form>
+    <fieldset class="offices-create-review" disabled=${Boolean(state.editing)}>
+      <legend>${t("ext.offices.create.review.title")}</legend>
+      <p class="muted small">${t("ext.offices.create.review.intro")}</p>
+      <label for="offices-create-reviewer">${t("ext.offices.create.review.app")}</label>
+      <select id="offices-create-reviewer" value=${reviewer.current ? reviewer.current.id : ""} disabled=${waiting} ...${helpFor("offices.create_review", { scope: "reviewer" })}
+        onChange=${(event) => officeDraft.chooseReviewer(event.target.value)}>
+        <option value="">${t("ext.offices.create.review.choose")}</option>
+        ${reviewer.rows.map((row) => html`<option key=${row.id} value=${row.id} disabled=${!row.usable}>${row.label}${row.note ? " · " + row.note : ""}</option>`)}
+      </select>
+      <${Help} topic="offices.create_review" compact=${true} scope="reviewer" />
+      ${reviewer.current && reviewer.current.models.length > 0 && html`<div class="offices-create-model">
+        <label for="offices-create-review-model">${t("ext.offices.create.who.app_model", { app: reviewer.current.label })}</label>
+        <select id="offices-create-review-model" value=${reviewer.model} disabled=${waiting} ...${helpFor("offices.create_review", { scope: "model" })}
+          onChange=${(event) => officeDraft.chooseReviewerModel(event.target.value)}>
+          <option value="">${t(reviewer.current.id === "copilot_cli" ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>
+          ${reviewer.current.models.map((model) => html`<option key=${model} value=${model}>${model}</option>`)}
+        </select>
+        <${Help} topic="offices.create_review" compact=${true} scope="model" />
+      </div>`}
+      ${reviewer.none ? html`<p><a href="#apps">${t("ext.offices.create.who.fix")}</a></p>` : html`<p class="muted small">${reviewer.note}</p>`}
+      <div class="offices-create-actions">
+        <button type="button" class="btn secondary" disabled=${!officeDraft.reviewReady()} ...${helpFor("offices.create_review", { scope: "send" })}
+          onClick=${() => officeDraft.review(send)}>${t("ext.offices.create.review.ask")}</button>
+        <${Help} topic="offices.create_review" compact=${true} scope="send" />
+      </div>
+      ${result("review")}
+    </fieldset>
     <details class="offices-create-told" ref=${told}>
       <summary>${t("ext.offices.create.told")}</summary>
       ${tell}

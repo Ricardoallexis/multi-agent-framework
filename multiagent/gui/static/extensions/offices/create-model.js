@@ -20,6 +20,7 @@ import { joinNames } from "./model.js";
 export const OPTIONS_PATH = "/gui/api/composer/options";
 export const DRAFT_MODEL_PATH = "/gui/api/settings/draft-model";
 export const DRAFT_PATH = "/gui/api/offices/draft";
+export const REVIEW_PATH = "/gui/api/offices/draft/review";
 export const STAGE_PATH = "/gui/api/offices/draft/stage";
 export const TEXT_MAX = 2000;
 export const CORRECTION_MAX = 1000;
@@ -112,6 +113,23 @@ export function whoView(state) {
   };
 }
 
+// A reviewer is another ready app. Choosing it, or its model, does not change who prepares or corrects the draft.
+export function reviewerView(state) {
+  const author = text(state.answer && state.answer.executor_id);
+  const rows = choiceRows(state.options, state.inUse).filter((row) => row.id !== MODEL_CHOICE && row.id !== author)
+    .map((row) => ({ ...row, on: row.id === state.reviewerChoice }));
+  const current = rows.find((row) => row.on && row.usable);
+  const model = current && current.models.includes(state.reviewerModel) ? state.reviewerModel : "";
+  const needsModel = Boolean(current && current.id === NEEDS_MODEL && !model);
+  return { rows, current, model, none: !rows.some((row) => row.usable), ready: Boolean(current && !needsModel),
+    note: !current ? t("ext.offices.create.review.choose")
+      : t(needsModel ? "ext.offices.create.who.model_needed" : "ext.offices.create.review.note", { app: current.label }) };
+}
+
+export function reviewBody(request, draft, reviewer) {
+  return { text: text(request).trim(), draft, executor_id: reviewer.id, ...(reviewer.model ? { model: reviewer.model } : {}) };
+}
+
 // The body of POST /offices/draft. A correction only goes with the draft it corrects; the confirmation of a remote model names that
 // model, so the server honours it for that very one. A request to an app never carries what belongs to the configured model.
 export function draftBody(request, { previous = null, correction = "", cloudModel = "", approvalId = "", who = null } = {}) {
@@ -157,10 +175,12 @@ const APP_NOTICES = {
 };
 
 // The sentence and the way out for an answer without a draft. A limit never changes the app or the model by itself.
-export function noticeView(answer) {
+export function noticeView(answer, reviewing = false) {
   const kind = answerKind(answer);
   const app = answer && answer.executor_id ? appName(answer.executor_id) : "";
-  const [key, link] = app ? APP_NOTICES[kind] || APP_NOTICES.app_unavailable : NOTICES[kind] || NOTICES.model_error;
+  const [key, link] = app ? reviewing && kind === "invalid_output" ? ["ext.offices.create.reason.app_review_invalid", ""]
+    : reviewing && kind === "draft_too_long" ? ["ext.offices.create.reason.app_review_long", ""]
+      : APP_NOTICES[kind] || APP_NOTICES.app_unavailable : NOTICES[kind] || NOTICES.model_error;
   const limit = kind !== "limit_reached" ? "" : app
     ? limitLine(t("ext.offices.create.reason.app_limit", { app }), answer.limit && answer.limit.resets_at) : limitReachedText(answer.limit);
   return {
@@ -234,6 +254,8 @@ export function turnView(turn) {
   if (turn.kind === "person") return { kind: "person", text: turn.text };
   if (turn.kind === "back") return { kind: "note", text: t("ext.offices.create.talk.back") };
   if (turn.kind === "edit") return { kind: "note", text: t("ext.offices.create.talk.edited", { area: turn.area }) };
+  if (turn.kind === "review") return { kind: "review", author: appName(turn.reply.executor_id),
+    suggestions: names(turn.reply.suggestions), empty: t("ext.offices.create.review.empty") };
   const reply = turn.reply;
   const author = reply.executor_id ? appName(reply.executor_id) : t("ext.offices.create.talk.ai");
   const limits = names(reply.limits);
@@ -340,14 +362,14 @@ export function mainAction(state) {
 export const errorText = (error) => (error ? error.message || t(error.key, error.values) : "");
 
 // Why a request to an app did not end in an answer. Without the click the app never started; after a lost connection nobody knows.
-function appFailure(failure, app) {
+function appFailure(failure, app, reviewing = false) {
   const details = (failure && failure.details) || {};
   if ([failure && failure.code, details.reason, details.cause].some((value) => value === "approval_session_unavailable" || value === "missing_or_invalid_session")) {
     return { key: "runs.click.no_session" };
   }
   if (details.reason === "user_click_required") return { key: "ext.offices.create.error.app_click", values: { app } };
   if (failure && failure.code === "network_error") return { key: "ext.offices.create.error.app_network", values: { app } };
-  return { key: "ext.offices.create.error.draft" };
+  return { key: reviewing ? "ext.offices.create.error.review" : "ext.offices.create.error.draft" };
 }
 
 const blank = () => ({
@@ -372,6 +394,8 @@ const blank = () => ({
   optionsFailed: false, // the last reading failed
   inUse: null,          // the model that prepares drafts, see modelInUse; null when it is not known
   choice: "",           // who prepares it: "" | MODEL_CHOICE | the id of an app; kept for the visit
+  reviewerChoice: "",   // a second app, chosen by the person for one review
+  reviewerModel: "",    // the model of that app for the review; the one it corrects with stays in `models`
   models: {},           // {app: the model the person chose for it}
   confirmedModel: "",   // the remote model the person said yes to; forgotten when the panel is closed
   arrivals: 0,          // one more for each outcome: the view moves the focus to it
@@ -389,6 +413,8 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
   // Something can be sent now: nothing else is on its way, somebody usable is chosen and the text has a valid length.
   const ready = (correct = false) => !state.phase && !state.editing && Boolean(chosen(state)) && fits(correct ? state.basis : state.text, TEXT_MAX)
     && (!correct || Boolean(state.answer && fits(state.correction, CORRECTION_MAX)));
+  const reviewReady = () => !state.phase && !state.editing && Boolean(state.answer) && fits(state.basis, TEXT_MAX)
+    && reviewerView(state).ready;
 
   async function ask(send, { correct = false } = {}) {
     if (!ready(correct)) return;
@@ -453,6 +479,42 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       set({ choice: id, ...(id === state.choice ? {} : { pending: null }) });
     },
     chooseModel(name) { if (!state.phase && state.choice) set({ models: { ...state.models, [state.choice]: text(name) } }); },
+    chooseReviewer(id) {
+      if (state.phase || state.editing || !reviewerView(state).rows.some((row) => row.id === id && row.usable)) return;
+      set({ reviewerChoice: id, ...(id === state.reviewerChoice ? {} : { reviewerModel: "" }) });
+    },
+    chooseReviewerModel(name) {
+      if (!state.phase && state.reviewerChoice) set({ reviewerModel: text(name) });
+    },
+    reviewReady,
+    async review(send) {
+      if (!reviewReady()) return;
+      const reviewer = reviewerView(state);
+      const who = { id: reviewer.current.id, name: reviewer.current.label, model: reviewer.model };
+      const mine = ++turn;
+      set({ phase: "reviewing", where: "review", since: now(), asker: who.name, pending: null, notice: null, error: null });
+      let reply;
+      try { reply = await send(REVIEW_PATH, reviewBody(state.basis, state.answer.draft, who)); }
+      catch (failure) {
+        if (mine === turn) arrive({ error: appFailure(failure, who.name, true) });
+        return;
+      }
+      if (mine !== turn) return;
+      reply = { ...reply, executor_id: who.id };
+      if (reply.reason) { arrive({ notice: reply }); return; }
+      if (!Array.isArray(reply.suggestions) || reply.suggestions.length > 6 || !reply.suggestions.every((item) => typeof item === "string")) {
+        arrive({ notice: { reason: "invalid_output", executor_id: who.id } });
+        return;
+      }
+      arrive({ turns: [...state.turns, { kind: "review", reply }] });
+    },
+    // Below what is already written, once: several suggestions can go in one correction.
+    applySuggestion(turnIndex, suggestionIndex) {
+      const review = state.turns[turnIndex];
+      const suggestion = review && review.kind === "review" && review.reply.suggestions[suggestionIndex];
+      if (state.phase || state.editing || typeof suggestion !== "string" || ("\n" + state.correction + "\n").includes("\n" + suggestion + "\n")) return;
+      set({ correction: lengthOf(state.correction) ? state.correction.trimEnd() + "\n" + suggestion : suggestion });
+    },
     // The fields of one area at a time. Saving sends nothing: the edited draft goes with the next correction or to the installation card.
     startEdit(index) {
       const area = state.answer && state.answer.draft.areas[index];
@@ -485,8 +547,8 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       if (state.phase || state.editing || !state.other) return;
       const { answer, basis, correction, newer } = state.other;
       const typed = lengthOf(state.correction) > 0 && !(newer && state.correction === correction);
-      const last = state.turns.at(-1);
-      const turns = last && last.kind === "back" ? state.turns.slice(0, -1) : [...state.turns, { kind: "back" }];    // going forward again takes the note away
+      const note = newer ? state.turns.findLastIndex((item) => item.kind === "back") : -1;
+      const turns = newer ? state.turns.filter((_, index) => index !== note) : [...state.turns, { kind: "back" }];    // going forward again takes the note away
       set({ answer, basis, turns, correction: typed ? state.correction : newer ? "" : correction, pending: null, notice: null, error: null,
         other: { answer: state.answer, basis: state.basis, correction, newer: !newer } });
     },

@@ -632,6 +632,37 @@
   min-width: 0;
 }
 
+.offices-create-review {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.offices-create-suggestions {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.offices-create-suggestions li {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.offices-create-suggestions .btn {
+  min-height: var(--target);
+}
+
+.offices-create-suggestions p {
+  margin-bottom: 8px;
+}
+
 /* What is written next is close to its button, and who receives it sits beside it. */
 .offices-create-composer {
   gap: 8px;

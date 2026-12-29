@@ -110,6 +110,22 @@ export const HELP = {
       "An area marked as private stays private."
     ]
   },
+  "offices.create_review": {
+    "title": "Ask another app",
+    "hint": "Choose a different app to suggest changes to this draft.",
+    "more": [
+      "Choosing an app sends nothing. Press Ask for another opinion to send your request and draft once.",
+      "The app uses your usage limit and cannot see your folders. Its suggestions do not change the draft."
+    ]
+  },
+  "offices.create_apply": {
+    "title": "Apply a suggestion",
+    "hint": "Put this suggestion in the correction box.",
+    "more": [
+      "The draft stays as it is. You can edit the words in the box.",
+      "Sending the correction needs another press, with the app or model you choose for it."
+    ]
+  },
   "offices.create_previous": {
     "title": "The other draft",
     "hint": "Switch between this draft and the one before it.",

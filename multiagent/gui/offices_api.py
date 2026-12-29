@@ -53,6 +53,14 @@ class _OfficeDraftBody(_Body):
     model: str | None = None
 
 
+class _OfficeDraftReviewBody(_Body):
+    text: str = Field(min_length=1, max_length=2000)
+    draft: Any
+    executor_id: str = Field(min_length=1)
+    model: str | None = None
+    approval_id: str | None = None
+
+
 class _OfficeDraftStageBody(_Body):
     draft: Any
     language: Literal["en", "es"] = "en"
@@ -196,6 +204,13 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
             body.text, previous=body.previous, correction=body.correction,
             confirm_cloud=body.confirm_cloud, approval_id=body.approval_id,
             cloud_model=body.cloud_model))
+
+    @api.post("/offices/draft/review")
+    async def review_office_draft(body: _OfficeDraftReviewBody) -> dict[str, Any]:
+        return await OfficeDraftServices(services).app_review(
+            body.text, body.draft, executor_id=body.executor_id, model=body.model,
+            click=lambda fields: launch_click(
+                services, body.approval_id, operation="office_review", task_id="", fields=fields))
 
     @api.post("/offices/draft/stage")
     async def stage_office_draft(body: _OfficeDraftStageBody) -> dict[str, Any]:

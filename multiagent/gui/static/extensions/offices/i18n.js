@@ -139,6 +139,18 @@ const en = {
   "ext.offices.create.talk.limits": "Check {areas}: from their descriptions, they seem to do more than write. An area only gives you a text; it does not program, publish or browse.",
   "ext.offices.create.talk.back": "You went back to the previous draft.",
   "ext.offices.create.talk.edited": "You edited “{area}”.",
+  "ext.offices.create.review.title": "Ask another app for an opinion",
+  "ext.offices.create.review.intro": "Choose a different app to look at this draft.",
+  "ext.offices.create.review.choose": "Choose another ready app to continue.",
+  "ext.offices.create.review.app": "App for another opinion",
+  "ext.offices.create.review.note": "{app} receives your request and draft and uses your usage limit. It does not see your folders. This will not change the draft.",
+  "ext.offices.create.review.ask": "Ask for another opinion",
+  "ext.offices.create.review.suggests": "What {app} suggests",
+  "ext.offices.create.review.empty": "Suggests no changes.",
+  "ext.offices.create.review.apply": "Apply",
+  "ext.offices.create.reason.app_review_invalid": "The app’s opinion could not be read. Try again or choose another app.",
+  "ext.offices.create.reason.app_review_long": "This draft is too big to send to an app: it takes up to 6 areas and 16 rules in total, with short texts. Prepare a smaller draft first.",
+  "ext.offices.create.error.review": "Could not ask for another opinion. Try again.",
   "ext.offices.create.field.purpose": "what it does",
   "ext.offices.create.field.asks": "what you ask it for",
   "ext.offices.create.field.delivers": "what it gives you",
@@ -152,6 +164,7 @@ const en = {
   "ext.offices.create.wait.hint": "You can keep using the app. What you wrote stays here.",
   "ext.offices.create.wait.app_draft": "{app} is preparing the draft",
   "ext.offices.create.wait.app_correct": "{app} is correcting the draft",
+  "ext.offices.create.wait.app_review": "{app} is reviewing the draft",
   "ext.offices.create.wait.app_detail": "It can take up to 3 minutes.",
   "ext.offices.create.wait.app_hint": "If you stop waiting, {app} does not stop: it finishes on its own and counts toward your usage limit. What you wrote stays here.",
   "ext.offices.create.stop": "Stop waiting",
@@ -657,6 +670,18 @@ const es = {
   "ext.offices.create.talk.limits": "Revisa {areas}: por su descripción, parece que harán algo más que escribir. Un área solo te entrega un texto; no programa, no publica ni navega.",
   "ext.offices.create.talk.back": "Volviste al borrador anterior.",
   "ext.offices.create.talk.edited": "Editaste «{area}».",
+  "ext.offices.create.review.title": "Pedir otra opinión",
+  "ext.offices.create.review.intro": "Elige otra app para que mire este borrador.",
+  "ext.offices.create.review.choose": "Elige otra app lista para continuar.",
+  "ext.offices.create.review.app": "App para otra opinión",
+  "ext.offices.create.review.note": "{app} recibe tu pedido y el borrador, y usa tu cupo. No ve tus carpetas. Esto no cambia el borrador.",
+  "ext.offices.create.review.ask": "Pedir otra opinión",
+  "ext.offices.create.review.suggests": "Lo que sugiere {app}",
+  "ext.offices.create.review.empty": "No propone cambios.",
+  "ext.offices.create.review.apply": "Aplicar",
+  "ext.offices.create.reason.app_review_invalid": "La opinión de la app no se pudo leer. Prueba otra vez o elige otra app.",
+  "ext.offices.create.reason.app_review_long": "Este borrador es demasiado grande para enviarlo a una app: caben hasta 6 áreas y 16 reglas en total, con textos cortos. Prepara antes un borrador más pequeño.",
+  "ext.offices.create.error.review": "No se pudo pedir otra opinión. Prueba otra vez.",
   "ext.offices.create.field.purpose": "qué hace",
   "ext.offices.create.field.asks": "qué se le pide",
   "ext.offices.create.field.delivers": "qué entrega",
@@ -670,6 +695,7 @@ const es = {
   "ext.offices.create.wait.hint": "Puedes seguir usando la app. Lo que escribiste se queda aquí.",
   "ext.offices.create.wait.app_draft": "{app} está preparando el borrador",
   "ext.offices.create.wait.app_correct": "{app} está corrigiendo el borrador",
+  "ext.offices.create.wait.app_review": "{app} está revisando el borrador",
   "ext.offices.create.wait.app_detail": "Puede tardar hasta 3 minutos.",
   "ext.offices.create.wait.app_hint": "Dejar de esperar no detiene a {app}: termina por su cuenta y usa tu cupo. Lo que escribiste se queda aquí.",
   "ext.offices.create.stop": "Dejar de esperar",
@@ -1142,6 +1168,22 @@ const es = {
     "more": [
       "No hay límite de correcciones. El borrador actual sigue a la vista hasta que llega el nuevo.",
       "Un área marcada como privada sigue siendo privada."
+    ]
+  },
+  "help.offices.create_review": {
+    "title": "Pedir otra opinión",
+    "hint": "Elige otra app para que sugiera cambios al borrador.",
+    "more": [
+      "Elegirla no envía nada. Al pulsar Pedir otra opinión recibe tu pedido y borrador una vez.",
+      "La app usa tu cupo y no ve tus carpetas. Sus sugerencias no cambian el borrador."
+    ]
+  },
+  "help.offices.create_apply": {
+    "title": "Aplicar una sugerencia",
+    "hint": "Pone esta sugerencia en el cuadro de corrección.",
+    "more": [
+      "El borrador sigue igual. Puedes editar las palabras del cuadro.",
+      "Enviar la corrección necesita otro clic, con la app o el modelo que elijas."
     ]
   },
   "help.offices.create_previous": {
