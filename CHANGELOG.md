@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- Read the 5-hour and weekly plan quota of Claude Code live, with its own `/usage` command that spends no model (2.1.346 or later), so Claude shows its quota like the other apps and pauses when it reaches a limit. The weekly limit of a single model is not shown (USO-T17).
 - Show the questions an app asks in its chat as answer cards, one at a time, send every answer in one message to the same app, and offer a new conversation with those answers when the app cannot go on. Until they are answered, the chat does not offer to accept the answer or to ask for a review (GUI5-T80).
 - Creating an office: "Ask for another opinion" sends your request and the draft in view to another ready app, on one click, and lists up to six suggestions that name their area. "Apply" adds one to the correction box, below what you wrote; the draft never changes by itself (OFA-T20).
 - OFA-T18: Creating an office is a conversation. Each answer says what it changed, what the app says it did not do and what to check; beside it, a live card shows the coordinator and the areas, marks new and changed ones, and lets you edit their texts. A package without code installs from one sentence and one row of buttons, and a link opens the new office. The warning about areas that promise more than a text no longer appears when a person does the work or the text is meant for it.

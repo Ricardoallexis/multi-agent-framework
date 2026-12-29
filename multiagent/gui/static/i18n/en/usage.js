@@ -62,6 +62,7 @@ export default {
   "usage.source_copilot_cache": "From Copilot's recent cache",
   "usage.source_copilot_events": "From Copilot's local usage history",
   "usage.source_agy_live": "Read from Antigravity",
+  "usage.source_claude_live": "Read live from Claude",
   "usage.source_claude_statusline": "From your Claude status line",
   "usage.note_statusline_not_configured": "Claude's status line is not configured, so its current percentage is unavailable.",
   "usage.note_window_reset_since_observation": "The window reset after the last reading; its current percentage is unavailable.",

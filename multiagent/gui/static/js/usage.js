@@ -34,6 +34,7 @@ const PLAN_SOURCE_LABEL = {
   copilot_cache: "usage.source_copilot_cache",
   copilot_usage_events: "usage.source_copilot_events",
   agy_usage_command: "usage.source_agy_live",
+  claude_usage_command: "usage.source_claude_live",
   claude_statusline: "usage.source_claude_statusline",
 };
 const noteLabel = (note) => note === "statusline_not_configured" ? "usage.note_statusline_not_configured"

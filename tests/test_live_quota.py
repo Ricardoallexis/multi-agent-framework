@@ -14,6 +14,39 @@ from multiagent.services import usage as usage_module
 
 
 NOW = datetime(2026, 12, 26, 12, tzinfo=UTC)
+CLAUDE_NOW = datetime(2026, 12, 29, 3, 49, 45, tzinfo=UTC)
+
+
+def _claude_reply(*, session: str | None = "82% used · 3h 20m of 5h · resets Dec 28, 11:30pm (America/Mexico_City)",
+                  weekly: str | None = "36% used · day 6 of 7 · resets Dec 30, 7am (America/Mexico_City)",
+                  fable: str | None = "0% used · resets Dec 30, 7am (America/Mexico_City)",
+                  local_command: str | None = "usage", num_turns: int = 0, is_error: bool = False):
+    lines = ["You are currently using your subscription to power your Claude Code usage", ""]
+    if session is not None:
+        lines.append(f"Current session: {session}")
+    if weekly is not None:
+        lines.append(f"Current week (all models): {weekly}")
+    if fable is not None:
+        lines.append(f"Current week (Fable): {fable}")
+    lines.extend([
+        "",
+        "What's contributing to your usage?",
+        "  26%  Save workflows for big tasks · 50 agents ran, mostly in D:\\SECRET_PROJECT\\worktree",
+        "  Top skills: /secret-skill 1%, /other 1%",
+    ])
+    payload = {
+        "is_error": is_error,
+        "duration_api_ms": 0,
+        "num_turns": num_turns,
+        "total_cost_usd": 0,
+        "subtype": "success",
+        "type": "result",
+        "session_id": "SECRET-SESSION",
+        "result": "\n".join(lines),
+    }
+    if local_command is not None:
+        payload["local_command"] = local_command
+    return json.dumps(payload)
 
 
 def _codex_reply():
@@ -276,5 +309,353 @@ def test_the_two_live_readings_run_at_the_same_time(tmp_path, monkeypatch):
     try:
         kinds = {row["app"]: (row.get("source") or {}).get("kind") for row in services.usage.plans()["apps"]}
         assert (kinds["codex"], kinds["copilot"]) == ("codex_app_server", "copilot_account_quota")
+    finally:
+        services.runs.close()
+
+
+def test_claude_parse_usage_reads_only_session_and_all_models_windows_without_private_text():
+    observed, note = live_quota.parse_claude_usage(_claude_reply(), CLAUDE_NOW)
+    assert note is None and observed is not None
+    assert observed.app == "claude" and observed.source == "claude_usage_command"
+    assert observed.observed_at == CLAUDE_NOW and observed.plan is None and observed.credits is None
+    assert [(w.window, w.used_percent, w.window_minutes, w.resets_at, w.reset_source) for w in observed.windows] == [
+        ("five_hour", 82.0, 300, datetime(2026, 12, 29, 5, 30, tzinfo=UTC), "app_epoch"),
+        ("weekly", 36.0, 10080, datetime(2026, 12, 30, 13, 0, tzinfo=UTC), "app_epoch"),
+    ]
+    for private in ("What's contributing", "SECRET_PROJECT", "secret-skill", "Save workflows", "SECRET-SESSION", "Fable"):
+        assert private not in repr(observed) and private not in repr(note)
+
+    no_reset, note = live_quota.parse_claude_usage(
+        _claude_reply(session="0% used", weekly=None, fable=None), CLAUDE_NOW,
+    )
+    assert note is None and no_reset is not None
+    assert [(w.window, w.used_percent, w.resets_at, w.reset_source) for w in no_reset.windows] == [
+        ("five_hour", 0.0, None, "none"),
+    ]
+
+    partial, note = live_quota.parse_claude_usage(
+        _claude_reply(session="101% used · resets Dec 28, 11:30pm (America/Mexico_City)", fable="100% used"),
+        CLAUDE_NOW,
+    )
+    assert note is None and partial is not None
+    assert [w.window for w in partial.windows] == ["weekly"]
+
+    for bad in (
+        _claude_reply(session=None, weekly=None, fable="100% used"),
+        _claude_reply(session="bad", weekly="200% used"),
+        _claude_reply(is_error=True),
+        json.dumps({"local_command": "usage", "num_turns": 0, "is_error": False, "result": 123}),
+        "not json",
+        "[1, 2]",
+    ):
+        assert live_quota.parse_claude_usage(bad, CLAUDE_NOW) == (None, "source_unavailable: claude live quota unreadable")
+
+
+def test_claude_live_runner_checks_version_and_exact_argv_in_empty_folder(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from multiagent.executors import process
+
+    calls = []
+    replies = iter([
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail="2.1.346 (Claude Code)\n"),
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail=_claude_reply()),
+    ])
+
+    def run(argv, **kwargs):
+        calls.append((list(argv), dict(kwargs)))
+        assert list(Path(kwargs["cwd"]).iterdir()) == []
+        return next(replies)
+
+    monkeypatch.setattr(process, "run", run)
+    exe = str(tmp_path / "claude")
+    observed, note = live_quota.read_claude_live(exe, CLAUDE_NOW)
+    assert note is None and observed is not None
+    assert [w.used_percent for w in observed.windows] == [82.0, 36.0]
+    assert len(calls) == 2
+    assert calls[0][0] == [exe, "--version"]
+    assert calls[0][1]["stdin_text"] is None
+    assert calls[0][1]["timeout_seconds"] == live_quota.TIMEOUT_SECONDS
+    assert calls[0][1]["output_cap_bytes"] == live_quota.MAX_OUTPUT_BYTES
+    assert calls[1][0] == [
+        exe, "-p", "/usage", "--output-format", "json", "--no-session-persistence",
+        "--strict-mcp-config", "--setting-sources", "",
+    ]
+    assert calls[1][1]["stdin_text"] == ""
+    assert calls[1][1]["timeout_seconds"] == live_quota.TIMEOUT_SECONDS
+    assert calls[1][1]["output_cap_bytes"] == live_quota.MAX_OUTPUT_BYTES
+    assert not Path(calls[0][1]["cwd"]).exists() and not Path(calls[1][1]["cwd"]).exists()
+
+    for bad_outcome in (
+        SimpleNamespace(exit_code=1, timed_out=False, stdout_truncated=False, stdout_tail="error"),
+        SimpleNamespace(exit_code=0, timed_out=True, stdout_truncated=False, stdout_tail=""),
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=True, stdout_tail=_claude_reply()),
+    ):
+        seq = iter([
+            SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail="2.1.346 (Claude Code)"),
+            bad_outcome,
+        ])
+        monkeypatch.setattr(process, "run", lambda argv, **kw: next(seq))
+        assert live_quota.read_claude_live(exe, CLAUDE_NOW) == (None, "source_unavailable: claude live quota failed")
+
+
+def test_claude_old_unreadable_version_and_model_reply_never_show_percent_and_model_never_repeats(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from multiagent.executors import process
+    from multiagent.executors.claude import ClaudeAdapter
+    from multiagent.executors.registry import ExecutorRegistry
+    from multiagent.services import ExecutorServices
+
+    exe = str(tmp_path / "claude")
+    for version_reply in (
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail="2.1.345 (Claude Code)"),
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail="Claude Code"),
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail=""),
+        SimpleNamespace(exit_code=1, timed_out=False, stdout_truncated=False, stdout_tail=""),
+    ):
+        seen = []
+        monkeypatch.setattr(process, "run", lambda argv, **kw: (seen.append(list(argv)) or version_reply))
+        observed, note = live_quota.read_claude_live(exe, CLAUDE_NOW)
+        assert (observed, note) == (None, "source_unavailable: claude live quota needs a newer version")
+        assert seen == [[exe, "--version"]]
+
+    for model_json in (
+        _claude_reply(local_command=None, num_turns=1),
+        _claude_reply(local_command=None, num_turns=0),
+        _claude_reply(local_command="usage", num_turns=1),
+    ):
+        assert live_quota.parse_claude_usage(model_json, CLAUDE_NOW) == (
+            None, "source_unavailable: claude live quota answered by a model",
+        )
+
+    # End-to-end Seguro 1 + Seguro 2 with UsageServices and Connections.
+    mono = {"now": 100.0}
+    monkeypatch.setattr(usage_module.time, "monotonic", lambda: mono["now"])
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: exe if name == "claude" else None)
+
+    stores = make_stores(tmp_path)
+    services = make_services(stores, mock_mode=False, gui_session_sources=["claude"])
+    services.usage.clock = lambda: CLAUDE_NOW
+    services.connections.clock = lambda: CLAUDE_NOW
+    services.connections.detector = lambda **kw: {"contexts": {"packaged_process": {"apps": [
+        {"app": "claude", "detection": "detected", "version": "2.1.345", "session": {"state": "signed_in"}}
+    ]}}}
+    evidence = {"status": "supported", "source": "test fixture", "provenance": "test",
+                "scope": "claude_cli", "observed_at": "2026-12-29", "values": ["claude-model"]}
+    config = {"version": 1, "executors": {"claude_cli": {
+        "surface": "claude_cli", "adapter_id": "claude_cli", "enabled": True, "model_support": evidence}}}
+    services.executors = ExecutorServices(services, registry=ExecutorRegistry(config, [ClaudeAdapter()]))
+    services.usage.claude_runner = live_quota.read_claude_live
+
+    process_calls = []
+    outcomes = iter([
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail="2.1.345 (Claude Code)"),
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False, stdout_tail="2.1.346 (Claude Code)"),
+        SimpleNamespace(exit_code=0, timed_out=False, stdout_truncated=False,
+                        stdout_tail=_claude_reply(local_command=None, num_turns=1)),
+    ])
+    monkeypatch.setattr(process, "run", lambda argv, **kw: (process_calls.append(list(argv)) or next(outcomes)))
+    try:
+        old_entry = next(app for app in services.usage.plans()["apps"] if app["app"] == "claude")
+        assert old_entry["status"] == "not_available"
+        assert "source_unavailable: claude live quota needs a newer version" in old_entry["notes"]
+        assert len(process_calls) == 1
+
+        # Old version failure can be forgotten on explicit retry; model answer cannot.
+        assert services.usage.forget_failed_plan("claude") is True
+        model_entry = next(app for app in services.usage.plans()["apps"] if app["app"] == "claude")
+        assert model_entry["status"] == "not_available"
+        assert "source_unavailable: claude live quota answered by a model" in model_entry["notes"]
+        assert len(process_calls) == 3
+
+        assert services.usage.forget_failed_plan("claude") is False
+        assert services.usage.forget_failed_plan("claude_cli") is False
+        retried = services.connections.check("claude_cli", retry=True)
+        assert retried["quota"]["status"] == "not_available" and retried["quota"]["windows"] == []
+        assert len(process_calls) == 3
+
+        mono["now"] = 2000.0
+        still_locked = next(app for app in services.usage.plans()["apps"] if app["app"] == "claude")
+        assert "source_unavailable: claude live quota answered by a model" in still_locked["notes"]
+        assert len(process_calls) == 3
+    finally:
+        services.runs.close()
+
+
+def test_claude_plans_and_connections_show_measured_quota_and_pause_only_on_session_or_all_models(tmp_path, monkeypatch):
+    from multiagent.executors.claude import ClaudeAdapter
+    from multiagent.executors.registry import ExecutorRegistry
+    from multiagent.services import ExecutorServices
+
+    stores = make_stores(tmp_path)
+    services = make_services(stores, mock_mode=False, gui_session_sources=["claude"])
+    services.usage.clock = lambda: CLAUDE_NOW
+    services.connections.clock = lambda: CLAUDE_NOW
+    services.connections.detector = lambda **kw: {"contexts": {"packaged_process": {"apps": [
+        {"app": "claude", "detection": "detected", "version": "2.1.346", "session": {"state": "signed_in"}}
+    ]}}}
+    evidence = {"status": "supported", "source": "test fixture", "provenance": "test",
+                "scope": "claude_cli", "observed_at": "2026-12-29", "values": ["claude-model"]}
+    config = {"version": 1, "executors": {"claude_cli": {
+        "surface": "claude_cli", "adapter_id": "claude_cli", "enabled": True, "model_support": evidence}}}
+    services.executors = ExecutorServices(services, registry=ExecutorRegistry(config, [ClaudeAdapter()]))
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name))
+
+    current_reply = {"raw": _claude_reply()}
+    services.usage.claude_runner = lambda _exe, now: live_quota.parse_claude_usage(current_reply["raw"], now)
+    try:
+        plans = services.usage.plans()
+        claude = next(app for app in plans["apps"] if app["app"] == "claude")
+        assert claude["status"] == "ok"
+        assert claude["source"] == {"kind": "claude_usage_command", "observed_at": "2026-12-29T03:49:45Z"}
+        assert "statusline_not_configured" not in claude["notes"]
+        by_window = {w["window"]: w for w in claude["windows"]}
+        assert set(by_window) == {"five_hour", "weekly"}
+        assert (by_window["five_hour"]["used_percent"], by_window["five_hour"]["resets_at"]) == (
+            82.0, "2026-12-29T05:30:00Z",
+        )
+        assert (by_window["weekly"]["used_percent"], by_window["weekly"]["resets_at"]) == (
+            36.0, "2026-12-30T13:00:00Z",
+        )
+        serialized = json.dumps(claude)
+        for private in ("What's contributing", "SECRET_PROJECT", "secret-skill", "Save workflows", "Fable"):
+            assert private not in serialized
+
+        row = services.connections.check("claude_cli")
+        assert (row["reason"], row["available"]) == (None, True)
+        assert row["quota"] == {
+            "status": "ok",
+            "observed_at": "2026-12-29T03:49:45Z",
+            "windows": [
+                {"window": "five_hour", "group": None, "used_percent": 82.0, "resets_at": "2026-12-29T05:30:00Z"},
+                {"window": "weekly", "group": None, "used_percent": 36.0, "resets_at": "2026-12-30T13:00:00Z"},
+            ],
+        }
+
+        services.usage._claude_live_cache = None
+        current_reply["raw"] = _claude_reply(session="100% used · resets Dec 28, 11:30pm (America/Mexico_City)")
+        paused = services.connections.check("claude_cli")
+        assert (paused["reason"], paused["available"]) == ("quota_paused", False)
+        assert paused["limit"]["code"] == "limit_reached"
+
+        services.usage._claude_live_cache = None
+        current_reply["raw"] = _claude_reply(
+            session="10% used · resets Dec 28, 11:30pm (America/Mexico_City)",
+            weekly="20% used · resets Dec 30, 7am (America/Mexico_City)",
+            fable="100% used · resets Dec 30, 7am (America/Mexico_City)",
+        )
+        fable_only = services.connections.check("claude_cli")
+        assert (fable_only["reason"], fable_only["available"]) == (None, True)
+        assert [w["used_percent"] for w in fable_only["quota"]["windows"]] == [10.0, 20.0]
+    finally:
+        services.runs.close()
+
+
+def test_claude_mock_and_live_failure_fallback_to_statusline_and_hits(tmp_path, monkeypatch):
+    from multiagent.executors import process
+    from usage_fixtures import NOW as FIXTURE_NOW, statusline_snapshot, write_claude
+
+    mock_services = make_services(make_stores(tmp_path / "mock"), mock_mode=True, gui_session_sources=["claude"])
+    mock_services.usage.claude_runner = lambda *_: (_ for _ in ()).throw(AssertionError("claude started"))
+    monkeypatch.setattr(process, "run", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("process started")))
+    try:
+        mock_claude = next(app for app in mock_services.usage.plans()["apps"] if app["app"] == "claude")
+        assert "statusline_not_configured" in mock_claude["notes"]
+    finally:
+        mock_services.runs.close()
+
+    stores = make_stores(tmp_path / "live")
+    write_claude(stores.claude)
+    snapshot = statusline_snapshot(tmp_path / "statusline.json")
+    services = make_services(stores, mock_mode=False, gui_session_sources=["claude", "codex"],
+                             usage_claude_statusline_file=snapshot)
+    mono = {"now": 100.0}
+    services.usage.clock = lambda: FIXTURE_NOW
+    monkeypatch.setattr(usage_module.time, "monotonic", lambda: mono["now"])
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name))
+
+    claude_calls = []
+    codex_calls = []
+    claude_mode = {"fail": True}
+
+    def claude_runner(exe, now):
+        claude_calls.append(exe)
+        if claude_mode["fail"]:
+            return None, "source_unavailable: claude live quota failed"
+        return live_quota.parse_claude_usage(
+            _claude_reply(
+                session="55% used · resets Oct 11, 3pm (UTC)",
+                weekly="20% used · resets Oct 17, 12am (UTC)",
+            ),
+            now,
+        )
+
+    services.usage.claude_runner = claude_runner
+    services.usage.codex_runner = lambda exe, now: (
+        codex_calls.append(exe) or live_quota.parse_codex_response(_codex_reply(), now)
+    )
+    try:
+        fallback = next(app for app in services.usage.plans()["apps"] if app["app"] == "claude")
+        assert fallback["status"] == "ok" and fallback["source"]["kind"] == "claude_statusline"
+        assert fallback["notes"][0] == "source_unavailable: claude live quota failed"
+        assert "statusline_not_configured" not in fallback["notes"]
+        assert len(claude_calls) == 1 and len(codex_calls) == 1
+
+        claude_mode["fail"] = False
+        assert services.usage.forget_failed_plan("claude_cli") is True
+        recovered = next(app for app in services.usage.plans()["apps"] if app["app"] == "claude")
+        assert recovered["status"] == "ok" and recovered["source"]["kind"] == "claude_usage_command"
+        assert "statusline_not_configured" not in recovered["notes"]
+        five = next(w for w in recovered["windows"] if w["window"] == "five_hour")
+        assert five["used_percent"] == 55.0 and five["last_hit_at"] == "2026-10-11T11:00:00Z"
+        assert len(claude_calls) == 2
+
+        # Good Claude reading cannot be forgotten and lasts CLAUDE_CACHE_SECONDS (180 s), unlike Codex (60 s).
+        assert services.usage.forget_failed_plan("claude") is False
+        mono["now"] = 220.0  # +120s: Codex expires (> 60s), Claude stays cached (< 180s)
+        services.usage.plans()
+        assert len(claude_calls) == 2 and len(codex_calls) == 2
+
+        mono["now"] = 281.0  # +181s: Claude expires (> 180s)
+        services.usage.plans()
+        assert len(claude_calls) == 3
+    finally:
+        services.runs.close()
+
+
+def test_all_three_live_readings_run_at_the_same_time_and_default_tests_skip_claude(tmp_path, monkeypatch):
+    from multiagent.executors import process
+
+    monkeypatch.setattr(process, "run", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("real CLI started")))
+    monkeypatch.setattr(process, "start", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("real CLI started")))
+    default_services = make_services(make_stores(tmp_path / "default"), mock_mode=False,
+                                     gui_session_sources=["claude", "codex", "copilot"])
+    monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / "bin" / name))
+    try:
+        rows = {row["app"]: row.get("notes") for row in default_services.usage.plans()["apps"]}
+        assert "source_unavailable: not read in tests" in rows["claude"]
+    finally:
+        default_services.runs.close()
+
+    services = make_services(make_stores(tmp_path / "parallel"), mock_mode=False,
+                             gui_session_sources=["claude", "codex", "copilot"],
+                             usage_copilot_cache_file=tmp_path / "no-cache.json")
+    services.usage.clock = lambda: CLAUDE_NOW
+    all_three = threading.Barrier(3)
+    quota = live_quota.CopilotQuota(CLAUDE_NOW, datetime(2027, 1, 1, tzinfo=UTC), 100, 60, 60, False, False, CLAUDE_NOW)
+
+    def reading(answer):
+        def run(_exe, _now):
+            all_three.wait(5)
+            return answer
+        return run
+
+    services.usage.claude_runner = reading(live_quota.parse_claude_usage(_claude_reply(), CLAUDE_NOW))
+    services.usage.codex_runner = reading(live_quota.parse_codex_response(_codex_reply(), CLAUDE_NOW))
+    services.usage.copilot_runner = reading((quota, None))
+    try:
+        kinds = {row["app"]: (row.get("source") or {}).get("kind") for row in services.usage.plans()["apps"]}
+        assert (kinds["claude"], kinds["codex"], kinds["copilot"]) == (
+            "claude_usage_command", "codex_app_server", "copilot_account_quota",
+        )
     finally:
         services.runs.close()

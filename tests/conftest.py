@@ -40,13 +40,14 @@ def _no_real_skillspector(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _no_real_live_quota(monkeypatch):
-    """USO-T14: no test asks the installed Codex or Copilot for the person's quota; a test sets its own runners."""
+    """USO-T14 / USO-T17: no test asks the installed Claude, Codex or Copilot for the person's quota; a test sets its own runners."""
     from types import SimpleNamespace
     from multiagent.services import usage
 
     def unread(_executable, _now):
         return None, "source_unavailable: not read in tests"
-    monkeypatch.setattr(usage, "live_quota", SimpleNamespace(read_codex_live=unread, read_copilot_live=unread))
+    monkeypatch.setattr(usage, "live_quota", SimpleNamespace(
+        read_claude_live=unread, read_codex_live=unread, read_copilot_live=unread))
 
 
 @pytest.fixture(scope="session")

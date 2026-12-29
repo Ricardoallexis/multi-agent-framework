@@ -1,6 +1,6 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Bounded, quota-free live plan readings from the installed Codex and Copilot CLIs."""
+"""Bounded, quota-free live plan readings from the installed Claude, Codex and Copilot CLIs."""
 from __future__ import annotations
 
 import json
@@ -14,14 +14,25 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..executors import process
-from .usage_sources import (CopilotQuota, FIVE_HOUR, PlanObservation, RateWindow, RESET_APP_EPOCH,
+from ..executors import limits, process
+from .usage_sources import (CopilotQuota, FIVE_HOUR, PlanObservation, RateWindow, RESET_APP_EPOCH, RESET_NONE,
                             WEEKLY, parse_instant)
 
 TIMEOUT_SECONDS = 8.0
 MAX_OUTPUT_BYTES = 64 * 1024
 MAX_MESSAGES = 64
 _PLAN = re.compile(r"[A-Za-z0-9_-]{1,32}\Z")
+CLAUDE_USAGE_MIN_VERSION = (2, 1, 346)  # checked against Claude Code 2.1.346 (verified to run /usage locally)
+CLAUDE_USAGE_ARGS = (
+    "-p", "/usage", "--output-format", "json", "--no-session-persistence",
+    "--strict-mcp-config", "--setting-sources", "",
+)
+_CLAUDE_VERSION = re.compile(r"(?<![\w.])v?(\d{1,6})\.(\d{1,6})\.(\d{1,6})(?![\w.-])")
+_CLAUDE_PERCENT = re.compile(r"^\s*(\d{1,3}(?:\.\d+)?)% used\b")
+_CLAUDE_WINDOWS = (
+    ("Current session:", FIVE_HOUR, 300),
+    ("Current week (all models):", WEEKLY, 10080),
+)
 
 
 def _number(value: object, *, maximum: float | None = None) -> float | None:
@@ -36,6 +47,9 @@ def _number(value: object, *, maximum: float | None = None) -> float | None:
 
 def _note(app: str, reason: str) -> str:
     return f"source_unavailable: {app} live quota {reason}"
+
+
+CLAUDE_MODEL_ANSWER_NOTE = _note("claude", "answered by a model")
 
 
 def parse_codex_response(message: object, now: datetime) -> tuple[PlanObservation | None, str | None]:
@@ -187,3 +201,96 @@ def read_copilot_live(executable: str, now: datetime) -> tuple[CopilotQuota | No
         return parse_copilot_output(outcome.stdout_tail.encode("utf-8"), now)
     except Exception:  # protocol and launch failures must not expose their raw text
         return None, _note("copilot", "failed")
+
+
+def _claude_version(text: str) -> tuple[int, int, int] | None:
+    matches = _CLAUDE_VERSION.findall(text)
+    if len(matches) != 1:
+        return None
+    return int(matches[0][0]), int(matches[0][1]), int(matches[0][2])
+
+
+def _answered_by_model(raw: str) -> bool:
+    try:
+        data = json.loads(raw.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        return False
+    if not isinstance(data, Mapping):
+        return False
+    num_turns = data.get("num_turns")
+    return isinstance(num_turns, int) and not isinstance(num_turns, bool) and num_turns > 0
+
+
+def parse_claude_usage(raw: str, now: datetime) -> tuple[PlanObservation | None, str | None]:
+    """Extract only the 5-hour and all-models weekly windows from ``claude -p /usage`` JSON."""
+    if not isinstance(raw, str):
+        return None, _note("claude", "unreadable")
+    try:
+        data = json.loads(raw.lstrip("\ufeff"))
+    except (ValueError, RecursionError):
+        return None, _note("claude", "unreadable")
+    if not isinstance(data, Mapping):
+        return None, _note("claude", "unreadable")
+    num_turns = data.get("num_turns")
+    has_turns = isinstance(num_turns, int) and not isinstance(num_turns, bool)
+    if data.get("local_command") != "usage" or (has_turns and num_turns > 0):
+        return None, CLAUDE_MODEL_ANSWER_NOTE
+    result = data.get("result")
+    if not has_turns or num_turns != 0 or data.get("is_error") is not False or not isinstance(result, str):
+        return None, _note("claude", "unreadable")
+    windows: list[RateWindow] = []
+    seen: set[str] = set()
+    for raw_line in result.splitlines():
+        # Current week (<model>): is omitted because connections._quota pauses the whole app if any window hits 100%.
+        for prefix, window_name, minutes in _CLAUDE_WINDOWS:
+            if window_name in seen or not raw_line.startswith(prefix):
+                continue
+            match = _CLAUDE_PERCENT.match(raw_line[len(prefix):])
+            if match is None:
+                continue
+            try:
+                percent = float(match.group(1))
+            except ValueError:
+                continue
+            if not math.isfinite(percent) or not 0.0 <= percent <= 100.0:
+                continue
+            reset_text = limits.find_reset_text(raw_line)
+            resets_at = limits.resolve_reset(observed_at=now, text=reset_text).reset_at if reset_text is not None else None
+            reset_source = RESET_APP_EPOCH if resets_at is not None else RESET_NONE
+            windows.append(RateWindow(window_name, percent, resets_at, minutes, reset_source))
+            seen.add(window_name)
+    if not windows:
+        return None, _note("claude", "unreadable")
+    return PlanObservation("claude", "claude_usage_command", now, windows=tuple(windows)), None
+
+
+def read_claude_live(executable: str, now: datetime) -> tuple[PlanObservation | None, str | None]:
+    """Check Claude Code version first, then ask ``claude -p /usage`` in an empty folder without a model call."""
+    try:
+        with _empty_folder() as folder:
+            version_outcome = process.run(
+                [executable, "--version"],
+                cwd=Path(folder),
+                stdin_text=None,
+                timeout_seconds=TIMEOUT_SECONDS,
+                output_cap_bytes=MAX_OUTPUT_BYTES,
+            )
+            if version_outcome.exit_code != 0 or version_outcome.timed_out or version_outcome.stdout_truncated:
+                return None, _note("claude", "needs a newer version")
+            version = _claude_version(version_outcome.stdout_tail)
+            if version is None or version < CLAUDE_USAGE_MIN_VERSION:
+                return None, _note("claude", "needs a newer version")
+            outcome = process.run(
+                [executable, *CLAUDE_USAGE_ARGS],
+                cwd=Path(folder),
+                stdin_text="",
+                timeout_seconds=TIMEOUT_SECONDS,
+                output_cap_bytes=MAX_OUTPUT_BYTES,
+            )
+        if outcome.exit_code != 0 or outcome.timed_out or outcome.stdout_truncated:
+            if not outcome.timed_out and not outcome.stdout_truncated and _answered_by_model(outcome.stdout_tail):
+                return None, CLAUDE_MODEL_ANSWER_NOTE
+            return None, _note("claude", "failed")
+        return parse_claude_usage(outcome.stdout_tail, now)
+    except Exception:  # protocol and launch failures must not expose their raw text
+        return None, _note("claude", "failed")

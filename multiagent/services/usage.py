@@ -8,8 +8,8 @@ same answer from Python, the token-protected ``/gui/api/usage/*`` routes, ``/api
 
 * ``plans()``: what each app's plan allows and how much is used, **only where the app reports or leaves the number**
   (USO-T01). Codex: live app-server percent and reset of its 5 hour and weekly windows, with rollout fallback. Claude:
-  the reset instant after a limit was hit, and the percent only if the operator saved a ``statusLine``
-  snapshot (``usage_claude_statusline_file``). Copilot: live account quota, then the local quota cache, give premium
+  live ``/usage`` percent and reset of its 5 hour and weekly windows (2.1.346+ only, ``num_turns == 0``), with a
+  saved ``statusLine`` snapshot (``usage_claude_statusline_file``) and rejected limit hits as fallback. Copilot: live account quota, then the local quota cache, give premium
   interactions left, percent and reset; AI credits used this month and the configured cap remain the final fallback. Antigravity (agy):
   the five hour and weekly windows per model group and per model, from ``agy -p /usage`` (no model is spent;
   run without a shell, with a time limit, cached for a minute). Everything
@@ -77,6 +77,7 @@ from ..sessions import SessionsConfig
 from ..sessions._common import normalize_ts
 from ..sessions import usage_sources as sources
 from ..sessions import live_quota
+from ..sessions.live_quota import CLAUDE_MODEL_ANSWER_NOTE
 from ..sessions.usage_sources import PlanObservation, RateWindow, TokenEvent
 from .errors import INVALID_REQUEST, ServiceError, service_errors
 
@@ -130,6 +131,9 @@ RESET_CONFIDENCE = {sources.RESET_APP_EPOCH: "high", sources.RESET_RULE: "medium
 AGY_USAGE_ARGS = ("-p", "/usage", "--output-format", "text", "--print-timeout", "12s")  # /usage spends no model (GEM-T01)
 AGY_TIMEOUT_SECONDS = 15.0
 AGY_CACHE_SECONDS = 60.0   # plans() is polled; program answers, including failures, are reused this long
+CLAUDE_CACHE_SECONDS = 180.0  # Claude starts a heavier CLI for /usage, so its live answers are cached longer
+_LIVE_TTL = {"claude": CLAUDE_CACHE_SECONDS, "codex": AGY_CACHE_SECONDS, "copilot": AGY_CACHE_SECONDS}
+_FORGET_ALIASES = {"claude": "claude", "claude_cli": "claude", "copilot": "copilot", "copilot_cli": "copilot"}
 AgyRunner = Callable[[Sequence[str], float], tuple[int, str]]
 
 
@@ -305,10 +309,13 @@ class UsageServices:
         self.agy_runner: AgyRunner = run_agy_usage
         self._agy_cache: tuple[float, datetime | None, tuple[sources.AgyLimit, ...], tuple[str, ...]] | None = None
         self._agy_lock = threading.RLock()
+        self.claude_runner = live_quota.read_claude_live
         self.codex_runner = live_quota.read_codex_live
         self.copilot_runner = live_quota.read_copilot_live
+        self._claude_live_lock = threading.Lock()
         self._codex_live_lock = threading.Lock()
         self._copilot_live_lock = threading.Lock()
+        self._claude_live_cache = None
         self._codex_live_cache = None
         self._copilot_live_cache = None
         self._announced: set[str] = set()   # budget alerts already written as events (a cache: the events are the truth)
@@ -475,7 +482,7 @@ class UsageServices:
         """
         now = self._now()
         config, enabled = self._config(), self._enabled()
-        for app in ("codex", "copilot"):  # started together: the loop below then waits for the slower one, not for the sum
+        for app in ("claude", "codex", "copilot"):  # started together: the loop below then waits for the slower one, not for the sum
             if app in enabled and self._live_allowed():
                 threading.Thread(target=self._live_plan, args=(app, now), name=f"live-quota-{app}", daemon=True).start()
         apps = []
@@ -532,20 +539,26 @@ class UsageServices:
     def _plan_claude(self, config: SessionsConfig, now: datetime) -> dict[str, Any]:
         windows: list[dict[str, Any]] = []
         notes: list[str] = []
-        observed: PlanObservation | None = None
-        snapshot = self._services.settings.usage_claude_statusline_file
-        if snapshot is None:
-            notes.append("statusline_not_configured")
+        live, live_note = self._live_plan("claude", now)
+        if live_note:
+            notes.append(live_note)
+        observed: PlanObservation | None = live
+        if observed is not None:
+            windows += [self._window_view(window, now) for window in observed.windows]
         else:
-            observed, found = sources.read_claude_statusline(snapshot)
-            notes += found
-            windows += [self._window_view(window, now) for window in observed.windows] if observed else []
+            snapshot = self._services.settings.usage_claude_statusline_file
+            if snapshot is None:
+                notes.append("statusline_not_configured")
+            else:
+                observed, found = sources.read_claude_statusline(snapshot)
+                notes += found
+                windows += [self._window_view(window, now) for window in observed.windows] if observed else []
         hits, found = (sources.read_claude_limit_hits(config.claude_home, now - LIMIT_LOOKBACK)
                        if config.claude_home else ([], []))
         notes += found
         known = {window["window"]: window for window in windows}
         for hit in hits:
-            if hit.window in known:  # the snapshot knows this window's percent: the hit only says when it was rejected
+            if hit.window in known:  # the live reading or snapshot knows this window's percent: the hit only says when it was rejected
                 known[hit.window]["last_hit_at"] = _iso(hit.at)
                 continue
             windows.append(self._window_view(RateWindow(hit.window, None, hit.resets_at, None, hit.reset_source), now,
@@ -632,15 +645,28 @@ class UsageServices:
         settings = self._services.settings
         return not settings.mock_mode or settings.apps_signals_real
 
+    def _live_slots(self) -> dict[str, tuple[threading.Lock, str, Callable[[str, datetime], tuple[Any, str | None]]]]:
+        return {
+            "claude": (self._claude_live_lock, "_claude_live_cache", self.claude_runner),
+            "codex": (self._codex_live_lock, "_codex_live_cache", self.codex_runner),
+            "copilot": (self._copilot_live_lock, "_copilot_live_cache", self.copilot_runner),
+        }
+
     def _live_plan(self, app: str, now: datetime) -> tuple[Any, str | None]:
-        """One bounded live reading per app and minute, including failures, across concurrent callers."""
+        """One bounded live reading per app inside its cache window, including failures, across concurrent callers."""
         if not self._live_allowed():
             return None, None
-        lock = self._codex_live_lock if app == "codex" else self._copilot_live_lock
-        cache_name = "_codex_live_cache" if app == "codex" else "_copilot_live_cache"
+        slot = self._live_slots().get(app)
+        if slot is None:
+            return None, None
+        lock, cache_name, runner = slot
+        ttl = _LIVE_TTL[app]
         with lock:
             cached = getattr(self, cache_name)
-            if cached is not None and time.monotonic() - cached[0] < AGY_CACHE_SECONDS:
+            if cached is not None and (
+                (app == "claude" and cached[2] == CLAUDE_MODEL_ANSWER_NOTE)
+                or time.monotonic() - cached[0] < ttl
+            ):
                 return cached[1], cached[2]
             lookup_failed = False
             try:
@@ -660,7 +686,6 @@ class UsageServices:
                 result = (None, f"source_unavailable: {app} {reason}")
             else:
                 try:
-                    runner = self.codex_runner if app == "codex" else self.copilot_runner
                     result = runner(str(Path(exe).resolve()), now)
                 except Exception:
                     result = (None, f"source_unavailable: {app} live quota failed")
@@ -669,11 +694,15 @@ class UsageServices:
 
     def forget_failed_plan(self, app: str) -> bool:
         """Forget a cached live quota reading for ``app`` only when it was a failure; reuse good readings."""
-        if app in ("copilot", "copilot_cli"):
-            with self._copilot_live_lock:
-                cached = self._copilot_live_cache
-                if cached is not None and cached[1] is None:
-                    self._copilot_live_cache = None
+        target = _FORGET_ALIASES.get(app)
+        if target is not None:
+            lock, cache_name, _ = self._live_slots()[target]
+            with lock:
+                cached = getattr(self, cache_name)
+                if cached is not None and cached[1] is None and not (
+                    target == "claude" and cached[2] == CLAUDE_MODEL_ANSWER_NOTE
+                ):
+                    setattr(self, cache_name, None)
                     return True
                 return False
         if app in ("agy", "antigravity", "antigravity_cli"):
