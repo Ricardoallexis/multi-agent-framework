@@ -405,6 +405,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- A job of an office now asks who does it when nobody is known, remembers why an app did not start (also in another tab), can go back to the text it had before, keeps your request in «Ask for it again», and says before starting when an app has little quota left or cannot work in this folder (OFA-T19).
 - USO-T18, EXA-T24: Corrections of the last review: the first reading of the apps of an office also waits for the quota being read; a late list of apps no longer replaces the one read after it; an answer that shows a limit already over is not used as fresh; and a random key with a file ending is no longer taken for the name of a file in a question of an app.
 - USO-T18: The quota of your apps no longer stays as it was when the server started. It is read again while the server is open, and at once when the reset of a limit has passed, so an app that was at its limit can be chosen again as soon as you open the menu.
 - The summary before a launch no longer says that it is ready for an instant, while it still has to check the request, so a quick click is never lost.

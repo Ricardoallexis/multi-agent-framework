@@ -139,13 +139,13 @@ export function OfficeStart({ office, busy, onLaunch, onEdit }) {
       <${Help} topic="create.confirm_real" compact=${true} /></div>`}
     ${start.ask && html`<${AppPermission} app=${app} area=${area} whole=${whole} busy=${office.allowing} said=${office.allowSaid}
       onAllow=${office.onAllow} onRefuse=${office.onRefuse} />`}
-    ${(start.ready || start.reason) && html`<p id="ns-blockers" class="hint" role="status">${start.ready ? t("new_session.office_start_ready")
+    ${(start.ready || start.reason) && html`<p id="ns-blockers" class="hint" role="status">${start.ready ? start.low || t("new_session.office_start_ready")
       : start.checking ? start.reason : t("new_session.office_start_not_yet", { reason: start.reason })}</p>`}
     <div class="actions">
       ${!office.chosen && !start.checking && start.who
         ? html`<button type="button" class="btn" disabled=${busy} ...${helpFor("chat.office", { scope })} onClick=${office.onWho}>${t("new_session.office_who_choose")}</button>`
         : !start.ask && html`<button type="button" class="btn" disabled=${busy || !start.ready} ...${helpFor("chat.launch", { also: "ns-blockers" })}
-            onClick=${onLaunch}>${t(office.starting ? "new_session.office_start_going" : "new_session.office_start_go")}</button>`}
+            onClick=${onLaunch}>${t("new_session.office_start_" + (office.starting ? "going" : start.low ? "anyway" : "go"))}</button>`}
       ${start.untick && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.office", { scope })}
         onClick=${office.onUntick}>${t("new_session.office_start_untick", { option: t("privacy.local_only") })}</button>`}
       ${start.retry && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.office", { scope })}

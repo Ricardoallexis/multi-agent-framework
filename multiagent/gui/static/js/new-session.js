@@ -63,7 +63,7 @@ import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, o
   writtenSoFar } from "./office-chat-model.js";
 import { HAND_ROW, MODEL_ROW, allowApps, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
   whoRows } from "./office-chat-model.js";   // OFA-T19
-import { startAppStep } from "./office-step.js";   // OFA-T19A
+import { keepByHand, startAppStep } from "./office-step.js";   // OFA-T19A
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
 import {
@@ -4731,8 +4731,8 @@ export function NewSession({ token, mock }) {
     askBox.current = null;
   }, [pendingCloud, pendingSecret, officeLevelQuestion, planDraft]);
   // OFA-T17: the summary grows once, when its preview arrives: «Start» must not end up under the box. Later changes do not scroll.
-  // OFA-T19: with an app it also waits for whether the app can do it.
-  const supportKey = officeId && byApp && conv.phase === "confirm" ? currentWorkflowKey : "";
+  // OFA-T19: with an app it also waits for whether that app can do it.
+  const supportKey = officeId && byApp && conv.phase === "confirm" ? currentWorkflowKey + "|" + who.id : "";
   const appSupport = support.key === supportKey ? support : { key: supportKey, data: null, error: null, loading: true };
   const settling = previewing || Boolean(supportKey && appSupport.loading);
   useEffect(() => {
@@ -4788,7 +4788,7 @@ export function NewSession({ token, mock }) {
   const currentOfficeDetail = officeDetail?.id === officeId ? officeDetail : null;
   // OFA-T19: whether an app can do this job, as the server sees it now. Only reads; the click on «Start» asks it again.
   const readSupport = (workflow) => apiGet("/gui/api/app-step/support?bundle=" + encodeURIComponent(workflow.bundle || "")
-    + "&workflow_id=" + encodeURIComponent(workflow.id), token)
+    + "&workflow_id=" + encodeURIComponent(workflow.id) + "&executor_id=" + encodeURIComponent(who.id), token)
     .then((data) => ({ data, error: null }), (failure) => ({ data: null, error: asError(failure) }));
   useEffect(() => {
     if (!supportKey) return undefined;
@@ -4867,7 +4867,7 @@ export function NewSession({ token, mock }) {
       : t("new_session.file_tools_used")
     : "";
   // OFA-T19: whether the work of an office can start, in one place: what the summary says, its buttons and the click read the same.
-  const startWith = (answer) => startState({ row: whoRow, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
+  const startWith = (answer) => startState({ row: whoRow, model: who?.model, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
     nobody: !whoList.some((row) => row.usable && row.id !== HAND_ROW), held: whoList.find((row) => row.ready && !row.usable) || null, unsent: Boolean(draft.trim()), previewing, previewError,
     routing: preview?.routing || null, fileToolsMissing });
   const start = officeId && conv.phase === "confirm" ? startWith(appSupport) : null;
@@ -4886,7 +4886,7 @@ export function NewSession({ token, mock }) {
   const summaryFocus = () => confirmBox.current?.focus?.({ preventScroll: true });
 
   function checkWho() {
-    if (composerOptions.error || currentOfficePrivacyState?.error || !byApp) {
+    if (composerOptions.error || currentOfficePrivacyState?.error || !byApp || whoRow?.low) {   // its quota may be back
       refreshConnections();
       refreshComposerOptions();
       setPrivacyRead((value) => value + 1);
@@ -5440,7 +5440,7 @@ export function NewSession({ token, mock }) {
       if (byApp) {                               // the office may have changed since the summary was read: nothing is created then
         const answer = await readSupport(state.workflow);
         if (!mine()) return;
-        setSupport({ key: currentWorkflowKey, ...answer, loading: false });
+        setSupport({ key: supportKey, ...answer, loading: false });
         if (!startWith({ ...answer, loading: false }).ready) return;
         stepModes = { [answer.data.step_id]: "human_guided" };
       }
@@ -5452,7 +5452,8 @@ export function NewSession({ token, mock }) {
       if (attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() };
       const { key } = attempt.current;
       const run = await apiPost("/gui/api/runs", token, { ...body, idempotency_key: key });
-      if (byApp) startAppStep({ runId: run.id, executorId: who.id, model: who.model || null, token });   // this same click; it goes on by itself
+      if (byApp) startAppStep({ runId: run.id, executorId: who.id, model: who.model || null, token, acceptQuota: Boolean(start.low) });   // this same click; it goes on by itself
+      else if (who?.id === HAND_ROW) keepByHand(run.id);
       if (attempt.current.key === key) attempt.current = { fingerprint: "", key: "" };
       if (!mine()) return;
       dispatch({ type: "launched", runId: run.id });

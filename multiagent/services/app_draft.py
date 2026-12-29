@@ -22,6 +22,20 @@ ACTOR = "user:gui"
 # Checks and spends the one-use click for these exact fields; it raises when there is no valid click.
 Click = Callable[[dict[str, Any]], AbstractAsyncContextManager[Any]]
 TIMEOUT_SECONDS = 180
+# What Antigravity says when it does not start because little of its quota is left: some is left, so it is no limit yet.
+LOW_QUOTA_NOTES = {"launch_refused: quota_below_launch_floor": "quota_below_launch_floor",
+                   "not_started: quota under the pause floor": "quota_below_pause_floor"}
+
+
+def folder_reason(services: Any, executor_id: str, declaration: Any) -> str | None:
+    """Why the folder of the program keeps this app out, or None. It measures nothing, so a page can ask it any time."""
+    if isinstance(declaration, Mapping) and declaration.get("workdir"):
+        return "app_folder_configured"
+    if executor_id == "codex_cli":
+        root = Path(services.settings.executor_workdir_root)
+        if not any((parent / ".git").exists() for parent in (root, *root.parents)):
+            return "app_needs_git"
+    return None
 
 
 class AppDraftServices:
@@ -45,13 +59,7 @@ class AppDraftServices:
         except ServiceError as exc:
             limit = self._limit(executor_id, exc)
             return ("limit_reached", selected, {"limit": limit}) if limit else ("app_unavailable", selected, {})
-        if isinstance(declaration, Mapping) and declaration.get("workdir"):
-            return "app_folder_configured", selected, {}
-        if executor_id == "codex_cli":
-            root = Path(self._services.settings.executor_workdir_root)
-            if not any((parent / ".git").exists() for parent in (root, *root.parents)):
-                return "app_needs_git", selected, {}
-        return None, selected, {}
+        return folder_reason(self._services, executor_id, declaration), selected, {}
 
     def _limit(self, executor_id: str, error: ServiceError) -> dict[str, Any] | None:
         """The notice of a refusal that is a usage limit. A pause that ends by itself is one; an open one is not."""
@@ -66,18 +74,23 @@ class AppDraftServices:
                   objective: str, title: str, group_prefix: str,
                   timeout_seconds: int = TIMEOUT_SECONDS,
                   on_task_created: Callable[[str], None] | None = None,
-                  is_cancelled: Callable[[], bool] | None = None) -> dict[str, Any]:
-        """Spend the click, then store context, create one task, and retire it in all outcomes."""
-        fields = {"executor_id": executor_id, "model": model, "sha256": fingerprint}
+                  is_cancelled: Callable[[], bool] | None = None,
+                  accept_quota_warning: bool = False) -> dict[str, Any]:
+        """Spend the click, then store context, create one task, and retire it in all outcomes.
+
+        ``accept_quota_warning``: the person chose to start this once with little quota. It is part of what the click covers."""
+        fields = {"executor_id": executor_id, "model": model, "sha256": fingerprint,
+                  **({"accept_quota_warning": True} if accept_quota_warning else {})}
         async with click(fields):
             return await anyio.to_thread.run_sync(lambda: self._one(
                 executor_id, model, payload, objective, title, group_prefix, timeout_seconds,
-                on_task_created, is_cancelled))
+                on_task_created, is_cancelled, accept_quota_warning))
 
     def _one(self, executor_id: str, model: str | None, payload: str,
              objective: str, title: str, group_prefix: str, timeout_seconds: int,
              on_task_created: Callable[[str], None] | None,
-             is_cancelled: Callable[[], bool] | None) -> dict[str, Any]:
+             is_cancelled: Callable[[], bool] | None,
+             accept_quota_warning: bool = False) -> dict[str, Any]:
         services = self._services
         ref = uuid4().hex
         group_id, task_id = group_prefix + ref, "app-draft-" + ref
@@ -95,9 +108,11 @@ class AppDraftServices:
                 if is_cancelled is not None and is_cancelled():
                     return {"reason": "run_changed"}
                 outcome = services.executors.run_task(task_id, executor_id, model, actor=ACTOR,
-                                                      timeout_seconds=timeout_seconds, wait=True)
+                                                      timeout_seconds=timeout_seconds, wait=True,
+                                                      accept_quota_warning=accept_quota_warning)
                 kind = outcome.get("outcome") if isinstance(outcome, dict) else None
                 reason = str((outcome or {}).get("reason") or "") if isinstance(outcome, dict) else ""
+                notes = [str(note) for note in outcome.get("notes") or []] if isinstance(outcome, dict) else []
                 if is_cancelled is not None and is_cancelled():
                     return {"reason": "run_changed"}
                 if kind == "submitted":
@@ -107,6 +122,9 @@ class AppDraftServices:
                     return {"reason": "waiting_turn"}
                 if kind == "timeout":
                     return {"reason": "timeout"}
+                low = next((LOW_QUOTA_NOTES[note] for note in notes if note in LOW_QUOTA_NOTES), None)
+                if low:
+                    return {"reason": "low_quota", "limit": {"code": "low_quota", "reason": low}}
                 if kind == "quota_exhausted" or reason in LIMIT_REASONS:
                     retry_at = ((outcome or {}).get("hold") or {}).get("reset_at")
                     return {"reason": "limit_reached", "limit": limit_notice(services, executor_id,
@@ -115,9 +133,8 @@ class AppDraftServices:
                     return {"reason": "secret_in_text"}
                 # The app ran to its end but its answer was refused; anything else is an app that could not do the run.
                 ended = isinstance(outcome, dict) and outcome.get("run_status") == "completed"
-                notes = (outcome or {}).get("notes") or [] if isinstance(outcome, dict) else []
                 evidence = str((outcome or {}).get("evidence") or "") if isinstance(outcome, dict) else ""
-                diagnostic = " ".join([reason, evidence, *map(str, notes)]).casefold().replace("_", " ")
+                diagnostic = " ".join([reason, evidence, *notes]).casefold().replace("_", " ")
                 missing_envelope = ("invalid result envelope" in diagnostic or
                                     "no result envelope" in diagnostic or
                                     "result envelope was rejected" in diagnostic or

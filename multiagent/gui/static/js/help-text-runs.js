@@ -460,6 +460,21 @@ export const HELP = {
     "hint": "Send the same request to the same app once more.",
     "more": ["It counts as another use of that app.", "If the reason is still there, it will stop again."]
   },
+  "thread.office_anyway": {
+    "title": "Start anyway",
+    "hint": "Send your request to this app although it has little quota left.",
+    "more": ["The quota may run out before the text is ready.", "It counts only for this time: the next one asks you again."]
+  },
+  "thread.office_choose": {
+    "title": "Choose who does it",
+    "hint": "Send your request to the app you select, or write the text yourself.",
+    "more": ["Only the apps that can do this work are here.", "Selecting an app is your permission for this one request."]
+  },
+  "thread.office_earlier": {
+    "title": "Use the earlier version",
+    "hint": "Go back to the last text that was written for this work.",
+    "more": ["It appears again so you can use it or ask for a change.", "It is still signed by the app or the person who wrote it."]
+  },
   "thread.office_manual": {
     "title": "Do it by hand",
     "hint": "Show the usual form to write or paste the text yourself.",
@@ -498,7 +513,7 @@ export const HELP = {
   "thread.office_link": {
     "title": "Where to fix it",
     "hint": "Open the place where you can fix the reason.",
-    "more": ["This work stays here as it is.", "Come back to it from the list of recent work."]
+    "more": ["This work stays here as it is.", "Asking for it again opens the office with what you wrote, for you to check and send."]
   },
   "thread.office_box": {
     "title": "Your message to the office",

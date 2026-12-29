@@ -19,7 +19,7 @@ from ..contracts import HumanStepSubmission
 from ..document_trust import Provenance, wrap_untrusted
 from ..prompts import PromptManager
 from ..secret_gate import scan_text
-from .app_draft import AppDraftServices, Click
+from .app_draft import AppDraftServices, Click, folder_reason
 from .errors import ServiceError
 from .office_draft import _join_continuations
 
@@ -142,13 +142,24 @@ class OfficeAppStepServices:
         self._status_lock = Lock()
         self._statuses: OrderedDict[str, dict[str, Any]] = OrderedDict()
 
-    def _remember(self, run_id: str, **values: Any) -> None:
+    def _remember(self, run_id: str, *, unless_working: bool = False, **values: Any) -> None:
         with self._status_lock:
+            if unless_working and self._statuses.get(run_id, {}).get("state") == "working":
+                return
             record = self._statuses.pop(run_id, {})
             record.update(values)
             self._statuses[run_id] = record
             while len(self._statuses) > STATUS_MAX:
                 self._statuses.popitem(last=False)
+
+    def _refuse(self, run_id: str, reason: str, executor_id: str, model: str | None, *, step_id: str, attempt: int,
+                **more: Any) -> dict[str, Any]:
+        """The app never started. It is remembered like any other failure, so the job says it from any window and later;
+        an app that works on this same text is never covered."""
+        self._remember(run_id, unless_working=True, state="failed", reason=reason, executor_id=executor_id, model=model,
+                       step_id=step_id, attempt=attempt, task_id=None, needs_info=False, limit=more.get("limit"),
+                       stopped=False, started_at=datetime.now(timezone.utc).isoformat())
+        return _held(reason, executor_id, model, **more)
 
     def status(self, run_id: str) -> dict[str, Any]:
         run = self._services.runs.get(run_id)
@@ -236,11 +247,17 @@ class OfficeAppStepServices:
             return "permission_required", step_id, None
         return "", step_id, objective
 
-    def support(self, bundle: str, workflow_id: str) -> dict[str, Any]:
+    def support(self, bundle: str, workflow_id: str, executor_id: str | None = None) -> dict[str, Any]:
+        """Whether an app can do this job; with ``executor_id``, whether that one can in the folder of this program."""
         reason, step_id, _ = self._area_plan(bundle, workflow_id)
+        # Before the permission: nobody has to give one for an app that cannot use it.
+        if executor_id and reason in {"", "permission_required"}:
+            executors = self._services.executors.registry.config.get("executors", {}) or {}
+            reason = folder_reason(self._services, executor_id, executors.get(executor_id)) or reason
         return {"supported": not reason, "step_id": step_id, "reason": reason}
 
-    async def run(self, run_id: str, *, executor_id: str, model: str | None, click: Click) -> dict[str, Any]:
+    async def run(self, run_id: str, *, executor_id: str, model: str | None, click: Click,
+                  accept_quota_warning: bool = False) -> dict[str, Any]:
         services = self._services
         run = services.runs.get(run_id)
         bundle = run.get("bundle")
@@ -251,18 +268,22 @@ class OfficeAppStepServices:
             return _held("step_not_supported", executor_id, model)
         next_step = services.runs.human_next(run_id)
         step_id, attempt = next_step["step_id"], int(next_step["attempt"])
+
+        def refuse(reason: str, model: str | None = model, **more: Any) -> dict[str, Any]:
+            return self._refuse(run_id, reason, executor_id, model, step_id=step_id, attempt=attempt, **more)
+
         reason, _, objective = self._area_plan(
             bundle, run["workflow_id"], step_id=step_id,
             expected_schema=next_step.get("expected_schema"),
             sensitive=bool(run.get("request", {}).get("sensitive")))
         if reason:
-            return _held(reason, executor_id, model)
+            return refuse(reason)
 
         inputs = run.get("request", {}).get("inputs") or {}
         feedback = run.get("revision_feedback") or ""
         previous = _previous(run, step_id, attempt) if attempt > 1 else None
         if attempt > 1 and previous is None:
-            return _held("step_not_supported", executor_id, model)
+            return refuse("step_not_supported")
         raw_previous = json.dumps(previous["data"], ensure_ascii=False) if previous else ""
         data = ["PERSON_INPUTS:", wrap_untrusted(json.dumps(inputs, ensure_ascii=False),
                                                 Provenance(kind="gui_free_text", label="office step input"))]
@@ -274,15 +295,15 @@ class OfficeAppStepServices:
                           Provenance(kind="model_output", label="previous office step output"))])
         payload = "\n\n".join(data)
         if len(payload) > CONTEXT_MAX:
-            return _held("request_too_long", executor_id, model)
+            return refuse("request_too_long")
         if any(scan_text(text) for text in (next_step["prompt"], objective, payload)):
-            return _held("secret_in_text", executor_id, model)
+            return refuse("secret_in_text")
 
         runner = AppDraftServices(services)
         # In a thread: it may measure the installed apps, and the window has to answer meanwhile.
         reason, selected, more = await anyio.to_thread.run_sync(lambda: runner.preflight(executor_id, model))
         if reason:
-            return _held(reason, executor_id, selected, **more)
+            return refuse(reason, selected, **more)
         fingerprint = hashlib.sha256(json.dumps(
             [run_id, step_id, attempt, next_step["prompt_sha256"]], separators=(",", ":")
         ).encode("utf-8")).hexdigest()
@@ -306,7 +327,7 @@ class OfficeAppStepServices:
                                            step_id=step_id, attempt=attempt, task_id=task_id, reason="",
                                            needs_info=False, limit=None, stopped=False,
                                            started_at=datetime.now(timezone.utc).isoformat()),
-                                       is_cancelled=gone)
+                                       is_cancelled=gone, accept_quota_warning=accept_quota_warning)
             selected = outcome.get("model") or selected
             if outcome["reason"] == "run_changed" or gone():
                 self._remember(run_id, state="failed", reason="run_changed",

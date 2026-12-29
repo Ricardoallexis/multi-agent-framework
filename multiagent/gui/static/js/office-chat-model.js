@@ -2,9 +2,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // OFA-T17: the chat of an office, without a page: which areas it offers, who takes a request and what the coordinator says.
 // The names come from the office itself, so an office installed long ago reads as well as a new one; the ids stay inside.
+import { appName } from "./app-names.js";
 import { t } from "./i18n.js";
 import { orderedPickerGroups, pickerGroups } from "./model-picker-model.js";
 import { SOURCE_MODEL, entryKey, matchWorkflows, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, workflowTitle } from "./new-session-model.js";
+import { leftPercent, percentText } from "./quota-text.js";
 import { readableName } from "./readable-name.js";
 
 const PROJECT_LENGTH = 120;                      // the longest project the server takes
@@ -234,7 +236,7 @@ export function whoRows({ options = null, privacy = null, areaId = null, areaNam
       : ownDevice ? t("new_session.office_start_own_device", { option: t("privacy.local_only") })
       : own && !APP_WHY[facts.get(item.id)?.reason] && item.reason && !item.selectable ? item.reason : own;
     return { id: item.id, label: item.label, usable: !why, why, link: refusal ? "privacy" : ownDevice || !why ? "" : "apps", models: item.models, needsModel,
-      quota: item.quota, ownDevice: !refusal && ownDevice, ready: !own };
+      quota: item.quota, low: facts.get(item.id)?.warning ? facts.get(item.id) : null, ownDevice: !refusal && ownDevice, ready: !own };
   });
   const local = Boolean(areaId) && officeAreaPrivacy(privacy, areaId)?.data_class === "restricted";   // the text would leave the computer by hand
   return [
@@ -273,15 +275,32 @@ export function startLine({ row, area }) {
     : ["local", "internet"].includes(row.place) ? t("new_session.office_start_" + row.place, { area }) : "";
 }
 
-const SUPPORT_WHY = { area_protected: ["protected", "privacy"], level_required: ["level", "privacy"], step_not_supported: ["unsupported", ""], area_too_long: ["too_long", ""] };
+const SUPPORT_WHY = { area_protected: ["protected", "privacy"], level_required: ["level", "privacy"], step_not_supported: ["unsupported", ""], area_too_long: ["too_long", ""],
+  app_needs_git: ["needs_git", ""], app_folder_configured: ["own_folder", ""] };
+
+// The floors of the server for the quota that is left: under the first it asks before starting, under the second it does not start.
+const ASK_FLOOR = 15, LEAST_FLOOR = 10;
+const quotaGroup = (text) => (/gemini/i.test(text) ? "gemini" : /claude|gpt/i.test(text) ? "claude_gpt" : "");
+
+// How little quota the app has for this work: { least, used, left }, or null when it has enough. The app has a quota for each group of
+// models: a chosen model only spends its own, and without one any of them may be the one that counts, as in the server.
+export function lowQuota(row, model = "") {
+  if (!row?.low) return null;
+  const group = quotaGroup(String(model || "").split("-")[0]);
+  const mine = (row.low.quota?.windows || []).filter((item) => group && item.window !== "model_weekly" && quotaGroup(item.group || "") === group
+    && Number.isFinite(item.used_percent)).map((item) => 100 - item.used_percent);
+  const left = mine.length ? Math.min(...mine) : row.low.warning.remaining_percent;
+  return Number.isFinite(left) && left < ASK_FLOOR ? { least: left < LEAST_FLOOR, used: percentText(100 - left), left: percentText(leftPercent(100 - left)) } : null;
+}
 
 // Whether the work can start, and if not why, in one place: the words, the button and launch() read it, so they never disagree.
-// { ready, checking, reason, link, retry, ask, who, untick }: `link` is a page that solves it, `retry` offers to check again, `ask` that
+// { ready, checking, reason, link, retry, ask, who, untick, low }: `low` says how little quota is left, and then starting needs its own
+// button; `link` is a page that solves it, `retry` offers to check again, `ask` that
 // the permission is missing, `who` to choose another and `untick` to take back the tick. The first reason that holds is the one shown.
 // `held` is the row of a ready app that this area or the tick keeps out: then that is the reason, not that nothing is ready.
-export function startState({ row = null, area = "", reading = false, failed = false, nobody = false, held = null, unsent = false, previewing = false, previewError = null, routing = null, support = null,
+export function startState({ row = null, model = "", area = "", reading = false, failed = false, nobody = false, held = null, unsent = false, previewing = false, previewError = null, routing = null, support = null,
   mock = false, confirmReal = false, fileToolsMissing = false }) {
-  const no = (reason, more = {}) => ({ ready: false, checking: false, reason, link: "", retry: false, ask: false, who: false, untick: false, ...more });
+  const no = (reason, more = {}) => ({ ready: false, checking: false, reason, link: "", retry: false, ask: false, who: false, untick: false, low: "", ...more });
   const app = isApp(row?.id) ? row.label : "";
   if (!row && reading) return no(t("new_session.office_who_reading"), { checking: true });
   if (!row && failed) return no(t("new_session.office_who_failed"), { retry: true });
@@ -289,6 +308,9 @@ export function startState({ row = null, area = "", reading = false, failed = fa
   if (!row) return no(nobody ? t("new_session.office_who_none") : t("new_session.office_who_choose") + ".", { who: true, link: nobody ? "apps" : "" });
   if (unsent) return no(t("new_session.blocker_unsent_text"));
   if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), retry: failed });
+  const low = lowQuota(row, model);
+  const lowText = low ? t("new_session.office_start_low_quota" + (low.least ? "_least" : ""), { app: appName(row.id), used: low.used, left: low.left }) : "";
+  if (low?.least) return no(lowText, { who: true, retry: true });
   const checking = no(app ? t("new_session.office_start_checking", { app }) : t("new_session.blocker_wait_preferences"), { checking: true });
   if (previewing) return checking;
   if (previewError) return no("");      // its own sentence is next to it
@@ -304,11 +326,11 @@ export function startState({ row = null, area = "", reading = false, failed = fa
       ? steps.length === 1 && steps[0].step_id === support.data.step_id ? support.data.reason : "step_not_supported"
       : SUPPORT_WHY[support.data.reason] ? support.data.reason : "step_not_supported";
     if (reason === "permission_required") return no("", { ask: true });
-    if (reason) return no(t("new_session.office_who_" + SUPPORT_WHY[reason][0], { area }), { link: SUPPORT_WHY[reason][1], who: true });
+    if (reason) return no(t("new_session.office_who_" + SUPPORT_WHY[reason][0], { area, app }), { link: SUPPORT_WHY[reason][1], who: true });
   }
   if (row.id === MODEL_ROW && !mock && !confirmReal) return no(t("new_session.office_start_confirm_first"));
   if (fileToolsMissing) return no(t("new_session.blocker_file_tools"));
-  return { ...no(""), ready: true };
+  return { ...no(""), ready: true, low: lowText };
 }
 
 // An area that said no by itself wins over its office, so the permission is asked for that area alone.

@@ -704,6 +704,21 @@ export default {
     "hint": "Manda el mismo pedido a la misma app una vez más.",
     "more": ["Cuenta como otro uso de esa app.", "Si el motivo sigue ahí, se detendrá otra vez."]
   },
+  "help.thread.office_anyway": {
+    "title": "Empezar de todos modos",
+    "hint": "Manda tu pedido a esta app aunque le quede poca cuota.",
+    "more": ["La cuota se puede acabar antes de que el texto esté listo.", "Vale solo por esta vez: la próxima te pregunta de nuevo."]
+  },
+  "help.thread.office_choose": {
+    "title": "Elegir quién lo hace",
+    "hint": "Manda tu pedido a la app que toques, o escribe tú el texto.",
+    "more": ["Aquí solo salen las apps que pueden hacer este trabajo.", "Tocar una app es tu permiso para este pedido, una sola vez."]
+  },
+  "help.thread.office_earlier": {
+    "title": "Usar la versión anterior",
+    "hint": "Vuelve al último texto que se escribió para este trabajo.",
+    "more": ["Aparece otra vez para que lo uses o pidas un cambio.", "Sigue firmado por la app o la persona que lo escribió."]
+  },
   "help.thread.office_manual": {
     "title": "Hacerlo a mano",
     "hint": "Muestra el formulario de siempre para escribir o pegar el texto.",
@@ -742,7 +757,7 @@ export default {
   "help.thread.office_link": {
     "title": "Dónde arreglarlo",
     "hint": "Abre el lugar donde se arregla el motivo.",
-    "more": ["Este trabajo se queda aquí como está.", "Puedes volver a él desde la lista de recientes."]
+    "more": ["Este trabajo se queda aquí como está.", "«Pedirlo de nuevo» abre la oficina con lo que escribiste, para que lo revises y lo mandes."]
   },
   "help.thread.office_box": {
     "title": "Tu mensaje a la oficina",

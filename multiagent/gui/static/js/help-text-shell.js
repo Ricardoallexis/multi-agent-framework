@@ -430,6 +430,7 @@ export const HELP = {
     "more": [
       "Nothing starts before you press this button: “Launch”, or “Start” in an office.",
       "The summary says first who does it. A real model asks you to tick a box; the first time, an app of an office asks for your permission.",
+      "When an app has little quota left, the button says “Start anyway”: the work may stop halfway.",
       "After it starts, the chat follows its progress."
     ]
   },

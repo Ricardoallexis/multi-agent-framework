@@ -1,7 +1,8 @@
 // Copyright 2026 contributors
 // SPDX-License-Identifier: Apache-2.0
 // OFA-T19A: a job of an office that an app writes, on its own screen. startAppStep() sends the work with the person's click and
-// keeps the request in this module, so it goes on when the page changes; the rest draws the chat of that run in simple mode.
+// keeps the request in this module, so it goes on when the page changes; the rest draws the chat of that run in simple mode. When
+// nobody knows which app does it, the same chat asks.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
 import { loadToken } from "./auth.js";
@@ -10,48 +11,52 @@ import { DocumentCard } from "./document-card.js";
 import { Help, helpFor } from "./help.js";
 import { Confirm, HumanActions } from "./human-actions.js";
 import { launchWithClick } from "./launch-click.js";
-import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, awaitsNews, chatItems, elapsedText, endsUntold, isAt, isExample, knownApp, lastExecutor,
-  momentOf, officeOf, phaseOf, reasonView, signature } from "./office-step-model.js";
+import { isApp, whoOf, whoRows } from "./office-chat-model.js";
+import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, awaitsNews, byPerson, chatItems, earlierBody, elapsedText, endsUntold, isAt, isExample, isPassing, knownApp,
+  lastExecutor, momentOf, officeOf, phaseOf, reasonView, signature } from "./office-step-model.js";
 import { appName } from "./app-names.js";
-import { navigate, officeHref } from "./route.js";
+import { navigate, officeHref, routeHref } from "./route.js";
 import { approveWithClick } from "./run-click.js";
+import { readOfficeSteps, writeOfficeSteps } from "./shell-state.js";
 import { errorText } from "./text.js";
 import { speakerName } from "./thread-cards.js";
-import { isTerminal, saveFollowUpDraft } from "./thread-model.js";
+import { followUpProjectName, isTerminal, saveFollowUpDraft } from "./thread-model.js";
 import { t } from "./i18n.js";
 
 // --- The store -----------------------------------------------------------------------------------------------------------
-// One record per run: which app, and how its last request went. It also stays in this tab's storage (never the texts), because
-// the server forgets what it refused before starting, and everything when it restarts.
-const STORAGE_KEY = "multiagent.gui.office_step";
+// One record per run: which app, and how its last request went. This browser keeps it too (never the texts), so another tab or
+// another day knows it: the server forgets everything when it restarts.
 const KEPT = 20;
+const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 const TURN_WAIT_MS = 60000;   // a new run needs a moment until it reaches the step; so does one that got a change
 const TURN_POLL_MS = 500;
 const calls = new Map();
 const listeners = new Set();
-let records = null;
+const records = new Map();    // what this page knows: it wins over what the browser keeps, and stays when that is forgotten or blocked
 
-function readRecords() {
-  if (records) return records;
-  records = new Map();
-  try {
-    for (const [runId, record] of JSON.parse(sessionStorage.getItem(STORAGE_KEY)) || []) {
-      if (typeof runId === "string" && typeof record?.executorId === "string") records.set(runId, record);
-    }
-  } catch (_) { /* nothing kept, or storage blocked */ }
-  return records;
-}
+const stored = () => new Map(readOfficeSteps().filter((item) => typeof item?.[0] === "string" && typeof item[1]?.executorId === "string"
+  && Date.now() - item[1].at < KEPT_MS));
 
 function keep(runId, record) {
-  const all = readRecords();
+  records.set(runId, record);
+  const all = stored();       // read again every time: another tab may have written
   all.delete(runId);
-  all.set(runId, record);
-  while (all.size > KEPT) all.delete(all.keys().next().value);
-  try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify([...all])); } catch (_) { /* storage blocked: this page still knows */ }
+  writeOfficeSteps([...all, [runId, record]].slice(-KEPT));
   for (const listener of [...listeners]) listener(runId);
 }
 
-export const appStepRecord = (runId) => readRecords().get(runId) || null;
+// The run ended: the browser keeps nothing of it, and this page still says how it went.
+function forget(runId) {
+  const all = stored();
+  if (all.delete(runId)) writeOfficeSteps([...all]);
+}
+
+export function appStepRecord(runId) {
+  if (!records.has(runId) && stored().has(runId)) records.set(runId, stored().get(runId));
+  return records.get(runId) || null;
+}
+// The person said «by hand» when they started the job: its page opens the usual form, and does not ask again who does it.
+export const keepByHand = (runId) => keep(runId, { executorId: "", model: null, phase: "hand", attempt: null, at: Date.now() });
 export const appStepInFlight = (runId) => calls.has(runId);
 export function subscribeAppStep(listener) {
   listeners.add(listener);
@@ -77,7 +82,7 @@ async function waitForTurn(runId, token, minAttempt) {
       if (isTerminal(view.status)) return { reason: "run_changed" };
       if (waiting && waiting.attempt >= minAttempt) return waiting.reason === "execute_step" ? momentOf(waiting) : { reason: "run_changed" };
     } catch (failure) {
-      if (failure.status) throw failure;
+      if (!isPassing(failure)) throw failure;
       lost = true;
     }
     await pause(TURN_POLL_MS);
@@ -96,8 +101,9 @@ function failureOf(error) {
 
 // Asks the app for the text of the step this run waits for. It is one click of the person: call it from the button they press.
 // It answers { reason, needsInfo }, with reason "" when the text was delivered, and never throws. A second call for the same run
-// while one is open gets that one. `minAttempt`: after a change was asked for, the attempt that change opens.
-export function startAppStep({ runId, executorId, model = null, token = loadToken(), minAttempt = 1 }) {
+// while one is open gets that one. `minAttempt`: after a change was asked for, the attempt that change opens. `acceptQuota`: the
+// person read how little quota is left and said to start anyway, for this one time.
+export function startAppStep({ runId, executorId, model = null, token = loadToken(), minAttempt = 1, acceptQuota = false }) {
   if (calls.has(runId)) return calls.get(runId);
   const started = { executorId, model: model || null, phase: "sending", attempt: null, minAttempt, at: Date.now() };
   const launch = async () => {
@@ -112,7 +118,8 @@ export function startAppStep({ runId, executorId, model = null, token = loadToke
       if (turn.reason) end = { reason: turn.reason };
       else {
         at = turn;
-        const answer = await launchWithClick(runPath(runId, "app-step"), token, { executor_id: executorId, model: started.model }, post);
+        const body = { executor_id: executorId, model: started.model, ...(acceptQuota ? { accept_quota_warning: true } : {}) };
+        const answer = await launchWithClick(runPath(runId, "app-step"), token, body, post);
         end = { reason: answer.reason || "", needsInfo: Boolean(answer.needs_info), ...(answer.limit ? { limit: answer.limit } : {}) };
       }
     } catch (error) { end = failureOf(error); }
@@ -134,8 +141,9 @@ const IDLE = { state: "idle" };
 const RETRIES = 3;
 const forRun = (held, runId) => held && held.runId === runId ? held : null;
 
-// `on`: this run reads as a chat. Only in simple mode, in an office and with an app; anything else keeps the usual screen, except
-// that while `checking` the manual form waits for the first answer about the app, so it does not appear and vanish.
+// `on`: this run reads as a chat. Only in simple mode, in an office and with an app, or when somebody has to say who does it; anything
+// else keeps the usual screen, except that while `checking` the manual form waits for the first answer about the app, so it does not
+// appear and vanish.
 // `onDecide(stepId, choice)`: the person approved or asked for a change here, and the server took it.
 export function useOfficeStep({ token, runId, thread, reviewView, simple, reload, onView, onDecide }) {
   const [, redraw] = useState(0);
@@ -160,8 +168,13 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
   const waitKey = waiting ? [runId, waiting.reason, waiting.step_id, waiting.attempt].join("|") : "";
   const server = heldServer && heldServer.key === waitKey ? heldServer.answer : null;
   const app = office ? knownApp({ server, record, entries: thread.entries }) : null;
-  const on = Boolean(app);
-  const phase = phaseOf({ status, waiting, view, server, record, sending, hand: forRun(heldHand, runId) });
+  const now = phaseOf({ status, waiting, view, server, record, sending, hand: forRun(heldHand, runId) });
+  // The step waits, the server knows of no app and neither does this browser: the launch was lost, or the job is opened somewhere else
+  // after the program started again. A server that could not be asked (IDLE) says nothing about it.
+  const nobody = office && !app && Boolean(server) && server !== IDLE && ["ready", "manual"].includes(now.name)
+    && record?.phase !== "hand" && !byPerson(thread.entries);
+  const phase = nobody && now.name === "ready" ? { ...now, name: "choose" } : now;
+  const on = Boolean(app) || nobody;
   const asking = office && Boolean(waiting) && (waiting.reason === "execute_step" || (on && phase.name === "review"));
 
   useEffect(() => subscribeAppStep((id) => { if (id === runId) redraw((n) => n + 1); }), [runId]);
@@ -193,11 +206,12 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     const read = async () => {
       clearTimeout(timer);
       if (stopped || document.hidden) return;
-      let answer = IDLE;
+      let answer = IDLE, passing = false;
       try { answer = await apiGet(runPath(runId, "app-step"), token); failures = 0; }
       catch (failure) {
         failures += 1;
-        if (!failure.status && (worked || failures < RETRIES)) { if (!stopped) timer = setTimeout(read, OFFICE_POLL_MS); return; }
+        passing = isPassing(failure);
+        if (passing && (worked || failures < RETRIES)) { if (!stopped) timer = setTimeout(read, OFFICE_POLL_MS); return; }
       }
       if (stopped) return;
       // The server only says it while the run waits; this tab remembers which app it was. An app at work makes an older refusal old news.
@@ -212,7 +226,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
       if (worked && !works) reloadRef.current();
       worked = works;
       if (works || appStepInFlight(runId) || awaitsNews(appStepRecord(runId), waiting, answer)) timer = setTimeout(read, OFFICE_POLL_MS);
-      else if (waiting.reason === "execute_step" && answer !== IDLE) timer = setTimeout(read, OFFICE_IDLE_MS);
+      else if (waiting.reason === "execute_step" && (passing || answer !== IDLE)) timer = setTimeout(read, OFFICE_IDLE_MS);
     };
     const visible = () => { if (!document.hidden) read(); };
     document.addEventListener("visibilitychange", visible);
@@ -233,6 +247,10 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     return () => { active = false; };
   }, [over, runId, token]);
 
+  // An ended run needs no record, unless it is the only one that knows that something was missing.
+  const done = isTerminal(status) && !sending && Boolean(record) && !record.needsInfo;
+  useEffect(() => { if (done) forget(runId); }, [done, runId, record]);
+
   const apply = (updated) => { setHeldView({ runId, value: updated }); onView(updated); };
   // One decision about the run; the server answers with the run as it is now. True when it was taken.
   async function decide(send, choice = "") {
@@ -251,7 +269,11 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
       return false;
     } finally { setBusy(false); }
   }
-  const start = (minAttempt) => { setHeldHand(null); startAppStep({ runId, executorId: app.executorId, model: app.model, token, minAttempt }); };
+  const launch = (to, more = {}) => {
+    setHeldHand(null);
+    startAppStep({ runId, executorId: to.executorId, model: to.model, token, minAttempt: phase.attempt || 1, ...more });
+    return true;
+  };
   const executor = lastExecutor(thread.entries);
   const byApp = Boolean(appIdOf(executor));
   // Whether something is missing decides which button comes first: the buttons wait for that answer instead of trading places.
@@ -262,15 +284,23 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
   // The text of the last step that ended: with a result of another shape there is none to use or to copy.
   const lastStep = items.filter((item) => item.type === "text" || item.entry?.kind === "step").at(-1);
   const text = lastStep?.type === "text" ? lastStep : null;
+  // The app has to write this step again and has not: the text it had before is still good.
+  const earlier = ["failed", "ready"].includes(phase.name) && text?.entry.step_id === phase.stepId ? text : null;
+  const request = thread.entries.find((entry) => entry.kind === "user_message" && entry.message_kind === "initial")?.text || "";
   const untold = phase.name === "ended" && status === "completed" && byApp && Boolean(text) && endsUntold({ record, entry: text.entry, entries: thread.entries });
   return {
-    on, checking: office && !on && phase.name === "checking", phase: unsure ? { ...phase, name: "checking" } : phase, items, text, view, server, busy, message, byApp, runId, token,
+    on, checking: office && !on && phase.name === "checking", phase: unsure ? { ...phase, name: "checking" } : phase, items, text, earlier, view, server, busy, message, byApp, runId, token,
     app: app ? appName(app.executorId) : "", appId: app?.executorId || "", area: launched?.area_title || "", ...place,
     since: Date.parse(server?.started_at),
     needsInfo: untold || (phase.name === "review" && byApp && Boolean(server?.state === "delivered" ? server.needs_info : answered && record.needsInfo)),
     tail: on ? phase.name + "|" + items.length : "",
     refresh: () => setAgain((n) => n + 1), reload: () => reloadRef.current(),
-    start: () => { start(phase.attempt || 1); return true; },
+    start: () => launch(app),
+    startAnyway: () => launch(app, { acceptQuota: true }),
+    choose: (who) => launch({ executorId: who.id, model: who.model }),
+    useEarlier: () => decide(() => apiPost(runPath(runId, "human-submit"), token, earlierBody(earlier))),
+    // The office opens with what was asked here, as it does with what the box of an ended run says.
+    askAgain: () => { if (request) saveFollowUpDraft({ fromRunId: runId, projectName: followUpProjectName(launched), followUpText: request, officeId: place.officeId, officeArea: place.areaId }); },
     byHand: () => setHeldHand({ runId, ...momentOf(waiting) }), backToApp: () => setHeldHand(null), apply,
     use: () => decide(() => approveWithClick(runPath(runId, "approve"), token, {}), "approve"),
     discard: () => decide(() => apiPost(runPath(runId, "reject"), token, { feedback: "" })),
@@ -278,7 +308,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     // The change goes to the run and, when an app wrote the text, that app gets it with this same click.
     async change(feedback) {
       const done = await decide(() => apiPost(runPath(runId, "changes"), token, { feedback }), "changes");
-      if (done && byApp) start(phase.attempt + 1);
+      if (done && byApp) launch(app, { minAttempt: phase.attempt + 1 });
       return done;
     },
   };
@@ -327,6 +357,48 @@ export function OfficeChat({ office, drawEntry }) {
 // A button that is disabled while its request goes loses the focus: then nobody has it.
 const focusLost = () => { const at = document.activeElement; return !at || at === document.body || at.disabled; };
 
+// Who can do this step, with the rules of the menu of the office: an app that is ready, in an area that lets the request out, and that
+// the server says can work in this folder. { rows } to choose from, or { text, link } when no app can.
+async function readWho({ token, view, officeId, areaId, area }) {
+  const [options, privacy] = await Promise.all([apiGet("/gui/api/composer/options", token), apiGet("/gui/api/offices/" + encodeURIComponent(officeId) + "/privacy", token)]);
+  const apps = whoRows({ options, privacy, areaId, areaName: area }).filter((row) => isApp(row.id));
+  const free = apps.filter((row) => row.usable);
+  const answers = await Promise.all(free.map((row) => apiGet("/gui/api/app-step/support?"
+    + new URLSearchParams({ bundle: view.bundle, workflow_id: view.workflow_id, executor_id: row.id }), token)));
+  const rows = free.filter((_, index) => answers[index].supported);
+  if (rows.length) return { rows };
+  if (free.length) return reasonView(answers[0].reason, { app: appName(free[0].id), area, officeId });
+  const kept = apps.find((row) => row.ready);   // a ready app that the level of the area keeps out: that is the reason
+  return kept ? { text: kept.why, link: { href: routeHref("offices", officeId), label: t("thread.office.link.privacy") } }
+    : { text: t("new_session.office_who_none"), link: { href: routeHref("apps"), label: t("thread.office.link.apps") } };
+}
+
+// Nobody is known for this step: the person says who does it. Touching an app is the click that sends it.
+function ChooseWho({ office, press, onAgain, children }) {
+  const [held, setHeld] = useState(null);
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let active = true;
+    setHeld(null);
+    readWho(office).then((value) => { if (active) setHeld(value); }, () => { if (active) setHeld({ failed: true }); });
+    return () => { active = false; };
+  }, [again, office.runId, office.token]);
+  const { rows = [], text = "", link = null, failed = false } = held || {};
+  return html`<p><strong>${t("new_session.office_who_choose")}</strong></p>
+    ${!held && html`<p class="muted" role="status">${t("new_session.office_who_reading")}</p>`}
+    ${rows.length > 0 && html`<p>${t("thread.office.choose_app")}</p>`}
+    ${(failed || text) && html`<p class="office-step-reason" role="alert">${failed ? t("new_session.office_who_failed") : text}</p>`}
+    ${link && html`<p class="office-step-way"><a class="office-step-link" href=${link.href} ...${helpFor("thread.office_link")}>${link.label}</a>
+      <${Help} topic="thread.office_link" compact=${true} /></p>`}
+    <div class="office-step-actions">
+      ${rows.map((row) => html`<button key=${row.id} type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
+        onClick=${() => press(() => office.choose(whoOf(row)))}>${appName(row.id) + (row.needsModel ? " · " + whoOf(row).model : "")}</button>`)}
+      ${failed && html`<button type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
+        onClick=${() => { setAgain((n) => n + 1); onAgain(); }}>${t("new_session.office_who_retry")}</button>`}
+      ${(rows.length > 0 || failed) && html`<${Help} topic="thread.office_choose" compact=${true} />`}
+      ${children}</div>`;
+}
+
 function OfficeNow({ office }) {
   const { phase, app, area } = office;
   const panel = useRef(null), main = useRef(null), quiet = useRef(null);
@@ -360,13 +432,20 @@ function OfficeNow({ office }) {
   const problem = office.message && html`<p class="message error" role="alert">${office.message}</p>`;
   const cancelBox = asked === "cancel" && html`<${Confirm} title=${t("thread.office.cancel_title")} confirmLabel=${t("thread.office.cancel_yes")}
     keepLabel=${t(phase.name === "working" ? "thread.office.keep_waiting" : "thread.office.keep")} danger=${true} busy=${office.busy}
-    onConfirm=${() => press(office.cancel)} onKeep=${keepIt}><p>${t(office.text ? "thread.office.cancel_text_versions" : "thread.office.cancel_text", { app })}</p><//>`;
+    onConfirm=${() => press(office.cancel)} onKeep=${keepIt}><p>${t("thread.office." + (office.text ? "cancel_text_versions" : app ? "cancel_text" : "cancel_text_nobody"), { app })}</p><//>`;
   const cancelButton = html`<button type="button" ref=${quiet} class=${"btn " + (phase.name === "working" ? "secondary" : "text")} disabled=${office.busy}
       ...${helpFor("thread.office_cancel")} onClick=${() => ask("cancel")}>${t("thread.office.cancel")}</button>
     <${Help} topic="thread.office_cancel" compact=${true} />`;
   const manualButton = html`<button type="button" class="btn secondary" ...${helpFor("thread.office_manual")}
       onClick=${() => press(office.byHand)}>${t("thread.office.manual")}</button>
     <${Help} topic="thread.office_manual" compact=${true} />`;
+  // Asking for a change did not take the text of before away: it can still be used or copied.
+  const earlierButtons = office.earlier && html`<button type="button" class="btn secondary" disabled=${office.busy} ...${helpFor("thread.office_earlier")}
+      onClick=${() => press(office.useEarlier)}>${t("thread.office.earlier")}</button>
+    <${Help} topic="thread.office_earlier" compact=${true} />
+    <button type="button" class="btn secondary" ...${helpFor("thread.office_copy")} onClick=${copy}>${t("thread.office.copy")}</button>
+    <${Help} topic="thread.office_copy" compact=${true} />
+    <span role="status">${copied && t("thread.office.copy_" + copied)}</span>`;
 
   if (phase.name === "working") return html`<div class="thread-list office-step-now" ref=${panel} tabindex="-1">
     <${Said} who=${who}>
@@ -378,18 +457,29 @@ function OfficeNow({ office }) {
     <//></div>`;
   if (phase.name === "queued" || phase.name === "checking") return html`<div class="thread-list office-step-now" ref=${panel} tabindex="-1">
     <p class="muted" aria-busy="true">${t("thread.office." + phase.name)}</p></div>`;
+  if (phase.name === "choose") return html`<div class="thread-list office-step-now" ref=${panel} tabindex="-1">
+    <${Said} who=${t("thread.office.coordinator")}>
+      ${problem}
+      ${cancelBox || html`<${ChooseWho} office=${office} press=${press} onAgain=${() => panel.current?.focus()}>${manualButton}${cancelButton}<//>`}
+    <//></div>`;
   if (phase.name === "failed") {
-    const { text, link } = reasonView(phase.failure.reason, { app, area, officeId: office.officeId, limit: phase.failure.limit, cause: phase.failure.cause });
+    const { reason, limit, cause } = phase.failure;
+    const { text, link } = reasonView(reason, { app, area, officeId: office.officeId, limit, cause });
+    const anyway = reason === "low_quota" && limit?.reason === "quota_below_launch_floor";   // with less than that, it asks for another app
+    const again = link && office.officeId && link.href === officeHref(office.officeId);
     return html`<div class="thread-list office-step-now" ref=${panel} tabindex="-1">
       <${Said} who=${who} className="thread-failure">
         <p class="office-step-reason" role="alert">${text}</p>
-        ${link && html`<p class="office-step-way"><a class="office-step-link" href=${link.href} ...${helpFor("thread.office_link")}>${link.label}</a>
+        ${link && html`<p class="office-step-way"><a class="office-step-link" href=${link.href} ...${helpFor("thread.office_link")}
+            onClick=${(event) => { if (again && !(event.ctrlKey || event.metaKey || event.shiftKey || event.button)) office.askAgain(); }}>${link.label}</a>
           <${Help} topic="thread.office_link" compact=${true} /></p>`}
         ${problem}
         ${cancelBox || html`<div class="office-step-actions">
-          <button type="button" class="btn" ...${helpFor("thread.office_retry")} onClick=${() => press(office.start)}>${t("thread.office.retry")}</button>
-          <${Help} topic="thread.office_retry" compact=${true} />
-          ${manualButton}${cancelButton}</div>`}
+          ${anyway ? html`<button type="button" class="btn" ...${helpFor("thread.office_anyway")} onClick=${() => press(office.startAnyway)}>${t("thread.office.anyway")}</button>
+            <${Help} topic="thread.office_anyway" compact=${true} />`
+            : html`<button type="button" class="btn" ...${helpFor("thread.office_retry")} onClick=${() => press(office.start)}>${t("thread.office.retry")}</button>
+            <${Help} topic="thread.office_retry" compact=${true} />`}
+          ${manualButton}${earlierButtons}${cancelButton}</div>`}
       <//></div>`;
   }
   if (phase.name === "ready") return html`<div class="thread-list office-step-now" ref=${panel} tabindex="-1">
@@ -399,12 +489,15 @@ function OfficeNow({ office }) {
       ${cancelBox || html`<div class="office-step-actions">
         <button type="button" class="btn" ...${helpFor("thread.office_start")} onClick=${() => press(office.start)}>${t("thread.office.start")}</button>
         <${Help} topic="thread.office_start" compact=${true} />
-        ${manualButton}${cancelButton}</div>`}
+        ${manualButton}${earlierButtons}${cancelButton}</div>`}
     <//></div>`;
   if (phase.name === "manual") return html`<div class="office-step-now office-step-form" ref=${panel} tabindex="-1">
-    <div class="office-step-actions"><button type="button" class="btn secondary" ...${helpFor("thread.office_app")}
+    <div class="office-step-actions">${app ? html`<button type="button" class="btn secondary" ...${helpFor("thread.office_app")}
         onClick=${() => press(office.backToApp)}>${t("thread.office.back_to_app", { app })}</button>
-      <${Help} topic="thread.office_app" compact=${true} /></div>
+      <${Help} topic="thread.office_app" compact=${true} />`
+      : html`<button type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
+        onClick=${() => press(office.backToApp)}>${t("new_session.office_who_change")}</button>
+      <${Help} topic="thread.office_choose" compact=${true} />`}</div>
     <${HumanActions} token=${office.token} view=${office.view} onUpdate=${(updated) => { office.apply(updated); office.reload(); }} onStale=${() => office.reload()} /></div>`;
   if (phase.name === "review") {
     const use = html`<button type="button" class=${"btn" + (office.needsInfo ? " secondary" : "")} disabled=${office.busy} ...${helpFor("thread.office_use")}

@@ -381,3 +381,177 @@ def test_codex_split_is_recorded_like_in_the_other_apps(real):
     assert response.json()["reason"] == ""
     assert real.services.runs.get(run_id)["artifacts"][-1]["data"]["content"] == entry
     assert "decisions[0] split in two by the framework, wording unchanged" in " ".join(seen[0]["notes"])
+
+
+# -- a refusal before the app starts, little quota and the folder of the program
+
+SUPPORT = "/gui/api/app-step/support"
+
+
+def refusing(world, monkeypatch, case):
+    """Makes the next request of an app be refused before it starts; gives the text of the request and what is remembered beside the reason."""
+    import multiagent.services.office_app_step as module
+    from multiagent.services.errors import ServiceError
+
+    executors, offices = world.services.executors, world.services.offices
+    if case == "permission_required":
+        monkeypatch.setattr(offices, "cloud_permission_for", lambda *args: False)
+    elif case == "area_protected":
+        monkeypatch.setattr(offices, "area_class", lambda bundle: "sensitive")
+    elif case == "request_too_long":
+        monkeypatch.setattr(module, "CONTEXT_MAX", 10)
+    elif case == "app_folder_configured":
+        monkeypatch.setattr(executors, "_executor", lambda executor_id: (object(), object(), {"workdir": "D:/work"}))
+    elif case == "app_needs_git":
+        (Path(world.services.settings.executor_workdir_root) / ".git").rmdir()
+    elif case in ("app_unavailable", "limit_reached"):
+        details = ({"reason": "executor_paused", "until": "2030-01-02T03:04:00+00:00"} if case == "limit_reached"
+                   else {"reason": "executor_disabled"})
+
+        def refuse(*args):
+            raise ServiceError("invalid_state", "no", status=409, details=details)
+
+        monkeypatch.setattr(executors, "_check_model", refuse)
+
+
+REFUSED = ["area_protected", "permission_required", "request_too_long", "secret_in_text", "app_unavailable", "limit_reached",
+           "app_folder_configured", "app_needs_git"]
+
+
+@pytest.mark.parametrize("case", REFUSED)
+def test_a_refusal_before_the_app_starts_is_remembered_like_any_failure(world, monkeypatch, case):
+    run_id = waiting(world, request="Use sk-test123456789012345678901234567890" if case == "secret_in_text" else "Please write this.")
+    refusing(world, monkeypatch, case)
+    answer = post(world, run_id, {"executor_id": "codex_cli", "model": "test-model"}).json()
+    assert answer["reason"] == case and not world.calls
+    status = step_status(world, run_id)
+    assert (status["state"], status["reason"], status["executor_id"], status["model"], status["step_id"], status["attempt"]) == (
+        "failed", case, "codex_cli", "test-model", "write_draft", 1)
+    assert status["started_at"] and status["needs_info"] is False
+    assert status.get("limit") == answer.get("limit") and bool(answer.get("limit")) is (case == "limit_reached")
+
+
+def test_the_next_refusal_brings_nothing_of_the_one_before(world, monkeypatch):
+    run_id = waiting(world)
+    with monkeypatch.context() as first:
+        refusing(world, first, "limit_reached")
+        post(world, run_id, {"executor_id": "claude_cli"})
+    assert step_status(world, run_id)["limit"]
+    refusing(world, monkeypatch, "app_needs_git")
+    post(world, run_id, {"executor_id": "codex_cli"})
+    status = step_status(world, run_id)
+    assert (status["reason"], status["executor_id"]) == ("app_needs_git", "codex_cli") and "limit" not in status
+
+
+def test_asking_for_the_click_is_no_failure(world):
+    run_id = waiting(world)
+    assert post(world, run_id, BODY).status_code == 409
+    assert step_status(world, run_id)["state"] == "idle"
+
+
+def test_a_refusal_never_covers_the_app_that_works(world, monkeypatch):
+    run_id = waiting(world)
+    started, release = Event(), Event()
+
+    def blocked(task_id, executor_id, model, **kwargs):
+        started.set()
+        assert release.wait(10)
+        return {"outcome": "submitted"}
+
+    monkeypatch.setattr(world.services.executors, "run_task", blocked)
+    approval_id = approve_click(world.services, click_request(post(world, run_id, BODY)))
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(post, world, run_id, {**BODY, "approval_id": approval_id})
+        assert started.wait(10)
+        assert post(world, run_id, BODY).json()["reason"] == "app_running"
+        with monkeypatch.context() as other:
+            refusing(world, other, "permission_required")
+            assert post(world, run_id, {"executor_id": "codex_cli"}).json()["reason"] == "permission_required"
+        status = step_status(world, run_id)
+        release.set()
+        assert future.result(10).json()["reason"] == ""
+    assert status["state"] == "working" and status["executor_id"] == "claude_cli" and status["reason"] == ""
+
+
+def test_an_earlier_version_goes_back_to_the_review_signed_by_the_app_that_wrote_it(world):
+    run_id = waiting(world)
+    approved(world, run_id, {"executor_id": "codex_cli", "model": "test-model"})
+    first = world.services.runs.get(run_id)["artifacts"][-1]["data"]
+    world.services.runs.request_changes(run_id, "Shorter")
+    assert world.services.runs._bundle_runtime("pilot-office__writing").worker.process_once()
+    response = world.client.post(f"/gui/api/runs/{run_id}/human-submit", headers=world.headers, json={
+        "raw_response": json.dumps(first), "provider": "app:codex_cli", "model": "test-model", "notes": "Version 1, chosen again"})
+    assert response.status_code == 200, response.text
+    run = world.services.runs.get(run_id)
+    assert (run["waiting_reason"], run["waiting_attempt"]) == ("review", 2) and run["artifacts"][-1]["data"] == first
+    entries = world.client.get(f"/gui/api/threads/runs/{run_id}?after=0", headers=world.headers).json()["entries"]
+    last = [entry for entry in entries if entry["kind"] == "step"][-1]
+    assert (last["attempt"], last["executor"]["provider"], last["executor"]["model"]) == (2, "app:codex_cli", "test-model")
+    assert step_status(world, run_id)["state"] == "idle"                   # no app is said to have worked in this attempt
+    # The checks of what a person sends stay.
+    world.services.runs.request_changes(run_id, "Again")
+    assert world.services.runs._bundle_runtime("pilot-office__writing").worker.process_once()
+    broken = world.client.post(f"/gui/api/runs/{run_id}/human-submit", headers=world.headers, json={
+        "raw_response": json.dumps({"title": "Only this"}), "provider": "app:codex_cli"})
+    assert broken.status_code in (400, 409, 422) and world.services.runs.get(run_id)["waiting_reason"] == "execute_step"
+
+
+@pytest.mark.parametrize("outcome,floor", [
+    ({"outcome": "refused", "notes": ["launch_refused: quota_below_launch_floor"], "reason": "quota_below_launch_floor"}, "quota_below_launch_floor"),
+    ({"outcome": "failed", "notes": ["launch_refused: quota_below_launch_floor"]}, "quota_below_launch_floor"),
+    ({"outcome": "quota_exhausted", "notes": ["not_started: quota under the pause floor", "failure:quota"]}, "quota_below_pause_floor"),
+])
+def test_little_quota_is_not_a_limit_nor_an_app_that_could_not(world, outcome, floor):
+    run_id = waiting(world)
+    world.outcome.clear()
+    world.outcome.update(outcome)
+    response, _ = approved(world, run_id, {"executor_id": "antigravity_cli"})
+    assert response.json()["reason"] == "low_quota" and response.json()["limit"]["reason"] == floor
+    status = step_status(world, run_id)
+    assert (status["state"], status["reason"], status["limit"]) == ("failed", "low_quota", response.json()["limit"])
+
+
+def test_a_spent_quota_is_still_a_limit(world):
+    run_id = waiting(world)
+    world.outcome.clear()
+    world.outcome.update(outcome="quota_exhausted", notes=["not_started: plan limit reached", "failure:quota"])
+    assert approved(world, run_id, {"executor_id": "antigravity_cli"})[0].json()["reason"] == "limit_reached"
+
+
+def test_accepting_little_quota_goes_to_the_app_only_with_its_own_click(world):
+    run_id = waiting(world)
+    body = {"executor_id": "antigravity_cli"}
+    plain = approve_click(world.services, click_request(post(world, run_id, body)))
+    refused = post(world, run_id, {**body, "accept_quota_warning": True, "approval_id": plain})
+    assert refused.status_code == 409 and not world.calls                  # a click that did not accept it is not worth more
+    assert post(world, run_id, {**body, "accept_quota_warning": "yes"}).status_code == 422
+    response, _ = approved(world, run_id, {**body, "accept_quota_warning": True})
+    assert response.json()["reason"] == "" and world.calls[-1][3]["accept_quota_warning"] is True
+
+
+def test_without_accepting_it_the_app_is_never_told_so(world):
+    run_id = waiting(world)
+    assert approved(world, run_id, {"executor_id": "antigravity_cli"})[0].json()["reason"] == ""
+    assert not world.calls[-1][3].get("accept_quota_warning")
+
+
+def test_support_says_the_reasons_of_the_folder_for_the_chosen_app(world, monkeypatch):
+    params = {"bundle": "pilot-office__writing", "workflow_id": "draft"}
+
+    def support(executor_id=None):
+        return world.client.get(SUPPORT, headers=world.headers,
+                                params={**params, **({"executor_id": executor_id} if executor_id else {})}).json()
+
+    monkeypatch.setattr(world.services.executors, "_executor", lambda *args, **kwargs: pytest.fail("it measures nothing"))
+    monkeypatch.setattr(world.services.executors, "_check_model", lambda *args, **kwargs: pytest.fail("it measures nothing"))
+    assert support("codex_cli")["supported"] is True
+    (Path(world.services.settings.executor_workdir_root) / ".git").rmdir()
+    assert support("codex_cli") == {"supported": False, "step_id": "write_draft", "reason": "app_needs_git"}
+    assert support("claude_cli")["supported"] is True and support()["supported"] is True
+    monkeypatch.setitem(world.services.executors.registry.config.setdefault("executors", {}), "claude_cli", {"workdir": "D:/work"})
+    assert support("claude_cli")["reason"] == "app_folder_configured" and support()["supported"] is True
+    # Nobody gives a permission for an app that could never do it; what the area itself forbids comes first.
+    monkeypatch.setattr(world.services.offices, "cloud_permission_for", lambda *args: False)
+    assert support("codex_cli")["reason"] == "app_needs_git" and support("copilot_cli")["reason"] == "permission_required"
+    monkeypatch.setattr(world.services.offices, "area_class", lambda bundle: "sensitive")
+    assert support("codex_cli")["reason"] == "area_protected"

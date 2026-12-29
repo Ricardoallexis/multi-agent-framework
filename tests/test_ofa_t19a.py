@@ -34,14 +34,15 @@ PATHS = {"__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js"
 REASONS = ["area_protected", "level_required", "permission_required", "step_not_supported", "area_too_long", "request_too_long",
            "secret_in_text", "app_running", "app_unavailable", "limit_reached", "app_folder_configured", "app_needs_git",
            "waiting_turn", "timeout", "invalid_output", "answer_too_long", "run_changed", "user_click_required", "bundle_scan_pending", "bundle_scan_running",
-           "bundle_scan_blocked"]
+           "bundle_scan_blocked", "low_quota"]
 
 # The double of the server, used by Node and by Edge: one run of one office area, with the answers of the real routes
 # (threads_api.build_thread, runs.run_view and the app-step routes).
 SERVER_JS = r"""
   const makeServer = (cfg) => {
     const s = { office: true, status: "waiting_human", reason: "execute_step", step: "write_draft", attempt: 1, texts: [], changes: [], app: { state: "idle" },
-      past: [], next: null, pause: true, slow: null, slowChange: null, gate: null, policy: false, refuse: null, provider: null, posts: [], reads: [], area: "Redacción clara", request: "Explica en dos frases qué es un punto de acceso Wi-Fi", ...cfg };
+      past: [], next: null, pause: true, slow: null, slowChange: null, gate: null, policy: false, refuse: null, provider: null, broken: 0, posts: [], reads: [], asked: [],
+      options: ["codex_cli", "antigravity_cli"].map((id) => ({ id, kind: "app", enabled: true, available: true, selectable: true, models: ["one"] })), level: "non_sensitive", allowed: true, support: {}, area: "Redacción clara", request: "Explica en dos frases qué es un punto de acceso Wi-Fi", ...cfg };
     const reply = (payload, status = 200) => ({ ok: status < 300, status, json: async () => JSON.parse(JSON.stringify(payload)) });
     const fail = (status, code, details = {}) => reply({ detail: { code, message: "raw server text", details } }, status);
     const waiting = () => (s.status === "waiting_human" ? { reason: s.reason, step_id: s.step, attempt: s.attempt } : null);
@@ -109,9 +110,10 @@ SERVER_JS = r"""
       if (url === "/gui/api/approvals/ap-1/decision") return reply({});
       if (url === "/gui/api/runs/run-1/app-step") {
         if (method === "GET" && s.slow) await s.slow;
+        if (method === "GET" && s.broken) return fail(s.broken, "internal");
         if (method === "GET") return s.noStatus ? fail(404, "not_found") : reply(status());
         if (s.hold) return fail(409, s.hold, { location: "/gui/" });
-        if (s.refuse) return reply({ reason: s.refuse, executor_id: body.executor_id, model: body.model, ...(s.refuseMore || {}) });
+        if (s.refuse && !body.accept_quota_warning) return reply({ reason: s.refuse, executor_id: body.executor_id, model: body.model, ...(s.refuseMore || {}) });
         if (!body.approval_id && s.checking) return new Promise((resolve, reject) => { s.cut = () => reject(new TypeError("cut")); });
         if (!body.approval_id) return fail(409, "invalid_state", { reason: "user_click_required", cause: "executor_launch_click", approval_id: "ap-1", sha256: "f1" });
         s.begin = () => { s.app = { state: "working", executor_id: body.executor_id, model: body.model, step_id: s.step, attempt: s.attempt, started_at: new Date(Date.now() - 45000).toISOString() }; };
@@ -120,6 +122,12 @@ SERVER_JS = r"""
       }
       if (url === "/gui/api/runs/run-1/changes") { if (s.slowChange) await s.slowChange; s.changes.push(body.feedback); s.status = "queued"; const answer = view();
         setTimeout(() => { s.status = "waiting_human"; s.reason = "execute_step"; s.attempt += 1; }, 30); return reply(answer); }
+      if (url === "/gui/api/composer/options") return s.noOptions ? fail(500, "internal") : reply({ options: s.options });
+      if (url === "/gui/api/offices/equipo-web/privacy") return reply({ office: "equipo-web", areas: [{ id: "redaccion-clara", data_class: s.level, cloud: { allowed: s.allowed, source: "person" }, cloud_effective: s.level === "non_sensitive" && s.allowed }] });
+      if (url === "/gui/api/app-step/support") { const query = Object.fromEntries(new URLSearchParams(String(path).split("?")[1])); s.asked.push(query);
+        const reason = s.support[query.executor_id] || s.support.any || ""; return reply({ supported: !reason, step_id: s.step, reason }); }
+      if (url === "/gui/api/runs/run-1/human-submit") { const data = JSON.parse(body.raw_response); s.texts[s.attempt - 1] = { ...data, provider: body.provider, model: body.model };
+        if (s.pause) s.reason = "review"; else s.status = "completed"; return reply(view()); }
       if (url === "/gui/api/runs/run-1/approve") { if (s.next) { s.move(s.next); s.status = "running"; } else s.status = "completed"; return reply(view()); }
       if (url === "/gui/api/runs/run-1/cancel") { s.status = "cancelled"; if (s.app.state === "working") s.app = { ...s.app, state: "failed", reason: "run_changed", stopped: true }; return reply(view()); }
       if (url === "/gui/api/runs/run-1/reject") { s.status = "rejected"; return reply(view()); }
@@ -154,8 +162,10 @@ SETUP = DOM_PRELUDE + SERVER_JS + r"""
   document.scrollingElement = { scrollTop: 0, clientHeight: 100, scrollHeight: 100 };
   document.getElementById = (id) => allElements(root).find((node) => node.id === id) || null;
   globalThis.getComputedStyle = () => ({ overflowY: "visible" });
-  const kept = new Map(Object.entries(cfg.storage || {}));   // what this browser tab keeps over a reload
-  globalThis.sessionStorage = { getItem: (key) => kept.get(key) ?? null, setItem: (key, value) => { kept.set(key, String(value)); }, removeItem: (key) => { kept.delete(key); } };
+  const kept = new Map(Object.entries(cfg.storage || {}));   // what this browser keeps when the tab is closed
+  const storageOf = (map) => ({ getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, String(value)); }, removeItem: (key) => { map.delete(key); } });
+  window.localStorage = storageOf(kept);
+  globalThis.sessionStorage = window.sessionStorage = storageOf(new Map());   // the one of a tab that was opened now
   const copied = [];
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: { language: "es", clipboard: { writeText: async (text) => { if (cfg.noClipboard) throw new Error("no"); copied.push(text); } } } });
   const ofThePage = new Map();   // what the page hears when it goes away
@@ -191,7 +201,7 @@ SETUP = DOM_PRELUDE + SERVER_JS + r"""
   const show = async () => { render(html`<${RunThread} token="t" runId="run-1" />`, root); await waitUntil(() => byClass("thread-inbox").length > 0 && !read().includes(t("thread.loading")), 4000, "the thread"); await settle(); };
   const start = () => step.startAppStep({ runId: "run-1", executorId: "codex_cli", model: "gpt-6-luna", token: "t" });
   const urls = () => server.posts.map(([url]) => url);
-  const done = (value) => process.stdout.write(JSON.stringify({ ...value, storage: Object.fromEntries(kept), left: [seenBy.get("visibilitychange")?.size || 0] }) + "\n", () => process.exit(0));
+  const done = (value) => process.stdout.write(JSON.stringify({ ...value, storage: Object.fromEntries([...kept].filter(([key]) => key === "multiagent.gui.office_step")), left: [seenBy.get("visibilitychange")?.size || 0] }) + "\n", () => process.exit(0));
 """
 
 
@@ -370,7 +380,7 @@ def test_a_failure_and_a_refusal_keep_their_reason_and_the_retry_over_a_reload()
     # The same refusal says nothing about the next attempt.
     later = page(r"""await show(); await has("todavía no empezó"); done({ text: read(), buttons: buttons() });""",
                  storage=refused["storage"], server={"attempt": 2, "texts": [TEXT], "changes": ["Más corto"]})
-    assert "Falta tu permiso" not in later["text"] and later["buttons"] == ["Empezar", "Hacerlo a mano", "Cancelar"]
+    assert "Falta tu permiso" not in later["text"] and later["buttons"] == ["Empezar", "Hacerlo a mano", "Usar la versión anterior", "Copiar texto", "Cancelar"]
 
 
 @needs_node
@@ -413,7 +423,7 @@ def test_every_reason_is_a_sentence_with_a_way_out_and_no_code():
     """.replace("__REASONS__", json.dumps(REASONS)))
     office, privacy = "#new/office/equipo-web", "#offices/equipo-web"
     links = {"area_protected": privacy, "level_required": privacy, "permission_required": privacy, "request_too_long": office,
-             "secret_in_text": office, "answer_too_long": office, "limit_reached": office, "app_folder_configured": office, "app_needs_git": office,
+             "secret_in_text": office, "answer_too_long": office, "limit_reached": office, "low_quota": office, "app_folder_configured": office, "app_needs_git": office,
              "app_unavailable": "#apps", "bundle_scan_pending": "#pending", "bundle_scan_blocked": "#pending"}
     for language in ("en", "es"):
         texts = [row["text"] for _, row in out[language]]
@@ -533,7 +543,7 @@ def test_a_run_without_an_app_or_without_an_office_looks_as_before():
         asked: server.reads.filter((url) => url.endsWith("app-step")).length, focus: document.activeElement === document.body });
     """
     plain = page(body, server={"office": False})
-    office = page(body)
+    office = page(body, storage=kept(executorId="", phase="hand"))                    # the person said «by hand» when they started it
     old = page(body, server={"noStatus": True})                                       # a server without the route
     for out in (plain, office, old):
         assert out["office"] == out["form"] == 0 and out["disabled"] is True and out["box"] == 1
@@ -600,7 +610,7 @@ def test_what_happened_in_one_step_says_nothing_about_the_next_one():
       Object.assign(server, { texts: [{ title: "A mano", content: "Lo escribí yo.", provider: "me", model: "" }], changes: ["Más corto"], attempt: 2 });
       await has("todavía no empezó"); await settle(80); done({ first, buttons: buttons(), reasons: byClass("office-step-reason").length });
     """, storage=kept(phase="failed", reason="not_ready", attempt=None))
-    assert once["first"] and once["buttons"] == ["Empezar", "Hacerlo a mano", "Cancelar"] and once["reasons"] == 0
+    assert once["first"] and once["buttons"] == ["Empezar", "Hacerlo a mano", "Usar la versión anterior", "Copiar texto", "Cancelar"] and once["reasons"] == 0
 
 
 @needs_node
@@ -613,8 +623,8 @@ def test_a_second_window_learns_that_the_app_started_and_why_it_stopped():
       done({ told, hidden: reads() - before, delays: [...delays] });
     """, storage=kept(phase="known", stepId="write_draft"))
     assert out["told"] == ["Cancelar"] and out["hidden"] == 0 and 10_000 in out["delays"]
-    # The same in a window that knows no app (it shows the usual form) and in one that still says why the last try failed.
-    for app, before in (({"state": "idle"}, "Esperando"), (FAILED, "se detuvo")):
+    # The same in a window that knows no app (it asks who does it) and in one that still says why the last try failed.
+    for app, before in (({"state": "idle"}, "Elige quién lo hace"), (FAILED, "se detuvo")):
         told = page(r"""
           await show(); await has(__BEFORE__); await settle(100); const first = read();
           server.app = { state: "working", executor_id: "codex_cli", model: "gpt-6-luna", attempt: 1, started_at: new Date(Date.now() - 45000).toISOString() };
@@ -772,6 +782,194 @@ def test_a_run_cancelled_in_another_tab_reads_the_same_and_asks_the_same_office(
     assert out["hash"] == "#new/office/equipo-web" and out["asked"] == 1
 
 
+# --- what stays known, who does it, and the text of before -------------------------------------------------------------------
+
+ONE_CHANGE = {"attempt": 2, "texts": [TEXT], "changes": ["Más corto"]}
+LINKS_JS = r"""allElements(root).filter((n) => n.localName === "a" && hasClass(n, "office-step-link")).map((n) => [read(n), n.getAttribute("href")])"""
+
+
+@needs_node
+def test_what_this_browser_knows_of_a_job_is_ids_only_bounded_and_forgotten_when_it_ends():
+    refused = page(r"""await start(); await show(); await has("Falta tu permiso"); done({});""", server={"refuse": "permission_required"})
+    assert list(refused["storage"]) == [STORE] and "Explica" not in refused["storage"][STORE]
+    now = int(time.time() * 1000)
+    old = [["old", {"executorId": "codex_cli", "phase": "failed", "at": now - 40 * 86_400_000}]]
+    many = [[f"run-x{n}", {"executorId": "codex_cli", "phase": "failed", "at": now - 1000 + n}] for n in range(20)]
+    # Another tab wrote after this one had read: neither takes away what the other knows.
+    out = page(r"""
+      step.appStepRecord("run-1"); const other = JSON.parse(kept.get("multiagent.gui.office_step")); other.push(["other-tab", { executorId: "claude_cli", phase: "asked", at: Date.now() }]);
+      kept.set("multiagent.gui.office_step", JSON.stringify(other)); start(); await show(); await has("Lleva 4"); done({});
+    """, storage={STORE: json.dumps(old + many)})
+    ids = [run_id for run_id, _ in json.loads(out["storage"][STORE])]
+    assert len(ids) == 20 and ids[-2:] == ["other-tab", "run-1"] and "old" not in ids
+    # An ended job needs it no more, unless it says that something is missing: the program forgets that when it starts again.
+    ended = {"status": "completed", "texts": [TEXT]}
+    gone = page(r"""await show(); await has("Copiar texto"); await settle(120); done({ text: read() });""", storage=kept(phase="done", stepId="write_draft"), server=ended)
+    assert json.loads(gone["storage"][STORE]) == [] and "Listo." in gone["text"]
+    missing = page(r"""await show(); await has("Copiar texto"); await settle(120); done({ text: read() });""",
+                   storage=kept(phase="done", stepId="write_draft", needsInfo=True), server={**ended, "pause": False})
+    assert json.loads(missing["storage"][STORE])[0][0] == "run-1" and "le falta un dato" in missing["text"]
+    # What is kept there is not to be trusted: anything else in its place is as if there was nothing.
+    for junk in ("{", "7", '[["run-1"]]', '[["run-1", {"executorId": 5}], null]'):
+        assert page(r"""await show(); await has("Elige quién lo hace"); done({ asked: true });""", storage={STORE: junk})["asked"]
+
+
+@needs_node
+@pytest.mark.parametrize("status", [500, 503, 408, 429])
+def test_a_passing_error_of_the_program_is_not_news_about_the_app(status):
+    out = page(r"""
+      await show(); await has("Lleva"); await settle(80); server.broken = __STATUS__; await settle(300); const during = read(), buttonsNow = buttons();
+      server.broken = 0; server.deliver("Punto de acceso", "Es un aparato que reparte internet."); await has("Usar este texto"); done({ during, buttonsNow });
+    """.replace("__STATUS__", str(status)), server={"app": WORKING})
+    assert "está preparando tu texto" in out["during"] and "todavía no empezó" not in out["during"] and out["buttonsNow"] == ["Cancelar"]
+    # A page that is opened in that moment does not stay with an old idea either.
+    late = page(r"""await show(); await has("todavía no empezó"); server.broken = 0; await has("Lleva"); done({ buttons: buttons() });""",
+                storage=kept(phase="known", stepId="write_draft"), server={"app": WORKING, "broken": status})
+    assert late["buttons"] == ["Cancelar"]
+
+
+@needs_node
+def test_nobody_known_asks_who_does_it_instead_of_the_bare_form():
+    out = page(r"""
+      await show(); await has("Elige quién lo hace"); await waitUntil(() => buttons().includes("Codex"), 4000, "the apps: " + read()); await settle(80);
+      const card = { buttons: buttons(), text: bubbles().at(-1), fields: allElements(root).filter((n) => n.localName === "textarea").length, note: read(byClass("thread-inbox")[0]), asked: server.asked, posts: server.posts.length };
+      press("Antigravity"); await has("Lleva 4"); const at = document.activeElement;
+      done({ card, posts: server.posts.filter(([url]) => url.endsWith("app-step")), focus: hasClass(at, "office-step-now"), now: bubbles().at(-1) });
+    """)
+    card = out["card"]
+    assert card["buttons"] == ["Codex", "Antigravity", "Hacerlo a mano", "Cancelar"] and card["fields"] == 1 and card["posts"] == 0   # only the box
+    assert "fuera de este equipo" in card["text"] and "Se lo paso" not in card["text"] and "Primero elige arriba" in card["note"]
+    assert card["asked"] == [{"bundle": "equipo-web__redaccion-clara", "workflow_id": "draft", "executor_id": app} for app in ("codex_cli", "antigravity_cli")]
+    assert [body for _, body in out["posts"]] == [{"executor_id": "antigravity_cli", "model": None}, {"executor_id": "antigravity_cli", "model": None, "approval_id": "ap-1"}]
+    assert out["focus"] is True and out["now"].startswith("Redacción clara · Antigravity Antigravity está preparando")
+    english = page(r"""await show(); await waitUntil(() => buttons().includes("Codex"), 4000, "the apps"); done({ text: bubbles().at(-1), buttons: buttons() });""", language="en")
+    assert english["buttons"] == ["Codex", "Antigravity", "Do it by hand", "Cancel"] and "outside this computer" in english["text"]
+
+
+@needs_node
+def test_by_hand_opens_the_usual_form_and_can_go_back_to_choosing():
+    out = page(r"""
+      await show(); await waitUntil(() => buttons().includes("Codex"), 4000, "the apps"); press("Hacerlo a mano");
+      await waitUntil(() => byClass("office-step-form").length > 0, 4000, "the form"); await settle(80); const form = { buttons: buttons(), focus: hasClass(document.activeElement, "office-step-now") };
+      press("Cambiar quién lo hace"); await waitUntil(() => buttons().includes("Codex"), 4000, "the apps again"); await settle();
+      done({ form, back: byClass("office-step-form").length, focus: hasClass(document.activeElement, "office-step-now"), posts: server.posts.length });
+    """)
+    assert out["form"]["buttons"][0] == "Cambiar quién lo hace" and "Enviar respuesta" in out["form"]["buttons"] and out["form"]["focus"] is True
+    assert out["back"] == 0 and out["focus"] is True and out["posts"] == 0
+
+
+@needs_node
+@pytest.mark.parametrize("server,words,names,links", [
+    ({"level": "sensitive"}, "tus datos no salen a una app", [], [["Abrir Privacidad", "#offices/equipo-web"]]),
+    ({"level": None}, "todavía no tiene nivel de privacidad", [], [["Abrir Privacidad", "#offices/equipo-web"]]),
+    ({"allowed": False, "support": {"any": "permission_required"}}, "Falta tu permiso", [], [["Abrir Privacidad", "#offices/equipo-web"]]),
+    ({"support": {"any": "step_not_supported"}}, "Una app no puede hacer este trabajo", [], []),
+    ({"support": {"codex_cli": "app_needs_git"}}, "fuera de este equipo", ["Antigravity"], []),
+    ({"options": []}, "No hay ninguna app", [], [["Abrir Apps y modelos", "#apps"]]),
+])
+def test_only_the_apps_that_can_do_it_are_offered_and_by_hand_always(server, words, names, links):
+    out = page(r"""await show(); await has(__WORDS__); await settle(80); done({ buttons: buttons(), links: __LINKS__, text: bubbles().at(-1) });"""
+               .replace("__WORDS__", json.dumps(words)).replace("__LINKS__", LINKS_JS), server=server)
+    assert out["links"] == links and [name for name in out["buttons"] if not name.startswith("Abrir")] == [*names, "Hacerlo a mano", "Cancelar"]
+    assert "undefined" not in out["text"] and "_" not in out["text"]
+
+
+@needs_node
+def test_who_can_do_it_could_not_be_read_says_so_and_can_be_checked_again():
+    out = page(r"""
+      await show(); await has("No se pudieron comprobar"); const failed = buttons(); server.noOptions = false; press("Comprobar otra vez");
+      await waitUntil(() => buttons().includes("Codex"), 4000, "the apps"); await settle(); done({ failed, focus: hasClass(document.activeElement, "office-step-now"), buttons: buttons() });
+    """, server={"noOptions": True})
+    assert out["failed"] == ["Comprobar otra vez", "Hacerlo a mano", "Cancelar"] and out["buttons"][0] == "Codex" and out["focus"] is True
+
+
+@needs_node
+def test_advanced_mode_and_a_job_done_by_hand_keep_the_form():
+    body = r"""await show(); await waitUntil(() => allElements(root).filter((n) => n.localName === "textarea").length > 1 || read().includes("Esperando"), 4000, "the form"); await settle(120); done({ text: read(), reads: server.reads });"""
+    advanced = page(body, mode="advanced")
+    assert "Elige quién lo hace" not in advanced["text"] and not [url for url in advanced["reads"] if "composer" in url]
+    # The person wrote the text of before: the change they asked for is theirs too.
+    again = page(body, server={**ONE_CHANGE, "texts": [{**TEXT, "provider": "me", "model": ""}]})
+    assert "Elige quién lo hace" not in again["text"]
+
+
+@needs_node
+@pytest.mark.parametrize("language,use,copy,words", [("es", "Usar la versión anterior", "Copiar texto", "versión 1"), ("en", "Use the earlier version", "Copy text", "version 1")])
+def test_the_text_of_before_can_be_used_when_the_app_cannot_change_it(language, use, copy, words):
+    out = page(r"""
+      await show(); await waitUntil(() => buttons().includes(__USE__), 4000, "the way out: " + read()); const before = buttons(), first = primary();
+      press(__COPY__); await settle(); press(__USE__); await waitUntil(() => server.reason === "review", 4000, "the review"); await waitUntil(() => primary().length > 0 && buttons().length === 3, 4000, "the text"); await settle(80);
+      done({ before, first, copied, posts: server.posts, bubbles: bubbles(), buttons: buttons(), focus: hasClass(document.activeElement, "office-step-now") });
+    """.replace("__USE__", json.dumps(use)).replace("__COPY__", json.dumps(copy)), language=language,
+        server={**ONE_CHANGE, "app": {**FAILED, "attempt": 2, "reason": "limit_reached"}})
+    assert out["first"] == [out["before"][1]] and out["before"][3:5] == [use, copy] and len(out["before"]) == 6         # trying again is still the main one
+    assert out["copied"] == ["Punto de acceso\n\nEs un aparato que reparte internet sin cables."]
+    assert [url for url, _ in out["posts"]] == ["runs/run-1/human-submit"]
+    sent = out["posts"][0][1]
+    assert json.loads(sent["raw_response"]) == {"title": TEXT["title"], "content": TEXT["content"]}
+    assert sent["provider"] == "app:codex_cli" and sent["model"] == "gpt-6-luna" and words in sent["notes"] and "Codex" in sent["notes"]
+    assert len([row for row in out["bubbles"] if "Codex" in row and "Es un aparato que reparte" in row]) == 2      # signed by who wrote it
+    assert len(out["buttons"]) == 3 and out["focus"] is True                                              # it is in review again, for the person to decide
+
+
+@needs_node
+def test_the_text_of_before_is_offered_only_when_there_is_one_of_this_step():
+    names = r"""await show(); await waitUntil(() => primary().length > 0 && !read().includes("Viendo"), 4000, "the buttons"); await settle(60); done({ buttons: buttons() });"""
+    ready = page(names, storage=kept(phase="known", stepId="write_draft"), server=ONE_CHANGE)
+    assert ready["buttons"] == ["Empezar", "Hacerlo a mano", "Usar la versión anterior", "Copiar texto", "Cancelar"]
+    assert "Usar la versión anterior" not in page(names, server={"app": FAILED})["buttons"]
+    other = {"past": [{**TEXT, "step_id": "write_draft"}], "step": "publish", "app": {**FAILED, "step_id": "publish"}}
+    assert "Usar la versión anterior" not in page(names, server=other)["buttons"]
+    # A text that the person pasted has no app to name.
+    pasted = page(r"""await show(); await has("Intentar otra vez"); press("Usar la versión anterior"); await waitUntil(() => server.posts.length > 0, 4000, "it is sent"); await settle(); done({ posts: server.posts });""",
+                  server={**ONE_CHANGE, "texts": [{**TEXT, "provider": "external_output", "model": ""}], "app": {**FAILED, "attempt": 2}})
+    assert pasted["posts"][0][1]["provider"] == "human" and "Codex" not in pasted["posts"][0][1]["notes"]
+
+
+@needs_node
+@pytest.mark.parametrize("language,floor,words,first", [
+    ("es", "quota_below_launch_floor", ["más del 85 % usado (queda menos del 15 %)", "No se envió nada"], "Empezar de todos modos"),
+    ("en", "quota_below_launch_floor", ["more than 85 % used (less than 15 % left)", "Nothing was sent"], "Start anyway"),
+    ("es", "quota_below_pause_floor", ["más del 90 % usado (queda menos del 10 %)", "otra app"], "Intentar otra vez"),
+    ("en", "quota_below_pause_floor", ["more than 90 % used (less than 10 % left)", "another app"], "Try again"),
+])
+def test_little_quota_says_so_and_only_the_person_goes_on_with_it(language, floor, words, first):
+    out = page(r"""
+      await start(); await show(); await waitUntil(() => primary().includes(__FIRST__), 4000, "the button: " + read()); const text = bubbles().at(-1), names = primary();
+      press(__FIRST__); await settle(200); done({ text, names, links: __LINKS__, posts: server.posts.filter(([url]) => url.endsWith("app-step")).map(([, body]) => body), storage: kept.get("multiagent.gui.office_step") });
+    """.replace("__FIRST__", json.dumps(first)).replace("__LINKS__", LINKS_JS), language=language,
+        server={"refuse": "low_quota", "refuseMore": {"limit": {"code": "low_quota", "reason": floor}}})
+    assert all(word in out["text"] for word in words) and out["names"] == [first] and "Codex" in out["text"]
+    accepted = [bool(body.get("accept_quota_warning")) for body in out["posts"]]
+    if floor == "quota_below_launch_floor":
+        assert accepted == [False, True, True] and out["posts"][1]["accept_quota_warning"] is True        # with its own click
+    else:
+        assert accepted == [False, False] and out["links"] == [["Pedirlo de nuevo" if language == "es" else "Ask for it again", "#new/office/equipo-web"]]
+
+
+@needs_node
+def test_accepting_little_quota_once_is_not_accepting_it_for_ever():
+    out = page(r"""
+      await start(); await show(); await has("Empezar de todos modos"); press("Empezar de todos modos"); await waitUntil(() => server.gate, 4000, "the launch"); server.fail("timeout"); await has("Intentar otra vez");
+      press("Intentar otra vez"); await has("Empezar de todos modos"); done({ posts: server.posts.filter(([url]) => url.endsWith("app-step")).map(([, body]) => Boolean(body.accept_quota_warning)) });
+    """, server={"refuse": "low_quota", "refuseMore": {"limit": {"code": "low_quota", "reason": "quota_below_launch_floor"}}})
+    assert out["posts"] == [False, True, True, False]
+
+
+@needs_node
+def test_asking_again_opens_the_office_with_what_was_asked():
+    body = r"""
+      const { consumeFollowUpDraft } = await import(__THREAD_MODEL__); await show(); await has("Intentar otra vez");
+      const link = allElements(root).find((n) => n.localName === "a" && hasClass(n, "office-step-link")); link.emit("click", { target: link, currentTarget: link, button: 0, __KEYS__ });
+      done({ name: read(link), draft: consumeFollowUpDraft() });"""
+    failed = {"app": {**FAILED, "reason": "limit_reached"}}
+    out = page(body.replace("__KEYS__", ""), server=failed)
+    assert out["name"] == "Pedirlo de nuevo" and out["draft"] == {"fromRunId": "run-1", "projectName": "Pilot", "followUpText": "Explica en dos frases qué es un punto de acceso Wi-Fi",
+                                                                  "officeId": "equipo-web", "officeArea": "redaccion-clara"}
+    assert page(body.replace("__KEYS__", "ctrlKey: true"), server=failed)["draft"] is None                    # a new tab does not take it
+    assert page(body.replace("__KEYS__", ""), server={"app": {**FAILED, "reason": "app_unavailable"}})["draft"] is None   # that link goes elsewhere
+
+
 # --- what the buttons leave behind ------------------------------------------------------------------------------------------
 
 @needs_node
@@ -925,7 +1123,7 @@ EDGE_PAGE = """<!doctype html><html lang="es"><meta charset="utf-8"><meta name="
   __SERVER__
   const root = document.getElementById("root");
   setCurrentMode("simple");
-  window.show = (config, language, help) => { render(null, root); sessionStorage.clear(); setLanguage(language); document.documentElement.dataset.help = help;
+  window.show = (config, language, help) => { render(null, root); sessionStorage.clear(); localStorage.clear(); setLanguage(language); document.documentElement.dataset.help = help;
     if (config.app) config.app.started_at = new Date(Date.now() - 83000).toISOString();
     window.server = makeServer(config); window.fetch = window.server.fetch; window.copied = [];
     navigator.clipboard.writeText = async (text) => { window.copied.push(text); };

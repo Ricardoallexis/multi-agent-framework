@@ -141,6 +141,21 @@ export function writeNewSessionMode(mode) {
   writeStored(NEW_SESSION_MODE_KEY, mode === "single" ? "single" : "orchestrator");
 }
 
+// OFA-T19A: which app does each job of an office and how its last request went, as [run id, record] pairs of ids and reasons, never
+// a text. office-step.js decides what is worth keeping; here only something that is a list comes back.
+const OFFICE_STEPS_KEY = "multiagent.gui.office_step";
+
+export function readOfficeSteps() {
+  try {
+    const value = JSON.parse(readStored(OFFICE_STEPS_KEY) || "[]");
+    return Array.isArray(value) ? value : [];
+  } catch (_) { return []; }
+}
+
+export function writeOfficeSteps(records) {
+  writeStored(OFFICE_STEPS_KEY, JSON.stringify(records));
+}
+
 // GUI5-T27: «New session» opens again on the project folder chosen last. Only the folder's id is kept, never its path; the
 // start screen looks the id up in the server's list, so a folder taken off the list is forgotten. "" forgets the choice.
 const NEW_SESSION_FOLDER_KEY = "multiagent.gui.new-session-folder";

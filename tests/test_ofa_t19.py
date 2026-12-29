@@ -22,6 +22,15 @@ START_CODE = "synthetic-start-code"
 CODEX = {"id": "codex_cli", "kind": "app", "enabled": True, "available": True, "selectable": True, "models": ["gpt-6"]}
 CLAUDE = {**CODEX, "id": "claude_cli", "models": []}
 COPILOT = {**CODEX, "id": "copilot_cli", "models": ["gpt-6-luna", "gpt-6"]}
+# Antigravity, with a quota for the Gemini models and another for the others, as the server measured them.
+def agy(gemini: float, others: float = 80) -> dict:
+    left = min(gemini, others)
+    floor = "quota_below_pause_floor" if left < 10 else "quota_below_launch_floor"
+    return {**CODEX, "id": "antigravity_cli", "models": ["gemini-4-argon", "claude-opus-5-5"], "warning": {"reason": floor, "remaining_percent": left, "resets_at": None} if left < 15 else None,
+            "quota": {"windows": [{"window": window, "group": group, "used_percent": 100 - value, "resets_at": None}
+                                  for group, value in (("Gemini Models", gemini), ("Claude and GPT models", others)) for window in ("five_hour", "weekly")]}}
+
+
 OLLAMA = {"id": "ollama", "kind": "local", "enabled": True, "available": True, "selectable": True}
 GEMINI = {"id": "gemini", "kind": "cloud", "enabled": True, "available": True, "selectable": True}
 
@@ -36,8 +45,10 @@ DOUBLE = r"""
   const privacy = () => ({ office: office.id, local_only: false, cloud: { allowed: W.allowed, source: "person" }, note: [], areas: office.areas.map(({ id }) => {
     const allowed = id in W.own ? W.own[id] : W.allowed;
     return { id, data_class: levelOf(id), cloud: { allowed, source: id in W.own ? "person" : "default" }, cloud_effective: levelOf(id) === "non_sensitive" && allowed }; }) });
-  const supportOf = (bundle) => { const area = privacy().areas.find((item) => bundle.endsWith("__" + item.id));
+  // `apps`: why one app cannot work in the folder of the program, whatever its permission.
+  const supportOf = (bundle, app) => { const area = privacy().areas.find((item) => bundle.endsWith("__" + item.id));
     const reason = !area.data_class ? "level_required" : area.data_class !== "non_sensitive" ? "area_protected" : area.cloud_effective ? "" : "permission_required";
+    if (W.apps?.[app] && ["", "permission_required"].includes(reason)) return { supported: false, step_id: W.support.step_id, reason: W.apps[app] };
     return reason ? { supported: false, step_id: W.support.step_id, reason } : W.support; };
   const stepOf = (mode) => ({ step_id: W.support.step_id, status: mode === "human_guided" ? "human_guided" : "selected", model: mode === "human_guided" ? null : W.models[0], model_options: W.models,
     profile_id: "default", profile_options: [], level_options: [], mode_options: [], effort_options: ["low", "medium", "high"], effort: "medium" });
@@ -48,7 +59,7 @@ DOUBLE = r"""
     if (url === "/gui/api/runs/preview") return W.preview_error ? refuse(409, "invalid_state")
       : reply({ steps: [], missing_inputs: [], empty_optional_inputs: [], routing: { steps: W.steps ? W.steps(body) : [stepOf(body.execution_mode)],
           catalog_models: [{ id: "local_default", provider: "ollama" }, { id: "gemini-4", provider: "gemini" }] } });
-    if (url === "/gui/api/app-step/support") return reply(supportOf(query.get("bundle")));
+    if (url === "/gui/api/app-step/support") return reply(supportOf(query.get("bundle"), query.get("executor_id")));
     if (url === "/gui/api/runs" && method === "POST") return reply({ id: "run-1" });
     if (url === "/gui/api/runs" && W.runs) return reply(W.runs);
     if (url === "/gui/api/runs/run-1") return reply({ id: "run-1", status: "waiting_human", bundle: "bakery__menu", waiting: { reason: "execute_step", step_id: W.support.step_id, attempt: 1 } });
@@ -363,7 +374,7 @@ def test_every_reason_has_one_sentence_and_when_nothing_prevents_it_it_is_ready(
       const cases = { ready: {}, reading: { row: null, reading: true }, failed: { row: null, failed: true }, choose: { row: null }, nobody: { row: null, nobody: true }, unsent: { unsent: true },
         previewing: { previewing: true }, preview_error: { previewError: { code: "x" } }, no_preview: { routing: null }, support_loading: { support: { data: null, error: null, loading: true } },
         ask: { support: no("permission_required") }, protected: { support: no("area_protected") }, level: { support: no("level_required") }, unsupported: { support: no("step_not_supported") },
-        long: { support: no("area_too_long") }, something_new: { support: no("other_reason") }, two_steps: { routing: { steps: [step, { ...step, step_id: "b" }] } },
+        long: { support: no("area_too_long") }, git: { support: no("app_needs_git") }, folder: { support: no("app_folder_configured") }, something_new: { support: no("other_reason") }, two_steps: { routing: { steps: [step, { ...step, step_id: "b" }] } },
         two_steps_ask: { routing: { steps: [step, { ...step, step_id: "b" }] }, support: no("permission_required") },
         skipped: { routing: { steps: [{ step_id: "b", skipped: true, status: "will_skip" }, step, { step_id: "c", function: "copy", status: "function" }] } },
         first_skipped: { routing: { steps: [{ ...step, skipped: true, status: "will_skip" }, { ...step, step_id: "b" }] } }, files: { fileToolsMissing: true } };
@@ -379,7 +390,7 @@ def test_every_reason_has_one_sentence_and_when_nothing_prevents_it_it_is_ready(
             assert state["reason"].endswith((".", "…")), (name, state)
         if name != "files":                                    # that sentence was there before: it names the setting that is missing
             assert "_" not in state["reason"], (name, state)
-    assert all(out[name]["who"] for name in ("choose", "protected", "level", "unsupported", "long", "something_new", "two_steps", "two_steps_ask", "first_skipped"))
+    assert all(out[name]["who"] for name in ("choose", "protected", "level", "unsupported", "long", "git", "folder", "something_new", "two_steps", "two_steps_ask", "first_skipped"))
 
 
 @needs_node
@@ -415,6 +426,97 @@ def test_checking_again_keeps_the_focus_in_the_summary():
       console.log(JSON.stringify([there, document.activeElement === summary()]));
     """, options=[CODEX], fail={"app-step/support": {"network": True}})
     assert out == [True, True]
+
+
+@needs_node
+def test_little_quota_is_the_one_of_the_chosen_model():
+    out = node(ROWS + """
+      i.setLanguage("es");
+      const low = (option, model = "") => { const row = at([option]).find((item) => item.id === option.id);
+        const state = o.startState({ row, model, area: "Menú", routing: { steps: [{ step_id: "a" }] }, support: { data: { supported: true, step_id: "a", reason: "" } } });
+        return [state.ready, state.low || state.reason, state.who]; };
+      const [some, least, plenty] = OPTIONS;
+      console.log(JSON.stringify({ some: low(some), gemini: low(some, "gemini-4-argon"), other: low(some, "claude-opus-5-5"), least: low(least), least_other: low(least, "claude-opus-5-5"),
+        plenty: low(plenty), unmeasured: low({ ...some, quota: null }), codex: low(app("codex_cli")) }));
+    """.replace("OPTIONS", json.dumps([agy(12), agy(8.04), agy(70)])))
+    assert out["some"] == out["gemini"] == out["unmeasured"] and out["some"][0] is True and out["some"][2] is False
+    assert "Antigravity tiene poca cuota: 88 % usado (queda 12 %)." in out["some"][1] and "«Empezar de todos modos»" in out["some"][1]
+    assert out["least"][0] is False and out["least"][2] is True and "Antigravity casi no tiene cuota: 92 % usado (queda 8 %)." in out["least"][1]
+    for name in ("other", "least_other", "plenty", "codex"):
+        assert out[name] == [True, "", False], name
+
+
+@needs_node
+@pytest.mark.parametrize("language, words, button", [("es", "Antigravity tiene poca cuota: 88 % usado (queda 12 %).", "Empezar de todos modos"),
+                                                     ("en", "Antigravity has little quota: 88 % used (12 % left).", "Start anyway")])
+def test_with_little_quota_the_summary_says_so_and_only_its_own_button_goes_on(language, words, button):
+    out = kit("""
+      await open(2, "#new/office/bakery", { lang: __LANG__ }); click(area("Menú")); await send("Sopa y pan"); await ready(); await waitUntil(() => Boolean(named(__BUTTON__)) && !named(__BUTTON__).disabled, 5000, "the button: " + words(summary()));
+      const before = { text: words(summary()), buttons: buttons(), sent: sent().length }; stay();
+      click(named(__BUTTON__)); await waitUntil(() => posts("/gui/api/runs/run-1/app-step").length === 2, 5000, "the app: " + sent().join(" "));
+      console.log(JSON.stringify({ before, app: posts("/gui/api/runs/run-1/app-step").map((call) => call.body) }));
+    """.replace("__LANG__", json.dumps(language)).replace("__BUTTON__", json.dumps(button)), options=[agy(12)])
+    before = out["before"]
+    assert words in before["text"] and before["buttons"][0] == button and before["sent"] == 0
+    assert not {"Empezar", "Start"} & set(before["buttons"]) and not [said for said in [*READY_WORDS, "Ready."] if said in before["text"]]
+    asked = {"executor_id": "antigravity_cli", "model": None, "accept_quota_warning": True}
+    assert out["app"] == [asked, {**asked, "approval_id": "ap-app"}]
+
+
+@needs_node
+def test_with_almost_no_quota_it_does_not_start_and_another_can_be_chosen():
+    out = kit("""
+      await open(); await choose("Antigravity (agy)"); click(area("Menú")); await send("Sopa y pan"); await ready(); await settled();
+      const least = [line(), buttons()]; if (startButton()) click(startButton()); await pause(80); const none = sent().length;
+      await choose("Codex"); await settled(); await canStart(); stay(); click(startButton());
+      await waitUntil(() => posts("/gui/api/runs/run-1/app-step").length === 2, 5000, "the app");
+      console.log(JSON.stringify({ least, none, app: posts("/gui/api/runs/run-1/app-step")[0].body }));
+    """, options=[CODEX, agy(8)])
+    assert "Antigravity casi no tiene cuota: 92 % usado (queda 8 %)." in out["least"][0] and out["none"] == 0
+    assert out["least"][1] == ["Empezar (off)", "Comprobar otra vez", "Cambiar quién lo hace", "Cambiar"]
+    assert out["app"] == {"executor_id": "codex_cli", "model": None}                       # a quota that was not little is not accepted
+
+
+@needs_node
+def test_little_quota_is_read_again_when_the_model_changes_or_the_person_asks():
+    out = kit("""
+      await wants("Sopa y pan"); const least = line();
+      const reads = () => calls.filter((call) => call.path.includes("composer/options")).length, before = reads();
+      click(named("Comprobar otra vez")); await settled(); const again = [reads() > before, line(), document.activeElement === summary()];
+      click(chip()); await pause(); const model = byId("ns-who-model"); model.value = "claude-opus-5-5"; model.emit("change", { target: model, currentTarget: model });
+      await canStart(); const other = [line(), buttons()[0]]; stay(); click(startButton());
+      await waitUntil(() => posts("/gui/api/runs/run-1/app-step").length === 2, 5000, "the app");
+      console.log(JSON.stringify({ least, again, other, app: posts("/gui/api/runs/run-1/app-step")[0].body }));
+    """, options=[agy(8)])
+    assert "queda 8 %" in out["least"] and out["again"] == [True, out["least"], True]
+    assert out["other"] == ["Todo listo. Nada empieza hasta que toques «Empezar».", "Empezar"]      # the group of that model has enough
+    assert out["app"] == {"executor_id": "antigravity_cli", "model": "claude-opus-5-5"}
+
+
+@needs_node
+@pytest.mark.parametrize("reason, words", [("app_needs_git", "git"), ("app_folder_configured", "carpeta")])
+def test_an_app_that_cannot_work_in_this_folder_says_so_before_starting(reason, words):
+    out = kit("""
+      await open(); await choose("Codex"); click(area("Menú")); await send("Sopa y pan"); await ready(); await settled();
+      const codex = { line: line(), text: words(summary()), buttons: buttons() }; if (startButton()) click(startButton()); await pause(80); const none = sent().length;
+      await choose("Claude"); await settled(); const claude = [line(), buttons()];
+      await choose("Codex"); await settled(); const again = line();
+      console.log(JSON.stringify({ codex, none, claude, again, asked: calls.filter((call) => call.path.includes("app-step/support")).map((call) => new URLSearchParams(call.path.split("?")[1]).get("executor_id")) }));
+    """, options=[CODEX, CLAUDE], apps={"codex_cli": reason}, allowed=False)
+    codex = out["codex"]
+    assert codex["line"].startswith("Todavía no se puede empezar. Codex ") and words in codex["line"] and "_" not in codex["line"] and out["none"] == 0
+    assert codex["buttons"] == ["Empezar (off)", "Cambiar quién lo hace", "Cambiar"] and "¿Permitirlo" not in codex["text"]      # no permission for what cannot work
+    assert out["claude"][1] == ["Permitir en esta oficina", "Ahora no", "Cambiar"] and out["again"] == codex["line"]
+    assert out["asked"] == ["codex_cli", "claude_cli", "codex_cli"]                       # each app is asked about, and only when it is chosen
+
+
+@needs_node
+def test_what_changed_in_the_folder_stops_the_click():
+    out = kit("""
+      await wants("Sopa y pan"); await canStart(); W.apps = { codex_cli: "app_needs_git" }; click(startButton()); await settled();
+      console.log(JSON.stringify([line(), sent()]));
+    """, options=[CODEX])
+    assert "git" in out[0] and out[1] == []
 
 
 # --- starting --------------------------------------------------------------------------------------------------------------
@@ -620,8 +722,10 @@ def test_by_hand_uses_no_app_and_no_model():
       click(startButton());
       await waitUntil(() => location.hash.includes("run-1"), 5000, "the run");
       await pause(80);
-      console.log(JSON.stringify({ text, tick, run: posts("/gui/api/runs")[0].body, preview: posts("/gui/api/runs/preview").at(-1).body, app: calls.filter((call) => call.path.includes("app-step")).length }));
-    """, options=[], models=["gemini-4"])
+      const known = (await import(__STEP__)).appStepRecord("run-1");
+      console.log(JSON.stringify({ text, tick, known, run: posts("/gui/api/runs")[0].body, preview: posts("/gui/api/runs/preview").at(-1).body, app: calls.filter((call) => call.path.includes("app-step")).length }));
+    """.replace("__STEP__", json.dumps((JS / "office-step.js").as_uri())), options=[], models=["gemini-4"])
+    assert out["known"]["executorId"] == "" and out["known"]["phase"] == "hand"             # so its page does not ask again who does it
     assert "Tú escribirás el texto de Menú. No participa ninguna app ni modelo." in out["text"] and out["tick"] == 0      # nothing real to confirm
     assert out["run"]["execution_mode"] == "human_guided" and out["run"]["routing_preferences"] == {} and "step_modes" not in out["run"]
     assert out["preview"]["routing_preferences"] == {} and out["app"] == 0

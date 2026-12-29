@@ -544,6 +544,7 @@ export default {
     "more": [
       "Nada empieza antes de tocar este botón: «Lanzar», o «Empezar» en una oficina.",
       "El resumen dice antes quién lo hace. Un modelo real pide marcar una casilla; una app de una oficina pide tu permiso la primera vez.",
+      "Si a una app le queda poca cuota, el botón dice «Empezar de todos modos»: el trabajo se puede cortar a la mitad.",
       "Al empezar, el chat sigue el avance."
     ]
   },

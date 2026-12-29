@@ -34,6 +34,8 @@ export function officeOf(bundle) {
 
 const stepEntries = (entries) => entries.filter((entry) => entry.kind === "step");
 export const lastExecutor = (entries) => stepEntries(entries).at(-1)?.executor || null;
+// A person wrote a text of this run: what is asked next is theirs too, so nobody has to choose again who does it.
+export const byPerson = (entries) => stepEntries(entries).some(({ executor }) => executor?.kind === "human" && !appIdOf(executor));
 
 // The app this run works with: what the server says now, else what this tab started, else who wrote the last text.
 export function knownApp({ server, record, entries }) {
@@ -60,6 +62,10 @@ function newestFailure({ at, server, record }) {
   const remote = server?.state === "failed" ? server : null;
   return local && !(remote && (local.reason === "app_running" || Date.parse(remote.started_at) > local.at)) ? local : remote;
 }
+
+// An error of the program itself (it starts, it is busy or it broke) says nothing about the app: it is read again, as when the
+// connection is lost.
+export const isPassing = (failure) => !failure?.status || failure.status >= 500 || [408, 429].includes(failure.status);
 
 // The click of this attempt was spent, but this page lost its request (it was loaded again, or the connection was cut), and the server
 // still says nothing: it checks the installed apps first. The page waits a while for that news.
@@ -123,6 +129,14 @@ export function chatItems(entries, view) {
   return items;
 }
 
+// The text of before, handed in again by the person as it was: it stays signed by who wrote it, and the note says who chose it. A
+// text that was pasted has no author this route may name.
+export function earlierBody({ entry, title, content, version }) {
+  const { provider = "", model = "" } = entry.executor || {}, appId = appIdOf(entry.executor), count = version || 1;
+  return { raw_response: JSON.stringify({ title, content }), provider: provider && provider !== "external_output" ? provider : "human", model: model || "",
+    notes: appId ? t("thread.office.earlier_note", { count, app: appName(appId) }) : t("thread.office.earlier_note_hand", { count }) };
+}
+
 export function elapsedText(ms) {
   const seconds = Math.max(0, Math.floor(ms / 1000));
   return seconds < 60 ? t("thread.office.elapsed_s", { count: seconds }) : t("thread.office.elapsed_m", { count: Math.floor(seconds / 60) });
@@ -130,7 +144,7 @@ export function elapsedText(ms) {
 
 // One sentence with a way out for each reason, and at most one link. A code nobody knows gets the general sentence, never the code.
 const LINKS = { area_protected: "privacy", level_required: "privacy", permission_required: "privacy", app_unavailable: "apps", bundle_scan_pending: "pending", bundle_scan_blocked: "pending",
-  request_too_long: "office", secret_in_text: "office", answer_too_long: "office", limit_reached: "office",
+  request_too_long: "office", secret_in_text: "office", answer_too_long: "office", limit_reached: "office", low_quota: "office",
   app_folder_configured: "office", app_needs_git: "office" };
 const PLAIN = ["step_not_supported", "area_too_long", "app_running", "waiting_turn", "timeout", "invalid_output", "run_changed",
   "user_click_required", "not_ready", "connection_lost", "bundle_scan_running"];
@@ -140,7 +154,9 @@ export function reasonView(reason, { app, area, officeId = "", limit = null, cau
   const known = Object.hasOwn(LINKS, reason) || PLAIN.includes(reason);
   const data = { app, area: area || t("thread.office.this_area") };
   const reset = reason === "limit_reached" ? resetText(limit?.resets_at) : "";
+  const least = reason === "low_quota" && limit?.reason === "quota_below_pause_floor";
   const text = reason === "user_click_required" && NO_SESSION.includes(cause) ? t("thread.office.reason.no_session", data)
+    : least ? t("thread.office.reason.low_quota_least", data)
     : reset ? t("thread.office.reason.limit_reached_at", { ...data, reset }) : t("thread.office.reason." + (known ? reason : "other"), data);
   const place = known ? LINKS[reason] : "";
   const href = ["apps", "pending"].includes(place) ? routeHref(place) : !officeId ? "" : place === "privacy" ? routeHref("offices", officeId)
