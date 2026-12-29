@@ -1178,7 +1178,7 @@ def test_starting_over_out_of_the_offices_keeps_the_text_that_waits_in_one():
       await held();
       await go("#new", true, { mode: "advanced" }); await waitUntil(() => !box().disabled, 5000, "the box"); await pause(150);
       await send("Escribe una carta"); await waitUntil(() => Boolean(byClass("ns-suggest")), 5000, "the cards"); await pause(60);
-      click(named(t("new_session.start_over"))); await pause(100);
+      click(named(t("chat_switch.plus_clear"))); await pause(100);
       const cleared = said().length;
       await go("#new/office/bakery", true);
       console.log(JSON.stringify({ cleared, asks: asks(), box: box().value }));
@@ -1314,7 +1314,7 @@ def test_leaving_an_office_leaves_its_name_too():
       const project = async (name) => {
         saveFollowUpDraft({ fromRunId: "run-1", projectName: name, followUpText: "Ordena las entregas", officeId: "bakery", officeArea: "" });
         mount("#new/office/bakery", { mode: "advanced" });
-        await waitUntil(() => box()?.value === "Ordena las entregas", 5000, "the text"); await pause(100);
+        await waitUntil(() => box()?.value === "Ordena las entregas" && !box().disabled, 5000, "the text"); await pause(300);      // UX-T34: the second time the text is there at once
         await go("#new");
         await send("Escribe una carta"); await waitUntil(() => Boolean(byClass("ns-suggest")), 5000, "the cards"); await pause(60);
         click(allElements(byClass("ns-suggest")).find((item) => item.localName === "button" && hasClass(item, "ns-card")));

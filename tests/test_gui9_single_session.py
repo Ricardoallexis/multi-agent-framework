@@ -375,7 +375,7 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
         chat: Array.from(byClass(root, "ns-thread").childNodes).map((node) => node.textContent).join(" | "),   // GUI5-T39a: the plain words are the app's bubbles in the chat
         box: Boolean(byClass(root, "ns-composer")), typing: byId(root, "ns-composer-input").disabled,
         text: byId(root, "ns-composer-input").value }};
-      const restart = allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === t("new_session.start_over"));
+      const restart = allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === t("chat_switch.plus_clear"));
       click(restart);
       await waitUntil(() => !byClass(root, "ns-executor-tracking"), 5000, "start over");
       const after = {{ typing: byId(root, "ns-composer-input").disabled, text: byId(root, "ns-composer-input").value }};
@@ -480,7 +480,7 @@ def test_the_follow_up_note_shows_on_the_welcome_only_and_goes_once_the_executor
       seen.card = Boolean(byClass(root, "ns-confirm"));
       seen.launches = calls.filter((call) => call.path === "/gui/api/executors/launch").length;
       seen.launched = note();
-      click(buttonNamed(root, t("new_session.start_over")));
+      click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitUntil(() => !byClass(root, "ns-executor-tracking"), 5000, "start over");
       seen.restarted = note();
       console.log(JSON.stringify(seen));

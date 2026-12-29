@@ -49,6 +49,7 @@ VIEW_FILES += ["team-thread.js", "team-card.js"]   # CHT-T05: the chat thread of
 VIEW_FILES += ["command-palette.js", "customize.js"]   # GUI3-T07: Ctrl+K and «Personalizar»
 VIEW_FILES += ["plan-thread.js"]   # CHT-T06: the chat thread of a plan proposal, its decision and its messages
 VIEW_FILES += ["document-card.js"]   # ARR3-T06: the «Documento» card of a completed run
+VIEW_FILES += ["fresh-chat.js"]   # UX-T34: «Fresh chat», beside the title of a chat
 VIEW_FILES += ["packages.js"]      # PAQ-T02: the «Paquetes» view; packages-model.js draws nothing
 VIEW_FILES += ["plan-draft.js"]   # ARR3-T02: the plan draft card of «Nueva sesión»
 VIEW_FILES += ["start.js"]         # INI-T03: «Inicio»; start-model.js draws nothing
@@ -77,6 +78,7 @@ EXPECTED_EXEMPT = Counter({
 DYNAMIC_TOPICS = {
     '"field."+item.name': None,
     '"open."+summary.source': {"open.claude", "open.codex", "open.copilot"},
+    "topic": {"chat.clear", "chat.restart"},   # fresh-chat.js: one button for the chat of an app and for the chat of an office
     "entry.topic": None,    # right-panel.js: the help key an extension gave to registerSlot (extensions are checked by check_extensions)
 }
 

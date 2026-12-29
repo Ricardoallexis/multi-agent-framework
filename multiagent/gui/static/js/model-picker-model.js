@@ -64,6 +64,9 @@ function choice(row) {
   };
 }
 
+// UX-T34: why an app cannot start now, in the words of its row in the menu; "" when it can.
+export const connectionReason = (row) => (row ? choice(row).reason || "" : "");
+
 export function buildModelPicker(payload, selectedId = null) {
   const rows = Array.isArray(payload?.connections) ? payload.connections : [];
   const byId = new Map(rows.map((row) => [row.id, row]));
@@ -161,12 +164,12 @@ export function orderedPickerGroups(groups) {
 }
 
 // UX-T33: the levels of the effort control, as executorPanel (new-session-model.js) or whoEffort (office-chat-model.js) builds them:
-// only the ones the chosen model has. `tag` is the small text beside the name: the recommended one, while another is in use, or that
-// the app has not been seen to accept it (EXA-T20b).
+// only the ones the chosen model has. `tag` is the small text beside the name: the recommended one, while another is in use. That an
+// app has not been seen to accept a level (EXA-T20b) is one line under them all (effort-control.js, UX-T34).
 export function effortRows(efforts) {
   const list = Array.isArray(efforts) ? efforts : [];
-  return list.map((item) => ({ ...item, tag: item.unverified ? t("new_session.effort_unverified")
-    : item.value === "medium" && !item.checked && list.length > 1 ? t("new_session.effort_recommended") : "" }));
+  return list.map((item) => ({ ...item, tag: item.value === "medium" && !item.checked && !item.unverified && list.length > 1
+    ? t("new_session.effort_recommended") : "" }));
 }
 
 // EXA-T26: the short names of Claude's families are ids in lower case; every other id is shown as it is.

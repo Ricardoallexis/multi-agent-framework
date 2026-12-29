@@ -305,7 +305,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       }};
       render(null, root);
 
-      // 5. Draft was consumed once: remounting #new starts blank; terminal run without project leaves project empty.
+      // 5. The draft was consumed once and is now the unsent text of #new, which waits there (UX-T34); terminal run without project leaves project empty.
       render(html`<${{NewSession}} token="fake" mock=${{true}} />`, root);
       await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-composer-input")), 5000, "remounted #new");
       const remountedDraft = allElements(root).find((node) => node.id === "ns-composer-input")?.value || "";
@@ -389,6 +389,6 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
     assert "Kitchen" in data["prefilled"]["where"]
     assert "run-1" not in data["prefilled"]["nsText"] and "weekly_menu" not in data["prefilled"]["nsText"]
     assert data["prefilled"]["postCount"] == 0
-    assert data["remountedDraft"] == ""
+    assert data["remountedDraft"] == "Add Friday snacks"
     assert data["noProjDraft"] == "Retry without project"
     assert data["noProjSelect"] == ""

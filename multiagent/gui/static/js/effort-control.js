@@ -17,6 +17,7 @@ export function EffortControl({ id, efforts = [], note = "", disabled = false, h
         onClick=${() => (item.checked ? onConfirm?.(item.value) : onChoose(item.value))} />
       <span>${item.label}</span>${item.tag && html`<small>${item.tag}</small>`}
     </label>`)}</div>
+    ${efforts.some((item) => item.unverified) && html`<p class="ns-effort-help ns-effort-untried">${t("new_session.effort_unverified")}</p>`}
     <p class="ns-effort-note" role="status">${note}</p>
   </fieldset>`;
 }

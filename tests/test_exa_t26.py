@@ -74,8 +74,9 @@ def test_the_chosen_name_reaches_the_app_and_no_name_leaves_the_app_its_own(worl
 # --- the page --------------------------------------------------------------------------------------------------------
 
 @needs_node
-@pytest.mark.parametrize("lang, own", [("en", "App's default"), ("es", "Modelo de la app")])
-def test_the_menu_starts_with_the_model_of_the_app_and_offers_the_four(lang, own):
+@pytest.mark.parametrize("lang, own, which", [("en", "App's default", "The one you set in the app"),
+                                              ("es", "Modelo de la app", "El que tienes puesto en la app")])
+def test_the_menu_starts_with_the_model_of_the_app_and_offers_the_four(lang, own, which):
     out = scene(OPTIONS + """
       api.connections = [claude, codex(5)];
       api.executors = [claudeOptions(), ...codexOptions()];
@@ -99,7 +100,7 @@ def test_the_menu_starts_with_the_model_of_the_app_and_offers_the_four(lang, own
       render(null, root);
     """.replace("LANG", json.dumps(lang)))
     assert out["start"] == ["Claude · Normal", f"Claude · {own} · Normal"]
-    assert out["shown"] == [["", True, own], ["opus", False, "Opus"], ["sonnet", False, "Sonnet"], ["haiku", False, "Haiku"],
+    assert out["shown"] == [["", True, own + which], ["opus", False, "Opus"], ["sonnet", False, "Sonnet"], ["haiku", False, "Haiku"],
                             ["fable", False, "Fable"]]
     assert out["chosen"] == "Sonnet · Normal" and out["model"] == "sonnet" and out["effort"] == "medium"
 

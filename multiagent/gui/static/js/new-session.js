@@ -11,9 +11,10 @@ import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/ht
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { readRenewing } from "./renewing-read.js";
 import { launchWithClick } from "./launch-click.js";
-import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
+import { LAUNCH_TASK_MAX, buildContextChoices, parseClearCommand, slashCommand, switchBlock } from "./chat-switch-model.js";
+import { CARD_KEY, chatKey, keepText, keptText, newChatKey, takeNewText } from "./kept-text.js";   // UX-T34
 import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
-  sameSwitchChoice, saveSwitchLink, stopOldWait, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
+  sameSwitchChoice, saveSwitchLink, stopOldWait, switchAppReady, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
 import { ContinuedNote, PreviousChatFold, SwitchMark, followChatLinks, personMessage } from "./chat-switch.js";   // GUI5-T65
 import { consumeUnsentMessage, rememberSwitchApp, rememberStopWaitingFailure, rememberUnsentMessage, switchAppOf } from "./chat-switch.js";   // GUI5-T67
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
@@ -60,6 +61,7 @@ import {
 } from "./new-session-model.js";
 import { AREA_TAG_ID, AREAS_ID, AreaTag, OfficeAreas, OfficeHeader } from "./office-chat.js";   // OFA-T17
 import { LaunchError, OfficeStart, OfficeSummary, WhoMenu } from "./office-chat.js";   // OFA-T19
+import { FreshChat } from "./fresh-chat.js";   // UX-T34
 import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn,
   writtenSoFar } from "./office-chat-model.js";
 import { HAND_ROW, MODEL_ROW, allowApps, appChoice, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
@@ -194,17 +196,28 @@ function TrackClock({ started }) {
 // the new one: `earlier(answer)` says so, and the stop waits for the new one too. Only an answer to a stop sent once that POST
 // ended is taken as it is, so what the person confirmed never goes on after «Stop».
 const STOP_RETRY_MS = 300;
-function StopRun({ taskId, token, onStopped, chain = false, starting = null, earlier = null }) {
+// UX-T34: `round` is the control of the box: a square in the place of «↑» while the app works, with its question above it.
+function StopRun({ taskId, token, onStopped, chain = false, starting = null, earlier = null, round = false }) {
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const posting = useRef(false);
   const yes = useRef(null);
+  const trigger = useRef(null);
+  const close = () => { setConfirming(false); if (round) trigger.current?.focus?.(); };
   // The trigger leaves when the question opens: the focus moves to the first answer so keyboard and screen-reader users keep their place.
   useEffect(() => { if (confirming) yes.current?.focus?.(); }, [confirming]);
+  // UX-T34: the answer that was used leaves with the question, so the focus waits on the button until the box takes it.
+  const answered = useRef(false);
+  useEffect(() => {
+    if (!round || confirming || busy || !answered.current) return;
+    answered.current = false;
+    if (lostFocus()) trigger.current?.focus?.({ preventScroll: true });
+  }, [confirming, busy]);
   const stop = async () => {
     if (posting.current) return;
     posting.current = true;
+    answered.current = true;
     setBusy(true);
     setError(null);
     try {
@@ -229,20 +242,27 @@ function StopRun({ taskId, token, onStopped, chain = false, starting = null, ear
       setBusy(false);
     }
   };
-  return html`<div class="ns-stop">
-    ${!confirming && html`<div class="ns-stop-actions">
-      <button type="button" class="btn secondary" disabled=${busy} aria-expanded="false"
-        ...${helpFor("chat.executor_launch", { scope: "stop" })} onClick=${() => { setError(null); setConfirming(true); }}>${t("new_session.stop")}</button>
+  const open = () => { setError(null); setConfirming(!confirming); };
+  return html`<div class=${"ns-stop" + (round ? " ns-stop-round" : "")} onKeyDown=${(event) => {
+      if (!round || !confirming || event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault(); close();
+    }}>
+    ${round && html`<button type="button" ref=${trigger} class="btn ns-send" title=${t("new_session.stop")} disabled=${busy}
+      aria-expanded=${confirming ? "true" : "false"} ...${helpFor("chat.executor_launch", { scope: "stop" })}
+      onClick=${open}><span class="sr-only">${t("new_session.stop")}</span><span class="ns-stop-mark" aria-hidden="true"></span></button>`}
+    ${!round && !confirming && html`<div class="ns-stop-actions">
+      <button type="button" class="btn secondary small" disabled=${busy} aria-expanded="false"
+        ...${helpFor("chat.executor_launch", { scope: "stop" })} onClick=${open}>${t("new_session.stop")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="stop" />
     </div>`}
     ${confirming && html`<div class="ns-stop-confirm" role="group" aria-label=${t(chain ? "new_session.chain_stop_confirm" : "new_session.stop_confirm")}>
       <p>${t(chain ? "new_session.chain_stop_confirm" : "new_session.stop_confirm")}</p>
       <div class="ns-stop-actions">
-        <button type="button" class="btn" ref=${yes} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-yes" })}
+        <button type="button" class="btn small" ref=${yes} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-yes" })}
           onClick=${stop}>${t("new_session.stop_yes")}</button>
         <${Help} topic="chat.executor_launch" compact=${true} scope="stop-yes" />
-        <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-cancel" })}
-          onClick=${() => setConfirming(false)}>${t("new_session.cancel")}</button>
+        <button type="button" class="btn secondary small" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "stop-cancel" })}
+          onClick=${close}>${t("new_session.cancel")}</button>
         <${Help} topic="chat.executor_launch" compact=${true} scope="stop-cancel" />
       </div>
     </div>`}
@@ -931,9 +951,9 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false,
-  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null, onSwitch = null, menuTop = null, tag = null }) {
-  // GUI5-T62: a folder that cannot be reached stops every message, not «/clear» in the chat of an app (it sends nothing).
-  const onSubmit = folderBlocked ? (value) => { if (executorActive && parseClearCommand(value)) submitTask(value); } : submitTask;
+  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null, clearHint = "", menuTop = null, tag = null }) {
+  // GUI5-T62: a folder that cannot be reached stops every message, not «/clear» where the box takes it (it sends nothing).
+  const onSubmit = folderBlocked ? (value) => { if ((executorActive || onClear) && parseClearCommand(value)) submitTask(value); } : submitTask;
   // UX-T07: simple mode has no mode select (the office decides the mode), plain names in «＋», and the board project only
   // with an office chosen (only the Coordinator uses it).
   const simpleBox = currentMode() === "simple";
@@ -949,7 +969,10 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
   const plusStarters = showStarters && !simpleBox;
   const extras = (Array.isArray(extraMenu) ? extraMenu : []).map((entry) => ({ topic: "chat.box_menu", ...entry }));
-  const menuAvailable = Boolean(menuTop) || allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0 || Boolean(onClear) || Boolean(onSwitch);
+  const menuAvailable = Boolean(menuTop) || allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0;
+  // UX-T34: «/» shows the one command of a chat; Enter, «↑» or a click on it run it. A folder that is gone does not stop it.
+  const command = onClear && !disabled ? slashCommand(task) : "";
+  const runOrSend = (value) => onSubmit(command || value);
   const ghost = suggestion && !task && !disabled ? suggestion : "";
   useEffect(() => {
     const box = textarea.current;
@@ -984,9 +1007,11 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
       ${officeControl}
       ${modeSelect}
     </div>`}
-    <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
+    <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); runOrSend(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label></div>
     ${tag}
+    ${command && html`<button type="button" class="ns-slash" ...${helpFor("chat.composer")} onClick=${() => { textarea.current?.focus?.({ preventScroll: true }); onSubmit(command); }}>
+      <strong>${command}</strong> <span>${clearHint || t("chat_switch.clear_command")}</span></button>`}
     <textarea id="ns-composer-input" ref=${(node) => { textarea.current = node; if (inputRef) inputRef.current = node; }}
       class=${expanded ? "ns-composer-expanded" : ""} rows=${2} maxlength=${maxLength} value=${task} placeholder=${ghost || placeholder} disabled=${disabled}
       data-suggestion=${ghost || null}
@@ -996,7 +1021,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
           event.preventDefault(); onTask(ghost); return;
         }
         if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
-          event.preventDefault(); if (!event.repeat) onSubmit(event.currentTarget.value);
+          event.preventDefault(); if (!event.repeat) runOrSend(event.currentTarget.value);
         }
       }}></textarea>
     ${overLimit && !expanded && html`<button type="button" class="ns-composer-expand"
@@ -1023,12 +1048,6 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
           ${extras.map((entry) => html`<button key=${entry.id} type="button" disabled=${Boolean(entry.disabled)} ...${helpFor(entry.topic, { scope: "decision-" + entry.id })}
             onClick=${() => { setMenuOpen(false); entry.run(); }}>${entry.label}</button>
           <${Help} topic=${entry.topic} compact=${true} scope=${"decision-" + entry.id} />`)}
-          ${onSwitch && html`<button type="button" ...${helpFor("chat.switch")}
-            onClick=${() => { setMenuOpen(false); onSwitch(); }}>${t("chat_switch.plus_switch")}</button>
-            <${Help} topic="chat.switch" compact=${true} />`}
-          ${onClear && html`<button type="button" ...${helpFor("chat.clear")}
-            onClick=${() => { setMenuOpen(false); onClear(); }}>${t("chat_switch.plus_clear")}</button>
-            <${Help} topic="chat.clear" compact=${true} />`}
           ${allowExecutor && html`<button type="button" disabled=${executorActive && !simpleBox} ...${helpFor("chat.executor_launch")}
             onClick=${() => { setMenuOpen(false); onExecutor(); }}>${simpleBox
               ? t(executorActive ? "new_session.use_model_instead" : "new_session.use_app_instead") : t("new_session.use_executor")}</button>
@@ -1198,7 +1217,9 @@ export function SingleSession({
       edit();
     }
   };
-  const check = async () => {
+  const clear = () => { onTaskChange(""); setConfirmReal(false); setConfirmCloud(false); edit(); };
+  const check = async (value) => {
+    if (!ready && !busy && parseClearCommand(typeof value === "string" ? value : task)) { clear(); return; }   // UX-T34: as in every chat
     if (ready || !task.trim() || !selected || busy || folderBlocked) return;   // a second «↑» or Enter never launches
     setBusy(true); setError(null);
     try {
@@ -1222,6 +1243,8 @@ export function SingleSession({
       });
       attempt.current = { fingerprint: "", key: "" };
       if (onLaunched) onLaunched();
+      onTaskChange("");
+      keepText(newChatKey(), "");                    // UX-T34: it was sent, so «New chat» opens empty the next time
       location.hash = threadHref(run.id);
     } catch (failure) { setError(asError(failure)); setBusy(false); }
   };
@@ -1326,7 +1349,7 @@ export function SingleSession({
       officeControl=${officeControl} modelControl=${modelControl} modelHelp=${html`<${Help} topic="chat.single_model" compact=${true} />`}
       project=${project} projects=${projects} onProject=${onProject}
       onExecutor=${() => onSwitchExecutor("", task)} onForm=${onForm} showProject=${projects.length > 0}
-      allowExecutor=${!(simple && noApp)}
+      allowExecutor=${!(simple && noApp)} onClear=${clear} clearHint=${t("chat_switch.clear_command_here")}
       sendControl=${html`<${ComposerSendButton} type="submit" disabled=${ready || busy || !task.trim() || !selected || folderBlocked}
         label=${t("new_session.review_and_launch")} topic="chat.single_task" />`}
       sendHelp=${html`<${Help} topic="chat.single_task" compact=${true} />`} />
@@ -2311,13 +2334,14 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   </div>`;
 }
 
-function ReportCard({ result, token }) {
+// UX-T34: an app that only asks something ends as «blocked»; its questions are right below, so no verdict is shown (`asking`).
+function ReportCard({ result, token, asking = false }) {
   const [viewer, setViewer] = useState(null);
   const risks = Array.isArray(result?.risks) ? result.risks.filter((value) => typeof value === "string" && value.trim()) : [];
   const paths = Array.isArray(result?.paths) ? result.paths.filter((value) => typeof value === "string" && value.trim()) : [];
   const usage = result?.usage && typeof result.usage === "object" && !Array.isArray(result.usage)
     ? Object.entries(result.usage).filter(([key, value]) => key && (typeof value === "string" || typeof value === "number")) : [];
-  const verdict = typeof result?.verdict === "string" ? result.verdict : "";
+  const verdict = typeof result?.verdict === "string" && !asking ? result.verdict : "";
   if (!verdict && !risks.length && !paths.length && !usage.length) return null;
   const read = async (path) => {
     const url = reportArtifactUrl(path, result.task_id);
@@ -2468,7 +2492,7 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
   const choice = (item) => html`<label key=${item.value || "app-default"} class="ns-executor-choice">
     <input type="radio" name="ns-executor-model-choice" data-kind="model" data-value=${item.value}
       checked=${item.checked} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => choose("model", item.value)} />
-    <span>${displayKnownModel(item.label)}</span>
+    <span>${displayKnownModel(item.label)}</span>${!item.value && html`<small>${t("new_session.app_model_help")}</small>`}
   </label>`;
   const modelView = panelModels(panelRow?.panel.models);   // EXA-T20d: the models the app confirmed, and the ones it has not
   const refusedLevels = chosenRow?.panel.refused || [];
@@ -2574,7 +2598,7 @@ function ClearedNotice({ notice }) {
 // SES-T04: an executor is chosen and reviewed separately from the model-only ask_once flow.
 // GUI5-T30: the same screen as the single session with a model. The executors, the model and the effort live in the pill's
 // popover. The tracking card names the state and the last attempt in plain words; the raw values stay under «Technical
-// details» (open by default in advanced mode). The box stays; «Start over» clears the screen after a launch.
+// details» (open by default in advanced mode). The box stays; «Fresh chat» clears the screen after a launch.
 // GUI5-T38: «Where» shows what a send approves (app · model · effort · quota · folder and its permission), and «↑» or Enter is
 // the approval: the text moves to the person's bubble, the box empties and the launch starts with the same body, token and
 // `confirmed: true` as «Approve and launch». The card still comes first, with one line per reason, when the task can edit the
@@ -2613,7 +2637,7 @@ function SingleExecutorSession({
   // UX-T16b: the chat goes on in the same task. The text of the next follow-up (its own box state: a reopened chat has no
   // draft), the follow-up waiting for its confirmation card, the person's bubble before the status has it, the refused resume
   // ({reason, text}), the «busy»/«not ready» line, and the folder and app facts the confirmation reads (last, as above).
-  const [followText, setFollowText] = useState("");
+  const [followText, setFollowText] = useState(() => (reopenId ? keptText(chatKey(reopenId)) : ""));   // UX-T34: what was not sent
   const [followDraft, setFollowDraft] = useState(null);
   const [followSent, setFollowSent] = useState(null);
   const [resumeIssue, setResumeIssue] = useState(null);
@@ -2778,7 +2802,7 @@ function SingleExecutorSession({
   }, [reopenId, token]);
 
   // GUI5-T39b: from the click the address is this chat's own («#new/exec/<task id>»), put there without "hashchange", so
-  // nothing on the screen moves and a reload opens this same chat. «Start over», a refused launch and leaving this screen
+  // nothing on the screen moves and a reload opens this same chat. «Fresh chat», a refused launch and leaving this screen
   // for another one at the same address give «#new» back. Once the person goes to another address, the address is theirs.
   useEffect(() => {
     if (reopenId) return;
@@ -2886,7 +2910,7 @@ function SingleExecutorSession({
   // name. And the text of a retry that found the first message already sent, which waits in the box of this chat.
   const switchRetry = useRef(null);
   // GUI5-T80: the questions of the app about its last answer. `questionConfirm` is the card that waits while its message is
-  // confirmed: whatever closes that confirmation without a send (cancel, «Start over», another chat) answers it «not sent».
+  // confirmed: whatever closes that confirmation without a send (cancel, «Fresh chat», another chat) answers it «not sent».
   const questionConfirm = useRef(null);
   const settleQuestion = (sent) => { const settle = questionConfirm.current; questionConfirm.current = null; settle?.(sent); };
   const questionWait = useRef(null);   // {message, settle}: answers sent before this chat read its folder and its app
@@ -2904,6 +2928,27 @@ function SingleExecutorSession({
   useEffect(() => { if (questionConfirm.current && confirmAbout.current !== questionAbout) setFollowDraft(null); }, [questionAbout]);
   const [unsent] = useState(() => consumeUnsentMessage(reopenId));
   useEffect(() => { if (unsent) { setFollowText(unsent); setFoundFirst({ kept: true }); } }, []);
+  // UX-T34: going to another section and back does not lose what was written: the box, or the card that asks before it sends. The
+  // answers to an app's questions and a text the page wrote are not kept. At once: a message that was sent never comes back.
+  const [goingOn, setGoingOn] = useState("");      // the message that goes on with a chat whose app was stopped or failed
+  // After «Yes, stop» the round button leaves too: the box takes the focus as soon as it can be written in, once, and only when the
+  // person has not moved it.
+  const goingNow = useRef(false);
+  const boxAfterStop = useRef(false);
+  useEffect(() => {
+    const node = boxAfterStop.current ? composerInput() : null;
+    if (!node || node.disabled) return;
+    boxAfterStop.current = false;
+    if (lostFocus()) node.focus?.({ preventScroll: true });
+  }, [stopped, tracking.data]);
+  const keepable = followDraft !== null ? followDraft : followText === t("chat_switch.better_summary_request") ? "" : followText;
+  useLayoutEffect(() => { if (linkedId) keepText(chatKey(linkedId), questionConfirm.current ? "" : keepable); }, [linkedId, keepable]);
+  const cardKept = useRef(false);                  // only this screen forgets the text of its own card: another one may still take it
+  useLayoutEffect(() => {
+    const open = !reopenId && ready && !launched;
+    if (open || cardKept.current) keepText(CARD_KEY, open ? sentTask : "");
+    cardKept.current = open;
+  }, [ready, launched, sentTask]);
   useEffect(() => (linkedId ? followChatLinks(linkedId, token, (links) => setChatLinks((shown) => ({ chatId: linkedId,
     links: links || (shown.chatId === linkedId ? shown.links : []) }))) : undefined), [linkedId, linkedStarted, token]);
   // UX-T33: some apps say their models with their quota, so the list is read again when the server ends that reading.
@@ -2955,7 +3000,8 @@ function SingleExecutorSession({
     if (posting.current || cutGuard.current) return false;
     switchReads.current += 1;
     if (!switchNow.current) return true;
-    const next = closedSwitchText(switchNow.current, { box: followText, takes: canFollow, max: FOLLOW_UP_MAX, request: boxRequest });
+    const next = closedSwitchText(switchNow.current, { box: followText, takes: canFollow || canGoOn, max: canFollow ? FOLLOW_UP_MAX : LAUNCH_TASK_MAX,
+      request: boxRequest });
     switchKept.current = next.kept;
     if (next.box !== followText) setFollowText(next.box);
     drawSwitch(null);
@@ -2996,7 +3042,7 @@ function SingleExecutorSession({
       || { id: folderId, name: "", path: "", available: false, unknown: !listed, removed: Boolean(listed) };
     if (connectionRead.status === "fulfilled") setSwitchConnections(connectionRead.value);
     const rows = (connectionRead.status === "fulfilled" ? connectionRead.value : appsRead)?.connections || [];
-    drawSwitch(joinSwitchRead(switchNow.current, { context, folder: place, error: failed,
+    drawSwitch(joinSwitchRead(switchNow.current, { context, folder: place, error: failed, appsUnread: connectionRead.status !== "fulfilled",
       connection: rows.find((item) => item.id === target.id) || null }));
   }
 
@@ -3051,6 +3097,32 @@ function SingleExecutorSession({
     });
   }
 
+  // UX-T34: the app was stopped, or it failed, and the person writes again: the same app, model and effort go on in a linked chat
+  // that receives the whole conversation (or its summary, when it is too long). Nothing more is asked unless a first message would
+  // ask too, the old chat still waits for its quota, the app cannot start now, or one of them could not be read: then the card stays
+  // and says it.
+  async function goOn(text) {
+    if (posting.current || cutGuard.current || goingNow.current) return;   // Enter and a click before the next draw are one message
+    goingNow.current = true;
+    setGoingOn(text);
+    setLimitNotice(null);
+    setChoiceInfoOpen(false);
+    drawSwitch(openSwitchCard({ id: chatApp.executorId, model: chatApp.model, effort: chatApp.effort }, text));
+    try {
+      await readSwitchContext();
+      const read = switchNow.current;
+      const whole = read?.context && buildContextChoices({ context: read.context, message: read.message }).choices.find((item) => item.id === "full");
+      if (whole && !whole.disabled) patchSwitch({ mode: "full" });
+      const card = switchNow.current;
+      if (leftChat.current || !card || card.error || card.context?.hold || card.mode === "none" || !switchCanSend(card) || !switchAppReady(card)
+        || switchReasons(card, choices.find((item) => item.id === card.id)).length > 0) return;
+      await sendSwitch();
+    } finally {
+      goingNow.current = false;
+      if (!leftChat.current) setGoingOn("");
+    }
+  }
+
   // GUI5-T67: sends a switch and goes to its chat. When the connection is cut it asks what GUI5-T73 asks: two reads of the new
   // task (readAfterCut), «Check again» while it cannot be read, and the same name for the next try while there is no task. «Check
   // again» comes back here with the failure it had instead of a launch, so it posts nothing. It needs no screen (launchSwitch).
@@ -3094,6 +3166,7 @@ function SingleExecutorSession({
       if (original !== null && original.trim() !== body.task && personMessage(original, null, true).trim() !== message) rememberUnsentMessage(newId, message);
       writeNewSessionExecutor((retry && seen?.request?.executor_id) || card.id);
       if (onLaunched) onLaunched(true);
+      keepText(chatKey(pending.oldId), "");         // UX-T34: it was sent
       publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: id });
       if (!leftChat.current) {                     // who went somewhere else stays there
         leftChat.current = true;
@@ -3114,6 +3187,7 @@ function SingleExecutorSession({
       else if (error.cut && error !== retry?.error) switchRetry.current = { ref, app, task: body.task, linked: !pending.separate, error };
       if (leftChat.current) return false;
       setCutPending(null);
+      if (error.details?.limit) setLimitNotice(buildLimitNotice(error.details.limit, connections));
       const ofChat = error.ofLink || pending.separate;           // what the old chat refuses comes with the link or with the launch
       if (ofChat && error.code === "chat_changed") patchSwitch({ error: t("chat_switch.chat_changed"), reread: true });
       else if (ofChat && error.code === "data_not_allowed") readSwitchContext();
@@ -3572,9 +3646,9 @@ function SingleExecutorSession({
   // otherwise this send is the approval and the launch starts now.
   function send(value) {
     // GUI5-T62: «/clear» goes first: below, any text may be the answer to a review. It is never sent.
-    const entered = typeof value === "string" ? value : canFollow ? followText : task;
+    const entered = typeof value === "string" ? value : canFollow || canGoOn ? followText : task;
     if (switchCard || cutGuard.current) return;
-    if (parseClearCommand(entered)) { clearChat({ draft: "", notice: true }); return; }
+    if (parseClearCommand(entered)) { keepText(chatKey(followId || reopenId), ""); clearChat({ draft: "", notice: true }); return; }
     if (canFollow) {   // UX-T16b: the box of a finished chat sends a follow-up (the same approval rules as the first send)
       const followUp = (typeof value === "string" ? value : followText).trim();
       if (!followUp) { decisionHub.current?.enter(); return; }   // GUI5-T49: Enter alone confirms the review line that waits
@@ -3588,6 +3662,7 @@ function SingleExecutorSession({
       else postFollow(followUp, "resume", false);
       return;
     }
+    if (canGoOn) { if (entered.trim() && entered.trim().length <= LAUNCH_TASK_MAX) goOn(entered.trim()); return; }   // UX-T34
     const text = typeof value === "string" ? value : task;
     if (text.trim() && !choiceReady && readingApps && !launched) setEarly(true);   // GUI5-T70: nothing is sent, and the chat says why
     if (!text.trim() || !choiceReady || busy || ready || launched || posting.current) return;
@@ -3599,12 +3674,13 @@ function SingleExecutorSession({
     else post(text, false);
   }
 
-  // GUI5-T62: the one way to a clean chat with the same app, model, effort and folder: «/clear», «Empty this chat» and «Start
-  // over» (GUI5-T30; without the notice). A reopened chat, or one whose launch POST is still open, gives its place to a new
+  // GUI5-T62: the one way to a clean chat with the same app, model, effort and folder: «/clear» and «Fresh chat» (UX-T34),
+  // and the links to a new session (without the notice). A reopened chat, or one whose launch POST is still open, gives its place to a new
   // screen (NewSession.startFreshChat); any other is emptied here. Nothing is stopped and the old chat stays at its address.
   function clearChat({ draft = "", notice = true } = {}) {
     const oldId = followId || reopenId;
     if (!oldId && !run && !launched) { retryLaunch.current = null; onTaskChange(""); setEarly(false); return; }
+    if (oldId && draft) keepText(chatKey(oldId), "");      // UX-T34: the text goes with the person; it is not left in both chats
     const block = switchBlock({ taskState, attempt: tracking.data?.task?.attempt, chain: tracking.data?.chain, review: tracking.data?.review });
     const working = !stoppedNow && (busy || posting.current || (Boolean(block) && tracking.data?.chain?.stop !== "quota_warning"));
     if (reopenId || busy || posting.current) {
@@ -3673,10 +3749,12 @@ function SingleExecutorSession({
   const endedBadly = tracking.data?.task?.state === "failed" || Boolean(failureKind)
     || ["failed", "quota_exhausted", "permission_blocked", "blocked_open_session", "timeout", "cancelled",
       "secret_review_required"].includes(attemptOutcome);
-  const failedAttempt = endedBadly && !chainAttempt;
+  // UX-T34: an attempt that was cancelled did not fail: the person stopped it (or it was closed with the program).
+  const stoppedAttempt = attemptOutcome === "cancelled" && !failureKind && !chainAttempt && ["paused", "cancelled"].includes(taskState);
+  const failedAttempt = endedBadly && !chainAttempt && !stoppedAttempt;
   const attemptText = chainAttempt === "answer" ? t("new_session.track_answer")
     : attemptOutcome && !(endedBadly && chainAttempt) ? executorOutcomeText(attemptOutcome) : "";
-  const taskEnded = TRACK_FINAL_STATES.includes(taskState) || failedAttempt;
+  const taskEnded = TRACK_FINAL_STATES.includes(taskState) || failedAttempt || stoppedAttempt;
   const failureText = failedAttempt ? errorText({ code: "executor_failure", details: { failure_kind: failureKind || "other" } }) : "";
   const sessionLinks = {
     claude_cli: "claude", codex_cli: "codex", copilot_cli: "copilot", antigravity_cli: "antigravity",
@@ -3686,6 +3764,10 @@ function SingleExecutorSession({
   const switchExcluded = Boolean(tracking.data?.review?.reviews || tracking.data?.review?.analyzes);
   const firstRun = Boolean(run) && !launched;      // GUI5-T64: this chat's first launch, with its POST still open
   const switchBlocked = switchBlock({ taskState, attempt: tracking.data?.task?.attempt, chain: tracking.data?.chain, review: tracking.data?.review });
+  // UX-T34: a chat that ended without an answer to follow (stopped, failed, or accepted) takes one more message too: goOn().
+  const canGoOn = Boolean(launched) && Boolean(chatRequest?.executor_id) && !canFollow && !busy && !ready && !goingOn && followDraft === null && !resumeShown
+    && !roundText && !switchExcluded && !switchBlocked && ["paused", "failed", "cancelled", "accepted"].includes(taskState);
+  const takesMore = canFollow || canGoOn;
   const chainStops = chainRunning(tracking.data?.chain) || tracking.data?.chain?.stop === "quota_warning";
   // GUI5-T64: why the pill changes nothing. A chat the server found busy a moment ago says it with the reason it gave.
   const choiceReason = switchExcluded ? t("new_session.chat_choice_locked") : BLOCKED_KEYS[switchBlocked || choiceInfoOpen]
@@ -3788,14 +3870,14 @@ function SingleExecutorSession({
   const stoppedNow = Boolean(stopped) && stopped.id === followId && !(run?.clickedAt >= stopped.at);   // a follow-up after it runs again
   const attemptLine = run || launched ? executorTrackLine({ task: trackTask, launch: launched?.launch || null,
     failed: failureText, clickedAt: run?.clickedAt ?? null, now: Date.now(), usage: tracking.data?.latest_result?.usage,
-    progress: tracking.data?.progress ?? null }) : null;
+    progress: tracking.data?.progress ?? null, folder: Boolean(chatRequest ? chatRequest.folder_id : folder) }) : null;
   // GUI5-T60: the turn waits for the person at the warning; once accepted it works, also before the server says «running».
   const baseLine = attemptLine && chainAttempt === "answer" ? { phase: "waiting", text: t("new_session.track_answer"), clock: "" }
     : attemptLine && chainAttempt && taskState === "paused" ? { phase: "working", text: t("new_session.track_working"), clock: "" } : attemptLine;
   // EXA-T22: after «Yes, stop» the line says «Stopped» until a new follow-up; the task is as the route left it (paused).
   const trackLine = followReceipt?.taskId === followId && (trackTask?.attempt ?? 0) <= followReceipt.attempt
     ? { phase: "other", text: t("new_session.resume_pending"), clock: "" }
-    : baseLine && stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)
+    : baseLine && (stoppedAttempt || (stoppedNow && ["working", "stalled", "approval", "other"].includes(baseLine.phase)))
       ? { phase: "other", text: t("new_session.stopped"), clock: "" } : baseLine;
   const stoppable = Boolean(followId) && taskState === "running" && !stoppedNow && ["working", "stalled", "approval"].includes(trackLine?.phase);
   const canRegisterSession = !taskEnded && !stoppedNow && (stoppable || ["working", "stalled", "approval"].includes(trackLine?.phase));
@@ -3813,7 +3895,7 @@ function SingleExecutorSession({
     request: ownMessage(typeof chatRequest?.objective === "string" ? chatRequest.objective : sentTask) };
   const showOffer = (next) => setOfferUi((prev) => (prev?.text === next?.text && prev?.menu === next?.menu && prev?.hint === next?.hint ? prev : next));
   // GUI5-T58: it answers with the status it read (null when the read failed); a status just read by the caller is only shown.
-  // GUI5-T68: a read asked by a chat the person left («Start over» with its review still open) paints nothing in the next one.
+  // GUI5-T68: a read asked by a chat the person left («Fresh chat» with its review still open) paints nothing in the next one.
   statusReads.current.chat = followId;
   const refreshAfterAccept = (known = null) => {
     const turn = statusReads.current.asked + 1;
@@ -3831,7 +3913,7 @@ function SingleExecutorSession({
   let answerBubble = null;
   if (answer) {
     answerBubble = { id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
-      <${ReportCard} key=${answer.ref} result=${answer} token=${token} />
+      <${ReportCard} key=${answer.ref} result=${answer} token=${token} asking=${questionBatch.asked} />
       <${ChatQuestions} key=${answer.ref + ":questions"} batch=${questionBatch} app=${followAppName} stuck=${Boolean(liveIssue?.fromCard)} hidden=${followDraft !== null}
         onSend=${sendQuestion} onWrite=${() => { settleWait(false); questionBatch.write(); closeSwitch(); setTimeout(() => composerInput()?.focus?.(), 0); }} />
       <${AcceptOffer} key=${answer.ref + ":accept" + (questionBatch.recovered ? "-again" : "")} taskId=${followId} state=${taskState} token=${token} simple=${simple}
@@ -3876,15 +3958,11 @@ function SingleExecutorSession({
       body: html`<span class="ns-track-state" key=${trackLine.phase + (trackLine.step || "")}>${trackLine.announce || trackLine.text}</span>${trackLine.announce
         ? html`<span class="ns-track-tokens" aria-hidden="true">${trackLine.text.slice(trackLine.announce.length)}</span>` : null}${trackStarted !== null
         ? html`<${TrackClock} started=${trackStarted} />` : null}` });
-    // EXA-T22: «Stop» is the next piece of the app's line, not a child of the announced node (screen readers keep hearing the state alone).
-    if (stoppable) {
-      thread.push({ id: "stop", role: "bot", className: "ns-stop-line", body: html`<${StopRun} key=${followId} taskId=${followId} token=${token}
-        chain=${chainRunning(chain)} onStopped=${() => { setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />` });
-    }
   }
+  if (goingOn) thread.push({ id: "going-on", role: "user", text: goingOn });
   // The plain «Status» and «Last attempt» lines a failed (or paused) run showed in simple mode stay, as a small bubble
   // under the app's (advanced mode has them in the card): only the session links and «waiting for the session» moved.
-  if (simple && launched && !notSent && ["failed", "other"].includes(trackLine?.phase) && (tracking.data?.task || attemptOutcome)) {
+  if (simple && launched && !notSent && !stoppedAttempt && ["failed", "other"].includes(trackLine?.phase) && (tracking.data?.task || attemptOutcome)) {
     thread.push({ id: "detail", role: "bot", className: "ns-track-detail", body: html`
       ${tracking.data?.task && trackLine.phase !== "other" && html`<span class="ns-track-line">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</span>`}
       ${attemptOutcome && html`<span class="ns-track-line">${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</span>`}` });
@@ -3908,8 +3986,10 @@ function SingleExecutorSession({
   const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
   // The page (main.js) draws the h2 unless this is simple mode or a chat opened from its address, so there is always one.
   const ownHeading = simple || Boolean(reopenId);
+  // UX-T34: a clean chat with the same app and folder is one button beside the title (it was in «＋», and «Start over» at the end).
+  const freshChat = launched || run ? () => clearChat({ draft: followDraft !== null ? followDraft : unsentText() || task }) : null;
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
-    <div class="ns-intro">
+    <div class=${"ns-intro" + (freshChat ? " ns-intro-chat" : "")}>
       ${chatTitle
         ? ownHeading ? html`<h2 class="ns-title" title=${chatTitle}>${chatTitle}</h2>`
           : html`<h3 class="ns-title" title=${chatTitle}>${chatTitle}</h3>`
@@ -3917,6 +3997,7 @@ function SingleExecutorSession({
           : html`<h3 class="ns-title">${t("new_session.single_executor_session")}</h3>`}
       ${welcome && html`<${HomeMark} />`}
       ${!reopenId && !launched && !run && html`<p class=${simple ? "sr-only" : "ns-lead"}>${t("new_session.single_executor_lead")}</p>`}
+      ${freshChat && html`<${FreshChat} topic="chat.clear" disabled=${Boolean(goingOn)} onClick=${freshChat} />`}
     </div>
     ${(launched || run) && tracking.data?.task && html`<${ChatContext} key=${followId} token=${token} connections=${connections}
       facts=${{ appId: chatApp.executorId, appName: followAppName, task: tracking.data.task, chain,
@@ -3961,9 +4042,9 @@ function SingleExecutorSession({
           onClick=${(event) => { event.preventDefault(); startOver(); }}>${t("new_session.exec_new_session")}</a>
         <${Help} topic="chat.restart" compact=${true} scope="apply-new" />`}
     </div>`}
-    ${switchCard && html`<${ChatSwitchCard} card=${switchCard} source=${followAppName}
+    ${switchCard && !goingOn && html`<${ChatSwitchCard} card=${switchCard} source=${followAppName}
       target=${executorLabels[switchCard.id] || choices.find((item) => item.id === switchCard.id)?.label || chatAppName(switchCard.id)}
-      sameApp=${switchCard.id === chatApp.executorId} simple=${simple} choice=${choices.find((item) => item.id === switchCard.id)} busy=${busy}
+      sameApp=${switchCard.id === chatApp.executorId} sameModel=${sameSwitchChoice({ executorId: switchCard.id, model: switchCard.model }, chatApp)} simple=${simple} choice=${choices.find((item) => item.id === switchCard.id)} busy=${busy}
       stopReview=${switchCard.blocked === "chain_active" && chainStops && html`<${StopRun} taskId=${followId} token=${token} chain=${true}
         onStopped=${() => { refreshAfterAccept().then(() => readSwitchContext()); }} />`}
       levels=${switchLevels} onEffort=${chooseSwitchEffort} onChange=${patchSwitch} onSend=${sendSwitch} onClose=${() => closeSwitch()} onReread=${() => readSwitchContext()}
@@ -4026,35 +4107,33 @@ function SingleExecutorSession({
     </div>`}
     ${firstRun && choiceInfoOpen && choiceNote}
     ${launched && choiceInfoOpen && html`${choiceNote}`}
-    ${launched && html`<div class="ns-tools">
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
-        onClick=${startOver}>${t("new_session.start_over")}</button>
-      <${Help} topic="chat.restart" compact=${true} />
-    </div>`}
     ${clearNotice && html`<${ClearedNotice} notice=${clearNotice} />`}
     ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
     ${foundFirst?.kept && followText && !switchCard && html`<p class="ns-cut-first muted small" role="status">${t("new_session.cut_first_sent")}</p>`}
-    ${switchCard ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${canFollow || foundFirst?.kept ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { if (!value) retryLaunch.current = null; updateTask(value); edit(); } }}
-      onSubmit=${send} disabled=${canFollow ? questionBatch.locked : ready || busy || Boolean(launched) || followDraft !== null}
-      label=${t("new_session.task")} placeholder=${questionBatch.locked ? t("chat_questions.locked") : canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
-      rows=${5} maxLength=${canFollow ? FOLLOW_UP_MAX : 4000} executorActive=${true}
+    ${switchCard && !goingOn ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${goingOn ? "" : takesMore || foundFirst?.kept ? followText : task} onTask=${(value) => { if (takesMore) setFollowText(value); else { if (!value) retryLaunch.current = null; updateTask(value); edit(); } }}
+      onSubmit=${send} disabled=${canFollow ? questionBatch.locked : canGoOn ? false : Boolean(goingOn) || ready || busy || Boolean(launched) || followDraft !== null}
+      label=${t("new_session.task")} placeholder=${questionBatch.locked ? t("chat_questions.locked") : takesMore ? t("new_session.follow_up_placeholder", { app: followAppName })
+        : stoppable || goingOn ? t("new_session.working_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
+      rows=${5} maxLength=${canFollow ? FOLLOW_UP_MAX : LAUNCH_TASK_MAX} executorActive=${true}
       mode="single" onMode=${onMode} folderControl=${foundFirst ? null : folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${asServerHas && !choiceParts.length ? null : executorControl}
       modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
       project=${project} projects=${projects} onProject=${onProject}
-      showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && (!simple || Boolean(onBack))} allowForm=${!reopenId}
-      sendControl=${canFollow
-        ? html`<${ComposerSendButton} type="submit" disabled=${questionBatch.locked || !followText.trim() || followText.length > FOLLOW_UP_MAX}
+      showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && !launched && !goingOn && (!simple || Boolean(onBack))} allowForm=${!reopenId}
+      sendControl=${stoppable
+        ? html`<${StopRun} key=${followId} taskId=${followId} token=${token} round=${true} chain=${chainRunning(chain)}
+          onStopped=${() => { boxAfterStop.current = true; setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />`
+        : takesMore
+        ? html`<${ComposerSendButton} type="submit" disabled=${(canFollow && questionBatch.locked) || !followText.trim() || followText.length > (canFollow ? FOLLOW_UP_MAX : LAUNCH_TASK_MAX)}
           label=${t("new_session.send")} topic="chat.executor_launch" />`
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}
       suggestion=${canFollow && answer && offerUi?.text ? offerUi.text : ""} suggestionHint=${offerUi?.hint || ""}
-      onClear=${launched || run ? () => clearChat({ draft: followDraft !== null ? followDraft : unsentText() || task }) : null}
-      onSwitch=${launched && !switchExcluded && !switchBlocked && (!reopenId || choiceParts.length > 0) ? openSwitch : null}
+      onClear=${freshChat}
       extraMenu=${answer && offerUi?.menu ? offerUi.menu.split(",").map((id) => ({ id, run: () => decisionHub.current?.run(id),
         label: t({ accept: "new_session.accept", review: "new_session.review_ask", "decide-accept": "new_session.review_accept",
           "decide-changes": "new_session.review_changes" }[id]) })) : null}
-      sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} />`} />`}
+      sendHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope=${stoppable ? "stop" : ""} />`} />`}
     <${SingleWhere} project="" folder=${foundFirst ? null : folder} folderText=${folderExecutorWhereText(folder)} mock=${false} summary=${whereSummary} />
     ${welcome && followUp}
   </div>`;
@@ -4103,7 +4182,8 @@ export function NewSession({ token, mock }) {
   const [composerOptions, setComposerOptions] = useState({ data: null, loading: true, error: null });
   const [selectedConnection, setSelectedConnection] = useState(null);
   const [sessionKind, setSessionKind] = useState(restored ? restored.sessionKind : startKind(officeId, officeArea));
-  const [draft, setDraft] = useState(restored ? restored.draft : "");
+  const [draft, setDraft] = useState(() => (restored ? restored.draft : runId ? "" : takeNewText(officeId)));   // UX-T34
+  const [draftOf, setDraftOf] = useState(runId ? null : officeId);
   const shownDraft = useRef("");
   shownDraft.current = draft;
   const [project, setProject] = useState("");
@@ -4413,6 +4493,7 @@ export function NewSession({ token, mock }) {
       const waiting = consumeFollowUpDraft();
       if (waiting?.officeId && waiting.officeId !== officeId) saveFollowUpDraft(waiting);
       else saveFollowUpDraft({ followUpText: joined(waiting?.followUpText, shownDraft.current) });
+      keepText(newChatKey(officeId), "");
       setUnknownOfficeNotice(true);
       navigate("new");
     };
@@ -4518,7 +4599,8 @@ export function NewSession({ token, mock }) {
     setConv(store.current);
     // GUI5-T74: the box of a clean chat already has its draft (startFreshChat) and this runs after it is on the screen: what the
     // person wrote there meanwhile stays.
-    if (!fresh) setDraft(held ? held.draft : "");
+    if (!fresh) setDraft(held ? held.draft : runId ? "" : takeNewText(officeId));   // UX-T34
+    setDraftOf(runId ? null : officeId);
     // An office leaves its name as the project, and here nobody chose it (OFA-T19). A resumed folder brings its own.
     if (!officeId && !resumeKind.current) setProject((current) => (officeList.offices.some((item) => item.name === current) ? "" : current));
     setPlanDraft(null);
@@ -4546,6 +4628,19 @@ export function NewSession({ token, mock }) {
     setSessionKind(resumed || (held ? held.sessionKind : startKind(officeId, officeArea)));
     if (route.kind === "office") setUnknownOfficeNotice(false);
   }, [route.kind, officeId, officeArea]);
+
+  // UX-T34: the text waits in memory while the person looks at another section. A message that was sent leaves the box, so it is not
+  // kept; nor is an answer the page proposes, nor what waits for a secret to be reviewed (heldSecretState has it).
+  // `draftOf` is the office the text was written in: when the address changes, both change together in the effect above.
+  const keepDraft = pendingSecret || draft === prefillOf(conv) ? "" : draft;
+  useLayoutEffect(() => { if (draftOf !== null) keepText(newChatKey(draftOf), keepDraft); }, [draftOf, keepDraft]);
+  // Coming back from a run (#new/run/<id>) the address is the same section, so the effect of the route does nothing: the box takes its
+  // text here, and also when another mode takes the place of a first message whose card was open.
+  useEffect(() => {
+    if (runId) return;
+    setDraft((current) => current || takeNewText(officeId));
+    setDraftOf(officeId);
+  }, [runId, officeId, sessionKind]);
 
   // GUI5-T06: consume a client-side follow-up draft once when arriving at #new without inventing an office or auto-launching.
   useEffect(() => {
@@ -5191,6 +5286,7 @@ export function NewSession({ token, mock }) {
     const trimmed = String(text).trim();
     const asking = store.current.phase === "ask";
     if (busy || pendingCloud || pendingSecret || officeLevelQuestion || (!asking && !trimmed)) return;
+    if (parseClearCommand(trimmed)) { restart(); return; }          // UX-T34: the same command in every chat
     const startKey = officeRouteKey.current;
     sentInOffice.current = Boolean(officeId);
     // UX-T09: in simple mode a suggestion only writes its text in the box. Sending that exact text on the welcome screen runs
@@ -5601,10 +5697,10 @@ export function NewSession({ token, mock }) {
     });
   }
 
-  if (runId && route.kind === "acp-new") return html`<${AcpStart} key=${runId} token=${token} bundle=${runId} agent=${route.agent || ""} />`;
+  if (runId && route.kind === "acp-new") return html`<${AcpStart} key=${runId + ":" + (route.agent || "")} token=${token} bundle=${runId} agent=${route.agent || ""} />`;
   if (runId && route.kind === "acp") return html`<${AcpThread} key=${runId} token=${token} threadId=${runId} agent=${route.agent || ""} />`;
   // GUI5-T39b: the chat of a launch of the single session with an executor, opened again from its address. It only reads
-  // the launch; «Start over» and another mode go back to «#new».
+  // the launch; «Fresh chat» and another mode go back to «#new».
   if (runId && route.kind === "exec") return html`<${SingleExecutorSession} key=${runId} token=${token} mock=${mock} reopenId=${runId}
     connections=${null} connectionLoading=${false} connectionError=${null} onRetry=${refreshConnections}
     task="" onTaskChange=${() => {}} project="" projects=${[]} onProject=${() => {}}
@@ -5739,7 +5835,6 @@ export function NewSession({ token, mock }) {
   const officeExtras = [
     ...(simpleMode && conv.phase === "welcome" ? STARTERS.filter((item) => item.id !== "workflow") : [])
       .map((item) => ({ id: item.id, label: item.label, run: () => chooseStarter(item) })),
-    ...(conv.phase !== "welcome" ? [{ id: "restart", label: t("new_session.start_over"), run: restart, disabled: busy, topic: "chat.restart" }] : []),
   ];
   const officeBox = !officeId ? {} : {
     hidden: false, folderControl: null, folderBlocked: officeReading /* nothing is sent yet */, allowExecutor: false, allowForm: false, officeChosen: true,
@@ -5779,7 +5874,10 @@ export function NewSession({ token, mock }) {
       showProject=${question?.source !== "project" && projectChoices.length > 0}
       error=${conv.error} describedBy=${describedBy} inputRef=${composer}
       onBack=${canBack ? () => dispatch({ type: "back" }) : null}
-      onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} ...${officeBox} />`;
+      onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} onClear=${conv.phase !== "welcome" ? restart : null} clearHint=${t("chat_switch.clear_command_here")} ...${officeBox} />`;
+  // UX-T34: the same place in every chat. The button goes away with the conversation, so the focus goes to the box.
+  const freshButton = conv.phase !== "welcome" && html`<${FreshChat} topic="chat.restart" disabled=${busy}
+    onClick=${() => { restart(); setTimeout(() => composer.current?.focus?.(), 0); }} />`;
   const readError = officeError || activeCatalog.error;
   const catalogProblem = readError && html`<div class="ns-row"><p class="message error" role="alert">
       ${readFailedText(readError)}</p>
@@ -5863,7 +5961,7 @@ export function NewSession({ token, mock }) {
   // OFA-T17: the summary is under the conversation, so the answer to the last text is also next to the box. The conversation announces it.
   const answer = officeId && conv.phase === "confirm" ? lastAnswer(conv) : "";
   if (officeId) return html`<div class="ns ns-office-chat">
-    <${OfficeHeader} name=${officeName} where=${whereAreaText} mock=${mock} />
+    <${OfficeHeader} name=${officeName} where=${whereAreaText} mock=${mock}>${freshButton}<//>
     ${topNotices}
     ${mock && !simpleMode && !byApp && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${limitBanner}
@@ -5884,8 +5982,9 @@ export function NewSession({ token, mock }) {
   return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
     ${welcome && !officeId && html`<${FirstStepsCard} token=${token} />`}
     ${topNotices}
-    <div class="ns-intro">
+    <div class=${"ns-intro" + (freshButton ? " ns-intro-chat" : "")}>
       <h1 class="ns-title">${t("new_session.home_title")}</h1>
+      ${freshButton}
       ${welcome && html`<${HomeMark} />`}
       ${currentMode() === "advanced" && html`<p class="ns-lead">${t("new_session.chat_welcome")}</p>`}
       <${Help} topic="chat.welcome" />
@@ -5916,10 +6015,5 @@ export function NewSession({ token, mock }) {
       canShowAll=${!conv.showAll && activeCatalog.entries.length > suggestions.length} onPick=${pick} onShowAll=${showAll} />`}
     ${steps}
     ${endLine}
-    ${conv.phase !== "welcome" && html`<div class="ns-tools">
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
-        onClick=${restart}>${t("new_session.start_over")}</button>
-        <${Help} topic="chat.restart" compact=${true} />
-    </div>`}
   </div>`;
 }

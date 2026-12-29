@@ -27,6 +27,7 @@ QUESTION_INSTRUCTION = (
     "Omit the questions field if you have no questions. Write the questions and options in the language of "
     "the request. Do not include an \"Other\" option: the card already lets the user write another answer. "
     "Ask only if the answer changes the result. Give a recommended option and explain why. "
+    "Do not put in an option a price, discount, gift, or promise that the user did not mention. "
     "Never ask for passwords or keys. Never use questions to ask permission to send, pay, delete, or publish. "
     "If you cannot continue for any other reason, say why in the summary."
 )

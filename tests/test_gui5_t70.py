@@ -635,6 +635,8 @@ def test_the_card_of_a_follow_up_says_that_its_folder_is_no_longer_in_the_list(l
       workFolder = "f1";
       const see = async () => {
         const root = await open({ lang: __LANG__, mode: "simple" });
+        await waitUntil(() => box(root) && !box(root).disabled, 5000, "the box");
+        if (box(root).value) await write(root, "");          // UX-T34: the text of the card that was left open the first time
         await waitGhost(root, __ES__ ? "Sí, lo acepto" : "Yes, I accept it");
         await say(root, __ES__ ? "arregla el título" : "fix the title");
         await waitUntil(() => Boolean(card(root)), 5000, "the card");

@@ -116,13 +116,13 @@ def test_a_finished_launch_reopens_with_the_persons_text_done_and_the_answer_and
         answer: byClass(root, "ns-executor-response").textContent, heading: heading(root),
         pill: executorPill(root).textContent.trim(), pillTitle: executorPill(root).getAttribute("title"), pillDisabled: executorPill(root).disabled, where: where(root),
         box: box(root).value, typing: box(root).disabled, send: byClass(root, "ns-send").disabled,
-        startOver: Boolean(buttonNamed(root, t("new_session.start_over"))), welcome: Boolean(byClass(root, "ns-home-mark")),
+        startOver: Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), welcome: Boolean(byClass(root, "ns-home-mark")),
         hash: location.hash, replaced: replaced.length };
       const reads = statusReads().length;
       await advance(12000);
       seen.later = { reads: statusReads().length - reads, writes: writes().length, first: reads };
       seen.words = { you: t("new_session.you_prefix"), high: t("model_picker.effort_high") };
-      click(buttonNamed(root, t("new_session.start_over")));
+      click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => Boolean(byClass(root, "ns-folder-bar")) && !byClass(root, "ns-track"), "a clean #new");
       seen.after = { hash: location.hash, box: box(root).value, typing: box(root).disabled };
       seen.console = consoleProblems;
@@ -281,7 +281,7 @@ def test_start_over_a_refused_launch_and_leaving_the_chat_give_back_the_new_addr
       await advance(5000);
       await answer(overRun, finished(overRun));
       result.answered = { hash: location.hash };
-      click(buttonNamed(overRun.root, t("new_session.start_over")));
+      click(buttonNamed(overRun.root, t("chat_switch.plus_clear")));
       await waitFor(() => !byClass(overRun.root, "ns-track"), "the clean screen");
       await waitFor(() => location.hash === "#new" && box(overRun.root)?.value === "" && !box(overRun.root).disabled,
         "the address and the empty box");                   // CI-T09: the effects run after the paint

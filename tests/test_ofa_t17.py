@@ -508,15 +508,14 @@ def test_plus_keeps_the_rest_and_nothing_is_above_the_box():
         await ready();
         seen[mode].later = await menu();
       }
-      click(byClass("ns-plus"));
-      await waitUntil(() => Boolean(named("Empezar de nuevo")), 5000, "start over");
-      click(named("Empezar de nuevo"));
+      await waitUntil(() => Boolean(named("Chat limpio")), 5000, "the clean chat");
+      click(named("Chat limpio"));
       await waitUntil(() => said().length === 0 && areas().length === 2, 5000, "a clean start");
       console.log(JSON.stringify(seen));
     """)
     toggle = "Lo que sabe hacer la oficina"
     assert out["simple"] == {"above": False, "welcome": {"buttons": [toggle, "Seguir un trabajo", "Ayuda"], "selects": ["ns-office-select"]},
-                             "later": {"buttons": [toggle, "Empezar de nuevo"], "selects": ["ns-office-select"]}}
+                             "later": {"buttons": [toggle], "selects": ["ns-office-select"]}}
     assert out["advanced"]["above"] is False and out["advanced"]["welcome"]["selects"] == ["ns-office-select", "ns-mode-select"]
     assert {toggle, "Usar un flujo guiado", "Seguir un trabajo", "Ayuda"} <= set(out["advanced"]["welcome"]["buttons"])
 
@@ -800,9 +799,9 @@ KIT = r"""
 """
 TWO_FLOWS = {**BAKERY, "inputs": {"menu/price_list": flow("Prepara la lista de precios."), "menu/weekly_menu": flow("Escribe los platos de la semana."),
                                   "orders/draft": BAKERY["inputs"]["orders/draft"]}}
-ADDED = "Lo sumé a tu pedido. Para pedir otra cosa, usa «＋» y «Empezar de nuevo»."
+ADDED = "Lo sumé a tu pedido. Para pedir otra cosa, usa «Chat limpio»."
 CHECK_SUMMARY = "Para seguir, usa los botones del resumen."
-UNCHANGED = "No cambié tu pedido. Escribe qué corregir, usa «Cambiar», o «＋» y «Empezar de nuevo» para pedir otra cosa."
+UNCHANGED = "No cambié tu pedido. Escribe qué corregir, usa «Cambiar», o «Chat limpio» para pedir otra cosa."
 
 
 def kit(steps: str, office: dict = BAKERY) -> dict:
@@ -861,7 +860,7 @@ def test_what_a_new_text_does_with_the_request_that_is_there():
         first: all(m.createConversation(), ["Pedidos", "Menú", "Price list", "Weekly menu"], { list: two }),
         first_chosen: all(m.createConversation(), ["Pedidos"], { chosen: choices[0] }),
         yes: all(summary(), ["ok", "Sí, adelante", "dale", "¡Lánzalo!", "yes", "Go ahead, please", "Menú"]),
-        no: all(summary(), ["no", "No, gracias", "mejor no", "cancela", "Cancelar", "¡Olvídalo!", "Empezar de nuevo", "never mind", "Cancel", "Start over"]),
+        no: all(summary(), ["no", "No, gracias", "mejor no", "cancela", "Cancelar", "¡Olvídalo!", "Empezar de nuevo", "Chat limpio", "never mind", "Cancel", "Start over"]),
         named: all(summary(), ["Pedidos", "que lo haga Pedidos", "No, mejor Revisión web", "Que lo prepare Pedidos", "Mejor pásaselo a Pedidos", "No, pásaselo a Pedidos"]),
         named_two: all(summary("orders"), ["Menú"], { list: two }),
         more: all(summary(), ["Que sea más corto", "sí, pero sin gluten", "y pedidos", "para pedidos", "con la lista de Pedidos", "en una página", "Pedidos, pero no muy largo",
@@ -1208,11 +1207,10 @@ def test_starting_over_waits_for_the_answer_so_the_old_request_does_not_come_bac
       slow((call) => call.path.includes("/inputs?bundle"), 400);
       await send("Que sea más corto");
       await pause(60);
-      await plus();
-      const waiting = named("Empezar de nuevo").disabled;
+      const waiting = named("Chat limpio").disabled;
       await free();
-      const after = named("Empezar de nuevo").disabled;
-      click(named("Empezar de nuevo"));
+      const after = named("Chat limpio").disabled;
+      click(named("Chat limpio"));
       await pause(500);
       console.log(JSON.stringify({ waiting, after, ...look() }));
     """)
@@ -1320,8 +1318,7 @@ def test_each_control_says_what_it_does():
       const seen = { plus: byClass("ns-plus").getAttribute("title"), remove: remove.getAttribute("title"), name: remove.getAttribute("aria-label"), hint: about(remove) };
       await send("Sopa y pan");
       await ready();
-      await plus();
-      seen.restart = about(named("Empezar de nuevo"));
+      seen.restart = about(named("Chat limpio"));
       mount("#new", { mode: "advanced" });
       await waitUntil(() => Boolean(byClass("ns-plus")), 5000, "the box");
       seen.outside = byClass("ns-plus").getAttribute("title");
@@ -1554,7 +1551,7 @@ def test_the_answer_to_the_last_text_is_next_to_the_box():
         const line = parts[at - 1];
         seen.push([hasClass(line, "hint") ? words(line) : "", line.getAttribute("role") || line.getAttribute("aria-live") || "", parts.indexOf(summary()) === at - 2, hasClass(parts[at + 1], "ns-composer-shell")]);
       }
-      await plus("Empezar de nuevo");
+      click(named("Chat limpio")); await pause();
       console.log(JSON.stringify({ seen, after: blocks().some((node) => hasClass(node, "hint") && /Lo sumé|No cambié/.test(node.textContent)) }));
     """)
     lines = ["Se lo paso a Pedidos, porque se encarga de esto: Ordena las entregas a clientes.", ADDED, CHECK_SUMMARY, UNCHANGED]
@@ -1635,7 +1632,7 @@ def test_outside_an_office_the_blocks_keep_their_order_after_a_question(kind, bu
       await waitUntil(() => Boolean(byClass("ns-suggest")), 5000, "the cards");
       await pause(100);
       const at = (name) => blocks().findIndex((node) => hasClass(node, name));
-      console.log(JSON.stringify({ role, order: ["ns-intro", "ns-composer-shell", "ns-chat-log", "ns-suggest", "ns-end", "ns-tools"].map(at) }));
+      console.log(JSON.stringify({ role, order: ["ns-intro", "ns-composer-shell", "ns-chat-log", "ns-suggest", "ns-end"].map(at) }));
     """.replace("KIND", kind).replace("BUTTON", json.dumps(button)))
     assert min(out["order"]) >= 0 and out["order"] == sorted(out["order"]), out
     assert out["role"] == ("group" if kind == "CLOUD" else "alert")
@@ -1707,7 +1704,7 @@ def test_a_text_held_by_a_review_only_comes_back_where_it_was_written():
       const other = { ...look(), asked: asked() };
       await send("Arregla una silla");
       await ready();
-      await plus("Empezar de nuevo");
+      click(named("Chat limpio")); await pause();
       mount("#new/office/bakery");
       await ready(); await pause(150);
       console.log(JSON.stringify({ other, back: look() }));

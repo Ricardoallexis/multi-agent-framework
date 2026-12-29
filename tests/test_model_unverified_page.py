@@ -62,14 +62,14 @@ SHOW = OPEN + r"""
 def test_unverified_models_have_a_group_of_their_own_with_the_other_model_field():
     out = run_scene(SHOW % "codex_cli", connections=CONNECTIONS, executors=EXECUTORS)
     assert out == {"checked": ["gpt-a", "gpt-b"], "unverified": ["gpt-typed"], "heading": "Model",
-                   "groupHeading": "Not checked yet: this app has not confirmed these models",
+                   "groupHeading": "Tried the first time you use them",
                    "label": "Other model…", "field": True, "use": "Use"}
 
 
 @needs_node
 def test_the_group_and_the_field_exist_in_spanish():
     out = run_scene(SHOW % "codex_cli", connections=CONNECTIONS, executors=EXECUTORS, lang="es")
-    assert out["groupHeading"] == "Sin comprobar: esta app aún no confirmó estos modelos"
+    assert out["groupHeading"] == "Se prueban la primera vez que los usas"
     assert out["label"] == "Otro modelo…" and out["use"] == "Usar" and out["unverified"] == ["gpt-typed"]
 
 

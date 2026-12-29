@@ -100,6 +100,12 @@ export function switchQuotaLine(connection, now = Date.now(), since = null, mode
   return { lines: quota.available ? quota.lines : [t("chat_switch.quota_none")], age: quota.age, old: quota.old };
 }
 
+// UX-T34: the command that the text of the box begins to name («/», «/cl»…), or "" when it names none.
+export function slashCommand(text) {
+  const start = String(text ?? "").trim().toLowerCase();
+  return start.startsWith("/") ? ["/clear", "/limpiar"].find((command) => command.startsWith(start)) || "" : "";
+}
+
 export const parseClearCommand = (text) => /^\/(?:clear|limpiar)$/i.test(String(text ?? "").trim());
 
 export function switchTargetLabel({ appName = "", model = "", simple = false } = {}) {

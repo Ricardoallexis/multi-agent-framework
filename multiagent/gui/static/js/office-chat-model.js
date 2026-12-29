@@ -44,8 +44,8 @@ const YES_FILLER = setOf("por favor porfa gracias ya pues asi esta muy todo de m
 const NAME_FILLER = setOf("a al que lo la el haga sea prepare le toca area mejor no sino usa quiero prefiero pasalo pasaselo mandalo cambialo "
   + "to the let use instead rather not send give switch i want prefer by");
 const INSTEAD = setOf("mejor sino usa prefiero pasalo pasaselo mandalo cambialo instead rather use prefer give send switch");
-const NO = new Set(["no", "no gracias", "mejor no", "cancela", "cancelar", "cancelalo", "olvidalo", "dejalo", "empezar de nuevo",
-  "no thanks", "no thank you", "cancel", "cancel it", "never mind", "nevermind", "forget it", "start over"]);
+const NO = new Set(["no", "no gracias", "mejor no", "cancela", "cancelar", "cancelalo", "olvidalo", "dejalo", "empezar de nuevo", "chat limpio",
+  "no thanks", "no thank you", "cancel", "cancel it", "never mind", "nevermind", "forget it", "start over", "fresh chat"]);
 // Words that only link: two of them are not what an area does. Only here: STOPWORDS also searches out of an office.
 const LINKS = setOf("cuando donde desde hasta sin nuestro nuestra nuestros nuestras este esta estos estas ese esa eso "
   + "when where they them their from our your us me you if");
@@ -127,7 +127,7 @@ export function routeRequest(text, choices, interpretation = null, single = true
 // What a text does in the chat of an office: { choice, request, line, inputs?, area? } goes to an area, { only } chooses an area as
 // touching it does, { ask, request } asks who prepares it, { notice } only answers. Nothing the person wrote is lost: with the
 // summary open a text is a correction of its request, unless it is a yes, a no or only the name of another area (which takes the
-// same request); another job starts with «Start over». While a text waits for an area, another text is added to it, a yes or a no
+// same request); another job starts with «Fresh chat». While a text waits for an area, another text is added to it, a yes or a no
 // asks again and a name alone is the answer. An area that the person does not want is never chosen: the chat asks.
 // `interpretation` is what the local model said, null when it said nothing; undefined: not asked yet, and then null comes back
 // when the words of the person do not decide by themselves.

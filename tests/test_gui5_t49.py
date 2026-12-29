@@ -582,6 +582,7 @@ def test_without_another_app_the_line_links_to_apps_and_models_and_there_is_no_e
       await waitUntil(() => Boolean(byClass(root, "ns-review-none")), 5000, "the line with the link");
       const typed = { text: byClass(root, "ns-review-none").textContent, links: linksIn(byClass(root, "ns-review-none")),
         cancel: Boolean(buttonNamed(root, "Cancelar")), panel: Boolean(panel(root)) };
+      await write(root, "");                       // UX-T34: a text that was not sent would still be in the box
       render(null, root);
       api.connections = [codexRow];
       const other = await open({ lang: "es", mode: __MODE__ });

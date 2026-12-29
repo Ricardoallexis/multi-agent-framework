@@ -1,11 +1,12 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 export default {
-  "chat_switch.plus_clear": "Empty this chat",
+  "chat_switch.clear_command": "Start a fresh chat with the same app and folder. This one stays saved.",
+  "chat_switch.clear_command_here": "Start again from an empty chat. What you already launched does not change.",
+  "chat_switch.plus_clear": "Fresh chat",
   "chat_switch.cleared_notice": "You are starting from scratch with the same app and folder. The previous chat is still saved.",
   "chat_switch.cleared_running_note": "The app is still working in the previous chat.",
   "chat_switch.cleared_open_old": "See the previous chat",
-  "chat_switch.plus_switch": "Switch app",
   "chat_switch.sidebar_before": "Before: {title}",
   "chat_switch.menu_title": "Continue this chat with…",
   "chat_switch.same_choice": "This chat already uses that app and model.",
@@ -13,6 +14,9 @@ export default {
   "chat_switch.card_title_model": "Continue with another {target} model",
   "chat_switch.honest_app": "{target} does not remember what {source} did. It only receives what you see here.",
   "chat_switch.honest_model": "The new model does not remember the earlier chat. It only receives what you see here.",
+  "chat_switch.honest_same": "{target} goes on in a new chat and does not remember this one. It only receives what you see here.",
+  "chat_switch.app_stopped": "{target} cannot start now. {reason}",
+  "chat_switch.apps_unread": "It was not possible to read whether {target} can start and how much of it is left. Read it again, or send it anyway.",
   "chat_switch.choice_legend": "What should {target} receive?",
   "chat_switch.opt_summary": "A summary",
   "chat_switch.opt_summary_desc": "The key points. You can correct it.",

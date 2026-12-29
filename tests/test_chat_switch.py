@@ -84,19 +84,23 @@ def test_stop_waiting_follows_link_and_launch_only_when_new_chat_works():
     assert out["errors"] == []
 
 
-def test_plus_menu_opens_the_switch_picker_in_a_reopened_chat():
+def test_the_app_button_opens_the_switch_picker_in_a_reopened_chat_and_plus_does_not_repeat_it():
+    """UX-T34: «＋» had «Switch app» and «Empty this chat»; the first repeated this button and the second is beside the title."""
     out = scene(r"""
       twoApps();
       const root = await open({ lang: "en", mode: "simple" });
-      click(byClass(root, "ns-plus"));
-      await waitUntil(() => Boolean(buttonNamed(root, "Switch app")), 5000, "switch entry");
-      click(buttonNamed(root, "Switch app"));
+      const plus = byClass(root, "ns-plus");
+      if (plus) click(plus);
+      await pause(50);
+      const repeated = Boolean(byClass(root, "ns-plus-menu") && allElements(byClass(root, "ns-plus-menu")).some((node) => /Switch app|Fresh chat/.test(node.textContent)));
+      if (plus) click(plus);
+      click(byId(root, "ns-executor-trigger"));
       await waitUntil(() => byId(root, "ns-executor-trigger")?.getAttribute("aria-expanded") === "true", 5000, "picker");
-      console.log(JSON.stringify({ expanded: byId(root, "ns-executor-trigger").getAttribute("aria-expanded"),
+      console.log(JSON.stringify({ repeated, expanded: byId(root, "ns-executor-trigger").getAttribute("aria-expanded"),
         posts: writes().length, errors: consoleProblems }));
       render(null, root);
     """)
-    assert out == {"expanded": "true", "posts": 0, "errors": []}
+    assert out == {"repeated": False, "expanded": "true", "posts": 0, "errors": []}
 
 
 def test_card_focus_starts_on_its_title_and_returns_to_the_pill():
@@ -1218,7 +1222,7 @@ def test_starting_over_with_the_card_open_leaves_no_card_and_no_old_text():
       const { root } = await live();
       await openCard(root);
       await put(root, "ns-switch-message", "Finish the footer");
-      click(buttonNamed(root, t("new_session.start_over")));
+      click(buttonNamed(root, t("chat_switch.plus_clear")));
       await pause(150);
     """ + show("{ card: Boolean(sw(root)), box: box(root)?.value ?? null, chat: Boolean(byClass(root, 'ns-executor-tracking')) }"))
     assert out == {"card": False, "box": "", "chat": False}

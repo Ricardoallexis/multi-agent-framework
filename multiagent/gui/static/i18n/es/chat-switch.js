@@ -14,7 +14,7 @@ export default {
       "Una opción apagada explica por qué no se puede enviar."]
   },
   "help.chat.clear": {
-    "title": "Vaciar este chat",
+    "title": "Chat limpio",
     "hint": "Empieza un chat nuevo con la misma app y carpeta.",
     "more": [
       "El chat anterior queda guardado y puedes volver a abrirlo.",
@@ -29,11 +29,12 @@ export default {
       "Además de tu mensaje, la app nueva solo recibió el texto que se muestra aquí, nunca el resto del chat anterior."
     ]
   },
-  "chat_switch.plus_clear": "Vaciar este chat",
+  "chat_switch.clear_command": "Empezar un chat limpio con la misma app y carpeta. Este queda guardado.",
+  "chat_switch.clear_command_here": "Empezar otra vez con el chat vacío. Lo que ya lanzaste no cambia.",
+  "chat_switch.plus_clear": "Chat limpio",
   "chat_switch.cleared_notice": "Empiezas de cero, con la misma app y la misma carpeta. Lo anterior sigue guardado.",
   "chat_switch.cleared_running_note": "La app sigue trabajando en el chat anterior.",
   "chat_switch.cleared_open_old": "Ver el chat anterior",
-  "chat_switch.plus_switch": "Cambiar de app",
   "chat_switch.sidebar_before": "Antes: {title}",
   "chat_switch.menu_title": "Seguir este chat con…",
   "chat_switch.same_choice": "Este chat ya usa esa app y ese modelo.",
@@ -41,6 +42,9 @@ export default {
   "chat_switch.card_title_model": "Seguir con otro modelo de {target}",
   "chat_switch.honest_app": "{target} no recuerda lo que hizo {source}. Solo recibe lo que ves aquí.",
   "chat_switch.honest_model": "El modelo nuevo no recuerda lo anterior. Solo recibe lo que ves aquí.",
+  "chat_switch.honest_same": "{target} sigue en un chat nuevo y no recuerda este. Solo recibe lo que ves aquí.",
+  "chat_switch.app_stopped": "{target} no puede empezar ahora. {reason}",
+  "chat_switch.apps_unread": "No se pudo leer si {target} puede empezar ni cuánto uso le queda. Vuelve a leerlo o envíalo de todos modos.",
   "chat_switch.choice_legend": "¿Qué se lleva {target}?",
   "chat_switch.opt_summary": "Un resumen",
   "chat_switch.opt_summary_desc": "Lo más importante. Puedes corregirlo.",

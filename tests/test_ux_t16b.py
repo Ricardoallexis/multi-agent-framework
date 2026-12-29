@@ -142,7 +142,7 @@ FOLLOW = r"""
     .map((node) => node.textContent);
   const sendBox = (root) => ({ disabled: box(root).disabled, max: box(root).getAttribute("maxlength"), placeholder: box(root).getAttribute("placeholder"),
     value: box(root).value, send: byClass(root, "ns-send")?.disabled });
-  const startOver = (root, lang = "en") => buttonNamed(root, t("new_session.start_over"));
+  const startOver = (root, lang = "en") => buttonNamed(root, t("chat_switch.plus_clear"));
   const launchFirst = async ({ lang = "en", mode = "simple", state = "submitted", turns = FIRST, text = "Fix the page title" } = {}) => {
     thaw();
     calls.length = 0;
@@ -231,7 +231,7 @@ def test_a_follow_up_makes_one_post_with_the_task_and_its_text_and_the_box_is_le
     # While it works: the person's bubble is there at once, then «Working», the box is closed, one address.
     assert out["during"]["box"]["value"] == "" and out["during"]["box"]["disabled"] is True
     assert out["during"]["texts"][2] == you + "Add a test"
-    assert out["during"]["classes"][-2:] == ["ns-msg ns-bot ns-track", "ns-msg ns-bot ns-stop-line"] and out["during"]["state"].startswith("Working")
+    assert out["during"]["classes"][-2:] == ["ns-msg ns-user", "ns-msg ns-bot ns-track"] and out["during"]["state"].startswith("Working")
     assert out["during"]["hash"] == out["after"]["hash"] == "#new/exec/" + TASK_ID
     # Criterion 3: two turns of the person and two of the app, in order.
     assert out["after"]["classes"] == ["ns-msg ns-user", "ns-msg ns-bot ns-executor-response"] * 2
@@ -303,7 +303,7 @@ def test_the_other_409s_say_so_and_give_the_text_back_or_offer_start_over(code, 
 
 @needs_node
 @pytest.mark.parametrize("state", ["failed", "cancelled"])
-def test_a_chat_that_did_not_end_in_submitted_keeps_its_box_disabled_with_start_over(state):
+def test_a_chat_that_failed_or_was_cancelled_keeps_its_box_open_and_offers_a_fresh_chat(state):
     out = scene(r"""
       const root = await launchFirst({ state: __STATE__ });
       console.log(JSON.stringify({ box: sendBox(root), startOver: Boolean(startOver(root)), counter: Boolean(byClass(root, "ns-follow-counter")),
@@ -311,7 +311,8 @@ def test_a_chat_that_did_not_end_in_submitted_keeps_its_box_disabled_with_start_
         posts: launches().length }));
       render(null, root);
     """.replace("__STATE__", json.dumps(state)))
-    assert out["box"]["disabled"] is True and out["box"]["send"] is True and out["startOver"] is True
+    # UX-T34: the person can write again; the empty box still sends nothing.
+    assert out["box"]["disabled"] is False and out["box"]["send"] is True and out["startOver"] is True
     assert out["counter"] is False and out["link"] is False and out["posts"] == 1
 
 
@@ -453,7 +454,8 @@ FOLLOW_MEASURE = r"""(() => {
   const rect = (node) => node.getBoundingClientRect();
   const inside = (node) => Boolean(node) && rect(node).left >= -0.5 && rect(node).right <= innerWidth + 0.5;
   const center = (node) => (rect(node).top + rect(node).bottom) / 2;
-  const items = [...document.querySelectorAll(".ns-box-controls .ns-plus, .ns-box-controls .ns-auto-trigger, .ns-box-controls .ns-send")];
+  const items = [...document.querySelectorAll(".ns-box-controls .ns-plus, .ns-box-controls .ns-auto-trigger, .ns-box-controls .ns-send")]
+    .filter((node) => rect(node).height > 0);   // UX-T34: «+» is not drawn when it has nothing to offer
   const link = [...document.querySelectorAll("a")].find((node) => node.getAttribute("href") === "#new");
   return {
     counter: inside(document.querySelector(".ns-follow-counter")), link: inside(link),

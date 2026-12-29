@@ -597,7 +597,7 @@ def test_every_stop_leaves_an_action_and_its_sentence_offers_only_what_can_be_do
         const root = await open({ lang: __LANG__ });
         const actions = { apply: () => applyButton(root), ask: () => ask(root),
           decide: () => byClass(root, "ns-review-decision"), accept: () => buttonNamed(root, ES ? "Dar por bueno" : "Accept"),
-          restart: () => buttonNamed(root, ES ? "Empezar de nuevo" : "Start over") };
+          restart: () => buttonNamed(root, ES ? "Chat limpio" : "Fresh chat") };
         await waitUntil(() => Boolean(actions.__WANTED__()) && Boolean(chainRow(root)), 5000, cause + ": the action and the line");
         found[cause] = { line: chainLineOf(root), actions: Object.keys(actions).filter((key) => actions[key]()),
           posts: calls.filter((call) => call.method !== "GET").length };

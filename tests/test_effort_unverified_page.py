@@ -1,4 +1,4 @@
-"""EXA-T20b part B: the effort list shows «not checked» marks and hides refused levels. UX-T33: it is one list, of the chosen app's
+"""EXA-T20b part B: the effort list says in one line that some levels were never tried (UX-T34) and hides refused levels. UX-T33: it is one list, of the chosen app's
 model, and a level that is not offered becomes the nearest one of that model."""
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ OPEN_MODEL = r"""
   const part = (n, tag) => n.parentNode.childNodes.find((item) => item.localName === tag)?.textContent.trim() || "";
   console.log(JSON.stringify({ values: radios.map((n) => n.getAttribute("data-value")), labels: radios.map((n) => part(n, "span")),
     tags: radios.map((n) => part(n, "small")), checked: radios.filter((n) => n.checked).map((n) => n.getAttribute("data-value")),
-    why: byClass("ns-effort-note", column).textContent.trim(), pill: byId("ns-executor-trigger").textContent.trim(),
+    tried: byClass("ns-effort-untried", column)?.textContent.trim() || "", why: byClass("ns-effort-note", column).textContent.trim(), pill: byId("ns-executor-trigger").textContent.trim(),
     note: byClass("ns-picker-refused-effort", column)?.textContent.trim() || null }));
 """
 
@@ -36,27 +36,28 @@ EXECUTORS = """[
 @needs_node
 def test_a_model_with_no_levels_offers_none_and_says_why():
     out = run_scene(OPEN_MODEL % "claude-m", connections=APPS_ONLY, executors=EXECUTORS)
-    assert out == {"values": [], "labels": [], "tags": [], "checked": [], "pill": "claude-m", "note": None,
+    assert out == {"values": [], "labels": [], "tags": [], "checked": [], "pill": "claude-m", "note": None, "tried": "",
                    "why": "This model does not let you choose the level: it uses its own."}
 
 
 @needs_node
-def test_unverified_levels_carry_the_mark_and_refused_ones_are_not_offered():
+def test_one_line_speaks_of_the_untried_levels_and_refused_ones_are_not_offered():
     en = run_scene(OPEN_MODEL % "gpt-a", connections=APPS_ONLY, executors=EXECUTORS)
     assert en["values"] == ["low", "high"]
-    assert en["labels"] == ["Low", "High"] and en["tags"] == ["", "not checked"]
+    assert en["labels"] == ["Low", "High"] and en["tags"] == ["", ""]
+    assert en["tried"] == "Some levels are tried the first time you use them."
     assert en["checked"] == ["low"] and en["pill"] == "gpt-a · Low"
     assert en["why"] == "This model does not have Normal. It uses Low."
     assert en["note"] == "Codex refused Extra with gpt-a; it is no longer offered for this model."
     other = run_scene(OPEN_MODEL % "gpt-b", connections=APPS_ONLY, executors=EXECUTORS)      # refused for gpt-a only
-    assert other["values"] == ["low", "high", "xhigh"] and other["tags"] == ["", "not checked", "not checked"]
+    assert other["values"] == ["low", "high", "xhigh"] and other["tags"] == ["", "", ""] and other["tried"] == en["tried"]
     assert other["note"] is None
 
 
 @needs_node
-def test_the_marks_and_the_note_exist_in_spanish():
+def test_the_line_and_the_note_exist_in_spanish():
     es = run_scene(OPEN_MODEL % "gpt-a", connections=APPS_ONLY, executors=EXECUTORS, lang="es")
-    assert es["labels"] == ["Bajo", "Alto"] and es["tags"] == ["", "sin comprobar"]
+    assert es["labels"] == ["Bajo", "Alto"] and es["tried"] == "Algunos niveles se prueban la primera vez que los usas."
     assert es["why"] == "Este modelo no tiene Normal. Se usa Bajo."
     assert es["note"] == "Codex rechazó Extra con gpt-a; ya no se ofrece para este modelo."
 
@@ -98,13 +99,13 @@ def test_the_small_text_of_each_level_is_decided_in_one_place():
       setLanguage("es");
       console.log(JSON.stringify({ ...seen, spanish: tags(list("low")) }));
     """)
-    assert out["plain"] == [["low", ""], ["medium", "recommended"], ["high", "not checked"]]
-    assert out["recommendedInUse"] == [["low", ""], ["medium", ""], ["high", "not checked"]]
+    assert out["plain"] == [["low", ""], ["medium", "recommended"], ["high", ""]]
+    assert out["recommendedInUse"] == [["low", ""], ["medium", ""], ["high", ""]]
     assert out["alone"] == [["medium", ""]]
-    assert out["unverifiedNormal"] == [["medium", "not checked"], ["low", ""]]
+    assert out["unverifiedNormal"] == [["medium", ""], ["low", ""]]
     assert out["kept"] == {"value": "low", "label": "low", "checked": True, "unverified": False, "tag": ""}
     assert out["empty"] == [] and out["missing"] == []
-    assert out["spanish"] == [["low", ""], ["medium", "recomendado"], ["high", "sin comprobar"]]
+    assert out["spanish"] == [["low", ""], ["medium", "recomendado"], ["high", ""]]
 
 
 @needs_node

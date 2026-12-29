@@ -240,7 +240,7 @@ export const HELP = {
     "hint": "Type your request or answer here. Press Enter to send it.",
     "more": [
       "Enter sends the message, and Shift+Enter adds a new line.",
-      "You can type the commands /workflow, /continuar, and /ayuda.",
+      "You can type the commands /workflow, /continuar, /ayuda, and /clear (it starts a fresh chat).",
       "When a question appears, your text answers the input shown."
     ]
   },
@@ -279,7 +279,7 @@ export const HELP = {
     ]
   },
   "chat.restart": {
-    "title": "Start over",
+    "title": "Fresh chat",
     "hint": "Discard this conversation and return to the start.",
     "more": [
       "Your answers so far are discarded.",

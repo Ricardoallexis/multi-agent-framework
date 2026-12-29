@@ -18,7 +18,7 @@ export const HELP = {
       "A disabled option explains why it cannot be sent."]
   },
   "chat.clear": {
-    "title": "Empty this chat",
+    "title": "Fresh chat",
     "hint": "Start a fresh chat with the same app and folder.",
     "more": [
       "The previous chat stays saved and can still be opened.",

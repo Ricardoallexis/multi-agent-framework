@@ -16,11 +16,12 @@ import { t } from "./i18n.js";
 export const AREAS_ID = "ns-office-workflows";
 export const AREA_TAG_ID = "ns-area-tag";
 
-export function OfficeHeader({ name, where = "", mock = false }) {
+export function OfficeHeader({ name, where = "", mock = false, children = null }) {
   return html`<header class="ns-where ns-office-head">
     <h1 class="ns-title">${name}</h1>
     ${mock && html`<span class="badge ns-office-test" title=${t("shell.mock_title")}>${t("new_session.office_chat_test_mode")}</span>`}
     ${where && html`<p class="ns-office-place">${where}</p>`}
+    ${children}
   </header>`;
 }
 

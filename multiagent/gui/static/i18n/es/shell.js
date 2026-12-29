@@ -354,7 +354,7 @@ export default {
     "hint": "Escribe aquí tu petición o tu respuesta; Intro la envía.",
     "more": [
       "Intro envía el mensaje y Mayús+Intro añade una línea nueva.",
-      "Puedes escribir los comandos /workflow, /continuar y /ayuda.",
+      "Puedes escribir los comandos /workflow, /continuar, /ayuda y /limpiar (empieza un chat limpio).",
       "Durante las preguntas, lo que escribes es la respuesta a la entrada que se muestra."
     ]
   },
@@ -393,7 +393,7 @@ export default {
     ]
   },
   "help.chat.restart": {
-    "title": "Empezar de nuevo",
+    "title": "Chat limpio",
     "hint": "Descarta esta conversación y vuelve al inicio.",
     "more": [
       "Se borran las respuestas dadas hasta ahora.",

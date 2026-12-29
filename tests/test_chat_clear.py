@@ -45,13 +45,12 @@ def test_chat_wires_clear_before_follow_up_and_review():
 
 
 @needs_node
-def test_menu_and_start_over_share_the_clear_action():
+def test_the_button_and_the_command_share_the_clear_action():
     source = (JS / "new-session.js").read_text(encoding="utf-8")
     session = source[source.index("function SingleExecutorSession("):source.index("export function NewSession(")]
-    assert 'onClear=${' in session
-    assert 'startOver()' in session
-    assert 'helpFor("chat.clear")' in source
-    assert 'topic="chat.clear"' in source
+    assert 'onClear=${freshChat}' in session                                  # «/clear» and «/limpiar»
+    assert '<${FreshChat} topic="chat.clear"' in session and 'onClick=${freshChat} />' in session     # UX-T34: the button beside the title
+    assert "new_session.start_over" not in source                            # the old button at the end is gone
 
 
 @needs_node
@@ -60,7 +59,6 @@ def test_busy_chat_clears_from_menu_without_waiting_for_its_post():
       const run = await launchAndHold({ appearsAt: 0, mode: "advanced" });
       await advance(5000);
       const root = run.root;
-      click(byClass(root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear menu entry");
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && !byClass(root, "ns-track") && !box(root).disabled,
@@ -103,8 +101,8 @@ def test_start_over_from_reopened_chat_keeps_choice_and_blocks_a_missing_folder(
         { request: { ...REQUEST, folder_id: "missing-folder" } }));
       api.routes["GET /gui/api/project-folders"] = () => reply({ folders: [] });
       const root = await reopen("#new/exec/" + TASK_ID, { mode: "advanced" });
-      await waitFor(() => Boolean(buttonNamed(root, t("new_session.start_over"))), "the reopened chat");
-      click(buttonNamed(root, t("new_session.start_over")));
+      await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the reopened chat");
+      click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-folder-bar")), "the new chat");
       await waitFor(() => allElements(root).some((node) => node.textContent === t("new_session.folder_error_missing")),
         "the missing-folder reason");
@@ -119,7 +117,7 @@ def test_start_over_from_reopened_chat_keeps_choice_and_blocks_a_missing_folder(
     assert out["hash"] == "#new" and out["pill"] == "gpt-test · High" and out["choice"] == "Codex · gpt-test · High"
     assert out["reason"] in out["text"]
     assert out["sendDisabled"] is True and out["posts"] == 0
-    assert out["notice"] is False
+    assert out["notice"] is True                       # UX-T34: one way to start over, and it always says where the old chat is
 
 
 @needs_node
@@ -149,7 +147,6 @@ def test_plus_clear_preserves_unsent_text_in_both_modes(mode):
       await advance(5000);
       await answer(run, finished(run));
       type(run.root, "Keep this draft");
-      click(byClass(run.root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(run.root, t("chat_switch.plus_clear"))), "the clear option");
       click(buttonNamed(run.root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && Boolean(byClass(run.root, "ns-cleared-notice")),
@@ -171,8 +168,8 @@ def test_reopened_chat_keeps_model_and_folder_for_the_next_confirmation_with_the
         { request: { ...REQUEST, folder_id: oldFolder.id } }));
       api.routes["GET /gui/api/project-folders"] = () => reply({ folders: [oldFolder] });
       const root = await reopen("#new/exec/" + TASK_ID, { mode: "advanced" });
-      await waitFor(() => Boolean(buttonNamed(root, t("new_session.start_over"))), "the reopened chat");
-      click(buttonNamed(root, t("new_session.start_over")));
+      await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the reopened chat");
+      click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && byClass(root, "ns-folder-bar")?.textContent.includes("Work"),
         "the old folder in the new chat");
       await ready(root, "Do the next task");
@@ -200,7 +197,6 @@ def test_clear_leaves_an_open_review_in_the_previous_chat():
       const run = await launchAndHold({ appearsAt: 0 });
       await advance(5000);
       await answer(run, { ...finished(run), chain: { step: "reviewing", state: "running" } });
-      click(byClass(run.root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(run.root, t("chat_switch.plus_clear"))), "the clear option");
       click(buttonNamed(run.root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && !byClass(run.root, "ns-track"), "the new chat");
@@ -228,8 +224,8 @@ def test_a_late_folder_read_cannot_replace_the_folder_chosen_in_the_new_chat():
         return reads === 1 ? new Promise((resolve) => { release = resolve; }) : reply({ folders: [other] });
       };
       const root = await reopen("#new/exec/" + TASK_ID);
-      await waitFor(() => Boolean(buttonNamed(root, t("new_session.start_over"))), "the reopened chat");
-      click(buttonNamed(root, t("new_session.start_over")));
+      await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the reopened chat");
+      click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => Boolean(release) && location.hash === "#new", "the pending folder read");
       await chooseRow(root, 1, "Other");
       release(reply({ folders: [old] }));
@@ -250,7 +246,6 @@ def test_a_reopened_chat_whose_app_still_works_says_so_and_nothing_stops():
       api.routes["GET " + STATUS_PATH] = () => reply(statusOf(Date.now() - 10000));
       const root = await reopen("#new/exec/" + TASK_ID);
       await waitFor(() => Boolean(byClass(root, "ns-plus")), "the reopened chat");
-      click(byClass(root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-cleared-notice")), "the new chat");
@@ -272,7 +267,6 @@ def test_a_reopened_chat_in_any_ended_state_clears_with_its_app_and_model_and_th
         attempts: [{ outcome: "submitted", created_at: iso(Date.now()) }] }));
       const root = await reopen("#new/exec/" + TASK_ID, { mode: "advanced" });
       await waitFor(() => Boolean(byClass(root, "ns-plus")), "the reopened chat");
-      click(byClass(root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-cleared-notice")), "the new chat");
@@ -297,7 +291,6 @@ def test_a_late_refusal_of_the_old_chat_tells_the_history_and_leaves_the_new_scr
       subscribe((event) => { if (event?.type === EXECUTOR_LAUNCH_EVENT) told.push(event.task_id); });
       const run = await launchAndHold({ appearsAt: 0 });
       await advance(5000);
-      click(byClass(run.root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(run.root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(run.root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && !box(run.root).disabled, "the new chat");
@@ -345,7 +338,6 @@ def test_the_text_of_an_open_confirmation_goes_to_the_new_chat():
       await ready(root, "Not sent yet");
       submit(root);
       await waitFor(() => Boolean(card(root)), "the confirmation");
-      click(byClass(root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-cleared-notice")), "the new chat");
@@ -361,8 +353,8 @@ FOLDER_CLEAR = r"""
   const withFolder = (id) => { api.routes["GET " + STATUS_PATH] = () => reply(doneOf(Date.now() - 10000, 5,
     { request: { ...REQUEST, folder_id: id } })); };
   const startOver = async (root) => {
-    await waitFor(() => Boolean(buttonNamed(root, t("new_session.start_over"))), "the reopened chat");
-    click(buttonNamed(root, t("new_session.start_over")));
+    await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the reopened chat");
+    click(buttonNamed(root, t("chat_switch.plus_clear")));
     await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-folder-bar")) && !byClass(root, "ns-track"), "the new chat");
     await pause(200);                                      // the effects of the new address ran
   };
@@ -432,12 +424,12 @@ def test_leaving_while_the_folder_is_read_does_not_leave_it_unreadable_for_ever(
       api.routes["GET /gui/api/project-folders"] = () => (hold && !release ? new Promise((resolve) => { release = resolve; })
         : reply({ folders: [folder("fld-1", "site-web")] }));
       const root = await reopen("#new/exec/" + TASK_ID);
-      await waitFor(() => Boolean(buttonNamed(root, t("new_session.start_over"))), "the chat");
+      await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the chat");
       await pause(60);
       hold = true;
       await startOver(root);
       location.hash = "#new/exec/" + TASK_ID;
-      await waitFor(() => Boolean(buttonNamed(root, t("new_session.start_over"))), "the old chat again");
+      await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the old chat again");
       release(reply({ folders: [folder("fld-1", "site-web")] }));
       await pause(60);
       location.hash = "#new";
@@ -523,7 +515,6 @@ def test_a_launch_without_a_name_of_its_own_is_cleared_too():
       Object.defineProperty(globalThis, "crypto", { value: undefined, configurable: true });
       const run = await launchAndHold({ appearsAt: 0 });
       const before = { ref: launches()[0].body.launch_ref ?? null, hash: location.hash };
-      click(byClass(run.root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(run.root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(run.root, t("chat_switch.plus_clear")));
       await waitFor(() => !byClass(run.root, "ns-track") && !box(run.root).disabled, "the new chat");
@@ -573,7 +564,6 @@ def test_the_late_answer_of_the_old_launch_does_not_touch_the_folder_of_the_new_
       const root = run.root;
       await advance(5000);
       api.routes["GET /gui/api/project-folders"] = () => new Promise(() => {});       // the new chat is still reading its folder
-      click(byClass(root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-folder-unavailable")), "the new chat");
@@ -591,7 +581,6 @@ def test_the_late_answer_of_the_old_launch_does_not_touch_the_folder_of_the_new_
 
 AFTER_CLEAR = r"""
   const clearFromMenu = async (root) => {
-    click(byClass(root, "ns-plus"));
     await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear entry");
     click(buttonNamed(root, t("chat_switch.plus_clear")));
     await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-cleared-notice")) && !box(root).disabled, "the new chat");
@@ -617,7 +606,7 @@ def test_the_notice_goes_with_the_next_message_and_start_over_never_shows_it():
       const second = "gui-executor-" + launches()[1].body.launch_ref;
       api.routes["GET /gui/api/executors/launch/" + second] = () => reply({ ...finished(run), task: { ...finished(run).task, task_id: second } });
       run.release(reply({ task_id: second, launch: { outcome: "submitted" }, status: finished(run) }));
-      await waitFor(() => Boolean(buttonNamed(run.root, t("new_session.start_over"))) && !buttonNamed(run.root, t("new_session.start_over")).disabled,
+      await waitFor(() => Boolean(buttonNamed(run.root, t("chat_switch.plus_clear"))) && !buttonNamed(run.root, t("chat_switch.plus_clear")).disabled,
         "the second answer");
       await waitFor(() => !box(run.root).disabled, "the box of the second chat");
       type(run.root, "/clear"); await pause(50); submit(run.root);
@@ -631,7 +620,7 @@ def test_the_notice_goes_with_the_next_message_and_start_over_never_shows_it():
 
 
 @needs_node
-def test_start_over_in_the_new_chat_shows_no_notice():
+def test_clearing_the_new_chat_again_names_the_chat_that_was_just_left():
     out = scene(AFTER_CLEAR + r"""
       const run = await launchAndHold({ appearsAt: 0 });
       await advance(5000);
@@ -641,19 +630,19 @@ def test_start_over_in_the_new_chat_shows_no_notice():
       await waitFor(() => launches().length === 2, "the second launch");
       await pause(60);
       run.release(reply({ task_id: "gui-executor-" + launches()[1].body.launch_ref, launch: { outcome: "submitted" }, status: finished(run) }));
-      await waitFor(() => Boolean(buttonNamed(run.root, t("new_session.start_over"))) && !buttonNamed(run.root, t("new_session.start_over")).disabled, "the answer");
-      click(buttonNamed(run.root, t("new_session.start_over")));
+      await waitFor(() => Boolean(buttonNamed(run.root, t("chat_switch.plus_clear"))) && !buttonNamed(run.root, t("chat_switch.plus_clear")).disabled, "the answer");
+      click(buttonNamed(run.root, t("chat_switch.plus_clear")));
       await waitFor(() => !byClass(run.root, "ns-track") && !box(run.root).disabled, "the clean screen");
       await pause(60);
-      console.log(JSON.stringify({ shown: notices(run.root), hash: location.hash }));
+      console.log(JSON.stringify({ shown: notices(run.root), hash: location.hash, left: "#new/exec/gui-executor-" + launches()[1].body.launch_ref }));
       render(null, run.root);
     """)
-    assert out == {"shown": [], "hash": "#new"}
+    assert out["shown"] == [out["left"]] and out["hash"] == "#new"
 
 
 @needs_node
 @pytest.mark.parametrize("busy", [True, False])
-def test_new_session_and_another_chat_leave_the_notice_and_the_old_text_behind(busy):
+def test_another_chat_and_back_leave_the_notice_behind_and_keep_what_was_not_sent(busy):
     out = reopen_scene(AFTER_CLEAR + r"""
       const run = await launchAndHold({ appearsAt: 0 });
       await advance(5000);
@@ -672,7 +661,7 @@ def test_new_session_and_another_chat_leave_the_notice_and_the_old_text_behind(b
       console.log(JSON.stringify(seen));
       render(null, root);
     """.replace("__BUSY__", json.dumps(busy)))
-    assert out == {"cleared": 1, "other": 0, "fresh": {"notices": 0, "box": ""}}
+    assert out == {"cleared": 1, "other": 0, "fresh": {"notices": 0, "box": "" if busy else "An unsent text"}}      # UX-T34
 
 
 @needs_node
@@ -716,7 +705,6 @@ def test_a_chat_opened_at_once_after_clearing_leaves_nothing_for_the_next_new_se
       await waitFor(() => Boolean(box(root)) && !box(root).disabled, "the chat");
       type(root, "An unsent text");
       await pause(60);
-      click(byClass(root, "ns-plus"));
       await waitFor(() => Boolean(buttonNamed(root, t("chat_switch.plus_clear"))), "the clear entry");
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       location.hash = "#new/exec/" + TASK_ID;                // another click before the clean screen is there

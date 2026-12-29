@@ -190,31 +190,40 @@ def test_english_texts_and_the_simple_mode_say_no_executor_word():
 
 @needs_node
 @needs_edge
-def test_the_line_with_stop_and_its_confirmation_fit_at_390_pixels(tmp_path):
-    markup = """<main class="content"><div class="ns"><div class="ns-thread"><div class="ns-msg ns-bot ns-track">
-      <span class="ns-track-state">Trabajando</span><span class="ns-track-clock"> · 3 min 12 s</span>
-      <div class="ns-stop"><div class="ns-stop-actions"><button class="btn secondary">Detener</button></div>
-      <div class="ns-stop-confirm" role="group"><p>La app deja de trabajar. Lo que ya escribió se queda.</p>
-      <div class="ns-stop-actions"><button class="btn">Sí, detener</button><button class="btn secondary">Cancelar</button></div></div>
-      <p class="ns-stop-error message error">The server said no, and it says it in a rather long sentence.</p></div>
-      </div></div></div></main>"""
+def test_the_round_stop_and_its_question_fit_at_390_pixels(tmp_path):
+    # UX-T34: the square sits in the place of «↑», and its question (or its error) opens above it.
+    def markup(inside):
+        return f"""<main class="content"><div class="ns"><div class="ns-thread"><div class="ns-msg ns-bot">Trabajando</div></div>
+          <div class="ns-composer-shell"><form class="ns-composer"><textarea rows="2" disabled></textarea>
+          <div class="ns-box-controls"><div class="ns-control-slot ns-model-slot"><button class="btn secondary">Codex</button></div>
+          <div class="ns-control-slot ns-send-slot"><div class="ns-stop ns-stop-round">
+          <button type="button" class="btn ns-send"><span class="sr-only">Detener</span><span class="ns-stop-mark"></span></button>
+          {inside}</div></div></div></form></div></div></main>"""
+    question = markup("""<div class="ns-stop-confirm" role="group"><p>La app deja de trabajar. Lo que ya escribió se queda.</p>
+      <div class="ns-stop-actions"><button class="btn small">Sí, detener</button><button class="btn secondary small">Cancelar</button></div></div>""")
+    error = markup('<p class="ns-stop-error message error">The server said no, and it says it in a rather long sentence.</p>')
     body = f"""
       await resize(390, 844);
-      await load({json.dumps(markup)}, ".ns-stop");
-      cases.push(await evaluate(`(() => {{
-        const box = document.querySelector('.ns-stop');
-        const buttons = [...box.querySelectorAll('button')];
-        const outside = (node) => node.getBoundingClientRect().right > innerWidth + 0.5 || node.getBoundingClientRect().left < -0.5;
-        return {{ pageOverflow: document.documentElement.scrollWidth - innerWidth, boxOverflow: box.scrollWidth - box.clientWidth,
-          outside: [...box.querySelectorAll('*')].some(outside),
-          minTarget: Math.min(...buttons.map(b => Math.min(b.getBoundingClientRect().width, b.getBoundingClientRect().height))) }};
-      }})()`));
+      for (const markup of {json.dumps([question, error])}) {{
+        await load(markup, ".ns-stop");
+        cases.push(await evaluate(`(() => {{
+          const box = document.querySelector('.ns-stop');
+          const buttons = [...box.querySelectorAll('button')];
+          const rect = (node) => node.getBoundingClientRect();
+          const round = box.querySelector('.ns-send'), over = box.querySelector('.ns-stop-confirm, .ns-stop-error');
+          const outside = (node) => !node.classList.contains('sr-only') && (rect(node).right > innerWidth + 0.5 || rect(node).left < -0.5);
+          return {{ pageOverflow: document.documentElement.scrollWidth - innerWidth, overflow: over.scrollWidth - over.clientWidth,
+            outside: [...box.querySelectorAll('*')].some(outside), above: rect(over).bottom <= rect(round).top,
+            circle: Math.abs(rect(round).width - rect(round).height) < 1 && ['50%', '999px'].includes(getComputedStyle(round).borderTopLeftRadius),
+            minTarget: Math.min(...buttons.map(b => Math.min(rect(b).width, rect(b).height))) }};
+        }})()`));
+      }}
     """
     result = subprocess.run(
         [NODE, "--input-type=module", "-e", EDGE_BOOT + body + EDGE_END, str(STATIC_DIR / "app.css"),
          str(STATIC_DIR / "new-session.css"), str(EDGE), str(tmp_path / "edge-profile")],
         capture_output=True, text=True, encoding="utf-8", timeout=120, env=os.environ.copy())
     assert result.returncode == 0, result.stderr
-    measured = json.loads(result.stdout)[0]
-    assert measured["pageOverflow"] <= 0 and measured["boxOverflow"] <= 0 and measured["outside"] is False
-    assert measured["minTarget"] >= 44
+    for measured in json.loads(result.stdout):
+        assert measured["pageOverflow"] <= 0 and measured["overflow"] <= 0 and measured["outside"] is False, measured
+        assert measured["above"] is True and measured["circle"] is True and measured["minTarget"] >= 44, measured

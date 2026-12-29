@@ -121,7 +121,7 @@ def test_tracking_card_shows_report_fields_with_read_only_artifacts():
     source = ui_text(static / "js/new-session.js")
     shared = (static / "js/text.js").read_text(encoding="utf-8")
     answer, _card = _answer_and_card(source)
-    assert "<${ReportCard} key=${answer.ref} result=${answer} token=${token} />" in answer
+    assert "<${ReportCard} key=${answer.ref} result=${answer} token=${token} asking=${questionBatch.asked} />" in answer
     assert re.search(r'import\s*\{[^}]*\breportArtifactUrl\b[^}]*\}\s*from\s*"\./text\.js";', source)
     assert "function reportArtifactUrl" not in source
     assert "reportArtifactUrl(path, result.task_id)" in source

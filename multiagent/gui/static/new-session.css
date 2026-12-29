@@ -161,6 +161,13 @@
 .ns-composer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .ns-send { margin-left: auto; }
 .ns-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* UX-T34: the title and «Fresh chat» share a row; on a narrow screen the button goes under the title. */
+.ns-intro-chat { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.ns-intro-chat .ns-title { flex: 1 1 14rem; min-width: 0; }
+.ns-fresh-chat { gap: 6px; min-height: var(--target); border-radius: 999px; white-space: nowrap; }
+.ns-slash { display: block; width: 100%; min-height: var(--target); margin: 0 0 8px; padding: 8px 12px; border: 1px solid var(--line);
+  border-radius: 10px; background: var(--hover); color: var(--text); font: inherit; font-size: .875rem; text-align: left; cursor: pointer; }
+.ns-slash span { color: var(--muted); }
 
 @media (max-width: 599.98px) {
   .ns-msg { max-width: 95%; }
@@ -347,6 +354,12 @@
 .ns-plus:hover, .ns-plus-menu button:hover { background: var(--hover); }
 .ns-plus-menu { position: absolute; left: 0; bottom: calc(100% + 4px); z-index: 20; display: flex; flex-direction: column;
   width: max-content; max-width: min(20rem, 88vw); padding: 4px; border: 1px solid var(--line-strong);
+  border-radius: 14px; background: var(--panel); box-shadow: 0 8px 20px rgb(0 0 0 / .12); }
+/* UX-T34: «Stop» is the square in the place of «↑»; its question opens above it, like the menu of «＋». */
+.ns-stop-round { position: relative; margin: 0; }
+.ns-stop-mark { width: 13px; height: 13px; border-radius: 3px; background: currentColor; }
+.ns-stop-round .ns-stop-confirm, .ns-stop-round .ns-stop-error { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 20;
+  width: max-content; max-width: min(20rem, 80vw); margin: 0; padding: 12px 14px; border: 1px solid var(--line-strong);
   border-radius: 14px; background: var(--panel); box-shadow: 0 8px 20px rgb(0 0 0 / .12); }
 .ns-plus-menu button { min-height: var(--target); padding: 8px 12px; border: 0; border-radius: 6px;
   background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }

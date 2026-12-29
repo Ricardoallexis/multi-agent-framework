@@ -306,7 +306,7 @@ def test_the_start_route_carries_the_encoded_package_and_does_not_collide_with_a
 
 def test_new_session_draws_the_start_before_the_thread_and_both_before_the_run():
     session = raw("new-session.js")
-    start = 'if (runId && route.kind === "acp-new") return html`<${AcpStart} key=${runId} token=${token} bundle=${runId} agent=${route.agent || ""} />`;'
+    start = 'if (runId && route.kind === "acp-new") return html`<${AcpStart} key=${runId + ":" + (route.agent || "")} token=${token} bundle=${runId} agent=${route.agent || ""} />`;'
     assert start in session and 'route.kind === "acp") return html`<${AcpThread}' in session
     assert session.index(start) < session.index('route.kind === "acp")') < session.index("if (runId) return html`<${RunThread}")
 

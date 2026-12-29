@@ -1,11 +1,12 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // The run conversation in Nueva sesión. Reads only while this view is mounted and visible.
-import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
 import { HumanActions } from "./human-actions.js";
 import { approveWithClick } from "./run-click.js";
 import { Help, helpFor } from "./help.js";
+import { keepText, keptText } from "./kept-text.js";   // UX-T34
 import { ComposerSendButton } from "./composer-send.js";
 import { errorText } from "./text.js";
 import { AcpCard, ThreadCard } from "./thread-cards.js";
@@ -459,7 +460,7 @@ export function AcpThread({ token, threadId, agent = "" }) {
   const [thread, setThread] = useState(createAcpThread);
   const [error, setError] = useState(null);
   const [busy, setBusy] = useState(false);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => keptText("acp:" + threadId));   // UX-T34
   const [epoch, setEpoch] = useState(0);   // another turn started: follow again
   const [bundle, setBundle] = useState("");   // the package of a saved conversation, for the link that starts another one
   const [confirming, setConfirming] = useState(false);   // «Borrar esta conversación» asks once before it deletes
@@ -482,9 +483,10 @@ export function AcpThread({ token, threadId, agent = "" }) {
   }
 
   useEffect(() => {   // a new conversation starts from nothing, before it reads
-    current.current = createAcpThread(); setThread(current.current); setError(null); setText("");
+    current.current = createAcpThread(); setThread(current.current); setError(null); setText(keptText("acp:" + threadId));
     setBundle(""); setConfirming(false); setDeleted(false);
   }, [threadId]);
+  const write = (value) => { setText(value); keepText("acp:" + threadId, value); };
   useEffect(() => {   // a saved conversation names its package only in the list; read it once
     if (!thread.saved) return undefined;
     let active = true;
@@ -553,7 +555,7 @@ export function AcpThread({ token, threadId, agent = "" }) {
       else setError(failure);
     } finally { setBusy(false); }
   }
-  const send = () => { if (text.trim()) act("/prompts", { text: text.trim() }, () => setText("")); };
+  const send = () => { if (text.trim()) act("/prompts", { text: text.trim() }, () => write("")); };
   const cancel = () => act("/cancel", {}, () => {});
   async function remove() {   // only the person presses it: it deletes the file, and closes the session when it is live
     if (busy) return;
@@ -610,7 +612,7 @@ export function AcpThread({ token, threadId, agent = "" }) {
     ${state === "idle" && html`<div class="acp-controls">
       <label for="acp-thread-text">${t("thread.acp.message")}</label>
       <textarea id="acp-thread-text" rows="3" value=${text} disabled=${busy} ...${helpFor("acp_thread.text")}
-        onInput=${(event) => setText(event.target.value)}></textarea>
+        onInput=${(event) => write(event.target.value)}></textarea>
       <${Help} topic="acp_thread.text" compact=${true} />
       <button type="button" class="btn" disabled=${busy || !text.trim()} ...${helpFor("acp_thread.send")}
         onClick=${send}>${t("thread.acp.send")}</button><${Help} topic="acp_thread.send" compact=${true} />
@@ -630,7 +632,9 @@ export function AcpThread({ token, threadId, agent = "" }) {
 // ACP-T04: the first message of a Codex ACP conversation. The route carries the package; Apps only navigated here. Sending opens the
 // live thread in place of this entry, so Back does not return to an empty form. EXA-T06: `agent` is the id of an own agent of the person.
 export function AcpStart({ token, bundle, agent = "" }) {
-  const [text, setText] = useState("");
+  const keptKey = "acp-start:" + bundle + ":" + agent;
+  const [text, setText] = useState(() => keptText(keptKey));   // UX-T34
+  useLayoutEffect(() => { keepText(keptKey, text); }, [keptKey, text]);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState(null);
   const [consent, setConsent] = useState(null);   // null while it loads, else the answer of the server
@@ -656,7 +660,7 @@ export function AcpStart({ token, bundle, agent = "" }) {
     setBusy(true); setFailure(null);
     try {
       const id = acpStartedId(await apiPost(ACP_START_PATH, token, body));
-      if (id) { location.replace(acpThreadHref(id, agent)); return; }
+      if (id) { keepText(keptKey, ""); location.replace(acpThreadHref(id, agent)); return; }
       setFailure(acpStartFailure(null, Boolean(agent)));
     } catch (error) {
       setFailure(acpStartFailure(error instanceof ApiError ? error : new ApiError({ message: String(error) }), Boolean(agent)));

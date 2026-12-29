@@ -304,7 +304,7 @@ def test_leaving_the_chat_stops_the_poll_of_the_open_review():
 
 @needs_node
 def test_the_end_of_the_open_review_paints_nothing_in_the_chat_started_after_it():
-    """«Start over» leaves the chat while its review runs; that POST ends when another launch is already on the screen."""
+    """«Fresh chat» leaves the chat while its review runs; that POST ends when another launch is already on the screen."""
     out = slow_chat(r"""
       twoApps();
       hold = gated();
@@ -319,7 +319,7 @@ def test_the_end_of_the_open_review_paints_nothing_in_the_chat_started_after_it(
       click(confirmButton(root));
       await waitUntil(() => approvedPosts().length === 1, 5000, "the approved POST");
       await pause(80);
-      click(buttonNamed(root, "Empezar de nuevo"));
+      click(buttonNamed(root, "Chat limpio"));
       await waitUntil(() => !byClass(root, "ns-executor-response") && !box(root).disabled, 5000, "the clean screen");
       let launched = false;
       api.routes["POST /gui/api/executors/launch"] = () => { launched = true; return new Promise(() => {}); };

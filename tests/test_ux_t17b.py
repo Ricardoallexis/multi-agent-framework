@@ -175,13 +175,14 @@ def test_no_text_of_the_line_holds_a_path_a_command_or_a_word_of_the_output():
         assert mark.replace("\\", "\\\\") not in blob and mark not in blob, mark
 
 
-def test_the_seven_names_exist_in_english_and_spanish_and_say_what_the_card_says():
+def test_the_names_exist_in_english_and_spanish_and_say_what_the_card_says():
     en, es = keys("en"), keys("es")
     assert set(en) == set(es)
     for code, (english, spanish) in STEPS.items():
         key = "new_session.step." + code
         assert en[key] == english and es[key] == spanish, key
-    assert not [key for key in en if key.startswith("new_session.step.") and key[len("new_session.step."):] not in STEPS]
+    assert en["new_session.step.reading_message"] == "Reading your message" and es["new_session.step.reading_message"] == "Leyendo tu mensaje"
+    assert not [key for key in en if key.startswith("new_session.step.") and key[len("new_session.step."):] not in {*STEPS, "reading_message"}]
     for lang in ("en", "es"):
         text = (I18N / lang / "new-session.js").read_text(encoding="utf-8")
         assert text.rstrip().endswith("};")
@@ -219,7 +220,7 @@ def test_the_announced_text_changes_only_when_the_step_changes_and_the_tokens_an
       await advance(9000);
       seen.editing = snap("editing");
       seen.alerts = alerts(root);
-      seen.words = { reading: t("new_session.step.reading"), editing: t("new_session.step.editing"), working: t("new_session.track_working") };
+      seen.words = { reading: t("new_session.step.reading_message"), editing: t("new_session.step.editing"), working: t("new_session.track_working") };
       const same = (a, b) => nodes[a] === nodes[b];
       console.log(JSON.stringify({ plain: seen.plain.heard, reading: seen.reading, moreTokens: seen.moreTokens, ticked: seen.ticked,
         editing: seen.editing, sameNode: { tokens: same("reading", "moreTokens"), tick: same("moreTokens", "ticked"),

@@ -10,10 +10,10 @@ import { buildContextChoices, composeSeparateSwitch, composeSwitchPrompt, separa
   CONTEXT_SEPARATOR, LAUNCH_TASK_MAX } from "./chat-switch-model.js";
 import { EffortControl } from "./effort-control.js";
 import { Help, helpFor } from "./help.js";
-import { TRACK_FINAL_STATES, chainRoundText, effortLabel, executorOutcomeText, folderPermissionText, folderUnavailableText, followUpTurns,
+import { TRACK_FINAL_STATES, chainRoundText, connectionPaused, effortLabel, executorOutcomeText, folderPermissionText, folderUnavailableText, followUpTurns,
   launchConfirmLines, launchConfirmReasons } from "./new-session-model.js";
 import { execThreadHref } from "./route.js";
-import { shownChoice } from "./model-picker-model.js";
+import { connectionReason, shownChoice } from "./model-picker-model.js";
 import { relativeTime } from "./session-text.js";
 import { t } from "./i18n.js";
 
@@ -51,7 +51,7 @@ export const BLOCKED_KEYS = { running: "chat_switch.blocked_running", chain_acti
 
 export const openSwitchCard = (target, message = "", kept = false) => ({ ...target, message, seed: message, kept, summary: "",
   edited: false, picked: "", mode: "none", stopWait: true, context: null, folder: null, connection: null, reading: true,
-  blocked: "", error: "", reread: false });
+  blocked: "", error: "", reread: false, appsUnread: false });
 
 export const switchCardTouched = (card) => card.message !== card.seed || card.edited || Boolean(card.picked);
 
@@ -90,12 +90,19 @@ export function switchText(card) {
 
 const folderClosed = (folder) => Boolean(folder) && (folder.available === false || folder.unknown || folder.removed);
 
+// UX-T34: an app that is turned off or waits for its quota would refuse the message, so the card says it instead of sending.
+const appStopped = (row) => Boolean(row) && (row.enabled === false || connectionPaused(row));
+
 export function switchCanSend(card) {
   if (!card || card.reading || card.blocked || !card.context?.revision || !card.message.trim() || folderClosed(card.folder)) return false;
+  if (appStopped(card.connection)) return false;
   if (card.id === "copilot_cli" && !card.model) return false;   // Copilot always needs a model
   const sent = switchText(card);
   return !sent.exceeds && !sent.contextEmpty && !cardChoices(card).choices.find((item) => item.id === card.mode)?.disabled;
 }
+
+// UX-T34: whether a message may go on without showing this card: the app was read a moment ago and it can start.
+export const switchAppReady = (card) => !card.appsUnread && card.connection?.available === true && card.connection.enabled !== false;
 
 export const switchReasons = (card, choice = null) =>
   launchConfirmReasons({ folder: card.folder, connection: card.connection, choice });
@@ -149,7 +156,7 @@ function folderText(folder) {
 // `onChange` takes the fields that change; `stopReview` is the screen's own «Stop» of a review chain. In simple mode a model is
 // named only when it is what changes (the same app). UX-T33: `levels` is { efforts, note } of the card's model and `onEffort` takes the
 // level the person picks here, which the screen remembers for everything.
-export function ChatSwitchCard({ card, source, target, sameApp, simple, choice = null, busy, stopReview = null, levels = null,
+export function ChatSwitchCard({ card, source, target, sameApp, sameModel = false, simple, choice = null, busy, stopReview = null, levels = null,
   onChange, onEffort = null, onSend, onClose, onReread, onBetterSummary = null, titleRef, onKeyDown }) {
   const { context, folder, connection, mode } = card;
   const ran = shownChoice(card.id, card.model, card.effort);
@@ -158,15 +165,17 @@ export function ChatSwitchCard({ card, source, target, sameApp, simple, choice =
   const apart = separateMax(context) > 0;          // GUI5-T67: each text has its own count
   const quota = switchQuotaLine(connection, Date.now(), relativeTime, card.model);
   const reasons = launchConfirmLines(switchReasons(card, choice), { folder, connection, app: target });
-  const title = t(sameApp ? "chat_switch.card_title_model" : "chat_switch.card_title", { target });
+  const title = t(sameApp && !sameModel ? "chat_switch.card_title_model" : "chat_switch.card_title", { target });
   const problem = card.blocked ? t(BLOCKED_KEYS[card.blocked]) : card.error
     || (context && context.can_switch?.reason === "data_not_allowed" ? t("chat_switch.reason_data_not_allowed")
-      : context && !context.summary && !context.full ? t("chat_switch.reason_context_unreadable") : "");
-  const again = !card.reading && !busy && (card.blocked || card.reread || context?.unread || folderClosed(folder));
+      : context && !context.summary && !context.full ? t("chat_switch.reason_context_unreadable")
+      : context && card.appsUnread ? t("chat_switch.apps_unread", { target })
+      : appStopped(connection) ? t("chat_switch.app_stopped", { target, reason: connectionReason(connection) }) : "");
+  const again = !card.reading && !busy && (card.blocked || card.reread || context?.unread || card.appsUnread || appStopped(connection) || folderClosed(folder));
   return html`<section class="ns-switch-card panel" aria-label=${title}
     aria-busy=${busy || card.reading ? "true" : "false"} onKeyDown=${onKeyDown}>
     <h4 class="ns-switch-title" tabindex="-1" ref=${titleRef}>${title}</h4>
-    <p>${t(sameApp ? "chat_switch.honest_model" : "chat_switch.honest_app", { source, target })}</p>
+    <p>${t(sameModel ? "chat_switch.honest_same" : sameApp ? "chat_switch.honest_model" : "chat_switch.honest_app", { source, target })}</p>
     ${card.reading && html`<p class="ns-switch-reading muted small" role="status">${t("panel.reading")}</p>`}
     ${context && html`<fieldset class="ns-switch-options" disabled=${busy} ...${helpFor("chat.switch_context")}>
       <legend>${t("chat_switch.choice_legend", { target })}</legend>

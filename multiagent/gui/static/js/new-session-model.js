@@ -791,7 +791,7 @@ export function liveStep(progress, now) {
 // status brings a fresh ``progress``, the text is «Working · Reading files · 12 k tokens»; ``step`` and ``announce`` («Working ·
 // Reading files», what a screen reader hears) come only then. Approval and a stalled run win over the step.
 export function executorTrackLine({ task = null, launch = null, failed = "", clickedAt = null, now = Date.now(), usage = null,
-  progress = null } = {}) {
+  progress = null, folder = true } = {}) {
   if (failed) return { phase: "failed", text: failed, clock: "" };
   const attempts = Array.isArray(task?.attempts) ? task.attempts : [];
   const started = trackStart(task, clickedAt);
@@ -814,7 +814,9 @@ export function executorTrackLine({ task = null, launch = null, failed = "", cli
   const clock = started === null ? "" : elapsedClock(now - started);
   const live = liveStep(progress, now);
   if (live === null) return { phase: "working", text: t("new_session.track_working"), clock };
-  const announce = t("new_session.track_working") + " · " + live.name;
+  // UX-T34: without a folder the only file the app reads is the message it was given.
+  const name = live.step === "reading" && !folder ? t("new_session.step.reading_message") : live.name;
+  const announce = t("new_session.track_working") + " · " + name;
   return { phase: "working", text: live.tokens ? announce + " · " + live.tokens : announce, clock, step: live.step, announce };
 }
 

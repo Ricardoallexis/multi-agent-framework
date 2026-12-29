@@ -502,7 +502,7 @@ def test_the_effort_list_is_built_in_one_place():
                           "note": "This model does not have Normal. It uses Low."}
     assert out["normal"] == {"rows": [["low", "Low", "", False], ["medium", "Normal", "recommended", False], ["high", "High", "", True]],
                              "used": "high", "note": ""}
-    assert out["refused"] == {"rows": [["low", "Low", "not checked", False], ["medium", "Normal", "", True]], "used": "medium",
+    assert out["refused"] == {"rows": [["low", "Low", "", False], ["medium", "Normal", "", True]], "used": "medium",
                               "note": "This model goes up to Normal."}
     assert out["agy"] == {"rows": [["high", "High", "", True]], "used": "high", "note": single}
     assert out["agyTwo"]["rows"] == [["low", "Low", "", True], ["high", "High", "", False]] and out["agyTwo"]["used"] == "low"
