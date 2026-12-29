@@ -4119,7 +4119,7 @@ function SingleExecutorSession({
       officeControl=${officeControl} modelControl=${asServerHas && !choiceParts.length ? null : executorControl}
       modelHelp=${html`<${Help} topic="chat.executor_launch" compact=${true} scope="picker" />`}
       project=${project} projects=${projects} onProject=${onProject}
-      showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && !launched && !goingOn && (!simple || Boolean(onBack))} allowForm=${!reopenId}
+      showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && !launched && !stoppable && !goingOn && (!simple || Boolean(onBack))} allowForm=${!reopenId}
       sendControl=${stoppable
         ? html`<${StopRun} key=${followId} taskId=${followId} token=${token} round=${true} chain=${chainRunning(chain)}
           onStopped=${() => { boxAfterStop.current = true; setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />`

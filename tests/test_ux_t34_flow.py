@@ -32,6 +32,7 @@ def test_stop_write_again_and_start_a_clean_chat(agy, live, person, tmp_path):  
     page.until("person.shown(document.querySelector('.ns-stop-round > .ns-send'))")
     first = page.get("location.hash").rsplit("/", 1)[1]
     assert page.get("document.querySelector('#ns-composer-input').disabled") is True
+    assert page.get("person.shown(document.querySelector('.ns-plus'))") is False      # nothing of its own to offer while the app works
     page.press(".ns-stop-round > .ns-send")
     page.until("person.shown(document.querySelector('.ns-stop-confirm'))")
     assert page.get("""(() => { const at = (name) => document.querySelector(name).getBoundingClientRect();

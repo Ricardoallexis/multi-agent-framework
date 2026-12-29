@@ -656,6 +656,7 @@ def test_another_chat_and_back_leave_the_notice_behind_and_keep_what_was_not_sen
       seen.other = notices(root).length;
       location.hash = "#new";                                // «New session»
       await waitFor(() => !byClass(root, "ns-executor-response") && Boolean(box(root)), "the new session");
+      if (!__BUSY__) await waitFor(() => Boolean(box(root).value), "what was not sent");
       await pause(100);
       seen.fresh = { notices: notices(root).length, box: box(root).value };
       console.log(JSON.stringify(seen));
