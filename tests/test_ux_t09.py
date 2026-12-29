@@ -94,13 +94,16 @@ def test_sending_a_suggestions_exact_text_runs_its_starter_on_the_coordinator_ho
     # The plus menu of simple mode no longer lists the starters: sending a suggestion's text unchanged runs the starter's
     # local command (here «Help»), clears the box and writes nothing to the server. Edited text is an ordinary message.
     out = scene(HELPERS + r"""
-      await waitUntil(() => suggestionButtons().length === 3, 5000, "the suggestions");
+      await waitUntil(() => Boolean(byClass("ns-office-chat")) && !byId("ns-composer-input").disabled, 5000, "the office");
+      await pause(120);
       const before = calls.length;
-      click(suggestionButtons()[2]);
+      const field = byId("ns-composer-input");   // OFA-T17: an office draws no suggestions, but their exact text still works
+      field.value = "Help";
+      field.emit("input", { target: field, currentTarget: field });
       await waitUntil(() => byId("ns-composer-input").value === "Help", 5000, "the text in the box");
       await waitUntil(() => !byClass("ns-send").disabled, 5000, "the arrow is ready");
       byClass("ns-composer").emit("submit", { target: byClass("ns-composer") });
-      await waitUntil(() => /I can help you start a workflow/.test(root.textContent), 5000, "the help answer");
+      await waitUntil(() => root.textContent.includes(t("new_session.office_chat_help")), 5000, "the help answer");
       await pause(120);
       console.log(JSON.stringify({ value: byId("ns-composer-input").value,
         writes: calls.slice(before).filter((call) => call.method !== "GET").length }));
@@ -109,13 +112,14 @@ def test_sending_a_suggestions_exact_text_runs_its_starter_on_the_coordinator_ho
 
 
 @needs_node
-def test_plus_has_no_suggestions_in_simple_mode_and_keeps_them_in_advanced():
+def test_plus_never_repeats_the_suggestions_of_the_page_and_keeps_them_in_advanced():
+    # OFA-T17: the page of an office draws no suggestions, so there «＋» has them, once; the areas replace the guided flow.
     simple = scene(HELPERS + r"""
-      await waitUntil(() => suggestionButtons().length === 3, 5000, "the suggestions");
-      const entries = (byClass("ns-plus-slot") && !byClass("ns-plus-slot").hidden) ? await plusEntries() : [];     // simple mode with an office may have no «＋» at all
-      console.log(JSON.stringify({ entries }));
+      await waitUntil(() => Boolean(byClass("ns-office-chat")), 5000, "the office");
+      const entries = await plusEntries();
+      console.log(JSON.stringify({ entries, drawn: suggestionButtons().length }));
     """, offices=BAKERY, hash_="#new/office/bakery")
-    assert not {"Use a guided flow", "Resume previous work", "Help"} & set(simple["entries"])
+    assert simple == {"entries": ["Resume previous work", "Help"], "drawn": 0}
     advanced = scene(r"""
       await waitUntil(() => Boolean(byClass("ns-plus")), 5000, "the box");
       const entries = await plusEntries();
@@ -127,14 +131,16 @@ def test_plus_has_no_suggestions_in_simple_mode_and_keeps_them_in_advanced():
 
 
 @needs_node
-def test_the_coordinator_home_in_simple_mode_has_the_same_suggestions_and_fold():
+def test_the_page_of_an_office_draws_no_suggestions_nor_recent_lists():
+    # OFA-T17: an office opens like a chat: its areas and the box. The lists stay on «New chat» and in the side bar.
     out = scene(HELPERS + r"""
-      await waitUntil(() => suggestionButtons().length === 3, 5000, "the suggestions");
+      await waitUntil(() => Boolean(byClass("ns-office-chat")), 5000, "the office");
+      await pause(150);
       const recent = allElements(root).filter((n) => hasClass(n, "ns-recent"));
       console.log(JSON.stringify({ n: suggestionButtons().length, recent: recent.length,
         outside: recent.filter((n) => !inClosedDetails(n)).length }));
     """, offices=BAKERY, hash_="#new/office/bakery")
-    assert out == {"n": 3, "recent": 1, "outside": 0}
+    assert out == {"n": 0, "recent": 0, "outside": 0}
 
 
 @needs_node

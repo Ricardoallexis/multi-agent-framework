@@ -849,12 +849,13 @@ const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@\/+-]{0,79}$/;
 export const validModelName = (value) => typeof value === "string" && MODEL_NAME.test(value) && !value.includes("..");
 
 // ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort }, effortStates, effortRefused,
-// modelStates, modelRefused } for one app row. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
+// modelStates, modelRefused, available } for one app row. OFA-T17: an active app that gives no list of models uses its own: the
+// model is "" (sent as null) and says «App's default». Copilot is the exception: it always needs a model. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
 // {model: [levels the app refused]}. EXA-T20d: modelStates is {model: "checked" | "unverified"} and modelRefused is [models the
 // app refused in its version]; an app that sends modelStates (and has no grouped models) also takes a model the person types.
 function pickerContext(ctx) {
   const { executorId = "", models = [], efforts = [], variants = [], selected = {}, effortStates = {}, effortRefused = {},
-    modelStates = {}, modelRefused = [] } = ctx || {};
+    modelStates = {}, modelRefused = [], available = false } = ctx || {};
   const grouped = Array.isArray(variants) && variants.length > 0;
   const mine = Boolean(executorId) && selected?.executorId === executorId;
   const list = Array.isArray(models) ? models : [];
@@ -862,13 +863,14 @@ function pickerContext(ctx) {
   const stateMap = modelStates && typeof modelStates === "object" ? modelStates : {};
   const refusedModels = Array.isArray(modelRefused) ? modelRefused : [];
   const allowOther = !grouped && Object.keys(stateMap).length > 0;
+  const ownModel = Boolean(executorId) && executorId !== "copilot_cli" && available === true && !grouped && list.length === 0;
   // A model the launch may send: one of the app's list, or (a person's typed name) one of a valid shape that was not refused.
-  const usable = (model) => list.includes(model) || (allowOther && validModelName(model) && !refusedModels.includes(model));
+  const usable = (model) => list.includes(model) || (ownModel && model === "") || (allowOther && validModelName(model) && !refusedModels.includes(model));
   return {
     grouped, mine, selected: selected || {}, variants: grouped ? variants : [],
     models: list, levels: orderEfforts(efforts),
     states: effortStates && typeof effortStates === "object" ? effortStates : {},
-    modelStates: stateMap, refusedModels, allowOther, usable,
+    modelStates: stateMap, refusedModels, allowOther, ownModel, usable,
     refusedOf: (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []),
     // The model the panel shows efforts for: the chosen one, or the app's first.
     shown: (c) => (mine && usable(selected.model) ? selected.model : list[0] || ""),
@@ -904,8 +906,9 @@ export function executorPanel(ctx) {
     ? [c.selected.model] : [];
   return {
     grouped: false, model: shown, refused: c.refusedOf(shown), other: c.allowOther, refusedModels: c.refusedModels,
-    models: [...c.models, ...typed].map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model,
-      ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}) })),
+    models: [...(c.ownModel ? [{ value: "", label: t("new_session.app_model"), checked: c.mine && !c.selected.model }] : []),
+      ...[...c.models, ...typed].map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model,
+        ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}) }))],
     efforts: [{ value: "", label: t("new_session.app_default_effort"), checked: c.mine && !chosen },
       ...c.levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === chosen,
         unverified: c.states[value] === "unverified" }))],
@@ -944,7 +947,7 @@ export function pickExecutorChoice(ctx, kind, value) {
   const shown = c.shown(c);
   if (kind !== "effort" || (value !== "" && (!c.levels.includes(value) || c.refusedOf(shown).includes(value)))) return null;
   const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.models[0];
-  return model ? { model, effort: value, done: true } : null;
+  return model || c.ownModel ? { model: model || "", effort: value, done: true } : null;
 }
 
 // The gray «model · effort» of a row and the end of the pill: the current choice, or the first model and the default.
@@ -958,10 +961,11 @@ export function executorChoiceParts(ctx) {
     return item.level ? [item.base, effortLabel(item.level)] : [item.base];
   }
   const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.models[0];
-  if (!model) return [];
-  if (!c.levels.length) return [model];
+  if (!model && !c.ownModel) return [];
+  const name = model || t("new_session.app_model");
+  if (!c.levels.length) return [name];
   const effort = c.mine && c.levels.includes(c.selected.effort) ? effectiveEffort({ ...ctx, selected: { ...c.selected, model } }) : "";
-  return [model, effort ? effortLabel(effort) : t("new_session.default")];
+  return [name, effort ? effortLabel(effort) : t("new_session.default")];
 }
 
 // The short quota line of an app row, «72 % used (28 % left)», from the window closest to its limit (the limits chip's
@@ -1346,30 +1350,6 @@ export function officeRequestBody(text, office, confirmCloud = false) {
   };
 }
 
-export function officeWorkflowGroups(area, workflows) {
-  const definitions = Array.isArray(area) ? area : area && typeof area === "object" ? [area] : [];
-  const areaIds = definitions.map((item) => String(item.id || "")).filter(Boolean);
-  const selected = typeof area === "string" ? area : area && !Array.isArray(area) ? String(area.id || "") : "";
-  const grouped = new Map();
-  for (const workflow of Array.isArray(workflows) ? workflows : []) {
-    const bundle = String(workflow?.bundle || "");
-    const id = String(workflow?.id || "");
-    const areaId = String(workflow?.area || bundle.split("__").pop() || "");
-    if (!areaId || !id || (selected && areaId !== selected)) continue;
-    if (!grouped.has(areaId)) grouped.set(areaId, []);
-    grouped.get(areaId).push({
-      id,
-      label: String(workflow.label || workflow.title || id.replace(/[_-]+/g, " ")),
-    });
-  }
-  const order = areaIds.length ? areaIds : [...grouped.keys()].sort();
-  if (selected && !order.includes(selected)) order.unshift(selected);
-  return order.filter((id) => grouped.has(id)).map((id) => ({
-    area: id,
-    items: grouped.get(id),
-  }));
-}
-
 // The words of the «Oficinas» view (extensions/offices/model.js, LEVEL_TEXT); shared code cannot import a view.
 export const OFFICE_LEVEL_TEXT = Object.freeze({
   get non_sensitive() { return t("new_session.privacy_normal"); },
@@ -1611,8 +1591,9 @@ const PROJECT_QUESTION = {
 };
 
 // One question per input of the workflow, in the order the server sends them, and the project name last. The optional
-// extra-context inputs («..._context») are not asked: they stay in the form.
-export function buildQuestions(spec) {
+// extra-context inputs («..._context») are not asked: they stay in the form. `plain` (an office in simple mode): an input without
+// a description is only its name, never the pieces inside that use it.
+export function buildQuestions(spec, plain = false) {
   const questions = [];
   for (const item of (spec && spec.inputs) || []) {
     if (item.context && !item.required) continue;
@@ -1621,7 +1602,7 @@ export function buildQuestions(spec) {
       key: item.name, source: "input", name: item.name, label: item.label || item.name,
       kind: choices.length ? "choice" : item.type === "long_text" ? "long_text" : "text", choices,
       required: Boolean(item.required),
-      description: item.description || derivedDescription(item),
+      description: item.description || (plain ? "" : derivedDescription(item)),
       example: item.type === "choice" ? "" : item.example || "",
     });
   }
@@ -1653,6 +1634,8 @@ export function createConversation() {
     suggestions: [], source: "", showAll: false,          // choose: [{ key, matched }], who proposed them ("model", "keywords", ""), full list or not
     proposal: null,                                       // the model's proposal that is on screen: { key, inputs, project }
     workflow: null, questions: [], inputNames: [], answers: {}, pendingPrefill: [], index: 0, error: "",
+    area: "", pendingText: "",                            // OFA-T17, in an office: the area the person chose (its key), and the text that waits for one
+    requestKey: "", request: "",                          // OFA-T17: the answer that is the request, and the request when its area takes no text
   };
 }
 
@@ -1660,7 +1643,15 @@ function say(state, role, text) {
   return { ...state, messages: [...state.messages, { id: state.nextId, role, text }], nextId: state.nextId + 1 };
 }
 
+// OFA-T14 / OFA-T17: how the chat and the summary name what will run: the area of an office, or the readable name; never the id.
+export const workflowTitle = (workflow) => workflow?.name || readableName(workflow?.id);
+
 const clearWorkflow = (state) => ({ ...state, proposal: null, workflow: null, questions: [], inputNames: [], answers: {}, pendingPrefill: [], index: 0, error: "" });
+
+// OFA-T17: the request of the summary of an office, as the person left it.
+export const requestOf = (state) => (state.requestKey ? state.answers[state.requestKey] : state.request) || "";
+// In an office the project is the office's own, so going back does not ask for it, unless there is nothing else to change.
+const answeredProject = (state) => (state.workflow?.name && state.questions.length > 1 ? [PROJECT_KEY] : []);
 
 export const currentQuestion = (state) => (state.phase === "ask" ? state.questions[state.index] || null : null);
 export const progress = (state) => {
@@ -1682,11 +1673,11 @@ export const helpMessageText = () => t("new_session.help_message");
 // Lower-cases the first letter so the numbered question line reads inside a sentence in either language.
 function lowerFirst(text) { return text.replace(/^./, (c) => c.toLowerCase()); }
 
-function helpMessage(state) {
+function helpMessage(state, help = t("new_session.help_message")) {
   const question = currentQuestion(state);
-  if (!question) return t("new_session.help_message");
+  if (!question) return help;
   return t("new_session.help_message_with_question", {
-    help: t("new_session.help_message"), question: lowerFirst(questionLine(state)),
+    help, question: lowerFirst(questionLine(state)),
     optional_action: question.required ? "." : t("new_session.optional_skip_suffix"),
   });
 }
@@ -1695,6 +1686,7 @@ function helpMessage(state) {
 const FALLBACK_REASONS = {
   disabled: "new_session.fallback_disabled",
   no_workflows: "new_session.fallback_no_workflows",
+  office_not_normal: "new_session.fallback_office_not_normal",
   model_error: "new_session.fallback_model_error",
   refused: "new_session.fallback_refused",
   cloud_confirmation_required: "new_session.fallback_cloud_confirmation",
@@ -1755,7 +1747,7 @@ function listAll(state, catalog) {
 
 function onCommand(state, action) {
   const echoed = say(state, "user", action.echo || "/" + action.name + (action.rest ? " " + action.rest : ""));
-  if (action.name === "ayuda") return say(echoed, "assistant", helpMessage(state));
+  if (action.name === "ayuda") return say(echoed, "assistant", helpMessage(state, action.help));
   const fresh = clearWorkflow(echoed);
   if (action.name === "continuar") return { ...say(fresh, "assistant", t("new_session.runs_to_continue")), phase: "continue", suggestions: [], source: "" };
   return action.rest ? suggest(fresh, action.rest, action.catalog, action.interpretation) : listAll(fresh, action.catalog);
@@ -1771,7 +1763,7 @@ function advance(state, value, echo) {
     next = { ...next, index: following };
     return say(next, "assistant", questionLine(next));
   }
-  return say({ ...next, phase: "confirm" }, "assistant", t("launch.ready", { workflow: state.workflow.id }));
+  return say({ ...next, phase: "confirm" }, "assistant", t("launch.ready", { workflow: workflowTitle(state.workflow) }));
 }
 
 function onAnswer(state, text) {
@@ -1790,13 +1782,15 @@ function onSkip(state) {
 
 function onBack(state) {
   if (state.phase !== "ask" || state.index === 0) return state;
-  const back = { ...state, index: state.index - 1, pendingPrefill: [], error: "" };
+  const back = { ...state, index: state.index - 1, pendingPrefill: answeredProject(state), error: "" };
   return say(back, "assistant", t("new_session.previous_question_message", { question: lowerFirst(questionLine(back)) }));
 }
 
-function onEdit(state) {
+// `at` is the question to open first (the first one when it is not there).
+function onEdit(state, at = "") {
   if (state.phase !== "confirm") return state;
-  const back = { ...state, phase: "ask", index: 0, pendingPrefill: [], error: "" };
+  const index = Math.max(0, state.questions.findIndex((question) => question.key === at));
+  const back = { ...state, phase: "ask", index, pendingPrefill: answeredProject(state), error: "" };
   return say(say(back, "assistant", t("new_session.edit_answers")), "assistant", questionLine(back));
 }
 
@@ -1834,9 +1828,50 @@ function onPick(state, action) {
     workflow: { id: workflow.id, bundle: workflow.bundle || null, description: spec.description || workflow.description || "" },
     questions, inputNames: (spec.inputs || []).map((item) => item.name),
   };
-  if (started.phase === "confirm") return say(started, "assistant", t("launch.ready", { workflow: workflow.id }));
+  if (started.phase === "confirm") return say(started, "assistant", t("launch.ready", { workflow: workflowTitle(started.workflow) }));
   return say(started, "assistant", questionLine(started));
 }
+
+// OFA-T17: in an office what the person wrote is the request, so it answers the first required text of the area (or its first
+// text) and the project has the office's name: only what is required and still missing is asked. A proposal of the local model
+// fills the other answers. A text no input takes is said, never dropped in silence. `area` changes the area the person chose,
+// together with the summary: when an area cannot be opened both stay as they were.
+function onOfficePick(state, action) {
+  const spec = action.spec || { inputs: [] };
+  const questions = buildQuestions(spec, action.plain);
+  const answers = {};
+  const fill = (question, raw) => {
+    const checked = validateAnswer(question, raw);
+    if (!checked.error && checked.value) answers[question.key] = checked.value;
+  };
+  for (const question of questions) if (question.source === "input") fill(question, action.inputs?.[question.name]);
+  const texts = questions.filter((question) => question.source === "input" && question.kind !== "choice");
+  const target = texts.find((question) => question.required) || texts[0];
+  if (target) fill(target, action.request);
+  answers[PROJECT_KEY] = action.inputs?.[PROJECT_KEY] || action.project;
+  const missing = questions.filter((question) => question.required && !answers[question.key]);
+  let next = action.echo ? say(clearWorkflow(state), "user", action.echo) : clearWorkflow(state);
+  if (action.line) next = say(next, "assistant", action.line);
+  if (!target) next = say(next, "assistant", t("new_session.office_chat_text_unused", { area: workflowTitle(action.workflow) }));
+  const started = {
+    ...next, phase: missing.length ? "ask" : "confirm", index: missing.length ? questions.indexOf(missing[0]) : 0, answers,
+    suggestions: [], source: "", showAll: false, pendingText: "", area: action.area ?? state.area,
+    requestKey: target?.key || "", request: String(action.request || ""),
+    pendingPrefill: questions.filter((question) => !missing.includes(question)).map((question) => question.key),
+    workflow: { id: action.workflow.id, bundle: action.workflow.bundle || null, name: action.workflow.name || "",
+      description: spec.description || action.workflow.description || "" },
+    questions, inputNames: (spec.inputs || []).map((item) => item.name),
+  };
+  return say(started, "assistant", missing.length ? questionLine(started) : t("launch.ready", { workflow: workflowTitle(started.workflow) }));
+}
+
+// OFA-T17: it is not clear who takes the request: the chat asks, and the areas are the answer. The text waits for one, and
+// until then no area is the chosen one.
+const onOfficeAsk = (state, action) => ({
+  ...say(say(clearWorkflow(state), "user", action.echo), "assistant", t("new_session.office_chat_who")),
+  phase: "choose", suggestions: [], source: "", showAll: false, pendingText: String(action.text || ""),
+  area: action.text ? "" : state.area,
+});
 
 // Every change of the conversation goes through here. Actions:
 //   reset                               back to the greeting
@@ -1844,6 +1879,9 @@ function onPick(state, action) {
 //                                       interpretation is the answer of the server's model (see above)
 //   command{ name, rest, echo, catalog }a starter chip (echo is the chip label)
 //   pick   { workflow, spec }           a workflow card was chosen and its inputs were read
+//   office_pick { workflow, spec, request, echo, line, project, inputs, area?, plain? }  OFA-T17: an area of the office takes the request
+//   office_ask  { text, echo }          OFA-T17: «Who prepares it?»; the text waits for an area
+//   area   { key }                      OFA-T17: the area the person chose, or "" for none; it says nothing in the chat
 //   show_all { catalog }                the full list of workflows
 //   skip | back | edit                  buttons of the question and of the summary
 //   launched { runId }                  the run was created
@@ -1865,6 +1903,9 @@ export function reduce(state, action) {
     }
     case "command": return onCommand(state, action);
     case "pick": return onPick(state, action);
+    case "office_pick": return onOfficePick(state, action);
+    case "office_ask": return onOfficeAsk(state, action);
+    case "area": return { ...state, area: String(action.key || "") };
     case "project": {
       const project = String(action.project || "").trim();
       const next = { ...state, answers: { ...state.answers, [PROJECT_KEY]: project } };
@@ -1879,9 +1920,9 @@ export function reduce(state, action) {
     }
     case "skip": return onSkip(state);
     case "back": return onBack(state);
-    case "edit": return onEdit(state);
+    case "edit": return onEdit(state, action.at);
     case "launched": return say({ ...state, phase: "launched", runId: action.runId }, "assistant", t("new_session.run_created"));
-    case "notice": return say(state, "assistant", String(action.text || ""));
+    case "notice": return say(action.echo ? say(state, "user", action.echo) : state, "assistant", String(action.text || ""));
     case "typing": return state.error ? { ...state, error: "" } : state;
     default: return state;
   }

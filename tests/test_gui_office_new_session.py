@@ -50,27 +50,28 @@ def test_single_office_area_route_keeps_project_only_plus_menu_keyboard_reachabl
       };
       const root = document.createElement("div");
       render(html`<${NewSession} token="fake" mock=${true} />`, root);
-      await waitUntil(() => allElements(root).find((node) => node.id === "ns-office-select")?.value === "bakery", 5000, "office route");
       await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Front"), 5000, "area route");
       const mode = allElements(root).some((node) => node.id === "ns-mode-select") ? "select" : "none";   // UX-T07: simple mode has no mode select
       const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
       await waitUntil(() => plus.parentNode.hidden === false, 5000, "project only plus");
       plus.emit("click", { target: plus });
       await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-project-select")), 5000, "project in menu");
-      const select = allElements(allElements(root).find((node) => hasClass(node, "ns-plus-menu"))).find((node) => node.id === "ns-project-select");
+      const inMenu = allElements(allElements(root).find((node) => hasClass(node, "ns-plus-menu")));
+      const select = inMenu.find((node) => node.id === "ns-project-select");
+      const office = inMenu.find((node) => node.id === "ns-office-select")?.value;   // OFA-T17: the office is chosen in «+»
       let focused = 0;
       plus.focus = () => { focused += 1; };
       const wrap = plus.parentNode;
       const escape = select.emit("keydown", { key: "Escape", bubbles: true });
       await waitUntil(() => !allElements(root).some((node) => hasClass(node, "ns-plus-menu")), 5000, "menu closed");
-      console.log(JSON.stringify({ mode, route: location.hash, menu: Boolean(select), hidden: wrap.hidden,
+      console.log(JSON.stringify({ mode, office, route: location.hash, menu: Boolean(select), hidden: wrap.hidden,
         escape: escape.defaultPrevented, focused }));
       render(null, root);
     """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
         .replace("__I18N__", file_url(JS / "i18n.js")) \
         .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
         .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
-    assert run_node(script) == {"mode": "none", "route": "#new/office/bakery/front",
+    assert run_node(script) == {"mode": "none", "office": "bakery", "route": "#new/office/bakery/front",
                                 "menu": True, "hidden": False, "escape": True, "focused": 1}
 
 
@@ -122,9 +123,9 @@ def test_plus_menu_closes_when_office_route_has_no_available_entries():
       await waitUntil(() => (windowListeners.get("hashchange")?.size || 0) > 0, 5000, "route listener");
       location.hash = "#new/office/bakery/front";
       const currentPlus = () => allElements(root).find((node) => hasClass(node, "ns-plus"));
-      await waitUntil(() => currentPlus()?.parentNode.hidden && currentPlus()?.getAttribute("aria-expanded") === "false"
-        && !allElements(root).some((node) => hasClass(node, "ns-plus-menu")),
-        5000, "hidden plus and closed menu");
+      await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-office-chat"))
+        && currentPlus()?.getAttribute("aria-expanded") === "false" && !allElements(root).some((node) => hasClass(node, "ns-plus-menu")),
+        5000, "the office with a closed menu");
       console.log(JSON.stringify({ hidden: currentPlus()?.parentNode.hidden, expanded: currentPlus()?.getAttribute("aria-expanded"),
         menu: allElements(root).some((node) => hasClass(node, "ns-plus-menu")), route: location.hash,
         mode: allElements(root).some((node) => node.id === "ns-mode-select") ? "select" : "none" }));
@@ -132,7 +133,8 @@ def test_plus_menu_closes_when_office_route_has_no_available_entries():
     """.replace("__GUI_MODE__", file_url(JS / "gui-mode.js")) \
         .replace("__PREACT__", file_url(STATIC_DIR / "vendor" / "htm-preact-standalone.module.js")) \
         .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
-    assert run_node(script) == {"hidden": True, "expanded": "false", "menu": False,
+    # OFA-T17: «+» stays, because the office is chosen there.
+    assert run_node(script) == {"hidden": False, "expanded": "false", "menu": False,
                                 "route": "#new/office/bakery/front", "mode": "none"}
 
 
@@ -217,22 +219,33 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
           await waitUntil(() => workflowCalls > 0
             && allElements(root).some((node) => node.getAttribute?.("role") === "status" && node.textContent === counted),
             5000, "empty office catalog");
+          const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+          plus.emit("click", { target: plus });
+          await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-plus-menu")), 5000, "the menu of an empty office");
           const result = { toggle: allElements(root).some((node) => hasClass(node, "ns-office-workflows-toggle")),
-            picker: allElements(root).some((node) => hasClass(node, "ns-office-workflows")),
-            strayHelp: allElements(root).some((node) => node.id === "help-chat-office-office-workflows-hint") };
+            picker: allElements(root).some((node) => hasClass(node, "ns-office-areas")),
+            strayHelp: allElements(root).some((node) => node.id === "help-chat-office-office-areas-hint") };
           render(null, root);
           return result;
         }
-        await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-office-starters")), 5000, "office starters");
-        const picker = () => allElements(root).find((node) => hasClass(node, "ns-office-workflows"));
+        const picker = () => allElements(root).find((node) => hasClass(node, "ns-office-areas"));
+        await waitUntil(() => Boolean(picker()), 5000, "the areas of the office");
         const toggle = () => allElements(root).find((node) => hasClass(node, "ns-office-workflows-toggle"));
         const privacy = () => allElements(root).some((node) => node.textContent?.includes("Highest privacy level:"));
+        if (mode === "advanced") await waitUntil(privacy, 5000, "the privacy level");
         const initiallyVisible = Boolean(picker());
+        const openMenu = async () => {      // OFA-T17: the entry that folds and unfolds the list lives in «+»
+          const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+          plus.emit("click", { target: plus });
+          await waitUntil(() => Boolean(toggle()), 5000, "the entry of the areas");
+        };
+        await openMenu();
         const privacyInitiallyVisible = privacy();
         const toggleLabel = toggle()?.textContent;
         const toggleFromOwnKey = toggle() ? toggleLabel === t("new_session.office_workflows_toggle") : null;
         const keyboardButton = toggle()?.localName === "button" && (toggle()?.type === "button" || toggle()?.getAttribute("type") === "button")
-          && toggle()?.getAttribute("aria-expanded") === "false" && Boolean(toggle()?.getAttribute("aria-describedby"));
+          && toggle()?.getAttribute("aria-expanded") === "true" && Boolean(toggle()?.getAttribute("aria-describedby"));
+        const controlsPicker = Boolean(picker().id) && toggle().getAttribute("aria-controls") === picker().id;
         const activateByKey = (button, key) => {
           button.focus();
           const event = button.emit("keydown", { key });
@@ -240,41 +253,55 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
           return !event.defaultPrevented;
         };
         let keyboardActivation = false;
-        if (toggle()) {
-          if (selection === "write notice") keyboardActivation = activateByKey(toggle(), "Enter");
-          else toggle().emit("click", { target: toggle() });
-          await waitUntil(() => Boolean(picker()) && toggle()?.getAttribute("aria-expanded") === "true", 5000, "opened workflow list");
-        }
-        const controlsPicker = toggle() ? Boolean(picker().id) && toggle().getAttribute("aria-controls") === picker().id : null;
-        const labels = allElements(picker()).filter((node) => hasClass(node, "ns-card")).map((node) => node.textContent);
+        const press = () => { if (selection === "Notices") keyboardActivation = activateByKey(toggle(), "Enter"); else toggle().emit("click", { target: toggle() }); };
+        press();
+        await waitUntil(() => !picker(), 5000, "folded list of areas");
+        await openMenu();
+        const foldedSaysSo = toggle().getAttribute("aria-expanded") === "false";
+        press();
+        await waitUntil(() => Boolean(picker()), 5000, "opened list of areas");
+        const labels = allElements(picker()).filter((node) => hasClass(node, "ns-area-name")).map((node) => node.textContent);
         const leakedIds = /cafe_internal_id|menu_internal_id|notices_internal_id/.test(picker().textContent);
-        let closedAfterRoute = null;
+        let openAfterRoute = null;
         if (selection === "reroute") {
+          await openMenu();
+          press();
+          await waitUntil(() => !picker(), 5000, "folded before leaving");
           location.hash = "#new";
-          await waitUntil(() => !toggle(), 5000, "left the office route");
+          await waitUntil(() => !allElements(root).some((node) => hasClass(node, "ns-office-chat")), 5000, "left the office route");
           location.hash = route;
-          await waitUntil(() => Boolean(toggle()), 5000, "back on the office route");
-          closedAfterRoute = toggle().getAttribute("aria-expanded") === "false" && !picker();
+          await waitUntil(() => Boolean(picker()), 5000, "back on the office route");
+          openAfterRoute = true;
         }
         const whereText = () => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent || "";
         const onArea = route.split("/").length > 3;
         if (onArea) await waitUntil(() => whereText().includes("(Normal)"), 5000, "area privacy level in where");
         const previousRequests = requested.length;
+        let choosingRequests = null;
         if (selection && selection !== "reroute") {
-          const card = allElements(picker()).find((node) => hasClass(node, "ns-card") && node.textContent === selection);
-          if (selection === "write notice") keyboardActivation = activateByKey(card, " ") && keyboardActivation;
+          const card = allElements(picker()).find((node) => hasClass(node, "ns-area")
+            && allElements(node).some((item) => hasClass(item, "ns-area-name") && item.textContent === selection));
+          if (selection === "Notices") keyboardActivation = activateByKey(card, " ") && keyboardActivation;
           else card.emit("click", { target: card });
+          await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-area-tag-name") && node.textContent === selection), 5000, "the chosen area");
+          choosingRequests = requested.length - previousRequests;      // touching an area only chooses it; the text sent opens it
+          const box = allElements(root).find((node) => node.id === "ns-composer-input");
+          box.value = "Something for Monday";
+          box.emit("input", { target: box, currentTarget: box });
+          await waitUntil(() => !allElements(root).find((node) => hasClass(node, "ns-send")).disabled, 5000, "the box is ready");
+          const form = allElements(root).find((node) => hasClass(node, "ns-composer"));
+          form.emit("submit", { target: form });
           await waitUntil(() => requested.length > previousRequests, 5000, "selected workflow");
         }
         const result = { initiallyVisible, privacyInitiallyVisible, toggleLabel, toggleFromOwnKey, controlsPicker, keyboardButton,
-          keyboardActivation, labels, leakedIds, closedAfterRoute, where: onArea ? whereText() : null,
+          keyboardActivation, labels, leakedIds, foldedSaysSo, openAfterRoute, choosingRequests, where: onArea ? whereText() : null,
           selected: requested.length > previousRequests };
         render(null, root);
         return result;
       };
       const english = {
-        first: await runScene("simple", "#new/office/cafe_internal_id", "weekly menu"),
-        second: await runScene("simple", "#new/office/cafe_internal_id", "write notice"),
+        first: await runScene("simple", "#new/office/cafe_internal_id", "Menu"),
+        second: await runScene("simple", "#new/office/cafe_internal_id", "Notices"),
         advanced: await runScene("advanced", "#new/office/cafe_internal_id", ""),
         area: await runScene("simple", "#new/office/cafe_internal_id/menu_internal_id", ""),
         reroute: await runScene("simple", "#new/office/cafe_internal_id", "reroute"),
@@ -290,29 +317,30 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
         .replace("__NEW_SESSION__", file_url(JS / "new-session.js"))
     out = run_node(script)
     for key in ("first", "second"):
-        assert out[key] == {"initiallyVisible": False, "privacyInitiallyVisible": False,
+        # OFA-T17: an office opens on its areas, by their names; the entry of «+» folds them and brings them back.
+        assert out[key] == {"initiallyVisible": True, "privacyInitiallyVisible": False,
                             "toggleLabel": "What this office can do", "toggleFromOwnKey": True,
                             "controlsPicker": True, "keyboardButton": True,
                             "keyboardActivation": key == "second",
-                            "labels": ["weekly menu", "write notice"], "leakedIds": False,
-                            "closedAfterRoute": None, "where": None, "selected": True}
+                            "labels": ["Menu", "Notices"], "leakedIds": False, "foldedSaysSo": True,
+                            "openAfterRoute": None, "choosingRequests": 0, "where": None, "selected": True}
     assert out["advanced"]["initiallyVisible"] is True
     assert out["advanced"]["privacyInitiallyVisible"] is True
-    assert out["advanced"]["labels"] == ["weekly menu", "write notice"]
+    assert out["advanced"]["labels"] == ["Menu", "Notices"]
     assert out["area"]["initiallyVisible"] is True
     assert out["area"]["privacyInitiallyVisible"] is False
-    # Simple mode keeps the area's privacy level reachable in the "Where" line.
+    # Simple mode keeps the area's privacy level reachable in the header.
     assert "Menu (Normal)" in out["area"]["where"]
     assert out["area"]["leakedIds"] is False
-    # A hash-only round trip folds the workflow list again.
-    assert out["reroute"]["closedAfterRoute"] is True
-    # With no workflows there is nothing to unfold, so simple mode shows no toggle.
+    # A hash-only round trip shows the areas again, also when the person had folded them.
+    assert out["reroute"]["openAfterRoute"] is True
+    # With no workflows there is nothing to unfold, so there is no toggle.
     assert out["empty"] == {"toggle": False, "picker": False, "strayHelp": False}
     assert out["advancedEmpty"] == {"toggle": False, "picker": False, "strayHelp": False}
     assert out["spanish"]["toggleFromOwnKey"] is True
     assert out["spanish"]["toggleLabel"] != out["first"]["toggleLabel"]
     assert out["spanish"]["controlsPicker"] is True
-    assert out["spanish"]["labels"] == ["weekly menu", "write notice"]
+    assert out["spanish"]["labels"] == ["Menu", "Notices"]
 
 
 def test_office_workflow_toggle_has_neutral_css_chevrons_for_both_states():
@@ -451,28 +479,23 @@ def test_orchestrator_sends_the_office():
 @needs_node
 def test_single_session_offers_office_workflows():
     out = run_node(f"""
-      import {{ officeWorkflowGroups }} from {file_url(JS / "new-session-model.js")};
+      import {{ officeChoices }} from {file_url(JS / "office-chat-model.js")};
       const areas = [{{ id: "menu", name: "Menu" }}, {{ id: "notices", name: "Notices and replies" }}];
       const catalog = [
         {{ id: "weekly_menu", bundle: "cafe__menu", label: "Weekly menu" }},
         {{ id: "write_notice", bundle: "cafe__notices", label: "Write a notice" }},
         {{ id: "general_only", bundle: "general", label: "General" }},
       ];
-      console.log(JSON.stringify({{
-        all: officeWorkflowGroups(areas, catalog),
-        one: officeWorkflowGroups("menu", catalog),
-      }}));
+      const shown = (only) => officeChoices({{ officeId: "cafe", areas, entries: catalog, only }}).map((item) => [item.area, item.name, item.entry.id]);
+      console.log(JSON.stringify({{ all: shown(null), one: shown("menu") }}));
     """)
     assert out == {
-        "all": [
-            {"area": "menu", "items": [{"id": "weekly_menu", "label": "Weekly menu"}]},
-            {"area": "notices", "items": [{"id": "write_notice", "label": "Write a notice"}]},
-        ],
-        "one": [{"area": "menu", "items": [{"id": "weekly_menu", "label": "Weekly menu"}]}],
+        "all": [["menu", "Menu", "weekly_menu"], ["notices", "Notices and replies", "write_notice"]],
+        "one": [["menu", "Menu", "weekly_menu"]],
     }
     source = ui_text((JS / "new-session.js"))
-    assert "OfficeWorkflowPicker" in source and "groups=${officeGroups}" in source
-    assert 'item.bundle === officeId + "__" + area' in source
+    assert "OfficeAreas" in source and "choices=${choices}" in source
+    assert 'entry.bundle === officeId + "__" + area.id' in ui_text((JS / "office-chat-model.js"))
     assert "officeArea || (!routeChanged && sessionKind === \"single\")" in source
     assert 'if (officeId && officeArea && next === "orchestrator")' in source
 
@@ -707,26 +730,30 @@ def test_office_selector_lives_in_composer_shell_and_simple_mode_hides_missing_i
         };
         const root = document.createElement("div");
         render(html`<${NewSession} token="fake" mock=${true} />`, root);
-        await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-office-select")),
-          5000, "office selector in " + mode);
+        await waitUntil(() => allElements(root).some((node) => hasClass(node, "ns-office-chat")), 5000, "the office in " + mode);
         await waitUntil(() => root.textContent.includes(named ? "Kitchen" : (mode === "simple" ? "Normal" : "area_internal_id")),
           5000, "office detail in " + mode);
+        const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+        plus.emit("click", { target: plus });
+        await waitUntil(() => Boolean(allElements(root).find((node) => node.id === "ns-office-select")), 5000, "office selector in " + mode);
         const select = allElements(root).find((node) => node.id === "ns-office-select");
         const composer = allElements(root).find((node) => hasClass(node, "ns-composer"));
         const controls = allElements(root).find((node) => hasClass(node, "ns-box-controls"));
         const where = allElements(root).find((node) => hasClass(node, "ns-where"));
         const shell = allElements(root).find((node) => hasClass(node, "ns-composer-shell"));
         const context = allElements(root).find((node) => hasClass(node, "ns-composer-context"));
+        const menu = allElements(root).find((node) => hasClass(node, "ns-plus-menu"));
+        const insideMenu = menu ? allElements(menu).includes(select) : false;
         const insideComposer = composer ? allElements(composer).includes(select) : false;
         const insideControls = controls ? allElements(controls).includes(select) : false;
         const insideContext = context ? allElements(context).includes(select) : false;
         const insideShell = shell ? allElements(shell).includes(select) : false;
         const selectText = select.textContent;
         const whereText = where ? where.textContent : "";
-        const pickerNode = allElements(root).find((node) => hasClass(node, "ns-office-workflows"));
+        const pickerNode = allElements(root).find((node) => hasClass(node, "ns-office-areas"));
         const pickerText = pickerNode ? pickerNode.textContent : "";
         render(null, root);
-        return { insideComposer, insideControls, insideContext, insideShell, selectText, whereText, pickerText };
+        return { insideComposer, insideControls, insideContext, insideMenu, insideShell, selectText, whereText, pickerText };
       };
 
       const simpleUnnamed = await runScene("simple", false);
@@ -739,8 +766,9 @@ def test_office_selector_lives_in_composer_shell_and_simple_mode_hides_missing_i
     assert out["optionSimple"][1]["label"] != "cafe_internal_id"
     assert out["optionSimple"][2] == {"value": "bistro", "label": "Bistro"}
     assert out["optionAdvanced"][1] == {"value": "cafe_internal_id", "label": "cafe_internal_id"}
-    assert out["simpleUnnamed"]["insideComposer"] is False and out["simpleUnnamed"]["insideControls"] is False
-    assert out["simpleUnnamed"]["insideContext"] is True and out["simpleUnnamed"]["insideShell"] is True
+    # OFA-T17: in an office nothing is above the box, so the select is in the menu of «+».
+    assert out["simpleUnnamed"]["insideMenu"] is True and out["simpleUnnamed"]["insideShell"] is True
+    assert out["simpleUnnamed"]["insideContext"] is False
     for text in (out["simpleUnnamed"]["selectText"], out["simpleUnnamed"]["whereText"], out["simpleUnnamed"]["pickerText"]):
         assert "cafe_internal_id" not in text
         assert "area_internal_id" not in text
@@ -753,7 +781,7 @@ def test_office_selector_lives_in_composer_shell_and_simple_mode_hides_missing_i
 
 @needs_node
 def test_office_chip_above_the_box_changes_the_route_without_starting_anything():
-    # Choosing an office in the context row only changes the route.
+    # Choosing an office in the context row only changes the route. Inside the office (OFA-T17) the same select is in «+».
     preact = json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())
     script = DOM_PRELUDE + r"""
       document.addEventListener = () => {};
@@ -790,16 +818,19 @@ def test_office_chip_above_the_box_changes_the_route_without_starting_anything()
       select.value = "bakery";
       select.emit("change", { target: select, currentTarget: select });
       await waitUntil(() => location.hash === "#new/office/bakery", 5000, "office route");
-      await waitUntil(() => officeInContext()?.value === "bakery", 5000, "office chip shows the chosen office");
       await waitUntil(() => allElements(root).find((node) => hasClass(node, "ns-where"))?.textContent.includes("Bakery"),
         5000, "where names the office");
-      console.log(JSON.stringify({ optionTexts, hash: location.hash, value: officeInContext().value, writes }));
+      const plus = allElements(root).find((node) => hasClass(node, "ns-plus"));
+      plus.emit("click", { target: plus });
+      const chosen = () => allElements(root).find((node) => node.id === "ns-office-select");
+      await waitUntil(() => chosen()?.value === "bakery", 5000, "the menu shows the chosen office");
+      console.log(JSON.stringify({ optionTexts, hash: location.hash, value: chosen().value, above: Boolean(officeInContext()), writes }));
       render(null, root);
     """.replace("__PREACT__", preact).replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())) \
         .replace("__GUI_MODE__", json.dumps((JS / "gui-mode.js").as_uri()))
     out = run_node(script)
     assert out["optionTexts"] == ["Sin oficina", "Bakery"]   # UX-T07: the chip says «No office» in simple mode
-    assert out["hash"] == "#new/office/bakery" and out["value"] == "bakery"
+    assert out["hash"] == "#new/office/bakery" and out["value"] == "bakery" and out["above"] is False
     assert out["writes"] == []
 
 

@@ -574,18 +574,50 @@
 .ns-where-separator { width: 1px; height: 16px; background: var(--line-strong); }
 /* GUI5-T38: the executor's «Where» is one line; where it does not fit it is cut with … (its title and label keep it whole). */
 .ns-where-line { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ns-office-workflows-toggle { display: inline-flex; align-items: center; gap: 8px; align-self: flex-start;
-  min-height: var(--target); padding: 8px 12px;
-  border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text);
-  font: inherit; cursor: pointer; }
+.ns-office-workflows-toggle { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ns-office-workflows-toggle::after { content: ""; width: 8px; height: 8px; flex: none;
   border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor;
   transform: rotate(45deg); pointer-events: none; }
 .ns-office-workflows-toggle[aria-expanded="true"]::after { transform: rotate(-135deg); }
-.ns-office-workflows-toggle:hover { background: var(--hover); border-color: var(--line-strong); }
-.ns-recent, .ns-office-starters { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+/* OFA-T17: an office is a chat. Its name on top, the conversation, and the box always at the bottom; while the chat is empty the
+   question and the areas sit just above the box. */
+.ns-office-chat { min-height: calc(100dvh - 48px); }
+@media (max-width: 899.98px) { .ns-office-chat { min-height: calc(100dvh - var(--bar-h) - 48px); } }
+@media (max-width: 599.98px) { .ns-office-chat { min-height: calc(100dvh - var(--bar-h) - 24px); } }
+.ns-office-chat > .ns-composer-shell, .ns-office-chat > .ns-office-welcome { margin-top: auto; }
+.ns-office-chat:has(> .ns-office-welcome) > .ns-composer-shell { margin-top: 0; }
+.ns-office-chat > .ns-end { scroll-margin-bottom: 13rem; }
+/* The box covers the end of the page: a control that takes the focus with the keyboard stops above it. */
+.ns-office-chat > :not(.ns-composer-shell) :is(a, button, select, input, textarea, summary) { scroll-margin-bottom: 16rem; }
+.ns-where.ns-office-head { justify-content: flex-start; margin: 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: .875rem; }
+.ns-office-head .ns-title { min-width: 0; margin: 0; color: var(--text); font-size: 1.25rem; overflow-wrap: anywhere; }
+.ns-office-test { background: var(--accent-soft); color: var(--text); font-size: .8125rem; }
+.ns-office-place { flex-basis: 100%; margin: 0; overflow-wrap: anywhere; }
+.ns-office-areas { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ns-need-title { margin: 0; font-size: 1.125rem; font-weight: 600; }
+.ns-need-hint { margin: 0; color: var(--muted); font-size: .875rem; }
+.ns-area-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
+.ns-area { display: flex; flex-direction: column; gap: 2px; min-width: 0; min-height: var(--target); padding: 10px 12px;
+  border: 1px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--text); font: inherit; text-align: left;
+  overflow-wrap: anywhere; cursor: pointer; }
+.ns-area:hover { background: var(--hover); border-color: var(--line-strong); }
+.ns-area[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.ns-area:disabled { opacity: .55; cursor: not-allowed; }
+.ns-area-name { font-size: .9375rem; font-weight: 600; }
+.ns-area-flow { font-size: .875rem; }
+.ns-area-what { display: -webkit-box; overflow: hidden; color: var(--muted); font-size: .8125rem; line-height: 1.4;
+  -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ns-area-tag { display: inline-flex; align-items: center; align-self: flex-start; min-width: 0; max-width: 100%;
+  border-radius: 999px; background: var(--accent-soft); color: var(--text); font-size: .875rem; }
+.ns-area-tag-name { min-width: 0; padding-left: 14px; overflow-wrap: anywhere; }
+.ns-area-tag button { flex: none; width: var(--target); height: var(--target); padding: 0; border: 0; border-radius: 999px;
+  background: transparent; color: inherit; font: inherit; font-size: 1.125rem; cursor: pointer; }
+.ns-area-tag button:hover { background: var(--hover); }
+.ns-area-tag-x::before { content: "\00d7"; }
+.ns-box-controls .ns-plus-menu .ns-office-select select, .ns-box-controls .ns-plus-menu .ns-mode-select select { width: 100%; max-width: 100%; }
+.ns-recent { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .ns-recent-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; }
-.ns-recent-head h2, .ns-office-starters h2 { margin: 0; font-size: .875rem; font-weight: 600; }
+.ns-recent-head h2 { margin: 0; font-size: .875rem; font-weight: 600; }
 .ns-recent-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; min-width: 0; }
 .ns-recent-grid:has(> .ns-recent-card:only-child) { grid-template-columns: minmax(0, 1fr); }
 .ns-recent-card:nth-child(n + 3) { display: none; }
@@ -641,7 +673,6 @@
 .ns-resume > .ns-folders, .ns-resume > .ns-recent { margin-bottom: 16px; }
 .ns-limit-note { margin: 0; }
 .ns-limit-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.ns-office-starters .ns-chips { gap: 6px; }
 /* GUI5-T27: the start screen to resume a folder. «Recent folders» (cards) while none is chosen, «In <folder>» once one is.
    Every card is one target of at least 44 px; a long name or path is cut with … and the full path is the card's title. */
 .ns-folders { display: flex; flex-direction: column; gap: 8px; min-width: 0; }

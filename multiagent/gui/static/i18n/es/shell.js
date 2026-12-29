@@ -715,9 +715,9 @@ export default {
   },
   "help.chat.project_select": {
     "title": "Proyecto de la sesión",
-    "hint": "Elige un proyecto reciente o confírmalo durante el flujo.",
+    "hint": "Elige un proyecto reciente. Si no eliges, el chat te lo pregunta o usa el nombre de la oficina.",
     "more": [
-      "La pregunta de proyecto sigue en el flujo guiado.",
+      "El flujo guiado sigue preguntando el proyecto; una oficina usa su propio nombre.",
       "Puedes corregir el nombre antes de lanzar.",
       "El lanzamiento con una app no usa proyectos."
     ]

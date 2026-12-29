@@ -83,7 +83,8 @@ def test_home_composer_recent_cards_and_responsive_fit():
     assert '<${RecentConversations} recent=${recentRuns} simple=${false} />' in view      # UX-T09: advanced keeps it before the box; simple folds it
     assert 'href=${threadHref(run.id)}' in view and 't("new_session.continue_conversation")' in view
     assert 't("new_session.where")' in view and 't("new_session.test_run_no_cost")' in view
-    assert 't("new_session.start_with_office")' in view and "onPick=${typing}" in view
+    # OFA-T17: the areas of an office are buttons with their names; touching one chooses it.
+    assert "<${OfficeAreas} choices=${choices}" in view and "onPick=${touchArea}" in view
     assert 't("new_session.no_model_connect")' in view and 't("new_session.message_stays_local")' in view
     assert 't("new_session.return_at", { time: resetTime })' in view
     assert 't("new_session.keep_writing")' in view and 't("new_session.apps_agents")' in view
@@ -572,19 +573,23 @@ def test_one_click_on_a_recent_folder_restores_its_context_and_lists_its_session
       await waitUntil(() => Boolean(byClass(root, "ns-folders-note")), 5000, "unavailable note");
       const unavailable = { note: byClass(root, "ns-folders-note").textContent, label: label(root), hash: location.hash,
         sent: calls.slice(before).map((call) => call.method + " " + call.path) };
-      // One click on a reachable folder brings back its office, area, project and mode and lists what was done there.
+      // One click on a reachable folder brings back its office, area, project and mode. OFA-T17: an office shows no folder, so what
+      // was done in it is listed on «New chat», where the folder stays chosen.
       const start = calls.length;
       click(card(root, "site-web"));
-      await waitUntil(() => label(root) === "Folder: site-web" && location.hash === "#new/office/bakery-01/front-desk",
-        5000, "resumed in the office area");
-      await waitUntil(() => allByClass(root, "ns-folder-session").length === 2, 5000, "the folder's sessions");
-      const rows = allByClass(root, "ns-folder-session").map((node) => ({ href: node.getAttribute("href"), text: node.textContent }));
+      await waitUntil(() => location.hash === "#new/office/bakery-01/front-desk" && Boolean(byClass(root, "ns-office-chat"))
+        && byClass(root, "ns-where").textContent.includes("Front desk"), 5000, "resumed in the office area");
+      const folderInOffice = Boolean(byClass(root, "ns-folder-bar")) || root.textContent.includes("site-web");
       const modeValue = byId(root, "ns-mode-select")?.value ?? "single";   // UX-T07: simple mode has no mode select; an office area is a single session
       click(byClass(root, "ns-plus"));
       await waitUntil(() => Boolean(byId(root, "ns-project-select")), 5000, "project select");
-      const resumed = { rows, modeValue, project: byId(root, "ns-project-select").value,
+      const inOffice = { project: byId(root, "ns-project-select").value, where: byClass(root, "ns-where").textContent };
+      location.hash = "#new";
+      await waitUntil(() => label(root) === "Folder: site-web", 5000, "the folder is still chosen on New chat");
+      await waitUntil(() => allByClass(root, "ns-folder-session").length === 2, 5000, "the folder's sessions");
+      const rows = allByClass(root, "ns-folder-session").map((node) => ({ href: node.getAttribute("href"), text: node.textContent }));
+      const resumed = { rows, modeValue, ...inOffice, folderInOffice,
         recentFolders: cards(root).length, globalList: Boolean(byClass(root, "ns-recent")),
-        where: byClass(root, "ns-where").textContent,
         sessions: calls.filter((call) => call.path.startsWith("/gui/api/sessions")).map((call) => call.path),
         folderCalls: folderCalls(start), launches: calls.filter((call) => call.method === "POST" && !call.path.endsWith("/preview")).length };   // UX-T07: the screen with a model reads its previews at once
       render(null, root);
@@ -607,7 +612,7 @@ def test_one_click_on_a_recent_folder_restores_its_context_and_lists_its_session
         "label": "Folder: choose a project folder…", "hash": "#new", "sent": []}
     resumed = out["resumed"]
     assert resumed["folderCalls"] == [["PATCH", "/gui/api/project-folders/fld-1", {"touch": True}]]
-    assert resumed["modeValue"] == "single" and resumed["project"] == "Spring menu"
+    assert resumed["modeValue"] == "single" and resumed["project"] == "Spring menu" and resumed["folderInOffice"] is False
     assert resumed["sessions"] == ["/gui/api/sessions?folder_id=fld-1&limit=6"]
     assert [row["href"] for row in resumed["rows"]] == ["#sessions/claude%3Aabc123", "#new/run/run-7"]
     assert "Fix the header" in resumed["rows"][0]["text"] and "Claude" in resumed["rows"][0]["text"]

@@ -191,7 +191,7 @@ def test_project_question_and_existing_project_build_the_same_run_body():
     assert out["projectSource"] == "project"
     assert out["existingBody"] == out["freshBody"]
     assert out["existingBody"]["project_name"] == "Existing project"
-    assert out["readyMessage"] == "Listo para iniciar: review."
+    assert out["readyMessage"] == "Listo para iniciar: Review."
     assert all(row["value"] for row in out["summary"])
 
 

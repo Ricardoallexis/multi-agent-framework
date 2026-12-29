@@ -575,8 +575,8 @@ export const HELP = {
   },
   "chat.project_select": {
     "title": "Session project",
-    "hint": "Choose a recent project or confirm one during the flow.",
-    "more": ["The guided flow still asks for a project.", "You can change the name before launch.", "Launching with an app does not use projects."]
+    "hint": "Choose a recent project. If you do not, the chat asks for it or uses the name of the office.",
+    "more": ["The guided flow still asks for a project; an office uses its own name.", "You can change the name before launch.", "Launching with an app does not use projects."]
   },
   "chat.folder": {
     "title": "Project folder",

@@ -36,7 +36,7 @@ import {
   officeExecutionModes, officeLevelRequiredText, officeLimitNotice, officeModelOptions, officeModelValue, officeOptions,
   officeRequestBody,
   officeAreaAllowsCloud, officeAreaForBundle, officeAreaPrivacy, officeAreaRequiresLocal, officeLevelText,
-  officeWorkflowGroups, hasAvailableLocalModel, parseCommand, plusMenuEntries, pickRuns, progress,
+  hasAvailableLocalModel, parseCommand, plusMenuEntries, pickRuns, progress,
   automaticEffortPreferences, limitTimeText, quotaRemainingLines, reduce, runBody, secretResendRequest, selectOrchestratorSuggestion,
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
   effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, usableModel,   // GUI5-T36
@@ -53,7 +53,10 @@ import {
   chainLine, chainPlanText, chainRunning, decisionIntent, reviewRequest, reviewSuggestion,   // GUI5-T49
   chatAppColor, chatMessageSections, readingTopicAt,   // GUI5-T52
   chatContext,   // GUI5-T55
+  entryKey, requestOf, workflowTitle,   // OFA-T17
 } from "./new-session-model.js";
+import { AREA_TAG_ID, AREAS_ID, AreaTag, OfficeAreas, OfficeHeader } from "./office-chat.js";   // OFA-T17
+import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn } from "./office-chat-model.js";
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
 import {
@@ -95,8 +98,10 @@ async function postMarkingCut(path, token, body) {
 }
 // A touch screen does not get the soft keyboard pushed up just by opening the screen.
 const finePointer = () => { try { return window.matchMedia("(pointer: fine)").matches; } catch (_) { return true; } };
+const lostFocus = () => { const at = document.activeElement; return !at || at === document.body || at.isConnected === false; };
 const prefillOf = (state) => { const question = currentQuestion(state); return question ? state.answers[question.key] || "" : ""; };
 const displayKnownStepId = (id) => id === "answer" ? t("new_session.answer_step") : String(id);
+const appModelName = (id) => (id ? displayKnownModel(id) : t("new_session.app_model"));   // OFA-T17: "" is the app's own model
 const displayKnownModel = (id) => id === "local_default" ? t("new_session.local_default_model") : String(id);
 const EXECUTOR_FAILURE_KEYS = {
   quota: "new_session.executor_failure_quota",
@@ -127,22 +132,6 @@ const mergeRoutingPreferences = (automatic, overrides) => {
   }
   return merged;
 };
-
-function OfficeWorkflowPicker({ groups, areas, disabled, onPick }) {
-  const simple = currentMode() === "simple";
-  const names = new Map((areas || []).map((area) => [area.id, area.name || (simple ? t("new_session.unnamed_area") : area.id)]));
-  return html`<section id="ns-office-workflows" class="ns-office-workflows" aria-label=${t("new_session.office_workflows_aria")}>
-    ${groups.map((group) => html`<div key=${group.area} class="ns-office-area">
-      <h4>${names.get(group.area) || (simple ? t("new_session.unnamed_area") : group.area)}</h4>
-      <div class="ns-office-workflow-list">
-        ${group.items.map((item) => html`<button key=${group.area + "|" + item.id} type="button" class="ns-card"
-          disabled=${disabled} ...${helpFor("chat.office", { scope: "office-workflows" })}
-          onClick=${() => onPick(group.area, item.id)}>${item.label}</button>`)}
-      </div>
-    </div>`)}
-    <${Help} topic="chat.office" compact=${true} scope="office-workflows" />
-  </section>`;
-}
 
 // UX-T07: in simple mode the chip says «No office», and an office without an area says «<office> · Coordinator»: the office
 // decides the mode, so there is no mode select.
@@ -390,12 +379,12 @@ function Cards({ items, source, disabled, canShowAll, onPick, onShowAll }) {
   </div>`;
 }
 
-function RunsList({ runs }) {
+function RunsList({ runs, inOffice = false }) {
   if (runs === null) return html`<p class="muted" aria-busy="true">${t("new_session.loading_runs")}</p>`;
   if (runs.error) return html`<p class="message error" role="alert">${errorText(runs.error)}</p>`;
   return html`<div class="ns-suggest">
     <p class="muted">${runs.runs.length === 0
-      ? t("new_session.no_runs_to_continue")
+      ? t(inOffice ? "new_session.office_chat_no_runs" : "new_session.no_runs_to_continue")
       : runs.resumable ? t("new_session.open_run_to_continue") : t("new_session.no_resumable_runs")}</p>
     <ul class="ns-run-list">
       ${runs.runs.map((run) => {
@@ -438,23 +427,11 @@ function RecentConversations({ recent, simple }) {
   </section>`;
 }
 
-function OfficeStarters({ groups, disabled, onPick }) {
-  const starters = (groups || []).flatMap((group) => group.items.map((item) => ({ ...item, area: group.area }))).slice(0, 4);
-  if (starters.length === 0) return null;
-  return html`<section class="ns-office-starters" aria-label=${t("new_session.office_starters")}>
-    <h2>${t("new_session.start_with_office")}</h2>
-    <div class="ns-chips">${starters.map((item) => html`<button key=${item.area + "|" + item.id} type="button" class="ns-chip"
-      disabled=${disabled} ...${helpFor("chat.office", { scope: "office-starters" })}
-      onClick=${() => onPick(item.label)}>${item.label}</button>`)}</div>
-    <${Help} topic="chat.office" compact=${true} scope="office-starters" />
-  </section>`;
-}
-
 function QuestionCard({ question, n, total, disabled, onChoose }) {
   return html`<section class="ns-question" aria-label=${t("new_session.current_question")}>
     <p class="ns-q-count">${t("new_session.question_progress", { number: n, total, required: t(question.required ? "new_session.required" : "new_session.optional") })}</p>
     <p class="ns-q-label">${question.label}</p>
-    <p id="ns-q-desc" class="ns-q-desc">${question.description}</p>
+    ${question.description && html`<p id="ns-q-desc" class="ns-q-desc">${question.description}</p>`}
     ${question.example && html`<p id="ns-q-example" class="ns-q-example">${t("new_session.example")}: <span class="ns-example">${question.example}</span></p>`}
     ${question.kind === "choice" && html`<div class="ns-chips" role="group" aria-label=${t("new_session.options")}>
       ${question.choices.map((choice) => html`<button key=${choice} type="button" class="ns-chip" disabled=${disabled}
@@ -474,6 +451,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
   if (!mock && !confirmReal) blockers.push(t("create_run.blocker_confirm_real"));
   if (fileToolsMissing) blockers.push(t("new_session.blocker_file_tools"));
   if (state.folderBlocked) blockers.push(t("new_session.blocker_folder_unavailable"));   // GUI5-T26
+  if (state.unsent) blockers.push(t("new_session.blocker_unsent_text"));   // OFA-T17
   const routingSteps = routing && Array.isArray(routing.steps) ? routing.steps : [];
   const changedRoutes = Object.entries(routingOverrides).filter(([, override]) => Object.keys(override).length > 0);
   if (previewing) blockers.push(t("new_session.blocker_wait_preferences"));
@@ -490,7 +468,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     });
   };
   return html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")} tabindex="-1" ref=${boxRef}>
-    <p class="ns-confirm-title"><strong>${launchError || previewError ? readableName(conv.workflow.id) : t("new_session.ready_to_launch", { workflow: conv.workflow.id })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
+    <p class="ns-confirm-title"><strong>${launchError || previewError ? workflowTitle(conv.workflow) : t("new_session.ready_to_launch", { workflow: workflowTitle(conv.workflow) })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
     <${Help} topic="chat.confirm" />
     <dl class="ns-answers">
       <div class="ns-answer"><dt>${t("create_run.workflow_source")}</dt>
@@ -567,7 +545,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     ${fileToolsNotice && fileToolsMissing && html`<p class="message error small" role="alert">${fileToolsNotice}</p>`}
     ${fileToolsNotice && !fileToolsMissing && html`<p class="hint" role="status">${fileToolsNotice}</p>`}
     ${blockers.length > 0 && html`<p id="ns-blockers" class="hint" role="status">${t("new_session.blockers_summary", { blockers: blockers.join(" ") })}</p>`}
-    ${!launchError && !previewError && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
+    ${!launchError && !previewError && !state.unsent && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
     ${changedRoutes.length > 0 && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.routing")}
       onClick=${() => setRoutingOverrides({})}>${t("new_session.reset_routing")}</button>`}
     <div class="actions">
@@ -581,14 +559,15 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
 }
 
 // CUO-T06: limit notice with local reset time (or unknown) and up to 3 selection-only suggestion buttons.
-function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWriting }) {
+// OFA-T17: in an office the text was sent and answered by its words, so the note that it stays in the box is not shown.
+function LimitBanner({ notice, connections, busy, onSelectSuggestion, onKeepWriting, textStays = true }) {
   const view = notice && notice.text ? notice : buildLimitNotice(notice, connections);
   if (!view) return null;
   const resetTime = limitTimeText(view.resetsAt);
   const keepWriting = onKeepWriting || (() => document.getElementById("ns-composer-input")?.focus());
   return html`<div class="ns-msg ns-bot notice" role="status" aria-label=${t("new_session.limit_reached")}>
     <p>${view.text}</p>
-    <p class="ns-limit-note">${t("new_session.limit_text_stays")}</p>
+    ${textStays && html`<p class="ns-limit-note">${t("new_session.limit_text_stays")}</p>`}
     <div class="ns-limit-actions">
       <button type="button" class="btn warn" disabled=${true} ...${helpFor("chat.limit_notice")}>
         ${resetTime ? t("new_session.return_at", { time: resetTime }) : t("new_session.return_when_reset")}</button>
@@ -929,13 +908,15 @@ function WelcomeAfter({ token, disabled, onPick, children }) {
 // controls and shown only with help on; each control keeps its aria-describedby, and the «?» inside the «＋» menu stay in the menu.
 // GUI5-T49: `suggestion` is the gray text of the empty box (its placeholder, and a line under it that the box is described by):
 // Right arrow or Tab writes it, Enter then sends it like any text, and typing anything else takes it away. `extraMenu` are
-// entries the chat adds to «＋» ([{id, label, run}]), each with its help.
+// entries the chat adds to «＋» ([{id, label, run, disabled, topic}]), each with its help.
+// OFA-T17: in an office nothing is above the box: `menuTop(close)` brings the office and the list of its areas into «＋», before
+// the mode of the advanced mode, and `tag` is the area the person chose, inside the box.
 function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, placeholder, rows = 2, mode, onMode,
   folderControl = null, folderBlocked = false,
   officeControl = null, modelControl, modelHelp = null, project, projects, onProject, onExecutor, onForm, error, describedBy = "", onBack, onSkip, inputRef,
   onStarter, showStarters = false, executorActive = false, maxLength, allowExecutor = true, allowForm = true,
   showProject = true, showSubmit = true, sendControl = null, sendHelp = null, hidden = false, resetKey = "", officeChosen = false,
-  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null, onSwitch = null }) {
+  suggestion = "", suggestionHint = "", extraMenu = null, onClear = null, onSwitch = null, menuTop = null, tag = null }) {
   // GUI5-T62: a folder that cannot be reached stops every message, not «/clear» in the chat of an app (it sends nothing).
   const onSubmit = folderBlocked ? (value) => { if (executorActive && parseClearCommand(value)) submitTask(value); } : submitTask;
   // UX-T07: simple mode has no mode select (the office decides the mode), plain names in «＋», and the board project only
@@ -952,8 +933,8 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
   const formAvailable = allowForm && plusMenuEntries(currentMode()).includes("form");
   // UX-T09: in simple mode the suggestions sit under the box, so «＋» does not list them again.
   const plusStarters = showStarters && !simpleBox;
-  const extras = Array.isArray(extraMenu) ? extraMenu : [];
-  const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0 || Boolean(onClear) || Boolean(onSwitch);
+  const extras = (Array.isArray(extraMenu) ? extraMenu : []).map((entry) => ({ topic: "chat.box_menu", ...entry }));
+  const menuAvailable = Boolean(menuTop) || allowExecutor || formAvailable || plusStarters || projectAvailable || extras.length > 0 || Boolean(onClear) || Boolean(onSwitch);
   const ghost = suggestion && !task && !disabled ? suggestion : "";
   useEffect(() => {
     const box = textarea.current;
@@ -979,16 +960,18 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     lastResetKey.current = resetKey;
     setMenuOpen(false);
   }, [resetKey]);
+  const modeSelect = !simpleBox && html`<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
+        onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
+        <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>`;
   return html`<div class="ns-composer-shell" hidden=${hidden}>
     ${folderControl}
-    <div class="ns-composer-context">
+    ${!menuTop && html`<div class="ns-composer-context">
       ${officeControl}
-      ${!simpleBox && html`<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
-        onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
-        <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>`}
-    </div>
+      ${modeSelect}
+    </div>`}
     <form class="ns-composer" hidden=${hidden} onSubmit=${(event) => { event.preventDefault(); onSubmit(task); }} aria-busy=${disabled ? "true" : "false"}>
     <div class="ns-composer-head"><label class="sr-only" for="ns-composer-input">${label}</label></div>
+    ${tag}
     <textarea id="ns-composer-input" ref=${(node) => { textarea.current = node; if (inputRef) inputRef.current = node; }}
       class=${expanded ? "ns-composer-expanded" : ""} rows=${2} maxlength=${maxLength} value=${task} placeholder=${ghost || placeholder} disabled=${disabled}
       data-suggestion=${ghost || null}
@@ -1018,11 +1001,13 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
         // Esc closes the menu from «＋» as well as from inside it, and the focus goes back to «＋».
         if (event.key === "Escape" && menuOpen && !event.defaultPrevented) { event.preventDefault(); setMenuOpen(false); menuButton.current?.focus(); }
       }}><button type="button" ref=${menuButton} class="ns-plus" aria-label=${t("new_session.more_options")} aria-expanded=${menuOpen ? "true" : "false"}
-        ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}><span aria-hidden="true">＋</span></button>
+        title=${menuTop ? t("new_session.more_options") : null} ...${helpFor("chat.box_menu")} onClick=${() => setMenuOpen(!menuOpen)}><span aria-hidden="true">＋</span></button>
         ${menuOpen && menuAvailable && html`<div class="ns-plus-menu" ref=${menuBox} role="group" aria-label=${t("new_session.more_options")}>
-          ${extras.map((item) => html`<button key=${item.id} type="button" ...${helpFor("chat.box_menu", { scope: "decision-" + item.id })}
-            onClick=${() => { setMenuOpen(false); item.run(); }}>${item.label}</button>
-          <${Help} topic="chat.box_menu" compact=${true} scope=${"decision-" + item.id} />`)}
+          ${menuTop && menuTop(() => setMenuOpen(false))}
+          ${menuTop && modeSelect}
+          ${extras.map((entry) => html`<button key=${entry.id} type="button" disabled=${Boolean(entry.disabled)} ...${helpFor(entry.topic, { scope: "decision-" + entry.id })}
+            onClick=${() => { setMenuOpen(false); entry.run(); }}>${entry.label}</button>
+          <${Help} topic=${entry.topic} compact=${true} scope=${"decision-" + entry.id} />`)}
           ${onSwitch && html`<button type="button" ...${helpFor("chat.switch")}
             onClick=${() => { setMenuOpen(false); onSwitch(); }}>${t("chat_switch.plus_switch")}</button>
             <${Help} topic="chat.switch" compact=${true} />`}
@@ -1040,7 +1025,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
           ${plusStarters && html`<${Help} topic="chat.starters" compact=${true} />`}
           ${projectAvailable && html`<div class="ns-box-select ns-project-select"><label class="sr-only" for="ns-project-select">${t(simpleBox ? "new_session.board_project" : "new_session.project")}</label><select id="ns-project-select" aria-label=${t(simpleBox ? "new_session.board_project" : "new_session.project")} value=${executorActive ? "" : project} disabled=${executorActive}
             ...${helpFor("chat.project_select")} onChange=${(event) => onProject(event.target.value)}>
-            <option value="">${executorActive ? t("new_session.not_for_executor") : project ? t("new_session.choose_on_confirm") : t(simpleBox ? "new_session.board_project" : "new_session.project")}</option>
+            <option value="">${executorActive ? t("new_session.not_for_executor") : project && !officeChosen ? t("new_session.choose_on_confirm") : t(simpleBox ? "new_session.board_project" : "new_session.project")}</option>
             ${projects.map((name) => html`<option key=${name} value=${name}>${name}</option>`)}</select>
             <${Help} topic="chat.project_select" compact=${true} /></div>`}
         </div>`}
@@ -3116,7 +3101,7 @@ function SingleExecutorSession({
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" } : { executorId, model, effort };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
     effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
-    modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [],
+    modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [], available: option?.available === true,
     variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [],
     selected: launched && switchPick?.executorId === id ? switchPick : current });
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
@@ -3873,7 +3858,7 @@ function SingleExecutorSession({
         ${reasonLines.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
       <dl class="ns-answers">
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${cardApp}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${displayKnownModel(cardModel)}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${appModelName(cardModel)}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : launchEffort) ? effortLabel(launched ? chatApp.effort : launchEffort) : t("new_session.default")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt>${quotaWindowLines(cardAppId, cardConnection?.quota, [cardModel]).map((line, index) => html`<dd key=${index}>${line}</dd>`)}</div>
         <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${cardFolder?.unknown
@@ -3973,7 +3958,8 @@ export function NewSession({ token, mock }) {
   const officeId = route.kind === "office" ? route.office : "";
   const officeArea = route.kind === "office" ? route.area : null;
   const runId = route.section === "new" ? route.id : null;
-  const restored = !runId ? heldSecretState : null;
+  // OFA-T17: a text held in an office does not come back in another one.
+  const restored = !runId && (!officeId || heldSecretState?.officeId === officeId) ? heldSecretState : null;
   const store = useRef(restored ? restored.conv : createConversation());
   const [conv, setConv] = useState(store.current);
   const [view, setView] = useState("chat");                        // "chat" or "form" (the existing create-run form)
@@ -3981,7 +3967,7 @@ export function NewSession({ token, mock }) {
   const [catalog, setCatalog] = useState({ entries: [], loading: true, error: null });
   const [officeCatalog, setOfficeCatalog] = useState({ entries: [], loading: false, error: null });
   const [officeCatalogVersion, setOfficeCatalogVersion] = useState(0);
-  const [officeWorkflowsOpen, setOfficeWorkflowsOpen] = useState(false);
+  const [areasOpen, setAreasOpen] = useState(null);   // OFA-T17: what the person asked for in «＋»; null: as the chat needs it
   const [officeList, setOfficeList] = useState({ offices: [], loading: true, error: null });
   const [officeDetail, setOfficeDetail] = useState(null);
   const [OfficeSourceUpdateView, setOfficeSourceUpdateView] = useState(null);
@@ -3990,6 +3976,7 @@ export function NewSession({ token, mock }) {
   const [officePrivacy, setOfficePrivacy] = useState({ officeId: "", data: null, loading: false, error: null });
   const [officeLoading, setOfficeLoading] = useState(false);
   const [officeError, setOfficeError] = useState(null);
+  const [officeRead, setOfficeRead] = useState(0);    // OFA-T17: «Retry» when the office could not be read
   const [unknownOfficeNotice, setUnknownOfficeNotice] = useState(false);
   const [connections, setConnections] = useState({ data: null, loading: true, error: null });
   const [composerOptions, setComposerOptions] = useState({ data: null, loading: true, error: null });
@@ -4041,9 +4028,19 @@ export function NewSession({ token, mock }) {
   const lastWorkflowRouteKey = useRef(routeKey);
   useEffect(() => {
     if (lastWorkflowRouteKey.current === routeKey) return;
+    const fromOffice = lastWorkflowRouteKey.current.startsWith("office|") && !runId;
     lastWorkflowRouteKey.current = routeKey;
-    setOfficeWorkflowsOpen(false);
+    setAreasOpen(null);
+    // The box of the office is another one, and the control that asked for the office, or left it, went with the old screen.
+    if ((officeId || fromOffice) && finePointer() && lostFocus()) composerInput()?.focus?.({ preventScroll: true });
   }, [routeKey]);
+  useEffect(() => { setAreasOpen(null); }, [conv.phase]);
+  // «What this office can do» opens in the conversation: the focus goes to it, and back to the box when the person closes it.
+  useEffect(() => {
+    if (areasOpen === null) return;
+    if (areasOpen) document.getElementById?.(AREAS_ID)?.querySelector?.(".ns-area")?.focus?.();
+    else composer.current?.focus?.({ preventScroll: true });
+  }, [areasOpen]);
   const routeChanged = officeRouteKey.current !== routeKey;
   const selectedWorkflow = conv.workflow;
   const officesForBundle = officeId ? [...officeList.offices, { id: officeId }] : officeList.offices;
@@ -4060,6 +4057,9 @@ export function NewSession({ token, mock }) {
   const endMark = useRef(null);
   const confirmBox = useRef(null);
   const firstFocus = useRef(true);
+  const sentInOffice = useRef(false);            // OFA-T17: something was sent, so the box takes the focus back once it is free
+  const followSummary = useRef(false);           // OFA-T17: the end of a new summary stays in view until its preview is there
+  const keepOfficeDraft = useRef(false);         // OFA-T17: the person left the area of the page, not the conversation nor what they were writing
 
   function chooseMode(value) {
     const next = value === "single" ? "single" : "orchestrator";
@@ -4094,7 +4094,7 @@ export function NewSession({ token, mock }) {
   function chooseProject(value) {
     setProject(value);
     if (store.current.workflow) {
-      dispatch({ type: "project", project: value });
+      dispatch({ type: "project", project: officeId ? officeProject(value, officeName) : value });
       if (currentQuestion(store.current)?.key === PROJECT_KEY) setDraft(value);
     }
   }
@@ -4218,14 +4218,16 @@ export function NewSession({ token, mock }) {
   }
 
   function retryCatalog() {
-    if (officeId) setOfficeCatalogVersion((value) => value + 1);
+    if (officeError) { setOfficeError(null); setOfficeRead((value) => value + 1); }
+    else if (officeId) setOfficeCatalogVersion((value) => value + 1);
     else startCatalog();
   }
 
   useEffect(() => {
     let active = true;
     if (runId) {
-      setOfficeList({ offices: [], loading: false, error: null });
+      // OFA-T17: a run reads no offices, so its list is not read yet: an empty one would say that the next office does not exist.
+      setOfficeList({ offices: [], loading: true, error: null });
       return () => { active = false; };
     }
     setOfficeList({ offices: [], loading: true, error: null });
@@ -4242,7 +4244,7 @@ export function NewSession({ token, mock }) {
       },
     );
     return () => { active = false; };
-  }, [runId, token]);
+  }, [runId, token, officeRead]);
 
   useEffect(() => {
     alive.current = true;
@@ -4277,7 +4279,7 @@ export function NewSession({ token, mock }) {
     setOfficeError(null);
     setOfficeDetail(null);
     setOfficeScene(null);
-    setOfficeCatalog({ entries: [], loading: false, error: null });
+    setOfficeCatalog({ entries: [], loading: true, error: null });
     officeCatalogRun.current = null;
     const path = OFFICE_LIST_PATH + "/" + encodeURIComponent(officeId);
     Promise.all([apiGet(path, token), apiGet(path + "/scene", token)]).then(
@@ -4347,6 +4349,11 @@ export function NewSession({ token, mock }) {
     const nextKey = [route.kind, officeId, officeArea].join("|");
     if (officeRouteKey.current === nextKey) return;
     officeRouteKey.current = nextKey;
+    if (keepOfficeDraft.current) {                 // OFA-T17: the same chat, now with the whole office
+      keepOfficeDraft.current = false;
+      setSessionKind(startKind(officeId, officeArea));
+      return;
+    }
     setBusy(false);
     sensitiveTouched.current = false;
     setSensitiveState(false);
@@ -4404,7 +4411,8 @@ export function NewSession({ token, mock }) {
     setLaunchError(null);
     setView("chat");
     setFormInitial(null);
-    setSessionKind(currentMode() === "simple" ? "single-executor" : readNewSessionMode() === "single" ? "single" : "orchestrator");
+    setSessionKind(officeId ? startKind(officeId, officeArea)
+      : currentMode() === "simple" ? "single-executor" : readNewSessionMode() === "single" ? "single" : "orchestrator");
     setDraft(followUp.followUpText || "");
     setProject(followUp.projectName || "");
     setFollowUpNotice(true);
@@ -4516,14 +4524,39 @@ export function NewSession({ token, mock }) {
   // Focus: the composer after every step; the summary card (never its «Lanzar» button) when it appears.
   useEffect(() => {
     if (view !== "chat") return;
-    if (conv.phase === "confirm") { if (confirmBox.current) confirmBox.current.focus(); return; }
+    if (conv.phase === "confirm" && !officeId) { if (confirmBox.current) confirmBox.current.focus(); return; }
     if (firstFocus.current) { firstFocus.current = false; if (!finePointer()) return; }
     if (composer.current && !composer.current.disabled) composer.current.focus({ preventScroll: true });
   }, [view, conv.phase, conv.index, conv.messages.length]);
+  // OFA-T17: in an office the box is always there, so the focus always goes back to it, also after an answer that adds nothing.
+  useEffect(() => {
+    if (busy || !sentInOffice.current) return;
+    sentInOffice.current = false;
+    if (view === "chat" && officeId && composer.current && !composer.current.disabled) composer.current.focus({ preventScroll: true });
+  }, [busy]);
 
   useEffect(() => {
     if (view === "chat" && conv.messages.length > 0 && endMark.current && endMark.current.scrollIntoView) endMark.current.scrollIntoView({ block: "nearest" });
+    followSummary.current = Boolean(officeId) && conv.phase === "confirm";
   }, [view, conv.messages.length, conv.phase]);
+  // OFA-T17: a question that blocks the box of an office has to be seen, also when it adds nothing to the conversation or another one
+  // was there. When it closes, the focus goes back to the box, now or when it is free again.
+  const officeAsks = Boolean(officeId && (pendingCloud || pendingSecret || officeLevelQuestion || planDraft));
+  const officeAsked = useRef(false);
+  useEffect(() => {
+    if (officeAsks) endMark.current?.scrollIntoView?.({ block: "nearest" });
+    else if (officeAsked.current && officeId) {
+      if (busy) sentInOffice.current = true;
+      else composer.current?.focus({ preventScroll: true });
+    }
+    officeAsked.current = officeAsks;
+  }, [pendingCloud, pendingSecret, officeLevelQuestion, planDraft]);
+  // OFA-T17: the summary grows once, when its preview arrives: «Launch» must not end up under the box. Later changes do not scroll.
+  useEffect(() => {
+    if (previewing || !followSummary.current) return;
+    followSummary.current = false;
+    endMark.current?.scrollIntoView?.({ block: "nearest" });
+  }, [previewing]);
 
   // «Continuar una ejecución»: the runs that can be picked up.
   useEffect(() => {
@@ -4592,6 +4625,8 @@ export function NewSession({ token, mock }) {
   const activeCatalog = officeId
     ? (currentOfficeDetail ? officeCatalog : { entries: [], loading: officeLoading, error: null })
     : catalog;
+  // OFA-T17: until the areas were read a text has nowhere to go, so the box keeps it.
+  const officeReading = Boolean(officeId) && !officeError && (!currentOfficeDetail || activeCatalog.loading);
   const officeSingle = Boolean(officeId && (officeArea || (!routeChanged && sessionKind === "single")));
   useEffect(() => {
     if (!selectedWorkflow) return;
@@ -4601,10 +4636,21 @@ export function NewSession({ token, mock }) {
   useEffect(() => {
     if (mode === "cloud" && !cloudAllowed) setMode("auto");
   }, [mode, cloudAllowed]);
-  const officeGroups = officeWorkflowGroups(
-    officeArea || (currentOfficeDetail?.areas || []),
-    activeCatalog.entries,
-  );
+  const officeName = currentOfficeDetail?.name || officeList.offices.find((item) => item.id === officeId)?.name
+    || (currentMode() !== "simple" ? officeId : t(officeList.loading || officeLoading || officeError ? "new_session.office" : "new_session.unnamed_office"));
+  // OFA-T17: what the office can do, by the names of its areas. On the page of an area that does one thing it is chosen already.
+  const choicesOf = (entries) => officeChoices({ officeId, areas: currentOfficeDetail?.areas, entries,
+    simple: currentMode() === "simple", only: officeArea });
+  const choices = officeId ? choicesOf(activeCatalog.entries) : [];
+  const pickedArea = (list) => choiceOf(list, store.current.area) || (officeArea && list.length === 1 ? list[0] : null);
+  const chosenArea = pickedArea(choices);
+  // What a text does here. A command starts from zero, as it does out of an office, unless it only names an area.
+  const officeTurnOf = (text, list, interpretation) => {
+    const command = parseCommand(text);
+    const fresh = command && !choiceNamed(list, command.rest)?.exact;
+    return officeTurn(command ? command.rest : text, { conversation: fresh ? createConversation() : store.current, choices: list,
+      chosen: pickedArea(list), single: Boolean(officeArea) || currentOfficeDetail?.areas?.length === 1 }, interpretation);
+  };
   const selectedWorkflowArea = currentOfficeDetail?.areas?.find((area) => area.bundle === selectedWorkflow?.bundle);
   const selectedWorkflowDeclaration = selectedWorkflowArea?.workflow_declarations?.find(
     (item) => item.id === selectedWorkflow?.id,
@@ -4619,8 +4665,10 @@ export function NewSession({ token, mock }) {
     : "";
   const settledCatalog = async () => {
     const pending = officeId ? officeCatalogRun.current : catalogRun.current;
-    return pending || { entries: activeCatalog.entries, error: activeCatalog.error };
+    return pending || { entries: activeCatalog.entries, error: (officeId && officeError) || activeCatalog.error };
   };
+  const readFailedText = (error) => t(!officeId ? "new_session.workflow_list_failed"
+    : officeError ? "new_session.office_failed" : "new_session.office_options_failed", { error: errorText(error) });
   const requestBody = (text, confirmCloud = false, approvalId = "", cloudModel = "") => {
     if (!officeId) return interpretBody(text, { confirmCloud, approvalId, cloudModel });
     const body = officeRequestBody(text, officeId, confirmCloud);
@@ -4640,12 +4688,12 @@ export function NewSession({ token, mock }) {
   }
 
   function holdSecret(held, keptDraft) {
-    heldSecretState = { sessionKind: "orchestrator", conv: store.current, draft: keptDraft, pendingSecret: held, decision: "" };
+    heldSecretState = { officeId, sessionKind: "orchestrator", conv: store.current, draft: keptDraft, pendingSecret: held, decision: "" };
     setPendingSecret(held);
   }
 
   function clearSecret() {
-    heldSecretState = null;
+    if (!officeId || heldSecretState?.officeId === officeId) heldSecretState = null;     // the one of another office stays for it
     setPendingSecret(null);
   }
 
@@ -4738,14 +4786,107 @@ export function NewSession({ token, mock }) {
         officeId ? officeConnectionData(connections.data, currentOfficeScene) : connections.data,
       );
       setLimitNotice(officeId ? officeLimitNotice(notice, currentOfficeScene) : notice);
+      if (officeId) { finishOffice(text, entries, interpretation); return; }
       dispatch({ type: "send", text, catalog: entries, interpretation }, { keepDraft: true });
       setDraft(keptDraft);
       return;
     }
     setLimitNotice(null);
+    if (officeId && (store.current.phase !== "ask" || parseCommand(text))) { finishOffice(text, entries, interpretation); return; }
     const before = store.current.messages.length;
     const next = dispatch({ type: "send", text, catalog: entries, interpretation }, { keepDraft: true });
     if (next.messages.length !== before) setDraft(prefillOf(next));      // accepted; an answer that is not accepted stays in the box
+  }
+
+  // OFA-T17: what an office does with a text (officeTurn decides it). An area the person chose takes it; else the one the local
+  // model or the words point at; else the chat asks who prepares it, and one tap on an area (or its name in the box) goes on with
+  // the same text.
+  function finishOffice(text, entries, interpretation) {
+    const command = parseCommand(text);
+    if (command && command.name !== "workflow") {
+      dispatch({ type: "command", name: command.name, rest: command.rest, echo: text, help: t("new_session.office_chat_help") });
+      return;
+    }
+    const list = choicesOf(entries);
+    if (list.length === 0) {
+      dispatch({ type: "notice", text: t("new_session.office_chat_no_areas") }, { keepDraft: true });
+      return;
+    }
+    const turn = command && !command.rest ? { ask: true, request: "" } : officeTurnOf(text, list, interpretation || null);
+    if (turn.notice) dispatch({ type: "notice", echo: text, text: turn.notice });
+    else if (turn.only) dispatch({ type: "area", key: turn.only.key });
+    else if (turn.ask) dispatch({ type: "office_ask", text: turn.request, echo: text });
+    else startOffice(turn.choice, turn.request, { ...turn, echo: text });
+  }
+
+  // The area reads its inputs and takes the request. Nothing runs: the summary waits for the person, and a new request asks
+  // again to confirm a real run. The settings of the summary stay only while it is the same area. `area` makes it the chosen one,
+  // and `keepDraft` leaves in the box what the person has not sent.
+  async function startOffice(choice, request, { echo, line, inputs = {}, area, keepDraft = false }) {
+    // A folder or a run of another office leaves its name as the project: here nobody chose it.
+    const ofAnother = officeList.offices.some((item) => item.id !== officeId && item.name === project);
+    const startKey = officeRouteKey.current;
+    sentInOffice.current = true;
+    setBusy(true);
+    setLaunchError(null);
+    setConfirmReal(false);
+    try {
+      const spec = await apiGet(inputsPath(choice.entry), token);
+      if (replyIsStale(startKey)) return;
+      if (!store.current.workflow || entryKey(store.current.workflow) !== choice.key) {
+        sensitiveTouched.current = false;
+        setSensitiveState(false);
+        setRoutingOverrides({});
+      }
+      dispatch({ type: "office_pick", workflow: { ...choice.entry, name: choice.label }, spec, request, echo, line, inputs, area,
+        plain: currentMode() === "simple", project: officeProject(ofAnother ? "" : project, officeName) }, { keepDraft });
+      setAreasOpen(null);
+    } catch (failure) {
+      if (replyIsStale(startKey)) return;
+      dispatch({ type: "notice", text: t("new_session.office_chat_area_failed", { area: choice.label, error: errorText(asError(failure)) }) }, { keepDraft: true });
+    } finally { if (!replyIsStale(startKey)) setBusy(false); }
+  }
+
+  // Touching an area only chooses it (touching it again leaves it). When the chat asked who prepares a text, it is the answer, with
+  // what is written in the box; with the summary open, another area takes its request.
+  function touchArea(choice) {
+    if (busy) return;
+    const waiting = store.current.pendingText;
+    if (waiting) {                             // it also answers the question that was open about what is in the box
+      setPendingCloud(null);
+      clearSecret();
+      setOfficeLevelQuestion(null);
+      startOffice(choice, joined(waiting, draft), { echo: draft.trim() || choice.label, line: chosenLine(choice) });
+      return;
+    }
+    if (chosenArea?.key === choice.key) {        // the only area of its page has no other to go back to
+      if (store.current.area) leaveArea(); else composer.current?.focus?.({ preventScroll: true });
+      return;
+    }
+    if (store.current.phase === "confirm" && entryKey(store.current.workflow) !== choice.key) {
+      startOffice(choice, requestOf(store.current), { echo: choice.label, line: chosenLine(choice), area: choice.key, keepDraft: true });
+      return;
+    }
+    dispatch({ type: "area", key: choice.key }, { keepDraft: true });
+    if (finePointer()) composer.current?.focus?.({ preventScroll: true });
+  }
+
+  function leaveArea() {
+    if (!store.current.area && officeArea) {     // the area of the page: the whole office takes its place
+      keepOfficeDraft.current = true;
+      location.hash = officeHref(officeId);
+      return;
+    }
+    dispatch({ type: "area", key: "" }, { keepDraft: true });
+    composer.current?.focus?.({ preventScroll: true });
+  }
+
+  // «Edit» in an office: what was not sent goes after the request that is already there, and opens on it. An area that takes no
+  // request has none to go after.
+  function editAnswers() {
+    const unsent = officeId ? draft.trim() : "";
+    const next = dispatch({ type: "edit", at: unsent ? store.current.requestKey : "" });
+    if (unsent) setDraft(store.current.requestKey ? joined(prefillOf(next), unsent) : unsent);
   }
 
   // What the user sent: a command, an answer or free text. The text stays in the box when the answer is not accepted.
@@ -4754,6 +4895,7 @@ export function NewSession({ token, mock }) {
     const asking = store.current.phase === "ask";
     if (busy || pendingCloud || pendingSecret || officeLevelQuestion || (!asking && !trimmed)) return;
     const startKey = officeRouteKey.current;
+    sentInOffice.current = Boolean(officeId);
     // UX-T09: in simple mode a suggestion only writes its text in the box. Sending that exact text on the welcome screen runs
     // the starter, as the plus menu did, so its local command (workflows, continue a run, help) stays one press away.
     const starter = !asking && !officeSingle && store.current.phase === "welcome"
@@ -4771,15 +4913,16 @@ export function NewSession({ token, mock }) {
         if (replyIsStale(startKey)) return;
         entries = loaded.entries;
         if (entries.length === 0 && loaded.error) {
-          const label = officeId ? "new_session.office_options_failed" : "new_session.workflow_list_failed";
-          dispatch({ type: "notice", text: t(label, { error: errorText(loaded.error) }) }, { keepDraft: true });
+          dispatch({ type: "notice", text: readFailedText(loaded.error) }, { keepDraft: true });
           return;
         }
       } finally { setBusy(false); }
     }
     let interpretation = null;
-    if (!officeSingle && !asking && (!command || (command.name === "workflow" && command.rest)) &&
-        !["confirm", "launched"].includes(store.current.phase) && (entries.length > 0 || officeId)) {
+    // OFA-T17: in an office the box stays with the summary. No model is asked when what the person said decides by itself.
+    const personChose = Boolean(officeId) && !asking && officeTurnOf(trimmed, choicesOf(entries)) !== null;
+    if (!officeSingle && !asking && !personChose && (!command || (command.name === "workflow" && command.rest)) &&
+        (officeId || !["confirm", "launched"].includes(store.current.phase)) && (entries.length > 0 || officeId)) {
       setBusy(true);
       try {
         interpretation = await interpretText(command ? command.rest : trimmed);
@@ -4875,7 +5018,7 @@ export function NewSession({ token, mock }) {
   }
 
   async function resendSecret() {
-    if (!pendingSecret || busy) return;
+    if (!pendingSecret || busy || officeReading) return;
     const current = pendingSecret;
     const startKey = officeRouteKey.current;
     setBusy(true);
@@ -4886,7 +5029,7 @@ export function NewSession({ token, mock }) {
       const loaded = await settledCatalog();
       entries = loaded.entries;
       if (entries.length === 0 && loaded.error) {
-        dispatch({ type: "notice", text: t("new_session.workflow_list_failed", { error: errorText(loaded.error) }) }, { keepDraft: true });
+        dispatch({ type: "notice", text: readFailedText(loaded.error) }, { keepDraft: true });
         return;
       }
       if (replyIsStale(startKey)) return;
@@ -4946,7 +5089,7 @@ export function NewSession({ token, mock }) {
   }
 
   useEffect(() => {
-    if (!pendingSecret || !heldSecretState || !heldSecretState.decision) return;
+    if (!pendingSecret || !heldSecretState || !heldSecretState.decision || officeReading) return;
     const decision = heldSecretState.decision;
     heldSecretState = { ...heldSecretState, decision: "" };
     if (decision === "approved") {
@@ -4955,7 +5098,7 @@ export function NewSession({ token, mock }) {
       clearSecret();
       dispatch({ type: "notice", text: t("new_session.approval_rejected") }, { keepDraft: true });
     }
-  }, [pendingSecret]);
+  }, [pendingSecret, officeReading]);
 
   // GUI5-T62: a chat emptied from its address or while its launch POST is open starts again here (startFreshChat below): what
   // it was using, for the route effect above (freshChat, only for the address change it asks for) and for the new screen
@@ -4979,12 +5122,14 @@ export function NewSession({ token, mock }) {
         const loaded = await settledCatalog();
         entries = loaded.entries;
         if (entries.length === 0 && loaded.error) {
-          dispatch({ type: "notice", text: t("new_session.workflow_list_failed", { error: errorText(loaded.error) }) }, { keepDraft: true });
+          dispatch({ type: "notice", text: readFailedText(loaded.error) }, { keepDraft: true });
           return false;
         }
       } finally { setBusy(false); }
     }
-    dispatch({ type: "command", name: starter.id, rest: "", echo: starter.label, catalog: entries }, { keepDraft: true });
+    if (officeId && starter.id === "workflow") dispatch({ type: "office_ask", text: "", echo: starter.label }, { keepDraft: true });
+    else dispatch({ type: "command", name: starter.id, rest: "", echo: starter.label, catalog: entries,
+      help: officeId ? t("new_session.office_chat_help") : undefined }, { keepDraft: true });
     return true;
   }
 
@@ -5011,13 +5156,16 @@ export function NewSession({ token, mock }) {
     const state = store.current;
     if (busy || state.phase !== "confirm" || (!mock && !confirmReal)) return;
     if (previewing || previewError || !preview) return;
+    if (officeId && draft.trim()) return;                    // OFA-T17: never without what the person has not sent
     const activeAutomaticPreferences = automaticModel
       && automaticPreferences.current.workflowKey === currentWorkflowKey
       && automaticPreferences.current.effort === automaticEffort
       ? automaticPreferences.current.values : {};
-    if (folder && folder.available === false) return;
+    // OFA-T17: an office shows no folder, so its run is linked to none, except the one that the person linked to this office.
+    const runFolder = !officeId || (folder?.office_id === officeId && folder.available !== false) ? folder : null;
+    if (runFolder && runFolder.available === false) return;
     const body = {
-      ...withFolder(runBody(state, { mode, sensitive: sensitiveSelection }), folder),   // GUI5-T26: linked to the folder
+      ...withFolder(runBody(state, { mode, sensitive: sensitiveSelection }), runFolder),   // GUI5-T26: linked to the folder
       routing_preferences: mergeRoutingPreferences(activeAutomaticPreferences, routingOverrides),
     };
     const fingerprint = JSON.stringify(body);
@@ -5028,7 +5176,7 @@ export function NewSession({ token, mock }) {
       const run = await apiPost("/gui/api/runs", token, { ...body, idempotency_key: attempt.current.key });
       attempt.current = { fingerprint: "", key: "" };
       dispatch({ type: "launched", runId: run.id });
-      saveFolderContext({   // GUI5-T27
+      if (runFolder) saveFolderContext({   // GUI5-T27
         officeId, areaId: officeArea || "", project: body.project_name, mode: officeSingle ? "single" : "orchestrator",
       });
       location.hash = threadHref(run.id);
@@ -5061,6 +5209,7 @@ export function NewSession({ token, mock }) {
     setLimitNotice(null);
     setPlanDraft(null);
     clearSecret();
+    if (officeId) { setOfficeLevelQuestion(null); setOfficeLevelNotice(null); }
     setRoutingOverrides({});
     automaticPreferences.current = { workflowKey: "", effort: "", values: {} };
     automaticRouting.current = { workflowKey: "", routing: null };
@@ -5091,12 +5240,6 @@ export function NewSession({ token, mock }) {
   function selectOffice(value) {
     setUnknownOfficeNotice(false);
     location.hash = value ? officeHref(value) : "#new";
-  }
-
-  function pickOfficeWorkflow(area, workflowId) {
-    const entry = officeCatalog.entries.find((item) =>
-      item.id === workflowId && item.bundle === officeId + "__" + area);
-    if (entry) pick(entry);
   }
 
   // GUI5-T62: a clean chat with what the old one used. Its folder is looked up in the list as it is now; until it is found, and
@@ -5161,7 +5304,7 @@ export function NewSession({ token, mock }) {
   // GUI5-T27: the start screen to resume a folder: «Recent folders» while none is chosen, «In <folder>» once one is.
   const folderStart = folder && (folder.name || folder.path)
     ? html`<${FolderSessions} folder=${folder} state=${folderSessions} />`
-    : !officeId && html`<${RecentFolders} list=${recentFolders} offices=${officeList.offices} simple=${currentMode() === "simple"}
+    : html`<${RecentFolders} list=${recentFolders} offices=${officeList.offices} simple=${currentMode() === "simple"}
       busy=${Boolean(folderWork.kind)} notice=${folderNotice}
       opening=${folderWork.kind === "resume" ? t("new_session.resuming_folder", { name: folderWork.name })
         : folderWork.kind === "pick" ? t("new_session.folder_choosing") : ""}
@@ -5178,7 +5321,7 @@ export function NewSession({ token, mock }) {
     ? html`${followUpLine}<${WelcomeAfter} token=${token} disabled=${false} onPick=${(starter) => setDraft(starter.label)}>${welcomeLists}<//>`
     : followUpLine;
   // OFA-T14: while the summary shows an error, the chat does not keep saying that the work is ready to start.
-  const readyLine = conv.phase === "confirm" && (launchError || previewError) ? t("launch.ready", { workflow: conv.workflow.id }) : "";
+  const readyLine = conv.phase === "confirm" && (launchError || previewError) ? t("launch.ready", { workflow: workflowTitle(conv.workflow) }) : "";
   const shownMessages = readyLine ? conv.messages.filter((message) => message.role !== "assistant" || message.text !== readyLine) : conv.messages;
   const officeListNotice = html`${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;   // UX-T07: a resumed folder whose office is gone says so on the app screen too
@@ -5207,15 +5350,14 @@ export function NewSession({ token, mock }) {
 
   const { n, total } = progress(conv);
   const suggestions = suggestedEntries(conv, activeCatalog.entries);
-  const describedBy = question ? "ns-q-desc" + (question.example ? " ns-q-example" : "") : "";
+  const describedBy = question ? [question.description && "ns-q-desc", question.example && "ns-q-example"].filter(Boolean).join(" ") : "";
   const canSkip = question !== null && !question.required;
   const canBack = question !== null && conv.index > 0;
   const rows = question ? (question.kind === "long_text" ? 5 : 2) : 2;
   const placeholder = question ? exampleText({ example: question.example, type: question.kind }) || "" : t("new_session.free_placeholder");
   const label = question ? t("new_session.your_answer", { label: question.label }) : t("new_session.what_to_do");
-  const officeOptionCount = officeGroups.reduce((count, group) => count + group.items.length, 0);
-  const status = activeCatalog.error ? "" : officeId && (officeList.loading || officeLoading || activeCatalog.loading) ? t("new_session.loading_office_options")
-    : officeId ? t(officeOptionCount === 1 ? "new_session.office_option_one" : "new_session.office_option_many", { count: officeOptionCount })
+  const status = activeCatalog.error || officeError ? "" : officeReading ? t("new_session.loading_office_options")
+    : officeId ? t(choices.length === 1 ? "new_session.office_option_one" : "new_session.office_option_many", { count: choices.length })
       : activeCatalog.loading ? t("new_session.loading_workflows")
         : t(activeCatalog.entries.length === 1 ? "new_session.workflow_count_one" : "new_session.workflow_count_many", { count: activeCatalog.entries.length });
   const pickerHelp = {
@@ -5243,20 +5385,36 @@ export function NewSession({ token, mock }) {
         ${t("new_session.apps_agents")} <span class="sr-only">${t("new_session.connect_another_short")}</span></a>
         ${pickerHelp.connect}</div>`} />
   </div>`;
-  const selectedOffice = officeList.offices.find((item) => item.id === officeId);
   const currentOfficeArea = currentOfficeDetail?.areas?.find((area) => area.id === officeArea);
   const simpleMode = currentMode() === "simple";
-  const whereName = officeId
-    ? currentOfficeDetail?.name || selectedOffice?.name || (simpleMode ? t("new_session.unnamed_office") : officeId)
-    : project || t("new_session.no_office");
   const whereAreaText = currentOfficeArea
     ? `${currentOfficeArea.name || (simpleMode ? t("new_session.unnamed_area") : currentOfficeArea.id)} (${currentAreaPrivacy?.data_class === "sensitive"
       ? t("new_session.privacy_sensitive") + " · " + t("new_session.privacy_local_only")
       : privacyRequiresLocal ? t("new_session.privacy_local_only") : t("new_session.privacy_normal")})`
     : "";
   const welcome = conv.phase === "welcome" && !conv.messages.length;
-  return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
-    ${welcome && !officeId && html`<${FirstStepsCard} token=${token} />`}
+  // OFA-T17: an office has its own order (a chat with the box last) and the rest of «New session» keeps its own; the parts are the same.
+  const areasShown = choices.length > 0 && !["ask", "launched"].includes(conv.phase)
+    && (areasOpen ?? (conv.phase === "welcome" || conv.phase === "choose"));
+  const officeExtras = [
+    ...(simpleMode && conv.phase === "welcome" ? STARTERS.filter((item) => item.id !== "workflow") : [])
+      .map((item) => ({ id: item.id, label: item.label, run: () => chooseStarter(item) })),
+    ...(conv.phase !== "welcome" ? [{ id: "restart", label: t("new_session.start_over"), run: restart, disabled: busy, topic: "chat.restart" }] : []),
+  ];
+  const officeBox = !officeId ? {} : {
+    hidden: false, folderControl: null, folderBlocked: officeReading /* nothing is sent yet */, allowExecutor: false, allowForm: false, officeChosen: true,
+    disabled: Boolean(busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "launched"),
+    placeholder: question ? placeholder : t(conv.messages.length ? "new_session.office_chat_reply" : "new_session.office_chat_write"),
+    describedBy: [describedBy, chosenArea && !question ? AREA_TAG_ID : ""].filter(Boolean).join(" "),
+    tag: chosenArea && !question ? html`<${AreaTag} choice=${chosenArea} disabled=${busy} onRemove=${leaveArea} />` : null,
+    extraMenu: officeExtras,
+    menuTop: (close) => html`${officeControl}
+      ${choices.length > 0 && !["ask", "launched"].includes(conv.phase) && html`<button type="button" class="ns-office-workflows-toggle" disabled=${busy}
+        aria-expanded=${areasShown ? "true" : "false"} aria-controls=${AREAS_ID} ...${helpFor("chat.office", { scope: "office-workflows-toggle" })}
+        onClick=${() => { close(); setAreasOpen(!areasShown); }}>${t("new_session.office_workflows_toggle")}</button>
+        <${Help} topic="chat.office" compact=${true} scope="office-workflows-toggle" />`}`,
+  };
+  const topNotices = html`
     ${officeId && currentOfficeScene && !simpleMode && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
     ${currentOfficePrivacyState?.error && html`<p class="message error small" role="alert">${errorText(currentOfficePrivacyState.error)}</p>`}
     ${effectiveOfficeId && currentOfficePrivacyState?.loading && html`<p class="muted small" role="status">${t("new_session.loading_office_options")}</p>`}
@@ -5264,27 +5422,13 @@ export function NewSession({ token, mock }) {
     ${effectiveOfficeId && privacyRequiresLocal && localModelKnown && !localModelAvailable
       && html`<p class="hint" role="status">${t("privacy.no_local_model")}</p>`}
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
-    ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}
-    ${officeError && html`<p class="message error small" role="alert">${t("new_session.office_failed", { error: errorText(officeError) })}</p>`}
-    <div class="ns-intro">
-      <h1 class="ns-title">${t("new_session.home_title")}</h1>
-      ${welcome && html`<${HomeMark} />`}
-      ${currentMode() === "advanced" && html`<p class="ns-lead">${officeSingle
-        ? t("new_session.office_welcome")
-        : t("new_session.chat_welcome")}</p>`}
-      <${Help} topic="chat.welcome" />
-    </div>
-    <${LimitBanner} notice=${activeLimitNotice} connections=${connectionData} busy=${busy}
+    ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;
+  const limitBanner = html`<${LimitBanner} notice=${activeLimitNotice} connections=${connectionData} busy=${busy} textStays=${!officeId}
       onSelectSuggestion=${pickOrchestratorSuggestion} onKeepWriting=${() => {
-        if (conv.phase === "confirm") dispatch({ type: "edit" });
+        if (conv.phase === "confirm" && !officeId) dispatch({ type: "edit" });
         else composer.current?.focus();
-      }} />
-    ${officeId && conv.phase === "welcome" && html`<${OfficeStarters} groups=${officeGroups} disabled=${busy}
-      onPick=${typing} />`}
-    ${welcome && !simpleMode && folderStart}
-    ${welcome && !simpleMode && html`<${RecentConversations} recent=${recentRuns} simple=${false} />`}
-    ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class=${currentMode() === "simple" ? "sr-only" : "muted small"} role="status" aria-live="polite">${status}</p>`}
-    <${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
+      }} />`;
+  const sessionBox = html`<${SessionBox} hidden=${conv.phase === "confirm"} resetKey=${routeKey} task=${draft} onTask=${typing} onSubmit=${submit}
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
       folderControl=${folderControl} folderBlocked=${folderBlocked}
@@ -5292,41 +5436,20 @@ export function NewSession({ token, mock }) {
       project=${project} projects=${projectChoices} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
-      allowExecutor=${!officeId} allowForm=${!officeId}
-      showProject=${question?.source !== "project" && projectChoices.length > 0} officeChosen=${Boolean(officeId)}
+      showProject=${question?.source !== "project" && projectChoices.length > 0}
       error=${conv.error} describedBy=${describedBy} inputRef=${composer}
       onBack=${canBack ? () => dispatch({ type: "back" }) : null}
-      onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} />
-    ${conv.phase !== "confirm" && html`<div class="ns-where" role="status" aria-label=${t("new_session.where")}>
-      <span><strong>${t("new_session.where")}:</strong> ${whereName}${whereAreaText ? " · " + whereAreaText : ""}</span>
-      ${folder && html`<span class="ns-where-separator" aria-hidden="true"></span>
-      <span title=${folder.path}>${folderWhereText(folder)}</span>`}
-      ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
-      <span>${t("new_session.test_run_no_cost")}</span>`}
-    </div>`}
-    ${welcome && followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
-    ${welcome && simpleMode && html`<${WelcomeAfter} token=${token} disabled=${busy} onPick=${(starter) => { typing(starter.label); composer.current?.focus?.(); }}>
-      ${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} /><//>`}
-    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
-    ${officeId && currentOfficeDetail && conv.phase === "welcome" && !activeCatalog.loading && !activeCatalog.error && html`
-      ${simpleMode && !officeSingle && officeOptionCount > 0 && html`<div class="ns-row"><button type="button" class="ns-office-workflows-toggle"
-        aria-expanded=${officeWorkflowsOpen ? "true" : "false"} aria-controls="ns-office-workflows"
-        ...${helpFor("chat.office", { scope: "office-workflows-toggle" })}
-        onClick=${() => setOfficeWorkflowsOpen(!officeWorkflowsOpen)}>${t("new_session.office_workflows_toggle")}</button>
-        <${Help} topic="chat.office" compact=${true} scope="office-workflows-toggle" /></div>`}
-      ${officeOptionCount > 0 && (!simpleMode || officeSingle || officeWorkflowsOpen) && html`<${OfficeWorkflowPicker}
-        groups=${officeGroups} areas=${currentOfficeDetail?.areas || []} disabled=${busy || officeLoading}
-        onPick=${pickOfficeWorkflow} />`}`}
-    ${activeCatalog.error && html`<div class="ns-row"><p class="message error" role="alert">
-      ${officeId
-        ? t("new_session.office_options_failed", { error: errorText(activeCatalog.error) })
-        : t("new_session.workflow_list_failed", { error: errorText(activeCatalog.error) })}</p>
+      onSkip=${canSkip ? () => dispatch({ type: "skip" }) : null} ...${officeBox} />`;
+  const readError = officeError || activeCatalog.error;
+  const catalogProblem = readError && html`<div class="ns-row"><p class="message error" role="alert">
+      ${readFailedText(readError)}</p>
       <button type="button" class="btn secondary" ...${helpFor("chat.retry")} onClick=${() => { retryCatalog(); if (composer.current) composer.current.focus(); }}>${t("new_session.retry")}</button>
-      <${Help} topic="chat.retry" compact=${true} /></div>`}
-    <${Messages} messages=${shownMessages} />
+      <${Help} topic="chat.retry" compact=${true} /></div>`;
+  // In an office what waits for an answer goes right above the box, which it blocks; the notices stay above the summary.
+  const decisions = html`
     ${planDraft && html`<${PlanDraftCard} token=${token} draft=${planDraft} catalog=${activeCatalog.entries}
       onSaved=${(href) => { setPlanDraft(null); location.hash = href; }} onCancel=${() => setPlanDraft(null)} />`}
-    ${officeLevelQuestion && html`<div class="ns-msg ns-bot notice" role="group" aria-label=${t("new_session.privacy_question")}>
+    ${officeLevelQuestion && html`<div class="ns-msg ns-bot notice" role=${officeId ? "alert" : "group"} aria-label=${t("new_session.privacy_question")}>
       <p>${t("new_session.privacy_question_text", { area: officeLevelQuestion.areaName })}</p>
       <div class="actions">
         ${LEVEL_OPTIONS.map((option) => html`<button key=${option.value} type="button" class="btn secondary"
@@ -5336,7 +5459,8 @@ export function NewSession({ token, mock }) {
           ...${helpFor("chat.office", { scope: "office-level-question" })} onClick=${cancelOfficeLevelQuestion}>${t("new_session.cancel")}</button>
         <${Help} topic="chat.office" compact=${true} scope="office-level-question" />
       </div>
-    </div>`}
+    </div>`}`;
+  const notices = html`
     ${officeLevelNotice && html`<div class="ns-msg ns-bot notice" role="alert">
       ${officeLevelNotice.text && html`<p>${officeLevelNotice.text}</p>`}
       ${officeLevelNotice.officeId && html`<a class="btn secondary small" href=${routeHref("offices", officeLevelNotice.officeId)}
@@ -5354,8 +5478,9 @@ export function NewSession({ token, mock }) {
     ${currentOfficeDetail?.source_update?.tracked && !currentOfficeDetail.source_update.available && html`
       <div class="ns-msg ns-bot notice" role="status">
         <p>${t("new_session.source_folder_unavailable")}</p>
-      </div>`}
-    ${pendingCloud && html`<div class="ns-msg ns-bot" role="group" aria-label=${t("new_session.cloud_send_confirmation")}>
+      </div>`}`;
+  // These two are direct children of the page: a fragment that empties while other blocks go makes the next ones lose their place.
+  const cloudAsk = pendingCloud && html`<div class="ns-msg ns-bot" role=${officeId ? "alert" : "group"} aria-label=${t("new_session.cloud_send_confirmation")}>
       <p>${t("new_session.send_text_to_cloud_model", { model: pendingCloud.interpretation.model })}</p>
       <div class="actions">
         <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.cloud_confirm")}
@@ -5364,30 +5489,86 @@ export function NewSession({ token, mock }) {
           onClick=${() => answerCloud(false)}>${t("new_session.do_not_send")}</button>
         <${Help} topic="chat.cloud_confirm" compact=${true} />
       </div>
-    </div>`}
-    ${pendingSecret && html`<div class="ns-msg ns-bot notice" role="alert" aria-label=${t("new_session.secret_review_required")}>
+    </div>`;
+  const secretAsk = pendingSecret && html`<div class="ns-msg ns-bot notice" role="alert" aria-label=${t("new_session.secret_review_required")}>
       <p>${t("new_session.secret_review_notice")}</p>
       <p><a href=${routeHref("approvals", pendingSecret.approvalId || undefined)}>${t("new_session.go_to_approvals")}</a></p>
       <div class="actions">
-        <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.send", { scope: "secret-resend" })}
+        <button type="button" class="btn" disabled=${busy || officeReading} ...${helpFor("chat.send", { scope: "secret-resend" })}
           onClick=${resendSecret}>${t("new_session.resend")}</button>
         <${Help} topic="chat.send" compact=${true} scope="secret-resend" />
         <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.edit", { scope: "secret-edit" })}
           onClick=${cancelSecret}>${t("new_session.edit_message")}</button>
         <${Help} topic="chat.edit" compact=${true} scope="secret-edit" />
       </div>
-    </div>`}
-    ${conv.phase === "choose" && suggestions.length > 0 && html`<${Cards} items=${suggestions} source=${conv.source} disabled=${busy}
-      canShowAll=${!conv.showAll && activeCatalog.entries.length > suggestions.length} onPick=${pick} onShowAll=${showAll} />`}
-    ${conv.phase === "continue" && html`<${RunsList} runs=${runs} />`}
+    </div>`;
+  const steps = html`
+    ${conv.phase === "continue" && html`<${RunsList} runs=${runs} inOffice=${Boolean(officeId)} />`}
     ${question && html`<${QuestionCard} question=${question} n=${n} total=${total} disabled=${busy} onChoose=${(choice) => submit(choice)} />`}
     ${conv.phase === "confirm" && html`<${ConfirmCard} conv=${conv} mock=${mock} busy=${busy} boxRef=${confirmBox}
       state=${{ mode, setMode, sensitive: sensitiveSelection, setSensitive, confirmReal, setConfirmReal, preview, previewError, previewing,
         routing: preview && preview.routing, routingError: previewError, routingLoading: previewing, launchError,
         routingOverrides, setRoutingOverrides, cloudAllowed, fileToolsNotice, fileToolsMissing,
-        privacyReason, localModelAvailable, localModelKnown, sensitiveLocked: privacyRequiresLocal, folderBlocked }}
-      onLaunch=${launch} onEdit=${() => dispatch({ type: "edit" })} onForm=${openForm} />`}
-    ${(conv.messages.length > 0 || conv.phase !== "welcome") && html`<div class="ns-end" ref=${endMark}></div>`}
+        privacyReason, localModelAvailable, localModelKnown, sensitiveLocked: privacyRequiresLocal, folderBlocked: folderBlocked && !officeId,
+        unsent: Boolean(officeId && draft.trim()) }}
+      onLaunch=${launch} onEdit=${editAnswers} onForm=${openForm} />`}`;
+  const endLine = (conv.messages.length > 0 || conv.phase !== "welcome" || officeAsks) && html`<div class="ns-end" ref=${endMark}></div>`;
+  // OFA-T17: the summary is under the conversation, so the answer to the last text is also next to the box. The conversation announces it.
+  const answer = officeId && conv.phase === "confirm" ? lastAnswer(conv) : "";
+  if (officeId) return html`<div class="ns ns-office-chat">
+    <${OfficeHeader} name=${officeName} where=${whereAreaText} mock=${mock} />
+    ${topNotices}
+    ${mock && !simpleMode && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+    ${limitBanner}
+    ${catalogProblem}
+    <p class=${officeReading && !currentOfficePrivacyState?.loading ? "muted small" : "sr-only"} role="status" aria-live="polite">${conv.phase === "welcome" || conv.phase === "choose" ? status : ""}</p>
+    <${Messages} messages=${officeMessages(shownMessages)} />
+    ${areasShown && html`<${OfficeAreas} choices=${choices} chosen=${chosenArea?.key || ""} welcome=${welcome} disabled=${busy || officeLoading}
+      onPick=${touchArea} />`}
+    ${notices}
+    ${steps}
+    ${answer && html`<p class="hint">${answer}</p>`}
+    ${decisions}
+    ${cloudAsk}
+    ${secretAsk}
+    ${endLine}
+    ${sessionBox}
+  </div>`;
+  return html`<div class=${"ns" + (welcome ? " ns-welcome" : "")}>
+    ${welcome && !officeId && html`<${FirstStepsCard} token=${token} />`}
+    ${topNotices}
+    <div class="ns-intro">
+      <h1 class="ns-title">${t("new_session.home_title")}</h1>
+      ${welcome && html`<${HomeMark} />`}
+      ${currentMode() === "advanced" && html`<p class="ns-lead">${t("new_session.chat_welcome")}</p>`}
+      <${Help} topic="chat.welcome" />
+    </div>
+    ${limitBanner}
+    ${welcome && !simpleMode && folderStart}
+    ${welcome && !simpleMode && html`<${RecentConversations} recent=${recentRuns} simple=${false} />`}
+    ${(conv.phase === "welcome" || conv.phase === "choose") && html`<p class=${currentMode() === "simple" ? "sr-only" : "muted small"} role="status" aria-live="polite">${status}</p>`}
+    ${sessionBox}
+    ${conv.phase !== "confirm" && html`<div class="ns-where" role="status" aria-label=${t("new_session.where")}>
+      <span><strong>${t("new_session.where")}:</strong> ${project || t("new_session.no_office")}</span>
+      ${folder && html`<span class="ns-where-separator" aria-hidden="true"></span>
+      <span title=${folder.path}>${folderWhereText(folder)}</span>`}
+      ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
+      <span>${t("new_session.test_run_no_cost")}</span>`}
+    </div>`}
+    ${welcome && followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
+    ${welcome && simpleMode && html`<${WelcomeAfter} token=${token} disabled=${busy} onPick=${(starter) => { typing(starter.label); composer.current?.focus?.(); }}>
+      ${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} /><//>`}
+    ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+    ${catalogProblem}
+    <${Messages} messages=${shownMessages} />
+    ${decisions}
+    ${notices}
+    ${cloudAsk}
+    ${secretAsk}
+    ${conv.phase === "choose" && suggestions.length > 0 && html`<${Cards} items=${suggestions} source=${conv.source} disabled=${busy}
+      canShowAll=${!conv.showAll && activeCatalog.entries.length > suggestions.length} onPick=${pick} onShowAll=${showAll} />`}
+    ${steps}
+    ${endLine}
     ${conv.phase !== "welcome" && html`<div class="ns-tools">
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.restart")}
         onClick=${restart}>${t("new_session.start_over")}</button>

@@ -485,7 +485,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         const shell = allElements(root).find(node => hasClass(node,"ns-composer-shell"));
         const part = name => allElements(shell).find(node => hasClass(node,name));
         return {
-          context:allElements(part("ns-composer-context")).map(node => node.id).filter(id => id.startsWith("ns-")),
+          context:allElements(part("ns-composer-context") || {childNodes:[]}).map(node => node.id).filter(id => id.startsWith("ns-")),
           bar:allElements(part("ns-box-controls")).filter(node => ["button","select"].includes(node.localName)
             && !hasClass(node,"help-toggle") && visible(node))
             .map(node => node.id || node.getAttribute("class")),
@@ -544,8 +544,13 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
       const root = document.createElement("div");
       render(html`<${NewSession} token="fake" mock=${true} />`, root);
       await waitUntil(() => allElements(root).find(node => hasClass(node,"ns-where"))?.textContent.includes("Front"), 5000, "area route");
-      await waitUntil(() => allElements(root).find(node => hasClass(node,"ns-plus"))?.parentNode.hidden === true, 5000, "empty plus menu");
-      results.officeArea = scene(root);
+      const above = allElements(root).some(node => hasClass(node,"ns-composer-context"));
+      results.officeArea = {...scene(root), above};
+      const plus = allElements(root).find(node => hasClass(node,"ns-plus"));
+      plus.emit("click", {target:plus});
+      await waitUntil(() => Boolean(byId(root, "ns-office-select")), 5000, "the office in the menu");
+      results.officeArea.menu = allElements(allElements(root).find(node => hasClass(node,"ns-plus-menu")))
+        .filter(node => ["button","select"].includes(node.localName) && !hasClass(node,"help-toggle")).map(node => node.id || node.textContent);
       render(null, root);
       console.log(JSON.stringify(results));
     """.replace("__GUI_MODE__", json.dumps((STATIC / "js" / "gui-mode.js").as_uri())) \
@@ -568,6 +573,7 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
         assert executor["help"] == ["help-chat-composer-hint", "help-chat-box-menu-hint", "help-chat-executor-launch-picker-hint",
                                     "help-chat-executor-launch-hint"], key
     area = cases["officeArea"]
-    assert area["context"] == ["ns-office-select"]      # UX-T07: simple mode has no mode select
-    assert area["bar"] == ["btn ns-send"]
-    assert area["help"] == ["help-chat-composer-hint", "help-chat-send-hint"]
+    # OFA-T17: nothing is above the box of an office; the office is chosen in «＋». UX-T07: simple mode has no mode select.
+    assert area["above"] is False and area["context"] == [] and area["menu"] == ["ns-office-select", "Resume previous work", "Help"]
+    assert area["bar"] == ["ns-plus", "btn ns-send"]
+    assert area["help"] == ["help-chat-composer-hint", "help-chat-box-menu-hint", "help-chat-send-hint"]

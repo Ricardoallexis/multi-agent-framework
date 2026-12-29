@@ -112,7 +112,7 @@ def test_welcome_starters_remain_in_the_plus_menu_without_extra_entries_elsewher
     assert 'hidden=${!menuAvailable}' in box
     # UX-T09: in simple mode the starters are the three suggestions under the box, so «＋» lists them in advanced mode only.
     assert 'const plusStarters = showStarters && !simpleBox' in box
-    assert 'const menuAvailable = allowExecutor || formAvailable || plusStarters || projectAvailable' in box
+    assert 'const menuAvailable = Boolean(menuTop) || allowExecutor || formAvailable || plusStarters || projectAvailable' in box
     assert 'plusStarters && STARTERS.map((starter)' in box
     assert 'onClick=${() => { setMenuOpen(false); onStarter(starter); }}' in box
     assert '...${helpFor("chat.starters")}' in box

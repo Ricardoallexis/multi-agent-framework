@@ -18,10 +18,10 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 FILES = ("new-session.js", "pending.js", "start.js", "runs.js", "plans.js")
 EXPECTED_COUNTS = {
-    "new-session.js": (633, 633),
+    "new-session.js": (654, 654),      # OFA-T17: 23 of the office chat, minus the 3 of the old office page; EXA-T25: 1
     "pending.js": (96, 107),
     "start.js": (35, 40),
-    "runs.js": (251, 339),
+    "runs.js": (251, 351),       # OFA-T19A: 12 help texts in Spanish
     "plans.js": (178, 178),
 }
 PLACEHOLDER = re.compile(r"\{[a-zA-Z0-9_]+\}")
