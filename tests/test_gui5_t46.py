@@ -102,15 +102,14 @@ def test_limit_bars_ordered_and_named(language, label):
         {id:'claude_cli',reason:'quota_paused',quota:{windows:[{window:'weekly',used_percent:12}]}},
         {id:'claude_cli',limit:{code:'limit_reached'},quota:{windows:[{window:'five_hour',used_percent:20}]}},
       ]});
-      console.log(JSON.stringify(rows.map(r=>({id:r.id,bars:r.bars.map(b=>({window:b.window,group:b.group,warning:b.warning,full:b.limitReached,label:m.barAria(r,b)})),limit:r.limitReached}))));
+      console.log(JSON.stringify(rows.map(r=>({id:r.id,bars:r.bars.map(b=>({window:b.window,group:b.group,full:b.limitReached,label:m.barAria(r,b)})),limit:r.limitReached}))));
     """, JS / "limits-chip-model.js", language)
     assert [b["window"] for b in out[0]["bars"]] == ["five_hour", "weekly"]
     assert [b["window"] for b in out[1]["bars"]] == ["monthly"]
     assert [(b["group"], b["window"]) for b in out[2]["bars"]] == [("Gemini", "five_hour"), ("Gemini", "weekly"), ("Other", "weekly")]
     assert out[0]["bars"][0]["label"] == label
     assert "Gemini" in out[2]["bars"][0]["label"]
-    assert out[0]["bars"][1]["warning"] is True
-    assert out[2]["bars"][0]["full"] is True
+    assert [b["full"] for b in out[2]["bars"]] == [True, False, False]      # UX-T35: only the window that is used up
     assert out[0]["limit"] is False and out[2]["limit"] is True
     assert out[3]["bars"][0]["full"] is True and out[4]["bars"][0]["full"] is True
 
@@ -128,7 +127,7 @@ def test_popover_shows_bars_without_visible_percent_and_limit_only_when_full(lan
         {{id:'copilot_cli',quota:{{windows:[{{window:'monthly',used_percent:100}}]}}}},
       ]}})}});
       const root=document.createElement('div'); render(html`<${{LimitsChip}} />`,root);
-      await waitUntil(()=>allElements(root).some(n=>hasClass(n,'limit-chip-value')),5000,'chip');
+      await waitUntil(()=>allElements(root).some(n=>hasClass(n,'limit-ring')),5000,'chip');
       allElements(root).find(n=>hasClass(n,'limit-chip')).emit('click');
       await waitUntil(()=>!allElements(root).find(n=>hasClass(n,'limits-popover')).hidden,5000,'popover');
       const pop=allElements(root).find(n=>hasClass(n,'limits-popover'));
@@ -144,15 +143,17 @@ def test_popover_shows_bars_without_visible_percent_and_limit_only_when_full(lan
     assert "3 %" not in rows[0]["text"] and "81 %" not in rows[0]["text"]
     assert limit_text not in rows[0]["text"] and limit_text in rows[1]["text"]
     assert all(b["label"] == b["title"] for row in rows for b in row["bars"])
-    assert "warn" in rows[0]["bars"][1]["class"] and "full" in rows[1]["bars"][0]["class"]
+    assert "full" not in rows[0]["bars"][1]["class"] and "full" in rows[1]["bars"][0]["class"]
+    names = ["5 hours", "Week"] if language == "en" else ["5 horas", "Semana"]
+    assert all(name in rows[0]["text"] for name in names)       # UX-T35: each bar says which limit it is
 
 
 @needs_edge
 def test_popover_bars_fit_390_px(tmp_path):
     markup = '<div class="limits"><section class="limits-popover popover-surface">' \
              '<div class="quota-row"><div class="quota-title">Codex CLI</div>' \
-             '<progress class="limit-bar" max="100" value="3"></progress>' \
-             '<progress class="limit-bar warn" max="100" value="81"></progress></div></section></div>'
+             '<div class="quota-window"><span class="quota-window-name">5 horas</span><progress class="limit-bar" max="100" value="3"></progress></div>' \
+             '<div class="quota-window"><span class="quota-window-name">Semana</span><progress class="limit-bar" max="100" value="81"></progress></div></div></section></div>'
     body = f"""
       await resize(390, 844);
       await load({json.dumps(markup)}, '.quota-row');
@@ -174,8 +175,9 @@ def test_popover_bars_fit_390_px(tmp_path):
     result = json.loads(done.stdout)[0]
     assert result["overflow"] <= 0
     assert result["popWidth"] <= 390
-    assert all(bar["width"] == result["rowWidth"] and bar["left"] == result["left"] and
-               bar["right"] == result["right"] for bar in result["bars"])
+    assert len({bar["left"] for bar in result["bars"]}) == 1          # UX-T35: the bars start together, after their names
+    assert all(bar["right"] == result["right"] and bar["left"] > result["left"] and bar["width"] > result["rowWidth"] / 2
+               for bar in result["bars"])
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")

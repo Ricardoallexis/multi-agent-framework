@@ -146,7 +146,7 @@ SCENE = r"""
       footerControls: controls(one("side-footer-row") || one("side-footer")).filter((node) => !one("limits-popover") || !one("limits-popover").contains(node))
         .filter((node) => !document.getElementById("help-menu") || !document.getElementById("help-menu").contains(node))
         .map((node) => node.getAttribute("aria-label") || text(node)),
-      chip: chip && { text: text(chip), value: text(one("limit-chip-value")), titleHidden: hasClass(one("limit-chip-title"), "sr-only") },
+      chip: chip && { title: text(one("limit-chip-title")), rings: byClass("limit-ring", chip).map((node) => node.getAttribute("aria-label")) },
       conn: conn && { cls: conn.getAttribute("class"), role: conn.getAttribute("role"), sr: text(one("sr-only", conn)),
         visible: text(one("side-connection-text", conn)), all: text(conn) },
       topPending: topPending && { text: text(topPending), href: topPending.getAttribute("href"), tag: topPending.localName },
@@ -156,7 +156,7 @@ SCENE = r"""
   const ready = async () => {
     await waitUntil(() => Boolean(one("side-footer")) && text(one("pending-count")) === String(PENDING.length), 5000, "pending count");
     await waitUntil(() => byClass("side-title").some((node) => text(node) === "Project one"), 5000, "projects list");
-    if (CONNECTIONS.connections.some((item) => item.quota)) await waitUntil(() => Boolean(one("limit-chip-value")), 5000, "chip value");
+    if (CONNECTIONS.connections.some((item) => item.quota)) await waitUntil(() => Boolean(one("limit-chip-rings")), 5000, "chip rings");
     await pause(60);
   };
 """
@@ -272,7 +272,7 @@ def test_advanced_mode_keeps_its_bar_more_and_footer():
     assert "Projects" in [item["name"] for item in out["nav"]]
     assert out["footerTools"] is True and out["footerRow"] is False
     assert out["footerControls"][1:] == ["Settings", "Help", "Quick guide"]
-    assert out["chip"]["value"] == "62 % used (38 % left)"              # every quota percent says what is left, in both modes
+    assert out["chip"] == {"title": "Usage limits", "rings": ["Copilot CLI: 62 % used (38 % left)"]}      # UX-T35: a ring; its name says what is left
     assert out["conn"]["visible"] is None and out["conn"]["all"] == "Connected"
 
 
@@ -327,13 +327,11 @@ def test_more_tools_of_customize_open_packages_tasks_floor_plan_and_work_at_once
 @needs_node
 @pytest.mark.parametrize(("lang", "value", "name"), [("en", "62 % used (38 % left)", "Usage limits"),
                                                      ("es", "62 % usado (queda 38 %)", "Límites de uso")])
-def test_the_simple_chip_says_used_and_left_and_nothing_without_data(lang, value, name):
+def test_the_simple_chip_has_its_name_and_a_ring_and_no_ring_without_data(lang, value, name):
     out = run_scene(_draw("simple") + "console.log(JSON.stringify(facts()));", lang=lang)
-    assert out["chip"]["value"] == value and out["chip"]["titleHidden"] is True
-    assert out["chip"]["text"].startswith(name)                        # the name stays for screen readers
+    assert out["chip"] == {"title": name, "rings": ["Copilot CLI: " + value]}      # UX-T35: the figure is the name of the ring
     empty = run_scene(_draw("simple") + "console.log(JSON.stringify(facts()));", lang=lang, connections=NO_QUOTA)
-    assert empty["chip"]["value"] is None and empty["chip"]["titleHidden"] is False
-    assert empty["chip"]["text"] == name and "%" not in empty["chip"]["text"]
+    assert empty["chip"] == {"title": name, "rings": []}
 
 
 # --- Criterion 6: the connection ------------------------------------------------------------------------------------------

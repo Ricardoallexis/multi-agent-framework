@@ -1,36 +1,49 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
-// The limits chip of the sidebar footer (GUI4-T10): a mini bar for the app closest to its limit and a popover with one row per app.
+// The limits chip of the sidebar footer (GUI4-T10): one small ring per app and a popover with one row per app.
 // It only reads GET /gui/api/connections (what the server knows, no spend); it never probes, never switches an app
-// or a model, and never polls: it reads when it mounts and each time the popover opens. The logic is in limits-chip-model.js.
-// UX-T01a: the chip says «62 % used (38 % left)» in both modes (the user's rule for every quota percent). In simple mode its name is
-// left for screen readers; with no figure it shows only its name. UX-T24: a narrow bar puts it on two lines, it never cuts it.
+// or a model, and never polls: it reads when it mounts, each time the popover opens and when a used-up limit comes back. The logic is in limits-chip-model.js.
+// UX-T35: a ring is the share its app has used, in the colour of that app, with no figure: one percent for all of them read as if
+// every app were at its limit. The figures stay in the names for screen readers and in Usage. A ring at its limit is red with «!».
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { readRenewing } from "./renewing-read.js";
-import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
 import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
-import { appLimitRows, appName, barAria, chipParts, chipRow, rowAria } from "./limits-chip-model.js";
-import { groupLabel, percentText } from "./quota-text.js";
+import { appLimitRows, appName, backInMs, backText, barAria, barName, ringOf, rowAria } from "./limits-chip-model.js";
+import { groupLabel } from "./quota-text.js";
 import { navigate } from "./route.js";
 import { Icon } from "./ui/icon.js";
 
 const helpEntry = () => ({ title: t("limits.help_title"), hint: t("limits.help_hint"), more: [t("limits.help_more_1"), t("limits.help_more_2")] });
 
+// `named`: the ring says its app and figure; beside the name of the app it is only a drawing. The fill is an SVG attribute, never a
+// style, and starts at the top.
+function Ring({ row, named = false }) {
+  const { used, limitReached } = ringOf(row);
+  return html`<svg class=${"limit-ring" + (limitReached ? " full" : "")} data-app=${row.id} viewBox="0 0 24 24" focusable="false"
+      role=${named ? "img" : null} aria-label=${named ? rowAria(row) : null} aria-hidden=${named ? null : "true"}>
+    ${named && html`<title>${rowAria(row)}</title>`}
+    <circle class="limit-ring-track" cx="12" cy="12" r="9" fill="none" stroke-width="4" />
+    ${used > 0 && html`<circle class="limit-ring-value" cx="12" cy="12" r="9" fill="none" stroke-width="4" pathLength="100"
+      stroke-dasharray=${Math.max(used, 2) + " 100"} transform="rotate(-90 12 12)" />`}
+    ${limitReached && html`<path class="limit-ring-mark" d="M12 8.500v4.500M12 15.400v.1" fill="none" stroke-width="2" stroke-linecap="round" />`}
+  </svg>`;
+}
+
 function QuotaRow({ row }) {
   let group = null;
-  return html`<div class="quota-row">
-    <div class="quota-title"><span>${appName(row.id)}</span></div>
+  return html`<div class="quota-row" data-app=${row.id}>
+    <div class="quota-title"><${Ring} row=${row} /><span>${appName(row.id)}</span></div>
     ${row.bars.map((bar) => {
       const showGroup = bar.group && bar.group !== group;
       group = bar.group;
       const label = barAria(row, bar);
       return html`${showGroup && html`<div class="quota-group">${groupLabel(bar.group)}</div>`}
-        <progress class=${"limit-bar" + (bar.limitReached ? " full" : bar.warning ? " warn" : "")} max="100" value=${bar.used}
-          aria-label=${label} title=${label}></progress>`;
+        <div class="quota-window"><span class="quota-window-name" aria-hidden="true">${barName(bar)}</span>
+          <progress class=${"limit-bar" + (bar.limitReached ? " full" : "")} max="100" value=${bar.used} aria-label=${label} title=${label}></progress>
+          ${bar.limitReached && html`<span class="quota-limit">${backText(bar)}</span>`}</div>`;
     })}
-    ${row.limitReached && html`<p class="quota-limit">${t("limits.limit_reached")}</p>`}
   </div>`;
 }
 
@@ -39,9 +52,6 @@ export function LimitsChip() {
   const [token] = useState(loadToken);
   const [data, setData] = useState({ rows: [], loaded: false, failed: false });
   const [open, setOpen] = useState(false);
-  const [mode, setMode] = useState(currentMode);
-  useEffect(() => onModeChange(setMode), []);
-  const simple = mode === "simple";
   const box = useRef(null);
   const chip = useRef(null);
   const alive = useRef(true);
@@ -60,6 +70,12 @@ export function LimitsChip() {
   };
   useEffect(read, [token]);
   useEffect(() => { if (open) read(); }, [open]);
+  useEffect(() => {
+    const wait = backInMs(data.rows);
+    if (wait === null) return undefined;
+    const timer = setTimeout(read, wait + 1000);
+    return () => clearTimeout(timer);
+  }, [data.rows]);
 
   // Esc and a click outside close the popover; Esc gives the focus back to the chip.
   useEffect(() => {
@@ -76,7 +92,6 @@ export function LimitsChip() {
     return () => { document.removeEventListener("keydown", onKey); document.removeEventListener("pointerdown", onPointer); };
   }, [open]);
 
-  const top = chipRow(data.rows);
   const shown = data.rows;
   const seeAll = () => { setOpen(false); navigate("usage"); };
   const emptyText = !data.loaded ? t("limits.loading") : data.failed && !data.rows.length ? t("limits.error")
@@ -85,9 +100,8 @@ export function LimitsChip() {
   return html`<div class="limits" ref=${box}>
     <button type="button" class="tool-btn limit-chip" ref=${chip} aria-expanded=${open ? "true" : "false"} aria-controls="limits-popover"
       ...${helpFor("limits.chip")} onClick=${() => setOpen(!open)}>
-      <span class="limit-chip-label"><${Icon} name="chart" /><span class=${"limit-chip-title" + (simple && top ? " sr-only" : "")}>${t("limits.title")}</span>
-        ${top && html`<span class="limit-chip-value">${chipParts(top).map((part, at) => html`${at > 0 && " "}<span class="limit-chip-part">${part}</span>`)}</span>`}</span>
-      ${top && html`<progress class=${"limit-bar mini" + (top.limitReached ? " full" : "")} max="100" value=${top.used} aria-label=${rowAria(top)}>${percentText(top.used)}</progress>`}
+      ${!shown.length && html`<${Icon} name="chart" />`}<span class="limit-chip-title">${t("limits.title")}</span>
+      ${shown.length > 0 && html`<span class="limit-chip-rings">${shown.map((row) => html`<${Ring} key=${row.id} row=${row} named=${true} />`)}</span>`}
     </button>
     <${Help} topic="limits.chip" entry=${helpEntry()} compact=${true} />
     <section class="limits-popover popover-surface" id="limits-popover" aria-label=${t("limits.title")} hidden=${!open}>

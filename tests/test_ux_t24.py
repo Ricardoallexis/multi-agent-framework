@@ -1,6 +1,6 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""UX-T24: «Settings» starts with the mode and has three blocks that fold, and the sidebar's usage chip is read whole.
+"""UX-T24: «Settings» starts with the mode and has three blocks that fold, and the sidebar's usage chip is seen whole.
 
 Every setting that was there is still there, in its mode, with the same stored key and the same effect. The first block starts
 open; what the person opens or folds stays that way while the screen is open, and a setting that could not be read or saved
@@ -288,41 +288,36 @@ def test_the_sources_add_no_markup_from_text_and_no_inline_style():
 
 # --- the chip of the sidebar ---------------------------------------------------------------------------------------------------
 
-FULL = {"connections": [{"id": "copilot_cli", "kind": "executor", "checked_at": NOW, "quota": {
-    "status": "ok", "windows": [{"window": "monthly", "used_percent": 100.0, "resets_at": "2026-12-31T00:00:00Z"}]}}]}
-SAYS = {"en": "100 % used (0 % left)", "es": "100 % usado (queda 0 %)"}
+FULL = {"connections": [{"id": app, "kind": "executor", "checked_at": NOW, "quota": {
+    "status": "ok", "windows": [{"window": "monthly", "used_percent": 100.0, "resets_at": "2026-12-31T00:00:00Z"}]}}
+    for app in ("copilot_cli", "codex_cli", "claude_cli", "antigravity_cli")]}
+SAYS = {"en": "100 % used (0 % left). Limit reached", "es": "100 % usado (queda 0 %). Límite alcanzado"}
 
 
 @needs_node
 @pytest.mark.parametrize("lang", ["en", "es"])
-def test_the_chip_says_used_and_left_in_two_parts_that_do_not_break_inside(lang):
+def test_the_ring_says_used_and_left_to_a_screen_reader(lang):
     out = run_scene(_draw("simple") + r"""
-      const value = one("limit-chip-value");
-      console.log(JSON.stringify({ whole: value.textContent, parts: byClass("limit-chip-part", value).map((node) => node.textContent) }));
+      console.log(JSON.stringify(byClass("limit-ring", one("limit-chip")).map((node) => node.getAttribute("aria-label"))));
     """, lang=lang, connections=FULL)
-    assert out["whole"] == SAYS[lang]
-    used, left = SAYS[lang].split(" (")
-    assert out["parts"] == [used, "(" + left]
+    assert out == [f"{name}: {SAYS[lang]}" for name in ("Copilot CLI", "Codex CLI", "Claude CLI", "Antigravity (agy)")]
 
 
 CHIP = r"""(() => {
-  const chip = document.querySelector(".limit-chip"), value = document.querySelector(".limit-chip-value"), side = document.getElementById("sidebar");
-  const range = document.createRange();
-  range.selectNodeContents(value);
-  const lines = [...range.getClientRects()].filter((rect) => rect.width > 0);
-  // The text is whole when no box around it is narrower than the text: the chip, and every one up to the sidebar.
+  const chip = document.querySelector(".limit-chip"), value = document.querySelector(".limit-chip-rings"), side = document.getElementById("sidebar");
+  const lines = [...value.querySelectorAll(".limit-ring")].map((ring) => ring.getBoundingClientRect());
+  // The rings are whole when no box around them is narrower than they are: the chip, and every one up to the sidebar.
   const cut = [];
   for (let node = value; node && node !== side.parentElement; node = node.parentElement) {
     const box = node.getBoundingClientRect();
-    const tall = node === chip || node.contains(chip);   // inside the chip, the box of a glyph is taller than its line
-    if (lines.some((rect) => rect.left < box.left - 0.5 || rect.right > box.right + 0.5 || tall && (rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5))) cut.push(node.className || node.localName);
+    if (lines.some((rect) => rect.left < box.left - 0.5 || rect.right > box.right + 0.5 || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5)) cut.push(node.className || node.localName);
   }
   const title = document.querySelector(".limit-chip-title");
   const controls = [...document.querySelectorAll(".side-footer button")].filter((node) => node.getClientRects().length && !node.closest("[hidden]") && !node.classList.contains("help-toggle"));
   const boxes = controls.map((node) => node.getBoundingClientRect());
-  return { width: side.getBoundingClientRect().width, text: value.textContent, cut, lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
-    titleCut: title.classList.contains("sr-only") ? 0 : title.scrollWidth - title.clientWidth,
-    small: Math.min(...boxes.map((box) => box.height)), footer: document.querySelector(".side-footer").scrollWidth - document.querySelector(".side-footer").clientWidth,
+  return { width: side.getBoundingClientRect().width, rings: lines.map((rect) => [Math.round(rect.width), Math.round(rect.height)]), cut, lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+    titleCut: title.scrollWidth - title.clientWidth,
+    rows: new Set(boxes.map((box) => Math.round((box.top + box.bottom) / 2))).size, small: Math.min(...boxes.map((box) => box.height)), footer: document.querySelector(".side-footer").scrollWidth - document.querySelector(".side-footer").clientWidth,
     overlap: boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)),
     chip: chip.getBoundingClientRect().height };
 })()"""
@@ -330,7 +325,7 @@ CHIP = r"""(() => {
 
 @needs_node
 @needs_edge
-def test_the_chip_cuts_no_text_at_200_240_and_320_pixels_of_sidebar_in_edge(tmp_path):
+def test_the_chip_cuts_no_ring_at_200_240_and_320_pixels_of_sidebar_in_edge(tmp_path):
     pages = {f"{mode}-{lang}-{tips}": run_scene(_draw(mode) + SERIALIZE + r"""
         console.log(JSON.stringify({ html: root.childNodes.map(toHtml).join("") }));
       """, mode=mode, lang=lang, connections=FULL, stored={"multiagent.gui.help-mode": tips})["html"]
@@ -348,8 +343,10 @@ def test_the_chip_cuts_no_text_at_200_240_and_320_pixels_of_sidebar_in_edge(tmp_
     """, tmp_path)
     assert len(cases) == 32
     for case in cases:                                                     # criterion 2
-        assert case["width"] == case["asked"] and case["text"] == SAYS[case["name"].split("-")[1]], case
-        assert case["cut"] == [] and case["titleCut"] <= 0 and case["lines"] in (1, 2), case
+        assert case["width"] == case["asked"] and case["rings"] == [[18, 18]] * 4, case
+        assert case["cut"] == [] and case["titleCut"] <= 0 and case["lines"] == 1, case
+        if case["asked"] >= 264 and case["name"].startswith("simple") and case["name"].endswith("-off"):
+            assert case["rows"] == 1, case                                 # four apps still leave room for «Ajustes» and «?»
         # With the help always in view the footer already overflowed by 1 px before this card (the «?» of its last control).
         assert case["small"] >= 44 and case["footer"] <= (1 if case["name"].endswith("-on") else 0) and case["overlap"] is False, case
 

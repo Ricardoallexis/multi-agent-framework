@@ -805,10 +805,7 @@ code.command { font: var(--fs-md) var(--mono); overflow-wrap: anywhere; }
 .side-footer-row > .side-slot { flex: 1 1 0; min-width: 0; }
 .side-footer-row > .panel-tool { flex: none; flex-wrap: wrap; gap: 4px; max-width: 100%; position: static; }
 .side-footer[data-mode="simple"] .limits { position: static; }
-.side-footer[data-mode="simple"] .limit-chip { gap: 3px; padding: 4px 6px; }
-.side-footer[data-mode="simple"] .limit-chip-label:has(> .limit-chip-value) > .icon { display: none; }
-.side-footer[data-mode="simple"] .limit-chip-value { flex: 1 1 auto; min-width: 0; color: var(--text); font-size: var(--fs-xs); line-height: 1.25;
-  white-space: normal; text-wrap: balance; }
+.side-footer[data-mode="simple"] .limit-chip { padding: 4px 6px; font-size: var(--fs-sm); }
 .side-footer[data-mode="simple"] .footer-customize { gap: 4px; padding: 0 6px; font-size: var(--fs-sm); }
 .help-menu-btn { min-width: var(--target); justify-content: center; padding: 0; font-weight: 600; }
 .help-menu { position: absolute; right: 0; bottom: calc(100% + 4px); z-index: 60; display: flex; flex-direction: column; gap: 2px;
@@ -822,13 +819,10 @@ code.command { font: var(--fs-md) var(--mono); overflow-wrap: anywhere; }
 .side-connection.dot-only { position: absolute; left: 2px; top: 50%; min-height: 0; padding: 0; transform: translateY(-50%); }
 .side-connection-text { min-width: 0; overflow-wrap: anywhere; }
 
-/* UX-T24: the usage chip is read whole at every width of the bar. Its two parts never break inside; the second one goes under the first
-   when they do not fit. In simple mode the chip takes a row of its own when even one part does not fit beside «Ajustes» and «?». */
-.limit-chip-part { white-space: nowrap; }
+/* UX-T24: the usage chip is seen whole at every width of the bar: its rings go under its name when they do not fit beside it. In simple
+   mode the chip takes a row of its own when even the rings do not fit beside «Ajustes» and «?». */
 .side-footer .limit-chip { padding-block: 4px; }
-.side-footer .limit-chip-label { flex-wrap: wrap; row-gap: 0; }
-.side-footer .limit-chip-value { max-width: 100%; }
-.side-footer-row > .side-slot:has(.limit-chip-value) { flex-basis: min-content; }
+.side-footer-row > .side-slot:has(.limit-chip-rings) { flex-basis: min-content; }
 
 /* ARR3-T06: the result document card in the run thread (plain text in a <pre>, never drawn). */
 .document-text { max-height: 24rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }

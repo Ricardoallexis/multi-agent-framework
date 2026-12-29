@@ -234,8 +234,8 @@ The views sit inside a three-zone shell (GUI2-T02, reworked in GUI3-T03 and GUI3
   «Pendientes», «Oficinas» and «Apps y modelos»; «Inicio» is never a row (UX-T06: the «Primeros pasos»
   card of «Nuevo chat» and the «?» menu reach it). There is no «Buscar» row and no «Más» (no button, note or list), and the body has
   no «Oficinas» section; the «Proyectos» section has a «+» that opens `#project`. The footer
-  is one row: the limits chip («62 % usado (queda 38 %)»; with no figure it shows only its
-  name, never «0 %»), «Ajustes» (the gear) and «?», a menu (`aria-haspopup="menu"`)
+  is one row: the limits chip («Límites de uso» and one small ring per app, UX-T35; with no
+  figure it shows only its name), «Ajustes» (the gear) and «?», a menu (`aria-haspopup="menu"`)
   with «Guía rápida» and «Mostrar ayudas». The arrows, Home and End move in the menu, and
   Esc closes it and gives the focus back to «?». While the connection is fine it shows only
   its dot (the words stay for screen readers, `role="status"`); otherwise its text shows
@@ -1398,7 +1398,7 @@ and each block stays as the person left it while the screen is open; nothing abo
   two and does not change what they keep.
 
 The *Modo* switch is in no block, so an error when it changes is always in view. The usage chip in the
-sidebar footer says what is used and what is left; when the bar is narrow it takes two lines.
+sidebar footer has one small ring per app; when the bar is narrow the rings go under its name.
 
 **Restablecer** goes back to the defaults (see
 [What this browser remembers](#what-this-browser-remembers)). Choices apply without a
@@ -1652,7 +1652,9 @@ in simple mode they are one line, «Este paso se hace en modo avanzado» (help k
 `apps.advanced_step`). Simple mode shows no setting names, file names, or copy commands
 for these steps.
 
-**Apps and models loads fast; Usage limits shows bars (GUI5-T46).** Apps and models paints the cached connection snapshot immediately. Rows being checked show Checking until each check finishes. Recent checks less than 60 seconds old are reused when the page opens; Refresh and Check again always check again. Executor cards wait for activation status before offering Activate. If activation status cannot be loaded, the page says so and shows the connection based fallback. The Usage limits popover shows each app's usage bars, with five hours above weekly and grouped bars for agy. Bar names and reset times are available to assistive technology and on hover. A short Limit reached notice appears at the limit; View all shows the details. The footer chip keeps its used and left summary.
+**Apps and models loads fast; Usage limits shows bars (GUI5-T46).** Apps and models paints the cached connection snapshot immediately. Rows being checked show Checking until each check finishes. Recent checks less than 60 seconds old are reused when the page opens; Refresh and Check again always check again. Executor cards wait for activation status before offering Activate. If activation status cannot be loaded, the page says so and shows the connection based fallback. The Usage limits popover shows each app's usage bars, with five hours above weekly and grouped bars for agy. Bar names and reset times are available to assistive technology and on hover. View all shows the details.
+
+**One ring per app (UX-T35).** The footer chip has a small ring for each app that says how much of its limit it has used. The ring has the colour of that app (the same one as in the app picker) and fills up; there is no percentage on screen, because one figure for all the apps read as if every app were at its limit. The figure («86 % usado (queda 14 %)») is the name of the ring for screen readers and on hover, and Usage shows it. A ring is the most-used window of its app; Antigravity has groups of models with a limit each, so its ring is the group with the most room. At the limit the ring is red with «!». The list names each bar («5 horas», «Semana», «Mes») in the colour of its app, and only the window that is used up is red and says when it comes back («Vuelve a las 16:25», with the day when it is not today). A page left open reads again at that time, so the ring does not stay red.
 
 **Apps and models also loads fast the first time (GUI5-T54b).** When the server starts and the person already said yes to searching for apps, it measures the apps once in the background (it never delays the start). Each app gets its row as soon as its own measurement ends; the slowest app no longer holds the others back. A request for an app that is being measured (the page's own check, the composer options, the activation status, and the check or answer that comes right after the person gives the search permission) waits for that measurement instead of starting another one, so the apps are measured once. Every app has a time limit (12 seconds): an app that does not answer in time reads **Did not respond in time** with **Retry**, and it keeps what the activation knew of it (a slow app never changes a fingerprint, so it never pauses or resumes an activation, and the activation never measures the apps again for it). An app is never probed twice at once (a probe cut off by the time limit that still runs, a running measurement or another check of that app holds the next one back, and a Retry keeps showing **Checking…** until it ends). A measurement that was running when the person withdrew the search permission is dropped: nothing of it is stored, saved or shown, and the server's end cancels it. The last result is saved in the local folder (`apps-last-result.json`: only the rows the GUI already shows, never the raw facts of the detector). After a restart, the snapshot draws those rows at once with their own age (**Checked 2 h ago · checking…**) and the page measures them again. A saved app row is never shown while the search permission is withdrawn.
 

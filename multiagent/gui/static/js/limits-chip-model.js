@@ -1,7 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Pure model of the limits chip of the sidebar footer (GUI4-T10): rows from GET /gui/api/connections,
-// the app closest to its limit, and accessible bar names. No DOM or network; it never switches an app or a model.
+// the ring of each app, and accessible bar names. No DOM or network; it never switches an app or a model.
 import { currentLanguage, t } from "./i18n.js";
 import { groupLabel, leftPercent, percentText, windowLabel } from "./quota-text.js";
 
@@ -28,16 +28,20 @@ function sortedBars(item) {
     if (!groups.has(group)) groups.set(group, []);
     const used = Math.min(Math.max(window.used_percent, 0), 100);
     groups.get(group).push({ window: window.window || null, group, used,
-      resetsAt: window.resets_at || null,
-      warning: used >= 80,
-      limitReached: used >= 100 || Boolean(item.limit) || LIMIT_REASONS.has(item.reason) });
+      resetsAt: window.resets_at || null, limitReached: used >= 100 });
+  }
+  // UX-T35: only the window that is used up is «full»: with the five hours gone, the week still shows what it is. An app that
+  // stopped before 100 % (its limit notice, or a pause under the floor) marks its most-used window.
+  const all = [...groups.values()].flat();
+  if (all.length && !all.some((bar) => bar.limitReached) && (item.limit || LIMIT_REASONS.has(item.reason))) {
+    all.reduce((most, bar) => (bar.used > most.used ? bar : most)).limitReached = true;
   }
   return [...groups.values()].flatMap((bars) => bars.sort((a, b) =>
     (WINDOW_ORDER[a.window] ?? 99) - (WINDOW_ORDER[b.window] ?? 99)));
 }
 
 // One row per executor app that reports a percentage. All numeric windows are retained in bars;
-// the most-used window also supplies the unchanged footer chip summary.
+// the most-used window also supplies the summary of the row.
 // The name is resolved when painting (appName), so a language change repaints it.
 // Apps without a measurement (no quota, no percentage) are left out: the chip does not invent a bar for them.
 export function appLimitRows(payload) {
@@ -62,7 +66,30 @@ export function appLimitRows(payload) {
   return rows;
 }
 
-// The row the chip shows: the app closest to its limit (the first one on a tie); null when no app reports a percentage.
+// UX-T35: the ring of an app is its most-used window. Antigravity has groups of models with a limit each, and one that is used up
+// leaves the others free, so its ring is the group with the most room.
+export function ringOf(row) {
+  const groups = new Map();
+  for (const bar of row.bars) {
+    const seen = groups.get(bar.group);
+    const full = bar.limitReached || Boolean(seen?.limitReached);
+    if (!seen || bar.used > seen.used) groups.set(bar.group, { used: bar.used, limitReached: full });
+    else seen.limitReached = full;
+  }
+  return [...groups.values()].reduce((best, group) => (Number(group.limitReached) < Number(best.limitReached)
+    || (group.limitReached === best.limitReached && group.used < best.used) ? group : best));
+}
+
+// Milliseconds until the first used-up window comes back, or null when none says when. A page left open reads again then, so a
+// ring does not stay red after its limit came back.
+const LONGEST_WAIT = 2 ** 31 - 1;     // what a timer of the browser can hold
+export function backInMs(rows, now = Date.now()) {
+  const waits = rows.flatMap((row) => row.bars).filter((bar) => bar.limitReached && bar.resetsAt)
+    .map((bar) => new Date(bar.resetsAt).getTime() - now).filter((wait) => wait > 0);
+  return waits.length ? Math.min(...waits, LONGEST_WAIT) : null;
+}
+
+// The app closest to its limit (the first one on a tie); null when no app reports a percentage.
 export function chipRow(rows) {
   let best = null;
   for (const row of Array.isArray(rows) ? rows : []) if (best === null || row.used > best.used) best = row;
@@ -81,13 +108,23 @@ export function barAria(row, bar) {
   return t("limits.bar_aria_reset", { detail, time });
 }
 
-// The words a screen reader gets for a bar: «Copilot CLI: 72 % used».
-export const rowAria = (row) => t("limits.used_aria", { app: appName(row.id), percent: percentText(row.used) });
+// The words a screen reader gets for a ring, and its tooltip: «Copilot CLI: 72 % used (28 % left)».
+export function rowAria(row) {
+  const { used, limitReached } = ringOf(row);
+  const text = t("limits.used_aria", { app: appName(row.id),
+    percent: t("limits.detail_summary", { used: percentText(used), left: percentText(leftPercent(used)) }) });
+  return limitReached ? text + ". " + t("limits.limit_reached") : text;
+}
 
-// UX-T24: the text of the chip, «62 % used (38 % left)», in the parts that must not break inside: what is used and what is left. The
-// chip puts them on one line, or one under the other when the bar is narrow.
-export function chipParts(row) {
-  const text = t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) });
-  const at = text.indexOf(" (");
-  return at < 0 ? [text] : [text.slice(0, at), text.slice(at + 1)];
+const SPANS = { five_hour: "limits.bar_span.five_hour", weekly: "limits.bar_span.week", monthly: "limits.bar_span.month", spend: "limits.bar_span.spend" };
+// The short name beside a bar: «5 hours», «Week», «Month»; a window this list does not know keeps the name the rest of the page uses.
+export const barName = (bar) => (Object.hasOwn(SPANS, bar.window || "") ? t(SPANS[bar.window]) : windowLabel(bar.window));
+
+// When a used-up window comes back: only the time if it is today, else the day too; «Limit reached» while the app does not say it.
+export function backText(bar, now = new Date()) {
+  const date = bar.resetsAt ? new Date(bar.resetsAt) : null;
+  if (!date || Number.isNaN(date.getTime()) || date <= now) return t("limits.limit_reached");
+  const time = date.toLocaleTimeString(currentLanguage(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  if (date.toDateString() === now.toDateString()) return t("limits.back_at", { time });
+  return t("limits.back_on", { day: date.toLocaleDateString(currentLanguage(), { weekday: "short", day: "numeric", month: "short" }), time });
 }
