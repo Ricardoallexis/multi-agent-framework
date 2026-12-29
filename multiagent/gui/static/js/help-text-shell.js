@@ -218,10 +218,10 @@ export const HELP = {
   },
   "chat.office": {
     "title": "Office",
-    "hint": "Choose an office or one of its area options.",
+    "hint": "Choose an office, one of its areas or who does the work.",
     "more": [
-      "The picker shows installed offices only.",
-      "In Single session, options are grouped by area. After you choose one, I will ask for its inputs.",
+      "The picker shows installed offices only. In Single session, options are grouped by area, and I ask for the inputs of the one you choose.",
+      "Who does it is a model, an installed app or you. An option that cannot do it is off and says why.",
       "When you ask an office to do something, its coordinator may prepare a plan.",
       "In simple mode, outside Single session, “What this office can do” opens or closes the list of its options."
     ]
@@ -425,12 +425,12 @@ export const HELP = {
     ]
   },
   "chat.launch": {
-    "title": "Launch",
-    "hint": "Create a run with these answers.",
+    "title": "Start the work",
+    "hint": "Start the work with these answers.",
     "more": [
-      "This is the only chat button that starts a run.",
-      "If the server is not in Mock mode, you must first confirm that real models may be used.",
-      "After the run is created, the chat follows its progress."
+      "Nothing starts before you press this button: “Launch”, or “Start” in an office.",
+      "The summary says first who does it. A real model asks you to tick a box; the first time, an app of an office asks for your permission.",
+      "After it starts, the chat follows its progress."
     ]
   },
   "chat.edit": {

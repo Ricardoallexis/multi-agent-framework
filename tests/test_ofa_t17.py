@@ -108,7 +108,7 @@ FAKE = r"""
     if (path === "/gui/api/runs" && method === "POST") return reply({ id: "run-1" });
     if (path === "/gui/api/bundles") return reply([]);
     if (path.startsWith("/gui/api/project-folders")) return reply({ folders: office.folders || [] });
-    if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+    if (path.startsWith("/gui/api/composer/options")) return reply({ options: office.options || [] });
     if (path.startsWith("/gui/api/sessions")) return reply({ sessions: [] });
     if (path.startsWith("/gui/api/executors/launches")) return reply({ launches: [] });
     return reply([]);
@@ -261,8 +261,8 @@ def test_writing_and_sending_once_reaches_the_summary_on_a_real_server(real):
       await waitUntil(() => allByClass("ns-area-what").length === 4, 8000, "the areas");
       await send("Simplificar un texto para dueños de casas");
       await ready();
-      await waitUntil(() => summary().getAttribute("aria-busy") !== "true" && Boolean(named("Lanzar")) && !named("Lanzar").disabled, 8000, "it can be launched");
-      console.log(JSON.stringify({{ said: said(), speaker: allByClass("ns-speaker").map(words), answers: answers(),
+      await waitUntil(() => summary().getAttribute("aria-busy") !== "true" && Boolean(named("Empezar")) && !named("Empezar").disabled, 8000, "it can be launched");
+      console.log(JSON.stringify({{ said: said(), speaker: allByClass("ns-speaker").map(words), summary: words(summary()),
         title: byClass("ns-confirm-title").textContent, box: box().value, asked: Boolean(byClass("ns-question")),
         preview: posts("/gui/api/runs/preview").at(-1).body, runs: posts("/gui/api/runs").length }}));
     """)
@@ -271,7 +271,7 @@ def test_writing_and_sending_once_reaches_the_summary_on_a_real_server(real):
     assert out["said"][1] == "Se lo paso a Redacción clara, porque se encarga de esto: Simplificar un texto."
     assert out["said"][2:] == ["Listo para iniciar: Redacción clara."] and out["speaker"] == ["Coordinación"]
     assert out["preview"]["inputs"] == {"request": text} and out["preview"]["bundle"] == f"{OFFICE}__redaccion-clara"
-    assert ["Encargo", text] in out["answers"] and ["Proyecto", "Equipo web bilingüe"] in out["answers"]
+    assert "Verás un texto de ejemplo, no una respuesta real." in out["summary"] and "Encargo" not in out["summary"]      # OFA-T19: the request is above, said once
     assert "Redacción clara" in out["title"] and "draft" not in out["title"].lower()
     assert out["runs"] == 0                                    # nothing runs until the person launches
 
@@ -310,10 +310,10 @@ def test_the_launch_sends_the_office_as_project_and_no_folder():
       click(area("Pedidos"));
       await send("Las entregas del lunes");
       await ready();
-      await waitUntil(() => !named("Lanzar").disabled, 5000, "the launch button");
+      await waitUntil(() => !named("Empezar").disabled, 5000, "the launch button");
       const visible = root.textContent;
       windowListeners.get("hashchange")?.clear();
-      click(named("Lanzar"));
+      click(named("Empezar"));
       await waitUntil(() => posts("/gui/api/runs").length === 1, 5000, "the run");
       console.log(JSON.stringify({ body: posts("/gui/api/runs")[0].body, site: visible.includes("site") }));
     """, office)
@@ -407,16 +407,16 @@ def test_the_choice_of_the_local_model_wins_and_its_own_words_are_not_shown():
     office = {**BAKERY, "interpret": {"source": "model", "reason": "", "proposal": {
         "workflow_id": "draft", "bundle": "bakery__menu", "inputs": {"request": "otra cosa"}, "project_name": "Otro",
         "explanation": "Workflow draft shares 1 word."}}}
-    out = page("""
+    out = kit("""
       mount("#new/office/bakery");
       await waitUntil(() => allByClass("ns-area-what").length === 2, 5000, "the areas");
       await send("Ordena las entregas del martes");
       await ready();
-      console.log(JSON.stringify({ said: said(), body: posts("/gui/api/runs/preview").at(-1).body, answers: answers() }));
+      console.log(JSON.stringify({ said: said(), body: posts("/gui/api/runs/preview").at(-1).body, project: (await launched()).project_name }));
     """, office)
     assert out["body"]["bundle"] == "bakery__menu" and out["body"]["inputs"] == {"request": "Ordena las entregas del martes"}
     assert out["said"][1] == "Se lo paso a Menú, porque se encarga de esto: Escribe los platos de la semana."
-    assert ["Proyecto", "Panadería Luz"] in out["answers"]
+    assert out["project"] == "Panadería Luz"
 
 
 @needs_node
@@ -455,7 +455,7 @@ def test_the_box_is_last_in_every_phase_and_takes_the_focus_after_sending():
       seen.push(places()); lasts.push(last());
       const kept = byClass("ns-thread") === log;
       await send("Mejor la lista del martes");
-      await waitUntil(() => answers().some((row) => row[1].endsWith("Mejor la lista del martes")), 5000, "the correction");
+      await waitUntil(() => posts("/gui/api/runs/preview").at(-1).body.inputs.request.endsWith("Mejor la lista del martes"), 5000, "the correction");
       await ready();
       await waitUntil(() => document.activeElement === box() && !box().disabled, 5000, "the focus again");
       seen.push(places()); lasts.push(last());
@@ -469,6 +469,8 @@ def test_the_box_is_last_in_every_phase_and_takes_the_focus_after_sending():
 
 @needs_node
 def test_a_correction_asks_again_to_confirm_a_real_run():
+    # OFA-T19: without a model that can do it there is nothing to confirm, so here the one of this computer is ready.
+    office = {**BAKERY, "options": [{"id": "ollama", "kind": "local", "enabled": True, "available": True, "selectable": True}]}
     out = page("""
       mount("#new/office/bakery", { mock: false });
       await waitUntil(() => allByClass("ns-area-what").length === 2, 5000, "the areas");
@@ -479,12 +481,12 @@ def test_a_correction_asks_again_to_confirm_a_real_run():
       const confirm = checks().at(-1);
       confirm.checked = true;
       confirm.emit("change", { target: confirm, currentTarget: confirm });
-      await waitUntil(() => !named("Lanzar").disabled, 5000, "confirmed");
+      await waitUntil(() => !named("Empezar").disabled, 5000, "confirmed");
       await send("Mejor arroz");
-      await waitUntil(() => answers().some((row) => row[1] === "Sopa y pan\\nMejor arroz"), 5000, "the correction");
+      await waitUntil(() => posts("/gui/api/runs/preview").at(-1).body.inputs.request === "Sopa y pan\\nMejor arroz", 5000, "the correction");
       await pause(150);
-      console.log(JSON.stringify({ checked: checks().at(-1).checked, disabled: named("Lanzar").disabled, runs: posts("/gui/api/runs").length }));
-    """)
+      console.log(JSON.stringify({ checked: checks().at(-1).checked, disabled: named("Empezar").disabled, runs: posts("/gui/api/runs").length }));
+    """, office)
     assert out == {"checked": False, "disabled": True, "runs": 0}
 
 
@@ -780,10 +782,12 @@ KIT = r"""
   const removeTag = () => click(allElements(tag()).find((node) => node.localName === "button"));
   const free = () => waitUntil(() => !box().disabled, 5000, "the box is free: " + said().join(" | "));
   const who = async (text) => { await send(text); await waitUntil(() => said().at(-1) === "¿Quién lo prepara?" && !box().disabled, 5000, "who prepares it"); };
-  const order = () => answers().find((row) => row[0] === "Encargo")?.[1];
+  const order = () => posts("/gui/api/runs/preview").at(-1)?.body.inputs.request;      // OFA-T19: the summary of an office does not repeat it
   const title = () => words(byClass("ns-confirm-title")).replace("Listo para lanzar:", "").replace(/·.*/, "").trim();
   const look = () => ({ said: said(), box: box()?.value, tag: tag() ? tagName() : "", title: summary() ? title() : "", order: summary() ? order() : "" });
-  const launchable = () => waitUntil(() => Boolean(named("Lanzar")) && !named("Lanzar").disabled, 5000, "it can be launched");
+  const launchable = () => waitUntil(() => Boolean(named("Empezar")) && !named("Empezar").disabled, 5000, "it can be launched");
+  const launched = async () => { await launchable(); windowListeners.get("hashchange")?.clear(); click(named("Empezar"));
+    await waitUntil(() => posts("/gui/api/runs").length === 1, 5000, "the run"); return posts("/gui/api/runs")[0].body; };
   const NOTHING = { source: "keywords", reason: "no_match", proposal: null };
   const CLOUD = { ...NOTHING, reason: "cloud_confirmation_required", model: "nube-1" }, SECRET = { ...NOTHING, reason: "secret_review_required", approval_id: "apr-1" };
   const read = (pick) => { const before = answer; answer = (call, options) => (call.path === "/gui/api/new-session/interpret" ? pick(call.body) : before(call, options)); };
@@ -794,8 +798,8 @@ KIT = r"""
 TWO_FLOWS = {**BAKERY, "inputs": {"menu/price_list": flow("Prepara la lista de precios."), "menu/weekly_menu": flow("Escribe los platos de la semana."),
                                   "orders/draft": BAKERY["inputs"]["orders/draft"]}}
 ADDED = "Lo sumé a tu pedido. Para pedir otra cosa, usa «＋» y «Empezar de nuevo»."
-CHECK_SUMMARY = "Revisa el resumen y toca «Lanzar» para empezar."
-UNCHANGED = "No cambié tu pedido. Escribe qué corregir, usa «Editar», o «＋» y «Empezar de nuevo» para pedir otra cosa."
+CHECK_SUMMARY = "Revisa el resumen y toca «Empezar»."
+UNCHANGED = "No cambié tu pedido. Escribe qué corregir, usa «Cambiar», o «＋» y «Empezar de nuevo» para pedir otra cosa."
 
 
 def kit(steps: str, office: dict = BAKERY) -> dict:
@@ -805,7 +809,7 @@ def kit(steps: str, office: dict = BAKERY) -> dict:
 @needs_node
 @pytest.mark.parametrize("how", ["follow", "back", "exec"])
 def test_going_from_a_run_to_the_office_opens_it_with_the_text(how):
-    # Without mounting again: OFA-T19 sends a new text to the same office this way, and it is also Back after «Lanzar».
+    # Without mounting again: OFA-T19 sends a new text to the same office this way, and it is also Back after «Empezar».
     out = kit("""
       const { saveFollowUpDraft } = await import(__THREAD__);
       const before = answer;
@@ -818,7 +822,7 @@ def test_going_from_a_run_to_the_office_opens_it_with_the_text(how):
       await pause(100);
       const seen = { hash: location.hash, office: Boolean(byClass("ns-office-chat")), box: box().value, focus: document.activeElement === box() };
       if (box().value) { byClass("ns-composer").emit("submit", { target: byClass("ns-composer") }); await ready(); }
-      console.log(JSON.stringify({ ...seen, project: answers().find((row) => row[0] === "Proyecto")?.[1] || "" }));
+      console.log(JSON.stringify({ ...seen, project: summary() ? (await launched()).project_name : "" }));
     """.replace("__THREAD__", json.dumps((JS / "thread-model.js").as_uri())).replace("__HOW__", json.dumps(how)))
     follow = how == "follow"
     assert out == {"hash": "#new/office/bakery", "office": True, "box": "Ordena las entregas del martes" if follow else "",
@@ -900,7 +904,7 @@ def test_what_a_new_text_does_with_the_request_that_is_there():
     assert out["chosen"] == {**added,
                              "Pedidos": {"to": "Pedidos", "request": "Sopa y pan", "tag": True}}
     assert out["unread"] == [False] * 5                        # with the summary open no model is asked
-    assert out["edited"]["request"] == "Arroz\ny pan"          # what «Editar» left, not the first text
+    assert out["edited"]["request"] == "Arroz\ny pan"          # what «Cambiar» left, not the first text
 
 
 @needs_node
@@ -933,7 +937,7 @@ def test_naming_an_area_of_two_jobs_asks_which_one_and_keeps_the_text():
 
 
 @needs_node
-@pytest.mark.parametrize("lang, line", [("es", CHECK_SUMMARY), ("en", "Check the summary and select “Launch” to start.")])
+@pytest.mark.parametrize("lang, line", [("es", CHECK_SUMMARY), ("en", "Check the summary and select “Start”.")])
 def test_a_yes_in_the_summary_changes_nothing_and_starts_nothing(lang, line):
     out = kit(f"""
       await open(2, "#new/office/bakery", {{ lang: "{lang}" }});
@@ -942,7 +946,7 @@ def test_a_yes_in_the_summary_changes_nothing_and_starts_nothing(lang, line):
       const before = calls.length;
       await send("sí, adelante");
       await free(); await pause(100);
-      console.log(JSON.stringify({{ ...look(), order: answers()[1][1], calls: calls.slice(before).map((call) => call.path), focus: document.activeElement === box() }}));
+      console.log(JSON.stringify({{ ...look(), calls: calls.slice(before).map((call) => call.path), focus: document.activeElement === box() }}));
     """)
     assert out["said"][-2:] == ["> sí, adelante", line] and out["order"] == "Ordena las entregas del martes"
     assert out["calls"] == [] and out["box"] == "" and out["focus"] is True
@@ -986,11 +990,11 @@ def test_another_area_takes_the_request_of_the_summary(how):
       await waitUntil(() => title() === "Pedidos", 5000, "the other area");
       await free(); await pause(100);
       const seen = look();
-      const blocked = [named("Lanzar").disabled, words(byId("ns-blockers") || document.createElement("p"))];
+      const blocked = [named("Empezar").disabled, words(byId("ns-blockers") || document.createElement("p"))];
       type("");
       await launchable();
       windowListeners.get("hashchange")?.clear();
-      click(named("Lanzar"));
+      click(named("Empezar"));
       await waitUntil(() => posts("/gui/api/runs").length === 1, 5000, "the run");
       console.log(JSON.stringify({ ...seen, blocked, run: posts("/gui/api/runs")[0].body }));
     """.replace("__HOW__", json.dumps(how)))
@@ -1002,8 +1006,9 @@ def test_another_area_takes_the_request_of_the_summary(how):
 
 @needs_node
 def test_an_area_that_cannot_be_opened_leaves_the_tag_and_the_summary_as_they_were():
+    # OFA-T19: only advanced mode has the settings of the summary in an office.
     out = kit("""
-      await open();
+      await open(2, "#new/office/bakery", { mode: "advanced" });
       click(area("Menú"));
       await send("Sopa y pan");
       await ready();
@@ -1033,13 +1038,13 @@ def test_edit_keeps_the_unsent_text_after_the_request_and_does_not_ask_the_proje
       await ready();
       type("y también queso");
       await pause();
-      click(named("Editar"));
+      click(named("Cambiar"));
       await waitUntil(() => Boolean(byClass("ns-question")), 5000, "the question");
       const editing = { box: box().value, count: words(byClass("ns-q-count")) };
       byClass("ns-composer").emit("submit", { target: byClass("ns-composer") });
       await waitUntil(() => Boolean(summary()), 5000, "the summary again: " + said().join(" | "));
-      await launchable();
-      console.log(JSON.stringify({ editing, ...look(), project: answers().find((row) => row[0] === "Proyecto")[1] }));
+      await pause(150); await launchable();
+      console.log(JSON.stringify({ editing, ...look(), project: (await launched()).project_name }));
     """)
     assert out["editing"]["box"] == "Sopa y pan\ny también queso" and "1 de 1" in out["editing"]["count"]
     assert out["order"] == "Sopa y pan\ny también queso" and out["project"] == "Panadería Luz"
@@ -1127,7 +1132,7 @@ def test_an_approved_text_reaches_its_area_when_the_person_comes_back():
       await waitUntil(() => Boolean(summary()), 5000, "the summary");
       await ready();
       console.log(JSON.stringify({ ...look(), sent: posts("/gui/api/new-session/interpret").map((call) => call.body.approval_id || ""),
-        project: answers().find((row) => row[0] === "Proyecto")[1] }));
+        project: (await launched()).project_name }));
     """)
     assert out["title"] == "Pedidos" and out["order"] == "Ordena las entregas a Ana" and out["sent"] == ["", "apr-1"]
     assert out["project"] == "Panadería Luz" and not [line for line in out["said"] if "todavía no tiene" in line]
@@ -1345,8 +1350,9 @@ def test_a_question_without_a_description_does_not_name_the_pieces_inside(mode):
 
 @needs_node
 def test_leaving_the_area_of_the_page_keeps_the_conversation_and_its_settings():
+    # OFA-T19: only advanced mode has the settings of the summary in an office.
     out = kit("""
-      await open(1, "#new/office/bakery/orders");
+      await open(1, "#new/office/bakery/orders", { mode: "advanced" });
       click(areas()[0]);
       await pause(60);
       const touched = { hash: location.hash, tag: tagName(), focus: document.activeElement === box() };
@@ -1381,7 +1387,7 @@ def test_a_folder_of_this_office_keeps_receiving_its_work(saved, linked):
       await ready();
       await launchable();
       windowListeners.get("hashchange")?.clear();
-      click(named("Lanzar"));
+      click(named("Empezar"));
       await waitUntil(() => posts("/gui/api/runs").length === 1, 5000, "the run");
       await pause(60);
       console.log(JSON.stringify({ folder: posts("/gui/api/runs")[0].body.folder_id || "", saved: calls.filter((call) => call.method === "PATCH").length }));
@@ -1418,7 +1424,7 @@ def test_a_short_correction_never_replaces_the_request_and_asks_no_model():
       for (const text of ["que sean pocas", "y platos", "no", "ok"]) {
         await send(text);
         await waitUntil(() => said().includes("> " + text), 5000, text + ": " + said().join(" | "));
-        await free(); await pause(60);
+        await free(); await pause(150);                         // the new request is in the preview that comes next
         seen.push([title(), order(), Boolean(named("No enviar"))]);
       }
       console.log(JSON.stringify({ seen, asked: asked() - before, said: said().slice(-4) }));
@@ -1457,7 +1463,7 @@ def test_the_chat_says_that_the_person_chose_only_when_it_is_so():
         await who("Hola, necesito algo para el lunes");
         await send(text);
         await waitUntil(() => Boolean(summary()), 5000, "the summary");
-        await free();
+        await free(); await launchable();                       // OFA-T19: the chat says «Ready» only when it can start
         seen.push(said().at(-2));
       }
       console.log(JSON.stringify(seen));
@@ -1500,7 +1506,7 @@ def test_an_area_that_takes_no_text_says_only_that_and_edit_keeps_only_what_was_
       const answered = said().slice(said().indexOf("> sin sal, por favor") + 1);
       type("mejor largo");
       await pause();
-      click(named("Editar"));
+      click(named("Cambiar"));
       await waitUntil(() => Boolean(byClass("ns-question")), 5000, "the question");
       console.log(JSON.stringify({ answered, box: box().value }));
     """, SIZE_ONLY)
@@ -1575,7 +1581,7 @@ def test_the_summary_does_not_say_that_all_is_ready_while_a_text_waits():
       await send("Ordena las entregas del martes");
       await ready();
       await launchable();
-      const line = () => words(summary()).includes(t("new_session.launch_ready"));
+      const line = () => words(summary()).includes(t("new_session.office_start_ready"));
       const before = line();
       type("sin sal");
       await pause();
@@ -1658,7 +1664,7 @@ def test_the_name_of_another_office_is_not_the_project_of_this_one(project, show
       await waitUntil(() => allByClass("ns-area-what").length === 1, 5000, "the area");
       await send("Arregla una silla");
       await ready();
-      console.log(JSON.stringify(answers().find((row) => row[0] === "Proyecto")[1]));
+      console.log(JSON.stringify((await launched()).project_name));
     """.replace("PROJECT", json.dumps(project)))
     assert out == shown
 
@@ -1699,7 +1705,7 @@ def test_a_text_held_by_a_review_only_comes_back_where_it_was_written():
       await ready();
       await plus("Empezar de nuevo");
       mount("#new/office/bakery");
-      await ready();
+      await ready(); await pause(150);
       console.log(JSON.stringify({ other, back: look() }));
     """)
     assert out["other"] == {"said": [], "box": "", "tag": "", "title": "", "order": "", "asked": 1}
@@ -1815,8 +1821,8 @@ def test_in_edge_the_box_stays_at_the_bottom_with_a_short_and_a_long_conversatio
             screen.write("#ns-composer-input", "Simplificar un texto para dueños de casas")
             screen.enter()
             screen.until("Boolean(document.querySelector('.ns-confirm')) && document.activeElement.id === 'ns-composer-input'")
-            screen.until("[...document.querySelectorAll('.ns-confirm button')].some((node) => node.textContent.trim() === 'Lanzar' && !node.disabled)")
-            screen.until("(() => { const node = [...document.querySelectorAll('.ns-confirm button')].find((item) => item.textContent.trim() === 'Lanzar');"
+            screen.until("[...document.querySelectorAll('.ns-confirm button')].some((node) => node.textContent.trim() === 'Empezar' && !node.disabled)")
+            screen.until("(() => { const node = [...document.querySelectorAll('.ns-confirm button')].find((item) => item.textContent.trim() === 'Empezar');"
                          " return node.getBoundingClientRect().bottom <= document.querySelector('.ns-composer').getBoundingClientRect().top; })()")
             seen["short"] = screen.get(GEOMETRY)
             screen.shot(f"{width}-3-corta")
@@ -1837,7 +1843,7 @@ def test_in_edge_the_box_stays_at_the_bottom_with_a_short_and_a_long_conversatio
                 reached += 1 if at else 0
                 if at and at["under"] > 0:
                     covered.append(at)
-            assert reached >= 3 and covered == [], (width, reached, covered)
+            assert reached >= 2 and covered == [], (width, reached, covered)      # the short summary: [Start] and [Change]
             for moment, shape in seen.items():
                 where = (width, moment, shape)
                 assert shape["over"] <= 0 and shape["title"] and shape["small"] == 0 and shape["targets"] >= 2, where

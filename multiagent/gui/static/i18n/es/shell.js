@@ -332,10 +332,10 @@ export default {
   },
   "help.chat.office": {
     "title": "Oficina",
-    "hint": "Elige la oficina o una opción de sus áreas.",
+    "hint": "Elige la oficina, una de sus áreas o quién hace el trabajo.",
     "more": [
-      "El selector muestra solo las oficinas instaladas.",
-      "En Sesión única, las opciones aparecen agrupadas por área; al elegir una, te preguntaré sus datos.",
+      "El selector muestra solo las oficinas instaladas. En Sesión única, las opciones salen agrupadas por área, y te pregunto los datos de la que elijas.",
+      "Lo hace un modelo, una app instalada o tú. Una opción que no puede hacerlo sale apagada y dice por qué.",
       "Al pedir algo a la oficina, el coordinador puede preparar un plan.",
       "En modo simple, fuera de Sesión única, «Lo que sabe hacer la oficina» abre o cierra la lista de sus opciones."
     ]
@@ -539,12 +539,12 @@ export default {
     ]
   },
   "help.chat.launch": {
-    "title": "Lanzar",
-    "hint": "Crea la ejecución con estas respuestas.",
+    "title": "Empezar el trabajo",
+    "hint": "Empieza el trabajo con estas respuestas.",
     "more": [
-      "Es el único botón del chat que ejecuta algo.",
-      "Si el servidor no está en modo Mock, antes debes confirmar que puede usar modelos reales.",
-      "Al crearla, el chat sigue el avance de la ejecución."
+      "Nada empieza antes de tocar este botón: «Lanzar», o «Empezar» en una oficina.",
+      "El resumen dice antes quién lo hace. Un modelo real pide marcar una casilla; una app de una oficina pide tu permiso la primera vez.",
+      "Al empezar, el chat sigue el avance."
     ]
   },
   "help.chat.edit": {

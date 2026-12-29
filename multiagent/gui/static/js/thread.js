@@ -12,7 +12,7 @@ import { AcpCard, ThreadCard } from "./thread-cards.js";
 import { authHeaders } from "./auth.js";
 import { parseBlock, startStream } from "./stream.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
-import { acpStartHref, acpThreadHref, navigate, routeHref } from "./route.js";
+import { acpStartHref, acpThreadHref, navigate, officeHref, routeHref } from "./route.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { folderName } from "./context-where.js";   // GUI5-T31b
 import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, earlierReviewLabel, entryKey, followUpProjectName, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
@@ -22,7 +22,7 @@ import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, 
   isAcpLost, mergeAcpPage, stepBar, waitSeqOf } from "./thread-model.js";
 import { MESSAGE_KINDS, NEEDS_CONFIRMATION, messageError, messageId, messagePath } from "./inbox-model.js";
 import { OfficeBox, OfficeChat, useOfficeStep } from "./office-step.js";   // OFA-T19A
-import { isExample, lastExecutor } from "./office-step-model.js";
+import { isExample, lastExecutor, officeOf } from "./office-step-model.js";
 import { t } from "./i18n.js";
 
 // EJC-T01: the nearest ancestor that scrolls (the page itself when none does).
@@ -285,7 +285,7 @@ export function RunThread({ token, runId }) {
     <div ref=${endRef} class="thread-end" aria-hidden="true"></div>
     ${office.on ? html`<${OfficeBox} office=${office} projectName=${followUpProjectName(launched)} />`
       : html`<${RunInbox} hidden=${office.checking} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)}
-      mode=${currentMode()} />`}
+      mode=${currentMode()} fromOffice=${Boolean(launched?.office_title)} />`}
   </section>`;
 }
 
@@ -298,7 +298,8 @@ const KIND_LABELS = {
 };
 
 // `hidden`: while the page finds out whether an app does this run it is not drawn, unless the person already has it in view.
-function RunInbox({ runId, token, status, projectName = "", onSent, mode = "advanced", hidden = false }) {
+// OFA-T19: `fromOffice` says that this run is a job of an office, so what comes next goes back to it.
+function RunInbox({ runId, token, status, projectName = "", onSent, mode = "advanced", hidden = false, fromOffice = false }) {
   const [policy, setPolicy] = useState(null);       // EJC-T01: null while it loads; «disabled» and «failed to read» differ
   const [policyError, setPolicyError] = useState(null);
   const [kind, setKind] = useState("note");
@@ -307,6 +308,9 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const draftId = useRef(null);
+  const shownRun = useRef(runId);
+  shownRun.current = runId;
+  useEffect(() => () => { shownRun.current = null; }, []);
 
   useEffect(() => {
     let active = true;
@@ -346,12 +350,20 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
     if (NEEDS_CONFIRMATION.includes(kind)) setConfirming(true);
     else send();
   };
-  const startFollowUp = () => {
-    if (busy || shown !== "followup") return;
-    const saved = saveFollowUpDraft({ fromRunId: runId, projectName, followUpText: body });
+  const startFollowUp = async () => {
+    if (busy || shown !== "followup" || !body.trim()) return;
+    let office = { officeId: "", areaId: "" };
+    if (fromOffice) {                              // OFA-T19: only the run knows its office; without an answer the text goes on as out of one
+      setBusy(true);
+      try { office = officeOf((await apiGet(runPath(runId), token))?.bundle); } catch (_) { /* the text is not lost: it goes to «New session» */ }
+      if (shownRun.current !== runId) return;      // the person went to another page meanwhile
+      setBusy(false);
+    }
+    const saved = saveFollowUpDraft({ fromRunId: runId, projectName, followUpText: body, officeId: office.officeId, officeArea: office.areaId });
     if (!saved) return;
     setBody(""); setConfirming(false); setNotice("");
-    navigate("new");
+    if (office.officeId) location.hash = officeHref(office.officeId);
+    else navigate("new");
   };
 
   const drawn = useRef("");

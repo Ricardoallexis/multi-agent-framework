@@ -57,7 +57,11 @@ import {
   entryKey, requestOf, workflowTitle,   // OFA-T17
 } from "./new-session-model.js";
 import { AREA_TAG_ID, AREAS_ID, AreaTag, OfficeAreas, OfficeHeader } from "./office-chat.js";   // OFA-T17
+import { LaunchError, OfficeStart, OfficeSummary, WhoMenu } from "./office-chat.js";   // OFA-T19
 import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn } from "./office-chat-model.js";
+import { HAND_ROW, MODEL_ROW, allowApps, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
+  whoRows } from "./office-chat-model.js";   // OFA-T19
+import { startAppStep } from "./office-step.js";   // OFA-T19A
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
 import {
@@ -71,7 +75,7 @@ import { chatLinks as linksOf, chatRoute, launchItems, latestFirst, LINKS_PATH a
 import { StatusChip } from "./ui/status-chip.js";   // UX-T09: the dot of a chat row
 import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
-import { consumeFollowUpDraft } from "./thread-model.js";
+import { consumeFollowUpDraft, saveFollowUpDraft } from "./thread-model.js";
 import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
 import { currentLanguage, t } from "./i18n.js";
 import { readableName } from "./readable-name.js";
@@ -125,6 +129,7 @@ const displayExecutorEvidence = (evidence) => {
     : raw;
 };
 const START_REFUSED = { refused: "common.error.start_refused" };   // OFA-T14: what a refused launch says
+const NO_ROUTES = {};   // OFA-T19: always the same object: who works outside the routes changes none
 
 const mergeRoutingPreferences = (automatic, overrides) => {
   const merged = { ...automatic };
@@ -383,17 +388,19 @@ function Cards({ items, source, disabled, canShowAll, onPick, onShowAll }) {
 function RunsList({ runs, inOffice = false }) {
   if (runs === null) return html`<p class="muted" aria-busy="true">${t("new_session.loading_runs")}</p>`;
   if (runs.error) return html`<p class="message error" role="alert">${errorText(runs.error)}</p>`;
+  const simple = currentMode() === "simple";
   return html`<div class="ns-suggest">
     <p class="muted">${runs.runs.length === 0
       ? t(inOffice ? "new_session.office_chat_no_runs" : "new_session.no_runs_to_continue")
       : runs.resumable ? t("new_session.open_run_to_continue") : t("new_session.no_resumable_runs")}</p>
     <ul class="ns-run-list">
       ${runs.runs.map((run) => {
-        const info = statusInfo(run.status);
+        const info = statusInfo(run.app_step_working ? "running" : run.status);   // OFA-T19: an app is writing its text now
         return html`<li key=${run.id}><a class="ns-card ns-run" href=${threadHref(run.id)} ...${helpFor("chat.runs")}>
-          <span class="ns-card-name">${run.workflow_id} <span class="muted">· ${run.project_name}</span></span>
+          <span class="ns-card-name">${run.display_name || readableName(run.workflow_id)}${simple ? null
+            : html` <span class="muted">· ${run.project_name}</span>`}</span>
           <span class=${"badge tone-" + info.tone}>${info.label}</span>
-          <span class="ns-card-meta">${fmtDate(run.created_at)}${run.bundle ? " · " + run.bundle : ""}</span>
+          <span class="ns-card-meta">${[fmtDate(run.created_at), ...(simple ? [] : [run.bundle, run.workflow_id])].filter(Boolean).join(" · ")}</span>
         </a></li>`;
       })}
     </ul>
@@ -447,12 +454,15 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
   const { mode, setMode, sensitive, setSensitive, confirmReal, setConfirmReal, preview, previewError, previewing,
     routing, routingError, routingLoading, launchError, routingOverrides, setRoutingOverrides,
     fileToolsNotice, fileToolsMissing, privacyReason, localModelAvailable, localModelKnown, sensitiveLocked } = state;
+  const office = state.office || null;           // OFA-T19: in an office the end of the summary says who does it and what is missing
+  if (office && currentMode() === "simple") return html`<${OfficeSummary} title=${workflowTitle(conv.workflow)} office=${office} busy=${busy}
+    error=${launchError} previewError=${previewError} refused=${office.refused} onLaunch=${onLaunch} onEdit=${onEdit} boxRef=${boxRef} />`;
+  const byOther = Boolean(office?.byOther);      // an app or the person: neither the routes nor the way to run are theirs
   const cloudAllowed = state.cloudAllowed !== false;
   const blockers = [];
   if (!mock && !confirmReal) blockers.push(t("create_run.blocker_confirm_real"));
   if (fileToolsMissing) blockers.push(t("new_session.blocker_file_tools"));
   if (state.folderBlocked) blockers.push(t("new_session.blocker_folder_unavailable"));   // GUI5-T26
-  if (state.unsent) blockers.push(t("new_session.blocker_unsent_text"));   // OFA-T17
   const routingSteps = routing && Array.isArray(routing.steps) ? routing.steps : [];
   const changedRoutes = Object.entries(routingOverrides).filter(([, override]) => Object.keys(override).length > 0);
   if (previewing) blockers.push(t("new_session.blocker_wait_preferences"));
@@ -469,7 +479,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     });
   };
   return html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")} tabindex="-1" ref=${boxRef}>
-    <p class="ns-confirm-title"><strong>${launchError || previewError ? workflowTitle(conv.workflow) : t("new_session.ready_to_launch", { workflow: workflowTitle(conv.workflow) })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
+    <p class="ns-confirm-title"><strong>${launchError || previewError || (office && !office.start.ready) ? workflowTitle(conv.workflow) : t("new_session.ready_to_launch", { workflow: workflowTitle(conv.workflow) })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
     <${Help} topic="chat.confirm" />
     <dl class="ns-answers">
       <div class="ns-answer"><dt>${t("create_run.workflow_source")}</dt>
@@ -477,7 +487,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
       ${answerRows(conv).filter((row) => !row.empty).map((row) => html`<div key=${row.key} class="ns-answer"><dt>${row.label}</dt>
         <dd>${row.empty ? html`<span class="muted">${t("new_session.no_answer")}</span>` : row.value}</dd></div>`)}
     </dl>
-    <section class="ns-routing" aria-label=${t("new_session.workflow_routing")}>
+    ${byOther ? null : html`<section class="ns-routing" aria-label=${t("new_session.workflow_routing")}>
       <div class="ns-row"><strong>${t("new_session.expected_model_effort")}</strong><${Help} topic="chat.routing" compact=${true} /></div>
       ${routingLoading && html`<p class="muted small" role="status">${t("new_session.loading_expected_profile")}</p>`}
       ${routingError && html`<p class="message error" role="alert">${errorText(routingError)}</p>`}
@@ -525,37 +535,37 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
         `}
         ${step.status !== "function" && step.status !== "selected" && step.status !== "catalog_default" && html`<p class="hint">${t("new_session.router_reported", { reasons: (step.reason_codes || []).join(", ") || step.status })}</p>`}
       </div>`)}
-    </section>
+    </section>`}
     <div class="two">
-      <div><label for="ns-mode">${t("create_run.execution_mode")}</label>
+      ${byOther ? null : html`<div><label for="ns-mode">${t("create_run.execution_mode")}</label>
         <${Help} topic="create.mode" entry=${modeHelpEntry(mode)} />
         <select id="ns-mode" ...${helpFor("create.mode")} value=${mode} disabled=${busy || changedRoutes.length > 0} onChange=${(event) => setMode(event.target.value)}>
           ${officeExecutionModes(MODES, cloudAllowed).map((value) => html`<option key=${value} value=${value}>${t("create_run.execution_mode_" + value)}</option>`)}
-        </select></div>
+        </select></div>`}
       <div class="check"><label><input type="checkbox" checked=${sensitive} disabled=${busy || changedRoutes.length > 0 || sensitiveLocked} ...${helpFor("create.sensitive")}
         onChange=${(event) => setSensitive(event.target.checked)} /> ${t("privacy.local_only")}</label>
         <${Help} topic="create.sensitive" />
         ${privacyReason && html`<p class="hint" role="status">${t(privacyReason)}</p>`}
         ${sensitiveLocked && localModelKnown && !localModelAvailable && html`<p class="hint" role="status">${t("privacy.no_local_model")}</p>`}</div>
     </div>
-    ${!mock && html`<div class="notice check"><label><input type="checkbox" checked=${confirmReal} disabled=${busy} ...${helpFor("create.confirm_real")}
+    ${!mock && !office && html`<div class="notice check"><label><input type="checkbox" checked=${confirmReal} disabled=${busy} ...${helpFor("create.confirm_real")}
       onChange=${(event) => setConfirmReal(event.target.checked)} /> ${t("create_run.confirm_real_text")}</label>
       <${Help} topic="create.confirm_real" /></div>`}
     <${PreviewPanel} preview=${preview} error=${previewError} loading=${previewing} />
-    ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError, START_REFUSED)}</p>`}
+    ${launchError && html`<${LaunchError} error=${launchError} refused=${office ? office.refused : START_REFUSED} />`}
     ${fileToolsNotice && fileToolsMissing && html`<p class="message error small" role="alert">${fileToolsNotice}</p>`}
     ${fileToolsNotice && !fileToolsMissing && html`<p class="hint" role="status">${fileToolsNotice}</p>`}
-    ${blockers.length > 0 && html`<p id="ns-blockers" class="hint" role="status">${t("new_session.blockers_summary", { blockers: blockers.join(" ") })}</p>`}
-    ${!launchError && !previewError && !state.unsent && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
+    ${!office && blockers.length > 0 && html`<p id="ns-blockers" class="hint" role="status">${t("new_session.blockers_summary", { blockers: blockers.join(" ") })}</p>`}
+    ${!office && !launchError && !previewError && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
     ${changedRoutes.length > 0 && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.routing")}
       onClick=${() => setRoutingOverrides({})}>${t("new_session.reset_routing")}</button>`}
-    <div class="actions">
+    ${office ? html`<${OfficeStart} office=${office} busy=${busy} onLaunch=${onLaunch} onEdit=${onEdit} />` : html`<div class="actions">
       <button type="button" class="btn" disabled=${busy || blockers.length > 0} ...${helpFor("chat.launch", { also: "ns-blockers" })}
         onClick=${onLaunch}>${busy ? t("new_session.launching") : t("new_session.launch")}</button>
       <${Help} topic="chat.launch" compact=${true} />
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.edit")} onClick=${onEdit}>${t("new_session.edit")}</button>
       <${Help} topic="chat.edit" compact=${true} />
-    </div>
+    </div>`}
   </section>`;
 }
 
@@ -1066,7 +1076,8 @@ function HomeMark() {
 // Esc closes it and gives the focus back to the pill, and a click outside closes it.
 // GUI5-T36: onOpen runs just before it opens (the executor menu starts fresh each time) and ownFocus leaves the first focus
 // to the content; content(close, open) also says whether the popover is open.
-function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content, onOpen = null, ownFocus = false, openRequest = false }) {
+// OFA-T19: `help` is the topic of the pill when it is not the one of a single session.
+function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content, onOpen = null, ownFocus = false, openRequest = false, help = null }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const popover = useRef(null);
@@ -1090,7 +1101,7 @@ function SinglePicker({ kind, id, popoverId, label, text, disabled = false, cont
   return html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
     <button type="button" id=${id} ref=${trigger} class="ns-auto-trigger" disabled=${disabled}
       aria-haspopup="dialog" aria-expanded=${open ? "true" : "false"} aria-controls=${popoverId}
-      ...${kind === "executor" ? helpFor("chat.executor_launch", { scope: "picker" }) : helpFor("chat.single_model")}
+      ...${help ?? (kind === "executor" ? helpFor("chat.executor_launch", { scope: "picker" }) : helpFor("chat.single_model"))}
       onClick=${() => { if (!open && onOpen) onOpen(); setOpen(!open); }}>${text}</button>
     <div id=${popoverId} ref=${popover} class="ns-auto-popover popover-surface" role="dialog" aria-label=${label} hidden=${!open}
       onKeyDown=${(event) => {
@@ -1285,7 +1296,7 @@ export function SingleSession({
     ${welcome && start}
     ${ready && html`<${Messages} messages=${[{ id: "task", role: "user", text: task }]} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${selectSuggestion} />
-    ${error && html`<p class="message error" role="alert">${folderErrorText(error) || errorText(error, START_REFUSED)}</p>`}
+    ${error && html`<${LaunchError} error=${error} refused=${START_REFUSED} />`}
     ${ready && html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")}>
       <p><strong>${t("new_session.model")}:</strong> ${displayKnownModel(model)}</p><p><strong>${t("new_session.project")}:</strong> ${project || t("new_session.single_session")}</p>
       ${folder && html`<p title=${folder.path}><strong>${t("new_session.folder")}:</strong> ${folder.name || folder.path} (${folderLinkText(folder)})</p>`}
@@ -3872,7 +3883,7 @@ function SingleExecutorSession({
         simple=${simple} nameOf=${linkedName} token=${token} />`}
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
-    ${launchError && html`<p class="message error" role="alert">${folderErrorText(launchError) || errorText(launchError)}</p>`}
+    ${launchError && html`<${LaunchError} error=${launchError} />`}
     ${cutPending && html`<div class="notice ns-cut-status" role="status">
       <p>${t(cutPending.checking ? "new_session.cut_checking" : "new_session.cut_unknown")}</p>
       <button type="button" class="btn secondary" disabled=${cutPending.checking} title=${t("new_session.cut_check_help")}
@@ -4019,7 +4030,7 @@ export function NewSession({ token, mock }) {
   const officeArea = route.kind === "office" ? route.area : null;
   const runId = route.section === "new" ? route.id : null;
   // OFA-T17: a text held in an office does not come back in another one.
-  const restored = !runId && (!officeId || heldSecretState?.officeId === officeId) ? heldSecretState : null;
+  const restored = !runId && heldSecretState?.officeId === officeId ? heldSecretState : null;
   const store = useRef(restored ? restored.conv : createConversation());
   const [conv, setConv] = useState(store.current);
   const [view, setView] = useState("chat");                        // "chat" or "form" (the existing create-run form)
@@ -4037,6 +4048,7 @@ export function NewSession({ token, mock }) {
   const [officeLoading, setOfficeLoading] = useState(false);
   const [officeError, setOfficeError] = useState(null);
   const [officeRead, setOfficeRead] = useState(0);    // OFA-T17: «Retry» when the office could not be read
+  const [privacyRead, setPrivacyRead] = useState(0);  // OFA-T19: the same for its privacy
   const [unknownOfficeNotice, setUnknownOfficeNotice] = useState(false);
   const [connections, setConnections] = useState({ data: null, loading: true, error: null });
   const [composerOptions, setComposerOptions] = useState({ data: null, loading: true, error: null });
@@ -4064,27 +4076,37 @@ export function NewSession({ token, mock }) {
   const [singleExecutorId, setSingleExecutorId] = useState("");
   const [singleProvider, setSingleProvider] = useState("");
   const [runs, setRuns] = useState(null);
-  const [automaticModel, setAutomaticModel] = useState(true);
+  const [pickedAutomatic, setAutomaticModel] = useState(true);
   const [automaticEffort, setAutomaticEffort] = useState("medium");
   const automaticPreferences = useRef({ workflowKey: "", effort: "", values: {} });
   const automaticRouting = useRef({ workflowKey: "", routing: null });
-  const [mode, setMode] = useState("auto");
+  const [pickedMode, setMode] = useState("auto");
   const [sensitive, setSensitiveState] = useState(false);
   const sensitiveTouched = useRef(false);
-  const setSensitive = (value) => { sensitiveTouched.current = true; setSensitiveState(value); };
+  const sensitiveOwn = useRef(false);            // OFA-T19: what the person ticked: the page never takes it back
+  const setSensitive = (value) => { sensitiveTouched.current = true; sensitiveOwn.current = value; setSensitiveState(value); };
   const [confirmReal, setConfirmReal] = useState(false);
   const [preview, setPreview] = useState(null);
   const [previewWorkflowKey, setPreviewWorkflowKey] = useState("");
   const [previewError, setPreviewError] = useState(null);
   const [previewing, setPreviewing] = useState(false);
   const [launchError, setLaunchError] = useState(null);
-  const [routingOverrides, setRoutingOverrides] = useState({});
+  const [pickedRoutes, setRoutingOverrides] = useState({});
+  // OFA-T19: who does the work of an office. `pickedWho` is only what the person chose, with its office; the rest is read from it.
+  const [pickedWho, setPickedWho] = useState(restored?.who || null);
+  const [whoAsked, setWhoAsked] = useState(false);                   // the summary asks to open the menu
+  const [support, setSupport] = useState({ key: "", data: null, error: null, loading: false });   // whether an app can do this job
+  const [supportRead, setSupportRead] = useState(0);
+  const [allowing, setAllowing] = useState(false);
+  const allowTurn = useRef(null);
+  const [allowSaid, setAllowSaid] = useState("");
   const [noApp, setNoApp] = useState(false);   // UX-T07: simple mode found no active app
   const alive = useRef(true);
   const catalogRun = useRef(null);
   const officeCatalogRun = useRef(null);
-  const officeRouteKey = useRef([route.kind, officeId, officeArea].join("|"));
   const routeKey = [route.kind, officeId, officeArea].join("|");
+  const shownRoute = useRef(routeKey);
+  const officeRouteKey = useRef(routeKey);       // OFA-T19: one per visit, since coming back to an office starts another conversation
   const lastWorkflowRouteKey = useRef(routeKey);
   useEffect(() => {
     if (lastWorkflowRouteKey.current === routeKey) return;
@@ -4101,7 +4123,7 @@ export function NewSession({ token, mock }) {
     if (areasOpen) document.getElementById?.(AREAS_ID)?.querySelector?.(".ns-area")?.focus?.();
     else composer.current?.focus?.({ preventScroll: true });
   }, [areasOpen]);
-  const routeChanged = officeRouteKey.current !== routeKey;
+  const routeChanged = shownRoute.current !== routeKey;
   const selectedWorkflow = conv.workflow;
   const officesForBundle = officeId ? [...officeList.offices, { id: officeId }] : officeList.offices;
   const selectedBundleArea = officeAreaForBundle(selectedWorkflow?.bundle, officesForBundle);
@@ -4113,6 +4135,10 @@ export function NewSession({ token, mock }) {
   const replyIsStale = (startKey) => !alive.current || officeRouteKey.current !== startKey;
   const ticket = useRef(0);
   const attempt = useRef({ fingerprint: "", key: "" });
+  const startTurn = useRef(0);                   // OFA-T19: an answer about an earlier click, or of another page, changes nothing here
+  const starting = useRef(false);
+  const modelRouting = useRef({ key: "", routing: null });   // the last preview of the model of the area: with an app there is none
+  const followArea = useRef(null);               // the area of a text that comes back to its office, until its choices are read
   const composer = useRef(null);
   const endMark = useRef(null);
   const confirmBox = useRef(null);
@@ -4403,28 +4429,39 @@ export function NewSession({ token, mock }) {
       },
     );
     return () => { active = false; };
-  }, [effectiveOfficeId, token]);
+  }, [effectiveOfficeId, token, privacyRead]);
 
   useEffect(() => {
     const nextKey = [route.kind, officeId, officeArea].join("|");
-    if (officeRouteKey.current === nextKey) return;
-    officeRouteKey.current = nextKey;
+    if (shownRoute.current === nextKey) return;
+    shownRoute.current = nextKey;
+    officeRouteKey.current = Symbol(nextKey);
     if (keepOfficeDraft.current) {                 // OFA-T17: the same chat, now with the whole office
       keepOfficeDraft.current = false;
       setSessionKind(startKind(officeId, officeArea));
       return;
     }
     setBusy(false);
+    startTurn.current += 1;
+    starting.current = false;
+    setSupport({ key: "", data: null, error: null, loading: false });
+    setAllowing(false);
+    setAllowSaid("");
+    setWhoAsked(false);
     sensitiveTouched.current = false;
     setSensitiveState(false);
     setOfficeLevelQuestion(null);
     setOfficeLevelNotice(null);
-    store.current = createConversation();
-    setConv(store.current);
     const fresh = runId || officeId ? null : freshChat.current;
+    const held = fresh || resumeKind.current ? null : restored;      // OFA-T19: a text that waits for a review is only in its own office
+    setPendingSecret(held ? held.pendingSecret : null);
+    store.current = held ? held.conv : createConversation();
+    setConv(store.current);
     // GUI5-T74: the box of a clean chat already has its draft (startFreshChat) and this runs after it is on the screen: what the
     // person wrote there meanwhile stays.
-    if (!fresh) setDraft("");
+    if (!fresh) setDraft(held ? held.draft : "");
+    // An office leaves its name as the project, and here nobody chose it (OFA-T19). A resumed folder brings its own.
+    if (!officeId && !resumeKind.current) setProject((current) => (officeList.offices.some((item) => item.name === current) ? "" : current));
     setPlanDraft(null);
     setPendingCloud(null);
     setLimitNotice(null);
@@ -4447,7 +4484,7 @@ export function NewSession({ token, mock }) {
       return;
     }
     setNoApp(false);
-    setSessionKind(resumed || startKind(officeId, officeArea));
+    setSessionKind(resumed || (held ? held.sessionKind : startKind(officeId, officeArea)));
     if (route.kind === "office") setUnknownOfficeNotice(false);
   }, [route.kind, officeId, officeArea]);
 
@@ -4456,6 +4493,12 @@ export function NewSession({ token, mock }) {
     if (runId) return;
     const followUp = consumeFollowUpDraft();
     if (!followUp) return;
+    if (followUp.officeId && followUp.officeId !== officeId) {       // OFA-T19: the text of an office waits for that office
+      saveFollowUpDraft(followUp);
+      if (!officeId) location.hash = officeHref(followUp.officeId);
+      return;
+    }
+    followArea.current = followUp.officeArea ? { officeId, area: followUp.officeArea } : null;
     setBusy(false);
     setPendingCloud(null);
     setOfficeLevelQuestion(null);
@@ -4475,9 +4518,9 @@ export function NewSession({ token, mock }) {
       : currentMode() === "simple" ? "single-executor" : readNewSessionMode() === "single" ? "single" : "orchestrator");
     setDraft(followUp.followUpText || "");
     setProject(followUp.projectName || "");
-    setFollowUpNotice(true);
+    setFollowUpNotice(!officeId);
     if (composer.current && !composer.current.disabled) composer.current.focus({ preventScroll: true });
-  }, [runId]);
+  }, [runId, officeId]);
 
   // SES-T02: connection checks only read status; choosing a row never launches it.
   function refreshConnections() {
@@ -4560,10 +4603,39 @@ export function NewSession({ token, mock }) {
           ? "privacy.office_reason" : "";
   const cloudPermission = !unresolvedOfficeBundle
     && (!effectiveOfficeId || officeAreaAllowsCloud(currentOfficePrivacy, privacyAreaId));
-  const sensitiveSelection = sensitive || privacyRequiresLocal;
-  const cloudAllowed = cloudPermission && !sensitiveSelection;
   const currentWorkflowKey = selectedWorkflow ? [selectedWorkflow.bundle || "", selectedWorkflow.id].join("|") : "";
-  const composerOptionsPath = "/gui/api/composer/options" + (effectiveOfficeId && !cloudPermission ? "?local_only=true" : "");
+  // OFA-T19: who does the work of an office. The rest of the page reads the four values under it, which are the ones of the model
+  // unless an app or the person does it. An app is never «only on this computer»: only the tick of the person, or the level of the
+  // area, puts that in its request, and then the app is off.
+  const whoAreaId = selectedWorkflow ? privacyAreaId
+    : officeAreaForBundle(String(conv.area || "").split("|")[0], officesForBundle)?.areaId || officeArea;
+  const whoArea = officeDetail?.id === officeId ? officeDetail.areas?.find((area) => area.id === whoAreaId) : null;
+  const whoAreaName = whoArea ? whoArea.name || (currentMode() === "simple" ? t("new_session.unnamed_area") : whoArea.id)
+    : (officeDetail?.id === officeId && officeDetail?.name) || t("new_session.office");
+  if (currentWorkflowKey && previewWorkflowKey === currentWorkflowKey && !previewing && preview?.routing
+    && promptSteps(preview.routing).every((step) => step.status !== "human_guided")) {
+    modelRouting.current = { key: currentWorkflowKey, routing: preview.routing };
+  }
+  const knownModelRouting = modelRouting.current.key === currentWorkflowKey ? modelRouting.current.routing : null;
+  const ownDevice = sensitiveTouched.current && sensitiveOwn.current;
+  const whoList = officeId ? whoRows({ options: composerOptions.data, privacy: currentOfficePrivacy, areaId: whoAreaId, areaName: whoAreaName, mock,
+    routing: knownModelRouting, ownDevice, localOnly: privacyRequiresLocal || (sensitiveTouched.current ? ownDevice
+      : hasAvailableLocalModel(connections.data, knownModelRouting)) }) : [];
+  const whoReady = !composerOptions.loading && Boolean(currentOfficePrivacyState) && !currentOfficePrivacyState.loading;
+  const whoFailed = Boolean(composerOptions.error || currentOfficePrivacyState?.error);
+  const who = !officeId ? null : pickedWho?.officeId === officeId ? pickedWho : firstWho(whoList, whoReady);
+  const whoRow = (who && whoList.find((row) => row.id === who.id)) || null;
+  const byApp = isApp(who?.id);
+  const byOther = byApp || who?.id === HAND_ROW;
+  const refused = byApp && Boolean(appRefusal(currentOfficePrivacy, whoAreaId));
+  const mode = byOther ? "human_guided" : pickedMode;
+  const automaticModel = pickedAutomatic && !byOther;
+  const routingOverrides = byOther ? NO_ROUTES : pickedRoutes;
+  const sensitiveSelection = byApp ? ownDevice || refused : sensitive || privacyRequiresLocal;
+  const cloudAllowed = cloudPermission && !sensitiveSelection;
+  // The menu of an office shows every app, also the ones that its privacy turns off. They are read again on entering and on leaving
+  // an office, so out of it the chosen app is there from the start.
+  const composerOptionsPath = "/gui/api/composer/options" + (effectiveOfficeId && !officeId && !cloudPermission ? "?local_only=true" : "");
   function refreshComposerOptions(isCurrent = () => true) {
     setComposerOptions({ data: null, loading: true, error: null });
     apiGet(composerOptionsPath, token).then(
@@ -4576,7 +4648,7 @@ export function NewSession({ token, mock }) {
     let active = true;
     refreshComposerOptions(() => active);
     return () => { active = false; };
-  }, [composerOptionsPath, token, runId]);
+  }, [composerOptionsPath, Boolean(officeId), token, runId]);
   const localModelKnown = Boolean(connections.data && !connections.loading && !connections.error
     && preview?.routing && previewWorkflowKey === currentWorkflowKey && !previewing && !previewError);
   const localModelAvailable = localModelKnown && hasAvailableLocalModel(connections.data, preview.routing);
@@ -4611,12 +4683,16 @@ export function NewSession({ token, mock }) {
     }
     officeAsked.current = officeAsks;
   }, [pendingCloud, pendingSecret, officeLevelQuestion, planDraft]);
-  // OFA-T17: the summary grows once, when its preview arrives: «Launch» must not end up under the box. Later changes do not scroll.
+  // OFA-T17: the summary grows once, when its preview arrives: «Start» must not end up under the box. Later changes do not scroll.
+  // OFA-T19: with an app it also waits for whether the app can do it.
+  const supportKey = officeId && byApp && conv.phase === "confirm" ? currentWorkflowKey : "";
+  const appSupport = support.key === supportKey ? support : { key: supportKey, data: null, error: null, loading: true };
+  const settling = previewing || Boolean(supportKey && appSupport.loading);
   useEffect(() => {
-    if (previewing || !followSummary.current) return;
+    if (settling || !followSummary.current) return;
     followSummary.current = false;
     endMark.current?.scrollIntoView?.({ block: "nearest" });
-  }, [previewing]);
+  }, [settling]);
 
   // «Continuar una ejecución»: the runs that can be picked up.
   useEffect(() => {
@@ -4663,6 +4739,17 @@ export function NewSession({ token, mock }) {
   }, [conv.phase, conv.workflow, conv.answers, mode, sensitiveSelection, routingOverrides, automaticModel, automaticEffort, token]);
 
   const currentOfficeDetail = officeDetail?.id === officeId ? officeDetail : null;
+  // OFA-T19: whether an app can do this job, as the server sees it now. Only reads; the click on «Start» asks it again.
+  const readSupport = (workflow) => apiGet("/gui/api/app-step/support?bundle=" + encodeURIComponent(workflow.bundle || "")
+    + "&workflow_id=" + encodeURIComponent(workflow.id), token)
+    .then((data) => ({ data, error: null }), (failure) => ({ data: null, error: asError(failure) }));
+  useEffect(() => {
+    if (!supportKey) return undefined;
+    let active = true;
+    setSupport({ key: supportKey, data: null, error: null, loading: true });
+    readSupport(conv.workflow).then((answer) => { if (active) setSupport({ key: supportKey, ...answer, loading: false }); });
+    return () => { active = false; };
+  }, [supportKey, supportRead, token]);
   const sourceUpdateAvailable = Boolean(currentOfficeDetail?.source_update?.tracked
     && currentOfficeDetail.source_update.available && currentOfficeDetail.source_update.changed);
   useEffect(() => {
@@ -4690,9 +4777,10 @@ export function NewSession({ token, mock }) {
   const officeSingle = Boolean(officeId && (officeArea || (!routeChanged && sessionKind === "single")));
   useEffect(() => {
     if (!selectedWorkflow) return;
-    if (privacyRequiresLocal) setSensitiveState(true);
+    if (byApp) { if (!sensitiveTouched.current) setSensitiveState(false); }      // OFA-T19: the mark the page put for the model
+    else if (privacyRequiresLocal) setSensitiveState(true);
     else if (localModelKnown && !sensitiveTouched.current) setSensitiveState(localModelAvailable);
-  }, [selectedWorkflow?.bundle, selectedWorkflow?.id, privacyRequiresLocal, localModelKnown, localModelAvailable]);
+  }, [selectedWorkflow?.bundle, selectedWorkflow?.id, privacyRequiresLocal, localModelKnown, localModelAvailable, byApp]);
   useEffect(() => {
     if (mode === "cloud" && !cloudAllowed) setMode("auto");
   }, [mode, cloudAllowed]);
@@ -4704,6 +4792,14 @@ export function NewSession({ token, mock }) {
   const choices = officeId ? choicesOf(activeCatalog.entries) : [];
   const pickedArea = (list) => choiceOf(list, store.current.area) || (officeArea && list.length === 1 ? list[0] : null);
   const chosenArea = pickedArea(choices);
+  // OFA-T19: a text that comes back to its office goes to the area it came from, unless that area is gone or does several jobs.
+  useEffect(() => {
+    const wanted = followArea.current;
+    if (!wanted || !officeId || officeReading || officeError || activeCatalog.error) return;
+    followArea.current = null;
+    const same = wanted.officeId === officeId ? choices.filter((choice) => choice.area === wanted.area) : [];
+    if (same.length === 1 && !store.current.area && !store.current.messages.length) dispatch({ type: "area", key: same[0].key }, { keepDraft: true });
+  }, [officeId, officeReading, officeError, choices.length]);
   // What a text does here. A command starts from zero, as it does out of an office, unless it only names an area.
   const officeTurnOf = (text, list, interpretation) => {
     const command = parseCommand(text);
@@ -4723,6 +4819,60 @@ export function NewSession({ token, mock }) {
       ? t("new_session.file_tools_missing")
       : t("new_session.file_tools_used")
     : "";
+  // OFA-T19: whether the work of an office can start, in one place: what the summary says, its buttons and the click read the same.
+  const startWith = (answer) => startState({ row: whoRow, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
+    nobody: !whoList.some((row) => row.usable && row.id !== HAND_ROW), unsent: Boolean(draft.trim()), previewing, previewError,
+    routing: preview?.routing || null, fileToolsMissing });
+  const start = officeId && conv.phase === "confirm" ? startWith(appSupport) : null;
+  const allowWhole = !ownRefusal(currentOfficePrivacy, whoAreaId);
+
+  // Choosing who does it starts nothing and asks nothing: the summary says next what it needs.
+  function chooseWho(choice) {
+    setPickedWho({ officeId, ...choice });
+    followSummary.current = store.current.phase === "confirm";      // what this choice needs next must not end up under the box
+    setAllowSaid("");
+    setLaunchError(null);
+    setConfirmReal(false);
+  }
+
+  function checkWho() {
+    if (composerOptions.error || currentOfficePrivacyState?.error || !byApp) {
+      refreshConnections();
+      refreshComposerOptions();
+      setPrivacyRead((value) => value + 1);
+    }
+    setSupportRead((value) => value + 1);
+  }
+
+  // The click on «Allow» of the summary: it saves the permission and reads again what the app can do. «Start» stays for the person,
+  // so the focus goes to the summary and never to that button.
+  async function allowApp() {
+    const startKey = officeRouteKey.current, turn = startTurn.current;
+    if (allowTurn.current === turn || busy || !start?.ask) return;      // a double click asks once
+    allowTurn.current = turn;
+    setAllowing(true);
+    setAllowSaid("");
+    const { payload, error } = await allowApps({ officeId, areaId: whoAreaId, whole: allowWhole, token, post: apiPost, get: apiGet });
+    if (replyIsStale(startKey) || turn !== startTurn.current) return;
+    allowTurn.current = null;
+    setAllowing(false);
+    if (payload) setOfficePrivacy((current) => (current.officeId === officeId ? { officeId, data: payload, loading: false, error: null } : current));
+    if (error) {
+      const noSession = [error.code, error.details?.reason, error.details?.cause].some((code) => ["missing_or_invalid_session", "approval_session_unavailable"].includes(code));
+      setAllowSaid(noSession ? t("runs.click.no_session") : t("new_session.office_allow_failed", { app: whoRow.label }));
+      return;
+    }
+    setSupportRead((value) => value + 1);
+    confirmBox.current?.focus?.({ preventScroll: true });
+  }
+
+  // A link to the page that solves something takes the place of this one: what the person wrote comes back with them.
+  function keepOfficeText() {
+    const current = store.current;
+    saveFollowUpDraft({ projectName: project, officeId, officeArea: whoAreaId || "",
+      followUpText: joined(current.phase === "confirm" ? requestOf(current) : current.pendingText, draft) });
+  }
+
   const settledCatalog = async () => {
     const pending = officeId ? officeCatalogRun.current : catalogRun.current;
     return pending || { entries: activeCatalog.entries, error: (officeId && officeError) || activeCatalog.error };
@@ -4748,12 +4898,12 @@ export function NewSession({ token, mock }) {
   }
 
   function holdSecret(held, keptDraft) {
-    heldSecretState = { officeId, sessionKind: "orchestrator", conv: store.current, draft: keptDraft, pendingSecret: held, decision: "" };
+    heldSecretState = { officeId, sessionKind: "orchestrator", conv: store.current, draft: keptDraft, pendingSecret: held, decision: "", who: pickedWho };
     setPendingSecret(held);
   }
 
   function clearSecret() {
-    if (!officeId || heldSecretState?.officeId === officeId) heldSecretState = null;     // the one of another office stays for it
+    if (heldSecretState?.officeId === officeId) heldSecretState = null;     // the one of another office stays for it
     setPendingSecret(null);
   }
 
@@ -4769,14 +4919,14 @@ export function NewSession({ token, mock }) {
     return { source: SOURCE_KEYWORDS, reason: "model_error", proposal: null };
   }
 
-  function showOfficeLevelRequired(failure, { startKey, retry, onResult } = {}) {
+  function showOfficeLevelRequired(failure, { startKey, retry, onResult, text: asked, requestText } = {}) {
     const text = officeLevelRequiredText(failure);
     if (!text) return false;
     const area = failure?.details?.area;
     if (currentMode() === "simple" && officeId && typeof area === "string" && retry && onResult) {
       const areaName = currentOfficeDetail?.areas?.find((item) => item.id === area)?.name || t("new_session.unnamed_area");
       setOfficeLevelNotice(null);
-      setOfficeLevelQuestion({ area, areaName, officeId, routeKey: startKey, retry, onResult });
+      setOfficeLevelQuestion({ area, areaName, officeId, routeKey: startKey, retry, onResult, text: asked, requestText });
       return true;
     }
     dispatch({ type: "notice", text }, { keepDraft: true });
@@ -4789,7 +4939,7 @@ export function NewSession({ token, mock }) {
     if (!officeLevelQuestion || busy) return;
     const pending = officeLevelQuestion;
     const startKey = officeRouteKey.current;
-    const stale = () => replyIsStale(startKey) || startKey !== pending.routeKey || routeKey !== startKey;
+    const stale = () => replyIsStale(startKey) || startKey !== pending.routeKey || shownRoute.current !== routeKey;
     if (stale()) {
       setOfficeLevelQuestion(null);
       return;
@@ -4889,6 +5039,7 @@ export function NewSession({ token, mock }) {
     sentInOffice.current = true;
     setBusy(true);
     setLaunchError(null);
+    setAllowSaid("");
     setConfirmReal(false);
     try {
       const spec = await apiGet(inputsPath(choice.entry), token);
@@ -4911,12 +5062,12 @@ export function NewSession({ token, mock }) {
   // what is written in the box; with the summary open, another area takes its request.
   function touchArea(choice) {
     if (busy) return;
-    const waiting = store.current.pendingText;
-    if (waiting) {                             // it also answers the question that was open about what is in the box
+    const waiting = store.current.pendingText, open = pendingCloud || pendingSecret || officeLevelQuestion;
+    if (waiting || open) {                     // it also answers the question that was open about what is in the box
       setPendingCloud(null);
       clearSecret();
       setOfficeLevelQuestion(null);
-      startOffice(choice, joined(waiting, draft), { echo: draft.trim() || choice.label, line: chosenLine(choice) });
+      startOffice(choice, joined(waiting, open ? open.requestText : draft), { echo: (open ? open.text : draft).trim() || choice.label, line: chosenLine(choice) });
       return;
     }
     if (chosenArea?.key === choice.key) {        // the only area of its page has no other to go back to
@@ -4976,7 +5127,7 @@ export function NewSession({ token, mock }) {
           dispatch({ type: "notice", text: readFailedText(loaded.error) }, { keepDraft: true });
           return;
         }
-      } finally { setBusy(false); }
+      } finally { if (!replyIsStale(startKey)) setBusy(false); }
     }
     let interpretation = null;
     // OFA-T17: in an office the box stays with the summary. No model is asked when what the person said decides by itself.
@@ -4990,7 +5141,7 @@ export function NewSession({ token, mock }) {
         if (replyIsStale(startKey)) return;
         const requestText = command ? command.rest : trimmed;
         if (showOfficeLevelRequired(failure, {
-          startKey,
+          startKey, text: trimmed, requestText,
           retry: () => interpretText(requestText),
           onResult: (answer) => {
             if (answer?.reason === "cloud_confirmation_required") {
@@ -5005,7 +5156,7 @@ export function NewSession({ token, mock }) {
           },
         })) return;
         interpretation = secretInterpretationFromError(failure);     // the words are compared instead on model error
-      } finally { setBusy(false); }
+      } finally { if (!replyIsStale(startKey)) setBusy(false); }
       if (replyIsStale(startKey)) return;
       if (interpretation && interpretation.reason === "cloud_confirmation_required") {
         setPendingCloud({ text: trimmed, requestText: command ? command.rest : trimmed, entries, interpretation,
@@ -5041,7 +5192,7 @@ export function NewSession({ token, mock }) {
       } catch (failure) {
         if (replyIsStale(startKey)) return;
         if (showOfficeLevelRequired(failure, {
-          startKey,
+          startKey, text, requestText,
           retry: () => interpretText(requestText, true, "", cloudModel),
           onResult: (answer) => {
             if (answer?.reason === "cloud_confirmation_required") {
@@ -5056,7 +5207,7 @@ export function NewSession({ token, mock }) {
           },
         })) return;
         interpretation = secretInterpretationFromError(failure);
-      } finally { setBusy(false); }
+      } finally { if (!replyIsStale(startKey)) setBusy(false); }
       if (replyIsStale(startKey)) return;
       if (interpretation?.reason === "cloud_confirmation_required") {     // another model was chosen meanwhile: ask about that one
         queuePendingCloud({ text, requestText, entries, interpretation }, startKey);
@@ -5087,17 +5238,17 @@ export function NewSession({ token, mock }) {
     let interpretation = null;
     try {
       const loaded = await settledCatalog();
+      if (replyIsStale(startKey)) return;
       entries = loaded.entries;
       if (entries.length === 0 && loaded.error) {
         dispatch({ type: "notice", text: readFailedText(loaded.error) }, { keepDraft: true });
         return;
       }
-      if (replyIsStale(startKey)) return;
       interpretation = await interpretText(req.text, req.confirmCloud, req.approvalId, req.cloudModel);
     } catch (failure) {
       if (replyIsStale(startKey)) return;
       if (showOfficeLevelRequired(failure, {
-        startKey,
+        startKey, text: current.text, requestText: current.requestText,
         retry: () => interpretText(req.text, req.confirmCloud, req.approvalId, req.cloudModel),
         onResult: (answer) => {
           if (answer?.reason === "cloud_confirmation_required") {
@@ -5121,7 +5272,7 @@ export function NewSession({ token, mock }) {
       }
       interpretation = secretInterpretationFromError(failure);
     } finally {
-      setBusy(false);
+      if (!replyIsStale(startKey)) setBusy(false);
     }
     if (replyIsStale(startKey)) return;
     if (interpretation && interpretation.reason === "cloud_confirmation_required") {
@@ -5149,7 +5300,7 @@ export function NewSession({ token, mock }) {
   }
 
   useEffect(() => {
-    if (!pendingSecret || !heldSecretState || !heldSecretState.decision || officeReading) return;
+    if (!pendingSecret || !heldSecretState?.decision || heldSecretState.officeId !== officeId || officeReading) return;
     const decision = heldSecretState.decision;
     heldSecretState = { ...heldSecretState, decision: "" };
     if (decision === "approved") {
@@ -5175,17 +5326,19 @@ export function NewSession({ token, mock }) {
   // Returns whether the starter ran (UX-T09: sending a suggestion's text clears the box only then).
   async function chooseStarter(starter) {
     if (busy) return false;
+    const startKey = officeRouteKey.current;
     let entries = activeCatalog.entries;
     if (starter.id === "workflow") {
       setBusy(true);
       try {
         const loaded = await settledCatalog();
+        if (replyIsStale(startKey)) return false;
         entries = loaded.entries;
         if (entries.length === 0 && loaded.error) {
           dispatch({ type: "notice", text: readFailedText(loaded.error) }, { keepDraft: true });
           return false;
         }
-      } finally { setBusy(false); }
+      } finally { if (!replyIsStale(startKey)) setBusy(false); }
     }
     if (officeId && starter.id === "workflow") dispatch({ type: "office_ask", text: "", echo: starter.label }, { keepDraft: true });
     else dispatch({ type: "command", name: starter.id, rest: "", echo: starter.label, catalog: entries,
@@ -5195,28 +5348,32 @@ export function NewSession({ token, mock }) {
 
   async function pick(entry) {
     if (busy) return;
+    const startKey = officeRouteKey.current;
     setBusy(true);
     sensitiveTouched.current = false;
     setSensitiveState(false);
     setRoutingOverrides({});
     try {
       const spec = await apiGet(inputsPath(entry), token);
+      if (replyIsStale(startKey)) return;
       dispatch({ type: "pick", workflow: entry, spec, project });
     } catch (failure) {
+      if (replyIsStale(startKey)) return;
       dispatch({ type: "notice", text: t("new_session.workflow_inputs_failed", { id: entry.id, error: errorText(asError(failure)) }) }, { keepDraft: true });
-    } finally { setBusy(false); }
+    } finally { if (!replyIsStale(startKey)) setBusy(false); }
   }
 
   async function showAll() {
+    const startKey = officeRouteKey.current;
     const loaded = await settledCatalog();
-    dispatch({ type: "show_all", catalog: loaded.entries });
+    if (!replyIsStale(startKey)) dispatch({ type: "show_all", catalog: loaded.entries });
   }
 
   async function launch() {
     const state = store.current;
-    if (busy || state.phase !== "confirm" || (!mock && !confirmReal)) return;
+    if (busy || starting.current || state.phase !== "confirm" || (!byOther && (!mock && !confirmReal))) return;
     if (previewing || previewError || !preview) return;
-    if (officeId && draft.trim()) return;                    // OFA-T17: never without what the person has not sent
+    if (officeId && !start?.ready) return;                   // OFA-T17: never without what the person has not sent; OFA-T19: nor with a reason not to
     const activeAutomaticPreferences = automaticModel
       && automaticPreferences.current.workflowKey === currentWorkflowKey
       && automaticPreferences.current.effort === automaticEffort
@@ -5224,25 +5381,43 @@ export function NewSession({ token, mock }) {
     // OFA-T17: an office shows no folder, so its run is linked to none, except the one that the person linked to this office.
     const runFolder = !officeId || (folder?.office_id === officeId && folder.available !== false) ? folder : null;
     if (runFolder && runFolder.available === false) return;
-    const body = {
-      ...withFolder(runBody(state, { mode, sensitive: sensitiveSelection }), runFolder),   // GUI5-T26: linked to the folder
-      routing_preferences: mergeRoutingPreferences(activeAutomaticPreferences, routingOverrides),
-    };
-    const fingerprint = JSON.stringify(body);
-    if (attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() };
+    // OFA-T19: the answer belongs to this click and this page. In another office, or in another page, it changes nothing there.
+    const turn = ++startTurn.current;
+    const mine = () => turn === startTurn.current && alive.current;
+    starting.current = true;
     setBusy(true);
     setLaunchError(null);
     try {
-      const run = await apiPost("/gui/api/runs", token, { ...body, idempotency_key: attempt.current.key });
-      attempt.current = { fingerprint: "", key: "" };
+      let stepModes = null;
+      if (byApp) {                               // the office may have changed since the summary was read: nothing is created then
+        const answer = await readSupport(state.workflow);
+        if (!mine()) return;
+        setSupport({ key: currentWorkflowKey, ...answer, loading: false });
+        if (!startWith({ ...answer, loading: false }).ready) return;
+        stepModes = { [answer.data.step_id]: "human_guided" };
+      }
+      const body = {
+        ...withFolder(runBody(state, { mode: byApp ? "auto" : mode, sensitive: sensitiveSelection, stepModes }), runFolder),   // GUI5-T26: linked to the folder
+        routing_preferences: mergeRoutingPreferences(activeAutomaticPreferences, routingOverrides),
+      };
+      const fingerprint = JSON.stringify(body);
+      if (attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() };
+      const { key } = attempt.current;
+      const run = await apiPost("/gui/api/runs", token, { ...body, idempotency_key: key });
+      if (byApp) startAppStep({ runId: run.id, executorId: who.id, model: who.model || null, token });   // this same click; it goes on by itself
+      if (attempt.current.key === key) attempt.current = { fingerprint: "", key: "" };
+      if (!mine()) return;
       dispatch({ type: "launched", runId: run.id });
       if (runFolder) saveFolderContext({   // GUI5-T27
         officeId, areaId: officeArea || "", project: body.project_name, mode: officeSingle ? "single" : "orchestrator",
       });
       location.hash = threadHref(run.id);
     } catch (failure) {
-      setLaunchError(asError(failure));
-    } finally { setBusy(false); }
+      if (!mine()) return;
+      const error = asError(failure);
+      setLaunchError(error);
+      if (officeId && ["area_local_only", "area_protected"].includes(error.details?.reason)) setPrivacyRead((value) => value + 1);   // its level changed
+    } finally { if (mine()) { starting.current = false; setBusy(false); } }
   }
 
   function openForm() {
@@ -5280,7 +5455,11 @@ export function NewSession({ token, mock }) {
   }
 
   function pickOrchestratorSuggestion(item) {
-    if (officeId && item?.kind === "executor") return;
+    if (officeId) {                              // OFA-T19: here a suggestion only chooses who does it
+      const row = whoList.find((choice) => choice.id === (item?.kind === "executor" ? item.id : MODEL_ROW));
+      if (row?.usable) chooseWho(whoOf(row));
+      return;
+    }
     const next = selectOrchestratorSuggestion(item, draft);
     if (item?.kind === "executor") {
       setSingleExecutorId(item.id);
@@ -5377,11 +5556,12 @@ export function NewSession({ token, mock }) {
   const welcomeLists = html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} />`;
   const singleStart = simpleHome ? null : html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${false} />`;
   const followUpLine = followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`;
+  const startRefusal = officeId && String(launchError?.code || "").startsWith("bundle_scan_") ? { refused: "new_session.office_start_scan" } : START_REFUSED;
   const singleFollowUp = simpleHome
     ? html`${followUpLine}<${WelcomeAfter} token=${token} disabled=${false} onPick=${(starter) => setDraft(starter.label)}>${welcomeLists}<//>`
     : followUpLine;
   // OFA-T14: while the summary shows an error, the chat does not keep saying that the work is ready to start.
-  const readyLine = conv.phase === "confirm" && (launchError || previewError) ? t("launch.ready", { workflow: workflowTitle(conv.workflow) }) : "";
+  const readyLine = conv.phase === "confirm" && (launchError || previewError || (start && !start.ready)) ? t("launch.ready", { workflow: workflowTitle(conv.workflow) }) : "";
   const shownMessages = readyLine ? conv.messages.filter((message) => message.role !== "assistant" || message.text !== readyLine) : conv.messages;
   const officeListNotice = html`${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;   // UX-T07: a resumed folder whose office is gone says so on the app screen too
@@ -5431,7 +5611,16 @@ export function NewSession({ token, mock }) {
     ? officeConnectionData(connections.data, { areas: [{ data_class: "restricted" }] })
     : connections.data;
   const activeLimitNotice = officeId ? officeLimitNotice(limitNotice, currentOfficeScene) : limitNotice;
-  const modelControl = officeSingle ? null : html`<div class="ns-picker-slot">
+  // OFA-T19: in an office, also in one of its areas, the place of the model says who does the work.
+  const whoControl = officeId ? html`<${SinglePicker} key=${routeKey} kind="single" id="ns-who-trigger" popoverId="ns-who-popover"
+    label=${t("new_session.office_who_label")} disabled=${busy} help=${helpFor("chat.office", { scope: "office-who" })}
+    text=${html`<span class="sr-only">${t("new_session.office_who_label")}: </span>${who || whoReady ? whoLabel(whoList, who) : t("new_session.office_who_reading")}`}
+    openRequest=${whoAsked} onOpen=${() => setWhoAsked(false)}
+    content=${(close) => html`<${WhoMenu} rows=${whoList} who=${who} officeId=${officeId} reading=${!whoReady} failed=${whoReady && whoFailed} disabled=${busy}
+      auto=${currentMode() === "simple" ? null : { on: pickedAutomatic, effort: automaticEffort, onAuto: changeAutomaticModel, onEffort: setAutomaticEffort }}
+      onChoose=${(row) => { chooseWho(whoOf(row)); close(true); }} onModel=${(model) => chooseWho({ id: who.id, model })}
+      onRetry=${checkWho} onLeave=${keepOfficeText} />`} />` : null;
+  const modelControl = whoControl || html`<div class="ns-picker-slot">
     <${ModelPicker} key=${routeKey} connections=${connectionData} selectedId=${selectedConnection}
       onSelect=${setSelectedConnection} loading=${connections.loading || composerOptions.loading}
       error=${connections.error || composerOptions.error}
@@ -5450,7 +5639,7 @@ export function NewSession({ token, mock }) {
   const whereAreaText = currentOfficeArea
     ? `${currentOfficeArea.name || (simpleMode ? t("new_session.unnamed_area") : currentOfficeArea.id)} (${currentAreaPrivacy?.data_class === "sensitive"
       ? t("new_session.privacy_sensitive") + " · " + t("new_session.privacy_local_only")
-      : privacyRequiresLocal ? t("new_session.privacy_local_only") : t("new_session.privacy_normal")})`
+      : privacyRequiresLocal && !(byApp && currentAreaPrivacy?.data_class === "non_sensitive") ? t("new_session.privacy_local_only") : t("new_session.privacy_normal")})`
     : "";
   const welcome = conv.phase === "welcome" && !conv.messages.length;
   // OFA-T17: an office has its own order (a chat with the box last) and the rest of «New session» keeps its own; the parts are the same.
@@ -5478,8 +5667,8 @@ export function NewSession({ token, mock }) {
     ${officeId && currentOfficeScene && !simpleMode && html`<p class="muted small" role="status">${t("new_session.highest_privacy", { level: officeLevelText(currentOfficeScene) })}</p>`}
     ${currentOfficePrivacyState?.error && html`<p class="message error small" role="alert">${errorText(currentOfficePrivacyState.error)}</p>`}
     ${effectiveOfficeId && currentOfficePrivacyState?.loading && html`<p class="muted small" role="status">${t("new_session.loading_office_options")}</p>`}
-    ${effectiveOfficeId && privacyReason && html`<p class="hint" role="status">${t(privacyReason)}</p>`}
-    ${effectiveOfficeId && privacyRequiresLocal && localModelKnown && !localModelAvailable
+    ${effectiveOfficeId && !byOther && privacyReason && html`<p class="hint" role="status">${t(privacyReason)}</p>`}
+    ${effectiveOfficeId && !officeId && privacyRequiresLocal && localModelKnown && !localModelAvailable
       && html`<p class="hint" role="status">${t("privacy.no_local_model")}</p>`}
     ${officeList.error && html`<p class="message error small" role="alert">${t("new_session.office_list_failed", { error: errorText(officeList.error) })}</p>`}
     ${unknownOfficeNotice && html`<p class="message error small" role="alert">${t("new_session.office_unavailable")}</p>`}`;
@@ -5492,7 +5681,7 @@ export function NewSession({ token, mock }) {
       disabled=${busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "confirm" || conv.phase === "launched"} label=${label}
       placeholder=${placeholder} rows=${rows} mode=${officeSingle ? "single" : "orchestrator"} onMode=${chooseMode}
       folderControl=${folderControl} folderBlocked=${folderBlocked}
-      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${modelControl && pickerHelp.picker}
+      officeControl=${officeControl} modelControl=${modelControl} modelHelp=${officeId ? html`<${Help} topic="chat.office" compact=${true} scope="office-who" />` : pickerHelp.picker}
       project=${project} projects=${projectChoices} onProject=${chooseProject}
       onExecutor=${() => chooseExecutor()} onForm=${openForm}
       showStarters=${conv.phase === "welcome" && !officeSingle} onStarter=${chooseStarter}
@@ -5562,6 +5751,12 @@ export function NewSession({ token, mock }) {
         <${Help} topic="chat.edit" compact=${true} scope="secret-edit" />
       </div>
     </div>`;
+  // OFA-T19: the end of the summary of an office (OfficeStart draws it). The sentence of what will happen is not said of who cannot do it.
+  const officeStart = start && { start, byOther, app: byApp && whoRow && !start.who ? whoRow.label : "", area: whoAreaName, mock, whole: allowWhole,
+    line: start.who ? "" : startLine({ row: whoRow, area: whoAreaName }), asksReal: whoRow?.id === MODEL_ROW && whoRow.usable && !mock, confirmReal, setConfirmReal,
+    chosen: Boolean(whoRow), starting: busy && starting.current, allowing, allowSaid, officeId, refused: startRefusal,
+    onAllow: allowApp, onRefuse: () => setAllowSaid(t("new_session.office_allow_refused", { app: whoRow.label })),
+    onWho: () => setWhoAsked(true), onCheck: checkWho, onUntick: () => setSensitive(false), onLeave: keepOfficeText };
   const steps = html`
     ${conv.phase === "continue" && html`<${RunsList} runs=${runs} inOffice=${Boolean(officeId)} />`}
     ${question && html`<${QuestionCard} question=${question} n=${n} total=${total} disabled=${busy} onChoose=${(choice) => submit(choice)} />`}
@@ -5569,8 +5764,9 @@ export function NewSession({ token, mock }) {
       state=${{ mode, setMode, sensitive: sensitiveSelection, setSensitive, confirmReal, setConfirmReal, preview, previewError, previewing,
         routing: preview && preview.routing, routingError: previewError, routingLoading: previewing, launchError,
         routingOverrides, setRoutingOverrides, cloudAllowed, fileToolsNotice, fileToolsMissing,
-        privacyReason, localModelAvailable, localModelKnown, sensitiveLocked: privacyRequiresLocal, folderBlocked: folderBlocked && !officeId,
-        unsent: Boolean(officeId && draft.trim()) }}
+        privacyReason: byApp && !["sensitive", "restricted"].includes(currentAreaPrivacy?.data_class) ? "" : privacyReason,
+        localModelAvailable, localModelKnown: localModelKnown && !officeId, sensitiveLocked: byApp ? refused : privacyRequiresLocal,
+        folderBlocked: folderBlocked && !officeId, office: officeStart }}
       onLaunch=${launch} onEdit=${editAnswers} onForm=${openForm} />`}`;
   const endLine = (conv.messages.length > 0 || conv.phase !== "welcome" || officeAsks) && html`<div class="ns-end" ref=${endMark}></div>`;
   // OFA-T17: the summary is under the conversation, so the answer to the last text is also next to the box. The conversation announces it.
@@ -5578,7 +5774,7 @@ export function NewSession({ token, mock }) {
   if (officeId) return html`<div class="ns ns-office-chat">
     <${OfficeHeader} name=${officeName} where=${whereAreaText} mock=${mock} />
     ${topNotices}
-    ${mock && !simpleMode && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
+    ${mock && !simpleMode && !byApp && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}
     ${limitBanner}
     ${catalogProblem}
     <p class=${officeReading && !currentOfficePrivacyState?.loading ? "muted small" : "sr-only"} role="status" aria-live="polite">${conv.phase === "welcome" || conv.phase === "choose" ? status : ""}</p>

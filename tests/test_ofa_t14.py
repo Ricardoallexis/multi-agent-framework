@@ -170,7 +170,6 @@ READY = {"en": ("Ready to start:", "Ready to launch:", "Ready. Nothing runs"),
          "es": ("Listo para iniciar:", "Listo para lanzar:", "Todo listo")}
 START_REFUSED = {"en": "Could not start. Check the details or choose another app.",
                  "es": "No se pudo empezar. Revisa los datos o elige otra app."}
-DETAILS = {"en": "Details: ", "es": "Detalles: "}
 SERVER_REASON = "Step write_draft: an enabled ECO profile is required"
 REFUSE = f"""
       const refused = () => reply({{ detail: {{ code: "invalid_request", message: {json.dumps(SERVER_REASON)}, details: {{}} }} }}, 422);
@@ -221,7 +220,8 @@ def test_a_refused_summary_never_says_that_it_is_ready(lang, failing):
     """.replace("__FAILING__", failing).replace("__LANG__", lang))
     if failing == "launch":
         assert [text for text in READY[lang] if text not in out["before"]] == []
-        assert out["alerts"] == [f"{START_REFUSED[lang]} {DETAILS[lang]}{SERVER_REASON} (invalid_request)"]
+        assert out["alerts"] == [START_REFUSED[lang]]          # OFA-T19: a sentence, and what the server said in closed details next to it
+        assert f"{SERVER_REASON} (invalid_request)" in out["after"]
     else:
         assert all(SERVER_REASON in alert for alert in out["alerts"])
     assert [text for text in READY[lang] if text in out["after"]] == []
@@ -244,4 +244,4 @@ def test_a_refused_single_session_never_says_that_it_is_ready():
       render(null, root);
     """)
     assert READY["en"][2] in out["before"] and READY["en"][2] not in out["after"]
-    assert out["alerts"] == [f"{START_REFUSED['en']} {DETAILS['en']}{SERVER_REASON} (invalid_request)"]
+    assert out["alerts"] == [START_REFUSED["en"]] and f"{SERVER_REASON} (invalid_request)" in out["after"]

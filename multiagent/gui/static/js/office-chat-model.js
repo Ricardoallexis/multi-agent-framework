@@ -3,7 +3,8 @@
 // OFA-T17: the chat of an office, without a page: which areas it offers, who takes a request and what the coordinator says.
 // The names come from the office itself, so an office installed long ago reads as well as a new one; the ids stay inside.
 import { t } from "./i18n.js";
-import { SOURCE_MODEL, entryKey, matchWorkflows, normalize, requestOf, workflowTitle } from "./new-session-model.js";
+import { orderedPickerGroups, pickerGroups } from "./model-picker-model.js";
+import { SOURCE_MODEL, entryKey, matchWorkflows, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, workflowTitle } from "./new-session-model.js";
 import { readableName } from "./readable-name.js";
 
 const PROJECT_LENGTH = 120;                      // the longest project the server takes
@@ -166,6 +167,163 @@ export function lastAnswer(conversation) {
 export function officeProject(project, office) {
   const chosen = String(project || "").trim() || String(office || "").trim();
   return (chosen.length < 2 ? `${t("new_session.office")} ${chosen}`.trim() : chosen).slice(0, PROJECT_LENGTH).trim();
+}
+
+// --- Who does the work (OFA-T19) -----------------------------------------------------------------------------------------
+// A choice is { id, model }: the model of the area (MODEL_ROW), an installed app (its id) or the person (HAND_ROW).
+export const MODEL_ROW = "model";
+export const HAND_ROW = "hand";
+export const isApp = (id) => Boolean(id) && id !== MODEL_ROW && id !== HAND_ROW;
+const NEEDS_MODEL = new Set(["copilot_cli"]);   // the server starts it only with a model
+const APP_WHY = { consent_required: "not_searched", executor_unavailable: "not_ready", detection_timed_out: "no_answer", version_check_failed: "no_answer" };
+
+// Why an app cannot work for an area, from its level alone: "" when it can. Without an area yet, only if every area says no. That the
+// permission is missing does not count: the summary asks for it.
+export function appRefusal(privacy, areaId) {
+  const why = (area) => (area?.data_class === "non_sensitive" ? "" : area?.data_class ? "area_protected" : "level_required");
+  const areas = Array.isArray(privacy?.areas) ? privacy.areas : [];
+  if (areaId) return areas.some((area) => area?.id === areaId) ? why(officeAreaPrivacy(privacy, areaId)) : "";
+  return areas.length && areas.every(why) ? why(areas[0]) : "";
+}
+
+// The steps that somebody has to do: not a function of the program, nor one that this request skips.
+export const promptSteps = (routing) => (Array.isArray(routing?.steps) ? routing.steps : [])
+  .filter((step) => step && !step.function && step.status !== "function" && !step.skipped);
+
+// Where the model of the area would work: "example" (test mode), "local", "internet", "fixed" (no step needs one) or "" (it is not
+// ready). `routing` is the last preview that was read for the model; without it, what is connected decides. A step that may take a
+// model of the internet counts as one that does: the person is told before, never after.
+export function modelPlace({ mock = false, options = null, privacy = null, areaId = null, routing = null, localOnly = false }) {
+  if (mock) return "example";
+  const areas = areaId ? [areaId] : (privacy?.areas || []).map((area) => area.id);
+  const cloud = !localOnly && areas.some((id) => officeAreaAllowsCloud(privacy, id));
+  const ready = new Set((options?.options || []).filter((row) => row?.selectable === true && row.kind !== "app" && (cloud || row.id === "ollama"))
+    .map((row) => row.id));
+  const steps = promptSteps(routing);
+  if (routing?.steps?.length && !steps.length) return "fixed";
+  const provider = new Map((routing?.catalog_models || []).map((model) => [model.id, model.provider]));
+  const needs = steps.map((step) => (step.model ? [step.model] : step.model_options || []).map((id) => provider.get(id)).filter(Boolean));
+  const can = needs.map((list) => list.filter((id) => ready.has(id)));
+  if (!ready.size || needs.some((list, index) => list.length && !can[index].length)) return "";
+  if (can.flat().some((id) => id !== "ollama")) return "internet";
+  return (needs.length && needs.every((list) => list.length)) || ready.has("ollama") ? "local" : "internet";
+}
+
+// The rows of the menu: { id, label, usable, why, link, models, needsModel, place }. A row that cannot work says why, and `link` is
+// the page that solves it. `ownDevice`: the person ticked «Only on this computer», and an app is never on this computer.
+export function whoRows({ options = null, privacy = null, areaId = null, areaName = "", mock = false, routing = null, localOnly = false, ownDevice = false }) {
+  const area = { area: areaName };
+  const place = modelPlace({ mock, options, privacy, areaId, routing, localOnly });
+  const shown = { example: "example", internet: "internet" }[place] || "local";
+  const refusal = appRefusal(privacy, areaId);
+  const facts = new Map((options?.options || []).map((row) => [row.id, row]));
+  const apps = orderedPickerGroups(pickerGroups(null, options)).flatMap((section) => section.items).filter((item) => item.kind === "executor").map((item) => {
+    const needsModel = NEEDS_MODEL.has(item.id);
+    const own = item.selectable && !(needsModel && !item.models.length) ? "" : t("new_session.office_who_" + (APP_WHY[facts.get(item.id)?.reason] || "not_ready"));
+    const why = refusal ? t("new_session.office_who_" + (refusal === "level_required" ? "level" : "protected"), area)
+      : ownDevice ? t("new_session.office_start_own_device", { option: t("privacy.local_only") })
+      : own && !APP_WHY[facts.get(item.id)?.reason] && item.reason && !item.selectable ? item.reason : own;
+    return { id: item.id, label: item.label, usable: !why, why, link: refusal ? "privacy" : ownDevice || !why ? "" : "apps", models: item.models, needsModel,
+      quota: item.quota, ownDevice: !refusal && ownDevice };
+  });
+  const local = Boolean(areaId) && officeAreaPrivacy(privacy, areaId)?.data_class === "restricted";   // the text would leave the computer by hand
+  return [
+    { id: MODEL_ROW, label: t("new_session.office_who_" + shown), usable: Boolean(place), why: place ? "" : t("new_session.office_start_no_model"),
+      link: place ? "" : "apps", models: [], needsModel: false, place },
+    ...apps,
+    { id: HAND_ROW, label: t("new_session.office_who_hand"), usable: !local, why: local ? t("new_session.office_who_protected", area) : "", note: t("new_session.office_who_hand_note"),
+      link: local ? "privacy" : "", models: [], needsModel: false },
+  ];
+}
+
+export const whoOf = (row) => ({ id: row.id, model: row.needsModel ? row.models[0] || "" : "" });
+
+// Who is chosen before the person says anything: the model of this computer when it answers, else the only app that is ready, else
+// the model. With several apps nobody is: the person decides.
+export function firstWho(rows, ready) {
+  if (!ready) return null;
+  const model = rows.find((row) => row.id === MODEL_ROW);
+  if (model.place === "local") return whoOf(model);
+  const apps = rows.filter((row) => isApp(row.id) && row.usable);
+  if (apps.length) return apps.length === 1 ? whoOf(apps[0]) : null;
+  return model.usable ? whoOf(model) : null;
+}
+
+export function whoLabel(rows, who) {
+  const row = who && rows.find((item) => item.id === who.id);
+  return row ? row.label + (who.model ? " · " + who.model : "") : t("new_session.office_who_choose");
+}
+
+// What the summary says that will happen, before anything does.
+export function startLine({ row, area }) {
+  if (!row) return "";
+  if (isApp(row.id)) return t("new_session.office_start_app", { area, app: row.label });
+  if (row.id === HAND_ROW) return t("new_session.office_start_hand", { area });
+  return row.place === "example" ? t("new_session.office_start_example")
+    : ["local", "internet"].includes(row.place) ? t("new_session.office_start_" + row.place, { area }) : "";
+}
+
+const SUPPORT_WHY = { area_protected: ["protected", "privacy"], level_required: ["level", "privacy"], step_not_supported: ["unsupported", ""], area_too_long: ["too_long", ""] };
+
+// Whether the work can start, and if not why, in one place: the words, the button and launch() read it, so they never disagree.
+// { ready, checking, reason, link, retry, ask, who, untick }: `link` is a page that solves it, `retry` offers to check again, `ask` that
+// the permission is missing, `who` to choose another and `untick` to take back the tick. The first reason that holds is the one shown.
+export function startState({ row = null, area = "", reading = false, failed = false, nobody = false, unsent = false, previewing = false, previewError = null, routing = null, support = null,
+  mock = false, confirmReal = false, fileToolsMissing = false }) {
+  const no = (reason, more = {}) => ({ ready: false, checking: false, reason, link: "", retry: false, ask: false, who: false, untick: false, ...more });
+  const app = isApp(row?.id) ? row.label : "";
+  if (!row && reading) return no(t("new_session.office_who_reading"), { checking: true });
+  if (!row && failed) return no(t("new_session.office_who_failed"), { retry: true });
+  if (!row) return no(nobody ? t("new_session.office_who_none") : t("new_session.office_who_choose") + ".", { who: true, link: nobody ? "apps" : "" });
+  if (unsent) return no(t("new_session.blocker_unsent_text"));
+  if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), retry: failed });
+  const checking = no(app ? t("new_session.office_start_checking", { app }) : t("new_session.blocker_wait_preferences"), { checking: true });
+  if (previewing) return checking;
+  if (previewError) return no("");      // its own sentence is next to it
+  if (!routing) return checking;
+  if (app) {
+    if (support?.error) {
+      return String(support.error.code || "").startsWith("bundle_scan_") ? no(t("new_session.office_start_scan"), { link: "pending", retry: true })
+        : no(t("new_session.office_start_unknown", { app }), { retry: true });
+    }
+    if (!support?.data || support.loading) return checking;
+    const steps = promptSteps(routing);
+    const reason = support.data.supported || support.data.reason === "permission_required"
+      ? steps.length === 1 && steps[0].step_id === support.data.step_id ? support.data.reason : "step_not_supported"
+      : SUPPORT_WHY[support.data.reason] ? support.data.reason : "step_not_supported";
+    if (reason === "permission_required") return no("", { ask: true });
+    if (reason) return no(t("new_session.office_who_" + SUPPORT_WHY[reason][0], { area }), { link: SUPPORT_WHY[reason][1], who: true });
+  }
+  if (row.id === MODEL_ROW && !mock && !confirmReal) return no(t("new_session.office_start_confirm_first"));
+  if (fileToolsMissing) return no(t("new_session.blocker_file_tools"));
+  return { ...no(""), ready: true };
+}
+
+// An area that said no by itself wins over its office, so the permission is asked for that area alone.
+export function ownRefusal(privacy, areaId) {
+  const cloud = officeAreaPrivacy(privacy, areaId)?.cloud;
+  return Boolean(cloud) && cloud.source !== "default" && cloud.allowed === false;
+}
+
+// Saves the permission with the click of the person on «Allow»: { payload } is the new privacy of the office, { error } why not. It
+// starts nothing. `whole`: for the office, else only for the area. After a failure the privacy is read once: the answer may have been
+// lost, or another window said yes before.
+export async function allowApps({ officeId, areaId, whole = true, token, post, get }) {
+  const base = "/gui/api/offices/" + encodeURIComponent(officeId) + "/privacy";
+  const area = whole ? null : areaId;
+  try {
+    const asked = await post(base + "/cloud-request", token, { area, allowed: true });
+    const approval = "/gui/api/approvals/" + encodeURIComponent(asked.approval_id);
+    const challenge = await post(approval + "/challenge", token, {});
+    if (!challenge?.code || challenge.sha256 !== asked.sha256) throw new Error("the request changed");
+    await post(approval + "/decision", token, { code: challenge.code, decision: "approve" });
+    return { payload: await post(base + "/cloud", token, { area, approval_id: asked.approval_id }) };
+  } catch (error) {
+    try {
+      const payload = await get(base, token);
+      return officeAreaPrivacy(payload, areaId)?.cloud_effective === true ? { payload } : { payload, error };
+    } catch (_) { return { error }; }
+  }
 }
 
 // The first answer after each message of the person carries who speaks, as in the chat of an app.

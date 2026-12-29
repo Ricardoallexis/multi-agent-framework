@@ -152,51 +152,54 @@ export function fmtJson(value) {
 const CLICK_TEXT = { missing_or_invalid_session: "no_session", approval_session_unavailable: "no_session",
   invalid_or_expired_code: "expired", request_changed: "changed", approval_not_valid: "not_valid" };
 
-export function errorText(error, { refused = "common.error.invalid_request" } = {}) {
+// One failure in two parts: `text` is the sentence for the person, and `detail` what the server said, with its code, for the closed
+// «Details» (OFA-T19). `joined` is both in one line, for the places that have only one.
+function describeError(error, refused) {
+  const plain = (text) => ({ text, detail: "", joined: text });
   const details = error?.details || {};
   const executor = ({ codex_cli: "Codex", claude_cli: "Claude", copilot_cli: "Copilot",
     antigravity_cli: "Antigravity (agy)" })[details.executor_id] || details.executor_id || t("new_session.executor");
   if (error?.code === "executable_not_found" || (details.reason === "executor_unavailable" && details.code === "executable_not_found")) {
-    return t("new_session.executor_not_found", { executor });
+    return plain(t("new_session.executor_not_found", { executor }));
   }
   if (error?.code === "executor_paused_changed" || details.reason === "executor_paused_changed") {
     const fields = (Array.isArray(details.changes) ? details.changes : [])
       .map((change) => change?.field).filter((field) => ["path", "major", "account"].includes(field))
       .map((field) => t("new_session.executor_change." + field));
-    return t("new_session.executor_changed", { changes: fields.join(", ") || t("new_session.executor_change.settings") });
+    return plain(t("new_session.executor_changed", { changes: fields.join(", ") || t("new_session.executor_change.settings") }));
   }
   if (error?.code === "executor_unavailable" || details.reason === "executor_unavailable") {
-    return t("new_session.executor_unavailable", { executor });
+    return plain(t("new_session.executor_unavailable", { executor }));
   }
-  if (details.reason === "executor_stopped_by_person") return t("new_session.executor_stopped");
+  if (details.reason === "executor_stopped_by_person") return plain(t("new_session.executor_stopped"));
   const failure = details.failure_kind;
   if (typeof failure === "string") {
     const limit = ["quota", "rate_limited", "plan_limit", "credits_exhausted", "limit_unknown"].includes(failure);
     const key = limit ? "quota" : failure;
     if (["quota", "blocked_open_session", "authentication", "permission_denied", "other"].includes(key)) {
-      return t("new_session.executor_failure_" + key);
+      return plain(t("new_session.executor_failure_" + key));
     }
   }
   if (details.missing_inputs && details.missing_inputs.length) {
-    return t("common.error.missing_inputs", { names: details.missing_inputs.join(", ") });
+    return plain(t("common.error.missing_inputs", { names: details.missing_inputs.join(", ") }));
   }
   // SEC-T06: why the person's click on the run's card did not go through.
   const click = details.reason === "approval_session_unavailable" ? "approval_session_unavailable"
     : details.reason === "user_click_required" ? details.cause : "";
   if (typeof click === "string" && Object.prototype.hasOwnProperty.call(CLICK_TEXT, click)) {
-    return t("runs.click." + CLICK_TEXT[click]);
+    return plain(t("runs.click." + CLICK_TEXT[click]));
   }
   switch (error?.code) {
     case "unauthorized":
-      return t("common.error.unauthorized");
-    case "network_error": return t("common.error.network");
+      return plain(t("common.error.unauthorized"));
+    case "network_error": return plain(t("common.error.network"));
     case "invalid_state":
-    case "invalid_operation": return t("new_session.error_invalid_state");
-    case "budget_exceeded": return t("new_session.error_budget_exceeded");
-    case "human_submission_invalid": return t("new_session.error_invalid_submission");
-    case "human_step_unavailable": return t("common.error.human_step_unavailable");
-    case "not_found": return t("new_session.error_not_found");
-    case "idempotency_conflict": return t("common.error.idempotency_conflict");
+    case "invalid_operation": return plain(t("new_session.error_invalid_state"));
+    case "budget_exceeded": return plain(t("new_session.error_budget_exceeded"));
+    case "human_submission_invalid": return plain(t("new_session.error_invalid_submission"));
+    case "human_step_unavailable": return plain(t("common.error.human_step_unavailable"));
+    case "not_found": return plain(t("new_session.error_not_found"));
+    case "idempotency_conflict": return plain(t("common.error.idempotency_conflict"));
     default: {
       const issues = [];
       for (const item of details.errors || []) if (item && item.msg) issues.push(item.msg);
@@ -204,12 +207,22 @@ export function errorText(error, { refused = "common.error.invalid_request" } = 
       const suffix = issues.length ? t("common.error.issue_suffix", { issues: issues.join("; ") }) : "";
       if (error?.code === "invalid_request") {   // OFA-T14: a sentence first, then the server's own reason (always as text)
         const reason = error.message && error.message !== error.code ? error.message : "";
-        return t(refused) + (reason || suffix ? " " + t("common.error.details", {
-          details: t("common.error.unknown", { message: reason, issues: suffix, code: error.code }) }) : "");
+        const detail = reason || suffix ? t("common.error.unknown", { message: reason, issues: suffix, code: error.code }) : "";
+        return { text: t(refused), detail, joined: t(refused) + (detail ? " " + t("common.error.details", { details: detail }) : "") };
       }
-      return t("new_session.error_unexpected", { code: error?.code || "unknown" }) + suffix;
+      const joined = t("new_session.error_unexpected", { code: error?.code || "unknown" }) + suffix;
+      return { text: t(refused), detail: joined, joined };
     }
   }
+}
+
+export function errorText(error, { refused = "common.error.invalid_request" } = {}) {
+  return describeError(error, refused).joined;
+}
+
+export function errorParts(error, { refused = "common.error.invalid_request" } = {}) {
+  const { text, detail } = describeError(error, refused);
+  return { text, detail };
 }
 
 // A task result owns each report reference. The API validates the path again before reading it.

@@ -1663,7 +1663,7 @@ function say(state, role, text) {
 // OFA-T14 / OFA-T17: how the chat and the summary name what will run: the area of an office, or the readable name; never the id.
 export const workflowTitle = (workflow) => workflow?.name || readableName(workflow?.id);
 
-const clearWorkflow = (state) => ({ ...state, proposal: null, workflow: null, questions: [], inputNames: [], answers: {}, pendingPrefill: [], index: 0, error: "" });
+const clearWorkflow = (state) => ({ ...state, proposal: null, workflow: null, questions: [], inputNames: [], answers: {}, pendingPrefill: [], index: 0, error: "", pendingText: "" });
 
 // OFA-T17: the request of the summary of an office, as the person left it.
 export const requestOf = (state) => (state.requestKey ? state.answers[state.requestKey] : state.request) || "";
@@ -1963,12 +1963,14 @@ export function answerRows(state) {
 
 // The body of POST /gui/api/runs (without the idempotency key): the same one the form sends. Every input of the workflow
 // goes, the ones that were not asked (extra context) and the skipped ones as empty text.
-export function runBody(state, { mode = "auto", sensitive = false } = {}) {
+// `stepModes` says who does a step (OFA-T19: the step an app writes waits for a person's text); without it the body has no such field.
+export function runBody(state, { mode = "auto", sensitive = false, stepModes = null } = {}) {
   const inputs = {};
   for (const name of state.inputNames) inputs[name] = state.answers[name] || "";
   return {
     workflow_id: state.workflow.id, bundle: state.workflow.bundle || null,
     project_name: (state.answers[PROJECT_KEY] || "").trim(), inputs, execution_mode: mode, sensitive: Boolean(sensitive),
+    ...(stepModes && Object.keys(stepModes).length ? { step_modes: stepModes } : {}),
   };
 }
 
