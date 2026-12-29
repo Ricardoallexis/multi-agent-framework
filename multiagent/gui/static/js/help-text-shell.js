@@ -490,6 +490,33 @@ export const HELP = {
     ]
   },
 
+  "chat.questions_write": {
+    "title": "Answer with a message",
+    "hint": "Close the question cards and write your answer in the box of the chat.",
+    "more": [
+      "Use it when none of the choices fits what you want to say.",
+      "The app and its folder stay the same, and nothing is sent until you press Send."
+    ]
+  },
+
+  "chat.questions_back": {
+    "title": "Back to the questions",
+    "hint": "Close the free answer and show the question cards again.",
+    "more": [
+      "What you had chosen in the cards is still there.",
+      "What you wrote in the box stays too, and nothing is sent until you press Send."
+    ]
+  },
+
+  "chat.questions_retry": {
+    "title": "Try again",
+    "hint": "Check again whether the app asked you anything about this answer.",
+    "more": [
+      "It only reads what the app already answered: it launches nothing and uses no quota.",
+      "Until it is known, the chat does not offer to accept the answer or to ask for a review. You can still write to the app."
+    ]
+  },
+
   "chat.context_card": {
     "title": "Context in this chat",
     "hint": "Which apps this chat uses, what each one does now, and its quota.",

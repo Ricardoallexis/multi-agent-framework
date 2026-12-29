@@ -225,7 +225,8 @@ def test_every_chat_control_is_covered_by_the_help_rules_and_its_topics_exist():
     assert "plan-draft.js" in VIEW_FILES                                # ARR3-T02: the plan draft card keeps the chat.* topics of its controls
     assert "chat-switch.js" in VIEW_FILES                               # GUI5-T64: so does the card that continues with another app
     chat = source("new-session.js")
-    chat_topics = chat + source("plan-draft.js") + source("chat-switch.js")
+    assert "chat-questions.js" in VIEW_FILES                            # GUI5-T80: and the card with the questions of an app
+    chat_topics = chat + source("plan-draft.js") + source("chat-switch.js") + source("chat-questions.js")
     used = set(re.findall(r'topic="(chat\.[a-z_]+)"', chat_topics)) | set(re.findall(r'helpFor\("(chat\.[a-z_]+)"', chat_topics))
     assert used == {key for key in HELP if key.startswith("chat.")}, used ^ {k for k in HELP if k.startswith("chat.")}
     assert {"create.mode", "create.sensitive", "create.confirm_real"} <= set(re.findall(r'"(create\.[a-z_]+)"', chat))

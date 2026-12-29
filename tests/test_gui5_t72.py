@@ -621,6 +621,8 @@ def test_every_stop_leaves_an_action_and_its_sentence_offers_only_what_can_be_do
             assert line.endswith(say_(lang, "chain_next.decide")), (cause, line)
         if wanted == "ask":                                    # the sentence of before, word for word
             whole = say_(lang, "chain_stop." + cause) if cause != "sensitive_path" else say_(lang, "chain_stop.sensitive_path_unnamed")
+            if cause == "author_questions":                    # GUI5-T80: no questions on the screen, so nothing left to answer
+                whole = say_(lang, "chain_cause.author_questions")
             head = re.split(r"\{\w+\}", whole)[0]
             assert line.startswith(head) and line.endswith(re.split(r"\{\w+\}", whole)[-1]) or cause == "quota", (cause, line)
 

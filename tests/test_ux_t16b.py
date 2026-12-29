@@ -364,8 +364,8 @@ def test_a_reopened_submitted_chat_can_go_on_and_a_running_one_cannot():
 
 @needs_node
 @pytest.mark.parametrize("lang,phrase,button", [
-    ("en", "Your message is saved, but the app has not continued this session yet.", "Continue in a new session"),
-    ("es", "Tu mensaje quedó guardado, pero la app todavía no ha seguido esta sesión.", "Seguir en una sesión nueva"),
+    ("en", "Your message is saved, but Codex did not go on with this conversation.", "Continue in a new session"),
+    ("es", "Tu mensaje quedó guardado, pero Codex no siguió esta conversación.", "Seguir en una sesión nueva"),
 ])
 def test_a_reload_after_a_refused_resume_keeps_the_text_and_offers_the_new_session_again(lang, phrase, button):
     out = scene(r"""

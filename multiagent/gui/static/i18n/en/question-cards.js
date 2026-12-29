@@ -31,7 +31,7 @@ export default {
   "question_cards.sending": "Sending…",
   "question_cards.sent": "Sent in one message",
   "question_cards.sent_title": "Your answers",
-  "question_cards.send_failed": "It could not be sent. Your answers are still here: try again.",
+  "question_cards.send_failed": "Not sent. Your answers are still here.",
   "question_cards.too_long_written": "The message has {used} characters and {max} fit. Shorten what you wrote in “{question}”.",
   "question_cards.too_long": "The message has {used} characters and {max} fit. Choose or write a shorter answer in “{question}”.",
   "question_cards.message_title": "Answers to your questions:",

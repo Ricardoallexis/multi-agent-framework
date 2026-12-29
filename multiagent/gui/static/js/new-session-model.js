@@ -482,8 +482,13 @@ export function chainCauseText(reason, next, names = {}, unreviewed = false) {
     unreviewed ? t("new_session.chain_stop.quota_unreviewed", { author: names.author || "" }) : "",
     next === "apply" || (bare && next === "decide") ? t("new_session.chain_next." + next) : ""].filter(Boolean).join(" ");
 }
-export function chainStopText(chain, { author = "", reviewer = "", unreviewed = false, next = "" } = {}) {
+// GUI5-T80: `answered`: the questions the chain stopped at are no longer on the screen, so the sentence stops asking for them.
+export function chainStopText(chain, { author = "", reviewer = "", unreviewed = false, next = "", answered = false } = {}) {
   const reason = CHAIN_STOP_REASONS.includes(chain?.stop) ? chain.stop : "failed";
+  if (reason === "author_questions" && answered) {
+    return [t("new_session.chain_cause.author_questions", { author }),
+      ["apply", "decide"].includes(next) ? t("new_session.chain_next." + next) : ""].filter(Boolean).join(" ");
+  }
   if (reason === "quota_warning") {      // ORQ-T73a: agy's quota warning; the band says how little is left, accepting is for this step
     const band = chain?.quota_warning?.band;
     return [t("new_session.chain_stop.quota_warning"),
@@ -684,6 +689,9 @@ export function chatContext({ appId = "", appName: ownName = "", task = null, ch
   return { rows, summary: working.length ? t("new_session.chat_context_now", { apps: working.join(", ") }) : t("new_session.chat_context_idle") };
 }
 
+export const questionAttemptKey = (taskId, attempt, resultRef) => taskId && Number.isInteger(attempt) && resultRef
+  ? taskId + ":" + attempt + ":" + resultRef : "";
+
 // The turns of launch_status in order: [{role: "user", text} | {role: "bot", attempt, outcome, summary}], or null when the
 // status has none (a chat read before turns existed is drawn as before).
 export function followUpTurns(turns) {
@@ -706,10 +714,19 @@ export function cutReceipt(kind, data, before = null) {
   return turns > previousTurns || (data.task.attempt ?? 0) > (before.task.attempt ?? 0) ? "received" : "not_received";
 }
 
+const APP_CANNOT_RESUME = ["resume_not_supported", "session_not_created_by_framework"];
 // Why the app cannot go on with this session, in a plain sentence (the server's reason codes of 409 resume_unavailable).
-// No reason (a chat read again after a reload, the follow-up still waiting): the plain «saved, not continued yet».
-export const resumeReasonKey = (reason) => (reason === "" ? "new_session.resume_pending" : reason === "session_open_in_app"
-  ? "new_session.resume_open_in_app" : "new_session.resume_no_session");
+// No reason (a chat read again after a reload, the follow-up still waiting): the plain «saved, but it did not go on».
+export const resumeReasonKey = (reason) => (reason === "" ? "new_session.resume_waiting" : reason === "session_open_in_app"
+  ? "new_session.resume_open_in_app" : APP_CANNOT_RESUME.includes(reason) ? "new_session.resume_not_supported" : "new_session.resume_no_session");
+// GUI5-T80: why a follow-up was refused because its session cannot go on; "" for any other refusal. The route has its own code
+// (resume_unavailable), but what the app's adapter or the store say comes in their envelope: 422 invalid_request with the reason
+// in details.code (agy, a Copilot session of another program), 409 invalid_state with it in details.reason.
+const NO_SESSION = [...APP_CANNOT_RESUME, "no_stored_session", "session_retired", "session_open_in_app"];
+export function resumeRefused(error) {
+  const found = [error?.details?.code, error?.details?.reason, error?.code].find((reason) => NO_SESSION.includes(reason));
+  return found || (error?.code === "resume_unavailable" ? error.details?.reason || "unknown" : "");
+}
 
 // An attempt's usage as {total, input, output} (the shape compactTokens reads), or null: no figure is ever shown as 0.
 const tokenCount = (value) => (typeof value === "number" && Number.isFinite(value) && value > 0 ? value : null);

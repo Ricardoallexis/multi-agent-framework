@@ -343,7 +343,7 @@ def test_the_card_keeps_the_answers_when_sending_fails_and_does_not_send_what_do
       await go("Listo"); out.long = read(root); const before = sent.length;
       await go("Enviar"); out.kept = [sent.length - before, read(root).includes("Enviado")];
     """)
-    assert out["none"] == 0 and "No se pudo enviar" in out["failed"][0] and "raw error" not in out["failed"][0]
+    assert out["none"] == 0 and "No se envió" in out["failed"][0] and "raw error" not in out["failed"][0]
     assert "Dueños de casas" in out["failed"][0] and out["failed"][1][-1] == "Enviar"
     assert "«Público»" in out["typing"] and "«Público»" in out["long"] and out["kept"] == [0, False]
 

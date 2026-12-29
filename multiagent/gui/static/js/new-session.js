@@ -20,6 +20,7 @@ import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
 import { Help, helpFor } from "./help.js";
 import { ComposerSendButton } from "./composer-send.js";
+import { ChatQuestions, useChatQuestions } from "./chat-questions.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
@@ -47,7 +48,7 @@ import {
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart, cutReceipt,   // GUI5-T39a
   chainAttemptState,   // GUI5-T60
   asksForReview, chainCauseText, warningAnswer,   // GUI5-T72
-  FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey,   // UX-T16b
+  FOLLOW_UP_COUNTER_FROM, FOLLOW_UP_MAX, followUpTurns, resumeReasonKey, resumeRefused,   // UX-T16b
   acceptOffer,   // GUI5-T41
   defaultReviewer, reviewChoices, reviewLine, reviewOffer,   // GUI5-T40
   chainLine, chainPlanText, chainRunning, decisionIntent, reviewRequest, reviewSuggestion,   // GUI5-T49
@@ -1330,7 +1331,8 @@ const readAppNow = (executorId, token) => apiPost("/gui/api/connections/" + enco
 // GUI5-T71: a review may have started in another tab, so the click also reads where the review is. While one is open
 // (`reviewOpen`: it works, or waits for the answer to a quota warning) nothing is sent: the chat shows it and says why.
 const reviewIsOpen = (chain) => chainRunning(chain) || chain?.stop === "quota_warning";
-function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simple = false, review = null, chain = null }) {
+function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simple = false, review = null, chain = null,
+  hold = false }) {   // GUI5-T80: the app's questions wait, or are not read yet: nothing is decided
   const [task, setTask] = useState(null);
   const [parentTitle, setParentTitle] = useState("");
   const parentId = (typeof review?.reviews === "string" && review.reviews) || (typeof review?.analyzes === "string" && review.analyzes) || "";
@@ -1359,7 +1361,7 @@ function AcceptOffer({ taskId, state, token, onRefresh, renderExtra = null, simp
     return () => { active = false; };
   }, [parentId, token]);
 
-  const offer = acceptOffer(task?.state === state ? task : null);
+  const offer = acceptOffer(task?.state === state && !hold ? task : null);
   const confirm = async () => {
     if (posting.current) return;
     posting.current = true;
@@ -1569,7 +1571,7 @@ const startedToEdit = (task) => (!task ? null : !Array.isArray(task.file_scope) 
 // the buttons of before are entries of «＋» (hub.run); advanced mode keeps them in the bubble.
 function ReviewOffer({ task, taskId, state, review, author, connections, token, simple, onRefresh, onActive = null,
   chain = null, authorName = "", facts = null, hub = null, onHint = null, plain = null, title = "", folder, onReread = null,
-  roundWaits = false }) {   // GUI5-T72: the changes of a round wait for the person's «Apply the changes now» (the chat draws it)
+  roundWaits = false, hold = false }) {   // GUI5-T72: the changes of a round wait for the person's «Apply the changes now» (the chat draws it)
   const [made, setMade] = useState(null);                   // the reviewer this chat asked for: {id, at, executorId, model}
   const [rstatus, setRstatus] = useState(null);             // that reviewer's launch status
   const [panel, setPanel] = useState({ open: false, loading: false, options: null, connections: null, pick: null });
@@ -1665,7 +1667,8 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const gone = side || decided === "request_changes";         // the author goes on
   const shownTask = task?.state === state ? task : null;
   const reviewed = reviewOffer(shownTask, review || made ? { ...(review || {}), state: reviewerState || "running" } : null);
-  const offer = outdated ? { ...reviewOffer(shownTask, null), line: reviewed.line } : reviewed;   // its line stays, as what was said then
+  const now = outdated ? { ...reviewOffer(shownTask, null), line: reviewed.line } : reviewed;   // its line stays, as what was said then
+  const offer = hold ? { ...now, ask: false, decide: false } : now;   // GUI5-T80: the app's questions go first
   const decide = offer.decide && !decided && !following && !quotaWait;
   const ask = offer.ask && !decided && !following && !quotaWait && (!made || reviewerState === "cancelled");
   const route = (current?.task?.routings || []).slice(-1)[0] || null;
@@ -1691,7 +1694,9 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   // GUI5-T72: the sentence of a stop says only what this chat can do now: apply the changes of the round, ask for another
   // review, decide, or (the author works, waits, or its task was not read yet) nothing more than the cause.
   const nextStep = roundWaits ? "apply" : ask ? "ask" : !decided && (offer.decide || plain?.can) ? "decide" : "none";
-  const chainRow = gone || starting ? null : chainReachLine(chain, { author: authorName, reviewer: reviewerFull, unreviewed, next: nextStep });   // ORQ-T73b
+  // GUI5-T80: «Answer its questions» goes away with the questions; the stop itself stays saved in the chain and keeps its line.
+  const chainRow = gone || starting ? null : chainReachLine(chain, { author: authorName, reviewer: reviewerFull, unreviewed, next: nextStep,
+    answered: !hold });   // ORQ-T73b
   if (chainRow?.clock && !analyzingSince.current) analyzingSince.current = Date.now();
   const sensitive = chain && !starting && chain.stop !== "sensitive_path" && Array.isArray(chain.sensitive)
     ? chain.sensitive.filter((item) => typeof item === "string" && item) : [];
@@ -2859,6 +2864,23 @@ function SingleExecutorSession({
   // GUI5-T67: the switch whose connection was cut before its task existed ({ref, app, task, linked, error}): the next try has its
   // name. And the text of a retry that found the first message already sent, which waits in the box of this chat.
   const switchRetry = useRef(null);
+  // GUI5-T80: the questions of the app about its last answer. `questionConfirm` is the card that waits while its message is
+  // confirmed: whatever closes that confirmation without a send (cancel, «Start over», another chat) answers it «not sent».
+  const questionConfirm = useRef(null);
+  const settleQuestion = (sent) => { const settle = questionConfirm.current; questionConfirm.current = null; settle?.(sent); };
+  const questionWait = useRef(null);   // {message, settle}: answers sent before this chat read its folder and its app
+  const settleWait = (sent) => { const waiting = questionWait.current; questionWait.current = null; waiting?.settle(sent); };
+  const questionBatch = useChatQuestions({ taskId: followId, attempt: tracking.data?.latest_result?.attempt,
+    resultRef: tracking.data?.latest_result?.ref, state: taskState, token, hooks: { useEffect, useRef, useState },
+    isWriting: () => Boolean(followText.trim()) || (Boolean(composerInput()) && document.activeElement === composerInput()),
+    onMoved: () => apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(followId), token).then(
+      (data) => { if (!posting.current && !cutGuard.current) refreshAfterAccept(data); return true; }, () => false) });
+  useEffect(() => (followDraft === null ? undefined : () => settleQuestion(false)), [followDraft]);
+  useEffect(() => () => settleWait(false), [questionBatch.key, taskState]);   // another answer, or this screen is gone
+  // The answers whose confirmation is still open do not outlive what they answer: another window may have gone on.
+  const questionAbout = questionBatch.key + "|" + taskState;
+  const confirmAbout = useRef("");
+  useEffect(() => { if (questionConfirm.current && confirmAbout.current !== questionAbout) setFollowDraft(null); }, [questionAbout]);
   const [unsent] = useState(() => consumeUnsentMessage(reopenId));
   useEffect(() => { if (unsent) { setFollowText(unsent); setFoundFirst({ kept: true }); } }, []);
   useEffect(() => (linkedId ? followChatLinks(linkedId, token, (links) => setChatLinks((shown) => ({ chatId: linkedId,
@@ -3129,7 +3151,8 @@ function SingleExecutorSession({
   const waitingText = launched && taskState === "needs_changes" && !busy && waitingTurns?.length > 1
     && waitingTurns[waitingTurns.length - 1].role === "user"
     && !chainRoundText(waitingTurns[waitingTurns.length - 1].text) ? waitingTurns[waitingTurns.length - 1].text : "";   // GUI5-T71: the request of a round is the review's own, not a message to send again
-  const resumeShown = resumeIssue || (waitingText ? { reason: "", text: waitingText } : null);
+  const liveIssue = resumeIssue && (!questionBatch.key || questionBatch.key === resumeIssue.answer) ? resumeIssue : null;   // GUI5-T80: another window may have gone on
+  const resumeShown = liveIssue || (waitingText ? { reason: "", text: waitingText } : null);
   // GUI5-T72: a review stopped after it gave the work back to its author for a round, and that step did not start: the request
   // of the round waits as the last turn. It is the review's, so it has its own button, whatever stopped the chain.
   const lastTurn = waitingTurns?.length > 1 ? waitingTurns[waitingTurns.length - 1] : null;
@@ -3137,6 +3160,7 @@ function SingleExecutorSession({
     && !reviewIsOpen(tracking.data?.chain) ? lastTurn.text : "";
   const canFollow = Boolean(launched) && taskState === "submitted" && !busy && !ready && followDraft === null && !resumeShown
     && Boolean(followKey) && factsFolder !== undefined && factsConnection !== undefined;   // UX-T16b: only a finished chat takes a follow-up
+  useEffect(() => { if (canFollow && questionWait.current) settleWait(sendQuestion(questionWait.current.message)); }, [canFollow]);   // GUI5-T80
 
   const updateTask = (value) => {
     onTaskChange(value);
@@ -3174,7 +3198,7 @@ function SingleExecutorSession({
   function edit() {
     setRoundCard(null);           // GUI5-T72: the request of a round is not the person's text: the box stays as it was
     if (followDraft !== null) {   // UX-T16b: a card closed without a follow-up gives the text back to the box
-      setFollowText(followDraft);
+      if (!questionConfirm.current) setFollowText(followDraft);   // GUI5-T80: the answers of a card wait in the card
       setFollowDraft(null);
     }
     backToBox();
@@ -3254,7 +3278,7 @@ function SingleExecutorSession({
       setTracking({ data: checking.beforeData, error: null });
       setRun(checking.beforeRun);
       setFollowSent(null);
-      setFollowText(checking.text);
+      if (!checking.fromCard) setFollowText(checking.text);
       setLaunchError(checking.error);
       setFollowReceipt(null);
     }
@@ -3326,8 +3350,10 @@ function SingleExecutorSession({
   // gives the text back to the box.
   // GUI5-T72: `round` is the request of a round («Apply the changes now»): refused, its text never goes to the box; the chat
   // reads the task again and, while the changes still wait, one sentence says why nothing started, next to the button.
-  async function postFollow(text, mode = "resume", acceptWarning = false, round = false) {
-    if (posting.current || !launched) return;
+  // GUI5-T80: `fromCard` are the answers of the question card, which keeps them: refused, they never go to the box. It answers
+  // true only when the server took the message.
+  async function postFollow(text, mode = "resume", acceptWarning = false, round = false, fromCard = false) {
+    if (posting.current || !launched) return false;
     posting.current = true;
     const taskId = launched.task_id;
     setRoundCard(null);
@@ -3352,7 +3378,7 @@ function SingleExecutorSession({
     try {
       const result = await launchRequest(
         executorLaunchBody(text, chatApp.executorId, chatApp.model, chatApp.effort, acceptWarning, "", "", { taskId, mode }));
-      if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return; }
+      if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return false; }
       followGate.current = null;
       setTracking({ data: result.status, error: null });
       if (result.limit) setLimitNotice(buildLimitNotice(result.limit, connections));
@@ -3361,23 +3387,24 @@ function SingleExecutorSession({
         setApplyIssue(result.launch?.outcome === "waiting_turn" ? t("new_session.apply_changes_no_place")
           : executorOutcomeText(result.launch?.outcome));
         announced.current = { id: taskId, state: "needs_changes" };
-        return;
+        return false;
       }
       setLaunched({ task_id: result.task_id, launch: result.launch });
       setFollowSent(null);
+      return true;
     } catch (failure) {
       const err = asError(failure);
-      if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return; }
+      if (leftChat.current) { publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId }); return false; }
       if (!round && err.cut) {
-        await checkCut({ kind: "follow", taskId, text, error: err, beforeData, beforeRun });
-        return;
+        await checkCut({ kind: "follow", taskId, text, error: err, beforeData, beforeRun, fromCard });
+        return false;
       }
       followGate.current = null;
       if (round) {
         const now = await apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token).catch(() => null);
         const data = now || beforeData;
         setTracking({ data, error: null });
-        if (data?.task?.state !== "needs_changes") return;             // it had started, or the work moved on: the chat shows it
+        if (data?.task?.state !== "needs_changes") return false;       // it had started, or the work moved on: the chat shows it
         setRun(beforeRun);
         const notice = err.details?.limit ? buildLimitNotice(err.details.limit, connections) : null;
         const cause = { executor_paused: "new_session.apply_changes_paused", executor_disabled: "new_session.apply_changes_off" }[err.details?.reason];
@@ -3386,15 +3413,15 @@ function SingleExecutorSession({
             ? t("new_session.accept_conflict") : errorText(err)));
         announced.current = { id: taskId, state: "needs_changes" };
         publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId });
-      } else if (err.code === "resume_unavailable") {
-        setResumeIssue({ reason: err.details?.reason || "unknown", text });
+      } else if (mode === "resume" && resumeRefused(err)) {
+        setResumeIssue({ reason: resumeRefused(err), text, fromCard, acceptWarning, answer: questionBatch.key });
         apiGet(EXECUTOR_STATUS_PATH + encodeURIComponent(taskId), token).then(
           (data) => setTracking({ data, error: null }), () => {});
       } else {
         setTracking({ data: beforeData, error: null });
         setRun(beforeRun);
         setFollowSent(null);
-        setFollowText(text);
+        if (mode === "resume" && !fromCard) setFollowText(text);   // a new session's text is saved with the task and its button stays
         if (err.code === "follow_up_busy") setFollowNotice("follow_up_busy");
         else if (err.code === "follow_up_not_ready") setFollowNotice("follow_up_not_ready");
         else {
@@ -3404,10 +3431,26 @@ function SingleExecutorSession({
         announced.current = { id: taskId, state: beforeData?.task?.state ?? null };
         publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: taskId });
       }
+      return false;
     } finally {
       posting.current = false;
       if (!leftChat.current && !cutGuard.current) setBusy(false);
     }
+  }
+
+  // GUI5-T80: the answers of the question card, by the same rules as a message of the box. It answers whether they were sent.
+  // The card may be answered before the box is ready (the folder and the app are still being read): then they wait for it.
+  function sendQuestion(message) {
+    if (posting.current || cutGuard.current || questionConfirm.current) return Promise.resolve(false);
+    if (followKey && (factsFolder === undefined || factsConnection === undefined)) {
+      return new Promise((settle) => { questionWait.current = { message, settle }; });
+    }
+    if (!canFollow) return Promise.resolve(false);
+    closeSwitch();
+    if (!confirmReasons.length) return postFollow(message, "resume", false, false, true);
+    setFollowDraft(message);
+    confirmAbout.current = questionAbout;
+    return new Promise((resolve) => { questionConfirm.current = resolve; });
   }
 
   // GUI5-T72: the button of a round that did not start. The folder and the app are read now, not as the page had them (the list
@@ -3462,7 +3505,11 @@ function SingleExecutorSession({
     }
     if (followDraft !== null) {   // UX-T16b: the card of a follow-up
       if (!followDraft.trim() || busy) return;
-      await postFollow(followDraft, "resume", chatApp.executorId === "antigravity_cli" && Boolean(factsConnection?.warning));
+      const settle = questionConfirm.current;   // GUI5-T80: the card hears how this click ended, not how a second one did
+      questionConfirm.current = null;
+      const sent = await postFollow(followDraft, "resume", chatApp.executorId === "antigravity_cli" && Boolean(factsConnection?.warning),
+        false, Boolean(settle));
+      settle?.(sent);
       return;
     }
     if (!ready || !canReview || busy) return;
@@ -3720,19 +3767,22 @@ function SingleExecutorSession({
   if (answer) {
     answerBubble = { id: "answer", role: "bot", className: "ns-executor-response", body: html`<p>${answer.summary}</p>
       <${ReportCard} key=${answer.ref} result=${answer} token=${token} />
-      <${AcceptOffer} key=${answer.ref + ":accept"} taskId=${followId} state=${taskState} token=${token} simple=${simple}
-        review=${tracking.data?.review || null} chain=${chain}
+      <${ChatQuestions} key=${answer.ref + ":questions"} batch=${questionBatch} app=${followAppName} stuck=${Boolean(liveIssue?.fromCard)} hidden=${followDraft !== null}
+        onSend=${sendQuestion} onWrite=${() => { settleWait(false); questionBatch.write(); closeSwitch(); setTimeout(() => composerInput()?.focus?.(), 0); }} />
+      <${AcceptOffer} key=${answer.ref + ":accept" + (questionBatch.recovered ? "-again" : "")} taskId=${followId} state=${taskState} token=${token} simple=${simple}
+        review=${tracking.data?.review || null} chain=${chain} hold=${questionBatch.hold}
         onRefresh=${refreshAfterAccept} renderExtra=${(authorTask, setReviewActive, plain) => html`<${ReviewOffer} key=${answer.ref + ":review"} task=${authorTask} onActive=${setReviewActive}
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}
           chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain} title=${request?.title || ""}
-          folder=${factsFolder} onReread=${rereadFacts} roundWaits=${Boolean(roundText)}
+          folder=${factsFolder} onReread=${rereadFacts} roundWaits=${Boolean(roundText)} hold=${questionBatch.hold}
           token=${token} simple=${simple} onRefresh=${refreshAfterAccept} />`} />` };
   }
   // UX-T16b: with the turns of the status, the chat draws the person's bubbles and the app's answers in order (the last answer
   // keeps the report card and the «Done» line); a status without turns is drawn as before.
   const turns = followUpTurns(tracking.data?.turns);
   const thread = [];
+  let notSent = false;                          // GUI5-T80: the last message was refused, so no line below speaks of a delivery
   if (turns) {
     const lastAnswer = turns.reduce((found, turn, index) => (turn.role === "bot" ? index : found), -1);
     turns.forEach((turn, index) => {
@@ -3748,10 +3798,15 @@ function SingleExecutorSession({
         : words && html`<p>${words}</p>`}${last && trackLine?.phase === "done" && html`<span class="ns-track-done">${trackLine.text}</span>`}` });
     });
     if (followSent && turns.length <= followSent.count) thread.push({ id: "follow-sent", role: "user", text: followSent.text });
+    // GUI5-T80: the app did not take the person's answer (it cannot go on with its session), so the chat does not leave it as sent.
+    notSent = Boolean(resumeShown) && questionBatch.asked && thread[thread.length - 1]?.role === "user";
+    if (notSent) {
+      thread.push({ id: "not-sent", role: "note", text: t("chat_questions.not_sent", { app: followAppName }) });
+    }
   } else {
     thread.push({ id: "task", role: "user", text: ownMessage(sentTask || task) });
   }
-  if (trackLine && !(turns && trackLine.phase === "done")) {
+  if (trackLine && !notSent && !(turns && trackLine.phase === "done")) {
     thread.push({ id: "track", role: "bot", className: "ns-track" + (trackLine.phase === "failed" ? " ns-track-failed" : ""),
       body: html`<span class="ns-track-state" key=${trackLine.phase + (trackLine.step || "")}>${trackLine.announce || trackLine.text}</span>${trackLine.announce
         ? html`<span class="ns-track-tokens" aria-hidden="true">${trackLine.text.slice(trackLine.announce.length)}</span>` : null}${trackStarted !== null
@@ -3764,7 +3819,7 @@ function SingleExecutorSession({
   }
   // The plain «Status» and «Last attempt» lines a failed (or paused) run showed in simple mode stay, as a small bubble
   // under the app's (advanced mode has them in the card): only the session links and «waiting for the session» moved.
-  if (simple && launched && ["failed", "other"].includes(trackLine?.phase) && (tracking.data?.task || attemptOutcome)) {
+  if (simple && launched && !notSent && ["failed", "other"].includes(trackLine?.phase) && (tracking.data?.task || attemptOutcome)) {
     thread.push({ id: "detail", role: "bot", className: "ns-track-detail", body: html`
       ${tracking.data?.task && trackLine.phase !== "other" && html`<span class="ns-track-line">${t("new_session.status")}: ${executorTaskStateText(tracking.data.task)}</span>`}
       ${attemptOutcome && html`<span class="ns-track-line">${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</span>`}` });
@@ -3825,9 +3880,9 @@ function SingleExecutorSession({
     ${outgoing && html`<${ContinuedNote} link=${outgoing} nameOf=${linkedName} />`}
     ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}
     ${resumeShown && html`<div class="ns-msg ns-bot notice ns-follow-resume" role="status">
-      <p>${t(resumeReasonKey(resumeShown.reason))}</p>
+      <p>${t(resumeReasonKey(resumeShown.reason), { app: followAppName })}</p>
       <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "follow-resume" })}
-        onClick=${() => postFollow(resumeShown.text, "new_session", false)}>${t("new_session.follow_up_new_session")}</button>
+        onClick=${() => postFollow(resumeShown.text, "new_session", Boolean(resumeShown.acceptWarning))}>${t("new_session.follow_up_new_session")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="follow-resume" />
     </div>`}
     ${roundText && !roundCard && html`<div class="ns-msg ns-bot notice ns-apply">
@@ -3915,8 +3970,8 @@ function SingleExecutorSession({
     ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
     ${foundFirst?.kept && followText && !switchCard && html`<p class="ns-cut-first muted small" role="status">${t("new_session.cut_first_sent")}</p>`}
     ${switchCard ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${canFollow || foundFirst?.kept ? followText : task} onTask=${(value) => { if (canFollow) setFollowText(value); else { if (!value) retryLaunch.current = null; updateTask(value); edit(); } }}
-      onSubmit=${send} disabled=${canFollow ? false : ready || busy || Boolean(launched) || followDraft !== null}
-      label=${t("new_session.task")} placeholder=${canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
+      onSubmit=${send} disabled=${canFollow ? questionBatch.locked : ready || busy || Boolean(launched) || followDraft !== null}
+      label=${t("new_session.task")} placeholder=${questionBatch.locked ? t("chat_questions.locked") : canFollow ? t("new_session.follow_up_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
       rows=${5} maxLength=${canFollow ? FOLLOW_UP_MAX : 4000} executorActive=${true}
       mode="single" onMode=${onMode} folderControl=${foundFirst ? null : folderControl} folderBlocked=${folderBlocked}
       officeControl=${officeControl} modelControl=${asServerHas && !choiceParts.length ? null : executorControl}
@@ -3924,7 +3979,7 @@ function SingleExecutorSession({
       project=${project} projects=${projects} onProject=${onProject}
       showProject=${false} onExecutor=${() => { if (simple && onBack) onBack(); }} onForm=${onForm} allowExecutor=${!reopenId && (!simple || Boolean(onBack))} allowForm=${!reopenId}
       sendControl=${canFollow
-        ? html`<${ComposerSendButton} type="submit" disabled=${!followText.trim() || followText.length > FOLLOW_UP_MAX}
+        ? html`<${ComposerSendButton} type="submit" disabled=${questionBatch.locked || !followText.trim() || followText.length > FOLLOW_UP_MAX}
           label=${t("new_session.send")} topic="chat.executor_launch" />`
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}

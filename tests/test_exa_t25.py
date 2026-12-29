@@ -172,17 +172,17 @@ def test_questions_without_text_or_with_fewer_than_two_valid_options_are_discard
     assert normalize_questions(bad) == []
 
 
-def test_empty_questions_field_is_kept_while_absent_questions_field_is_omitted():
+def test_questions_none_of_which_could_be_read_stay_as_an_empty_list_and_no_questions_leave_no_field():
     absent = _validate(RESULT)
     assert "questions" not in absent
 
-    explicit_empty = _validate({**RESULT, "questions": []})
-    assert "questions" in explicit_empty and explicit_empty["questions"] == []
+    for nothing in ([], None):                 # an app that fills every field although it asks nothing
+        assert "questions" not in _validate({**RESULT, "questions": nothing})
 
     all_discarded = _validate({**RESULT, "questions": [{"question": "¿Cuál?", "options": ["Una"]}]})
     assert "questions" in all_discarded and all_discarded["questions"] == []
 
-    malformed_type = _validate({**RESULT, "questions": None})
+    malformed_type = _validate({**RESULT, "questions": "Which one?"})
     assert "questions" in malformed_type and malformed_type["questions"] == []
 
 

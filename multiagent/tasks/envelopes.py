@@ -509,7 +509,8 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
     for field, value in expected.items():
         if field in data and data[field] != value:
             raise EnvelopeError(field, f"{field} {data[field]!r} does not match the task ({value!r})")
-    questions = normalize_questions(data["questions"]) if "questions" in data else None
+    # Nothing sent ([] or null) is no question at all; [] is kept only for questions that were sent and none could be read.
+    questions = normalize_questions(data["questions"]) if data.get("questions") else None
     if questions is not None and _scan_secrets(canonical_json(questions).decode("utf-8")):
         raise EnvelopeError("questions", "questions hold text that looks like a secret")
     result = {

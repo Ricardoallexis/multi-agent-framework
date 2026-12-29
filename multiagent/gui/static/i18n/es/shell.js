@@ -600,6 +600,30 @@ export default {
       "Si ahora no puede empezar, el chat dice por qué y el botón se queda. Cuando el autor termine, decides o pides otra revisión."
     ]
   },
+  "help.chat.questions_write": {
+    "title": "Contestar con un mensaje",
+    "hint": "Cierra las preguntas y escribe tu respuesta en el cuadro del chat.",
+    "more": [
+      "Úsalo si ninguna de las opciones dice lo que quieres contestar.",
+      "La app y su carpeta siguen iguales, y no se envía nada hasta que presionas Enviar."
+    ]
+  },
+  "help.chat.questions_back": {
+    "title": "Volver a las preguntas",
+    "hint": "Deja la respuesta escrita y muestra otra vez las preguntas con sus opciones.",
+    "more": [
+      "Lo que ya habías elegido sigue ahí.",
+      "Lo que escribiste en el cuadro también se queda, y no se envía nada hasta que presionas Enviar."
+    ]
+  },
+  "help.chat.questions_retry": {
+    "title": "Intentar otra vez",
+    "hint": "Revisa otra vez si la app te preguntó algo sobre esta respuesta.",
+    "more": [
+      "Solo lee lo que la app ya contestó: no lanza nada ni gasta cuota.",
+      "Mientras no se sepa, el chat no ofrece aceptar la respuesta ni pedir una revisión. Sí puedes escribirle a la app."
+    ]
+  },
   "help.chat.context_card": {
     "title": "Contexto de este chat",
     "hint": "Qué apps usa este chat, qué hace cada una ahora y su cuota.",

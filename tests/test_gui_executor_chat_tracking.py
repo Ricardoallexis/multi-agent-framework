@@ -242,6 +242,8 @@ CLOCK = r"""
       run.gets.push(Date.now());
       return Date.now() - run.clicked < appearsAt ? refuse(404, "not_found") : reply(run.status);
     };
+    api.routes["GET /gui/api/tasks/" + run.taskId] = () => reply({ task_id: run.taskId, attempt: 1,   // GUI5-T80: it asks nothing
+      state: (run.answered || run.status).task.state, result: { attempt: 1 } });
     await pause(150);                                     // the poll and the clock are in place
     return run;
   };
@@ -250,6 +252,7 @@ CLOCK = r"""
       attempts: [{ outcome: "submitted", created_at: iso(run.clicked + 10000), ...(usage ? { usage } : {}) }] }),
     latest_result: summary ? { summary, attempt: 1, ref: "result://" + run.taskId + "/1" } : null });
   const answer = async (run, status, outcome = "submitted") => {
+    run.answered = status;
     run.release(reply({ task_id: run.taskId, launch: { outcome }, status }));
     await waitFor(() => Boolean(byClass(run.root, "ns-executor-tracking")), "the POST's answer");
     await pause(150);
