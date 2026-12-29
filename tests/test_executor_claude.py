@@ -155,9 +155,18 @@ def test_model_is_optional_and_limits_are_added_only_when_configured(workdir):
                        *READ_TAIL, "--max-turns", "12", "--max-budget-usd", "0.50"]
 
 
-def test_effort_never_reaches_argv(workdir):
-    argv = ClaudeAdapter().build_command(make_request(workdir, effort="max"))
-    assert "--effort" not in argv and "max" not in argv
+@pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
+def test_the_effort_goes_after_the_model_in_a_new_session_and_in_a_resume(workdir, effort):
+    request = make_request(workdir, effort=effort)
+    head = ["claude", "-p", "--output-format", "json", "--model", "claude-sonnet-5-5", "--effort", effort]
+    assert ClaudeAdapter().build_command(request) == [*head, "--session-id", SID, *READ_TAIL]
+    assert ClaudeAdapter().build_resume_command(request, SID) == [*head, "--resume", SID, *READ_TAIL]
+
+
+@pytest.mark.parametrize("effort", ["ultracode", "ultra", "HIGH", "", "high --model x", 3])
+def test_another_effort_is_refused_before_anything_starts(workdir, effort):
+    with pytest.raises(process.ProcessLaunchError):
+        ClaudeAdapter().build_command(make_request(workdir, effort=effort))
 
 
 def test_argv_never_holds_prompt_text_or_the_envelope(workdir):
@@ -429,7 +438,7 @@ def _bundled_declaration(tmp_path: Path) -> dict:
     return dict(validate_executor_config(catalog.executor_routing)["executors"]["claude_cli"])
 
 
-def test_describe_reflects_the_catalog_and_keeps_effort_unknown(tmp_path, monkeypatch):
+def test_describe_reflects_the_catalog(tmp_path, monkeypatch):
     def refuse(*args, **kwargs):
         raise AssertionError("describe must not start a process")
     monkeypatch.setattr(process, "run", refuse)
@@ -441,10 +450,8 @@ def test_describe_reflects_the_catalog_and_keeps_effort_unknown(tmp_path, monkey
     assert descriptor.noninteractive_launch.status is SupportState.SUPPORTED
     assert "--resume <id>" in descriptor.resume.values and descriptor.blocks_when_open.status is SupportState.UNSUPPORTED
     assert "target:claude --desktop --resume <id>" in descriptor.open_in_app.values
-    assert descriptor.effort_support.status is SupportState.UNKNOWN and descriptor.quota_signal.status is SupportState.UNKNOWN
-    declaration["effort_support"] = {"status": "supported", "source": "s", "provenance": "operator_test",
-                                     "scope": "claude_cli", "observed_at": "2026-10-11", "values": ["high"]}
-    assert ClaudeAdapter().describe(declaration).effort_support.status is SupportState.UNKNOWN
+    assert descriptor.effort_support.values == frozenset(claude.EFFORT_LEVELS)
+    assert descriptor.model_support.status is SupportState.UNKNOWN and descriptor.quota_signal.status is SupportState.UNKNOWN
 
 
 def test_registry_resolves_the_adapter_and_a_disabled_declaration_still_wins(tmp_path):
@@ -454,7 +461,7 @@ def test_registry_resolves_the_adapter_and_a_disabled_declaration_still_wins(tmp
     assert registry.resolve("claude_cli") is adapter
     descriptor = registry.get("claude_cli")
     assert descriptor.adapter_id == "claude_cli" and descriptor.provenance == "adapter_declaration"
-    assert descriptor.enabled is False and descriptor.effort_support.status is SupportState.UNKNOWN
+    assert descriptor.enabled is False and descriptor.effort_support.status is SupportState.SUPPORTED
     automatic = ExecutorRegistry({"version": 1, "executors": {"claude_cli": {**declaration, "enabled": True,
                                                                               "mode": "automatic"}}}, [adapter])
     assert automatic.get("claude_cli").enabled is True and automatic.get("claude_cli").mode == "automatic"
@@ -525,10 +532,12 @@ def test_environment_is_scrubbed_of_claude_and_anthropic_variables(fake, workdir
     assert env[NO_CURRENT_DIR_VARIABLE.upper()] == "1" and env["MAF_PLAIN_VARIABLE"] == "kept"
 
 
-def test_effort_is_ignored_with_a_note(fake, workdir):
+def test_the_effort_reaches_the_app_and_none_leaves_the_app_its_own(fake, workdir):
     result = fake.adapter().launch(make_request(workdir, effort="high"))
-    assert result.status is RunStatus.COMPLETED and result.notes == (claude.EFFORT_NOTE,)
-    assert "--effort" not in fake.calls()[0]["argv"]
+    fake.adapter().launch(make_request(workdir))
+    assert result.status is RunStatus.COMPLETED and result.notes == ()
+    first, second = (call["argv"] for call in fake.calls())
+    assert first[first.index("--effort") + 1] == "high" and "--effort" not in second
 
 
 def test_configured_limits_reach_the_fake(fake, workdir):

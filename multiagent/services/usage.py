@@ -68,6 +68,7 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -310,7 +311,9 @@ class UsageServices:
         self._agy_cache: tuple[float, datetime | None, tuple[sources.AgyLimit, ...], tuple[str, ...]] | None = None
         self._agy_lock = threading.RLock()
         self.claude_runner = live_quota.read_claude_live
-        self.codex_runner = live_quota.read_codex_live
+        # EXA-T27: ``{model: levels}`` as the installed Codex lists them, kept from the last visit that got the list ({} before).
+        self.codex_models: dict[str, tuple[str, ...]] = {}
+        self.codex_runner = partial(live_quota.read_codex_live, on_models=self._keep_codex_models)
         self.copilot_runner = live_quota.read_copilot_live
         self._claude_live_lock = threading.Lock()
         self._codex_live_lock = threading.Lock()
@@ -319,6 +322,9 @@ class UsageServices:
         self._codex_live_cache = None
         self._copilot_live_cache = None
         self._announced: set[str] = set()   # budget alerts already written as events (a cache: the events are the truth)
+
+    def _keep_codex_models(self, models: dict[str, tuple[str, ...]]) -> None:
+        self.codex_models = dict(models)
 
     # --- the engine (USO-T04) -------------------------------------------------------
 

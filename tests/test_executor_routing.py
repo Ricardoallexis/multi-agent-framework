@@ -5,8 +5,7 @@
 A priced fake catalog and fake executors: nothing is launched (``launch`` is replaced by a recorder that keeps the
 ``ExecutorLaunchRequest`` it was given), so no real Claude, Codex or Copilot ever starts. The adapters' own request
 checks (``build_command``) are the real ones. Covers: model and effort from the economic profile reach the launch
-request, an effort or model the executor does not declare is dropped with a reason (Claude's effort is unknown, so it
-is never sent), Copilot never receives a Claude model, the caller's values always win, the assignment preview shows the
+request, an effort or model the executor does not declare is dropped with a reason, Copilot never receives a Claude model, the caller's values always win, the assignment preview shows the
 same selection for each executor, and the evidence of the choice is recorded on the attempt.
 """
 from __future__ import annotations
@@ -348,17 +347,17 @@ def test_an_executor_with_unknown_effort_support_never_receives_an_effort(tmp_pa
     assert out["selection"]["notes"] == ["effort_not_sent: executor_effort_support_unknown"]
 
 
-def test_claude_effort_stays_unknown_and_is_never_sent(tmp_path):
+def test_the_effort_of_a_profile_is_not_sent_to_claude_when_its_declaration_does_not_list_it(tmp_path):
     world = make_world(tmp_path, ["claude_cli"])
     descriptor = world.services.executors.registry.get("claude_cli")
-    assert descriptor.effort_support.status is SupportState.UNKNOWN              # the adapter never declares it
+    assert descriptor.effort_support.status is SupportState.UNKNOWN              # this declaration says nothing about it
 
     out = run(world)
 
     (request,) = world.adapters["claude_cli"].requests
     assert request.model == "claude-haiku-5" and request.effort is None
     assert out["selection"]["notes"] == ["effort_not_sent: executor_effort_support_unknown"]
-    # An effort the caller names is still handed over (the Claude adapter then ignores it and says so).
+    # An effort the caller names is still handed over, and the adapter passes it.
     explicit = world.services.executors.run_task("T2", "claude_cli", effort="high")
     assert explicit["effort"] == "high" and explicit["selection"]["effort_source"] == SOURCE_USER
 

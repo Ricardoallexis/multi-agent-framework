@@ -11,9 +11,19 @@ They are declared **disabled by default**. A person turns one on with **Activar*
 
 `ExecutorServices.run_task` accepts an explicit model and effort, or can take them from the selected assignment
 profile's routing decision. Explicit caller values take precedence. A profile value is sent only when the executor's
-catalog evidence declares support for it. Unknown support does not become an assertion of support: Claude effort is
-currently unknown and is not sent from a profile. A value explicitly supplied by a caller remains visible in the
+catalog evidence declares support for it. Unknown support does not become an assertion of support: a value the
+catalog says nothing about is not sent from a profile. A value explicitly supplied by a caller remains visible in the
 attempt record, while an adapter may report that it did not use that value.
+
+**Effort levels.** Claude Code takes `--effort` with `low`, `medium`, `high`, `xhigh` or `max` (each one answered a short
+real run with Claude Code 2.1.346); a model without the level takes the closest one below by itself. An older Claude Code
+that does not know `--effort` refuses the run: update it. Codex takes `-c model_reasoning_effort=<level>` and Copilot
+`--effort`. In Antigravity the level is part of the model name.
+
+**Models of Codex.** The menus show the models and levels that the installed Codex lists itself (`model/list` of
+`codex app-server`), read in the same visit that reads its quota: no model is called and no quota is spent. Until the
+first reading, or if it fails, the menus show what the catalog declares. Only model and level names are kept, in memory.
+A model Codex lists and the catalog does not is launched as one named by the person.
 
 **Copilot needs a model.** A Copilot CLI launch or resume without a model is refused with `model_required` before any
 command line or prompt file is built, so Copilot never falls back to its own default model (which can be a Claude
@@ -625,7 +635,7 @@ python scripts/check_executor_pins.py --manifest pins-copy.yaml --observed obser
 controls the framework's process boundary to return timeout, cancellation, and quota outcomes. The cases compare the
 shared service behavior across all three apps for result handling, assignment-profile model/effort inheritance, caller
 model/effort overrides, absent usage, session provenance, recent app opens, and failure handling. They also check the
-app-specific model and effort flags, including omission of Claude effort while its support remains unknown. The
+app-specific model and effort flags. The
 adapter-specific test modules cover additional command construction and parsing details.
 `tests/test_executor_antigravity.py` drives the Antigravity adapter with a fake `agy` in the same way: notice, kill
 switch, quota floors, one run at a time, `stream-json` usage, empty answers, timeouts and credentials.

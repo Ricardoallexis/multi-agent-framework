@@ -602,8 +602,8 @@ def test_without_a_decision_model_and_effort_stay_as_given(world):
     out = world.services.executors.run_task("T1", "claude_cli", "claude-opus-4-1", "high")
     assert (out["model"], out["effort"]) == ("claude-opus-4-1", "high")
     (call,) = world.fake.calls("claude")
-    assert call["argv"][call["argv"].index("--model") + 1] == "claude-opus-4-1" and "--effort" not in call["argv"]
-    assert any("effort ignored" in note for note in out["notes"])
+    assert call["argv"][call["argv"].index("--model") + 1] == "claude-opus-4-1"
+    assert call["argv"][call["argv"].index("--effort") + 1] == "high"
 
 
 def test_evidence_of_unsupported_models_and_efforts_refuses_them(tmp_path):

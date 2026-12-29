@@ -119,14 +119,10 @@ def make_world(root: Path) -> SimpleNamespace:
               "profiles": {}, "operator_boundary": {"operator_id": "ops", "authorized_aliases": [],
               "claim_actor_alias": "ops", "operator_grants": [], "alias_grants": {}}}
     for executor_id, kind in CASES:
-        support_effort = _support(executor_id, ["high"]) if kind != "claude" else {
-            "status": "unknown", "source": "test", "provenance": "synthetic", "scope": executor_id,
-            "observed_at": "2026-10-11", "values": None,
-        }
         config["executors"][executor_id] = {
             "surface": executor_id, "adapter_id": executor_id, "enabled": True,
             "model_support": _support(executor_id, [f"{kind}-model"]),
-            "effort_support": support_effort,
+            "effort_support": _support(executor_id, ["high"]),
         }
     adapters = {
         "claude_cli": ClaudeAdapter(command=fake.command("claude")),
@@ -187,12 +183,7 @@ def test_each_app_uses_the_requested_model_effort_and_unknown_usage_is_preserved
     out = world.services.executors.run_task("T1", executor_id, model=f"{kind}-model", effort="high")
     assert out["outcome"] == "submitted" and out["usage"] is None
     assert out["model"] == f"{kind}-model"
-    # Claude does not support effort; the service keeps its established drop-and-note behavior.
-    if kind == "claude":
-        assert out["effort"] == "high" and "--effort" not in out["command"]["argv"]
-        assert any("effort" in note for note in out["notes"])
-    else:
-        assert out["effort"] == "high"
+    assert out["effort"] == "high"
     event = next(e for e in world.services.tasks.events(task_id="T1")
                  if e["type"] == "executor.routing_selected")
     assert event["payload"]["model_source"] == "user"
@@ -201,10 +192,8 @@ def test_each_app_uses_the_requested_model_effort_and_unknown_usage_is_preserved
     assert argv[argv.index(model_flag) + 1] == f"{kind}-model"
     if kind == "codex":
         assert "-c" in argv and "model_reasoning_effort=high" in argv
-    elif kind == "copilot":
-        assert argv[argv.index("--effort") + 1] == "high"
     else:
-        assert "--effort" not in argv
+        assert argv[argv.index("--effort") + 1] == "high"
 
 
 @pytest.mark.parametrize("executor_id,kind", CASES)
@@ -236,14 +225,11 @@ def test_assignment_profile_values_reach_each_adapter_without_caller_overrides(w
         "ops", "agent:verified", grants=frozenset(), provenance="synthetic", verified=True))
 
     assert out["outcome"] == "submitted" and out["selection"]["model_source"] == "profile"
-    assert out["selection"]["effort_source"] == (None if kind == "claude" else "profile")
+    assert out["selection"]["effort_source"] == "profile"
     argv = out["command"]["argv"]
     model_flag = "-m" if kind == "codex" else "--model"
     assert argv[argv.index(model_flag) + 1] == f"{kind}-model"
-    if kind == "claude":
-        assert "--effort" not in argv
-        assert "executor_effort_support_unknown" in " ".join(out["selection"]["notes"])
-    elif kind == "codex":
+    if kind == "codex":
         assert "-c" in argv and "model_reasoning_effort=high" in argv
     else:
         assert argv[argv.index("--effort") + 1] == "high"

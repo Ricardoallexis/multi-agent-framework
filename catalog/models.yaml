@@ -292,8 +292,10 @@ executor_routing:
     # 2026-12-09) also lists the levels each CLI documents, with no probe and no quota spent: codex `ultra` and
     # copilot `low` were observed in real runs (operator_test, kept in the source text); the other levels are
     # vendor_docs. A level the catalog accepts can still be refused by one model at run time (a failed run, not a 409).
-    # Claude model/effort stay unknown (no model ID or effort value was recorded). quota_signal and terms
-    # were not probed and stay unknown. blocks_when_open: "supported" = the app blocks writes while open.
+    # EXA-T27 (2026-12-29): Claude takes the five levels of --effort; each one answered a short real run. Its model stays
+    # unknown (the menus offer the short names of the adapter). Codex says by itself which models and levels it has (codex
+    # app-server, model/list): the menus show that list, and the values below are what they show until it is read.
+    # quota_signal and terms were not probed and stay unknown. blocks_when_open: "supported" = the app blocks writes while open.
     codex_cli:
       surface: codex_cli
       version: "1"
@@ -309,7 +311,7 @@ executor_routing:
       allowed_data_classes: null
       execution_modes: null
       model_support: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["gpt-6.1-sol"]}
-      effort_support: {status: supported, source: "ultra: P-384 #385/#387/#389/#390 (operator_test, 2026-10-10); low, medium, high, xhigh: Codex documented model_reasoning_effort levels, passed by the adapter as -c model_reasoning_effort=<level> (vendor_docs, read 2026-12-09, documented and NOT probed: a real per-model probe is pending; `codex --help` does not list them)", provenance: vendor_docs, scope: codex_cli, observed_at: "2026-12-09", values: ["low", "medium", "high", "xhigh", "ultra"]}
+      effort_support: {status: supported, source: "ultra: P-384 #385/#387/#389/#390 (operator_test, 2026-10-10); max: listed by the app itself (`codex app-server` model/list 0.172.0, 2026-12-29); low, medium, high, xhigh: Codex documented model_reasoning_effort levels, passed by the adapter as -c model_reasoning_effort=<level> (vendor_docs, read 2026-12-09, documented and NOT probed: a real per-model probe is pending; `codex --help` does not list them)", provenance: vendor_docs, scope: codex_cli, observed_at: "2026-12-09", values: ["low", "medium", "high", "xhigh", "max", "ultra"]}
       noninteractive_launch: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["codex exec --json"]}
       structured_output: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["--json"]}
       session_store: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: codex_cli, observed_at: "2026-10-10", values: ["~/.codex/sessions/**/rollout-*.jsonl"]}
@@ -333,7 +335,7 @@ executor_routing:
       allowed_data_classes: null
       execution_modes: null
       model_support: {status: unknown}
-      effort_support: {status: unknown}
+      effort_support: {status: supported, source: "claude --help 2.1.346 (--effort low, medium, high, xhigh, max); each level answered a short read-only run", provenance: operator_test, scope: claude_cli, observed_at: "2026-12-29", values: ["low", "medium", "high", "xhigh", "max"]}
       noninteractive_launch: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: claude_cli, observed_at: "2026-10-10", values: ["claude -p --output-format json"]}
       structured_output: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: claude_cli, observed_at: "2026-10-10", values: ["--output-format json"]}
       session_store: {status: supported, source: "P-384 #385/#387/#389/#390", provenance: operator_test, scope: claude_cli, observed_at: "2026-10-10", values: ["~/.claude/projects/**/<id>.jsonl"]}

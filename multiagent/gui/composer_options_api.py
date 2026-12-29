@@ -8,10 +8,12 @@ from typing import Any
 
 from fastapi import APIRouter, Query
 
+from ..executors import effort_levels
 from ..services.connections import ConnectionServices
 
 _PICKER_EXECUTOR_IDS = {"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"}
 _MODEL_REQUIRED_EXECUTOR_IDS = frozenset({"copilot_cli"})
+LISTED = "listed"                     # EXA-T27: the app itself says that it has this model, or that the model takes this level
 
 
 def _executor_status_by_id(executors) -> dict[str, Mapping[str, Any]] | None:
@@ -34,7 +36,7 @@ def _executor_available(
         return False
     if row.get("available") is True:
         return True
-    if models or row.get("surface") == "recipe_cli" or row.get("effort_refused"):
+    if models or row.get("surface") == "recipe_cli" or (row.get("effort_refused") and not row.get("efforts")):
         return False
     if status_row is None or status_row.get("available") is not True:
         return False
@@ -48,17 +50,60 @@ def _suggested_models(executors, executor_id: Any) -> list[str]:
     return [name for name in names if isinstance(name, str)] if isinstance(names, (tuple, list)) else []
 
 
+def live_app_models(services) -> dict[str, Mapping[str, tuple[str, ...]]]:
+    """EXA-T27: ``{executor: {model: levels}}`` the installed apps gave in their last quota visit. Nothing is asked here."""
+    models = getattr(getattr(services, "usage", None), "codex_models", None)
+    return {"codex_cli": models} if isinstance(models, Mapping) and models else {}
+
+
+def _declared(executors, executor_id: Any, field: str) -> frozenset[str]:
+    """The closed list the catalog declares for ``field`` of an app (empty when it declares none)."""
+    get = getattr(getattr(executors, "registry", None), "get", None)
+    values = getattr(getattr(get(executor_id), field, None), "values", None) if callable(get) and executor_id else None
+    return frozenset(values or ())
+
+
+def _with_live_models(executors, item: dict[str, Any], listed: Mapping[str, tuple[str, ...]]) -> None:
+    """Show the models and levels the app itself lists, in its order, instead of the ones the catalog remembers.
+
+    * A model the app refused in this version is not offered; a model of the catalog that the app no longer lists, neither.
+    * A name a person typed stays after them, with the state it had.
+    * ``model_efforts`` is ``{model: [levels]}``: only levels the catalog lets through and the model did not refuse."""
+    executor_id = item.get("executor_id")
+    refused_models, refused = set(item.get("model_refused") or ()), item.get("effort_refused") or {}
+    names = [name for name in listed if name not in refused_models]
+    if not names:
+        return
+    catalog = _declared(executors, executor_id, "model_support")
+    accepted = _declared(executors, executor_id, "effort_support")
+    states = dict(item.get("model_states") or {})
+    typed = [name for name in item.get("models") or () if name not in listed and name not in catalog]
+    efforts = {name: [level for level in listed[name] if level in accepted and level not in refused.get(name, ())]
+               for name in names}
+    offered = {level for levels in efforts.values() for level in levels}
+    level_states = item.get("effort_states") or {}
+    item["models"] = [*names, *typed]
+    item["model_states"] = {**{name: LISTED for name in names}, **{name: states[name] for name in typed if name in states}}
+    item["model_efforts"] = efforts
+    item["efforts"] = sorted(offered | set(item.get("efforts") or ()))
+    item["effort_states"] = {
+        level: LISTED if level in offered and level_states.get(level) != effort_levels.CHECKED
+        else level_states.get(level, effort_levels.UNVERIFIED) for level in item["efforts"]}
+
+
 def composer_executor_options(
     executors,
     *,
     connection_rows: Iterable[Mapping[str, Any]] | None = None,
     status_by_id: Mapping[str, Mapping[str, Any]] | None = None,
+    live_models: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
 ) -> dict[str, Any]:
     """Return composer executor choices; an empty model list does not block an app that is on and not paused.
 
     With ``connection_rows`` the app must also be connected in them; a row nobody measured yet is not a connection.
     Without them the choice says nothing about the connection: the page that asks reads ``/gui/api/connections`` too.
     ``own_model`` says that the app also works with the model set in the app itself, and a new chat starts with that one.
+    ``live_models`` are the ones the apps gave (``live_app_models``); an app without an entry shows what the catalog declares.
     """
     if executors is None:
         return {"executors": []}
@@ -79,6 +124,8 @@ def composer_executor_options(
         if item["available"] and not item.get("models"):
             item["models"] = _suggested_models(executors, executor_id)
             item["own_model"] = bool(item["models"])
+        if (live_models or {}).get(executor_id):
+            _with_live_models(executors, item, live_models[executor_id])
         options.append(item)
     return {"executors": options}
 
@@ -114,7 +161,7 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
     by_id = {
         row["executor_id"]: row
         for row in composer_executor_options(
-            executors, connection_rows=rows, status_by_id=statuses
+            executors, connection_rows=rows, status_by_id=statuses, live_models=live_app_models(services)
         )["executors"]
     }
     options = []
@@ -148,10 +195,12 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
             "missing_step": missing_step, "quota": row.get("quota"),
             "warning": row.get("warning"), "models": evidence.get("models", []),
             "efforts": evidence.get("efforts", []),
-            # EXA-T20b: ``{level: checked|unverified}`` and ``{model: [levels the app refused with it]}``.
+            # EXA-T27: ``{model: [levels]}`` when the app itself says which levels each model has; else ``efforts`` is for all.
+            "model_efforts": evidence.get("model_efforts", {}),
+            # EXA-T20b: ``{level: checked|unverified|listed}`` and ``{model: [levels the app refused with it]}``.
             "effort_states": evidence.get("effort_states", {}),
             "effort_refused": evidence.get("effort_refused", {}),
-            # EXA-T20d: ``{model: checked|unverified}`` and ``[models the app refused in its current version]``.
+            # EXA-T20d: ``{model: checked|unverified|listed}`` and ``[models the app refused in its current version]``.
             "model_states": evidence.get("model_states", {}),
             "model_refused": evidence.get("model_refused", []),
         }

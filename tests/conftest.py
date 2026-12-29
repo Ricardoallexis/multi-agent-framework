@@ -44,7 +44,7 @@ def _no_real_live_quota(monkeypatch):
     from types import SimpleNamespace
     from multiagent.services import usage
 
-    def unread(_executable, _now):
+    def unread(_executable, _now, **_kwargs):
         return None, "source_unavailable: not read in tests"
     monkeypatch.setattr(usage, "live_quota", SimpleNamespace(
         read_claude_live=unread, read_codex_live=unread, read_copilot_live=unread))

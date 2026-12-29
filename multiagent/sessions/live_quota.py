@@ -8,19 +8,22 @@ import math
 import re
 import tempfile
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from ..executors import limits, process
+from ..executors import effort_levels, limits, process
 from .usage_sources import (CopilotQuota, FIVE_HOUR, PlanObservation, RateWindow, RESET_APP_EPOCH, RESET_NONE,
                             WEEKLY, parse_instant)
 
 TIMEOUT_SECONDS = 8.0
 MAX_OUTPUT_BYTES = 64 * 1024
 MAX_MESSAGES = 64
+CODEX_OUTPUT_BYTES = 256 * 1024      # the list of models is one line of about 1 KB per model
+CODEX_MODELS_WAIT_SECONDS = 2.0      # once the quota is known, how much longer the list of models may take
+MAX_CODEX_MODELS = 40
 _PLAN = re.compile(r"[A-Za-z0-9_-]{1,32}\Z")
 CLAUDE_USAGE_MIN_VERSION = (2, 1, 346)  # checked against Claude Code 2.1.346 (verified to run /usage locally)
 CLAUDE_TOTAL_SECONDS = 11.0  # both calls together: the apps' screen waits 12 s for every quota (connections.APP_TIME_LIMIT_SECONDS)
@@ -156,17 +159,42 @@ def _stopped_at_the_end() -> Iterator[list[process.ProcessHandle]]:
                 pass
 
 
-def read_codex_live(executable: str, now: datetime) -> tuple[PlanObservation | None, str | None]:
-    """Keep stdin open through both app-server requests; always stop the child we started."""
+def parse_codex_models(message: object) -> dict[str, tuple[str, ...]]:
+    """EXA-T27: ``{model: (effort levels,)}`` from the app server's ``model/list``, in the app's order; ``{}`` when unreadable.
+
+    Only names that have the shape of a model and of a level are kept: no description, no message, no account data."""
+    result = message.get("result") if isinstance(message, Mapping) else None
+    rows = result.get("data") if isinstance(result, Mapping) else None
+    models: dict[str, tuple[str, ...]] = {}
+    for row in rows if isinstance(rows, list) else ():
+        name = row.get("model") if isinstance(row, Mapping) else None
+        if not effort_levels.valid_model_shape(name) or row.get("hidden") is True or name in models:
+            continue
+        efforts = row.get("supportedReasoningEfforts")
+        levels = [item.get("reasoningEffort") for item in efforts if isinstance(item, Mapping)] if isinstance(efforts, list) else []
+        models[name] = effort_levels.valid_levels(levels) or ()
+        if len(models) == MAX_CODEX_MODELS:
+            break
+    return models
+
+
+def read_codex_live(executable: str, now: datetime,
+                    on_models: Callable[[dict[str, tuple[str, ...]]], None] | None = None,
+                    ) -> tuple[PlanObservation | None, str | None]:
+    """Keep stdin open through the app-server requests; always stop the child we started.
+
+    With ``on_models`` the same visit also asks which models the app has and hands them over, even if the quota cannot be
+    read. A missing list never costs the quota: once the quota is known the list has ``CODEX_MODELS_WAIT_SECONDS`` left."""
+    found: tuple[PlanObservation | None, str | None] | None = None
     try:
         with _empty_folder() as folder, _stopped_at_the_end() as children:
             handle = process.start([executable, "app-server"], cwd=Path(folder), stdin_text=None,
-                                   timeout_seconds=TIMEOUT_SECONDS, output_cap_bytes=MAX_OUTPUT_BYTES, duplex=True)
+                                   timeout_seconds=TIMEOUT_SECONDS, output_cap_bytes=CODEX_OUTPUT_BYTES, duplex=True)
             children.append(handle)
             deadline = time.monotonic() + TIMEOUT_SECONDS
             handle.write_line(json.dumps({"id": 1, "method": "initialize", "params": {
                 "clientInfo": {"name": "multiagent", "version": "1"}}}))
-            initialized = False
+            initialized, listed = False, on_models is None
             for _ in range(MAX_MESSAGES):
                 line = handle.read_line(timeout=max(0.01, deadline - time.monotonic()))
                 if line is None:
@@ -181,11 +209,21 @@ def read_codex_live(executable: str, now: datetime) -> tuple[PlanObservation | N
                     initialized = True
                     handle.write_line(json.dumps({"method": "initialized"}))
                     handle.write_line(json.dumps({"id": 2, "method": "account/rateLimits/read"}))
-                elif message.get("id") == 2 and initialized:
-                    return parse_codex_response(message, now)
-            return None, _note("codex", "unreadable")
+                    if on_models is not None:
+                        handle.write_line(json.dumps({"id": 3, "method": "model/list", "params": {}}))
+                elif message.get("id") == 2 and initialized and found is None:
+                    found = parse_codex_response(message, now)
+                    deadline = min(deadline, time.monotonic() + CODEX_MODELS_WAIT_SECONDS)
+                elif message.get("id") == 3 and initialized and not listed:
+                    listed = True
+                    models = parse_codex_models(message)
+                    if models:
+                        on_models(models)
+                if found is not None and listed:
+                    break
+            return found or (None, _note("codex", "unreadable"))
     except Exception:  # protocol and launch failures must not expose their raw text
-        return None, _note("codex", "failed")
+        return found or (None, _note("codex", "failed"))
 
 
 def read_copilot_live(executable: str, now: datetime) -> tuple[CopilotQuota | None, str | None]:

@@ -17,7 +17,8 @@ A reading has two halves:
   list, when it is in that list. At most twelve levels are kept; more than that keeps none (``help_unreadable``).
 
 Each adapter that knows how to pass the level says where its help names it (``EFFORT_HELP_FLAGS``); that constant is
-also the mark that the adapter passes the level. An adapter without it (Claude, agy, a new app) has no help to read.
+also the mark that the adapter passes the level. An adapter without it (agy, a new app) has no help to read. Claude's is on
+its class, not on its module: it passes the level, and its help is not read.
 """
 from __future__ import annotations
 

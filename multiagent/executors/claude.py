@@ -18,8 +18,9 @@ only way a program is started here. Rules of the adapter (contract ORQ-6 section
   worktree the framework created for the task) with Read, Grep, Glob, Edit and Write allowed and Bash denied: the gate
   runs tests, the agent does not. Nobody answers a prompt in ``-p`` mode, so anything else is denied. The tables are
   constants (``READ_FLAGS``, ``WRITE_FLAGS``) to be confirmed by the real battery (ORQ-T52); no real run was done here.
-- **Effort is ignored**: Claude's effort support is unknown in the catalog, so ``request.effort`` never reaches argv
-  and the run result carries a note.
+- **Effort** (EXA-T27) is ``--effort <level>`` with one of ``EFFORT_LEVELS``, in a new session and in a resume; without one
+  the app uses its own. Each level answered a real run (2.1.346, 2026-12-29). A model that lacks a level takes the closest
+  one below by itself.
 - ``--max-turns`` (``max_turns``) and ``--max-budget-usd`` (``max_budget_usd``) are off unless the adapter is built with
   them. ``--max-turns`` is not listed by ``claude --help`` 2.1.295: check it before configuring a value.
 - The environment (``CLAUDE*`` / ``ANTHROPIC*`` removed, ``NoDefaultCurrentDirectoryInExePath=1``), the real path of the
@@ -52,7 +53,7 @@ from itertools import islice
 from typing import Any
 
 from ..routing.executor_capabilities import (
-    CapabilityEvidence, ExecutorDescriptor, descriptor_from_declaration, validate_executor_descriptor,
+    ExecutorDescriptor, descriptor_from_declaration, validate_executor_descriptor,
 )
 from ..sessions.models import is_uuid
 from ..tasks.envelopes import (
@@ -89,7 +90,7 @@ READ_FLAGS = ("--permission-mode", "plan", "--allowedTools", *READ_TOOLS, "--dis
 WRITE_FLAGS = ("--permission-mode", "acceptEdits", "--allowedTools", *WRITE_TOOLS,
                "--disallowedTools", *WRITE_DENIED_TOOLS)
 
-EFFORT_NOTE = "effort ignored: Claude effort support is unknown, so --effort is never passed"
+EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")       # what --effort takes (claude --help 2.1.346)
 
 PROMPT_HEADER = (
     "You are running one task of a multi-agent framework, non-interactively, in the working folder you were started in.\n"
@@ -164,6 +165,14 @@ def _check_model(value: object) -> str | None:
     if not isinstance(value, str) or not MODEL_ID.fullmatch(value):
         raise _invalid(f"model must be an id of letters, digits, '.', '_' and '-', got {value!r}")
     return value
+
+
+def _check_effort(value: object) -> str | None:
+    if value is None:
+        return None
+    if value not in EFFORT_LEVELS:
+        raise _invalid(f"effort must be one of {', '.join(EFFORT_LEVELS)}, got {value!r}")
+    return str(value)
 
 
 def _check_max_turns(value: object) -> int | None:
@@ -459,6 +468,9 @@ class ClaudeAdapter:
     # What the menus of the GUI offer beside the app's own model. The catalog still declares no closed list for Claude: a full
     # model name keeps passing, and the assignment of tasks does not change.
     suggested_models = MODEL_ALIASES
+    # The mark that this adapter passes the level. It is on the class and not on the module because the module's constant also adds
+    # the app to the ones whose help may be read, and the person's yes to that names Codex and Copilot only.
+    EFFORT_HELP_FLAGS = ("--effort",)
 
     def __init__(self, *, command: Sequence[str] = (PROGRAM,), executor_id: str = DEFAULT_EXECUTOR_ID,
                  max_turns: int | None = None, max_budget_usd: float | None = None,
@@ -476,13 +488,13 @@ class ClaudeAdapter:
     # -- description (never launches)
 
     def describe(self, config: Mapping[str, Any]) -> ExecutorDescriptor:
-        """The catalog declaration as a descriptor of this adapter; effort stays unknown because it is never passed."""
+        """The catalog declaration as a descriptor of this adapter."""
         declaration = {"surface": "claude_cli", **dict(config or {})}
         base = descriptor_from_declaration(self.executor_id, declaration)
         mode = declaration.get("mode")
         return validate_executor_descriptor(replace(
             base, mode=mode if mode in _MODES else "manual", adapter_id=self.adapter_id,
-            adapter_version=self.version, effort_support=CapabilityEvidence()))
+            adapter_version=self.version))
 
     # -- pure pieces
 
@@ -492,6 +504,9 @@ class ClaudeAdapter:
         model = _check_model(request.model)
         if model:
             argv += ["--model", model]
+        effort = _check_effort(request.effort)
+        if effort:
+            argv += ["--effort", effort]
         argv += [*identity]
         argv += READ_FLAGS if permission is Permission.READ else WRITE_FLAGS
         if self.max_turns is not None:
@@ -568,8 +583,6 @@ class ClaudeAdapter:
         outcome = process.run(argv, cwd=request.workdir, stdin_text=prompt, timeout_seconds=request.timeout_seconds)
         parsed = parse(outcome.stdout_tail)
         notes: list[str] = []
-        if request.effort is not None:
-            notes.append(EFFORT_NOTE)
         if outcome.stdout_truncated:
             notes.append("stdout was truncated at the output cap; the JSON may be incomplete")
         envelope: Mapping[str, Any] | None = None

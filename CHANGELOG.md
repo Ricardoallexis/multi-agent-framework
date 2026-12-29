@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- Claude takes an effort level (low, medium, high, xhigh, max), and Codex shows the models and levels that the installed Codex lists itself, read in the same visit that reads its quota (EXA-T27).
 - EXA-T26: Claude shows its models in every menu (new chat, office work, who prepares or reviews an office, review of a result): Opus, Sonnet, Haiku and Fable, after "App's default", which stays the one a new chat starts with. They are the short names Claude Code takes for the newest model of each family, so the list does not go out of date when one comes out.
 - Read the 5-hour and weekly plan quota of Claude Code live, with its own `/usage` command that spends no model (2.1.346 or later), so Claude shows its quota like the other apps and pauses when it reaches a limit. The weekly limit of a single model is not shown (USO-T17).
 - Show the questions an app asks in its chat as answer cards, one at a time, send every answer in one message to the same app, and offer a new conversation with those answers when the app cannot go on. Until they are answered, the chat does not offer to accept the answer or to ask for a review (GUI5-T80).

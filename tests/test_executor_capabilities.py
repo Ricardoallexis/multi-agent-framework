@@ -193,7 +193,11 @@ def test_bundled_catalog_declares_the_cli_executors_disabled(tmp_path):
             evidence = getattr(descriptor, name)
             if evidence.status is SupportState.UNKNOWN:
                 continue
-            if name == "effort_support" and executor_id != "claude_cli":
+            if name == "effort_support" and executor_id == "claude_cli":      # EXA-T27: one short run per level
+                assert (evidence.provenance, evidence.observed_at) == ("operator_test", "2026-12-29")
+                assert evidence.values == {"low", "medium", "high", "xhigh", "max"} and evidence.scope == executor_id
+                continue
+            if name == "effort_support":
                 # EXA-T18 (2026-12-09): the documented levels of each CLI, on top of the values really observed.
                 assert evidence.provenance == "vendor_docs" and evidence.observed_at == "2026-12-09"
                 probe = {"codex_cli": "ultra: P-384 #385/#387/#389/#390 (operator_test, 2026-10-10)",
@@ -238,8 +242,8 @@ def test_cli_evidence_matches_the_contract_table(tmp_path):
     assert "target:codex://threads/<id>" in codex.open_in_app.values
     assert "target:ghapp://sessions/<id>" in copilot.open_in_app.values
     assert "confirmation:required" in copilot.open_in_app.values
-    # Effort: Claude was not tested; Codex and Copilot were.
-    assert claude.effort_support.status is SupportState.UNKNOWN
+    # Effort: the three take one (Claude since EXA-T27).
+    assert claude.effort_support.status is SupportState.SUPPORTED
     assert codex.effort_support.status is SupportState.SUPPORTED and copilot.effort_support.status is SupportState.SUPPORTED
 
 

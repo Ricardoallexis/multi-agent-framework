@@ -19,8 +19,8 @@ A value that came from the profile is sent only when the executor declares it ta
 
 * the model must be listed in ``model_support`` (status ``supported`` with values), by the provider's model name
   (``planned_model``, what the app is given) or by the catalog id; otherwise it is not sent and ``notes`` says why;
-* the effort must be listed in ``effort_support`` the same way. Unknown evidence (Claude's effort today) means never
-  sent: nothing says the app takes it.
+* the effort must be listed in ``effort_support`` the same way. Unknown evidence means never sent: nothing says the
+  app takes it.
 
 ``model_exclusions`` is the other half: it tells the router which catalog models an executor cannot receive, so the
 router picks the cheapest one it *can* receive, with the usual evidence, instead of the cheapest overall. An executor

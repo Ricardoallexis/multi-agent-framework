@@ -160,7 +160,7 @@ def test_claude_ready_with_empty_models_is_selectable_in_both_lists_and_server_a
         assert claude_opt["enabled"] is True and claude_opt["available"] is True
         assert claude_opt["reason"] is None
         assert claude_opt["models"] == ["opus", "sonnet", "haiku", "fable"]       # EXA-T26: suggested, never required
-        assert claude_opt["efforts"] == []
+        assert claude_opt["efforts"] == ["high", "low", "max", "medium", "xhigh"]                    # EXA-T27
 
         exec_res = world.client.get("/gui/api/composer/executors", headers=world.headers)
         assert exec_res.status_code == 200
@@ -168,7 +168,7 @@ def test_claude_ready_with_empty_models_is_selectable_in_both_lists_and_server_a
         assert "claude_cli" in executors
         assert executors["claude_cli"]["available"] is True
         assert executors["claude_cli"]["models"] == claude_opt["models"] and executors["claude_cli"]["own_model"] is True
-        assert executors["claude_cli"]["efforts"] == []
+        assert executors["claude_cli"]["efforts"] == ["high", "low", "max", "medium", "xhigh"]
 
         # Server accepts launching Claude without a model both in chat launch and office draft.
         launches = []
