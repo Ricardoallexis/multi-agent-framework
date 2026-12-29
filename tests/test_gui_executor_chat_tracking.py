@@ -195,7 +195,16 @@ CLOCK = r"""
   let timerSeq = 0;
   globalThis.setInterval = (fn, ms) => { timerSeq += 1; timers.set(timerSeq, { fn, ms, due: Date.now() + ms }); return timerSeq; };
   globalThis.clearInterval = (id) => { timers.delete(id); };
+  // CI-T16: the page sets its timers in effects, which Preact runs a moment after the draw (100 ms in Node). A timer about to be
+  // replaced would take the moves made before that, and the new one would never be due. The effects run in the order of their
+  // draws, so once this empty component has run its own, everything drawn before it has its timers.
+  const { useEffect } = await import(__PREACT__);
+  const pageEffects = () => new Promise((resolve) => {
+    const Last = () => { useEffect(resolve, []); return null; };
+    render(html`<${Last} />`, document.createElement("div"));
+  });
   const advance = async (ms, step = 1000) => {
+    await pageEffects();
     for (let moved = 0; moved < ms; moved += step) {
       shift += Math.min(step, ms - moved);
       for (const [id, timer] of [...timers]) {

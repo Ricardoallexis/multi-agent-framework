@@ -7,7 +7,7 @@
 // this file reads the workflows, draws the conversation and calls the API. Every message is rendered as text.
 // Free text goes to POST /gui/api/new-session/interpret (a model on the server proposes a workflow and inputs, GUI2-T17);
 // without a valid proposal the words are compared with names and descriptions, and the chat says which one it used.
-import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { launchWithClick } from "./launch-click.js";
 import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
@@ -1158,7 +1158,7 @@ export function SingleSession({
     return () => { active = false; };
   }, [token]);
   const choices = singleSessionModels(connections, catalogPreview);
-  useEffect(() => {
+  useLayoutEffect(() => {   // CI-T16: at once, as the first app of SingleExecutorSession: never over a model the person just chose
     if (!initialProvider || model) return;
     const hit = choices.find((choice) => choice.provider === initialProvider && choice.models.length > 0);
     if (hit) setModel(hit.models[0].id);
@@ -2626,7 +2626,7 @@ function SingleExecutorSession({
     return () => { active = false; };
   }, [token, reopenId]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {   // CI-T16: at once, as the first app below: never over a model the person just chose
     if (!executorId || model) return;
     const option = composer.options.find((item) => item.executor_id === executorId);
     if (option) setModel(option.models?.[0] || "");   // GUI5-T36: the effort stays at the app's default ("")
@@ -2635,7 +2635,8 @@ function SingleExecutorSession({
   // UX-T07: in simple mode the box starts with an app already chosen: the app launched last in this browser (only its id is
   // kept), or the first active one. A saved app that is no longer active is forgotten. Choosing never turns an app on; without
   // an active app the screen with a model takes over and says where to activate one.
-  useEffect(() => {
+  // CI-T16: in the same draw that enables the rows: a moment later it would replace the app the person just chose.
+  useLayoutEffect(() => {
     if (currentMode() !== "simple" || reopenId || executorId) return;
     if (connectionLoading || connectionError || !connections || composer.loading || composer.error) return;
     const active = buildModelPicker(connections).executors.filter((item) => item.selectable

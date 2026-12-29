@@ -97,6 +97,7 @@ export {{ html }} from {json.dumps((STATIC_DIR / 'vendor' / 'htm-preact-standalo
 let call = 0;
 export const useState = (initial) => {{ const seeded = globalThis.__states[call++]; return [seeded === undefined ? initial : seeded, () => {{}}]; }};
 export const useEffect = () => {{}};
+export const useLayoutEffect = () => {{}};
 export const useRef = (initial) => ({{ current: initial }});
 """
     (tmp_path / "shim.mjs").write_text(shim, encoding="utf-8")

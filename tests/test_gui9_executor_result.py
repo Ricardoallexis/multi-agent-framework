@@ -33,6 +33,7 @@ export {{ html }} from {json.dumps((STATIC / 'vendor' / 'htm-preact-standalone.m
 let call = 0;
 export const useState = (initial) => {{ const seeded = globalThis.__states[call++]; return [seeded === undefined ? initial : seeded, () => {{}}]; }};
 export const useEffect = () => {{}};
+export const useLayoutEffect = () => {{}};
 export const useRef = (initial) => ({{ current: initial }});
 """, encoding="utf-8")
     script = f"""
