@@ -47,7 +47,7 @@ UNKNOWN_QUOTA_ES = "cupo desconocido"
 
 # The order the levels are run and listed in: weakest to strongest (the executors' help and catalog order). A level not
 # named here goes last, alphabetically; ``_effort_view`` itself returns the catalog's levels sorted by name.
-LEVEL_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+LEVEL_ORDER = effort_levels.LEVEL_ORDER
 
 
 def _level_key(level: str) -> tuple[int, str]:

@@ -687,24 +687,27 @@ def test_the_summary_of_an_office_names_the_area_also_with_an_error():
 # --- add-on (b): an app that gives no list of models uses its own ----------------------------------------------------------
 
 @needs_node
-@pytest.mark.parametrize("lang, label, effort", [("en", "App's default", "App default"), ("es", "Modelo de la app", "Predeterminado de la app")])
-def test_an_app_without_a_list_of_models_offers_its_own(lang, label, effort):
+@pytest.mark.parametrize("lang, label, levels, note", [("en", "App's default", ["Low", "High"], "This model does not have Normal. It uses Low."),
+                                                      ("es", "Modelo de la app", ["Bajo", "Alto"], "Este modelo no tiene Normal. Se usa Bajo.")])
+def test_an_app_without_a_list_of_models_offers_its_own(lang, label, levels, note):
     out = node(f"""
       i.setLanguage({json.dumps(lang)});
-      const ctx = (id, extra = {{}}) => ({{ executorId: id, models: [], efforts: ["low", "high"], available: true, selected: {{ executorId: id, model: "", effort: "" }}, ...extra }});
+      const ctx = (id, extra = {{}}) => ({{ executorId: id, models: [], efforts: ["low", "high"], wanted: "medium", available: true, selected: {{ executorId: id, model: "", effort: "" }}, ...extra }});
       const claude = ctx("claude_cli");
-      console.log(JSON.stringify({{ panel: m.executorPanel(claude).models, efforts: m.executorPanel(claude).efforts.map((item) => item.label),
+      console.log(JSON.stringify({{ panel: m.executorPanel(claude).models, efforts: m.executorPanel(claude).efforts.map((item) => [item.label, item.checked]), note: m.executorPanel(claude).note,
         parts: m.executorChoiceParts(claude), model: m.pickExecutorChoice(claude, "model", ""), effort: m.pickExecutorChoice(claude, "effort", "high"),
         usable: m.usableModel(claude, ""), plain: m.pickExecutorChoice(ctx("claude_cli", {{ efforts: [] }}), "model", ""),
-        copilot: [m.usableModel(ctx("copilot_cli"), ""), m.pickExecutorChoice(ctx("copilot_cli"), "model", ""), m.executorChoiceParts(ctx("copilot_cli")), m.executorPanel(ctx("copilot_cli")).models],
+        copilot: [m.usableModel(ctx("copilot_cli"), ""), m.pickExecutorChoice(ctx("copilot_cli"), "model", ""), m.executorChoiceParts(ctx("copilot_cli")), m.executorPanel(ctx("copilot_cli")).models, m.pickExecutorChoice(ctx("copilot_cli"), "effort", "high")],
         off: m.usableModel(ctx("claude_cli", {{ available: false }}), ""), listed: m.usableModel(ctx("claude_cli", {{ models: ["a"] }}), ""),
         body: m.executorLaunchBody("Hi", "claude_cli", "", "").model }}));
     """)
-    assert out["panel"] == [{"value": "", "label": label, "checked": True}] and out["efforts"][0] == effort
-    assert out["parts"][0] == label and out["model"] == {"model": "", "effort": "", "done": False}
-    assert out["effort"] == {"model": "", "effort": "high", "done": True} and out["plain"] == {"model": "", "effort": "", "done": True}
+    assert out["panel"] == [{"value": "", "label": label, "checked": True}]
+    assert out["efforts"] == [[levels[0], True], [levels[1], False]] and out["note"] == note
+    assert out["parts"] == [label, levels[0]] and out["model"] == {"model": "", "effort": "low", "level": "", "done": False}
+    assert out["effort"] == {"model": "", "effort": "high", "level": "high", "done": True}
+    assert out["plain"] == {"model": "", "effort": "", "level": "", "done": True}
     assert out["usable"] is True and out["off"] is False and out["listed"] is False and out["body"] is None
-    assert out["copilot"] == [False, None, [], []]
+    assert out["copilot"] == [False, None, [], [], None]
 
 
 APPS = {**BAKERY, "connections": [{"id": "claude_cli", "enabled": True, "available": True}, {"id": "copilot_cli", "enabled": True, "available": True}],
@@ -718,14 +721,14 @@ def test_a_message_goes_to_an_app_that_gives_no_list_of_models():
       const before = answer;
       answer = (call, options) => (call.path === "/gui/api/executors/launch" ? reply({ detail: { code: "x", message: "x", details: {} } }, 500) : before(call, options));
       mount("#new");
-      await waitUntil(() => /Modelo de la app/.test(byId("ns-executor-trigger")?.textContent || ""), 5000, "the app and its own model");
+      await waitUntil(() => byId("ns-executor-trigger")?.getAttribute("title") === "Claude · Modelo de la app", 5000, "the app and its own model");
       const pill = byId("ns-executor-trigger").textContent.trim();
       await send("Hola");
       await waitUntil(() => posts("/gui/api/executors/launch").length === 1, 5000, "the launch");
       console.log(JSON.stringify({ pill, body: posts("/gui/api/executors/launch")[0].body }));
     """, APPS)
-    assert out["pill"] == "Claude · Modelo de la app"
-    assert out["body"]["executor_id"] == "claude_cli" and out["body"]["model"] is None
+    assert out["pill"] == "Claude"
+    assert out["body"]["executor_id"] == "claude_cli" and out["body"]["model"] is None and out["body"]["effort"] is None
 
 
 @needs_node
@@ -734,7 +737,7 @@ def test_the_confirmation_names_the_model_of_the_app():
     out = page("""
       storage.getItem = (key) => (key.includes("folder") ? "f1" : null);
       mount("#new");
-      await waitUntil(() => /Modelo de la app/.test(byId("ns-executor-trigger")?.textContent || ""), 5000, "the app and its own model");
+      await waitUntil(() => byId("ns-executor-trigger")?.getAttribute("title") === "Claude · Modelo de la app", 5000, "the app and its own model");
       await pause(150);
       await send("Hola");
       await waitUntil(() => answers().some((row) => row[0] === "Modelo"), 5000, "the confirmation");

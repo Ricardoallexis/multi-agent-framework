@@ -38,6 +38,7 @@ def option(identifier, ready=True, **more):
 
 OLLAMA_OFF = option("ollama", False, enabled=True, reason="unreachable")
 CLAUDE = option("claude_cli", models=["opus", "sonnet"])
+CLAUDE_LEVELS = {**CLAUDE, "efforts": ["high", "low", "max", "medium", "xhigh"]}
 CODEX = option("codex_cli", models=["gpt-a"])
 COPILOT = option("copilot_cli", models=["gpt-b", "gpt-c"])
 AGY_OFF = option("antigravity_cli", False, reason="disabled", missing_step="enable")
@@ -316,6 +317,31 @@ def test_with_several_apps_the_button_waits_and_copilot_asks_for_its_model(langu
 
 
 @needs_node
+@pytest.mark.parametrize("language,labels,note", [
+    ("en", ["Low", "Normal", "High", "Extra", "Max"], "This model goes up to High."), ("es", ["Bajo", "Normal", "Alto", "Extra", "Máximo"], "Este modelo llega hasta Alto.")])
+def test_the_level_is_chosen_once_and_goes_with_whoever_prepares_or_reviews_it(language, labels, note):
+    out = page(r"""
+      await start(); await choose("Claude");
+      const levels = (id) => { const box = allElements(root).find((n) => n.id === id); return box && { note: read(find(box, "ns-effort-note")[0]),
+        rows: find(box, "ns-executor-choice").map((n) => [read(allElements(n).find((item) => item.localName === "span")), radios(n)[0].checked === true]) }; };
+      const level = async (id, value) => { radios(allElements(root).find((n) => n.id === id)).find((n) => n.getAttribute("data-value") === value).emit("click"); await settle(); };
+      const first = levels("offices-create-effort-tell");
+      await level("offices-create-effort-tell", "max"); const heavy = levels("offices-create-effort-tell");
+      await choose("Codex"); const other = levels("offices-create-effort-tell");
+      await choose("Claude");
+      press(text("create.send_app", { app: "Claude" })); await settle(); waiting.at(-1).answer(app("One")); await settle();
+      const pick = allElements(root).find((n) => n.id === "offices-create-reviewer"); pick.value = "codex_cli"; pick.emit("change"); await settle();
+      const reviewer = levels("offices-create-review-effort");
+      press(text("create.review.ask")); await settle();
+      console.log(JSON.stringify({ first, heavy, other, reviewer, asked: calls.filter((c) => c.body?.executor_id && !c.body.approval_id).map((c) => [c.body.executor_id, c.body.effort]) }));
+    """, language, [OLLAMA_OFF, CLAUDE_LEVELS, {**CODEX, "efforts": ["low", "medium", "high"]}])
+    assert out["first"] == {"note": "", "rows": [[name, name == "Normal"] for name in labels]}
+    assert out["heavy"] == {"note": "", "rows": [[name, name == labels[4]] for name in labels]}
+    assert out["other"] == out["reviewer"] == {"note": note, "rows": [[name, name == labels[2]] for name in labels[:3]]}
+    assert out["asked"] == [["claude_cli", "max"], ["codex_cli", "high"]]
+
+
+@needs_node
 @pytest.mark.parametrize("language,missing", [("en", "No app or model is ready"), ("es", "No hay ninguna app ni modelo listos")])
 def test_with_nothing_ready_it_says_what_is_missing_and_links_to_the_apps(language, missing):
     out = page(r"""
@@ -453,14 +479,15 @@ EDGE_WALK = EDGE_RUN.split('  const main = ".offices-create')[0] + r"""
   const size = (width) => send("Emulation.setDeviceMetricsOverride", { width, height: 900, deviceScaleFactor: 1, mobile: width < 600 });
   const look = async (name) => {
     const seen = await evaluate(`(() => { const shown = (el) => el.getClientRects().length > 0;
-      const controls = [...document.querySelectorAll(".offices-create .btn, .offices-create summary, .offices-create textarea, .offices-create a, .offices-create select, .offices-create-choice")].filter(shown);
+      const controls = [...document.querySelectorAll(".offices-create .btn, .offices-create summary, .offices-create textarea, .offices-create a, .offices-create select, .offices-create-choice, .offices-create .ns-effort .ns-executor-choice")].filter(shown);
       const small = controls.map((el) => ({ what: el.className || el.localName, text: el.textContent.trim().slice(0, 40), h: el.getBoundingClientRect().height, w: el.getBoundingClientRect().width })).filter((r) => r.h < 43.9 || r.w < 43.9);
       const wide = [...document.querySelectorAll(".offices-view *")].filter(shown).filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5).map((el) => el.className || el.localName).slice(0, 5);
       const radios = [...document.querySelectorAll(".offices-create-choice input")].filter(shown).map((input) => {
         const box = input.getBoundingClientRect(), row = input.closest("label").getBoundingClientRect(), range = document.createRange();
         range.selectNodeContents(input.nextElementSibling); const line = range.getClientRects()[0];
         return { width: box.width, height: box.height, off: box.y + box.height / 2 - line.y - line.height / 2, gap: line.x - box.right, row: row.height }; });
-      return { overflow: document.documentElement.scrollWidth - innerWidth, small, wide, radios, controls: controls.length }; })()`);
+      return { overflow: document.documentElement.scrollWidth - innerWidth, small, wide, radios, controls: controls.length,
+        levels: [...document.querySelectorAll(".offices-create .ns-effort input")].filter(shown).map((input) => [input.dataset.value, input.checked]) }; })()`);
     if (shotsDir) { const { data } = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }); await writeFile(shotsDir + "/" + name + ".png", Buffer.from(data, "base64")); }
     return seen;
   };
@@ -501,7 +528,7 @@ EDGE_WALK = EDGE_RUN.split('  const main = ".offices-create')[0] + r"""
 def test_in_edge_choosing_fits_works_with_the_keyboard_and_has_44_px_controls(tmp_path):
     long_word = "Preparación" * 12
     draft = {"reason": "", "model": None, "tier": "app", "executor_id": "claude_cli", "draft": GOOD}
-    config = {"options": [OLLAMA_OFF, CLAUDE, CODEX, option("copilot_cli", models=["gpt-" + "m" * 70]), AGY_OFF], "good": draft,
+    config = {"options": [OLLAMA_OFF, CLAUDE_LEVELS, CODEX, option("copilot_cli", models=["gpt-" + "m" * 70]), AGY_OFF], "good": draft,
               "limit": {"reason": "limit_reached", "draft": None, "tier": "app", "executor_id": "claude_cli", "limit": {"resets_at": "2026-12-30T18:00:00Z"}},
               "lost": {**draft, "missing_areas": [long_word, "Menu"], "fewer_rules": ["Shop"]}}
 
@@ -514,7 +541,8 @@ def test_in_edge_choosing_fits_works_with_the_keyboard_and_has_44_px_controls(tm
         def do_GET(self):
             if self.path.split("?")[0] != "/ofat13.html":
                 return super().do_GET()
-            body = EDGE_PAGE.replace("__CFG__", json.dumps(config)).encode("utf-8")
+            sheet = '<link rel="stylesheet" href="/new-session.css">'          # the effort control has its rules there
+            body = EDGE_PAGE.replace('<div id="root">', sheet + '<div id="root">').replace("__CFG__", json.dumps(config)).encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -544,3 +572,6 @@ def test_in_edge_choosing_fits_works_with_the_keyboard_and_has_44_px_controls(tm
                 assert 18 <= radio["width"] <= 24 and radio["width"] == radio["height"] and abs(radio["off"]) <= 1.5, (moment, radio)
                 assert 0 < radio["gap"] <= 12 and radio["row"] >= 44, (moment, radio)
         assert len(case["shots"]["none"]["radios"]) == 5 and len(case["shots"]["lost"]["radios"]) == 10
+        levels = [["low", False], ["medium", True], ["high", False], ["xhigh", False], ["max", False]]      # only of an app with its model
+        assert case["shots"]["none"]["levels"] == case["shots"]["copilot"]["levels"] == []
+        assert case["shots"]["claude"]["levels"] == levels and case["shots"]["lost"]["levels"] == levels * 2

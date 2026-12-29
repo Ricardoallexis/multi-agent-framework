@@ -321,7 +321,7 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       await waitUntil(() => Boolean(byId(root, "ns-executor-trigger")), 5000, "executor pill");
       const popover = () => byId(root, "ns-executor-popover");
       const inside = (node) => {{ for (let item = node; item; item = item.parentNode) if (item === popover()) return true; return false; }};
-      // GUI5-T36: Codex is a row of the executor menu; its models and effort are radios in the panel the row opens.
+      // GUI5-T36: Codex is a row of the executor menu; its models are radios under the row and UX-T33: the effort is a column apart.
       const radio = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
       const choice = (kind, value) => allElements(root).find((node) => node.localName === "input"
         && node.getAttribute("data-kind") === kind && node.getAttribute("data-value") === value);
@@ -336,16 +336,26 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
         apps: allElements(popover()).some((node) => node.localName === "button" && node.textContent.includes(t("model_picker.connect_another", {{ count: 0 }}))) }};
       click(byId(root, "ns-executor-trigger"));
       await waitUntil(() => !popover().hidden, 5000, "open popover");
+      // UX-T33: the models of the chosen app are already open under its row; the row folds them and opens them again.
+      await waitUntil(() => Boolean(choice("model", "gpt-test")), 5000, "Codex's models");
+      const folds = [radio().getAttribute("aria-expanded")];
       click(radio());
-      await waitUntil(() => Boolean(choice("model", "gpt-test")), 5000, "Codex's panel");
+      await waitUntil(() => !choice("model", "gpt-test"), 5000, "folded models");
+      folds.push(radio().getAttribute("aria-expanded"));
+      click(radio());
+      await waitUntil(() => Boolean(choice("model", "gpt-test")), 5000, "Codex's models again");
+      folds.push(radio().getAttribute("aria-expanded"));
       click(choice("model", "gpt-test"));
-      await waitUntil(() => choice("model", "gpt-test").checked && choice("effort", "").checked, 5000,
-        "the model and the app's default effort");
+      await waitUntil(() => choice("model", "gpt-test").checked && choice("effort", "low").checked, 5000,
+        "the model and the nearest level below Normal");
+      const levels = {{ values: allElements(byId(root, "ns-executor-effort")).filter((node) => node.localName === "input").map((node) => node.getAttribute("data-value")),
+        high: choice("effort", "high").checked, note: byClass(root, "ns-effort-note").textContent, open: !popover().hidden, saved: saved.get("multiagent.gui.effort") || "" }};
       box.inside = [radio(), byId(root, "ns-executor-model"), byId(root, "ns-executor-effort")].map(inside);
       click(choice("effort", "high"));
       await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes(t("model_picker.effort_high")), 5000,
         "effort on the pill");
       const pill = byId(root, "ns-executor-trigger").textContent.trim();
+      const chosen = {{ title: byId(root, "ns-executor-trigger").getAttribute("title"), closed: popover().hidden, saved: saved.get("multiagent.gui.effort") }};
       const input = byId(root, "ns-composer-input");
       input.value = "Fix the page title";
       input.emit("input", {{ target: input, currentTarget: input }});
@@ -369,17 +379,22 @@ def test_single_executor_session_shares_the_box_and_tracks_in_plain_words():
       click(restart);
       await waitUntil(() => !byClass(root, "ns-executor-tracking"), 5000, "start over");
       const after = {{ typing: byId(root, "ns-composer-input").disabled, text: byId(root, "ns-composer-input").value }};
-      console.log(JSON.stringify({{ box, pill, review, launched, after,
+      console.log(JSON.stringify({{ box, folds, levels, pill, chosen, review, launched, after,
         expected: {{ failure: t("new_session.executor_failure_quota"), state: t("plans.taskState.needsChanges"),
           outcome: t("new_session.attempt.quota_exhausted") }} }}));
     """)
     assert out["box"] == {"composers": 1, "bar": ["ns-plus", "ns-executor-trigger", "btn ns-send"], "send": "Enviar y lanzar",
                           "where": True, "hidden": True, "inside": [True, True, True], "back": True, "apps": True}
-    assert out["pill"] == "Codex · gpt-test · Alto"            # GUI5-T36: the level's name, as in the panel
+    assert out["folds"] == ["true", "false", "true"]
+    # UX-T33: no «App default»; picking the model keeps the menu open and saves no level; picking the level closes it and saves it.
+    assert out["levels"] == {"values": ["low", "high"], "high": False, "note": "Este modelo no tiene Normal. Se usa Bajo.",
+                             "open": True, "saved": ""}
+    assert out["pill"] == "gpt-test · Alto"            # GUI5-T36: the level's name, as in the menu
+    assert out["chosen"] == {"title": "Codex · gpt-test · Alto", "closed": True, "saved": "high"}
     assert out["review"]["bubble"] == "Tú: Fix the page title" and out["review"]["card"] is False
     assert out["review"]["launches"] == 1 and "Codex · gpt-test · Alto" in out["review"]["where"]
     launched = out["launched"]
-    assert launched["body"]["effort"] == "high" and launched["body"]["confirmed"] is True
+    assert launched["body"]["model"] == "gpt-test" and launched["body"]["effort"] == "high" and launched["body"]["confirmed"] is True
     # GUI5-T77: the card under the chat folds readable states; the app's bubble says them too.
     # (the failure sentence, «Status» and «Last attempt» are all still said in simple mode, as before this card)
     for words in ("failure", "state", "outcome"):
@@ -495,8 +510,7 @@ def test_the_antigravity_notice_and_quota_warning_stay_in_the_popover_and_the_re
       const notices = (scope) => allElements(scope).filter((node) => hasClass(node, "ns-picker-notice")).map((node) => node.textContent.trim());
       click(byId(root, "ns-executor-trigger"));
       await waitUntil(() => !popover().hidden, 5000, "open popover");
-      click(radio());
-      await waitUntil(() => Boolean(model()), 5000, "Antigravity's panel");
+      await waitUntil(() => Boolean(model()), 5000, "Antigravity's models");   // UX-T33: open under the chosen app, with no click
       const picker = notices(popover());
       click(model());
       await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("gemini-test"), 5000, "model");

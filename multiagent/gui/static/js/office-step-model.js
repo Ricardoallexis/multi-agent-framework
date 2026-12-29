@@ -37,12 +37,16 @@ export const lastExecutor = (entries) => stepEntries(entries).at(-1)?.executor |
 // A person wrote a text of this run: what is asked next is theirs too, so nobody has to choose again who does it.
 export const byPerson = (entries) => stepEntries(entries).some(({ executor }) => executor?.kind === "human" && !appIdOf(executor));
 
-// The app this run works with: what the server says now, else what this tab started, else who wrote the last text.
-export function knownApp({ server, record, entries }) {
-  if (server && server.state !== "idle" && server.executor_id) return { executorId: server.executor_id, model: server.model || null };
-  if (record?.executorId) return { executorId: record.executorId, model: record.model || null };
+// What the server says of the app of a run. UX-T33: with the level it works with, so the next try and a change go with the same one.
+export const appOf = ({ executor_id: executorId, model, effort }) => ({ executorId, model: model || null, ...(effort ? { effort } : {}) });
+
+// The app this run works with: what the server says now, else what this tab started, else who wrote the last text. The text does not
+// say its level, so that one goes with `wanted`, the level the person has for every app.
+export function knownApp({ server, record, entries, wanted = "" }) {
+  if (server && server.state !== "idle" && server.executor_id) return appOf(server);
+  if (record?.executorId) return appOf({ ...record, executor_id: record.executorId });
   const executor = stepEntries(entries).map((entry) => entry.executor).filter(appIdOf).at(-1);
-  return executor ? { executorId: appIdOf(executor), model: executor.model || null } : null;
+  return executor ? appOf({ executor_id: appIdOf(executor), model: executor.model, effort: wanted }) : null;
 }
 
 const keyOf = (item) => (item.step_id || "") + "|" + (item.attempt ?? "");

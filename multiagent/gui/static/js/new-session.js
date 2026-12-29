@@ -25,7 +25,8 @@ import { ChatQuestions, useChatQuestions } from "./chat-questions.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
-import { buildModelPicker, groupAgyModels, modelLabel, panelEfforts, panelModels, pickerListKeys } from "./model-picker-model.js";
+import { EffortControl } from "./effort-control.js";   // UX-T33
+import { buildModelPicker, groupAgyModels, modelLabel, panelModels, pickerListKeys, shownChoice } from "./model-picker-model.js";
 import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-question.js";
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
@@ -41,7 +42,7 @@ import {
   hasAvailableLocalModel, parseCommand, plusMenuEntries, pickRuns, progress,
   automaticEffortPreferences, limitTimeText, quotaRemainingLines, reduce, runBody, secretResendRequest, selectOrchestratorSuggestion,
   selectSingleExecutorSuggestion, selectSingleModelSuggestion, singleSessionBody, singleSessionModels, suggestedEntries,
-  effectiveEffort, effortLabel, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, usableModel,   // GUI5-T36
+  effortLabel, effortNote, executorChoiceParts, executorPanel, executorQuotaShort, orderExecutorChoices, pickExecutorChoice, settleChoice, usableModel,   // GUI5-T36, UX-T33
   launchConfirmLines, launchConfirmReasons,   // GUI5-T38
   chainConfirmSummary,   // GUI5-T56
   chainReadingText, chainRoundText, connectionPaused, idleReviewer, quotaWindowLines,   // GUI5-T70
@@ -61,7 +62,7 @@ import { AREA_TAG_ID, AREAS_ID, AreaTag, OfficeAreas, OfficeHeader } from "./off
 import { LaunchError, OfficeStart, OfficeSummary, WhoMenu } from "./office-chat.js";   // OFA-T19
 import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn,
   writtenSoFar } from "./office-chat-model.js";
-import { HAND_ROW, MODEL_ROW, allowApps, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
+import { HAND_ROW, MODEL_ROW, allowApps, appChoice, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
   whoRows } from "./office-chat-model.js";   // OFA-T19
 import { keepByHand, startAppStep } from "./office-step.js";   // OFA-T19A
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
@@ -70,7 +71,7 @@ import {
   NEW_SECTION, execThreadHref, navigate, officeHref, parseRoute, replaceAddress, routeHref, threadHref, useRoute,
 } from "./route.js";
 import { appKey, appName } from "./app-names.js";   // GUI5-T39b: the app of a reopened chat
-import { readNewSessionExecutor, readNewSessionFolder, readNewSessionMode, writeNewSessionExecutor, writeNewSessionFolder,
+import { readEffort, readNewSessionExecutor, readNewSessionFolder, readNewSessionMode, writeEffort, writeNewSessionExecutor, writeNewSessionFolder,
   writeNewSessionMode } from "./shell-state.js";
 import { relativeTime, statusInfo as sessionStatusInfo } from "./session-text.js";   // GUI5-T27: the statuses of «In <folder>»; UX-T09: the age of a chat
 import { chatLinks as linksOf, chatRoute, launchItems, latestFirst, LINKS_PATH as CHAT_LINKS_PATH, oneRowPerChat, runItems, sessionItems } from "./sidebar-model.js";   // UX-T09: the newest chats on a phone
@@ -1080,7 +1081,7 @@ function HomeMark() {
 // GUI5-T36: onOpen runs just before it opens (the executor menu starts fresh each time) and ownFocus leaves the first focus
 // to the content; content(close, open) also says whether the popover is open.
 // OFA-T19: `help` is the topic of the pill when it is not the one of a single session.
-function SinglePicker({ kind, id, popoverId, label, text, disabled = false, content, onOpen = null, ownFocus = false, openRequest = false, help = null }) {
+function SinglePicker({ kind, id, popoverId, label, text, title = undefined, disabled = false, content, onOpen = null, ownFocus = false, openRequest = false, help = null }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef(null);
   const popover = useRef(null);
@@ -1102,7 +1103,7 @@ function SinglePicker({ kind, id, popoverId, label, text, disabled = false, cont
   }, [open]);
   useEffect(() => { if (openRequest) { onOpen?.(); setOpen(true); } }, [openRequest]);   // GUI5-T64: asked from outside; onOpen takes the request back
   return html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
-    <button type="button" id=${id} ref=${trigger} class="ns-auto-trigger" disabled=${disabled}
+    <button type="button" id=${id} ref=${trigger} class="ns-auto-trigger" title=${title} disabled=${disabled}
       aria-haspopup="dialog" aria-expanded=${open ? "true" : "false"} aria-controls=${popoverId}
       ...${help ?? (kind === "executor" ? helpFor("chat.executor_launch", { scope: "picker" }) : helpFor("chat.single_model"))}
       onClick=${() => { if (!open && onOpen) onOpen(); setOpen(!open); }}>${text}</button>
@@ -2347,14 +2348,14 @@ function ReportCard({ result, token }) {
   </div>`;
 }
 
-// GUI5-T36: the executor pill opens a menu of apps: the chosen one first with a mark, each with its «model · effort» in gray,
-// its quota in one line and a «›». Beside the row (on a phone, in the list's place with «‹ Back») a panel lists that app's
-// models and effort as radios. The panel lives inside the popover, so a click in it does not close it (SinglePicker closes
-// on a pointerdown outside). Keys: ↑ ↓ Home End between apps; → or Enter open the panel; in the panel ↑ ↓ move, Enter or
-// Space choose, ← or Esc go back to the list; Esc on the list closes the popover and gives the focus back to the pill.
+// GUI5-T36: the executor pill opens a menu of apps: the chosen one first with a mark, each with its «model · level» in gray and
+// its quota in one line. UX-T33: a row opens its models under it, and beside the list (under it on a phone, always in view) one control
+// of effort shows the levels of the chosen model, whatever app the person is looking at. Both live inside the popover, so a click in them
+// does not close it (SinglePicker closes on a pointerdown outside). Keys: ↑ ↓ Home End between apps; → or Enter open the models; there
+// ↑ ↓ move, Enter or Space choose and go to the effort, ← or Esc go back to the app; Esc elsewhere closes the popover and gives the
+// focus back to the pill. Choosing a model keeps the menu open while it has levels; choosing a level closes it.
 // rows: [{ id, label, openable, reason, warning, agyNotice, parts, quota, quotaLines, panel, pick(kind, value) }].
 const PANEL_ID = "ns-executor-panel";
-const narrowLayout = () => { try { return window.matchMedia("(max-width: 599.98px)").matches; } catch (_) { return false; } };
 const elementsIn = (root, test, found = []) => {
   for (const node of root?.childNodes || []) {
     if (node.nodeType !== 1) continue;
@@ -2366,64 +2367,60 @@ const elementsIn = (root, test, found = []) => {
 const isChoiceRadio = (node) => node.localName === "input" && Boolean(node.getAttribute("data-kind")) && !node.disabled;
 const modelParts = (parts) => parts.map((part, index) => (index === 0 ? displayKnownModel(part) : part));
 
-const HOVER_INTENT_MS = 140;
 function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status, footer, models = [], onPickModel = null }) {
-  const narrow = narrowLayout();
   const [firstId] = useState(selectedId);     // the order is kept while the menu is open, so the rows do not jump
   const order = orderExecutorChoices(rows.filter((row) => row.connected !== false), firstId);
   const offRows = rows.filter((row) => row.connected === false);   // UX-T08: the apps that are not connected go last
   const opens = (id) => order.some((row) => row.id === id && row.openable);
   const [panelId, setPanelId] = useState(() => (opens(selectedId) ? selectedId : ""));
-  const [want, setWant] = useState(() => (!active ? null
-    : narrow && opens(selectedId) ? { kind: "panel" } : { kind: "row", id: null }));
+  const [want, setWant] = useState(() => (active ? { kind: "row", id: null, reveal: true } : null));
   const listRef = useRef(null);
   const panelRef = useRef(null);
+  const effortRef = useRef(null);
   const panelRow = order.find((row) => row.id === panelId && row.openable) || null;
+  const chosenRow = order.find((row) => row.id === selectedId && row.openable) || null;   // UX-T33: the effort is always of this one
   const tabId = panelRow?.id || order[0]?.id;
+  const rowNodes = () => elementsIn(listRef.current, (node) => Boolean(node.getAttribute("data-executor")));
 
   useEffect(() => {   // a focus request waits until its row or radio is drawn
     if (!want) return;
     let target = null;
     if (want.kind === "row") {
-      const items = elementsIn(listRef.current, (node) => node.getAttribute("role") === "menuitemradio");
+      const items = rowNodes();
       target = want.id ? items.find((node) => node.getAttribute("data-executor") === want.id) : items[0];
     } else {
-      const radios = elementsIn(panelRef.current, isChoiceRadio);
-      const group = want.kind === "effort" ? radios.filter((node) => node.getAttribute("data-kind") === "effort") : radios;
-      target = group.find((node) => node.checked) || group[0];
+      const radios = elementsIn((want.kind === "effort" ? effortRef : panelRef).current, isChoiceRadio);
+      target = radios.find((node) => node.checked) || radios[0];
     }
     if (target) {
       target.focus?.();
+      if (want.reveal) showPanel(target);
       setWant(null);
     }
   });
 
-  const hoverTimer = useRef(null);
-  const dropHover = () => {
-    if (hoverTimer.current) clearTimeout(hoverTimer.current);
-    hoverTimer.current = null;
-  };
-  useEffect(() => dropHover, []);
-  const hoverRow = (id) => {   // hover intent: the panel opens once the pointer rests on the row, so a diagonal move toward the panel does not switch rows
-    dropHover();
-    hoverTimer.current = setTimeout(() => { hoverTimer.current = null; openPanel(id, false); }, HOVER_INTENT_MS);
-  };
+  // UX-T33: the models open under their row: the menu scrolls just enough to show them, and never past the row itself.
+  function showPanel(row) {
+    const box = row.closest?.(".ns-auto-popover");
+    if (!box || !panelRef.current?.getBoundingClientRect) return;
+    const view = box.getBoundingClientRect(), models = panelRef.current.getBoundingClientRect(), strip = effortRef.current?.getBoundingClientRect();
+    const end = strip && strip.left <= models.left ? strip.top : view.bottom;      // on a phone the effort is a strip at the foot
+    box.scrollTop += Math.max(0, Math.min(models.bottom - end, row.getBoundingClientRect().top - view.top - 12));
+  }
+
   const openPanel = (id, focusInside) => {
-    dropHover();
     if (!opens(id)) return;
     setPanelId(id);
-    if (focusInside) setWant({ kind: "panel" });
-  };
-  const backToList = () => {
-    const id = panelId;
-    setPanelId("");
-    setWant({ kind: "row", id });
+    setWant(focusInside ? { kind: "panel" } : { kind: "row", id, reveal: true });   // the row that was used stays in view when another one folds
   };
   function choose(kind, value, keyboard = false) {
-    if (!panelRow || busy) return;
-    const result = panelRow.pick(kind, value);
+    const row = kind === "effort" ? chosenRow : panelRow;
+    if (!row || busy) return;
+    const result = row.pick(kind, value);
     if (!result) return;
-    onChoose(panelRow.id, result);
+    // The level in use may be only the nearest one: confirming it is no new choice, so the one the person wanted stays.
+    const confirms = kind === "effort" && row.panel.efforts.some((item) => item.checked && item.value === value);
+    onChoose(row.id, confirms ? { ...result, level: "" } : result);
     if (result.done) close(true);
     else if (keyboard && kind === "model") setWant({ kind: "effort" });
   }
@@ -2435,28 +2432,32 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
     if (step !== undefined) {
       event.preventDefault();
       const next = order[(step + order.length) % order.length];
-      if (panelId !== next.id) setPanelId("");      // as a menu: moving to another app closes the open panel
-      elementsIn(listRef.current, (node) => node.getAttribute("data-executor") === next.id)[0]?.focus?.();
+      rowNodes().find((node) => node.getAttribute("data-executor") === next.id)?.focus?.();
     } else if (event.key === "ArrowRight" || event.key === "Enter") {
       event.preventDefault();
       openPanel(id, true);
+    } else if (event.key === "ArrowLeft" && panelId === id) {
+      event.preventDefault();
+      setPanelId("");
     }
   }
-  function panelKeys(event) {
-    if (event.key === "ArrowLeft" || event.key === "Escape") {
-      event.preventDefault();      // here Esc goes back to the list; SinglePicker leaves a handled Esc alone
-      backToList();
+  // The same keys for the models of an app and for the levels; only the models have a row to go back to.
+  function radioKeys(event, box, back) {
+    if (back && (event.key === "ArrowLeft" || event.key === "Escape")) {
+      event.preventDefault();      // here Esc goes back to the app; SinglePicker leaves a handled Esc alone
+      event.stopPropagation();
+      setWant({ kind: "row", id: panelId });
       return;
     }
     const target = event.target;
     if (!target || !isChoiceRadio(target)) return;
-    const radios = elementsIn(panelRef.current, isChoiceRadio);
+    const radios = elementsIn(box.current, isChoiceRadio);
     const index = radios.indexOf(target);
     const step = { ArrowDown: index + 1, ArrowUp: index - 1, Home: 0, End: radios.length - 1 }[event.key];
     if (step !== undefined) {
       event.preventDefault();      // a radio would also choose on an arrow: here the arrows only move
       radios[(step + radios.length) % radios.length].focus?.();
-    } else if (event.key === "ArrowRight") {
+    } else if (event.key === "ArrowRight" || event.key === "ArrowLeft") {
       event.preventDefault();
     } else if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();      // Enter would also send the form around the box
@@ -2464,15 +2465,13 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
     }
   }
 
-  const choice = (kind, item) => html`<label key=${item.value || "app-default"} class="ns-executor-choice">
-    <input type="radio" name=${"ns-executor-" + kind + "-choice"} data-kind=${kind} data-value=${item.value}
-      checked=${item.checked} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
-      onClick=${() => choose(kind, item.value)} />
-    <span>${kind === "model" ? displayKnownModel(item.label) : item.label}</span>
+  const choice = (item) => html`<label key=${item.value || "app-default"} class="ns-executor-choice">
+    <input type="radio" name="ns-executor-model-choice" data-kind="model" data-value=${item.value}
+      checked=${item.checked} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => choose("model", item.value)} />
+    <span>${displayKnownModel(item.label)}</span>
   </label>`;
-  const panelName = panelRow ? t("new_session.models_of", { app: panelRow.label }) : "";
-  const effortView = panelEfforts(panelRow?.panel.efforts, panelRow?.panel.refused);   // UX-T08: the one place the effort list is read
   const modelView = panelModels(panelRow?.panel.models);   // EXA-T20d: the models the app confirmed, and the ones it has not
+  const refusedLevels = chosenRow?.panel.refused || [];
   // EXA-T20d: «Other model…» takes a name the person types (only apps with their own models, not agy's groups). Its button says
   // the same as a click on a radio: the panel's pick returns null for a bad shape or a model the app refused in this version.
   const [other, setOther] = useState("");
@@ -2489,31 +2488,52 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
   };
   const modelSections = [["local_pc", models.filter((item) => item.id === "ollama")],
     ["cloud_services", models.filter((item) => item.id !== "ollama")]];
-  return html`<div class=${"ns-executor-menu ns-picker-menu" + (panelRow ? " has-panel" : "")}>
+  const panel = () => html`<div class="ns-executor-panel" id=${PANEL_ID} ref=${panelRef} role="group"
+      aria-label=${t("new_session.models_of", { app: panelRow.label })} onKeyDown=${(event) => radioKeys(event, panelRef, true)}>
+      ${panelRow.warning && html`<span class="ns-picker-notice">${panelRow.warning}</span>`}
+      ${(modelView.checked.length > 0 || modelView.unverified.length === 0) && html`<fieldset id="ns-executor-model"><legend>${t("new_session.model")}</legend>
+        ${modelView.checked.map(choice)}
+      </fieldset>`}
+      ${modelView.unverified.length > 0 && html`<fieldset id="ns-executor-model-unverified" class="ns-executor-unverified">
+        <legend>${t("new_session.models_unverified")}</legend>
+        ${modelView.unverified.map(choice)}
+      </fieldset>`}
+      ${panelRow.panel.other && html`<div class="ns-executor-other">
+        <label for="ns-executor-other-model">${t("new_session.other_model")}</label>
+        <input type="text" id="ns-executor-other-model" value=${other} maxlength="80" autocomplete="off" spellcheck="false"
+          placeholder=${t("new_session.other_model")} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
+          onInput=${(event) => setOther(event.currentTarget.value)} onKeyDown=${otherKeys} />
+        <button type="button" class="btn secondary ns-executor-other-use" disabled=${!otherReady}
+          ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${useOther}>${t("new_session.other_model_use")}</button>
+        ${otherRefused && html`<p class="ns-picker-refused-model" role="status">${t("new_session.model_refused_note", { app: panelRow.label, model: otherName })}</p>`}
+      </div>`}
+      ${panelRow.quotaLines.map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
+      ${panelRow.agyNotice && html`<span class="ns-picker-notice">${panelRow.agyNotice}</span>`}
+    </div>`;
+  return html`<div class=${"ns-executor-menu ns-picker-menu" + (chosenRow ? " has-effort" : "")}>
     <div class="ns-executor-list-col ns-picker-list-col">
       <section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
         ${status}
-        <div class="ns-executor-picker" role="menu" aria-label=${t("new_session.connected_executors")} ref=${listRef}
+        <div class="ns-executor-picker" role="group" aria-label=${t("new_session.connected_executors")} ref=${listRef}
           onKeyDown=${listKeys}>
           ${order.map((row) => {
-            const checked = row.id === selectedId;
-            const expanded = row.openable ? (panelRow?.id === row.id ? "true" : "false") : undefined;
-            return html`<button type="button" key=${row.id} role="menuitemradio" data-executor=${row.id}
-              class=${"ns-app-row" + (row.openable ? "" : " ns-picker-unavailable")} aria-checked=${checked ? "true" : "false"}
-              aria-disabled=${row.openable ? undefined : "true"} aria-expanded=${expanded}
-              aria-controls=${expanded === "true" ? PANEL_ID : undefined} tabindex=${row.id === tabId ? "0" : "-1"}
+            const chosen = row.id === selectedId;
+            const open = panelRow?.id === row.id;
+            return html`<div class="ns-app-item" key=${row.id}><button type="button" data-executor=${row.id}
+              class=${"ns-app-row" + (row.openable ? "" : " ns-picker-unavailable")} aria-current=${chosen ? "true" : undefined}
+              aria-disabled=${row.openable ? undefined : "true"} aria-expanded=${row.openable ? String(open) : undefined}
+              aria-controls=${open ? PANEL_ID : undefined} tabindex=${row.id === tabId ? "0" : "-1"}
               title=${row.openable ? t("new_session.models_of", { app: row.label }) : row.reason || undefined}
-              ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => openPanel(row.id, narrow)}
-              onpointerenter=${() => { if (!narrow && finePointer()) hoverRow(row.id); }} onpointerleave=${dropHover}>
-              <span class="ns-app-mark" aria-hidden="true">${checked ? "✓" : ""}</span>
+              ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => (open ? setPanelId("") : openPanel(row.id, false))}>
+              <span class="ns-app-mark" aria-hidden="true">${chosen ? "✓" : ""}</span>
               <span class="ns-executor-facts"><strong>${row.label}</strong>
                 ${row.parts.length > 0 && html`<span class="ns-app-line">${modelParts(row.parts).join(" · ")}</span>`}
                 ${row.reason && html`<span class="ns-picker-reason">${row.reason}</span>`}
                 ${row.quota && html`<span class="ns-app-quota">${row.quota.text}</span>
                   <progress class="limit-bar mini" max="100" value=${row.quota.used} aria-hidden="true"></progress>`}
               </span>
-              ${row.openable && html`<span class="ns-app-chevron" aria-hidden="true">›</span>`}
-            </button>`;
+              ${row.openable && html`<span class="ns-app-chevron" aria-hidden="true">${open ? "⌄" : "›"}</span>`}
+            </button>${open && panel()}</div>`;
           })}
         </div>
       </section>
@@ -2533,38 +2553,12 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
       </section>`}
       ${footer}
     </div>
-    ${panelRow && html`<div class="ns-executor-panel ns-picker-side" id=${PANEL_ID} ref=${panelRef} role="group" aria-label=${panelName}
-      onKeyDown=${panelKeys}>
-      <div class="ns-executor-panel-head">
-        <button type="button" class="ns-executor-back" ...${helpFor("chat.executor_launch", { scope: "picker" })}
-          onClick=${backToList}><span aria-hidden="true">‹</span> ${t("new_session.back")}</button>
-        <strong>${panelName}</strong>
-      </div>
-      ${panelRow.quotaLines.map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
-      ${panelRow.warning && html`<span class="ns-picker-notice">${panelRow.warning}</span>`}
-      ${panelRow.agyNotice && html`<span class="ns-picker-notice">${panelRow.agyNotice}</span>`}
-      ${(modelView.checked.length > 0 || modelView.unverified.length === 0) && html`<fieldset id="ns-executor-model"><legend>${t("new_session.model")}</legend>
-        ${modelView.checked.map((item) => choice("model", item))}
-      </fieldset>`}
-      ${modelView.unverified.length > 0 && html`<fieldset id="ns-executor-model-unverified" class="ns-executor-unverified">
-        <legend>${t("new_session.models_unverified")}</legend>
-        ${modelView.unverified.map((item) => choice("model", item))}
-      </fieldset>`}
-      ${panelRow.panel.other && html`<div class="ns-executor-other">
-        <label for="ns-executor-other-model">${t("new_session.other_model")}</label>
-        <input type="text" id="ns-executor-other-model" value=${other} maxlength="80" autocomplete="off" spellcheck="false"
-          placeholder=${t("new_session.other_model")} disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "picker" })}
-          onInput=${(event) => setOther(event.currentTarget.value)} onKeyDown=${otherKeys} />
-        <button type="button" class="btn secondary ns-executor-other-use" disabled=${!otherReady}
-          ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${useOther}>${t("new_session.other_model_use")}</button>
-        ${otherRefused && html`<p class="ns-picker-refused-model" role="status">${t("new_session.model_refused_note", { app: panelRow.label, model: otherName })}</p>`}
-      </div>`}
-      ${effortView.items.length > 0 && html`<fieldset id="ns-executor-effort"><legend>${t("new_session.effort")}</legend>
-        ${effortView.items.map((item) => choice("effort", item))}
-      </fieldset>`}
-      ${effortView.single && html`<p class="ns-picker-single-effort">${t("model_picker.single_effort", { effort: effortView.single.label })}</p>`}
-      ${effortView.refusedLevels && html`<p class="ns-picker-refused-effort">${t("new_session.effort_refused_note", {
-        app: panelRow.label, level: effortView.refusedLevels.map((value) => effortLabel(value)).join(", "), model: panelRow.panel.model })}</p>`}
+    ${chosenRow && html`<div class="ns-effort-col" ref=${effortRef} onKeyDown=${(event) => radioKeys(event, effortRef, false)}>
+      <${EffortControl} id="ns-executor-effort" efforts=${chosenRow.panel.efforts} note=${chosenRow.panel.note} disabled=${busy}
+        help=${helpFor("chat.executor_launch", { scope: "picker" })}
+        onChoose=${(value) => choose("effort", value)} onConfirm=${(value) => choose("effort", value)} />
+      ${refusedLevels.length > 0 && html`<p class="ns-picker-refused-effort">${t("new_session.effort_refused_note", {
+        app: chosenRow.label, level: refusedLevels.map((value) => effortLabel(value)).join(", "), model: chosenRow.panel.model })}</p>`}
     </div>`}
   </div>`;
 }
@@ -2602,7 +2596,7 @@ function SingleExecutorSession({
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(fresh?.executorId || initialExecutorId);   // GUI5-T62: `fresh`: the chat emptied before
   const [model, setModel] = useState(fresh?.model || "");
-  const [effort, setEffort] = useState(fresh?.effort || "");
+  const [wantedEffort, setWantedEffort] = useState(readEffort);   // UX-T33: the level the person chose for every app and model
   const [composer, setComposer] = useState({ options: [], loading: !reopenId, error: null });
   const [ready, setReady] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -2644,7 +2638,10 @@ function SingleExecutorSession({
 
   function renewChoices() {   // USO-T18: a pause that ended changes this list too
     onRenew?.();
-    if (composer.loading) return;
+    setWantedEffort(readEffort());            // UX-T33: another window may have changed it
+    if (!composer.loading) readChoices();
+  }
+  function readChoices() {
     const turn = ++switchMenuReads.current;   // the menu of a launched chat uses it too; leaving the page moves it on
     apiGet("/gui/api/composer/executors", token).then(
       (data) => { if (turn === switchMenuReads.current) setComposer({ options: data.executors || [], loading: false, error: null }); }, () => {});
@@ -2653,7 +2650,7 @@ function SingleExecutorSession({
   useLayoutEffect(() => {   // CI-T16: at once, as the first app below: never over a model the person just chose
     if (!executorId || model) return;
     const option = composer.options.find((item) => item.executor_id === executorId);
-    if (option) setModel(firstModel(option));   // GUI5-T36: the effort stays at the app's default ("")
+    if (option) setModel(firstModel(option));
   }, [executorId, composer.options, model]);
 
   // UX-T07: in simple mode the box starts with an app already chosen: the app launched last in this browser (only its id is
@@ -2868,7 +2865,6 @@ function SingleExecutorSession({
   const [switchConnections, setSwitchConnections] = useState(null);
   const [switchMenu, setSwitchMenu] = useState({ seq: 0, ask: false, reading: false, error: null });
   const switchMenuReads = useRef(0);
-  const [switchPick, setSwitchPick] = useState(null);   // the model picked in the menu before its effort
   const [switchFailure] = useState(() => consumeStopWaitingFailure(reopenId));
   const switchTitle = useTitleFocus(Boolean(switchCard), () => [document.getElementById("ns-executor-trigger")], Boolean(switchCard?.context));
   useEffect(() => () => { switchReads.current += 1; switchMenuReads.current += 1; }, []);
@@ -2910,6 +2906,12 @@ function SingleExecutorSession({
   useEffect(() => { if (unsent) { setFollowText(unsent); setFoundFirst({ kept: true }); } }, []);
   useEffect(() => (linkedId ? followChatLinks(linkedId, token, (links) => setChatLinks((shown) => ({ chatId: linkedId,
     links: links || (shown.chatId === linkedId ? shown.links : []) }))) : undefined), [linkedId, linkedStarted, token]);
+  // UX-T33: some apps say their models with their quota, so the list is read again when the server ends that reading.
+  const quotaRenewing = useRef(false);
+  useEffect(() => {
+    if (quotaRenewing.current && connections?.quota_renewing !== true) readChoices();
+    quotaRenewing.current = connections?.quota_renewing === true;
+  }, [connections]);
 
   const drawSwitch = (card) => { switchNow.current = card; setSwitchCard(card); };
   const patchSwitch = (change) => { if (switchNow.current) drawSwitch({ ...switchNow.current, ...change }); };
@@ -2917,7 +2919,7 @@ function SingleExecutorSession({
   // The menu opens at once and is drawn once: what is still missing is read meanwhile and fills its rows.
   function readSwitchMenu() {
     const turn = ++switchMenuReads.current;
-    setSwitchPick(null);
+    setWantedEffort(readEffort());
     setChoiceInfoOpen(false);
     setSwitchMenu((menu) => ({ seq: menu.seq + 1, ask: false, reading: !connections, error: null }));
     if (!connections) {
@@ -2998,17 +3000,24 @@ function SingleExecutorSession({
       connection: rows.find((item) => item.id === target.id) || null }));
   }
 
-  // A choice of the menu sends nothing: it opens the card. The model comes first and its effort after it, so it is remembered.
+  // A choice of the menu sends nothing: it opens the card. UX-T33: a model brings the level the person chose, or its nearest one.
   function selectSwitch(id, result) {
     const pick = { executorId: id, model: result.model || "", effort: result.effort || "" };
-    setSwitchPick(result.done ? null : pick);
-    if (!result.done || posting.current) return;
-    if (sameSwitchChoice(pick, chatApp)) { setChoiceInfoOpen("same"); return; }
+    keepLevel(result);
+    if (posting.current) return;
+    if (sameSwitchChoice(pick, chatApp) && (!result.level || pick.effort === (chatApp.effort || ""))) { setChoiceInfoOpen("same"); return; }
     const message = switchKept.current || resumeShown?.text || (followDraft !== null ? followDraft : followText);
     if (ready || followDraft !== null || roundCard) edit();   // one card at a time; its text goes back to the box
     setChoiceInfoOpen(false);
     drawSwitch(openSwitchCard({ id, model: pick.model, effort: pick.effort }, message, Boolean(switchKept.current)));
     readSwitchContext();
+  }
+
+  function chooseSwitchEffort(level) {
+    const result = pickExecutorChoice(switchContext, "effort", level);
+    if (!result || posting.current) return;
+    keepLevel(result);
+    patchSwitch({ model: result.model, effort: result.effort });
   }
 
   async function sendSwitch() {
@@ -3143,21 +3152,29 @@ function SingleExecutorSession({
   const selectedConnection = (connections?.connections || []).find((item) => item.id === executorId) || null;
   // GUI5-T36: one context per app row: its models, efforts (agy: its base models and levels) and the current choice.
   // EXA-T20d: and which models the app has not confirmed, and which it refused in its version.
-  // GUI5-T64: in a launched chat, the chat's own app; a model picked there before its effort counts for its own row.
-  const current = launched && chatRequest?.executor_id
-    ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" } : { executorId, model, effort };
+  // GUI5-T64: in a launched chat, the chat's own app. UX-T33: its level is the one it runs with; a new chat uses the one the person
+  // chose for everything, and each model its nearest one.
+  const running = launched && chatRequest?.executor_id
+    ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" } : null;
+  const current = running || { executorId, model };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
+    modelEfforts: option?.model_efforts || {}, wanted: running?.executorId === id ? "" : wantedEffort,
     effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
     modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [], available: option?.available === true, ownDefault: option?.own_model === true,
-    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [],
-    selected: launched && switchPick?.executorId === id ? switchPick : current });
+    variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
+  // UX-T33: the levels of the model of the card. The one it has is the card's own, and what it says is about the one the person chose.
+  const switchContext = switchCard && { ...contextOf(switchCard.id, composer.options.find((item) => item.executor_id === switchCard.id)),
+    wanted: "", selected: { executorId: switchCard.id, model: switchCard.model, effort: switchCard.effort } };
+  const switchPanel = switchContext && executorPanel(switchContext);
+  const switchLevels = switchPanel && { efforts: switchPanel.efforts,
+    note: effortNote({ levels: switchPanel.efforts.map((item) => item.value), used: switchPanel.used, wanted: wantedEffort }) };
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
   const models = selectedOption?.models || [];
-  const efforts = selectedOption?.efforts || [];
-  // EXA-T20b: a level the app refused with this model counts as the app's default, for the launch, the card and the pill alike.
-  const launchEffort = effectiveEffort({ executorId, selected: { executorId, model, effort }, effortRefused: selectedOption?.effort_refused || {} });
-  const choiceReady = Boolean(selectedAvailable && (models.includes(model) || usableModel(contextOf(executorId, selectedOption), model)) &&
-    (!efforts.length || launchEffort === "" || efforts.includes(launchEffort)) && !folderBlocked);   // "" = the app's default
+  // UX-T33: the model and the level of a launch, the card and the pill alike. A level the app refused with this model is not one of its
+  // levels (EXA-T20b), and a model without levels sends none ("" = the app's own).
+  const boxContext = { ...contextOf(executorId, selectedOption), wanted: wantedEffort, selected: { executorId, model } };
+  const { model: launchModel, effort: launchEffort } = settleChoice(boxContext, model);
+  const choiceReady = Boolean(selectedAvailable && (models.includes(model) || usableModel(boxContext, model)) && !folderBlocked);
   const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
   const cardReady = roundCard ? !busy : followDraft !== null ? Boolean(followDraft.trim()) && !busy : canReview;   // UX-T16b
   // GUI5-T38: why this launch asks first; with no reason, «↑» or Enter launches at once.
@@ -3200,12 +3217,18 @@ function SingleExecutorSession({
     setReady(false);
   }
 
-  // GUI5-T36: the picker passes the model and effort it chose; otherwise the first model and the app's default effort.
-  function chooseExecutor(id, nextModel = null, nextEffort = "") {
+  // UX-T33: a level the person picked is for every app from now on, in this chat and in the next ones.
+  function keepLevel(result) {
+    if (!result.level) return;
+    writeEffort(result.level);
+    setWantedEffort(result.level);
+  }
+
+  // GUI5-T36: the picker passes the model it chose; otherwise the first model.
+  function chooseExecutor(id, nextModel = null) {
     const option = composer.options.find((item) => item.executor_id === id);
     setExecutorId(id);
     setModel(nextModel ?? firstModel(option));
-    setEffort(nextEffort);
     backToBox();
     setLaunchError(null);
     setLimitNotice(null);
@@ -3325,7 +3348,7 @@ function SingleExecutorSession({
     setLimitNotice(null);
     const notice = { type: EXECUTOR_LAUNCH_EVENT, task_id: ref ? launchTaskId(ref) : null };   // GUI5-T39c
     try {
-      const request = launchRequest(executorLaunchBody(text, executorId, model, launchEffort, acceptWarning, folder?.id, ref));
+      const request = launchRequest(executorLaunchBody(text, executorId, launchModel, launchEffort, acceptWarning, folder?.id, ref));
       // GUI5-T39c: sent; the server makes the task before it starts the app, so the sidebar's read (debounced) finds it.
       publishLocal(notice);
       const result = await request;
@@ -3587,7 +3610,7 @@ function SingleExecutorSession({
     if (reopenId || busy || posting.current) {
       leftChat.current = true;
       if (onFreshChat) onFreshChat({ executorId: chatRequest?.executor_id || executorId,
-        model: chatRequest?.model || model, effort: chatRequest?.effort || effort,
+        model: chatRequest?.model || model,
         folderId: chatRequest ? chatRequest.folder_id || "" : folder?.id || "", draft,
         notice: notice ? { taskId: oldId, running: working } : null });
       return;
@@ -3674,13 +3697,14 @@ function SingleExecutorSession({
   const switchedTo = reopenId && !chatRequest?.executor_id ? switchAppOf(reopenId) : null;
   const chatApp = chatRequest?.executor_id
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
-    : switchedTo ? { executorId: switchedTo.id, model: switchedTo.model, effort: switchedTo.effort } : { executorId, model, effort };
+    : switchedTo ? { executorId: switchedTo.id, model: switchedTo.model, effort: switchedTo.effort } : { executorId, model: launchModel, effort: launchEffort };
   const asServerHas = Boolean(reopenId || foundFirst);   // GUI5-T73
   const followAppName = (!asServerHas && executorName) || chatRequest?.executor_label || switchedTo?.label || executorLabels[chatApp.executorId]
     || chatAppName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
   const cardApp = launched ? followAppName : executorName;
   const cardAppId = launched ? chatApp.executorId : executorId;
-  const cardModel = launched ? chatApp.model : model;
+  const cardModel = launched ? chatApp.model : launchModel;
+  const cardChoice = shownChoice(cardAppId, cardModel, launched ? chatApp.effort : launchEffort);
   const cardFolder = roundCard ? roundCard.folder : factsFolder;            // GUI5-T72: the facts of the card on the screen
   const cardConnection = roundCard ? roundCard.connection : factsConnection;
   const reasonLines = launchConfirmLines(roundCard ? launchConfirmReasons(roundCard) : confirmReasons,
@@ -3693,32 +3717,44 @@ function SingleExecutorSession({
       : !option.available ? t("new_session.no_model_effort_options") : null;
     const connection = (appsRead?.connections || []).find((candidate) => candidate.id === item.id);
     const context = contextOf(item.id, option);
+    const panel = executorPanel(context);
     return { id: item.id, label: item.label, connected: item.selectable || item.limited, openable: selectable && !busy, reason, warning: item.warning,
       agyNotice: item.agyNotice, parts: selectable ? executorChoiceParts(context) : [], quota: executorQuotaShort(connection),
-      quotaLines: quotaRemainingLines(connection?.quota), panel: executorPanel(context),
-      pick: (kind, value) => pickExecutorChoice(context, kind, value) };
+      quotaLines: quotaRemainingLines(connection?.quota), panel,
+      // A launched chat opens its card with any choice, so it closes the menu. The model it already has changes nothing.
+      pick: (kind, value) => {
+        if (kind === "model" && running?.executorId === item.id && value === panel.model) {
+          return { model: running.model, effort: running.effort, level: "", done: true };
+        }
+        const result = pickExecutorChoice(kind === "model" ? { ...context, wanted: wantedEffort } : context, kind, value);
+        return result && launched ? { ...result, done: true } : result;
+      } };
   });
   // GUI5-T39b: a reopened chat shows the app, model and effort its launch used, as the server read them; it chooses nothing.
   const request = tracking.data?.request || null;
+  const ranWith = shownChoice(request?.executor_id, request?.model, request?.effort);
   const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || chatAppName(request.executor_id),
-    ...(request.model ? [displayKnownModel(request.model)] : []), ...(request.effort ? [effortLabel(request.effort)] : [])] : [];
+    ...(ranWith.model ? [displayKnownModel(ranWith.model)] : []), ...(ranWith.effort ? [effortLabel(ranWith.effort)] : [])] : [];
   const choiceParts = asServerHas ? reopenedParts
     : executorId ? [executorName, ...modelParts(executorChoiceParts({ ...contextOf(executorId, selectedOption), selected: current }))] : [];
-  const pillText = choiceParts.length ? choiceParts.join(" · ") : t("new_session.choose_executor");
+  // UX-T33: the button says the model and its level; the app only when it runs its own model. Its title has the three.
+  const named = asServerHas ? ranWith.model : executorId && settleChoice({ ...contextOf(executorId, selectedOption), selected: current }).base;
+  const pillParts = named ? choiceParts.slice(1) : choiceParts.filter((_, index) => asServerHas || index !== 1);
+  const pillText = pillParts.length ? pillParts.join(" · ") : t("new_session.choose_executor");
   // GUI5-T38: «Where» names what a send approves; the quota only with a real figure («X % used (Y % left)»), never «0 %».
   // GUI5-T39b: a reopened chat approves nothing: «Where» names only what its launch used, with no quota.
   const whereSummary = asServerHas ? choiceParts.join(" · ") : [...choiceParts, executorQuotaShort(selectedConnection)?.text,
     !folder ? t("new_session.where_folder_none") : folder.name || folder.path ? folderExecutorWhereText(folder) : ""].filter(Boolean).join(" · ");
   const executorControl = (launched || firstRun) && (switchExcluded || switchBlocked) ? html`<div class="ns-picker-slot ns-single-picker"><div class="ns-model-select">
     <button type="button" id="ns-executor-trigger" class="ns-auto-trigger"
-      title=${t("new_session.chat_choice_locked")} aria-expanded=${choiceInfoOpen ? "true" : "false"} ...${helpFor("chat.executor_launch")}
+      title=${[choiceParts.join(" · "), t("new_session.chat_choice_locked")].filter(Boolean).join("\n")} aria-expanded=${choiceInfoOpen ? "true" : "false"} ...${helpFor("chat.executor_launch")}
       onClick=${() => setChoiceInfoOpen((value) => !value)}>${pillText}</button>
     </div></div>` : html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
-    label=${launched ? t("chat_switch.menu_title") : t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched) && busy} ownFocus=${true}
+    label=${launched ? t("chat_switch.menu_title") : t("new_session.executor_choice")} text=${pillText} title=${choiceParts.length ? choiceParts.join(" · ") : undefined} disabled=${Boolean(launched) && busy} ownFocus=${true}
     onOpen=${launched ? readSwitchMenu : () => { setMenuSeq((value) => value + 1); renewChoices(); }} openRequest=${Boolean(launched) && switchMenu.ask} content=${(close, open) => html`<${ExecutorMenu} key=${launched ? "switch" + switchMenu.seq : menuSeq}
       rows=${menuRows} selectedId=${launched ? chatApp.executorId : executorId} busy=${busy} active=${open} close=${close}
       models=${launched ? [] : picker.models} onPickModel=${!launched && onSwitchModel ? (provider) => { close(); onSwitchModel(provider, task); } : null}
-      onChoose=${launched ? selectSwitch : (id, result) => chooseExecutor(id, result.model, result.effort)}
+      onChoose=${launched ? selectSwitch : (id, result) => { keepLevel(result); chooseExecutor(id, result.model); }}
       status=${html`
         ${(connectionLoading || switchMenu.reading) && html`<p class="muted small" role="status">${t("new_session.checking_executor_connections")}</p>`}
         ${switchMenu.error && html`<p class="message error" role="alert">${errorText(switchMenu.error)}</p>`}
@@ -3930,7 +3966,7 @@ function SingleExecutorSession({
       sameApp=${switchCard.id === chatApp.executorId} simple=${simple} choice=${choices.find((item) => item.id === switchCard.id)} busy=${busy}
       stopReview=${switchCard.blocked === "chain_active" && chainStops && html`<${StopRun} taskId=${followId} token=${token} chain=${true}
         onStopped=${() => { refreshAfterAccept().then(() => readSwitchContext()); }} />`}
-      onChange=${patchSwitch} onSend=${sendSwitch} onClose=${() => closeSwitch()} onReread=${() => readSwitchContext()}
+      levels=${switchLevels} onEffort=${chooseSwitchEffort} onChange=${patchSwitch} onSend=${sendSwitch} onClose=${() => closeSwitch()} onReread=${() => readSwitchContext()}
       onBetterSummary=${canFollow && !activeLimit && sessions.some((item) => item.readable)
         ? () => closeSwitch(t("chat_switch.better_summary_request")) : null}
       titleRef=${switchTitle} onKeyDown=${(event) => { if (event.key === "Escape" && !event.defaultPrevented) { event.preventDefault(); closeSwitch(); } }} />`}
@@ -3942,8 +3978,8 @@ function SingleExecutorSession({
         ${reasonLines.map((line) => html`<li key=${line}>${line}</li>`)}</ul>`}
       <dl class="ns-answers">
         <div class="ns-answer"><dt>${t("new_session.executor")}</dt><dd>${cardApp}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${appModelName(cardModel)}</dd></div>
-        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${(launched ? chatApp.effort : launchEffort) ? effortLabel(launched ? chatApp.effort : launchEffort) : t("new_session.default")}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.model")}</dt><dd>${appModelName(cardChoice.model)}</dd></div>
+        <div class="ns-answer"><dt>${t("new_session.effort")}</dt><dd>${cardChoice.effort ? effortLabel(cardChoice.effort) : t("new_session.default")}</dd></div>
         <div class="ns-answer"><dt>${t("new_session.remaining_quota")}</dt>${quotaWindowLines(cardAppId, cardConnection?.quota, [cardModel]).map((line, index) => html`<dd key=${index}>${line}</dd>`)}</div>
         <div class="ns-answer"><dt>${t("new_session.folder")}</dt>${cardFolder?.unknown
           ? html`<dd>${t("new_session.folder_unavailable")}</dd>`   // GUI5-T56: a folder that could not be read has no permission to show
@@ -4111,6 +4147,7 @@ export function NewSession({ token, mock }) {
   // OFA-T19: who does the work of an office. `pickedWho` is only what the person chose, with its office; the rest is read from it.
   const [pickedWho, setPickedWho] = useState(restored?.who || null);
   const [whoAsked, setWhoAsked] = useState(false);                   // the summary asks to open the menu
+  const [whoEffort, setWhoEffort] = useState(readEffort);            // UX-T33: the level the person chose for every app
   const [support, setSupport] = useState({ key: "", data: null, error: null, loading: false });   // whether an app can do this job
   const [supportRead, setSupportRead] = useState(0);
   const [allowing, setAllowing] = useState(false);
@@ -4660,6 +4697,7 @@ export function NewSession({ token, mock }) {
   const who = !officeId ? null : pickedWho?.officeId === officeId ? pickedWho : firstWho(whoList, whoReady);
   const whoRow = (who && whoList.find((row) => row.id === who.id)) || null;
   const byApp = isApp(who?.id);
+  const whoApp = byApp && whoRow ? appChoice(whoRow, who.model, whoEffort) : null;   // UX-T33: the model and the level that are sent
   const byOther = byApp || who?.id === HAND_ROW;
   const refused = byApp && Boolean(appRefusal(currentOfficePrivacy, whoAreaId));
   const mode = byOther ? "human_guided" : pickedMode;
@@ -4867,7 +4905,7 @@ export function NewSession({ token, mock }) {
       : t("new_session.file_tools_used")
     : "";
   // OFA-T19: whether the work of an office can start, in one place: what the summary says, its buttons and the click read the same.
-  const startWith = (answer) => startState({ row: whoRow, model: who?.model, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
+  const startWith = (answer) => startState({ row: whoRow, model: whoApp?.model, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
     nobody: !whoList.some((row) => row.usable && row.id !== HAND_ROW), held: whoList.find((row) => row.ready && !row.usable) || null, unsent: Boolean(draft.trim()), previewing, previewError,
     routing: preview?.routing || null, fileToolsMissing });
   const start = officeId && conv.phase === "confirm" ? startWith(appSupport) : null;
@@ -5452,7 +5490,7 @@ export function NewSession({ token, mock }) {
       if (attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() };
       const { key } = attempt.current;
       const run = await apiPost("/gui/api/runs", token, { ...body, idempotency_key: key });
-      if (byApp) startAppStep({ runId: run.id, executorId: who.id, model: who.model || null, token, acceptQuota: Boolean(start.low) });   // this same click; it goes on by itself
+      if (byApp) startAppStep({ runId: run.id, executorId: who.id, model: whoApp?.model || null, effort: whoApp?.effort, token, acceptQuota: Boolean(start.low) });   // this same click; it goes on by itself
       else if (who?.id === HAND_ROW) keepByHand(run.id);
       if (attempt.current.key === key) attempt.current = { fingerprint: "", key: "" };
       if (!mine()) return;
@@ -5666,11 +5704,12 @@ export function NewSession({ token, mock }) {
   // OFA-T19: in an office, also in one of its areas, the place of the model says who does the work.
   const whoControl = officeId ? html`<${SinglePicker} key=${routeKey} kind="single" id="ns-who-trigger" popoverId="ns-who-popover"
     label=${t("new_session.office_who_label")} disabled=${busy} help=${helpFor("chat.office", { scope: "office-who" })}
-    text=${html`<span class="sr-only">${t("new_session.office_who_label")}: </span>${who || whoReady ? whoLabel(whoList, who) : t("new_session.office_who_reading")}`}
-    openRequest=${whoAsked} onOpen=${() => { setWhoAsked(false); renewComposerOptions(); }}
-    content=${(close) => html`<${WhoMenu} rows=${whoList} who=${who} officeId=${officeId} reading=${!whoReady} failed=${whoReady && whoFailed} disabled=${busy}
+    text=${html`<span class="sr-only">${t("new_session.office_who_label")}: </span>${who || whoReady ? whoLabel(whoList, who, whoEffort) : t("new_session.office_who_reading")}`}
+    openRequest=${whoAsked} onOpen=${() => { setWhoAsked(false); setWhoEffort(readEffort()); renewComposerOptions(); }}
+    content=${(close) => html`<${WhoMenu} rows=${whoList} who=${who} wanted=${whoEffort} officeId=${officeId} reading=${!whoReady} failed=${whoReady && whoFailed} disabled=${busy}
       auto=${currentMode() === "simple" ? null : { on: pickedAutomatic, effort: automaticEffort, onAuto: changeAutomaticModel, onEffort: setAutomaticEffort }}
       onChoose=${(row) => { chooseWho(whoOf(row)); close(true); }} onModel=${(model) => chooseWho({ id: who.id, model })}
+      onEffort=${(level) => { writeEffort(level); setWhoEffort(level); }}
       onRetry=${checkWho} onLeave=${keepOfficeText} />`} />` : null;
   const modelControl = whoControl || html`<div class="ns-picker-slot">
     <${ModelPicker} key=${routeKey} connections=${connectionData} selectedId=${selectedConnection}

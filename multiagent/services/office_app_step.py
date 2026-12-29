@@ -153,13 +153,13 @@ class OfficeAppStepServices:
                 self._statuses.popitem(last=False)
 
     def _refuse(self, run_id: str, reason: str, executor_id: str, model: str | None, *, step_id: str, attempt: int,
-                **more: Any) -> dict[str, Any]:
+                effort: str | None = None, **more: Any) -> dict[str, Any]:
         """The app never started. It is remembered like any other failure, so the job says it from any window and later;
         an app that works on this same text is never covered."""
         self._remember(run_id, unless_working=True, state="failed", reason=reason, executor_id=executor_id, model=model,
                        step_id=step_id, attempt=attempt, task_id=None, needs_info=False, limit=more.get("limit"),
-                       stopped=False, started_at=datetime.now(timezone.utc).isoformat())
-        return _held(reason, executor_id, model, **more)
+                       stopped=False, effort=effort, started_at=datetime.now(timezone.utc).isoformat())
+        return _held(reason, executor_id, model, **({"effort": effort} if effort else {}), **more)
 
     def status(self, run_id: str) -> dict[str, Any]:
         run = self._services.runs.get(run_id)
@@ -182,6 +182,8 @@ class OfficeAppStepServices:
         visible = {**base, **{key: record[key] for key in base if key in record}}
         if record.get("limit") is not None:
             visible["limit"] = record["limit"]
+        if record.get("effort"):
+            visible["effort"] = record["effort"]
         return visible
 
     def cancel(self, run_id: str) -> None:
@@ -257,7 +259,7 @@ class OfficeAppStepServices:
         return {"supported": not reason, "step_id": step_id, "reason": reason}
 
     async def run(self, run_id: str, *, executor_id: str, model: str | None, click: Click,
-                  accept_quota_warning: bool = False) -> dict[str, Any]:
+                  accept_quota_warning: bool = False, effort: str | None = None) -> dict[str, Any]:
         services = self._services
         run = services.runs.get(run_id)
         bundle = run.get("bundle")
@@ -269,8 +271,11 @@ class OfficeAppStepServices:
         next_step = services.runs.human_next(run_id)
         step_id, attempt = next_step["step_id"], int(next_step["attempt"])
 
+        chosen_effort = effort      # what was asked for, until the model is known and it is fitted
+
         def refuse(reason: str, model: str | None = model, **more: Any) -> dict[str, Any]:
-            return self._refuse(run_id, reason, executor_id, model, step_id=step_id, attempt=attempt, **more)
+            return self._refuse(run_id, reason, executor_id, model, step_id=step_id, attempt=attempt,
+                                effort=chosen_effort, **more)
 
         reason, _, objective = self._area_plan(
             bundle, run["workflow_id"], step_id=step_id,
@@ -304,6 +309,8 @@ class OfficeAppStepServices:
         reason, selected, more = await anyio.to_thread.run_sync(lambda: runner.preflight(executor_id, model))
         if reason:
             return refuse(reason, selected, **more)
+        chosen_effort = await anyio.to_thread.run_sync(lambda: runner.fit_effort(executor_id, selected, effort))
+        said = {"effort": chosen_effort} if chosen_effort else {}
         fingerprint = hashlib.sha256(json.dumps(
             [run_id, step_id, attempt, next_step["prompt_sha256"]], separators=(",", ":")
         ).encode("utf-8")).hexdigest()
@@ -315,7 +322,7 @@ class OfficeAppStepServices:
 
         with _active_lock:
             if key in _active:
-                return _held("app_running", executor_id, selected)
+                return _held("app_running", executor_id, selected, **said)
             _active.add(key)
         try:
             outcome = await runner.run(click=click, executor_id=executor_id, model=selected,
@@ -325,23 +332,24 @@ class OfficeAppStepServices:
                                        on_task_created=lambda task_id: self._remember(
                                            run_id, state="working", executor_id=executor_id, model=selected,
                                            step_id=step_id, attempt=attempt, task_id=task_id, reason="",
-                                           needs_info=False, limit=None, stopped=False,
+                                           needs_info=False, limit=None, stopped=False, effort=chosen_effort,
                                            started_at=datetime.now(timezone.utc).isoformat()),
-                                       is_cancelled=gone, accept_quota_warning=accept_quota_warning)
+                                       is_cancelled=gone, accept_quota_warning=accept_quota_warning,
+                                       effort=chosen_effort)
             selected = outcome.get("model") or selected
             if outcome["reason"] == "run_changed" or gone():
                 self._remember(run_id, state="failed", reason="run_changed",
                                stopped=services.runs.get(run_id).get("status") == "cancelled")
-                return _held("run_changed", executor_id, selected)
+                return _held("run_changed", executor_id, selected, **said)
             if outcome["reason"]:
                 self._remember(run_id, state="failed", reason=outcome["reason"], model=selected,
                                limit=outcome.get("limit"))
                 return _held(outcome["reason"], executor_id, selected,
-                             **({"limit": outcome["limit"]} if "limit" in outcome else {}))
+                             **({"limit": outcome["limit"]} if "limit" in outcome else {}), **said)
             parsed = _answer(outcome["result"])
             if isinstance(parsed, str):
                 self._remember(run_id, state="failed", reason=parsed, model=selected)
-                return _held(parsed, executor_id, selected)
+                return _held(parsed, executor_id, selected, **said)
             title, content = parsed
             needs_info = outcome["result"].get("verdict") in {"blocked", "failed"}
             raw = json.dumps({"title": title, "content": content}, ensure_ascii=False)
@@ -350,14 +358,14 @@ class OfficeAppStepServices:
             except ServiceError as exc:
                 reason = "run_changed" if exc.code == "invalid_state" else "invalid_output"
                 self._remember(run_id, state="failed", reason=reason)
-                return _held(reason, executor_id, selected)
+                return _held(reason, executor_id, selected, **said)
             if not checked["ok"]:
                 self._remember(run_id, state="failed", reason="invalid_output")
-                return _held("invalid_output", executor_id, selected)
+                return _held("invalid_output", executor_id, selected, **said)
             # Last thing before the delivery: human_submit answers whatever wait the run has, not this attempt.
             if gone():
                 self._remember(run_id, state="failed", reason="run_changed")
-                return _held("run_changed", executor_id, selected)
+                return _held("run_changed", executor_id, selected, **said)
             try:
                 services.runs.human_submit(run_id, HumanStepSubmission(
                     raw_response=raw, provider=f"app:{executor_id}", model=selected or "",
@@ -365,9 +373,9 @@ class OfficeAppStepServices:
             except ServiceError as exc:
                 reason = "run_changed" if exc.code == "invalid_state" else "invalid_output"
                 self._remember(run_id, state="failed", reason=reason)
-                return _held(reason, executor_id, selected)
+                return _held(reason, executor_id, selected, **said)
             self._remember(run_id, state="delivered", reason="", model=selected, needs_info=needs_info)
-            return {**_held("", executor_id, selected), "needs_info": needs_info,
+            return {**_held("", executor_id, selected, **said), "needs_info": needs_info,
                     "run": services.runs.get(run_id)}
         finally:
             self._close(run_id)

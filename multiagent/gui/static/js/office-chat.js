@@ -4,10 +4,11 @@
 // one. What they show comes from office-chat-model.js; what they do, from new-session.js.
 // OFA-T19: the menu of who does the work (in the row of the box where the model goes) and what the summary asks before it starts.
 import { html } from "../vendor/htm-preact-standalone.module.js";
+import { EffortControl } from "./effort-control.js";
 import { Help, helpFor } from "./help.js";
 import { AUTO_EFFORTS, modelLabel, pickerListKeys } from "./model-picker-model.js";
 import { folderErrorText } from "./new-session-model.js";
-import { HAND_ROW, MODEL_ROW, isApp } from "./office-chat-model.js";
+import { HAND_ROW, MODEL_ROW, appChoice, isApp } from "./office-chat-model.js";
 import { routeHref } from "./route.js";
 import { errorParts } from "./text.js";
 import { t } from "./i18n.js";
@@ -60,9 +61,11 @@ function PlaceLink({ link, officeId, scope, onLeave }) {
 }
 
 // Every row is always there: one that cannot do the work is off and says why. `auto` is what the advanced mode sets for the model.
-export function WhoMenu({ rows, who = null, officeId, reading = false, failed = false, disabled = false, auto = null, onChoose, onModel, onRetry, onLeave }) {
+// UX-T33: `wanted` is the level the person chose for every app; `onEffort` takes a new one.
+export function WhoMenu({ rows, who = null, officeId, reading = false, failed = false, disabled = false, auto = null, wanted, onChoose, onModel, onEffort, onRetry, onLeave }) {
   const links = [...new Set(rows.filter((row) => !row.usable && row.link).map((row) => row.link))];
   const chosen = rows.find((row) => row.id === who?.id);
+  const app = isApp(chosen?.id) ? appChoice(chosen, who.model, wanted) : null;
   const none = !reading && !failed && !rows.some((row) => row.ready || (row.usable && row.id !== HAND_ROW));
   return html`<div class="ns-who-menu" onKeyDown=${pickerListKeys}>
     ${reading && html`<p class="ns-auto-note" role="status">${t("new_session.office_who_reading")}</p>`}
@@ -76,13 +79,14 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
           && html`<span aria-hidden="true"> ✓</span>`}</span>`}
       </button>`)}
     </div>
-    ${isApp(chosen?.id) && chosen.models.length > 0 && html`<div class="ns-box-select">
+    ${app && chosen.models.length > 0 && html`<div class="ns-box-select">
       <label for="ns-who-model">${t("new_session.office_who_app_model", { app: chosen.label })}</label>
-      <select id="ns-who-model" value=${who.model} disabled=${disabled || !chosen.usable} ...${helpFor("chat.office", { scope: "office-who" })}
+      <select id="ns-who-model" value=${app.base} disabled=${disabled || !chosen.usable} ...${helpFor("chat.office", { scope: "office-who" })}
         onChange=${(event) => onModel(event.target.value)}>
-        ${!chosen.needsModel && html`<option value="">${t("new_session.app_model")}</option>`}
-        ${chosen.models.map((model) => html`<option key=${model} value=${model}>${modelLabel(model)}</option>`)}
+        ${app.panel.models.map((item) => html`<option key=${item.value} value=${item.value}>${item.value ? modelLabel(item.value) : item.label}</option>`)}
       </select></div>`}
+    ${app && chosen.usable && html`<${EffortControl} id="ns-who-effort" efforts=${app.panel.efforts} note=${app.panel.note} disabled=${disabled}
+      help=${helpFor("chat.office", { scope: "office-who" })} onChoose=${onEffort} />`}
     ${auto && who?.id === MODEL_ROW && html`<div class="ns-who-auto">
       <div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong><small>${t("model_picker.auto_description")}</small></div>
         <button type="button" class=${"switch" + (auto.on ? " on" : "")} role="switch" aria-checked=${auto.on ? "true" : "false"} disabled=${disabled}

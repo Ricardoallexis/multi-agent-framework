@@ -214,11 +214,14 @@ def test_office_draft_model_accepts_claude_without_models_and_omits_model_field(
         payload = world.client.get("/gui/api/composer/options", headers=world.headers).json()
         out = _run_office_draft_node(payload)
         assert out["choice"] == "claude_cli"
-        assert out["picked"] == {"id": "claude_cli", "name": "Claude", "model": ""}
-        assert out["body"] == {"text": "I run a small bakery and need weekly menus", "executor_id": "claude_cli"}
+        assert out["picked"] == {"id": "claude_cli", "name": "Claude", "model": "", "effort": "medium"}
+        assert out["body"] == {"text": "I run a small bakery and need weekly menus", "executor_id": "claude_cli", "effort": "medium"}
         assert out["ready"] is True
         assert out["who"]["needsModel"] is False
         assert out["who"]["models"] == ["opus", "sonnet", "haiku", "fable"]
+        assert out["who"]["own"] is True and out["who"]["model"] == ""
+        assert [(row["value"], row["checked"]) for row in out["who"]["effort"]["efforts"]] == [
+            ("low", False), ("medium", True), ("high", False), ("xhigh", False), ("max", False)]
     finally:
         world.client.close()
         world.services.runs.close()

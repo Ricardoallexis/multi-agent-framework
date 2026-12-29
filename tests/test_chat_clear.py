@@ -65,9 +65,10 @@ def test_busy_chat_clears_from_menu_without_waiting_for_its_post():
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await waitFor(() => location.hash === "#new" && !byClass(root, "ns-track") && !box(root).disabled,
         "a new writable chat");
+      await waitFor(() => byId(root, "ns-executor-trigger")?.textContent.trim() === "gpt-test", "the same model, chosen");
       const before = { hash: location.hash, notice: byClass(root, "ns-cleared-notice")?.textContent || "",
         link: allElements(byClass(root, "ns-cleared-notice")).find((node) => node.localName === "a")?.getAttribute("href") || "",
-        model: byId(root, "ns-executor-trigger")?.textContent || "", posts: launches().length };
+        pill: byId(root, "ns-executor-trigger")?.textContent.trim() || "", choice: byId(root, "ns-executor-trigger")?.getAttribute("title") || "", posts: launches().length };
       let freshRelease;
       api.routes["POST /gui/api/executors/launch"] = () => new Promise((resolve) => { freshRelease = resolve; });
       await ready(root, "Do the next task");
@@ -87,7 +88,7 @@ def test_busy_chat_clears_from_menu_without_waiting_for_its_post():
     assert out["before"]["posts"] == 1
     assert out["before"]["link"] == "#new/exec/" + out["old"]
     assert "still working" in out["before"]["notice"]
-    assert "Codex" in out["before"]["model"]
+    assert out["before"]["pill"] == "gpt-test" and out["before"]["choice"] == "Codex · gpt-test"
     assert out["after"]["box"] == "" and out["after"]["track"] is True
     assert out["after"]["posts"] == 2
     assert out["after"] == out["sent"] and out["sent"]["notice"] == ""   # the late refusal changes nothing; the notice went with the message
@@ -107,15 +108,15 @@ def test_start_over_from_reopened_chat_keeps_choice_and_blocks_a_missing_folder(
       await waitFor(() => location.hash === "#new" && Boolean(byClass(root, "ns-folder-bar")), "the new chat");
       await waitFor(() => allElements(root).some((node) => node.textContent === t("new_session.folder_error_missing")),
         "the missing-folder reason");
-      const seen = { hash: location.hash, app: byId(root, "ns-executor-trigger")?.textContent || "",
-        folder: byClass(root, "ns-folder-bar")?.textContent || "",
+      const seen = { hash: location.hash, pill: byId(root, "ns-executor-trigger")?.textContent.trim() || "",
+        choice: byId(root, "ns-executor-trigger")?.getAttribute("title") || "", folder: byClass(root, "ns-folder-bar")?.textContent || "",
         reason: t("new_session.folder_error_missing"), text: root.textContent,
         sendDisabled: byClass(root, "ns-send")?.disabled, posts: writes().length,
         notice: Boolean(byClass(root, "ns-cleared-notice")) };
       console.log(JSON.stringify(seen));
       render(null, root);
     """)
-    assert out["hash"] == "#new" and "Codex" in out["app"]
+    assert out["hash"] == "#new" and out["pill"] == "gpt-test · High" and out["choice"] == "Codex · gpt-test · High"
     assert out["reason"] in out["text"]
     assert out["sendDisabled"] is True and out["posts"] == 0
     assert out["notice"] is False
@@ -161,10 +162,10 @@ def test_plus_clear_preserves_unsent_text_in_both_modes(mode):
 
 
 @needs_node
-def test_reopened_chat_keeps_model_effort_and_folder_for_the_next_confirmation():
+def test_reopened_chat_keeps_model_and_folder_for_the_next_confirmation_with_the_level_of_the_person():
     out = reopen_scene(r"""
       api.connections = [codex(50)];
-      api.executors = codexOptions(["high"]);
+      api.executors = codexOptions(["medium", "high"]);      // UX-T33: the old chat ran with High; the level of a new one is the person's, Normal
       const oldFolder = { id: "folder-1", name: "Work", path: "C:/work", available: true, permission: "read" };
       api.routes["GET " + STATUS_PATH] = () => reply(doneOf(Date.now() - 10000, 5,
         { request: { ...REQUEST, folder_id: oldFolder.id } }));
@@ -189,7 +190,7 @@ def test_reopened_chat_keeps_model_effort_and_folder_for_the_next_confirmation()
     assert out["posts"] == 1
     assert "Work" in out["folder"] and out["hash"] == "#new"
     assert out["body"]["executor_id"] == "codex_cli"
-    assert out["body"]["model"] == "gpt-test" and out["body"]["effort"] == "high"
+    assert out["body"]["model"] == "gpt-test" and out["body"]["effort"] == "medium"
     assert out["body"]["folder_id"] == "folder-1"
 
 
@@ -263,10 +264,10 @@ def test_a_reopened_chat_whose_app_still_works_says_so_and_nothing_stops():
 
 @needs_node
 @pytest.mark.parametrize("state", ["submitted", "accepted", "failed", "cancelled", "paused"])
-def test_a_reopened_chat_in_any_ended_state_clears_with_its_app_model_and_effort(state):
+def test_a_reopened_chat_in_any_ended_state_clears_with_its_app_and_model_and_the_level_of_the_person(state):
     out = reopen_scene(r"""
       api.connections = [codex(50)];
-      api.executors = codexOptions(["high"]);
+      api.executors = codexOptions(["medium", "high"]);      // UX-T33: the old chat ran with High; the level of a new one is the person's, Normal
       api.routes["GET " + STATUS_PATH] = () => reply(statusOf(Date.now() - 10000, { state: __STATE__, status: __STATE__,
         attempts: [{ outcome: "submitted", created_at: iso(Date.now()) }] }));
       const root = await reopen("#new/exec/" + TASK_ID, { mode: "advanced" });
@@ -284,7 +285,7 @@ def test_a_reopened_chat_in_any_ended_state_clears_with_its_app_model_and_effort
       render(null, root);
     """.replace("__STATE__", json.dumps(state)))
     assert out["running"] is False
-    assert (out["body"]["executor_id"], out["body"]["model"], out["body"]["effort"]) == ("codex_cli", "gpt-test", "high")
+    assert (out["body"]["executor_id"], out["body"]["model"], out["body"]["effort"]) == ("codex_cli", "gpt-test", "medium")
     assert "folder_id" not in out["body"]
 
 
@@ -691,17 +692,17 @@ def test_another_app_chosen_after_clearing_never_gets_the_model_of_the_first():
       const claude = () => allElements(root).find((node) => node.localName === "button" && node.textContent.includes("Claude"));
       await waitFor(() => Boolean(claude()), "Claude in the model's menu");
       click(claude());
-      await waitFor(() => (byId(root, "ns-executor-trigger")?.textContent || "").includes("Claude"), "Claude's chat");
+      await waitFor(() => byId(root, "ns-executor-trigger")?.getAttribute("title") === "Claude · claude-test", "Claude's chat");
       await pause(100);
       type(root, "Do the next task");
       await pause(60);
       submit(root);
       await pause(100);
-      console.log(JSON.stringify({ pill: byId(root, "ns-executor-trigger").textContent, notices: notices(root).length,
+      console.log(JSON.stringify({ pill: byId(root, "ns-executor-trigger").textContent.trim(), notices: notices(root).length,
         body: launches()[1]?.body ?? null, send: byClass(root, "ns-send").disabled }));
       render(null, root);
     """)
-    assert "claude-test" in out["pill"] and out["notices"] == 0
+    assert out["pill"] == "claude-test" and out["notices"] == 0
     assert out["body"] and out["body"]["model"] == "claude-test"  # not the first app's model, which only stops the send
 
 

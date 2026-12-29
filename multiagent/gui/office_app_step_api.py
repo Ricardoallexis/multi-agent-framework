@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
+from ..executors.effort_levels import LEVEL_PATTERN
 from .launch_click import launch_click
 from .runs import run_view
 
@@ -17,6 +18,7 @@ class AppStepBody(BaseModel):
 
     executor_id: str = Field(min_length=1, max_length=120)
     model: str | None = Field(default=None, max_length=200)
+    effort: str | None = Field(default=None, max_length=20, pattern=LEVEL_PATTERN)
     approval_id: str | None = Field(default=None, max_length=256)
     accept_quota_warning: StrictBool = False         # the person read how little quota is left and starts it anyway, this once
 
@@ -33,7 +35,8 @@ def add_office_app_step_routes(api: APIRouter, services: Any) -> None:
     @api.post("/runs/{run_id}/app-step")
     async def app_step(run_id: str, body: AppStepBody) -> dict[str, Any]:
         result = await services.office_app_step.run(
-            run_id, executor_id=body.executor_id, model=body.model, accept_quota_warning=body.accept_quota_warning,
+            run_id, executor_id=body.executor_id, model=body.model, effort=body.effort,
+            accept_quota_warning=body.accept_quota_warning,
             click=lambda fields: launch_click(services, body.approval_id,
                                               operation="office_app_step", task_id=run_id, fields=fields))
         if result["reason"] == "":

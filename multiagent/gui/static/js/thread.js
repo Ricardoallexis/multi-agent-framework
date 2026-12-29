@@ -355,7 +355,7 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
     let office = { officeId: "", areaId: "" };
     if (fromOffice) {                              // OFA-T19: only the run knows its office; without an answer the text goes on as out of one
       setBusy(true);
-      try { office = officeOf((await apiGet(runPath(runId), token))?.bundle); } catch (_) { /* the text is not lost: it goes to «New session» */ }
+      try { office = officeOf((await apiGet(runPath(runId), token))?.bundle); } catch (_) { /* the text is not lost: it goes to a new chat */ }
       if (shownRun.current !== runId) return;      // the person went to another page meanwhile
       setBusy(false);
     }

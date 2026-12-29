@@ -12,6 +12,7 @@ import anyio
 from fastapi import APIRouter, Request
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from ..executors.effort_levels import LEVEL_PATTERN
 from ..services.errors import INVALID_REQUEST, NOT_FOUND, ServiceError
 from ..services.installed import ZIP_UPLOAD_MAX_BYTES
 from ..services.office_draft import OfficeDraftServices
@@ -51,6 +52,7 @@ class _OfficeDraftBody(_Body):
     cloud_model: str | None = None
     executor_id: str | None = None
     model: str | None = None
+    effort: str | None = Field(default=None, max_length=20, pattern=LEVEL_PATTERN)
 
 
 class _OfficeDraftReviewBody(_Body):
@@ -59,6 +61,7 @@ class _OfficeDraftReviewBody(_Body):
     executor_id: str = Field(min_length=1)
     model: str | None = None
     approval_id: str | None = None
+    effort: str | None = Field(default=None, max_length=20, pattern=LEVEL_PATTERN)
 
 
 class _OfficeDraftStageBody(_Body):
@@ -197,7 +200,7 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
         draft = OfficeDraftServices(services)
         if body.executor_id is not None:
             return await draft.app_draft(
-                body.text, executor_id=body.executor_id, model=body.model, previous=body.previous,
+                body.text, executor_id=body.executor_id, model=body.model, effort=body.effort, previous=body.previous,
                 correction=body.correction, click=lambda fields: launch_click(
                     services, body.approval_id, operation="office_draft", task_id="", fields=fields))
         return await anyio.to_thread.run_sync(lambda: draft.draft(
@@ -208,7 +211,7 @@ def add_office_routes(api: APIRouter, services: Any) -> None:
     @api.post("/offices/draft/review")
     async def review_office_draft(body: _OfficeDraftReviewBody) -> dict[str, Any]:
         return await OfficeDraftServices(services).app_review(
-            body.text, body.draft, executor_id=body.executor_id, model=body.model,
+            body.text, body.draft, executor_id=body.executor_id, model=body.model, effort=body.effort,
             click=lambda fields: launch_click(
                 services, body.approval_id, operation="office_review", task_id="", fields=fields))
 

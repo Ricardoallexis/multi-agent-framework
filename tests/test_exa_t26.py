@@ -21,7 +21,7 @@ from test_ofa_t19 import CLAUDE, CODEX, kit
 
 NAMES = ["opus", "sonnet", "haiku", "fable"]
 OPTIONS = """
-      const claudeOptions = (models = ["opus", "sonnet", "haiku", "fable"]) => ({ executor_id: "claude_cli", available: true, models, own_model: true, efforts: [] });
+      const claudeOptions = (models = ["opus", "sonnet", "haiku", "fable"]) => ({ executor_id: "claude_cli", available: true, models, own_model: true, efforts: ["high", "low", "max", "medium", "xhigh"] });
       const claude = { id: "claude_cli", enabled: true, available: true };
 """
 
@@ -83,11 +83,10 @@ def test_the_menu_starts_with_the_model_of_the_app_and_offers_the_four(lang, own
       const chosen = () => byId(root, "ns-executor-trigger")?.textContent.trim() || "";
       await waitUntil(() => chosen().startsWith("Claude"), 5000, "Claude first");
       await pause(60);
-      const start = chosen();
+      const start = [chosen(), byId(root, "ns-executor-trigger").getAttribute("title")];
       click(byId(root, "ns-executor-trigger"));
       const row = () => allElements(root).find((node) => node.getAttribute?.("data-executor") === "claude_cli");
-      await waitUntil(() => Boolean(row()), 5000, "the row");
-      click(row());
+      await waitUntil(() => row()?.getAttribute("aria-expanded") === "true", 5000, "the row, open");
       const radios = () => allElements(root).filter((node) => node.localName === "input" && node.getAttribute("data-kind") === "model");
       await waitUntil(() => radios().length === 5, 5000, "the models: " + radios().length);
       const shown = radios().map((node) => [node.getAttribute("data-value"), Boolean(node.checked), node.parentNode.textContent.trim()]);
@@ -96,13 +95,13 @@ def test_the_menu_starts_with_the_model_of_the_app_and_offers_the_four(lang, own
       await ready(root, "Fix the page title");
       submit(root);
       await waitUntil(() => launches().length === 1, 5000, "the launch");
-      console.log(JSON.stringify({ start, shown, chosen: chosen(), model: launches()[0].body.model }));
+      console.log(JSON.stringify({ start, shown, chosen: chosen(), model: launches()[0].body.model, effort: launches()[0].body.effort }));
       render(null, root);
     """.replace("LANG", json.dumps(lang)))
-    assert out["start"] == "Claude · " + own
+    assert out["start"] == ["Claude · Normal", f"Claude · {own} · Normal"]
     assert out["shown"] == [["", True, own], ["opus", False, "Opus"], ["sonnet", False, "Sonnet"], ["haiku", False, "Haiku"],
                             ["fable", False, "Fable"]]
-    assert out["chosen"] == "Claude · Sonnet" and out["model"] == "sonnet"
+    assert out["chosen"] == "Sonnet · Normal" and out["model"] == "sonnet" and out["effort"] == "medium"
 
 
 @needs_node
@@ -111,14 +110,15 @@ def test_a_new_chat_sends_no_model_until_the_person_chooses_one():
       api.connections = [claude];
       api.executors = [claudeOptions()];
       const root = await mount("en", "simple");
-      await waitUntil(() => (byId(root, "ns-executor-trigger")?.textContent || "").includes("App's default"), 5000, "its own model");
+      await waitUntil(() => byId(root, "ns-executor-trigger")?.getAttribute("title") === "Claude · App's default · Normal", 5000, "its own model");
+      const shown = byId(root, "ns-executor-trigger").textContent.trim();
       await ready(root, "Fix the page title");
       submit(root);
       await waitUntil(() => launches().length === 1, 5000, "the launch");
-      console.log(JSON.stringify(launches()[0].body.model));
+      console.log(JSON.stringify({ shown, model: launches()[0].body.model, effort: launches()[0].body.effort }));
       render(null, root);
     """)
-    assert out is None
+    assert out == {"shown": "Claude · Normal", "model": None, "effort": "medium"}
 
 
 @needs_node
@@ -155,7 +155,7 @@ def test_the_choice_of_an_app_with_a_list_and_its_own_model():
         off: m.usableModel(ctx("", { available: false }), ""),
       }));
     """)
-    assert out["own"] == [True, ["App's default"]] and out["one"] == [True, {"model": "", "effort": "", "done": True}]
+    assert out["own"] == [True, ["App's default"]] and out["one"] == [True, {"model": "", "effort": "", "level": "", "done": True}]
     assert out["gone"] == ["App's default"] and out["closed"] is False and out["off"] is False
 
 

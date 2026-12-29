@@ -82,6 +82,34 @@ def test_a_missing_list_never_costs_the_quota_and_a_missing_quota_never_costs_th
     assert observed is None and "SECRET" not in note and list(kept[0]) == ["gpt-7-big"]
 
 
+def test_unreadable_quota_does_not_shorten_the_model_list_wait(monkeypatch):
+    class TimedHandle(Handle):
+        def __init__(self):
+            super().__init__({"id": 1, "result": {}}, {"id": 2, "error": {"message": "SECRET"}})
+            self.timeouts = []
+
+        def read_line(self, timeout):
+            self.timeouts.append(timeout)
+            return super().read_line(timeout)
+
+    handle = TimedHandle()
+    monkeypatch.setattr(process, "start", lambda argv, **kwargs: handle)
+    monkeypatch.setattr(live_quota.time, "monotonic", lambda: 100.0)
+    observed, note = live_quota.read_codex_live("codex", NOW, on_models=lambda models: None)
+    assert observed is None and note and handle.timeouts[-1] > live_quota.CODEX_MODELS_WAIT_SECONDS
+
+
+def test_live_list_with_only_refused_models_removes_catalog_models(world, monkeypatch):
+    raw = {"executor_id": "codex_cli", "surface": "codex_cli", "available": True,
+           "models": ["gpt-6.1-sol", "my-own"], "model_states": {"my-own": "unverified"},
+           "model_refused": ["gpt-7-big"]}
+    declared = {"model_support": {"gpt-6.1-sol"}, "effort_support": {"low"}}
+    monkeypatch.setattr(composer_options_api, "_declared", lambda _executors, _id, field: frozenset(declared[field]))
+    executors = SimpleNamespace(_composer_options=lambda: {"executors": [raw]}, registry=None)
+    (row,) = composer_executor_options(executors, live_models={"codex_cli": {"gpt-7-big": ("low",)}})["executors"]
+    assert row["models"] == ["my-own"] and row["model_efforts"] == {}
+
+
 def test_only_names_with_the_shape_of_a_model_and_of_a_level_are_kept():
     rows = [_row("gpt-7-big"), _row("gpt-7-big", ["low"]), _row("hidden-one", hidden=True), _row("two words"), _row("../up"), _row(7),
             "text", None, _row("odd-levels", ["low", "HIGH level"]), _row("no-levels", []), {"model": "bare"}]
@@ -133,7 +161,7 @@ def test_a_refused_model_or_level_stays_out_and_a_typed_name_stays_in(world, mon
     assert row["effort_states"] == {"high": "checked", "low": "listed", "max": "listed", "medium": "listed", "xhigh": "listed"}
     assert raw["models"] == ["gpt-6.1-sol", "my-own", "old-one"]                          # what the service gave is not touched
     (alone,) = composer_executor_options(executors, live_models={"codex_cli": {"gpt-7-big": ("low",)}})["executors"]
-    assert alone["models"] == raw["models"] and "model_efforts" not in alone            # nothing left to show: the catalog's list
+    assert alone["models"] == ["my-own"] and alone["model_efforts"] == {}  # a refused-only list cannot restore the catalog
 
 
 def test_the_quota_visit_feeds_both_lists_of_the_page(world, monkeypatch, tmp_path):

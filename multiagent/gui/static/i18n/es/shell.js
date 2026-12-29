@@ -587,8 +587,8 @@ export default {
     "hint": "Revisa la app, el modelo, el esfuerzo y la cuota antes de aprobar.",
     "more": [
       "Enviar lanza con lo que ves en «Dónde»: app, modelo, esfuerzo, cuota y carpeta. Tu envío es la aprobación.",
-      "Solo pide confirmar si la tarea puede editar la carpeta, si la cuota está casi agotada o si la app trae un aviso de cuota.",
-      "Antigravity muestra su aviso y respeta el interruptor, el uso de créditos desactivado y sus pisos de cuota.",
+      "El esfuerzo se elige una vez. Vale para todas las apps y modelos hasta que lo cambies; un modelo que no tiene ese nivel usa el más cercano hacia abajo.",
+      "Solo pide confirmar si la tarea puede editar la carpeta, si la cuota está casi agotada o si la app trae un aviso de cuota. Antigravity respeta además su interruptor, el uso de créditos desactivado y sus pisos de cuota.",
       "El chat muestra el tiempo y el estado mientras la app trabaja; en modo avanzado, los detalles técnicos enlazan su sesión."
     ]
   },

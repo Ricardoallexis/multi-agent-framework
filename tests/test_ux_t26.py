@@ -18,7 +18,7 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 FILES = ("new-session.js", "pending.js", "start.js", "runs.js", "plans.js")
 EXPECTED_COUNTS = {
-    "new-session.js": (727, 727),      # OFA-T17: 23 of the office chat, minus the 3 of the old office page; EXA-T25: 1; GUI5-T80: 13; OFA-T19: 55 of who does it, and 5 of little quota and the folder
+    "new-session.js": (732, 732),      # OFA-T17: 23 of the office chat, minus the 3 of the old office page; EXA-T25: 1; GUI5-T80: 13; OFA-T19: 55 of who does it, and 5 of little quota and the folder; UX-T33: 5 more
     "pending.js": (96, 107),
     "start.js": (35, 40),
     "runs.js": (251, 354),       # OFA-T19A: 15 help texts in Spanish

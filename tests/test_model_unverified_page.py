@@ -152,8 +152,8 @@ def test_the_page_logic_for_typed_models_lives_in_one_place():
       const { setLanguage } = await import(__I18N__);
       setLanguage("en");
       const base = { executorId: "codex_cli", models: ["gpt-a", "gpt-typed"], efforts: ["low"],
-        modelStates: { "gpt-a": "checked", "gpt-typed": "unverified" }, modelRefused: ["gpt-bad"],
-        selected: { executorId: "codex_cli", model: "gpt-a", effort: "" } };
+        modelStates: { "gpt-a": "checked", "gpt-typed": "unverified" }, modelRefused: ["gpt-bad"], wanted: "medium",
+        selected: { executorId: "codex_cli", model: "gpt-a" } };
       const withModel = (model, extra = {}) => ({ ...base, ...extra, selected: { ...base.selected, model } });
       const panel = m.executorPanel(withModel("my-new"));
       const old = { ...base, modelStates: undefined, modelRefused: undefined };
@@ -172,8 +172,9 @@ def test_the_page_logic_for_typed_models_lives_in_one_place():
     assert out["shape"] == [True, True, False, False, False, False, True, False, False]
     assert out["usable"] == [True, False, False, True]
     assert out["panelModels"] == [["gpt-a", False, False], ["gpt-typed", False, True], ["my-new", True, True]]
-    assert out["pickTyped"]["model"] == "my-new" and out["pickRefused"] is None and out["pickBad"] is None
-    assert out["pill"] == ["my-new", "Default"] and out["pillRefused"] == ["gpt-a", "Default"]
+    assert out["pickTyped"] == {"model": "my-new", "effort": "low", "level": "", "done": False}
+    assert out["pickRefused"] is None and out["pickBad"] is None
+    assert out["pill"] == ["my-new", "Low"] and out["pillRefused"] == ["gpt-a", "Low"]
     assert out["oldPick"] is None and out["oldUsable"] is False    # an app that sends no model_states keeps today's rule
     assert out["agyPick"] is None                                    # agy's models are its own groups
     assert out["split"] == {"checked": [{"value": "a"}], "unverified": [{"value": "b", "unverified": True}]}

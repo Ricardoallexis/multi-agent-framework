@@ -459,7 +459,7 @@ def test_with_little_quota_the_summary_says_so_and_only_its_own_button_goes_on(l
     before = out["before"]
     assert words in before["text"] and before["buttons"][0] == button and before["sent"] == 0
     assert not {"Empezar", "Start"} & set(before["buttons"]) and not [said for said in [*READY_WORDS, "Ready."] if said in before["text"]]
-    asked = {"executor_id": "antigravity_cli", "model": None, "accept_quota_warning": True}
+    asked = {"executor_id": "antigravity_cli", "model": "gemini-4-argon", "accept_quota_warning": True}
     assert out["app"] == [asked, {**asked, "approval_id": "ap-app"}]
 
 

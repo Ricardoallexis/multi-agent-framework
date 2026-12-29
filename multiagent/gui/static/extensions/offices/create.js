@@ -11,6 +11,7 @@
 // below, each one with what the last answer changed in it. On a narrow screen they are two tabs.
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "../../js/api.js";
+import { EffortControl } from "../../js/effort-control.js";
 import { Help, helpFor } from "../../js/help.js";
 import { currentLanguage, t } from "../../js/i18n.js";
 import { launchWithClick } from "../../js/launch-click.js";
@@ -109,7 +110,7 @@ function WhoPicker({ state, who, scope, onRetry }) {
     <label for=${"offices-create-model-" + scope}>${t("ext.offices.create.who.app_model", { app: who.app })}</label>
     <select id=${"offices-create-model-" + scope} value=${who.model} ...${helpFor("offices.create_model", { scope })}
       onChange=${(event) => officeDraft.chooseModel(event.target.value)}>
-      <option value="" selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>
+      ${(who.own || who.needsModel) && html`<option value="" selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>`}
       ${who.models.map((model) => html`<option key=${model} value=${model} selected=${model === who.model}>${modelLabel(model)}</option>`)}
     </select>
     <${Help} topic="offices.create_model" compact=${true} scope=${scope} />
@@ -133,6 +134,8 @@ function WhoPicker({ state, who, scope, onRetry }) {
       <summary>${t("ext.offices.create.who.more")}</summary>
       ${select}
     </details>`)}
+    ${who.effort && html`<${EffortControl} id=${"offices-create-effort-" + scope} efforts=${who.effort.efforts} note=${who.effort.note}
+      help=${helpFor("offices.create_model", { scope })} onChoose=${(level) => officeDraft.chooseEffort(level)} />`}
   </fieldset>`;
 }
 
@@ -406,15 +409,17 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
         ${reviewer.rows.map((row) => html`<option key=${row.id} value=${row.id} disabled=${!row.usable}>${row.label}${row.note ? " · " + row.note : ""}</option>`)}
       </select>
       <${Help} topic="offices.create_review" compact=${true} scope="reviewer" />
-      ${reviewer.current && reviewer.current.models.length > 0 && html`<div class="offices-create-model">
+      ${reviewer.models.length > 0 && html`<div class="offices-create-model">
         <label for="offices-create-review-model">${t("ext.offices.create.who.app_model", { app: reviewer.current.label })}</label>
         <select id="offices-create-review-model" value=${reviewer.model} disabled=${waiting} ...${helpFor("offices.create_review", { scope: "model" })}
           onChange=${(event) => officeDraft.chooseReviewerModel(event.target.value)}>
-          <option value="">${t(reviewer.current.id === "copilot_cli" ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>
-          ${reviewer.current.models.map((model) => html`<option key=${model} value=${model}>${modelLabel(model)}</option>`)}
+          ${(reviewer.own || reviewer.current.needsModel) && html`<option value="">${t(reviewer.current.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>`}
+          ${reviewer.models.map((model) => html`<option key=${model} value=${model}>${modelLabel(model)}</option>`)}
         </select>
         <${Help} topic="offices.create_review" compact=${true} scope="model" />
       </div>`}
+      ${reviewer.effort && html`<${EffortControl} id="offices-create-review-effort" efforts=${reviewer.effort.efforts} note=${reviewer.effort.note} disabled=${waiting}
+        help=${helpFor("offices.create_review", { scope: "model" })} onChoose=${(level) => officeDraft.chooseEffort(level)} />`}
       ${reviewer.none ? html`<p><a href="#apps">${t("ext.offices.create.who.fix")}</a></p>` : html`<p class="muted small">${reviewer.note}</p>`}
       <div class="offices-create-actions">
         <button type="button" class="btn secondary" disabled=${!officeDraft.reviewReady()} ...${helpFor("offices.create_review", { scope: "send" })}

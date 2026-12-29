@@ -13,7 +13,9 @@
 import { appName } from "../../js/app-names.js";
 import { limitReachedText } from "../../js/new-session-model.js";
 import { pickerGroups } from "../../js/model-picker-model.js";
+import { appChoice } from "../../js/office-chat-model.js";
 import { resetText } from "../../js/quota-text.js";
+import { readEffort, writeEffort } from "../../js/shell-state.js";
 import { t } from "../../js/i18n.js";
 import { joinNames } from "./model.js";
 
@@ -72,7 +74,18 @@ export function choiceRows(options, inUse = null) {
       : { usable: false, note: local ? "Ollama: " + why(local) : t("ext.offices.create.who.not_ready") };
   return [{ id: MODEL_CHOICE, label: t("ext.offices.create.who.model"), models: [], ...model },
     ...groups.apps.map((item) => ({ id: item.id, label: appName(item.id), usable: item.selectable, note: item.selectable ? "" : why(item),
-      models: list(item.models).map(text).filter(Boolean) }))];
+      models: list(item.models).map(text).filter(Boolean), needsModel: item.id === NEEDS_MODEL, option: raw.get(item.id) }))];
+}
+
+// UX-T33: the app of a row with the model chosen for it and the level the person chose for every app: { models, own, model, level, choice }.
+// `models` are the names to choose from, `own` whether it can also work with its usual one, `model` the one in view ("" for that one, or
+// while the app waits for a name), and `choice` ({ model, effort }) what is sent, or null while a name is missing.
+function appPart(row, picked, wanted) {
+  const { base, model, effort, panel } = appChoice(row, picked, wanted);
+  const named = panel.models.map((item) => item.value).filter(Boolean);
+  const missing = row.needsModel && !row.models.includes(picked);
+  return { models: named, own: named.length < panel.models.length, model: missing ? "" : base, efforts: missing ? [] : panel.efforts, note: missing ? "" : panel.note,
+    choice: missing ? null : { model, ...(effort ? { effort } : {}) } };
 }
 
 // The model that prepares drafts when it is ready (a remote one still asks before it receives the text); without it, the only ready
@@ -84,13 +97,14 @@ export function firstChoice(options, inUse = null) {
   return ready.length === 1 ? ready[0].id : "";
 }
 
-// Who a press would ask now: {id, name, model} or null when nobody usable is chosen. `name` is "" for the configured model.
+// Who a press would ask now: {id, name, model, effort} or null when nobody usable is chosen. `name` is "" for the configured model, and
+// `effort` is only there when the model has levels.
 export function chosen(state) {
   const row = choiceRows(state.options, state.inUse).find((item) => item.id === state.choice);
   if (!row || !row.usable) return null;
   if (row.id === MODEL_CHOICE) return { id: row.id, name: "", model: "" };
-  const model = row.models.includes(state.models[row.id]) ? state.models[row.id] : "";
-  return row.id === NEEDS_MODEL && !model ? null : { id: row.id, name: row.label, model };
+  const { choice } = appPart(row, state.models[row.id], state.effort);
+  return choice && { id: row.id, name: row.label, ...choice };
 }
 
 // Everything the picker and the buttons say about the choice.
@@ -101,13 +115,14 @@ export function whoView(state) {
   const none = !rows.some((item) => item.usable);
   const needsModel = Boolean(isApp && row.usable && row.id === NEEDS_MODEL);
   const reading = !state.options && !state.optionsFailed;
+  const part = isApp && row.usable ? appPart(row, state.models[row.id], state.effort) : null;
   return {
     reading, failed: state.optionsFailed, rows, none,
     someOff: rows.some((item) => !item.usable),
     app: isApp ? row.label : "",
     name: row ? row.label : "",
-    models: isApp && row.usable ? row.models : [],
-    model: isApp && row.models.includes(state.models[row.id]) ? state.models[row.id] : "",
+    models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "",
+    effort: part && part.choice ? { efforts: part.efforts, note: part.note } : null,
     needsModel,
     hint: reading || none || chosen(state) ? "" : needsModel ? t("ext.offices.create.who.model_needed", { app: row.label }) : t("ext.offices.create.who.choose"),
   };
@@ -119,15 +134,18 @@ export function reviewerView(state) {
   const rows = choiceRows(state.options, state.inUse).filter((row) => row.id !== MODEL_CHOICE && row.id !== author)
     .map((row) => ({ ...row, on: row.id === state.reviewerChoice }));
   const current = rows.find((row) => row.on && row.usable);
-  const model = current && current.models.includes(state.reviewerModel) ? state.reviewerModel : "";
-  const needsModel = Boolean(current && current.id === NEEDS_MODEL && !model);
-  return { rows, current, model, none: !rows.some((row) => row.usable), ready: Boolean(current && !needsModel),
+  const part = current ? appPart(current, state.reviewerModel, state.effort) : null;
+  const needsModel = Boolean(part && !part.choice);
+  return { rows, current, models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", choice: part && part.choice,
+    effort: part && part.choice ? { efforts: part.efforts, note: part.note } : null,
+    none: !rows.some((row) => row.usable), ready: Boolean(current && !needsModel),
     note: !current ? t("ext.offices.create.review.choose")
       : t(needsModel ? "ext.offices.create.who.model_needed" : "ext.offices.create.review.note", { app: current.label }) };
 }
 
 export function reviewBody(request, draft, reviewer) {
-  return { text: text(request).trim(), draft, executor_id: reviewer.id, ...(reviewer.model ? { model: reviewer.model } : {}) };
+  return { text: text(request).trim(), draft, executor_id: reviewer.id, ...(reviewer.model ? { model: reviewer.model } : {}),
+    ...(reviewer.effort ? { effort: reviewer.effort } : {}) };
 }
 
 // The body of POST /offices/draft. A correction only goes with the draft it corrects; the confirmation of a remote model names that
@@ -139,6 +157,7 @@ export function draftBody(request, { previous = null, correction = "", cloudMode
   if (who && who.id !== MODEL_CHOICE) {
     body.executor_id = who.id;
     if (who.model) body.model = who.model;
+    if (who.effort) body.effort = who.effort;
     return body;
   }
   if (cloudModel) { body.confirm_cloud = true; body.cloud_model = cloudModel; }
@@ -397,6 +416,7 @@ const blank = () => ({
   reviewerChoice: "",   // a second app, chosen by the person for one review
   reviewerModel: "",    // the model of that app for the review; the one it corrects with stays in `models`
   models: {},           // {app: the model the person chose for it}
+  effort: readEffort(), // the level the person chose for every app
   confirmedModel: "",   // the remote model the person said yes to; forgotten when the panel is closed
   arrivals: 0,          // one more for each outcome: the view moves the focus to it
 });
@@ -470,7 +490,7 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
         if (!answer || !Array.isArray(answer.options)) throw new Error("no options");
         change = { options: answer.options.filter((row) => row && typeof row === "object"), inUse: modelInUse(current), optionsFailed: false };
       } catch { change = { optionsFailed: true }; }
-      if (mine === reading) set({ ...change, choice: state.choice || firstChoice(change.options, change.inUse) });
+      if (mine === reading) set({ ...change, effort: readEffort(), choice: state.choice || firstChoice(change.options, change.inUse) });
     },
     retryOptions(read) { set({ optionsFailed: false }); return this.loadOptions(read); },
     // Choosing sends nothing. A question about a remote model that was open falls: it was about another choice.
@@ -483,6 +503,8 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       if (state.phase || state.editing || !reviewerView(state).rows.some((row) => row.id === id && row.usable)) return;
       set({ reviewerChoice: id, ...(id === state.reviewerChoice ? {} : { reviewerModel: "" }) });
     },
+    // UX-T33: one level for every app, here and in the chats: the choice of who prepares it and of who reviews it follow it.
+    chooseEffort(level) { if (!state.phase) { writeEffort(level); set({ effort: level }); } },
     chooseReviewerModel(name) {
       if (!state.phase && state.reviewerChoice) set({ reviewerModel: text(name) });
     },
@@ -490,7 +512,7 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
     async review(send) {
       if (!reviewReady()) return;
       const reviewer = reviewerView(state);
-      const who = { id: reviewer.current.id, name: reviewer.current.label, model: reviewer.model };
+      const who = { id: reviewer.current.id, name: reviewer.current.label, ...reviewer.choice };
       const mine = ++turn;
       set({ phase: "reviewing", where: "review", since: now(), asker: who.name, pending: null, notice: null, error: null });
       let reply;

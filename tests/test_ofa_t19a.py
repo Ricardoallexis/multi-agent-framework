@@ -357,7 +357,7 @@ def test_a_failure_and_a_refusal_keep_their_reason_and_the_retry_over_a_reload()
       start(); await show(); await waitUntil(() => server.gate, 4000, "the launch"); server.fail("timeout"); await has("se detuvo"); await settle();
       done({ text: bubbles().at(-1), buttons: buttons(), alert: byClass("office-step-reason")[0].getAttribute("role") });
     """)
-    assert "Codex tardó más de 5 minutos y se detuvo" in failed["text"] and failed["alert"] == "alert"
+    assert "Codex tardó demasiado y se detuvo. Prueba otra vez o hazlo a mano." in failed["text"] and failed["alert"] == "alert"
     assert failed["buttons"] == ["Intentar otra vez", "Hacerlo a mano", "Cancelar"]
     # The server remembers what the app did; what it refused before starting is only in this tab.
     for storage, server in ((failed["storage"], {"app": {**WORKING, "state": "failed", "reason": "timeout"}}),
@@ -833,17 +833,37 @@ def test_nobody_known_asks_who_does_it_instead_of_the_bare_form():
     out = page(r"""
       await show(); await has("Elige quién lo hace"); await waitUntil(() => buttons().includes("Codex"), 4000, "the apps: " + read()); await settle(80);
       const card = { buttons: buttons(), text: bubbles().at(-1), fields: allElements(root).filter((n) => n.localName === "textarea").length, note: read(byClass("thread-inbox")[0]), asked: server.asked, posts: server.posts.length };
-      press("Antigravity"); await has("Lleva 4"); const at = document.activeElement;
+      press("Antigravity · one"); await has("Lleva 4"); const at = document.activeElement;
       done({ card, posts: server.posts.filter(([url]) => url.endsWith("app-step")), focus: hasClass(at, "office-step-now"), now: bubbles().at(-1) });
     """)
     card = out["card"]
-    assert card["buttons"] == ["Codex", "Antigravity", "Hacerlo a mano", "Cancelar"] and card["fields"] == 1 and card["posts"] == 0   # only the box
+    assert card["buttons"] == ["Codex", "Antigravity · one", "Hacerlo a mano", "Cancelar"] and card["fields"] == 1 and card["posts"] == 0   # only the box
     assert "fuera de este equipo" in card["text"] and "Se lo paso" not in card["text"] and "Primero elige arriba" in card["note"]
     assert card["asked"] == [{"bundle": "equipo-web__redaccion-clara", "workflow_id": "draft", "executor_id": app} for app in ("codex_cli", "antigravity_cli")]
-    assert [body for _, body in out["posts"]] == [{"executor_id": "antigravity_cli", "model": None}, {"executor_id": "antigravity_cli", "model": None, "approval_id": "ap-1"}]
+    assert [body for _, body in out["posts"]] == [{"executor_id": "antigravity_cli", "model": "one"}, {"executor_id": "antigravity_cli", "model": "one", "approval_id": "ap-1"}]
     assert out["focus"] is True and out["now"].startswith("Redacción clara · Antigravity Antigravity está preparando")
     english = page(r"""await show(); await waitUntil(() => buttons().includes("Codex"), 4000, "the apps"); done({ text: bubbles().at(-1), buttons: buttons() });""", language="en")
-    assert english["buttons"] == ["Codex", "Antigravity", "Do it by hand", "Cancel"] and "outside this computer" in english["text"]
+    assert english["buttons"] == ["Codex", "Antigravity · one", "Do it by hand", "Cancel"] and "outside this computer" in english["text"]
+
+
+@needs_node
+@pytest.mark.parametrize("language,storage,levels,sent", [
+    ("es", {}, ("Normal", "Normal"), ("medium", "gemini-4-argon-medium")),
+    ("es", {"multiagent.gui.effort": "max"}, ("Extra", "Alto"), ("xhigh", "gemini-4-argon-high")),
+    ("en", {"multiagent.gui.effort": "low"}, ("Low", "Low"), ("low", "gemini-4-argon-low"))])
+def test_each_app_is_offered_with_its_model_and_its_level_and_that_is_what_goes(language, storage, levels, sent):
+    ready = {"kind": "app", "enabled": True, "available": True, "selectable": True}
+    options = [{**ready, "id": "codex_cli", "models": ["gpt-6"], "efforts": ["low", "medium", "high", "xhigh"]},
+               {**ready, "id": "antigravity_cli", "models": ["gemini-4-argon-high", "gemini-4-argon-low", "gemini-4-argon-medium"]}]
+    names = [f"Codex · {levels[0]}", f"Antigravity · gemini-4-argon · {levels[1]}"]
+    bodies = [{"executor_id": "codex_cli", "model": None, "effort": sent[0]}, {"executor_id": "antigravity_cli", "model": sent[1]}]
+    for name, body in zip(names, bodies):
+        out = page(r"""
+          await show(); await waitUntil(() => buttons().includes(__NAME__), 4000, "the apps: " + read()); const offered = buttons().slice(0, 2);
+          press(__NAME__); await waitUntil(() => server.gate, 4000, "the launch");
+          done({ offered, posts: server.posts.filter(([url]) => url.endsWith("app-step")).map(([, body]) => body) });
+        """.replace("__NAME__", json.dumps(name)), language=language, storage=storage, server={"options": options})
+        assert out["offered"] == names and out["posts"] == [body, {**body, "approval_id": "ap-1"}]
 
 
 @needs_node
@@ -864,7 +884,7 @@ def test_by_hand_opens_the_usual_form_and_can_go_back_to_choosing():
     ({"level": None}, "todavía no tiene nivel de privacidad", [], [["Abrir Privacidad", "#offices/equipo-web"]]),
     ({"allowed": False, "support": {"any": "permission_required"}}, "Falta tu permiso", [], [["Abrir Privacidad", "#offices/equipo-web"]]),
     ({"support": {"any": "step_not_supported"}}, "Una app no puede hacer este trabajo", [], []),
-    ({"support": {"codex_cli": "app_needs_git"}}, "fuera de este equipo", ["Antigravity"], []),
+    ({"support": {"codex_cli": "app_needs_git"}}, "fuera de este equipo", ["Antigravity · one"], []),
     ({"options": []}, "No hay ninguna app", [], [["Abrir Apps y modelos", "#apps"]]),
 ])
 def test_only_the_apps_that_can_do_it_are_offered_and_by_hand_always(server, words, names, links):

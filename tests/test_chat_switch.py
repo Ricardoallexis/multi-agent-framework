@@ -315,15 +315,19 @@ SWITCH = r"""
   const pickModel = async (root, app = "copilot_cli", model = "gpt-6-luna", effort = null) => {
     await openMenuOf(root);
     await waitUntil(() => appRow(root, app) && appRow(root, app).getAttribute("aria-disabled") !== "true", 5000, app + " in the menu");
-    click(appRow(root, app));
+    if (appRow(root, app).getAttribute("aria-expanded") !== "true") click(appRow(root, app));   // the chat's own app is already open: a click folds it
     await waitUntil(() => Boolean(option(root, "model", model)), 5000, app + "'s model " + model);
     click(option(root, "model", model));
-    if (effort !== null) {
-      await waitUntil(() => Boolean(option(root, "effort", effort)), 5000, "the efforts");
-      click(option(root, "effort", effort));
+    if (effort !== null) {                             // UX-T33: the model closed the menu and opened the card, which has the levels
+      await waitUntil(() => !menuOpen(root) && cardRead(root) && Boolean(cardLevel(root, effort)), 5000, "the levels of the card");
+      click(cardLevel(root, effort));
+      await waitUntil(() => cardLevel(root, effort).checked && cardLevels(root).filter((node) => node.checked).length === 1, 5000, "the level " + effort);
     }
     await pause(60);
   };
+  const cardLevels = (root) => (byId(root, "ns-switch-effort") ? allElements(byId(root, "ns-switch-effort")) : []).filter((node) => node.localName === "input"
+    && node.getAttribute("data-kind") === "effort");
+  const cardLevel = (root, level) => cardLevels(root).find((node) => node.getAttribute("data-value") === level);
   const cardRead = (root) => Boolean(sw(root)) && allElements(sw(root)).some((node) => node.getAttribute?.("name") === "ns-switch-context")
     && sw(root).getAttribute("aria-busy") === "false";
   const openCard = async (root, ...choice) => { await pickModel(root, ...choice); await waitUntil(() => cardRead(root), 5000, "the read card"); };
@@ -830,7 +834,8 @@ def test_the_buttons_of_the_limit_notice_open_the_switch_or_say_why_not(blocked)
       await waitUntil(() => Boolean(buttonNamed(root, "Copilot")), 5000, "the suggestion");
       click(buttonNamed(root, "Copilot"));
       await pause(120);
-      const first = { menu: menuOpen(root), note: plainOf(byClass(root, "ns-chat-choice-note")), pill: executorPill(root).textContent };
+      const first = { menu: menuOpen(root), note: plainOf(byClass(root, "ns-chat-choice-note")), pill: executorPill(root).textContent.trim(),
+        where: whereFacts(root).text };
       let overCard = null;
       if (!blockedNow) {                       // with a card open the same button closes it, keeps its text and opens the menu
         await openCard(root);
@@ -840,7 +845,8 @@ def test_the_buttons_of_the_limit_notice_open_the_switch_or_say_why_not(blocked)
         overCard = { card: Boolean(sw(root)), box: box(root).value };
       }
     """.replace("__BLOCKED__", json.dumps(blocked)) + show("{ first, again: overCard, posts: writes().length }"))
-    assert "Codex" in out["first"]["pill"] and out["posts"] == 1             # the first launch only
+    assert out["first"]["pill"] == "gpt-test" and out["first"]["where"].startswith("Where: Codex · gpt-test")     # still the chat's own app
+    assert out["posts"] == 1                                                 # the first launch only
     if blocked:
         assert out["first"]["menu"] is False
         assert out["first"]["note"].startswith("A review is in progress. Wait for it or stop it before switching.")
@@ -942,23 +948,29 @@ def test_connections_that_cannot_be_read_are_told_and_read_again_the_next_time()
     assert "Copilot" in out["later"] and out["alerts"] == []
 
 
-def test_the_model_picked_before_the_effort_is_the_one_sent():
+def test_the_model_opens_the_card_with_the_nearest_level_and_the_one_picked_there_is_the_one_sent():
     out = switch_scene(r"""
       api.executors = options("codex_cli", "copilot_cli").map((item) => ({ ...item, efforts: ["low", "high"] }));
       onContext(() => reply(contextOf()), "copilot_cli", "gpt-6-mini");
       const root = await open({ lang: "en", mode: "advanced" });
-      const pillBefore = executorPill(root).textContent;
-      await pickModel(root, "copilot_cli", "gpt-6-mini");
-      const half = { card: Boolean(sw(root)), pill: executorPill(root).textContent === pillBefore, reads: contextReads().length };
-      click(option(root, "effort", "high"));
-      await waitUntil(() => cardRead(root), 5000, "the card");
-      const model = plainOf(byClass(root, "ns-switch-model"));
+      const { readEffort } = await import(new URL("../js/shell-state.js", __PREACT__));
+      const now = () => ({ levels: cardLevels(root).map((node) => [node.getAttribute("data-value"), Boolean(node.checked)]),
+        note: byClass(sw(root), "ns-effort-note").textContent, model: plainOf(byClass(root, "ns-switch-model")), message: message(root),
+        kept: readEffort(), menu: menuOpen(root), reads: contextReads().length, posts: writes().length });
+      await openCard(root, "copilot_cli", "gpt-6-mini");
       await put(root, "ns-switch-message", "Finish the footer");
+      const first = now();
+      click(cardLevel(root, "high"));
+      await waitUntil(() => cardLevel(root, "high").checked, 5000, "the other level");
+      await pause(60);
+      const second = now();
       click(sendCard(root));
       await waitUntil(() => launches().length === 1, 5000, "the launch");
-    """ + show("{ half, model, link: linkPosts()[0].body.model, body: launches()[0].body }"))
-    assert out["half"] == {"card": False, "pill": True, "reads": 0}
-    assert out["model"].startswith("Model gpt-6-mini · ")
+    """ + show("{ first, second, link: linkPosts()[0].body.model, body: launches()[0].body }"))
+    same = {"message": "Finish the footer", "menu": False, "reads": 1, "posts": 0}          # a level reads and sends nothing
+    assert out["first"] == {"levels": [["low", True], ["high", False]], "note": "This model does not have Normal. It uses Low.",
+                            "model": "Model gpt-6-mini · Low", "kept": "medium", **same}
+    assert out["second"] == {"levels": [["low", False], ["high", True]], "note": "", "model": "Model gpt-6-mini · High", "kept": "high", **same}
     assert out["link"] == "gpt-6-mini" and out["body"]["model"] == "gpt-6-mini" and out["body"]["effort"] == "high"
 
 
@@ -974,21 +986,23 @@ def test_agy_can_be_chosen_with_its_quota_window_marked_and_its_warning_accepted
     out = switch_scene(AGY + r"""
       api.connections = [codexRow, agyRow(__WARNING__ ? "Its quota may run out." : "")];
       api.executors = [...options("codex_cli"), agyChoice];
-      onContext(() => reply(contextOf()), "antigravity_cli", "gemini-3-pro-high");
+      onContext(() => reply(contextOf()), "antigravity_cli", "gemini-3-pro-low");       // the nearest level to Normal; the other is picked in the card
       const root = await open({ lang: "en", mode: "advanced" });
       await openCard(root, "antigravity_cli", "gemini-3-pro", "high");
       const quota = allElements(byClass(root, "ns-switch-quota")).filter((node) => node.localName === "dd").map((node) => node.textContent);
       const seen = reasons2(root);
+      const opened = { model: plainOf(byClass(root, "ns-switch-model")), context: chosenContext(root), reads: contextReads().map((call) => call.path) };
       await put(root, "ns-switch-message", "Finish the footer");
       click(sendCard(root));
       await waitUntil(() => launches().length === 1, 5000, "the launch");
-    """.replace("__WARNING__", json.dumps(warning)) + show("{ quota, seen, body: launches()[0].body }"),
+    """.replace("__WARNING__", json.dumps(warning)) + show("{ quota, seen, opened, own: contextPath('antigravity_cli', 'gemini-3-pro-low'), body: launches()[0].body }"),
         before="const reasons2 = (root) => allElements(byClass(root, 'ns-switch-card')).filter((node) => node.localName === 'li').map((node) => node.textContent);\n")
     marked = [line for line in out["quota"] if "41" in line]
     other = [line for line in out["quota"] if "12" in line]
     assert len(marked) == 1 and len(other) == 1 and "this chat" not in other[0]
     assert marked[0] != other[0] and out["quota"][-1].startswith("Measured")
-    assert out["body"]["model"] == "gemini-3-pro-high"
+    assert out["opened"] == {"model": "Model gemini-3-pro · High", "context": "summary", "reads": [out["own"]]}
+    assert out["body"]["model"] == "gemini-3-pro-high" and out["body"]["effort"] is None
     assert out["body"].get("accept_quota_warning") is (True if warning else None)
     assert any("Antigravity (agy)" in line for line in out["seen"]) is warning
 
@@ -1257,6 +1271,7 @@ def test_the_real_server_takes_every_body_of_the_page_and_ends_the_old_wait(agy,
     assert [link["status"], asked["status"], launch["status"], stop["status"]] == [200, 409, 200, 200], out["posts"]
     assert launch["body"] == {**asked["body"], "approval_id": launch["body"]["approval_id"]}
     assert link["body"]["task"] == launch["body"]["task"] and link["body"]["mode"] == mode
+    assert link["body"]["model"] == launch["body"]["model"] == "gemini-4-hydrogen-high" and launch["body"]["effort"] is None
     new_id = "gui-executor-" + link["body"]["launch_ref"]
     assert out["hash"].endswith(new_id)
     saved = agy.services.tasks.get_task(new_id)["objective"]
@@ -1274,6 +1289,7 @@ EDGE_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta
   import { render, html } from "/vendor/htm-preact-standalone.module.js";
   import { setLanguage } from "/js/i18n.js";
   import { ChatSwitchCard, joinSwitchRead, openSwitchCard } from "/js/chat-switch.js";
+  import { effortLabel, effortNote } from "/js/new-session-model.js";
   const long = ("Goal: the page of https://example.test/" + "a".repeat(160) + "\nDone: the title and D:\\Projects\\" + "b".repeat(90) + ".\n").repeat(9).slice(0, 2500);
   const context = { revision: 7, can_switch: { ok: true }, summary: { text: long, tokens_estimated: 780, left_out: { files: 2 } },
     full: { text: long.repeat(4), tokens_estimated: 3100 }, masked: 2, hold: { reason: "quota" } };
@@ -1281,11 +1297,13 @@ EDGE_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta
   const folder = { id: "f1", name: "Clinic-" + "c".repeat(60), path: "D:\\Clinic", permission: "write", available: true };
   const base = openSwitchCard({ id: "copilot_cli", model: "gpt-6-luna", effort: "high" }, "Finish the footer");
   const whole = joinSwitchRead(base, { context, folder, connection });
+  const levels = { efforts: ["low", "medium", "high", "xhigh", "max", "ultra"].map((value) => ({ value, label: effortLabel(value), checked: value === "ultra" })),
+    note: effortNote({ levels: ["low", "ultra"], used: "ultra", wanted: "ultra" }) };
   const cards = { whole, problem: { ...whole, message: "m".repeat(2000), blocked: "chain_active" }, reading: base,
     unread: joinSwitchRead(base, { context: { revision: 7, unread: true, summary: null, full: null }, folder: { id: "f1", removed: true, available: false }, connection: null }) };
   window.draw = (lang, name) => { setLanguage(lang); const root = document.getElementById("root"); render(null, root);
-    render(html`<${ChatSwitchCard} card=${cards[name]} source="Antigravity (agy)" target="Copilot" sameApp=${false} simple=${false} busy=${false}
-      onChange=${() => {}} onSend=${() => {}} onClose=${() => {}} onReread=${() => {}} onBetterSummary=${() => {}} />`, root); };
+    render(html`<${ChatSwitchCard} card=${cards[name]} source="Antigravity (agy)" target="Copilot" sameApp=${false} simple=${false} busy=${false} levels=${levels}
+      onChange=${() => {}} onEffort=${() => {}} onSend=${() => {}} onClose=${() => {}} onReread=${() => {}} onBetterSummary=${() => {}} />`, root); };
   const rgb = (text) => { const found = /rgba?\(([^)]+)\)/.exec(text); const [r, g, b, a = 1] = found[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [r, g, b, a]; };
   const behind = (node) => { for (let at = node; at; at = at.parentElement) { const color = rgb(getComputedStyle(at).backgroundColor); if (color[3] === 1) return color; } return [255, 255, 255, 1]; };
   const light = ([r, g, b]) => { const [x, y, z] = [r, g, b].map((v) => { const c = v / 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4; }); return 0.2126 * x + 0.7152 * y + 0.0722 * z; };
@@ -1299,12 +1317,13 @@ EDGE_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta
     return { scroll: document.documentElement.scrollWidth - innerWidth, inner: card.scrollWidth - card.clientWidth, viewport: innerWidth,
       dark: matchMedia("(prefers-color-scheme: dark)").matches, words: words.length,
       text: words.map((node) => [node.localName + "." + node.className, ratio(rgb(getComputedStyle(node).color), behind(node))]).filter((item) => item[1] < 4.5),
-      borders: [card, ...card.querySelectorAll("fieldset, textarea")].map((node) => [node.localName, ratio(rgb(getComputedStyle(node).borderTopColor), behind(node === card ? card.parentElement : node.parentElement)), parseFloat(getComputedStyle(node).borderTopWidth)]),
-      targets: [...card.querySelectorAll("label.ns-switch-option, button.btn, textarea")].map((node) => [node.localName, box(node).height]),
+      borders: [card, ...card.querySelectorAll("fieldset:not(.ns-effort), textarea")].map((node) => [node.localName, ratio(rgb(getComputedStyle(node).borderTopColor), behind(node === card ? card.parentElement : node.parentElement)), parseFloat(getComputedStyle(node).borderTopWidth)]),
+      targets: [...card.querySelectorAll("label.ns-switch-option, .ns-effort label, button.btn, textarea")].map((node) => [node.localName, box(node).height]),
       radios: [...card.querySelectorAll('input[type="radio"]')].map((node) => box(node).width),
       beside: [...card.querySelectorAll(".ns-switch-option")].map((row) => { const dot = box(row.querySelector("input")); const line = document.createRange();
         line.selectNodeContents(row.querySelector("strong") || row.querySelector("span")); const first = line.getClientRects()[0];
         return { left: first.left - dot.right, down: Math.abs((first.top + first.bottom) / 2 - (dot.top + dot.bottom) / 2), wide: box(row).right - first.left }; }),
+      levels: [...card.querySelectorAll(".ns-effort input")].map((node) => [node.dataset.value, node.checked]), note: card.querySelector(".ns-effort-note")?.textContent,
       preview: document.querySelector("#ns-switch-preview")?.value.length ?? 0,
       heights: [...card.querySelectorAll("textarea, .ns-switch-exact")].map((node) => box(node).height) };
   };
@@ -1364,4 +1383,5 @@ def test_the_real_card_fits_a_phone_and_keeps_its_contrast_in_light_and_dark(tmp
         assert all(height <= 220 for height in case["heights"]), (where, case["heights"])   # long texts scroll inside
         assert all(0 <= row["left"] <= 24 and row["down"] <= 8 and row["wide"] >= 150 for row in case["beside"]), (where, case["beside"])
         if case["name"] == "whole":
-            assert case["preview"] == 2500 and len(case["radios"]) == 5 and min(case["radios"]) >= 13, where
+            assert case["preview"] == 2500 and len(case["radios"]) == 5 + 6 and min(case["radios"]) >= 13, where
+        assert case["levels"] == [[level, level == "ultra"] for level in ("low", "medium", "high", "xhigh", "max", "ultra")] and case["note"], where

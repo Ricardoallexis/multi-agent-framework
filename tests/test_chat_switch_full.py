@@ -500,6 +500,7 @@ def test_on_the_real_server_what_is_seen_is_sent_and_shown_again(agy, live, tmp_
     asked, launch, stop = out["posts"]                                 # no link of the page: the launch carries the context
     assert [asked["status"], launch["status"], stop["status"]] == [409, 200, 200] and stop["path"].endswith("/stop-waiting")
     new_id = out["hash"].rsplit("/", 1)[1]
+    assert launch["body"]["model"] == "gemini-4-hydrogen-high" and launch["body"]["effort"] is None    # the level of the card
     text, context = out["shown"]
     assert text == message.strip() and context == launch["body"]["previous_chat"]["text"] and (mode == "full" or context == summary)
     assert agy.services.tasks.get_task(new_id)["objective"] == text

@@ -160,23 +160,13 @@ export function orderedPickerGroups(groups) {
   ].filter((section) => section.items.length > 0);
 }
 
-// UX-T08: the effort list of an app panel is read here and only here. An app that admits one effort shows that one button
-// (it is also the app's default) and `single` names it so the panel can say why there is only one.
-// items/efforts: [{ value, label, checked }] as executorPanel builds them («App default» has the value "").
-// EXA-T20b: the levels the app refused with the chosen model (`refused`) are not offered, and each `unverified` level carries
-// « · not checked». `refusedLevels` names the removed ones so the panel can say why; it is only present when there are any.
-export function panelEfforts(efforts, refused = []) {
-  const gone = new Set(Array.isArray(refused) ? refused : []);
-  const all = Array.isArray(efforts) ? efforts : [];
-  const list = all.filter((item) => item.value === "" || !gone.has(item.value))
-    .map((item) => (item.unverified ? { ...item, label: `${item.label} · ${t("new_session.effort_unverified")}` } : item));
-  const refusedLevels = all.filter((item) => item.value !== "" && gone.has(item.value)).map((item) => item.value);
-  const extra = refusedLevels.length ? { refusedLevels } : {};
-  const levels = list.filter((item) => item.value !== "");
-  if (levels.length === 1) {
-    return { items: [{ ...levels[0], checked: list.some((item) => item.checked) }], single: levels[0], ...extra };
-  }
-  return { items: list, single: null, ...extra };
+// UX-T33: the levels of the effort control, as executorPanel (new-session-model.js) or whoEffort (office-chat-model.js) builds them:
+// only the ones the chosen model has. `tag` is the small text beside the name: the recommended one, while another is in use, or that
+// the app has not been seen to accept it (EXA-T20b).
+export function effortRows(efforts) {
+  const list = Array.isArray(efforts) ? efforts : [];
+  return list.map((item) => ({ ...item, tag: item.unverified ? t("new_session.effort_unverified")
+    : item.value === "medium" && !item.checked && list.length > 1 ? t("new_session.effort_recommended") : "" }));
 }
 
 // EXA-T26: the short names of Claude's families are ids in lower case; every other id is shown as it is.
@@ -198,6 +188,13 @@ export function groupAgyModels(models) {
     if (match) grouped.get(base).push(match[2]);
   }
   return [...grouped].map(([base, efforts]) => ({ base, efforts }));
+}
+
+// UX-T33: agy carries the level in the id of the model (`base-level`): what a sentence shows of a choice that was sent, apart.
+export function shownChoice(executorId, model, effort = "") {
+  if (executorId !== "antigravity_cli" || effort || !model) return { model: model || "", effort: effort || "" };
+  const [{ base, efforts }] = groupAgyModels([model]);
+  return { model: base, effort: efforts[0] || "" };
 }
 
 export const AUTO_EFFORTS = ["medium", "high", "max"];

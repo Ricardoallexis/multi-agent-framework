@@ -213,7 +213,8 @@ def read_codex_live(executable: str, now: datetime,
                         handle.write_line(json.dumps({"id": 3, "method": "model/list", "params": {}}))
                 elif message.get("id") == 2 and initialized and found is None:
                     found = parse_codex_response(message, now)
-                    deadline = min(deadline, time.monotonic() + CODEX_MODELS_WAIT_SECONDS)
+                    if found[0] is not None:
+                        deadline = min(deadline, time.monotonic() + CODEX_MODELS_WAIT_SECONDS)
                 elif message.get("id") == 3 and initialized and not listed:
                     listed = True
                     models = parse_codex_models(message)

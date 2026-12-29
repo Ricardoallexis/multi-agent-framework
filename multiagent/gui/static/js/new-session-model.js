@@ -818,13 +818,15 @@ export function executorTrackLine({ task = null, launch = null, failed = "", cli
   return { phase: "working", text: live.tokens ? announce + " · " + live.tokens : announce, clock, step: live.step, announce };
 }
 
-// GUI5-T36: the executor picker is a list of apps and, beside the row, a panel with that app's models and effort.
+// GUI5-T36: the executor picker is a list of apps with their models. UX-T33: and, apart from them, one control of effort.
 // Effort levels go from the lightest to the heaviest; a value this list does not know goes last, in alphabetical order.
 export const EFFORT_ORDER = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 const EFFORT_LABELS = {
   low: "model_picker.effort_low", medium: "model_picker.effort_medium", high: "model_picker.effort_high",
-  xhigh: "model_picker.effort_xhigh", max: "model_picker.effort_max",
+  xhigh: "model_picker.effort_xhigh", max: "model_picker.effort_max", ultra: "model_picker.effort_ultra",
 };
+// UX-T33: the level a person who never chose one starts with.
+export const DEFAULT_EFFORT = "medium";
 
 export function orderEfforts(efforts) {
   const list = [...new Set((Array.isArray(efforts) ? efforts : []).filter((item) => typeof item === "string" && item))];
@@ -832,8 +834,42 @@ export function orderEfforts(efforts) {
   return list.sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : a > b ? 1 : 0));
 }
 
-// The level's name where there is one (Low, Standard, High…); otherwise the raw value.
+// The level's name where there is one (Low, Normal, High…); otherwise the raw value.
 export const effortLabel = (value) => (Object.hasOwn(EFFORT_LABELS, value) ? t(EFFORT_LABELS[value]) : String(value));
+
+// UX-T33: the person chooses the level once, for every app and model. A model that does not have it uses the nearest one below, and
+// without one below the lowest it has; "" when it gives no level this list knows. The server has the same rule (effort_levels.py).
+export function fitEffort(levels, wanted) {
+  const list = orderEfforts(levels);
+  if (list.includes(wanted)) return wanted;
+  const goal = EFFORT_ORDER.indexOf(EFFORT_ORDER.includes(wanted) ? wanted : DEFAULT_EFFORT);
+  const known = list.filter((level) => EFFORT_ORDER.includes(level));
+  return known.filter((level) => EFFORT_ORDER.indexOf(level) <= goal).pop() || known[0] || "";
+}
+
+// UX-T33: the levels of one model of an app. EXA-T27: `modelEfforts` is {model: [levels]} when the app itself says them; then a model
+// it does not name (the app's own, or one a person typed) only gets the levels that every model has.
+export function modelLevels({ model = "", efforts = [], modelEfforts = {}, refused = [] } = {}) {
+  const map = modelEfforts && typeof modelEfforts === "object" ? modelEfforts : {};
+  const lists = Object.values(map).filter(Array.isArray);
+  const own = Object.hasOwn(map, model) && Array.isArray(map[model]) ? map[model]
+    : lists.length ? lists.reduce((all, list) => all.filter((level) => list.includes(level))) : efforts;
+  return orderEfforts(own).filter((level) => !refused.includes(level));
+}
+
+// UX-T33: what the control says under its levels: why there is only one, or none, or why the one in use is not the one the person chose.
+// `wanted` is "" where nothing was adjusted (the chat that already runs).
+export function effortNote({ levels = [], used = "", wanted = "" } = {}) {
+  if (!levels.length) return t("new_session.effort_own");
+  const lines = [];
+  if (levels.length === 1) lines.push(t("new_session.effort_single"));
+  else if (used && wanted && used !== wanted) {
+    lines.push(used === levels[levels.length - 1] ? t("new_session.effort_up_to", { level: effortLabel(used) })
+      : t("new_session.effort_missing", { level: effortLabel(wanted), used: effortLabel(used) }));
+  }
+  if (used === "ultra") lines.push(t("new_session.effort_ultra_note"));
+  return lines.join(" ");
+}
 
 // EXA-T21c: the CLI recipes the person activated, as rows of the app menu: {id, label, kind: "executor", selectable}. They come from
 // the composer's list (``GET /gui/api/composer/executors``: only an app that is on has a row, and ``available`` says it has models and
@@ -867,15 +903,17 @@ function splitVariant(variants, model) {
 const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@\/+-]{0,79}$/;
 export const validModelName = (value) => typeof value === "string" && MODEL_NAME.test(value) && !value.includes("..");
 
-// ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort }, effortStates, effortRefused,
+// ctx: { executorId, models, efforts, modelEfforts, variants, selected: { executorId, model, effort }, wanted, effortStates, effortRefused,
 // modelStates, modelRefused, available, ownDefault } for one app row. OFA-T17: an active app that gives no list of models uses its
 // own: the model is "" (sent as null) and says «App's default». Copilot is the exception: it always needs a model. EXA-T26: with
 // `ownDefault` the app has a list and also its own model, which goes first and is the one a new chat starts with. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
 // {model: [levels the app refused]}. EXA-T20d: modelStates is {model: "checked" | "unverified"} and modelRefused is [models the
 // app refused in its version]; an app that sends modelStates (and has no grouped models) also takes a model the person types.
+// UX-T33: `wanted` is the level the person chose for everything, and the row uses the nearest one its model has; without it (the chat
+// that already runs) the level is the one in `selected`, as it is.
 function pickerContext(ctx) {
-  const { executorId = "", models = [], efforts = [], variants = [], selected = {}, effortStates = {}, effortRefused = {},
-    modelStates = {}, modelRefused = [], available = false, ownDefault = false } = ctx || {};
+  const { executorId = "", models = [], efforts = [], modelEfforts = {}, variants = [], selected = {}, wanted = "", effortStates = {},
+    effortRefused = {}, modelStates = {}, modelRefused = [], available = false, ownDefault = false } = ctx || {};
   const grouped = Array.isArray(variants) && variants.length > 0;
   const mine = Boolean(executorId) && selected?.executorId === executorId;
   const list = Array.isArray(models) ? models : [];
@@ -887,13 +925,14 @@ function pickerContext(ctx) {
   const first = ownModel ? "" : list[0] || "";
   // A model the launch may send: one of the app's list, or (a person's typed name) one of a valid shape that was not refused.
   const usable = (model) => list.includes(model) || (ownModel && model === "") || (allowOther && validModelName(model) && !refusedModels.includes(model));
+  const refusedOf = (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []);
   return {
-    grouped, mine, selected: selected || {}, variants: grouped ? variants : [],
-    models: list, levels: orderEfforts(efforts),
+    grouped, mine, selected: selected || {}, wanted, variants: grouped ? variants : [],
+    models: list, levelsOf: (model) => modelLevels({ model, efforts, modelEfforts, refused: refusedOf(model) }),
     states: effortStates && typeof effortStates === "object" ? effortStates : {},
     modelStates: stateMap, refusedModels, allowOther, ownModel, usable, first,
-    refusedOf: (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []),
-    // The model the panel shows efforts for: the chosen one, or the one the app starts with.
+    refusedOf,
+    // The model of the row: the chosen one, or the one the app starts with.
     shown: () => (mine && usable(selected.model) ? selected.model : first),
     current: grouped && mine ? splitVariant(variants, selected.model) : null,
   };
@@ -902,91 +941,70 @@ function pickerContext(ctx) {
 // EXA-T20d: true when the launch may send this model for the app row of ctx (the one place that rule lives).
 export const usableModel = (ctx, model) => pickerContext(ctx).usable(model);
 
-// The panel of one app: { grouped, models: [{ value, label, checked }], efforts: [{ value, label, checked }] }.
-// An app with efforts gets «App default» first (sent as effort null). agy shows each base model once and the levels of
-// the chosen base, without a default: its id always carries a level.
-export function executorPanel(ctx) {
+// UX-T33: what a launch sends and the button shows for `model` (without it, the chosen one, or the one the app starts with) with the
+// level the person chose for everything: { model, effort, base, level }. agy carries the level in the id of the model (`base-level`),
+// so its `effort` is "". The one place that rule lives.
+export function settleChoice(ctx, model) {
   const c = pickerContext(ctx);
   if (c.grouped) {
-    const base = c.current ? c.variants.find((item) => item.base === c.current.base) : null;
-    return {
-      grouped: true,
-      models: c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base })),
-      efforts: base ? orderEfforts(base.efforts).map((value) => ({ value, label: effortLabel(value), checked: value === c.current.level }))
-        : [],
-    };
+    const own = model === undefined ? c.current : splitVariant(c.variants, model);
+    const item = c.variants.find((entry) => entry.base === own?.base) || (model === undefined ? c.variants[0] : null);
+    if (!item) return { model: model ?? "", effort: "", base: model ?? "", level: "" };
+    const level = c.wanted ? fitEffort(item.efforts, c.wanted) : own?.level || "";
+    return { model: level ? `${item.base}-${level}` : item.base, effort: "", base: item.base, level };
   }
-  // EXA-T20b: «App default» is always first (also with no levels, sent as effort null). A level the app has not been seen to
-  // accept carries `unverified`; the levels the app refused with the shown model are listed in `refused` and panelEfforts
-  // takes them off the list (model-picker-model.js builds the final list).
-  const shown = c.shown(c);
-  const chosen = effectiveEffort(ctx);   // a refused chosen level shows as «App default»
+  const name = model ?? c.shown();
+  const level = c.wanted ? fitEffort(c.levelsOf(name), c.wanted) : c.mine ? c.selected.effort || "" : "";
+  return { model: name, effort: level, base: name, level };
+}
+
+// The models of one app and the levels of its chosen model: { grouped, model, models: [{ value, label, checked }],
+// efforts: [{ value, label, checked }], used, note }. agy shows each base model once.
+export function executorPanel(ctx) {
+  const c = pickerContext(ctx);
+  const settled = settleChoice(ctx);
+  const levels = c.grouped ? orderEfforts(c.variants.find((item) => item.base === settled.base)?.efforts) : c.levelsOf(settled.model);
+  const efforts = levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === settled.level,
+    unverified: !c.grouped && c.states[value] === "unverified" }));
+  const effort = { efforts, used: settled.level, note: effortNote({ levels, used: settled.level, wanted: c.wanted }) };
+  if (c.grouped) {
+    return { grouped: true, model: settled.base, refused: [], ...effort,
+      models: c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base })) };
+  }
   // EXA-T20d: a model a person typed stays in the panel, chosen and «not checked», until the app's own list has it. A model the
   // app has not confirmed carries `unverified`; the models it refused in this version are in `refusedModels` (never offered).
   const typed = c.allowOther && c.mine && c.selected.model && !c.models.includes(c.selected.model) && c.usable(c.selected.model)
     ? [c.selected.model] : [];
   return {
-    grouped: false, model: shown, refused: c.refusedOf(shown), other: c.allowOther, refusedModels: c.refusedModels,
+    grouped: false, model: settled.model, refused: c.refusedOf(settled.model), other: c.allowOther, refusedModels: c.refusedModels, ...effort,
     models: [...(c.ownModel ? [{ value: "", label: t("new_session.app_model"), checked: c.mine && !c.selected.model }] : []),
       ...[...c.models, ...typed].map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model,
         ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}) }))],
-    efforts: [{ value: "", label: t("new_session.app_default_effort"), checked: c.mine && !chosen },
-      ...c.levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === chosen,
-        unverified: c.states[value] === "unverified" }))],
   };
 }
 
-// The effort a launch sends and the pill shows: the chosen level, or "" (the app's default) when that level is one the app
-// refused with the chosen model (EXA-T20b). The one place that rule lives. ctx: the same as executorPanel's.
-export function effectiveEffort(ctx) {
-  const c = pickerContext(ctx);
-  const effort = c.selected.effort || "";
-  return effort && c.refusedOf(c.selected.model).includes(effort) ? "" : effort;
-}
-
-// What a radio of the panel chooses: { model, effort, done } (done closes the picker) or null for a value it does not have.
+// What a radio chooses: { model, effort, level, done } or null for a value the row does not have. A model keeps the level the person
+// chose, or its nearest one, and `done` is false while there is a level to look at. A level is of the chosen model: `level` names it,
+// so the caller remembers it for every app, and it closes the menu.
 export function pickExecutorChoice(ctx, kind, value) {
   const c = pickerContext(ctx);
-  if (c.grouped) {
-    if (kind === "model") {
-      const item = c.variants.find((entry) => entry.base === value);
-      if (!item) return null;
-      const levels = orderEfforts(item.efforts);
-      if (!levels.length) return { model: item.base, effort: "", done: true };
-      const level = c.current && levels.includes(c.current.level) ? c.current.level : levels[0];
-      return { model: `${item.base}-${level}`, effort: "", done: false };
-    }
-    const item = kind === "effort" && c.current ? c.variants.find((entry) => entry.base === c.current.base) : null;
-    return item && item.efforts.includes(value) ? { model: `${item.base}-${value}`, effort: "", done: true } : null;
-  }
   if (kind === "model") {
-    if (!c.usable(value)) return null;   // EXA-T20d: also a valid name a person typed
-    const effort = c.mine && c.levels.includes(c.selected.effort) && !c.refusedOf(value).includes(c.selected.effort)
-      ? c.selected.effort : "";
-    return { model: value, effort, done: !c.levels.length };
+    if (c.grouped ? !c.variants.some((item) => item.base === value) : !c.usable(value)) return null;   // EXA-T20d: also a valid name a person typed
+    const { model, effort } = settleChoice({ ...ctx, wanted: c.wanted || DEFAULT_EFFORT }, value);
+    const levels = c.grouped ? c.variants.find((item) => item.base === value).efforts : c.levelsOf(value);
+    return { model, effort, level: "", done: !levels.length };
   }
-  const shown = c.shown(c);
-  if (kind !== "effort" || (value !== "" && (!c.levels.includes(value) || c.refusedOf(shown).includes(value)))) return null;
-  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.first;
-  return model || c.ownModel ? { model: model || "", effort: value, done: true } : null;
+  const panel = kind === "effort" ? executorPanel(ctx) : null;
+  if (!panel?.efforts.some((item) => item.value === value) || (!panel.model && !c.ownModel)) return null;
+  return { model: c.grouped ? `${panel.model}-${value}` : panel.model, effort: c.grouped ? "" : value, level: value, done: true };
 }
 
-// The gray «model · effort» of a row and the end of the pill: the current choice, or the first model and the default.
+// The gray «model · level» of the chosen app: the current choice, or the one the app starts with.
 export function executorChoiceParts(ctx) {
   const c = pickerContext(ctx);
-  if (c.grouped) {
-    const item = c.current || (() => {
-      const first = c.variants[0];
-      return { base: first.base, level: orderEfforts(first.efforts)[0] || "" };
-    })();
-    return item.level ? [item.base, effortLabel(item.level)] : [item.base];
-  }
-  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.first;
-  if (!model && !c.ownModel) return [];
-  const name = model || t("new_session.app_model");
-  if (!c.levels.length) return [name];
-  const effort = c.mine && c.levels.includes(c.selected.effort) ? effectiveEffort({ ...ctx, selected: { ...c.selected, model } }) : "";
-  return [name, effort ? effortLabel(effort) : t("new_session.default")];
+  const { base, level } = settleChoice(ctx);
+  if (!base && !c.ownModel) return [];
+  return [base || t("new_session.app_model"), ...(level ? [effortLabel(level)] : [])];
 }
 
 // The short quota line of an app row, «72 % used (28 % left)», from the window closest to its limit (the limits chip's

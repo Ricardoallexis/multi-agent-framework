@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """UX-T07: one box. In simple mode there is no mode select: the office chip decides the mode («No office» = a single session
 with an app already chosen, an office without an area = that office's Coordinator). The app is the one launched last in this
-browser (only its id is kept), or the first active one; without an active app the screen with a model says where to
+browser (only its id is kept; the effort is one for every app), or the first active one; without an active app the screen with a model says where to
 activate one. The «＋» menu uses plain names, and the board project shows only with an office."""
 from __future__ import annotations
 
@@ -82,6 +82,8 @@ SCENE = DOM_PRELUDE + r"""
   const click = (node) => node.emit("click", { target: node, currentTarget: node });
   const buttonNamed = (text) => allElements(root).find((node) => node.localName === "button" && node.textContent.trim() === text);
   const trigger = () => byId("ns-executor-trigger");
+  // UX-T33: the pill says «model · level»; its title also has the app.
+  const chosen = () => trigger()?.getAttribute("title") || "";
   const pause = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
   const mount = () => { render(null, root); root = document.createElement("div"); render(html`<${NewSession} token="fake" mock=${true} />`, root); };
   const options = (node) => allElements(node).filter((item) => item.localName === "option").map((item) => item.textContent.trim());
@@ -127,28 +129,32 @@ def test_simple_has_no_mode_select_and_advanced_keeps_it():
 @needs_node
 def test_nothing_saved_starts_on_the_first_active_app_without_opening_plus():
     out = run_scene(r"""
-      await waitUntil(() => Boolean(trigger()) && /Claude/.test(trigger().textContent), 5000, "the app chip");
+      await waitUntil(() => /^Claude · /.test(chosen()), 5000, "the app chip");
       await pause();
-      console.log(JSON.stringify({ pill: trigger().textContent.trim(), plusOpen: Boolean(byClass("ns-plus-menu")),
+      console.log(JSON.stringify({ pill: trigger().textContent.trim(), title: chosen(), plusOpen: Boolean(byClass("ns-plus-menu")),
         saved: saved.get("multiagent.gui.new-session-executor") || "" }));
     """)
-    assert out["pill"] == "Claude · claude-m"
+    assert out["pill"] == "claude-m" and out["title"] == "Claude · claude-m"
     assert out["plusOpen"] is False and out["saved"] == ""      # opening the screen saves nothing
 
 
 @needs_node
 def test_after_launching_with_the_second_app_a_reload_shows_it_and_only_its_id_is_kept():
     out = run_scene(r"""
-      await waitUntil(() => Boolean(trigger()) && /Claude/.test(trigger().textContent), 5000, "first app");
+      await waitUntil(() => /^Claude · /.test(chosen()), 5000, "first app");
       click(trigger());
-      const rows = () => allElements(root).filter((node) => node.getAttribute?.("role") === "menuitemradio");
+      const rows = () => allElements(root).filter((node) => hasClass(node, "ns-app-row"));
+      const choice = (kind, value) => allElements(root).find((node) => node.localName === "input"
+        && node.getAttribute("data-kind") === kind && node.getAttribute("data-value") === value);
       await waitUntil(() => rows().length === 2, 5000, "the rows");
       click(rows().find((node) => node.getAttribute("data-executor") === "codex_cli"));
-      await waitUntil(() => Boolean(allElements(root).find((node) => node.localName === "input" && node.getAttribute("data-kind") === "effort")),
-        5000, "codex panel");
-      click(allElements(root).find((node) => node.localName === "input" && node.getAttribute("data-kind") === "effort"
-        && node.getAttribute("data-value") === "high"));
-      await waitUntil(() => /Codex/.test(trigger().textContent), 5000, "codex chosen");
+      await waitUntil(() => Boolean(choice("model", "gpt-a")), 5000, "codex models");
+      const levelsBefore = Boolean(choice("effort", "high"));      // the levels are of the chosen app, not of the one being looked at
+      click(choice("model", "gpt-a"));
+      await waitUntil(() => /^Codex · /.test(chosen()) && Boolean(choice("effort", "high")), 5000, "codex chosen");
+      const nearest = trigger().textContent.trim();
+      click(choice("effort", "high"));
+      await waitUntil(() => trigger().textContent.trim() === "gpt-a · High", 5000, "the level on the pill");
       const beforeLaunch = saved.get("multiagent.gui.new-session-executor") || "";
       const input = byId("ns-composer-input");
       input.value = "Fix the page title";
@@ -159,37 +165,44 @@ def test_after_launching_with_the_second_app_a_reload_shows_it_and_only_its_id_i
       await waitUntil(() => saved.get("multiagent.gui.new-session-executor") === "codex_cli", 5000, "the saved app");
       location._hash = "#new";
       mount();
-      await waitUntil(() => Boolean(trigger()) && /Codex/.test(trigger().textContent), 5000, "reload on codex");
-      console.log(JSON.stringify({ beforeLaunch, after: saved.get("multiagent.gui.new-session-executor"), pill: trigger().textContent.trim() }));
+      await waitUntil(() => /^Codex · /.test(chosen()), 5000, "reload on codex");
+      const body = calls.find((call) => call.path === "/gui/api/executors/launch").body;
+      console.log(JSON.stringify({ levelsBefore, nearest, beforeLaunch, sent: [body.executor_id, body.model, body.effort],
+        after: saved.get("multiagent.gui.new-session-executor"), effort: saved.get("multiagent.gui.effort"),
+        modelSaved: [...saved.values()].some((value) => String(value).includes("gpt-a")),
+        pill: trigger().textContent.trim(), title: chosen() }));
     """)
     assert out["beforeLaunch"] == ""                 # choosing is not using: only a launch remembers the app
     assert out["after"] == "codex_cli"
-    assert out["pill"] == "Codex · gpt-a · Default"  # the model and effort are the app's, never the saved ones
+    assert out["levelsBefore"] is False and out["nearest"] == "gpt-a · Low"   # «Normal» is not one of its levels: the nearest one below
+    assert out["sent"] == ["codex_cli", "gpt-a", "high"]
+    assert out["modelSaved"] is False and out["effort"] == "high"   # the model is the app's, never a saved one; the level is the person's
+    assert out["pill"] == "gpt-a · High" and out["title"] == "Codex · gpt-a · High"
 
 
 @needs_node
 def test_a_saved_app_that_is_no_longer_active_gives_way_to_the_first_active_one_and_is_forgotten():
     out = run_scene(r"""
-      await waitUntil(() => Boolean(trigger()) && /Claude/.test(trigger().textContent), 5000, "first app");
+      await waitUntil(() => /^Claude · /.test(chosen()), 5000, "first app");
       await waitUntil(() => saved.get("multiagent.gui.new-session-executor") === "", 5000, "forgotten");
-      console.log(JSON.stringify({ pill: trigger().textContent.trim(), saved: saved.get("multiagent.gui.new-session-executor") }));
+      console.log(JSON.stringify({ pill: trigger().textContent.trim(), title: chosen(), saved: saved.get("multiagent.gui.new-session-executor") }));
     """, saved={KEY: "antigravity_cli"})
-    assert out == {"pill": "Claude · claude-m", "saved": ""}
+    assert out == {"pill": "claude-m", "title": "Claude · claude-m", "saved": ""}
     inactive = run_scene(r"""
-      await waitUntil(() => Boolean(trigger()) && /Claude/.test(trigger().textContent), 5000, "first app");
-      console.log(JSON.stringify({ pill: trigger().textContent.trim() }));
+      await waitUntil(() => /^Claude · /.test(chosen()), 5000, "first app");
+      console.log(JSON.stringify({ pill: trigger().textContent.trim(), title: chosen() }));
     """, saved={KEY: "codex_cli"}, connections="""[{ id: "claude_cli", enabled: true, available: true },
       { id: "codex_cli", enabled: false, available: false }]""")
-    assert inactive["pill"] == "Claude · claude-m"       # an app that is switched off is never chosen
+    assert inactive == {"pill": "claude-m", "title": "Claude · claude-m"}       # an app that is switched off is never chosen
 
 
 @needs_node
 def test_saved_app_still_active_is_the_one_shown():
     out = run_scene(r"""
-      await waitUntil(() => Boolean(trigger()) && /Codex/.test(trigger().textContent), 5000, "saved app");
-      console.log(JSON.stringify({ pill: trigger().textContent.trim(), saved: saved.get("multiagent.gui.new-session-executor") }));
+      await waitUntil(() => /^Codex · /.test(chosen()), 5000, "saved app");
+      console.log(JSON.stringify({ pill: trigger().textContent.trim(), title: chosen(), saved: saved.get("multiagent.gui.new-session-executor") }));
     """, saved={KEY: "codex_cli"})
-    assert out == {"pill": "Codex · gpt-a · Default", "saved": "codex_cli"}
+    assert out == {"pill": "gpt-a · Low", "title": "Codex · gpt-a · Low", "saved": "codex_cli"}
 
 
 @needs_node
@@ -213,7 +226,7 @@ def test_without_active_apps_the_box_has_the_model_selector_and_a_line_to_apps_a
 def test_an_office_without_an_area_is_its_coordinator_and_no_office_brings_the_app_back():
     out = run_scene(r"""
       await waitUntil(() => Boolean(trigger()) && Boolean(byId("ns-office-select")), 5000, "chip and office select");
-      const seen = { start: options(byId("ns-office-select")), pill: trigger().textContent.trim() };
+      const seen = { start: options(byId("ns-office-select")), pill: trigger().textContent.trim(), title: chosen() };
       const select = byId("ns-office-select");
       select.value = "bakery";
       select.emit("change", { target: select, currentTarget: select });
@@ -229,13 +242,14 @@ def test_an_office_without_an_area_is_its_coordinator_and_no_office_brings_the_a
       back.emit("change", { target: back, currentTarget: back });
       await waitUntil(() => Boolean(trigger()), 5000, "the app chip again");
       seen.pillAgain = trigger().textContent.trim();
+      seen.titleAgain = chosen();
       console.log(JSON.stringify(seen));
     """, offices=BAKERY)
-    assert out["start"][0] == "No office" and out["pill"] == "Claude · claude-m"
+    assert out["start"][0] == "No office" and out["pill"] == "claude-m" and out["title"] == "Claude · claude-m"
     assert "Bakery · Coordinator" in out["office"] and out["office"][0] == "No office"
     assert "Bakery" in out["where"] and out["mode"] is False
     assert out["hash"] == "#new/office/bakery" or out["hash"].startswith("#new/office/bakery")
-    assert out["pillAgain"] == "Claude · claude-m"
+    assert out["pillAgain"] == "claude-m" and out["titleAgain"] == "Claude · claude-m"
 
 
 @needs_node
@@ -262,13 +276,14 @@ def test_plus_menu_uses_plain_names_and_goes_from_app_to_model_and_back():
       seen.model = await plusEntries();
       click(buttonNamed("Use an app"));
       await waitUntil(() => Boolean(trigger()), 5000, "the app chip again");
-      await waitUntil(() => /Claude/.test(trigger().textContent), 5000, "the first app chosen again");
+      await waitUntil(() => /^Claude · /.test(chosen()), 5000, "the first app chosen again");
       seen.pill = trigger().textContent.trim();
+      seen.title = chosen();
       console.log(JSON.stringify(seen));
     """)
     assert out["app"] == ["Use a model instead of an app"]
     assert out["model"] == ["Use an app"]
-    assert out["pill"] == "Claude · claude-m"
+    assert out["pill"] == "claude-m" and out["title"] == "Claude · claude-m"
 
 
 @needs_node
@@ -321,7 +336,7 @@ def test_board_project_shows_only_with_an_office_chosen():
 def test_a_launch_still_asks_the_same_confirmation_for_an_editable_folder():
     # GUI5-T38 is unchanged: an app with a quota nearly used up still asks before the launch.
     out = run_scene(r"""
-      await waitUntil(() => Boolean(trigger()) && /Claude/.test(trigger().textContent), 5000, "the app chip");
+      await waitUntil(() => /^Claude · /.test(chosen()), 5000, "the app chip");
       const input = byId("ns-composer-input");
       input.value = "Fix the page title";
       input.emit("input", { target: input, currentTarget: input });
@@ -423,7 +438,7 @@ def test_chips_and_the_box_bar_fit_in_one_row_each_at_390_in_edge(tmp_path):
           await resize(width, height);
           for (const lang of ["en", "es"]) {
             const office = lang === "es" ? "Panadería del barrio · Coordinador" : "Neighborhood bakery · Coordinator";
-            const model = lang === "es" ? "Claude · claude-opus-5-5 · Predeterminado" : "Claude · claude-opus-5-5 · Default";
+            const model = lang === "es" ? "gemini-4-argon-thinking-preview-12 · Máximo" : "gemini-4-argon-thinking-preview-12 · Max";
             const chip = `<div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>${office}</option></select>${help}</div>`;
             const plus = `<div class="ns-control-slot ns-plus-slot"><div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button></div></div>`;
             const picker = `<div class="ns-control-slot ns-model-slot"><div class="ns-picker-slot ns-single-picker"><div class="ns-model-select"><button type="button" class="ns-auto-trigger">${model}</button></div></div></div>`;

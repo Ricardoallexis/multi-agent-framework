@@ -184,7 +184,7 @@ def test_choosing_the_recipe_row_selects_it_with_its_model_and_names_the_pill():
       await waitUntil(() => Boolean(choice()), 5000, "the recipe's models");
       click(choice());
       await waitUntil(() => byId(root, "ns-executor-trigger").textContent.includes("fake-model-1"), 5000, "model chosen");
-      console.log(JSON.stringify({ pill: byId(root, "ns-executor-trigger").textContent.trim(),
+      console.log(JSON.stringify({ pill: byId(root, "ns-executor-trigger").getAttribute("title"),
         where: byClass(root, "ns-where")?.textContent ?? "", unknown: t("app.name.unknown") }));
       render(null, root);
     """)
@@ -211,21 +211,21 @@ def test_a_reopened_recipe_chat_shows_the_recipe_name_not_unknown_and_only_its_t
       const root = await reopen("#new/exec/" + TASK_ID, { lang: "en", mode: __MODE__ });
       await waitFor(() => Boolean(byClass(root, "ns-executor-response")), "the answer");
       await pause(100);
-      const named = { pill: executorPill(root).textContent, where: where(root), state: stateText(root) };
+      const named = { pill: executorPill(root).getAttribute("title"), where: where(root), state: stateText(root) };
       render(null, root);
       // The removed recipe: the server says the id; the chat shows it, still not «unknown».
       api.routes["GET " + STATUS_PATH] = () => reply(recipeDone(recipeRequest({ executor_label: "recipe_fakeagent" })));
       const second = await reopen("#new/exec/" + TASK_ID, { lang: "en", mode: __MODE__ });
       await waitFor(() => Boolean(byClass(second, "ns-executor-response")), "the answer again");
       await pause(100);
-      const removed = { pill: executorPill(second).textContent };
+      const removed = { pill: executorPill(second).getAttribute("title") };
       render(null, second);
       // An older server sends no label: the page falls back to the app names it knows (a known app keeps its name).
       api.routes["GET " + STATUS_PATH] = () => reply(recipeDone(recipeRequest({ executor_label: undefined, executor_id: "codex_cli", model: "gpt-test" })));
       const third = await reopen("#new/exec/" + TASK_ID, { lang: "en", mode: __MODE__ });
       await waitFor(() => Boolean(byClass(third, "ns-executor-response")), "the answer of a house app");
       await pause(100);
-      const house = { pill: executorPill(third).textContent };
+      const house = { pill: executorPill(third).getAttribute("title") };
       render(null, third);
       console.log(JSON.stringify({ named, removed, house, unknown: t("app.name.unknown"), console: consoleProblems }));
     """.replace("__MODE__", json.dumps(mode)))

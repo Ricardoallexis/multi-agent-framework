@@ -459,7 +459,8 @@ class OfficeDraftServices:
         return {"reason": "", "draft": checked, **base, **_draft_info(checked, before=before)}
 
     async def app_draft(self, text: str, *, executor_id: str, model: str | None = None,
-                        previous: Any = None, correction: str | None = None, click: Click) -> dict[str, Any]:
+                        previous: Any = None, correction: str | None = None, click: Click,
+                        effort: str | None = None) -> dict[str, Any]:
         """Ask one built-in app for a draft after preflight and a one-use click (``click`` checks and spends it)."""
         request = _text("text", text, TEXT_MAX)
         fix = _text("correction", correction, CORRECTION_MAX, required=False)
@@ -481,11 +482,15 @@ class OfficeDraftServices:
         base["model"] = selected
         if reason:
             return self._held(reason, **base, **more)
+        fitted = await anyio.to_thread.run_sync(lambda: runner.fit_effort(executor_id, selected, effort))
+        if fitted:
+            base["effort"] = fitted
         fingerprint = hashlib.sha256(json.dumps([request, raw_previous, fix], ensure_ascii=False,
                                                 separators=(",", ":")).encode("utf-8")).hexdigest()
         outcome = await runner.run(click=click, executor_id=executor_id, model=selected,
                                    fingerprint=fingerprint, payload=payload,
-                                   objective=APP_OBJECTIVE, title="Office draft", group_prefix="OfficeDraft-")
+                                   objective=APP_OBJECTIVE, title="Office draft", group_prefix="OfficeDraft-",
+                                   effort=fitted)
         if outcome.get("model"):
             base["model"] = outcome["model"]
         if outcome["reason"]:
@@ -503,7 +508,7 @@ class OfficeDraftServices:
                 **_draft_info(checked, before=before, notes=_notes(outcome["result"]))}
 
     async def app_review(self, text: str, draft: Any, *, executor_id: str, model: str | None = None,
-                         click: Click) -> dict[str, Any]:
+                         click: Click, effort: str | None = None) -> dict[str, Any]:
         """Get one app's suggestions without updating the draft."""
         request = _text("text", text, TEXT_MAX)
         base = {"tier": "app", "executor_id": executor_id, "model": model}
@@ -523,11 +528,15 @@ class OfficeDraftServices:
         base["model"] = selected
         if reason:
             return self._held(reason, **base, **more)
+        fitted = await anyio.to_thread.run_sync(lambda: runner.fit_effort(executor_id, selected, effort))
+        if fitted:
+            base["effort"] = fitted
         fingerprint = hashlib.sha256(json.dumps([request, raw_draft, "review"], ensure_ascii=False,
                                                separators=(",", ":")).encode("utf-8")).hexdigest()
         outcome = await runner.run(click=click, executor_id=executor_id, model=selected,
                                    fingerprint=fingerprint, payload=payload,
-                                   objective=REVIEW_OBJECTIVE, title="Office review", group_prefix="OfficeReview-")
+                                   objective=REVIEW_OBJECTIVE, title="Office review", group_prefix="OfficeReview-",
+                                   effort=fitted)
         if outcome.get("model"):
             base["model"] = outcome["model"]
         if outcome["reason"]:

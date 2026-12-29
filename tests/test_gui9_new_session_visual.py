@@ -632,11 +632,11 @@ def test_a_resumed_executor_folder_chooses_no_executor_and_a_missing_office_degr
       const executorRoot = await mount("en");
       await waitUntil(() => cards(executorRoot).length === 4, 5000, "four recent folders");
       click(card(executorRoot, "notes"));
-      // GUI5-T36: Codex is a row of the executor menu (menuitemradio), not a radio input.
+      // GUI5-T36: Codex is a row of the executor menu, not a radio input; UX-T33: the chosen app is the current one of the list.
       const radio = () => allElements(executorRoot).find((node) => node.getAttribute?.("data-executor") === "codex_cli");
       await waitUntil(() => label(executorRoot) === "Folder: notes" && radio() && radio().getAttribute("aria-disabled") !== "true",
         5000, "executor session");
-      const executor = { title: byClass(executorRoot, "ns-title").textContent, checked: radio().getAttribute("aria-checked") === "true",
+      const executor = { title: byClass(executorRoot, "ns-title").textContent, checked: radio().getAttribute("aria-current") === "true",
         hash: location.hash,
         posts: calls.filter((call) => call.method === "POST").map((call) => call.path) };
       render(null, executorRoot);

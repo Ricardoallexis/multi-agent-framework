@@ -275,7 +275,7 @@ def test_a_retry_with_another_app_opens_the_first_task_and_names_the_app_at_work
       render(null, root);
     """)
     assert out["apps"] == ["codex_cli", "copilot_cli"]
-    assert out["pill"] == "Codex · gpt-test" and out["where"] == "Where: Codex · gpt-test"
+    assert out["pill"] == "gpt-test" and out["where"] == "Where: Codex · gpt-test"
 
 
 @needs_node

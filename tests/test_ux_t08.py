@@ -1,9 +1,9 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
 """UX-T08: one picker for apps, models and effort. The Coordinator, the single session with a model and the app screen open
-the same kind of dialog (a list column, and for an app a side panel). The list goes ready apps, models on the PC, cloud
+the same kind of dialog (a list column, and for an app its models under the row and the effort apart). The list goes ready apps, models on the PC, cloud
 services and, last, the apps that are not connected (a link to Apps and models; nothing is activated). The Coordinator's
-quota reads «X % used (Y % left)» and shows nothing without data. An app with a single effort says so."""
+quota reads «X % used (Y % left)» and shows nothing without data. A model with a single effort says so."""
 from __future__ import annotations
 
 import json
@@ -22,7 +22,7 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 URIS = {
     "__SHELL__": JS / "shell-state.js", "__MODE__": JS / "gui-mode.js", "__NS__": JS / "new-session.js",
-    "__I18N__": JS / "i18n.js", "__PICKER__": JS / "model-picker-model.js", "__MP__": JS / "model-picker.js",
+    "__I18N__": JS / "i18n.js", "__PICKER__": JS / "model-picker-model.js", "__NSM__": JS / "new-session-model.js", "__MP__": JS / "model-picker.js",
     "__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js",
 }
 
@@ -96,7 +96,7 @@ FRESH = DOM_PRELUDE + r"""
   const byClass = (name, scope = root) => allElements(scope).find((node) => hasClass(node, name));
   const allByClass = (name, scope = root) => allElements(scope).filter((node) => hasClass(node, name));
   const click = (node) => node.emit("click", { target: node, currentTarget: node });
-  const press = (node, key) => node.emit("keydown", { key, bubbles: true, target: node });
+  const press = (node, key) => node.emit("keydown", { key, bubbles: true, target: node, stopPropagation() { this.bubbles = false; } });
   const pause = (ms = 60) => new Promise((resolve) => setTimeout(resolve, ms));
   const mount = () => { render(null, root); root = document.createElement("div"); render(html`<${NewSession} token="fake" mock=${true} />`, root); };
   // One reading of any of the three dialogs: its role, its structure and its list, in order.
@@ -108,6 +108,12 @@ FRESH = DOM_PRELUDE + r"""
     options: allElements(pop).filter((node) => node.localName === "button" && (hasClass(node, "ns-auto-option") || hasClass(node, "ns-auto-connect")
       || hasClass(node, "ns-app-row"))).map((node) => node.textContent.trim().replace(/\s+/g, " ")),
   });
+  // UX-T33: the models are under the row of their app; the levels are one control apart, always of the chosen model.
+  const choice = (kind, value) => allElements(root).find((n) => n.localName === "input" && n.getAttribute("data-kind") === kind
+    && n.getAttribute("data-value") === value);
+  const levels = () => allElements(byId("ns-executor-effort")).filter((n) => n.localName === "input");
+  const effortNote = () => byClass("ns-effort-note", byId("ns-executor-effort")).textContent.trim();
+  const effortHelp = () => Boolean(byClass("ns-effort-help", byId("ns-executor-effort")));
   const coordinatorTrigger = () => allByClass("ns-auto-trigger").find((node) => node.id === "");
   mount();
 """
@@ -233,7 +239,7 @@ def test_auto_keeps_saving_the_same_values():
         .filter((n) => n.localName === "button" && n.getAttribute?.("aria-pressed") !== null).map((n) => n.textContent.trim()) }));
     """)
     assert out["calls"] == [["auto", False], ["auto", True], ["effort", "high"]]
-    assert out["hasSwitchRow"] is True and out["effortButtons"] == ["Standard", "High", "Max"]
+    assert out["hasSwitchRow"] is True and out["effortButtons"] == ["Normal", "High", "Max"]
 
 
 # --- the three paths open the same dialog (criteria 1, 2 and 6) -------------------------------------------------------
@@ -391,24 +397,42 @@ def test_keys_work_in_the_three_paths():
       await waitUntil(() => rows().every((n) => n.getAttribute("aria-disabled") !== "true"), 5000, "the options");
       press(document.activeElement, "ArrowDown");
       seen.down = document.activeElement === rows()[1];
+      const codex = () => rows().find((n) => n.getAttribute("data-executor") === "codex_cli");
+      seen.folded = codex().getAttribute("aria-expanded");
       press(document.activeElement, "Enter");
-      await waitUntil(() => Boolean(byId("ns-executor-panel")), 5000, "the panel");
-      await waitUntil(() => document.activeElement?.getAttribute?.("data-kind"), 5000, "focus in the panel");
+      await waitUntil(() => document.activeElement === choice("model", "gpt-a"), 5000, "focus in the models of Codex");
+      seen.opened = codex().getAttribute("aria-expanded");
       press(document.activeElement, "Escape");
-      await waitUntil(() => !byId("ns-executor-panel") && hasClass(document.activeElement, "ns-app-row"), 5000, "back to the list");
-      seen.back = hasClass(document.activeElement, "ns-app-row");
+      await waitUntil(() => document.activeElement === codex(), 5000, "back to the row of Codex");
+      // UX-T33: Esc in the models only goes back to the row: they stay open under it, and so does the menu.
+      seen.back = [Boolean(byId("ns-executor-panel")), byId("ns-executor-popover").hidden];
+      press(document.activeElement, "ArrowLeft");
+      await waitUntil(() => !byId("ns-executor-panel"), 5000, "folded models");
+      seen.left = [codex().getAttribute("aria-expanded"), document.activeElement === codex(), byId("ns-executor-popover").hidden];
+      // Enter on a model chooses it and goes to the levels; Enter on a level chooses it and closes the menu.
+      press(document.activeElement, "ArrowRight");
+      await waitUntil(() => document.activeElement === choice("model", "gpt-a"), 5000, "the models again");
+      press(document.activeElement, "Enter");
+      await waitUntil(() => document.activeElement === choice("effort", "low"), 5000, "focus in the levels");
+      seen.model = [byId("ns-executor-trigger").getAttribute("title"), byId("ns-executor-popover").hidden];
+      press(document.activeElement, "Enter");
+      await waitUntil(() => byId("ns-executor-popover").hidden === true, 5000, "closed by the level");
+      seen.level = document.activeElement === byId("ns-executor-trigger");
+      click(byId("ns-executor-trigger"));
+      await waitUntil(() => !byId("ns-executor-popover").hidden && hasClass(document.activeElement, "ns-app-row"), 5000, "open again");
       press(document.activeElement, "Escape");
       await pause(200);
-      seen.closed = byId("ns-executor-popover").hidden === true;
+      seen.closed = byId("ns-executor-popover").hidden === true && document.activeElement === byId("ns-executor-trigger");
       console.log(JSON.stringify(seen));
     """)
-    assert app == {"down": True, "back": True, "closed": True}, app
+    assert app == {"down": True, "folded": "false", "opened": "true", "back": [True, False], "left": ["false", True, False],
+                   "model": ["Codex · gpt-a · Low", False], "level": True, "closed": True}, app
 
 
 # --- one effort (criterion 5) --------------------------------------------------------------------------------------
 
 @needs_node
-def test_an_app_with_one_effort_says_so_and_shows_one_button():
+def test_a_model_with_one_effort_says_so_and_shows_one_button():
     en = run_scene(r"""
       await waitUntil(() => Boolean(byId("ns-executor-trigger")) && allByClass("ns-app-row").length === 2, 5000, "the app screen");
       click(byId("ns-executor-trigger"));
@@ -416,36 +440,43 @@ def test_an_app_with_one_effort_says_so_and_shows_one_button():
       const codexRow = () => allByClass("ns-app-row").find((n) => n.getAttribute("data-executor") === "codex_cli");
       await waitUntil(() => codexRow().getAttribute("aria-disabled") !== "true", 5000, "Codex's options");
       click(codexRow());
-      await waitUntil(() => Boolean(byId("ns-executor-panel")), 5000, "the panel");
-      const panel = byId("ns-executor-panel");
-      const radios = allElements(byId("ns-executor-effort")).filter((n) => n.localName === "input");
-      console.log(JSON.stringify({ note: byClass("ns-picker-single-effort", panel)?.textContent.trim() || null, radios: radios.length,
-        checked: radios.map((n) => n.checked), value: radios.map((n) => n.getAttribute("data-value")) }));
+      await waitUntil(() => Boolean(choice("model", "gpt-a")), 5000, "Codex's models");
+      const before = { note: effortNote(), radios: levels().length };      // still of Claude, the chosen app: it gives no levels
+      click(choice("model", "gpt-a"));
+      await waitUntil(() => levels().length > 0, 5000, "the levels of the chosen model");
+      console.log(JSON.stringify({ before, note: effortNote(), help: effortHelp(), checked: levels().map((n) => n.checked),
+        value: levels().map((n) => n.getAttribute("data-value")), pill: byId("ns-executor-trigger").textContent.trim() }));
     """)
-    assert en == {"note": "This app only supports Low", "radios": 1, "checked": [False], "value": ["low"]}
+    assert en == {"before": {"note": "This model does not let you choose the level: it uses its own.", "radios": 0},
+                  "note": "This model only has this level.", "help": False, "checked": [True], "value": ["low"], "pill": "gpt-a · Low"}
     es = run_scene(r"""
       await waitUntil(() => Boolean(byId("ns-executor-trigger")) && allByClass("ns-app-row").length === 2, 5000, "the app screen");
       click(byId("ns-executor-trigger"));
       const codexRow = () => allByClass("ns-app-row").find((n) => n.getAttribute("data-executor") === "codex_cli");
       await waitUntil(() => codexRow().getAttribute("aria-disabled") !== "true", 5000, "Codex's options");
       click(codexRow());
-      await waitUntil(() => Boolean(byId("ns-executor-panel")), 5000, "the panel");
-      console.log(JSON.stringify({ note: byClass("ns-picker-single-effort", byId("ns-executor-panel"))?.textContent.trim() || null }));
+      await waitUntil(() => Boolean(choice("model", "gpt-a")), 5000, "Codex's models");
+      click(choice("model", "gpt-a"));
+      await waitUntil(() => levels().length > 0, 5000, "the levels of the chosen model");
+      console.log(JSON.stringify({ note: effortNote(), pill: byId("ns-executor-trigger").textContent.trim() }));
     """, lang="es")
-    assert es == {"note": "Esta app solo admite Bajo"}
+    assert es == {"note": "Este modelo solo tiene este nivel.", "pill": "gpt-a · Bajo"}
     several = run_scene(r"""
       await waitUntil(() => Boolean(byId("ns-executor-trigger")) && allByClass("ns-app-row").length === 2, 5000, "the app screen");
       click(byId("ns-executor-trigger"));
       const codexRow = () => allByClass("ns-app-row").find((n) => n.getAttribute("data-executor") === "codex_cli");
       await waitUntil(() => codexRow().getAttribute("aria-disabled") !== "true", 5000, "Codex's options");
       click(codexRow());
-      await waitUntil(() => Boolean(byId("ns-executor-panel")), 5000, "the panel");
-      console.log(JSON.stringify({ note: Boolean(byClass("ns-picker-single-effort", byId("ns-executor-panel"))),
-        radios: allElements(byId("ns-executor-effort")).filter((n) => n.localName === "input").length }));
+      await waitUntil(() => Boolean(choice("model", "gpt-a")), 5000, "Codex's models");
+      click(choice("model", "gpt-a"));
+      await waitUntil(() => levels().length > 0, 5000, "the levels of the chosen model");
+      console.log(JSON.stringify({ note: effortNote(), help: effortHelp(), checked: levels().map((n) => n.checked),
+        value: levels().map((n) => n.getAttribute("data-value")) }));
     """, executors="""[
       { executor_id: "claude_cli", available: true, models: ["claude-m"], efforts: [] },
       { executor_id: "codex_cli", available: true, models: ["gpt-a"], efforts: ["low", "high"] }]""")
-    assert several == {"note": False, "radios": 3}      # «App default», Low and High
+    # Low and High and no «App default»; without «Normal», the one the person starts with, the nearest one below is used.
+    assert several == {"note": "This model does not have Normal. It uses Low.", "help": True, "checked": [True, False], "value": ["low", "high"]}
 
 
 @needs_node
@@ -454,18 +485,29 @@ def test_the_effort_list_is_built_in_one_place():
       const m = await import(__PICKER__);
       const { setLanguage } = await import(__I18N__);
       setLanguage("en");
-      const one = m.panelEfforts([{ value: "", label: "App default", checked: true }, { value: "low", label: "Low", checked: false }]);
-      const two = m.panelEfforts([{ value: "", label: "App default", checked: false }, { value: "low", label: "Low", checked: false },
-        { value: "high", label: "High", checked: true }]);
-      const agy = m.panelEfforts([{ value: "high", label: "High", checked: true }]);
-      const none = m.panelEfforts([]);
-      console.log(JSON.stringify({ one, two, agy, none }));
+      const { executorPanel } = await import(__NSM__);
+      // What the control draws for the chosen model of an app: its levels (value, name, small text, chosen), the one in use and the note.
+      const read = (ctx) => { const panel = executorPanel({ available: true, wanted: "medium", ...ctx });
+        return { rows: m.effortRows(panel.efforts).map((row) => [row.value, row.label, row.tag, row.checked]), used: panel.used, note: panel.note }; };
+      const codex = (efforts, more = {}) => read({ executorId: "codex_cli", models: ["gpt-a"], efforts, selected: { executorId: "codex_cli", model: "gpt-a" }, ...more });
+      const agy = (efforts) => read({ executorId: "antigravity_cli", models: efforts.map((level) => "gemini-x-" + level),
+        variants: [{ base: "gemini-x", efforts }], selected: { executorId: "antigravity_cli", model: "gemini-x-" + efforts[0] } });
+      console.log(JSON.stringify({ one: codex(["low"]), two: codex(["high", "low"]), normal: codex(["high", "low", "medium"], { wanted: "high" }),
+        refused: codex(["low", "medium", "high"], { wanted: "high", effortRefused: { "gpt-a": ["high"] }, effortStates: { low: "unverified" } }),
+        agy: agy(["high"]), agyTwo: agy(["high", "low"]), none: codex([]), empty: m.effortRows(undefined) }));
     """)
-    assert out["one"]["single"]["value"] == "low" and [c["value"] for c in out["one"]["items"]] == ["low"]
-    assert out["one"]["items"][0]["checked"] is True
-    assert out["two"]["single"] is None and len(out["two"]["items"]) == 3
-    assert out["agy"]["single"]["value"] == "high" and len(out["agy"]["items"]) == 1
-    assert out["none"] == {"items": [], "single": None}
+    single = "This model only has this level."
+    assert out["one"] == {"rows": [["low", "Low", "", True]], "used": "low", "note": single}
+    assert out["two"] == {"rows": [["low", "Low", "", True], ["high", "High", "", False]], "used": "low",
+                          "note": "This model does not have Normal. It uses Low."}
+    assert out["normal"] == {"rows": [["low", "Low", "", False], ["medium", "Normal", "recommended", False], ["high", "High", "", True]],
+                             "used": "high", "note": ""}
+    assert out["refused"] == {"rows": [["low", "Low", "not checked", False], ["medium", "Normal", "", True]], "used": "medium",
+                              "note": "This model goes up to Normal."}
+    assert out["agy"] == {"rows": [["high", "High", "", True]], "used": "high", "note": single}
+    assert out["agyTwo"]["rows"] == [["low", "Low", "", True], ["high", "High", "", False]] and out["agyTwo"]["used"] == "low"
+    assert out["none"] == {"rows": [], "used": "", "note": "This model does not let you choose the level: it uses its own."}
+    assert out["empty"] == []
 
 
 @needs_node
@@ -475,12 +517,17 @@ def test_the_new_texts_exist_in_english_and_spanish():
       const result = {};
       for (const lang of ["en", "es"]) {
         setLanguage(lang);
-        result[lang] = [t("model_picker.single_effort", { effort: "X" }), t("model_picker.connect_in_apps")];
+        result[lang] = [t("new_session.effort_single"), t("new_session.effort_own"), t("new_session.effort_up_to", { level: "X" }),
+          t("new_session.effort_missing", { level: "X", used: "Y" }), t("new_session.effort_help"), t("model_picker.connect_in_apps")];
       }
       console.log(JSON.stringify(result));
     """)
-    assert out == {"en": ["This app only supports X", "Connect in Apps & models"],
-                   "es": ["Esta app solo admite X", "Conectar en Apps y modelos"]}
+    assert out == {"en": ["This model only has this level.", "This model does not let you choose the level: it uses its own.",
+                          "This model goes up to X.", "This model does not have X. It uses Y.",
+                          "More effort thinks better, but takes longer and uses more quota.", "Connect in Apps & models"],
+                   "es": ["Este modelo solo tiene este nivel.", "Este modelo no deja elegir el nivel: usa el suyo.",
+                          "Este modelo llega hasta X.", "Este modelo no tiene X. Se usa Y.",
+                          "Más esfuerzo piensa mejor, pero tarda más y gasta más cuota.", "Conectar en Apps y modelos"]}
 
 
 # --- geometry in Edge (criterion 7, MAF_EDGE=1) ----------------------------------------------------------------------

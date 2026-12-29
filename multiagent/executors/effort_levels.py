@@ -30,6 +30,24 @@ from dataclasses import dataclass
 LEVEL_SHAPE = re.compile(r"[a-z][a-z0-9_-]{0,31}")
 MAX_LEVELS = 12
 MAX_HELP_CHARS = 262_144
+LEVEL_ORDER = ("none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra")
+LEVEL_PATTERN = "^(?:" + "|".join(LEVEL_ORDER) + ")$"      # a request with any other word is refused, never started without a level
+
+
+def fit_level(levels: Iterable[str] | None, wanted: str | None) -> str | None:
+    """Use the requested level, the nearest lower one, or the lowest known level."""
+    if wanted not in LEVEL_ORDER:
+        return None
+    offered = set(levels or ())
+    if wanted in offered:
+        return wanted
+    known = [level for level in LEVEL_ORDER if level in offered]
+    if not known:
+        return None
+    lower = [level for level in known if LEVEL_ORDER.index(level) < LEVEL_ORDER.index(wanted)]
+    return lower[-1] if lower else known[0]
+
+
 LISTED_IN_HELP = "listed_in_help"
 NONE_FOUND = "none_found"
 HELP_UNREADABLE = "help_unreadable"

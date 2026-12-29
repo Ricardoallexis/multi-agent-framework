@@ -138,7 +138,7 @@ def test_every_radio_of_the_gui_is_in_a_row_that_the_geometry_test_measures():
         for match in re.finditer(r'<input type="radio"', source):
             label = source.rfind("<label", 0, match.start())
             rows.setdefault(re.search(r'class="([^"\s]+)', source[label:match.start()])[1], set()).add(path.name)
-    assert rows == {"check-inline": {"customize.js", "create.js", "question-cards.js"}, "ns-executor-choice": {"new-session.js", "chat-switch.js"}}
+    assert rows == {"check-inline": {"customize.js", "create.js", "question-cards.js"}, "ns-executor-choice": {"new-session.js", "chat-switch.js", "effort-control.js"}}
 
 
 PAGE = r"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -150,15 +150,21 @@ PAGE = r"""<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name
       teléfono ocupa por fuerza más de una sola línea de texto</span></label></fieldset>
   <div class="ns-executor-panel"><fieldset><legend>Modelo</legend>
     <label class="ns-executor-choice"><input type="radio" name="b" checked><span>Modelo de la app</span></label></fieldset></div>
-  <label class="ns-picker-choice"><input type="radio" name="c"><span class="ns-picker-facts">Modelo</span></label></main>
+  <label class="ns-picker-choice"><input type="radio" name="c"><span class="ns-picker-facts">Modelo</span></label>
+  <div id="effort"></div></main>
 <script type="module">
   import { render, html } from "/vendor/htm-preact-standalone.module.js";
   import { setLanguage } from "/js/i18n.js";
   import { Customize } from "/js/customize.js";
+  import { EffortControl } from "/js/effort-control.js";
   window.fetch = async (url) => ({ ok: true, status: 200, json: async () => ({ mode: String(url).endsWith("scope") ? "one_step" : "ask" }) });
+  // The effort list of the chat and the offices (UX-T33), drawn by its own component.
+  const EFFORTS = [{ value: "low", label: "Low", checked: true }, { value: "medium", label: "Normal", checked: false },
+    { value: "high", label: "High", checked: false, unverified: true }];
   window.draw = (lang) => { setLanguage(lang);
     render(null, document.getElementById("root"));
-    render(html`<${Customize} token="fake" sections=${[]} mode="advanced" />`, document.getElementById("root")); };
+    render(html`<${Customize} token="fake" sections=${[]} mode="advanced" />`, document.getElementById("root"));
+    render(html`<${EffortControl} id="d" efforts=${EFFORTS} onChoose=${() => {}} />`, document.getElementById("effort")); };
   // The box of each radio, the first line of its text, what follows it and its row.
   window.measure = (selector) => [...document.querySelectorAll(selector + ' input[type="radio"]')].map((input) => {
     const row = input.closest("label");
@@ -286,5 +292,9 @@ def test_in_a_real_browser_each_radio_is_beside_the_first_line_of_its_text_and_t
         if case["width"] == 390:
             assert any(radio["lines"] > 1 for radio in case["settings"]), where    # the first line is not the only one
         if "chat" in case:
-            assert case["chat"]["removed"] == 3 and len(case["chat"]["now"]) == 4, where
+            assert case["chat"]["removed"] == 3 and len(case["chat"]["now"]) == 7, where
             assert case["chat"]["now"] == case["chat"]["before"], where
+            levels = [radio for radio in case["chat"]["now"] if radio["name"] == "d-choice"]
+            assert len(levels) == 3, where
+            for radio in levels:                                                 # the levels of effort: centered, and 44 px too
+                assert abs(radio["off"]) <= 1.5 and 0 < radio["gap"] <= 12 and radio["row"] >= 44, (where, radio)

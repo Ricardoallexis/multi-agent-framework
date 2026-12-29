@@ -75,7 +75,7 @@ def test_known_executor_notes_and_identifiers_are_labeled_without_changing_data(
     spanish = (I18N / "es" / "new-session.js").read_text(encoding="utf-8")
 
     assert 'id === "answer" ? t("new_session.answer_step") : String(id)' in source
-    assert 'id === "local_default" ? t("new_session.local_default_model") : String(id)' in source
+    assert 'id === "local_default" ? t("new_session.local_default_model") : modelLabel(id)' in source
     assert "routingOverrides[step.step_id]" in source
     assert "const failure = /^failure:\\s*([a-z_]+)(.*)$/.exec(raw);" in source
     assert "return key ? t(key) + failure[2] : raw;" in source

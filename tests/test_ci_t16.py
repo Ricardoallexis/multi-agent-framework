@@ -30,7 +30,7 @@ APPS = r"""
   };
   const option = (root, text) => allElements(root).find((node) => node.localName === "button" && hasClass(node, "ns-auto-option")
     && !node.disabled && node.textContent.includes(text));
-  const pillText = (root) => byId(root, "ns-executor-trigger").textContent;
+  const pillText = (root) => { const pill = byId(root, "ns-executor-trigger"); return pill.getAttribute("title") || pill.textContent; };   // UX-T33: the title has the app too
 """
 
 

@@ -360,3 +360,21 @@ export function writeHiddenStages(projectId, ids) {
   if (list.length) table[String(projectId)] = list; else delete table[String(projectId)];
   writeStored(HIDDEN_STAGES_KEY, JSON.stringify(table));
 }
+
+/* UX-T33 */
+// The effort level the person chose last. It is one for every app and model, in the chat and in the offices; without a choice it is
+// «Normal». Where the browser keeps nothing, it lasts until the page is loaded again.
+const EFFORT_KEY = "multiagent.gui.effort";
+const EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
+let effortNow = "medium";
+
+export function readEffort() {
+  const value = readStored(EFFORT_KEY);
+  return EFFORTS.includes(value) ? value : effortNow;
+}
+
+export function writeEffort(level) {
+  if (!EFFORTS.includes(level)) return;
+  effortNow = level;
+  writeStored(EFFORT_KEY, level);
+}

@@ -35,7 +35,7 @@ NODE = shutil.which("node")
 pytestmark = [needs_edge, pytest.mark.skipif(NODE is None, reason="node is not installed")]
 
 AGY = ("antigravity_cli", "gemini-4-hydrogen", "high")
-COPILOT = ("copilot_cli", "gpt-6-luna", "")   # the effort is «App default»
+COPILOT = ("copilot_cli", "gpt-6-luna", "high")
 SECRET = "sk-" + "A1b2C3d4" * 4            # invented, and put together here
 WAIT = 30                                  # seconds: the limit of every wait, never its length
 
@@ -221,17 +221,23 @@ class Page:
                      **({"text": "\r"} if kind == "keyDown" else {}))
 
     def chat(self, task_id: str):
-        """Opens a chat by its address, as a link of the list does, until its pill names an app."""
+        """Opens a chat by its address, as a link of the list does, until its pill names what it runs: a model, or the app when it runs its own."""
         self.get("location.hash = " + json.dumps("#new/exec/" + task_id))
-        self.until("person.shown(document.querySelector('.ns-executor-response')) && /·|Codex/.test(person.text('#ns-executor-trigger') || '')")
+        self.until("person.shown(document.querySelector('.ns-executor-response')) && /^(gpt-|gemini-|Claude)/.test(person.text('#ns-executor-trigger') || '')")
 
     def choose(self, executor_id: str, model: str, effort: str):
-        """The pill, the app, its model and its effort: the card opens and has read the chat."""
+        """The pill, the app and its model: the menu closes, the card opens and has read the chat. The level is chosen in the card."""
         self.press("#ns-executor-trigger")
-        self.press(f'[data-executor="{executor_id}"]')
+        row = f'[data-executor="{executor_id}"]'
+        self.until(f"person.shown(document.querySelector({json.dumps(row)})) && document.querySelector({json.dumps(row)}).getAttribute('aria-expanded')")
+        if self.get(f"document.querySelector({json.dumps(row)}).getAttribute('aria-expanded')") != "true":     # the chat's own app is already open
+            self.press(row)
         self.press(f'input[data-kind="model"][data-value="{model}"]')
-        self.press(f'input[data-kind="effort"][data-value="{effort}"]')
-        self.until("document.querySelector('.ns-switch-card')?.getAttribute('aria-busy') === 'false' && document.querySelector('input[name=ns-switch-context]')")
+        self.until("document.querySelector('.ns-switch-card')?.getAttribute('aria-busy') === 'false' && document.querySelector('input[name=ns-switch-context]')"
+                   " && !person.shown(document.querySelector('#ns-executor-popover'))")
+        level = f'#ns-switch-effort input[data-value="{effort}"]'
+        self.press(level)
+        self.until(f"document.querySelector({json.dumps(level)}).checked && document.querySelectorAll('#ns-switch-effort input:checked').length === 1")
 
     def marked(self, name: str) -> str | None:
         return self.get(f"document.querySelector('input[name={name}]:checked')?.value ?? null")
@@ -354,6 +360,12 @@ def answered(page: Page, new_id: str):
                " && !document.querySelector('.ns-switch-card')")
 
 
+def launched_with(world, task_id: str) -> tuple:  # noqa: F811
+    """The app, the model and the level of the last launch of a task, as the server recorded them."""
+    last = world.services.executors.status(task_id)["task"]["routings"][-1]
+    return last["executor_id"], last["model"], last["effort"]
+
+
 def links_of(world, task_id: str) -> list[dict]:  # noqa: F811
     rows = world.client.get("/gui/api/executors/launch-links", headers=world.auth).json()["links"]
     return [row for row in rows if row["old_task_id"] == task_id]
@@ -393,7 +405,7 @@ def picture(page: Page, folder: Path, name: str, selector: str, targets: str):
     page.look(*SCREENS[0])
 
 
-CARD = "#ns-executor-trigger, .ns-switch-option, .ns-switch-card button.btn, .ns-switch-card textarea"
+CARD = "#ns-executor-trigger, .ns-switch-option, #ns-switch-effort label, .ns-switch-card button.btn, .ns-switch-card textarea"
 LINKED = "#ns-executor-trigger, .ns-before summary, .ns-before a.btn, .ns-switch-mark button.btn"
 
 
@@ -416,6 +428,7 @@ def test_1_a_summary_corrected_before_sending_is_what_the_new_app_receives(agy, 
     new = page.send()
     answered(page, new)
     assert [received(text) for text in prompts(agy, AGY[0])] == [exact]
+    assert launched_with(agy, new) == (AGY[0], "gemini-4-hydrogen-high", None)    # agy has the level in the id of the model
     old.unchanged()
 
     assert page.get("person.said()") == [message]                                # the bubble has only the person's words
@@ -585,6 +598,7 @@ def test_6b_the_same_review_once_it_ended_lets_the_chat_go_on(agy, live, person)
     new = page.send()
     answered(page, new)
     assert len(prompts(agy, "copilot_cli")) == 1 and agy.services.tasks.get_task(new)["objective"] == exact[0]
+    assert launched_with(agy, new) == COPILOT
     assert agy.client.get(f"/gui/api/executors/launch/{new}/sent-context", headers=agy.auth).json()["text"] == exact[1]
     old.unchanged()
     assert page.problems() == []

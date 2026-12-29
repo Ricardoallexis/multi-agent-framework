@@ -287,9 +287,7 @@ def test_a_late_list_of_apps_does_not_replace_the_one_read_after_it():
       const models = () => allElements(root).filter((node) => node.localName === "input" && node.getAttribute("data-kind") === "model").map((node) => node.getAttribute("data-value"));
       click(trigger()); await pause(40); click(trigger()); await pause(40); click(trigger());
       await waitUntil(() => reads === 2, 5000, "both readings: " + reads);
-      const open = () => click(allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli"));
-      open();
-      await waitUntil(() => models().includes("gpt-new"), 5000, "the last list");
+      await waitUntil(() => models().includes("gpt-new"), 5000, "the last list");      // UX-T33: the models of the chosen app are open from the start
       late[0](); await pause(120);
       console.log(JSON.stringify(models()));
       render(null, root);

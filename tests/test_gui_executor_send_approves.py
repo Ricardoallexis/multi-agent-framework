@@ -383,9 +383,9 @@ def test_where_names_the_app_model_effort_quota_and_folder_in_english_and_spanis
         render(null, root);
       }
       api.connections = [codex(null)];
-      api.executors = codexOptions(["low", "high"]);
+      api.executors = codexOptions([]);                    // UX-T33: only a model with no levels has none
       const root = await mount("en");
-      await openExecutor(root, "codex_cli", "gpt-test", "");
+      await openExecutor(root, "codex_cli", "gpt-test");
       result.noData = whereFacts(root);
       render(null, root);
       console.log(JSON.stringify(result));
@@ -394,7 +394,7 @@ def test_where_names_the_app_model_effort_quota_and_folder_in_english_and_spanis
     es = "Codex · gpt-test · Alto · 72 % usado (queda 28 %) · Carpeta: site-web (Puede editar)"
     assert out["en"] == {"text": "Where: " + en, "title": en, "label": "Where: " + en}
     assert out["es"] == {"text": "Dónde: " + es, "title": es, "label": "Dónde: " + es}
-    no_data = "Codex · gpt-test · Default · Folder: none (a new one for this task)"
+    no_data = "Codex · gpt-test · Folder: none (a new one for this task)"
     assert out["noData"] == {"text": "Where: " + no_data, "title": no_data, "label": "Where: " + no_data}
     assert "%" not in out["noData"]["text"]
 
@@ -451,8 +451,9 @@ def test_the_executor_help_says_that_sending_launches_and_when_it_asks_in_englis
         assert false_now not in joined_es, false_now
     assert en[0].startswith("Sending launches with what “Where” shows")
     assert es[0].startswith("Enviar lanza con lo que ves en «Dónde»")
-    assert "edit the folder" in en[1] and "nearly used up" in en[1]
-    assert "editar la carpeta" in es[1] and "casi agotada" in es[1]
+    assert en[1].startswith("You choose the effort once") and es[1].startswith("El esfuerzo se elige una vez")      # UX-T33
+    assert "edit the folder" in en[2] and "nearly used up" in en[2]
+    assert "editar la carpeta" in es[2] and "casi agotada" in es[2]
 
 
 # --- real geometry in Edge (MAF_EDGE=1) ------------------------------------------------------------------------------

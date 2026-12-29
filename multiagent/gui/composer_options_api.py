@@ -72,7 +72,7 @@ def _with_live_models(executors, item: dict[str, Any], listed: Mapping[str, tupl
     executor_id = item.get("executor_id")
     refused_models, refused = set(item.get("model_refused") or ()), item.get("effort_refused") or {}
     names = [name for name in listed if name not in refused_models]
-    if not names:
+    if not listed:
         return
     catalog = _declared(executors, executor_id, "model_support")
     accepted = _declared(executors, executor_id, "effort_support")

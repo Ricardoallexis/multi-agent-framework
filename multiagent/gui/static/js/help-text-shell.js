@@ -475,8 +475,8 @@ export const HELP = {
     "hint": "Review the app, model, effort, and quota before approval.",
     "more": [
       "Sending launches with what “Where” shows: app, model, effort, quota, and folder. Your send is the approval.",
-      "It only asks you to confirm when the task can edit the folder, the quota is nearly used up, or the app brings a quota warning.",
-      "Antigravity shows its notice and follows its switch, disabled credit use, and quota thresholds.",
+      "You choose the effort once. It is used with every app and model until you change it; a model without that level uses the nearest lower one.",
+      "It only asks you to confirm when the task can edit the folder, the quota is nearly used up, or the app brings a quota warning. Antigravity also follows its switch, disabled credit use, and quota thresholds.",
       "The chat shows the time and the status while the app works; in advanced mode, the technical details link to its session."
     ]
   },

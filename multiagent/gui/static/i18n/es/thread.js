@@ -316,7 +316,7 @@ export default {
   "thread.office.reason.app_folder_configured": "{app} tiene configurada una carpeta de trabajo propia y podría ver sus archivos. No se envió nada. Pídelo de nuevo con otra app o hazlo a mano.",
   "thread.office.reason.app_needs_git": "{app} solo trabaja en carpetas que usan git, y la de este programa no lo usa. No se envió nada. Pídelo de nuevo con otra app o hazlo a mano.",
   "thread.office.reason.waiting_turn": "{app} está ocupada; tu pedido no quedó en espera. Prueba otra vez en un momento.",
-  "thread.office.reason.timeout": "{app} tardó más de 5 minutos y se detuvo. Prueba otra vez o hazlo a mano.",
+  "thread.office.reason.timeout": "{app} tardó demasiado y se detuvo. Prueba otra vez o hazlo a mano.",
   "thread.office.reason.invalid_output": "La respuesta de {app} no sirvió como texto. Prueba otra vez o hazlo a mano.",
   "thread.office.reason.answer_too_long": "{app} escribió más de lo que cabe aquí, así que el texto no se guardó. Prueba otra vez o pide uno más corto.",
   "thread.office.reason.run_changed": "Este trabajo cambió mientras {app} escribía, así que su texto no se usó. Mira cómo quedó y prueba otra vez.",

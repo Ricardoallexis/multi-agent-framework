@@ -4,8 +4,8 @@
 // The names come from the office itself, so an office installed long ago reads as well as a new one; the ids stay inside.
 import { appName } from "./app-names.js";
 import { t } from "./i18n.js";
-import { orderedPickerGroups, pickerGroups } from "./model-picker-model.js";
-import { SOURCE_MODEL, entryKey, matchWorkflows, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, workflowTitle } from "./new-session-model.js";
+import { groupAgyModels, modelLabel, orderedPickerGroups, pickerGroups } from "./model-picker-model.js";
+import { DEFAULT_EFFORT, SOURCE_MODEL, effortLabel, entryKey, executorPanel, matchWorkflows, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, settleChoice, workflowTitle } from "./new-session-model.js";
 import { leftPercent, percentText } from "./quota-text.js";
 import { readableName } from "./readable-name.js";
 
@@ -235,7 +235,7 @@ export function whoRows({ options = null, privacy = null, areaId = null, areaNam
     const why = refusal ? t("new_session.office_who_" + (refusal === "level_required" ? "level" : "protected"), area)
       : ownDevice ? t("new_session.office_start_own_device", { option: t("privacy.local_only") })
       : own && !APP_WHY[facts.get(item.id)?.reason] && item.reason && !item.selectable ? item.reason : own;
-    return { id: item.id, label: item.label, usable: !why, why, link: refusal ? "privacy" : ownDevice || !why ? "" : "apps", models: item.models, needsModel,
+    return { id: item.id, label: item.label, option: facts.get(item.id), usable: !why, why, link: refusal ? "privacy" : ownDevice || !why ? "" : "apps", models: item.models, needsModel,
       quota: item.quota, low: facts.get(item.id)?.warning ? facts.get(item.id) : null, ownDevice: !refusal && ownDevice, ready: !own };
   });
   const local = Boolean(areaId) && officeAreaPrivacy(privacy, areaId)?.data_class === "restricted";   // the text would leave the computer by hand
@@ -250,6 +250,17 @@ export function whoRows({ options = null, privacy = null, areaId = null, areaNam
 
 export const whoOf = (row) => ({ id: row.id, model: row.needsModel ? row.models[0] || "" : "" });
 
+// UX-T33: what an app would work with, as in the chat of an app: the model chosen in its row (without one, the one it starts with) and the
+// level the person chose for everything, or the nearest one that model has. `row`: { id, models, needsModel, option }, with `option` its row of
+// GET /composer/options. { model, effort } is what is sent, { base, level } what is shown and `panel` the models and the levels to choose from.
+export function appChoice(row, model = "", wanted = DEFAULT_EFFORT) {
+  const option = row.option || {};
+  const ctx = { executorId: row.id, models: row.models, variants: row.id === "antigravity_cli" ? groupAgyModels(row.models) : [], wanted,
+    efforts: option.efforts || [], modelEfforts: option.model_efforts, effortStates: option.effort_states, effortRefused: option.effort_refused,
+    available: true, ownDefault: !row.needsModel, selected: { executorId: row.id, model, effort: "" } };
+  return { ...settleChoice(ctx), panel: executorPanel(ctx) };
+}
+
 // Who is chosen before the person says anything: the model of this computer when it answers, else the only app that is ready, else
 // the model. With several apps nobody is: the person decides.
 export function firstWho(rows, ready) {
@@ -261,9 +272,11 @@ export function firstWho(rows, ready) {
   return model.usable ? whoOf(model) : null;
 }
 
-export function whoLabel(rows, who) {
+export function whoLabel(rows, who, wanted) {
   const row = who && rows.find((item) => item.id === who.id);
-  return row ? row.label + (who.model ? " · " + who.model : "") : t("new_session.office_who_choose");
+  if (!row) return t("new_session.office_who_choose");
+  const { base = "", level = "" } = isApp(row.id) ? appChoice(row, who.model, wanted) : {};
+  return [row.label, base && modelLabel(base), level && effortLabel(level)].filter(Boolean).join(" · ");
 }
 
 // What the summary says that will happen, before anything does.
@@ -293,6 +306,8 @@ export function lowQuota(row, model = "") {
   return Number.isFinite(left) && left < ASK_FLOOR ? { least: left < LEAST_FLOOR, used: percentText(100 - left), left: percentText(leftPercent(100 - left)) } : null;
 }
 
+export const lowQuotaText = (low, id) => t("new_session.office_start_low_quota" + (low.least ? "_least" : ""), { app: appName(id), used: low.used, left: low.left });
+
 // Whether the work can start, and if not why, in one place: the words, the button and launch() read it, so they never disagree.
 // { ready, checking, reason, link, retry, ask, who, untick, low }: `low` says how little quota is left, and then starting needs its own
 // button; `link` is a page that solves it, `retry` offers to check again, `ask` that
@@ -309,7 +324,7 @@ export function startState({ row = null, model = "", area = "", reading = false,
   if (unsent) return no(t("new_session.blocker_unsent_text"));
   if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), retry: failed });
   const low = lowQuota(row, model);
-  const lowText = low ? t("new_session.office_start_low_quota" + (low.least ? "_least" : ""), { app: appName(row.id), used: low.used, left: low.left }) : "";
+  const lowText = low ? lowQuotaText(low, row.id) : "";
   if (low?.least) return no(lowText, { who: true, retry: true });
   const checking = no(app ? t("new_session.office_start_checking", { app }) : t("new_session.blocker_wait_preferences"), { checking: true });
   if (previewing) return checking;

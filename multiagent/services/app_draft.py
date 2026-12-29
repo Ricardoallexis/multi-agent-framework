@@ -14,7 +14,7 @@ from uuid import uuid4
 
 import anyio
 
-from ..executors.effort_levels import valid_model_shape
+from ..executors.effort_levels import fit_level, valid_model_shape
 from .errors import ServiceError
 from .limits import LIMIT_REASONS, limit_notice
 
@@ -25,6 +25,11 @@ TIMEOUT_SECONDS = 180
 # What Antigravity says when it does not start because little of its quota is left: some is left, so it is no limit yet.
 LOW_QUOTA_NOTES = {"launch_refused: quota_below_launch_floor": "quota_below_launch_floor",
                    "not_started: quota under the pause floor": "quota_below_pause_floor"}
+
+
+def timeout_for(effort: str | None, seconds: int) -> int:
+    """Allow the heavier reasoning levels enough time to finish."""
+    return seconds * (2 if effort == "xhigh" else 3 if effort in {"max", "ultra"} else 1)
 
 
 def folder_reason(services: Any, executor_id: str, declaration: Any) -> str | None:
@@ -61,6 +66,28 @@ class AppDraftServices:
             return ("limit_reached", selected, {"limit": limit}) if limit else ("app_unavailable", selected, {})
         return folder_reason(self._services, executor_id, declaration), selected, {}
 
+    def fit_effort(self, executor_id: str, model: str | None, effort: str | None) -> str | None:
+        """The level a launch carries: the person's or the nearest one of the model (UX-T33). None: the app is not told one."""
+        if not effort:
+            return None
+        try:
+            descriptor, _adapter, _declaration = self._services.executors._executor(executor_id)
+            view = self._services.executors._effort_view(executor_id, descriptor, model)
+        except ServiceError:
+            return None
+        if view is None:
+            return None
+        from ..gui.composer_options_api import live_app_models      # here: the GUI package imports this module
+        listed = live_app_models(self._services).get(executor_id) or {}      # EXA-T27: what the app said last
+        lists = [listed[model]] if model in listed else []
+        if listed and not lists:
+            # The app's own model, or a name a person typed, is not in that list: then only the levels that every model has. A
+            # model that the app refused does not count, as in the menu.
+            models = self._services.executors._model_view(executor_id, descriptor)
+            refused = models.refused if models else ()
+            lists = [levels for name, levels in listed.items() if name not in refused]
+        return fit_level([level for level in view.levels if all(level in levels for levels in lists)], effort)
+
     def _limit(self, executor_id: str, error: ServiceError) -> dict[str, Any] | None:
         """The notice of a refusal that is a usage limit. A pause that ends by itself is one; an open one is not."""
         details = error.details or {}
@@ -75,22 +102,23 @@ class AppDraftServices:
                   timeout_seconds: int = TIMEOUT_SECONDS,
                   on_task_created: Callable[[str], None] | None = None,
                   is_cancelled: Callable[[], bool] | None = None,
-                  accept_quota_warning: bool = False) -> dict[str, Any]:
+                  accept_quota_warning: bool = False, effort: str | None = None) -> dict[str, Any]:
         """Spend the click, then store context, create one task, and retire it in all outcomes.
 
         ``accept_quota_warning``: the person chose to start this once with little quota. It is part of what the click covers."""
         fields = {"executor_id": executor_id, "model": model, "sha256": fingerprint,
-                  **({"accept_quota_warning": True} if accept_quota_warning else {})}
+                  **({"accept_quota_warning": True} if accept_quota_warning else {}),
+                  **({"effort": effort} if effort else {})}
         async with click(fields):
             return await anyio.to_thread.run_sync(lambda: self._one(
-                executor_id, model, payload, objective, title, group_prefix, timeout_seconds,
-                on_task_created, is_cancelled, accept_quota_warning))
+                executor_id, model, payload, objective, title, group_prefix, timeout_for(effort, timeout_seconds),
+                on_task_created, is_cancelled, accept_quota_warning, effort))
 
     def _one(self, executor_id: str, model: str | None, payload: str,
              objective: str, title: str, group_prefix: str, timeout_seconds: int,
              on_task_created: Callable[[str], None] | None,
              is_cancelled: Callable[[], bool] | None,
-             accept_quota_warning: bool = False) -> dict[str, Any]:
+             accept_quota_warning: bool = False, effort: str | None = None) -> dict[str, Any]:
         services = self._services
         ref = uuid4().hex
         group_id, task_id = group_prefix + ref, "app-draft-" + ref
@@ -109,7 +137,8 @@ class AppDraftServices:
                     return {"reason": "run_changed"}
                 outcome = services.executors.run_task(task_id, executor_id, model, actor=ACTOR,
                                                       timeout_seconds=timeout_seconds, wait=True,
-                                                      accept_quota_warning=accept_quota_warning)
+                                                      accept_quota_warning=accept_quota_warning,
+                                                      **({"effort": effort} if effort else {}))
                 kind = outcome.get("outcome") if isinstance(outcome, dict) else None
                 reason = str((outcome or {}).get("reason") or "") if isinstance(outcome, dict) else ""
                 notes = [str(note) for note in outcome.get("notes") or []] if isinstance(outcome, dict) else []

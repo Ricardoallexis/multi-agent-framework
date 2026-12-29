@@ -11,13 +11,13 @@ import { DocumentCard } from "./document-card.js";
 import { Help, helpFor } from "./help.js";
 import { Confirm, HumanActions } from "./human-actions.js";
 import { launchWithClick } from "./launch-click.js";
-import { isApp, whoOf, whoRows } from "./office-chat-model.js";
-import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, awaitsNews, byPerson, chatItems, earlierBody, elapsedText, endsUntold, isAt, isExample, isPassing, knownApp,
+import { appChoice, isApp, lowQuota, lowQuotaText, whoLabel, whoOf, whoRows } from "./office-chat-model.js";
+import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, appOf, awaitsNews, byPerson, chatItems, earlierBody, elapsedText, endsUntold, isAt, isExample, isPassing, knownApp,
   lastExecutor, momentOf, officeOf, phaseOf, reasonView, signature } from "./office-step-model.js";
 import { appName } from "./app-names.js";
 import { navigate, officeHref, routeHref } from "./route.js";
 import { approveWithClick } from "./run-click.js";
-import { readOfficeSteps, writeOfficeSteps } from "./shell-state.js";
+import { readEffort, readOfficeSteps, writeOfficeSteps } from "./shell-state.js";
 import { errorText } from "./text.js";
 import { speakerName } from "./thread-cards.js";
 import { followUpProjectName, isTerminal, saveFollowUpDraft } from "./thread-model.js";
@@ -103,9 +103,11 @@ function failureOf(error) {
 // It answers { reason, needsInfo }, with reason "" when the text was delivered, and never throws. A second call for the same run
 // while one is open gets that one. `minAttempt`: after a change was asked for, the attempt that change opens. `acceptQuota`: the
 // person read how little quota is left and said to start anyway, for this one time.
-export function startAppStep({ runId, executorId, model = null, token = loadToken(), minAttempt = 1, acceptQuota = false }) {
+// `effort` (UX-T33): the level, when the model has levels to choose from.
+export function startAppStep({ runId, executorId, model = null, effort = "", token = loadToken(), minAttempt = 1, acceptQuota = false }) {
   if (calls.has(runId)) return calls.get(runId);
-  const started = { executorId, model: model || null, phase: "sending", attempt: null, minAttempt, at: Date.now() };
+  const level = effort ? { effort } : {};
+  const started = { executorId, model: model || null, ...level, phase: "sending", attempt: null, minAttempt, at: Date.now() };
   const launch = async () => {
     let end, at = { attempt: null };
     // Only the request that carries the click can start the app: a page that is loaded again before it started nothing.
@@ -118,7 +120,7 @@ export function startAppStep({ runId, executorId, model = null, token = loadToke
       if (turn.reason) end = { reason: turn.reason };
       else {
         at = turn;
-        const body = { executor_id: executorId, model: started.model, ...(acceptQuota ? { accept_quota_warning: true } : {}) };
+        const body = { executor_id: executorId, model: started.model, ...level, ...(acceptQuota ? { accept_quota_warning: true } : {}) };
         const answer = await launchWithClick(runPath(runId, "app-step"), token, body, post);
         end = { reason: answer.reason || "", needsInfo: Boolean(answer.needs_info), ...(answer.limit ? { limit: answer.limit } : {}) };
       }
@@ -167,7 +169,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
   const waiting = thread.status === "waiting_human" && view ? view.waiting || null : null;
   const waitKey = waiting ? [runId, waiting.reason, waiting.step_id, waiting.attempt].join("|") : "";
   const server = heldServer && heldServer.key === waitKey ? heldServer.answer : null;
-  const app = office ? knownApp({ server, record, entries: thread.entries }) : null;
+  const app = office ? knownApp({ server, record, entries: thread.entries, wanted: readEffort() }) : null;
   const now = phaseOf({ status, waiting, view, server, record, sending, hand: forRun(heldHand, runId) });
   // The step waits, the server knows of no app and neither does this browser: the launch was lost, or the job is opened somewhere else
   // after the program started again. A server that could not be asked (IDLE) says nothing about it.
@@ -217,7 +219,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
       // The server only says it while the run waits; this tab remembers which app it was. An app at work makes an older refusal old news.
       const kept = appStepRecord(runId);
       if (answer.executor_id && !appStepInFlight(runId) && (answer.executor_id !== kept?.executorId || (answer.state === "working" && kept.phase === "failed"))) {
-        keep(runId, { executorId: answer.executor_id, model: answer.model || null, phase: "known", ...momentOf(answer), at: Date.now() });
+        keep(runId, { ...appOf(answer), phase: "known", ...momentOf(answer), at: Date.now() });
       }
       // A refusal from before any step was known belongs to the moment it is read in, not to the next try.
       if (kept?.phase === "failed" && kept.attempt == null && waiting.reason === "execute_step" && !appStepInFlight(runId)) keep(runId, { ...appStepRecord(runId), ...momentOf(waiting) });
@@ -241,7 +243,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     if (!over) return undefined;
     let active = true;
     apiGet(runPath(runId, "app-step"), token).then((answer) => {
-      if (active && answer.executor_id) keep(runId, { executorId: answer.executor_id, model: answer.model || null,
+      if (active && answer.executor_id) keep(runId, { ...appOf(answer),
         phase: answer.state === "delivered" ? "done" : "known", needsInfo: Boolean(answer.needs_info), ...momentOf(answer), at: Date.now() });
     }, () => {});
     return () => { active = false; };
@@ -271,7 +273,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
   }
   const launch = (to, more = {}) => {
     setHeldHand(null);
-    startAppStep({ runId, executorId: to.executorId, model: to.model, token, minAttempt: phase.attempt || 1, ...more });
+    startAppStep({ runId, executorId: to.executorId, model: to.model, effort: to.effort, token, minAttempt: phase.attempt || 1, ...more });
     return true;
   };
   const executor = lastExecutor(thread.entries);
@@ -297,7 +299,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     refresh: () => setAgain((n) => n + 1), reload: () => reloadRef.current(),
     start: () => launch(app),
     startAnyway: () => launch(app, { acceptQuota: true }),
-    choose: (who) => launch({ executorId: who.id, model: who.model }),
+    choose: (row) => launch({ executorId: row.id, ...pickOf(row) }),
     useEarlier: () => decide(() => apiPost(runPath(runId, "human-submit"), token, earlierBody(earlier))),
     // The office opens with what was asked here, as it does with what the box of an ended run says.
     askAgain: () => { if (request) saveFollowUpDraft({ fromRunId: runId, projectName: followUpProjectName(launched), followUpText: request, officeId: place.officeId, officeArea: place.areaId }); },
@@ -357,17 +359,23 @@ export function OfficeChat({ office, drawEntry }) {
 // A button that is disabled while its request goes loses the focus: then nobody has it.
 const focusLost = () => { const at = document.activeElement; return !at || at === document.body || at.disabled; };
 
-// Who can do this step, with the rules of the menu of the office: an app that is ready, in an area that lets the request out, and that
-// the server says can work in this folder. { rows } to choose from, or { text, link } when no app can.
+// UX-T33: what a row of the question «who does it?» sends: its first model, with the level the person chose for everything.
+const pickOf = (row) => { const { model, effort } = appChoice(row, whoOf(row).model, readEffort()); return { model, effort }; };
+
+// Who can do this step, with the rules of the menu of the office: an app that is ready, with quota, in an area that lets the request out, and
+// that the server says can work in this folder. { rows } to choose from, or { text, link } when no app can.
 async function readWho({ token, view, officeId, areaId, area }) {
   const [options, privacy] = await Promise.all([apiGet("/gui/api/composer/options", token), apiGet("/gui/api/offices/" + encodeURIComponent(officeId) + "/privacy", token)]);
   const apps = whoRows({ options, privacy, areaId, areaName: area }).filter((row) => isApp(row.id));
-  const free = apps.filter((row) => row.usable);
+  const short = (row) => { const low = lowQuota(row, pickOf(row).model); return low?.least ? low : null; };
+  const free = apps.filter((row) => row.usable && !short(row));
   const answers = await Promise.all(free.map((row) => apiGet("/gui/api/app-step/support?"
     + new URLSearchParams({ bundle: view.bundle, workflow_id: view.workflow_id, executor_id: row.id }), token)));
   const rows = free.filter((_, index) => answers[index].supported);
-  if (rows.length) return { rows };
+  if (rows.length) return { rows: rows.map((row) => ({ ...row, label: appName(row.id) })) };
   if (free.length) return reasonView(answers[0].reason, { app: appName(free[0].id), area, officeId });
+  const spent = apps.find((row) => row.usable);
+  if (spent) return { text: lowQuotaText(short(spent), spent.id), link: { href: routeHref("apps"), label: t("thread.office.link.apps") } };
   const kept = apps.find((row) => row.ready);   // a ready app that the level of the area keeps out: that is the reason
   return kept ? { text: kept.why, link: { href: routeHref("offices", officeId), label: t("thread.office.link.privacy") } }
     : { text: t("new_session.office_who_none"), link: { href: routeHref("apps"), label: t("thread.office.link.apps") } };
@@ -392,7 +400,7 @@ function ChooseWho({ office, press, onAgain, children }) {
       <${Help} topic="thread.office_link" compact=${true} /></p>`}
     <div class="office-step-actions">
       ${rows.map((row) => html`<button key=${row.id} type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
-        onClick=${() => press(() => office.choose(whoOf(row)))}>${appName(row.id) + (row.needsModel ? " · " + whoOf(row).model : "")}</button>`)}
+        onClick=${() => press(() => office.choose(row))}>${whoLabel(rows, whoOf(row), readEffort())}</button>`)}
       ${failed && html`<button type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
         onClick=${() => { setAgain((n) => n + 1); onAgain(); }}>${t("new_session.office_who_retry")}</button>`}
       ${(rows.length > 0 || failed) && html`<${Help} topic="thread.office_choose" compact=${true} />`}

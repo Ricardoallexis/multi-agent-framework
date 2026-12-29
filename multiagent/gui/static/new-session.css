@@ -219,7 +219,6 @@
 .ns-picker-unavailable { opacity: .75; }
 .ns-picker-reason { color: var(--muted); }
 .ns-picker-notice { font-size: .8125rem; line-height: 1.5; }
-.ns-picker-single-effort { margin: 0; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
 /* EXA-T20d: «Other model…» under the model radios of an app panel, and the note when the app refused the typed name. */
 .ns-executor-other { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .ns-executor-other label { flex: 1 0 100%; font-size: var(--fs-sm); color: var(--muted); }
@@ -778,10 +777,10 @@
   .ns-single-picker .ns-auto-popover:has(> .ns-executor-menu) { max-height: min(28rem, calc(100dvh - 100% - var(--bar-h) - 10rem)); }
 }
 
-/* GUI5-T36: the executor pill opens a list of apps and, beside the row, a panel with that app's models and effort. Both
-   live in the popover, so a click in the panel does not close it and the panel never leaves the window; the popover only
-   grows to make room for it. On a phone the panel takes the list's place with «‹ Back». */
+/* GUI5-T36: the executor pill opens a list of apps, each with its models under its row. UX-T33: the effort is apart, beside the
+   list, because it is one for every app; it stays in view while the list scrolls. On a phone it is a strip at the foot. */
 .ns-executor-menu { display: flex; align-items: flex-start; gap: 12px; min-width: 0; }
+.ns-app-item { min-width: 0; }
 .ns-executor-list-col { display: flex; flex: 1 1 0; flex-direction: column; min-width: 0; }
 .ns-executor-menu .ns-executor-picker { gap: 2px; }
 .ns-app-row { display: flex; width: 100%; min-height: var(--target); gap: 8px; align-items: center; padding: 8px; border: 0;
@@ -794,22 +793,31 @@
 .ns-app-line, .ns-app-quota { color: var(--muted); font-size: .8125rem; }
 .ns-app-row .limit-bar { max-width: 12rem; margin-top: 2px; }
 .ns-app-chevron { flex: 0 0 auto; color: var(--muted); }
-.ns-executor-panel { display: flex; flex: 1 1 0; flex-direction: column; gap: 8px; min-width: 0; position: sticky; top: 0;
-  padding-left: 12px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
-.ns-executor-panel-head { display: flex; align-items: center; gap: 8px; min-width: 0; min-height: var(--target); }
-.ns-executor-back { display: none; }
+.ns-executor-panel { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 2px 0 8px 1.25em;
+  padding-left: 8px; border-left: 1px solid var(--line); overflow-wrap: anywhere; }
 .ns-executor-panel fieldset { display: flex; flex-direction: column; gap: 2px; min-width: 0; margin: 0; padding: 0; border: 0; }
 .ns-executor-panel legend { margin-bottom: 4px; padding: 0; font-size: .8125rem; font-weight: 600; }
 .ns-executor-panel .ns-executor-choice { align-items: center; background: transparent; cursor: pointer; }
 .ns-executor-panel .ns-executor-choice:hover { background: var(--hover); }
 .ns-executor-panel .ns-executor-choice input { margin: 0; }
-.ns-single-picker .ns-auto-popover:has(> .ns-executor-menu.has-panel) { width: min(42rem, calc(100% - 16px)); }
+.ns-single-picker .ns-auto-popover:has(> .ns-executor-menu.has-effort) { width: min(42rem, calc(100% - 16px)); }
+.ns-effort { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.ns-effort legend { padding: 0; font-weight: 600; }
+.ns-effort-help, .ns-effort-note { margin: 0; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+.ns-effort-note:empty { display: none; }
+.ns-effort-levels { display: flex; flex-wrap: wrap; gap: 2px; min-width: 0; }
+.ns-effort .ns-executor-choice { align-items: center; background: transparent; cursor: pointer; }
+.ns-effort .ns-executor-choice:hover, .ns-effort .ns-executor-choice:has(input:checked) { background: var(--hover); }
+.ns-effort .ns-executor-choice input { margin: 0; }
+.ns-effort .ns-executor-choice small { color: var(--muted); }
+.ns-effort .ns-executor-choice { min-width: var(--target); }
+.ns-effort-col { position: sticky; top: 0; flex: 0 0 14rem; min-width: 0; padding-left: 12px; border-left: 1px solid var(--line); }
+.ns-effort-col .ns-effort-levels { flex-direction: column; }
 @media (max-width: 599.98px) {
-  .ns-single-picker .ns-auto-popover:has(> .ns-executor-menu.has-panel) { width: auto; }
-  .ns-executor-menu.has-panel > .ns-executor-list-col { display: none; }
-  .ns-executor-panel { position: static; padding-left: 0; border-left: 0; }
-  .ns-executor-back { display: inline-flex; flex: 0 0 auto; align-items: center; gap: 4px; min-width: var(--target);
-    min-height: var(--target); padding: 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text);
-    font: inherit; cursor: pointer; }
-  .ns-executor-back:hover { background: var(--hover); }
+  .ns-single-picker .ns-auto-popover:has(> .ns-executor-menu.has-effort) { width: auto; scroll-padding-bottom: 9rem; }
+  .ns-executor-menu.has-effort { flex-direction: column; align-items: stretch; }
+  .ns-effort-col { top: auto; bottom: -12px; flex: 0 0 auto; padding: 8px 0 12px; border-top: 1px solid var(--line); border-left: 0; background: var(--panel); }
+  .ns-effort-col .ns-effort-help { display: none; }
+  .ns-effort-col .ns-effort-levels { flex-direction: row; }
+  .ns-effort-col .ns-executor-choice { gap: 4px; padding: 8px 5px; }   /* the levels in one line when they fit: the strip covers less */
 }

@@ -4,7 +4,7 @@
 
 ``#new/exec/<task id>`` opens the chat of a launch of the single session with an executor: the person's text, the app's
 status bubble («Working · <time>» while it runs, read every 4 s as in GUI5-T39a; «Done · <time> · <tokens>» and the answer
-once it ended) and the read-only pill with the app, the model and the effort the launch used. The chat's heading is the
+once it ended) and the read-only pill with the model and the effort the launch used (its title has the app too). The chat's heading is the
 launch's title. The box stays disabled and «Start over» goes back to ``#new``. An address that is not a launch, or a launch
 that does not exist, says «This chat was not found» with a link to ``#new``. When a launch starts, the address becomes the
 chat's own with ``history.replaceState``: no ``hashchange``, the chat does not move, and a reload opens the same chat. The
@@ -114,7 +114,7 @@ def test_a_finished_launch_reopens_with_the_persons_text_done_and_the_answer_and
       await pause(100);
       const seen = { you: bubble(root), state: stateText(root), clock: Boolean(clockNode(root)), bubbles: bubbles(root),
         answer: byClass(root, "ns-executor-response").textContent, heading: heading(root),
-        pill: executorPill(root).textContent, pillDisabled: executorPill(root).disabled, where: where(root),
+        pill: executorPill(root).textContent.trim(), pillTitle: executorPill(root).getAttribute("title"), pillDisabled: executorPill(root).disabled, where: where(root),
         box: box(root).value, typing: box(root).disabled, send: byClass(root, "ns-send").disabled,
         startOver: Boolean(buttonNamed(root, t("new_session.start_over"))), welcome: Boolean(byClass(root, "ns-home-mark")),
         hash: location.hash, replaced: replaced.length };
@@ -136,9 +136,10 @@ def test_a_finished_launch_reopens_with_the_persons_text_done_and_the_answer_and
     assert out["clock"] is False and "Checked 28 pages." in out["answer"]
     assert out["bubbles"] == ["ns-msg ns-user", "ns-msg ns-bot ns-track", "ns-msg ns-bot ns-executor-response"]
     assert out["later"] == {"reads": 0, "writes": 0, "first": 1}               # it ended: no polling, nothing written
-    # The chat is named by its title; the pill shows the app, model and effort of the launch and cannot be opened.
+    # The chat is named by its title; the pill shows the model and effort of the launch, and its title the app too.
     assert out["heading"] == "Fix the page title"
-    assert out["pill"] == "Codex · gpt-test · " + words["high"] and out["pillDisabled"] is False
+    assert out["pill"] == "gpt-test · " + words["high"] and out["pillTitle"].startswith("Codex · " + out["pill"])
+    assert out["pillDisabled"] is False
     assert out["where"].endswith("Codex · gpt-test · " + words["high"]) and "%" not in out["where"]   # no quota figure
     assert out["box"] == "" and out["typing"] is False and out["send"] is True   # UX-T16b: a submitted chat takes a follow-up; no text, no arrow
     assert out["startOver"] is True and out["welcome"] is False
@@ -253,7 +254,7 @@ def test_a_launch_takes_the_chats_address_without_hashchange_and_a_reload_opens_
       const again = await reopen(address);
       await waitFor(() => Boolean(stateNode(again)), "the reopened chat");
       await pause(100);
-      const reloaded = { you: bubble(again), state: stateText(again), heading: heading(again), pill: executorPill(again).textContent,
+      const reloaded = { you: bubble(again), state: stateText(again), heading: heading(again), pill: executorPill(again).getAttribute("title").split("\n")[0],
         reads: statusReads().filter((call) => call.path.endsWith(run.taskId)).length, posts: launches().length };
       console.log(JSON.stringify({ during, reloaded, taskId: run.taskId, console: consoleProblems,
         words: { working: t("new_session.track_working"), you: t("new_session.you_prefix") } }));

@@ -316,7 +316,7 @@ export default {
   "thread.office.reason.app_folder_configured": "{app} is set up with a working folder of its own and could see its files. Nothing was sent. Ask again with another app or do it by hand.",
   "thread.office.reason.app_needs_git": "{app} only works in folders that use git, and the folder of this program does not. Nothing was sent. Ask again with another app or do it by hand.",
   "thread.office.reason.waiting_turn": "{app} is busy; your request was not left waiting. Try again in a moment.",
-  "thread.office.reason.timeout": "{app} took more than 5 minutes and was stopped. Try again or do it by hand.",
+  "thread.office.reason.timeout": "{app} took too long and was stopped. Try again or do it by hand.",
   "thread.office.reason.invalid_output": "The answer from {app} could not be used as a text. Try again or do it by hand.",
   "thread.office.reason.answer_too_long": "{app} wrote more than fits here, so the text was not kept. Try again or ask for a shorter one.",
   "thread.office.reason.run_changed": "This work changed while {app} was writing, so its text was not used. Look at how it is now and try again.",

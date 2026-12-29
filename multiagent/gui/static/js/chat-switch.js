@@ -8,10 +8,12 @@ import { apiGet, apiPost } from "./api.js";
 import { EXECUTOR_LAUNCH_EVENT, subscribe } from "./bus.js";
 import { buildContextChoices, composeSeparateSwitch, composeSwitchPrompt, separateMax, splitLinkedTask, switchQuotaLine, tokensText,
   CONTEXT_SEPARATOR, LAUNCH_TASK_MAX } from "./chat-switch-model.js";
+import { EffortControl } from "./effort-control.js";
 import { Help, helpFor } from "./help.js";
 import { TRACK_FINAL_STATES, chainRoundText, effortLabel, executorOutcomeText, folderPermissionText, folderUnavailableText, followUpTurns,
   launchConfirmLines, launchConfirmReasons } from "./new-session-model.js";
 import { execThreadHref } from "./route.js";
+import { shownChoice } from "./model-picker-model.js";
 import { relativeTime } from "./session-text.js";
 import { t } from "./i18n.js";
 
@@ -145,10 +147,12 @@ function folderText(folder) {
 }
 
 // `onChange` takes the fields that change; `stopReview` is the screen's own «Stop» of a review chain. In simple mode a model is
-// named only when it is what changes (the same app).
-export function ChatSwitchCard({ card, source, target, sameApp, simple, choice = null, busy, stopReview = null,
-  onChange, onSend, onClose, onReread, onBetterSummary = null, titleRef, onKeyDown }) {
+// named only when it is what changes (the same app). UX-T33: `levels` is { efforts, note } of the card's model and `onEffort` takes the
+// level the person picks here, which the screen remembers for everything.
+export function ChatSwitchCard({ card, source, target, sameApp, simple, choice = null, busy, stopReview = null, levels = null,
+  onChange, onEffort = null, onSend, onClose, onReread, onBetterSummary = null, titleRef, onKeyDown }) {
   const { context, folder, connection, mode } = card;
+  const ran = shownChoice(card.id, card.model, card.effort);
   const options = cardChoices(card);
   const sent = switchText(card);
   const apart = separateMax(context) > 0;          // GUI5-T67: each text has its own count
@@ -197,12 +201,14 @@ export function ChatSwitchCard({ card, source, target, sameApp, simple, choice =
     <div class="ns-switch-message"><label for="ns-switch-message">${t("chat_switch.ask_label")}</label>
       <textarea id="ns-switch-message" value=${card.message} disabled=${busy} ...${helpFor("chat.switch")}
         onInput=${(event) => onChange({ message: event.target.value })}></textarea></div>
+    ${levels?.efforts.length > 0 && html`<${EffortControl} id="ns-switch-effort" efforts=${levels.efforts} note=${levels.note} disabled=${busy}
+      help=${helpFor("chat.switch")} onChoose=${onEffort} />`}
     ${context && html`<dl class="ns-answers ns-switch-facts">
       <div class="ns-answer"><dt>${t("chat_switch.preview_read")}</dt><dd class="ns-switch-exact" tabindex="0">${sent.text}</dd></div>
       ${sent.separate && html`<div class="ns-answer"><dt>${t("chat_switch.opt_" + mode)}</dt>
         <dd class="ns-switch-exact ns-switch-exact-context" tabindex="0">${sent.contextText}</dd></div>`}
       ${(sameApp || !simple) && html`<div class="ns-answer ns-switch-model"><dt>${t("new_session.model")}</dt><dd>${[
-        card.model || t("new_session.chain_confirm_model_default"), card.effort ? effortLabel(card.effort) : ""].filter(Boolean).join(" · ")}</dd></div>`}
+        ran.model || t("new_session.chain_confirm_model_default"), ran.effort ? effortLabel(ran.effort) : ""].filter(Boolean).join(" · ")}</dd></div>`}
       <div class="ns-answer ns-switch-quota"><dt>${t("new_session.remaining_quota")}</dt>${quota.lines.map((line) => html`<dd key=${line}>${line}</dd>`)}
         ${quota.age && html`<dd class="muted small">${quota.age}</dd>`}</div>
       <div class="ns-answer ns-switch-folder"><dt>${t("new_session.folder")}</dt><dd>${folderText(folder)}</dd></div>

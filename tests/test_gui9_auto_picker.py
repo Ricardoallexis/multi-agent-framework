@@ -247,7 +247,7 @@ def test_model_picker_renders_legacy_select_without_parent_callbacks_and_new_con
           && node.props.class === "ns-auto-option" && text(node).includes("Codex"))),
         appNavigationWithoutHandler: Boolean(find(withoutExecutor, (node) => node.props.class === "ns-auto-connect")),
         automaticEfforts: automatic.filter((node) => node.type === "button").map((node) => node.props.children)
-          .flat(2).filter((value) => ["Estándar","Alto","Máximo"].includes(value)),
+          .flat(2).filter((value) => ["Normal","Alto","Máximo"].includes(value)),
         automaticTrigger: text(find(automatic, (node) => node.props.class === "ns-auto-trigger")),
         autoChanged, effortChanged,
         manualTrigger: text(trigger),
@@ -265,7 +265,7 @@ def test_model_picker_renders_legacy_select_without_parent_callbacks_and_new_con
     assert out["legacySelect"] is True and out["legacyTrigger"] is False and out["legacyEfforts"] is False
     assert out["legacyLabelFor"] == "ns-model-select"
     assert out["appOptionWithoutHandler"] is False and out["appNavigationWithoutHandler"] is True
-    assert out["automaticEfforts"] == ["Estándar", "Alto", "Máximo"]
+    assert out["automaticEfforts"] == ["Normal", "Alto", "Máximo"]
     assert out["automaticTrigger"] == "Automático" and out["manualTrigger"] == "Gemini"
     assert out["autoChanged"] == [False] and out["effortChanged"] == ["high"]
     assert out["dialog"] == "Modelo"
