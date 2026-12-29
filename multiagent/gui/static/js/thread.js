@@ -21,6 +21,8 @@ import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, 
   acpStartedId, acpText, acpWho, acpComposerState, acpNeedsConsentNotice, acpPath, acpStreamPath, applyAcpStreamBlock, createAcpThread, groupAcpEvents,
   isAcpLost, mergeAcpPage, stepBar, waitSeqOf } from "./thread-model.js";
 import { MESSAGE_KINDS, NEEDS_CONFIRMATION, messageError, messageId, messagePath } from "./inbox-model.js";
+import { OfficeBox, OfficeChat, useOfficeStep } from "./office-step.js";   // OFA-T19A
+import { isExample, lastExecutor } from "./office-step-model.js";
 import { t } from "./i18n.js";
 
 // EJC-T01: the nearest ancestor that scrolls (the page itself when none does).
@@ -200,9 +202,17 @@ export function RunThread({ token, runId }) {
     return () => { document.removeEventListener("scroll", onScroll, true); clearTimeout(settle.current); };
   }, []);
   useEffect(() => { following.current = true; lastTail.current = ""; }, [runId]);
+  // OFA-T19A: in simple mode, a run of an office that an app does reads as a chat (office-step.js).
+  const simple = currentMode() === "simple";
+  const office = useOfficeStep({ token, runId, thread, reviewView, simple, reload: () => load(true),
+    onView: (updated) => setReviewView(updated.status === "waiting_human" ? updated : null),
+    onDecide: (stepId, choice) => {   // as act() does: the bar of steps needs to know who decided that wait
+      const waitSeq = waitSeqOf(thread.entries, stepId);
+      if (waitSeq !== null) setDecisions((previous) => ({ ...previous, [stepId]: { wait_seq: waitSeq, choice } }));
+    } });
   // A new message brings the end into view only for a person who was already there; a reader above is not moved.
   useEffect(() => {
-    const tail = tailKey(thread.entries);
+    const tail = tailKey(thread.entries) + "|" + office.tail;
     const before = lastTail.current;
     lastTail.current = tail;
     if (!before || !shouldFollow(following.current, before, tail) || !endRef.current) return;
@@ -212,7 +222,7 @@ export function RunThread({ token, runId }) {
     endRef.current.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "end" });
     clearTimeout(settle.current);   // once it ends, measure again
     settle.current = setTimeout(() => { if (endRef.current) following.current = isNearEnd(readPosition(scrollerOf(endRef.current))); }, SMOOTH_MS + 50);
-  }, [thread.entries]);
+  }, [thread.entries, office.tail]);
 
   async function act(action, body, where = null) {
     if (busy) return;
@@ -240,34 +250,42 @@ export function RunThread({ token, runId }) {
   const currentFinal = thread.status === "completed"
     ? [...thread.entries].reverse().find((entry) => entry.kind === "final") || null
     : null;
+  // OFA-T19A: a text of the test mode says so where it is read, in an office and in simple mode.
+  const example = simple && Boolean(launched?.office_title) && isExample(lastExecutor(thread.entries));
+  const showsText = (entry) => entry.kind === "waiting" ? Boolean(entry.decision) && ["review", "content_review"].includes(entry.reason)
+    : entry.kind === "final" && entry.output != null;
+  const card = (entry) => html`<${ThreadCard} key=${entryKey(entry)} entry=${entry} status=${thread.status}
+    runId=${runId} token=${token} reviewView=${reviewView} busy=${busy} onAction=${actFor(entry)} limit=${runLimit}
+    mode=${currentMode()} showDocument=${entry === currentFinal} example=${example && showsText(entry)}
+    coordinator=${office.on ? t("thread.office.coordinator") : ""} />`;
+  const entries = office.checking ? thread.entries.filter((entry) => !entry.decision) : thread.entries;
   return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
     <div class="thread-head"><h3>${currentMode() === "simple" ? conversationTitle(launched) : t("thread.title")}</h3>
       ${currentMode() === "advanced" && html`<span class="muted">${runId}</span>`}
       <${Shortcuts} mode=${currentMode()} sessionId=${"framework:" + runId} project=${projectOf(reviewView) || projectOf(launched)}
-        scope="run" runId=${runId} onRefresh=${() => load(true)} busy=${busy} /></div>
+        scope="run" runId=${runId} onRefresh=${() => { load(true); office.refresh(); }} busy=${busy} /></div>
     <${Help} topic="thread.section" />
-    ${bar && html`<div class="thread-progress">
+    ${bar && !(office.on && bar.segments.length < 2) && html`<div class="thread-progress">
       <${SegmentBar} segments=${bar.segments} summary=${bar.summary} className="thread-segbar" />
       <p class="thread-progress-line muted small">${bar.line}</p></div>`}
     ${error && html`<p class="message error" role="alert">${t("thread.refresh.error", { message: errorText(error) })}</p>`}
     ${!thread.loaded && !error && html`<p class="muted" aria-busy="true">${t("thread.loading")}</p>`}
-    <ol class="thread-list" role="log" aria-label=${t("thread.messages.aria")}>
-      ${groupThread(thread.entries, thread.status).map((item) => item.type === "entry"
-        ? html`<${ThreadCard} key=${entryKey(item.entry)} entry=${item.entry} status=${thread.status}
-          runId=${runId} token=${token} reviewView=${reviewView} busy=${busy} onAction=${actFor(item.entry)} limit=${runLimit}
-          mode=${currentMode()} showDocument=${item.entry === currentFinal} />`
+    ${office.on ? html`<${OfficeChat} office=${office} drawEntry=${card} />` : html`<ol class="thread-list" role="log" aria-label=${t("thread.messages.aria")}>
+      ${groupThread(entries, thread.status).map((item) => item.type === "entry"
+        ? card(item.entry)
         : html`<li key=${item.key} class="thread-fold"><details class="thread-earlier-reviews">
           <summary>${earlierReviewLabel(item)}</summary>
           <ol class="thread-list">${item.entries.map((entry) => html`<${ThreadCard} key=${entryKey(entry)} entry=${entry}
             status=${thread.status} runId=${runId} token=${token} reviewView=${null} busy=${busy} onAction=${actFor(entry)}
             mode=${currentMode()} showDocument=${false} />`)}</ol></details></li>`)}
-    </ol>
-    ${currentMode() === "simple" && reviewView?.waiting?.reason === "execute_step" && html`
+    </ol>`}
+    ${simple && !office.on && !office.checking && reviewView?.waiting?.reason === "execute_step" && html`
       <${HumanActions} token=${token} view=${reviewView} onUpdate=${(updated) => { setReviewView(updated); load(true); }}
         onStale=${() => load(true)} />`}
     <div ref=${endRef} class="thread-end" aria-hidden="true"></div>
-    <${RunInbox} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)}
-      mode=${currentMode()} />
+    ${office.on ? html`<${OfficeBox} office=${office} projectName=${followUpProjectName(launched)} />`
+      : html`<${RunInbox} hidden=${office.checking} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)}
+      mode=${currentMode()} />`}
   </section>`;
 }
 
@@ -279,7 +297,8 @@ const KIND_LABELS = {
   note: "thread.inbox.kind.note",
 };
 
-function RunInbox({ runId, token, status, projectName = "", onSent, mode = "advanced" }) {
+// `hidden`: while the page finds out whether an app does this run it is not drawn, unless the person already has it in view.
+function RunInbox({ runId, token, status, projectName = "", onSent, mode = "advanced", hidden = false }) {
   const [policy, setPolicy] = useState(null);       // EJC-T01: null while it loads; «disabled» and «failed to read» differ
   const [policyError, setPolicyError] = useState(null);
   const [kind, setKind] = useState("note");
@@ -335,6 +354,9 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
     navigate("new");
   };
 
+  const drawn = useRef("");
+  if (hidden && drawn.current !== runId) return null;
+  if (status) drawn.current = runId;
   if (shown === "error") return html`<div class="thread-composer">
     <section class="thread-inbox ns-composer" aria-label=${t("thread.inbox.title")}>
       <p class="message error" role="alert">${t("thread.inbox.policy.error", { message: errorText(policyError) })}</p>

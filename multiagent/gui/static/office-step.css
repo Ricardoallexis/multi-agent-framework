@@ -1,0 +1,24 @@
+/* Copyright 2026 contributors */
+/* SPDX-License-Identifier: Apache-2.0 */
+/* OFA-T19A: a job of an office that an app writes, read as a chat (js/office-step.js). The bubbles, the box and the buttons are
+   the ones of the conversation (new-session.css) and of app.css; this sheet goes after them and uses the colours of app.css. */
+.office-step-now { min-width: 0; outline: none; overflow-wrap: anywhere; }
+.office-step-now > p { margin: 0; }
+.office-step-text .thread-card-head { justify-content: space-between; }
+.office-step-text .office-step-title { font-weight: 600; }
+.office-step-text .office-step-content { margin-top: 4px; }
+.office-step-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.office-step-now > .office-step-actions:first-child { margin-top: 0; }
+.office-step-actions .btn { min-height: var(--target); min-width: var(--target); }
+.office-step-now .thread-card .btn.secondary { background: var(--panel); }
+.office-step-now .thread-card .btn.secondary:hover:not(:disabled) { background: var(--line-strong); }
+.office-step-now .confirm .actions .btn { min-height: var(--target); }
+.office-step-needs { padding: 8px 12px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }
+.office-step-way { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.office-step-link { display: inline-flex; align-items: center; min-height: var(--target); min-width: var(--target); color: inherit; text-underline-offset: 3px; }
+.office-step-form { display: flex; flex-direction: column; gap: 12px; }
+.office-step-busy { display: inline-block; width: .55em; height: .55em; margin-inline-end: 8px; border-radius: 50%; background: var(--accent);
+  animation: pulse 1.6s ease-in-out infinite; }
+.office-step-elapsed { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.office-step-box .thread-composer-row > p { flex: 1 1 12rem; min-width: 0; }
+@media (prefers-reduced-motion: reduce) { .office-step-busy { animation: none; } }

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Texts of the runs screen. The server sends codes and facts; the wording lives in the dictionaries.
 
+import { appName } from "./app-names.js";
 import { currentLanguage, t } from "./i18n.js";
 import { labelEntry, labelSet, legacyInfo } from "./ui/labels.js";
 
@@ -28,8 +29,19 @@ export function skipReason(skip) {
   return t("common.skip.unrecorded");
 }
 
+// OFA-T19A: the app that wrote a step of an office; "" when it was not an app. The server records it as a person's submission whose
+// provider is "app:<executor id>".
+const appOf = ({ provider }) => String(provider || "").startsWith("app:") ? appName(provider.slice(4)) : "";
+
+// The same with its model.
+export function appSignature(producer) {
+  if (producer?.kind !== "human" || !appOf(producer)) return "";
+  return [appOf(producer), producer.model].filter(Boolean).join(" · ");
+}
+
 export function executorText(executor) {
   if (!executor || !executor.kind) return "";
+  if (appSignature(executor)) return appSignature(executor);
   if (executor.kind === "human") {
     return t("common.executor.human", {
       provider: executor.provider || t("common.value.unspecified"),
@@ -70,6 +82,7 @@ export function historyText(entry) {
   switch (entry.kind) {
     case "prompt_delivered": return t("common.history.prompt_delivered", { step: withStep("step_prompt") });
     case "response_submitted":
+      if (appOf(entry)) return t("common.history.app_delivered", { app: appOf(entry), step: withStep("step_response") });
       return t("common.history.response_submitted", {
         step: withStep("step_response"),
         provider: entry.provider || t("common.value.unspecified"),
@@ -87,6 +100,7 @@ export function historyText(entry) {
 }
 
 export function actorText(entry) {
+  if (appOf(entry)) return appOf(entry);
   if (entry.actor === "system") return t("common.actor.system");
   if (entry.actor === "declared") return t("common.actor.declared");
   if (entry.actor === "unknown") return t("common.actor.unknown");

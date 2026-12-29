@@ -14,7 +14,7 @@ import {
   DEFAULT_RUN_TAB, NARROW_QUERY, PHONE_QUERY, RUN_DETAIL_TABS, computeRunsLayout, resolveRunTab,
 } from "./runs-layout.js";
 import {
-  actorText, cursorText, errorText, executorText, fmtDate, fmtJson, historyText, skipReason,
+  actorText, appSignature, cursorText, errorText, executorText, fmtDate, fmtJson, historyText, skipReason,
   statusInfo, waitingText, MODE_LABELS,
 } from "./text.js";
 import { contextEventText } from "./session-text.js";
@@ -220,8 +220,9 @@ const CHANGE_LABELS = {
   changed: "runs.change.changed",
 };
 
-function producerLabel(producer) {
+export function producerLabel(producer) {
   if (!producer || !producer.kind) return "—";
+  if (appSignature(producer)) return appSignature(producer);
   if (producer.kind === "human") {
     return t("runs.producer.human", {
       provider: producer.provider || "human",

@@ -200,7 +200,8 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             request = run.get("request") or {}
             initial_entry = _initial_request_entry(run, request, declarations, seq)
             if initial_entry is not None:
-                entries.append({"seq": seq, "ts": ts, **_clean(initial_entry)})
+                # Whole: it is the person's own request.
+                entries.append({"seq": seq, "ts": ts, **_clean(initial_entry), "text": initial_entry["text"]})
             entry = {"kind": "launched", "text": f"Started {run['workflow_id']}",
                      "workflow_id": run["workflow_id"], "project_name": view["project_name"],
                      "conversation_title": ((office_title + " · " + area_title) if office_title and area_title else
@@ -226,6 +227,8 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             executor = current_model.get(step_id) or steps.get(step_id, {}).get("executor") or {}
             if payload.get("function"):
                 executor = {"kind": "function", "function": payload["function"]}
+            elif payload.get("execution_mode") == "external_output":  # pasted during a review: not by who wrote the text before
+                executor = {"kind": "human", "provider": "external_output", "model": "external"}
             entry = {"kind": "step", "text": f"{step_id} completed", "step_id": step_id,
                      "step_title": step_titles.get(step_id),
                      "area_title": area_title,

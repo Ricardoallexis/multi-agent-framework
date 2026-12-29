@@ -37,6 +37,7 @@ export default {
   "common.history.step_regenerated": " ",
   "common.history.prompt_delivered": "The prompt{step} was provided for you to run outside the framework.",
   "common.history.response_submitted": "The response{step} was submitted. Declared provider: {provider}{model}.",
+  "common.history.app_delivered": "{app} delivered the text{step}.",
   "common.history.model_suffix": ", model {model}",
   "common.history.no_model": ", model not specified",
   "common.history.response_rejected": "The pasted response{step} was rejected because it does not match the contract.",

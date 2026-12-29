@@ -104,12 +104,13 @@ export function composerState({ policy, error, status }) {
 }
 
 // GUI5-T06: transient in-memory follow-up draft shared between RunThread and NewSession (consumed once on #new; never invents an office).
+// OFA-T19A: a run of an office also says which office (officeId) and area (officeArea) it was; without one the keys are not there.
 let pendingFollowUp = null;
 
 export const followUpProjectName = (launched) =>
   (launched && typeof launched.project_name === "string" ? launched.project_name.trim() : "");
 
-export function saveFollowUpDraft({ fromRunId = "", projectName = "", followUpText = "" } = {}) {
+export function saveFollowUpDraft({ fromRunId = "", projectName = "", followUpText = "", officeId = "", officeArea = "" } = {}) {
   const text = String(followUpText || "").trim();
   if (!text) {
     pendingFollowUp = null;
@@ -119,6 +120,7 @@ export function saveFollowUpDraft({ fromRunId = "", projectName = "", followUpTe
     fromRunId: typeof fromRunId === "string" ? fromRunId.trim() : "",
     projectName: typeof projectName === "string" ? projectName.trim() : "",
     followUpText: text,
+    ...(officeId ? { officeId, ...(officeArea ? { officeArea } : {}) } : {}),
   };
   return { ...pendingFollowUp };
 }

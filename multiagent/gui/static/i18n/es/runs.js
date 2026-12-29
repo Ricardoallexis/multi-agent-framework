@@ -694,6 +694,66 @@ export default {
     "hint": "Descarga el documento como un archivo .md desde tu navegador.",
     "more": ["El archivo lo arma tu navegador; el servidor no escribe nada en tu equipo.", "El nombre lleva el título y el principio del id de la ejecución."]
   },
+  "help.thread.office_start": {
+    "title": "Empezar",
+    "hint": "Manda tu pedido a la app que elegiste.",
+    "more": ["Este clic es tu permiso para este pedido, una sola vez.", "La app escribe el texto; después tú decides si lo usas."]
+  },
+  "help.thread.office_retry": {
+    "title": "Intentar otra vez",
+    "hint": "Manda el mismo pedido a la misma app una vez más.",
+    "more": ["Cuenta como otro uso de esa app.", "Si el motivo sigue ahí, se detendrá otra vez."]
+  },
+  "help.thread.office_manual": {
+    "title": "Hacerlo a mano",
+    "hint": "Muestra el formulario de siempre para escribir o pegar el texto.",
+    "more": ["Puedes usar cualquier programa y pegar ahí su respuesta.", "Mientras no lo mandes, puedes volver a la app."]
+  },
+  "help.thread.office_app": {
+    "title": "Volver a la app",
+    "hint": "Cierra el formulario y deja el texto a la app.",
+    "more": ["No se manda nada hasta que pulses el botón de empezar o de intentar otra vez.", "Lo que escribiste en el formulario se queda mientras esta página siga abierta."]
+  },
+  "help.thread.office_cancel": {
+    "title": "Cancelar el trabajo",
+    "hint": "Termina este trabajo sin texto.",
+    "more": ["Antes te pregunta, porque no se puede deshacer.", "Para pedirlo de nuevo, escribe en el cuadro de abajo."]
+  },
+  "help.thread.office_use": {
+    "title": "Usar este texto",
+    "hint": "Acepta el texto y termina el trabajo.",
+    "more": ["Después puedes copiarlo o guardarlo.", "Nada se publica ni se manda a otro lugar por sí solo."]
+  },
+  "help.thread.office_change": {
+    "title": "Pedir un cambio",
+    "hint": "Te lleva al cuadro de abajo para decir qué cambiar.",
+    "more": ["Si el texto lo hizo una app, ella prepara otra versión cuando lo mandas.", "Las versiones anteriores se quedan en la conversación."]
+  },
+  "help.thread.office_discard": {
+    "title": "Descartar el texto",
+    "hint": "Termina el trabajo sin usar este texto.",
+    "more": ["Antes te pregunta, porque no se puede deshacer.", "El texto se puede seguir leyendo en esta conversación."]
+  },
+  "help.thread.office_copy": {
+    "title": "Copiar el texto",
+    "hint": "Copia el título y el texto para pegarlos en otro lugar.",
+    "more": ["Copia el texto completo, sin formato.", "Si el navegador no lo permite, selecciona el texto y cópialo tú."]
+  },
+  "help.thread.office_link": {
+    "title": "Dónde arreglarlo",
+    "hint": "Abre el lugar donde se arregla el motivo.",
+    "more": ["Este trabajo se queda aquí como está.", "Puedes volver a él desde la lista de recientes."]
+  },
+  "help.thread.office_box": {
+    "title": "Tu mensaje a la oficina",
+    "hint": "Pide un cambio, u otra cosa cuando el trabajo terminó.",
+    "more": ["Con un texto por revisar, lo que escribes es el cambio que pides.", "Con el trabajo terminado, abre un pedido nuevo en la misma oficina para que lo revises y lo mandes."]
+  },
+  "help.thread.office_send": {
+    "title": "Enviar tu mensaje",
+    "hint": "Manda lo que escribiste en el cuadro.",
+    "more": ["Enviar un cambio también se lo da a la app que escribió el texto: este clic es tu permiso para ese uso.", "Está apagado mientras la app trabaja o mientras hay algo que elegir arriba."]
+  },
   "help.thread.previous": {
     "title": "Ver pasos anteriores",
     "hint": "Carga las salidas guardadas de los pasos anteriores de esta ejecución.",

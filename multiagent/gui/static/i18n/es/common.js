@@ -37,6 +37,7 @@ export default {
   "common.history.step_regenerated": " ",
   "common.history.prompt_delivered": "Se entregó el prompt{step} para que lo ejecutes fuera del framework.",
   "common.history.response_submitted": "Se pegó la respuesta{step}. Proveedor declarado: {provider}{model}.",
+  "common.history.app_delivered": "{app} entregó el texto{step}.",
   "common.history.model_suffix": ", modelo {model}",
   "common.history.no_model": ", sin modelo indicado",
   "common.history.response_rejected": "Se rechazó la respuesta pegada{step} porque no cumple el contrato.",

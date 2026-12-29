@@ -9,6 +9,7 @@ import { readable, simpleReadable } from "./readable.js";
 import { actionsFor, changesBody, detailHref, modelLimitNotice, previousStepIds, quoteInto, reviewArtifact, showRawOutput,
   threadLinksFor, conversationTitle } from "./thread-model.js";
 import { DocumentCard } from "./document-card.js";
+import { appIdOf, signature } from "./office-step-model.js";   // OFA-T19A
 import { t } from "./i18n.js";
 
 const LABELS = {
@@ -92,10 +93,12 @@ export function simpleEntryText(entry) {
 const TEST_PROVIDERS = ["fake", "mock"];
 const visibleModel = (id) => id === "local_default" ? t("new_session.local_default_model") : String(id);
 
-function speakerName(entry) {
+// OFA-T19A: a text an app wrote is signed by its area and the app, never by the person who pressed the button.
+export function speakerName(entry, coordinator) {
   if (entry.kind === "user_message") return t("thread.speaker.you");
-  if (entry.kind !== "step") return t("thread.speaker.coordinator");
+  if (entry.kind !== "step") return coordinator;
   const executor = entry.executor || {};
+  if (appIdOf(executor)) return signature(entry.area_title, appIdOf(executor));
   if (executor.kind === "human") return t("thread.speaker.you");
   if (executor.kind === "model" || executor.model) {
     const provider = String(executor.provider || "").toLowerCase();
@@ -107,7 +110,7 @@ function speakerName(entry) {
     }
     return executor.model ? visibleModel(executor.model) : t("thread.speaker.model");
   }
-  return entry.area_title || t("thread.speaker.coordinator");
+  return entry.area_title || coordinator;
 }
 
 // openLong: the final result shows long text in the open; review outputs and plans keep it folded.
@@ -361,7 +364,7 @@ function FunctionContext({ entry, mode }) {
       <${ReadableValue} node=${raw ? readable(entry.prior_outputs) : simpleReadable(entry.prior_outputs)} /></section>`}</div>`;
 }
 
-export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAction, limit = null, mode = "advanced", showDocument = false }) {
+export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAction, limit = null, mode = "advanced", showDocument = false, example = false, coordinator = "" }) {
   const links = threadLinksFor(entry, mode);
   const details = detailHref(runId);
   const raw = showRawOutput(mode);
@@ -382,7 +385,8 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
   const rawUserInputs = raw && entry.kind === "user_message" && filled(entry.inputs);
   const voice = entry.kind === "user_message" ? " thread-msg-user" : " thread-msg-agent";
   return html`<li class=${"thread-card thread-msg thread-" + entry.kind + voice + (failed ? " thread-failure" : "")}>
-    <div class="thread-card-head"><strong>${raw ? t(LABELS[entry.kind] || "thread.card.event") : speakerName(entry)}</strong>
+    <div class="thread-card-head"><strong>${raw ? t(LABELS[entry.kind] || "thread.card.event") : speakerName(entry, coordinator || t("thread.speaker.coordinator"))}</strong>
+      ${example && html`<span class="badge mock office-step-example">${t("thread.office.example")}</span>`}
       ${links.detail && html`<a href=${details} ...${helpFor("thread.detail")}>${t("thread.detail")}</a><${Help} topic="thread.detail" compact=${true} />`}</div>
     ${!raw && entry.kind === "user_message" && entry.message_kind === "initial" && filled(entry.inputs) &&
       Object.keys(entry.inputs).length > 1
@@ -397,7 +401,9 @@ export function ThreadCard({ entry, status, runId, token, reviewView, busy, onAc
     ${raw && entry.kind === "launched" && entry.team && html`<p>${t("thread.related.team", { team_id: entry.team.team_id || entry.team.bundle || t("thread.related.linked") })}
       ${links.related && entry.team_href && html` · <a href=${entry.team_href} ...${helpFor("thread.related")}>${t("thread.related.team_link")}</a>`}</p>`}
     ${entry.kind === "launched" && links.related && html`<${Help} topic="thread.related" compact=${true} />`}
-    ${raw && entry.kind === "step" && html`<p class="muted">${entry.step_id}${entry.executor ? " · " + (entry.executor.model || entry.executor.function || entry.executor.provider || entry.executor.kind || "") : ""}</p>`}
+    ${raw && entry.kind === "step" && html`<p class="muted">${entry.step_id}${appIdOf(entry.executor)
+      ? " · " + [signature(entry.area_title, appIdOf(entry.executor)), entry.executor.model].filter(Boolean).join(" · ")
+      : entry.executor ? " · " + (entry.executor.model || entry.executor.function || entry.executor.provider || entry.executor.kind || "") : ""}</p>`}
     ${notice && html`<p class="thread-limit">${t(notice.context_cost ? "thread.model_limit" : notice.suggested_model ? "thread.model_limit_switch" : "thread.model_limit_only", notice)}</p>`}
     ${entry.kind === "waiting" && entry.reason === "function_review" && html`<${FunctionContext} entry=${entry} mode=${mode} />`}
     ${entry.kind === "waiting" && entry.reason === "function_failure" && !raw && html`<p class="thread-function-failure">${t(

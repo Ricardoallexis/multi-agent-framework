@@ -1,0 +1,149 @@
+// Copyright 2026 contributors
+// SPDX-License-Identifier: Apache-2.0
+// OFA-T19A: a job of an office that an app writes, read as a chat (simple mode). Pure: who signs a text, which part of the
+// screen comes now and the sentence of each reason. The requests and the drawing live in office-step.js.
+import { appName } from "./app-names.js";
+import { t } from "./i18n.js";
+import { resetText } from "./quota-text.js";
+import { officeHref, routeHref } from "./route.js";
+import { REVIEW_REASONS } from "./thread-model.js";
+
+export const OFFICE_POLL_MS = 3000;     // while the app works, and only with the page in view
+export const OFFICE_IDLE_MS = 10000;     // while the run waits for a text nobody asked for here: another window may ask for it
+export const PREPARING_MS = 30000;     // how long a reloaded page waits for news of a click that was already spent
+export const CHANGE_LIMIT = 4000;       // what POST /runs/{id}/changes takes
+
+const APP_PROVIDER = "app:";
+const TEST_PROVIDERS = ["fake", "mock"];
+const TEXT_REVIEWS = ["review", "content_review"];
+const ENDED = ["completed", "failed", "cancelled", "rejected"];
+
+// The app that did a step: the server records it as a person's submission whose provider is "app:<executor id>".
+export const appIdOf = (executor) => executor?.kind === "human" && String(executor.provider || "").startsWith(APP_PROVIDER)
+  ? executor.provider.slice(APP_PROVIDER.length) : "";
+export const signature = (areaTitle, appId) => areaTitle
+  ? t("thread.office.signature", { area: areaTitle, app: appName(appId) }) : appName(appId);
+export const isExample = (executor) => TEST_PROVIDERS.includes(String(executor?.provider || "").toLowerCase());
+
+// The run names its area as "<office>__<area>"; an office id has no "_", so the first "__" is the border.
+export function officeOf(bundle) {
+  const text = typeof bundle === "string" ? bundle : "";
+  const cut = text.indexOf("__");
+  return cut > 0 ? { officeId: text.slice(0, cut), areaId: text.slice(cut + 2) } : { officeId: "", areaId: "" };
+}
+
+const stepEntries = (entries) => entries.filter((entry) => entry.kind === "step");
+export const lastExecutor = (entries) => stepEntries(entries).at(-1)?.executor || null;
+
+// The app this run works with: what the server says now, else what this tab started, else who wrote the last text.
+export function knownApp({ server, record, entries }) {
+  if (server && server.state !== "idle" && server.executor_id) return { executorId: server.executor_id, model: server.model || null };
+  if (record?.executorId) return { executorId: record.executorId, model: record.model || null };
+  const executor = stepEntries(entries).map((entry) => entry.executor).filter(appIdOf).at(-1);
+  return executor ? { executorId: appIdOf(executor), model: executor.model || null } : null;
+}
+
+const keyOf = (item) => (item.step_id || "") + "|" + (item.attempt ?? "");
+// Exactly a title and a text, as the server asks of an app: any other shape is reviewed in the usual card, which shows every field.
+const isText = ({ data }) => Boolean(data) && Object.keys(data).length === 2 && typeof data.title === "string" && typeof data.content === "string" && Boolean(data.content.trim());
+const textsOf = (view) => new Map((view?.artifacts || []).filter(isText).map((item) => [keyOf(item), item]));
+
+// A moment of a run is a step and an attempt: the attempts start at 1 again in every step. What a tab kept without the step still counts.
+export const momentOf = (item) => ({ stepId: item?.step_id || "", attempt: item?.attempt ?? null });
+export const isAt = (kept, at) => kept.attempt === at.attempt && (kept.stepId == null || kept.stepId === at.stepId);
+
+// Of two failures of the same attempt, the newer one. A click that was spent and has no answer nor news is one too. That the app was
+// already working is no news once the server says how that work ended.
+function newestFailure({ at, server, record }) {
+  const mine = record && (record.attempt == null || isAt(record, at));
+  const local = mine && record.phase === "failed" ? record : mine && record.phase === "asked" ? { ...record, reason: "connection_lost" } : null;
+  const remote = server?.state === "failed" ? server : null;
+  return local && !(remote && (local.reason === "app_running" || Date.parse(remote.started_at) > local.at)) ? local : remote;
+}
+
+// The click of this attempt was spent, but this page lost its request (it was loaded again, or the connection was cut), and the server
+// still says nothing: it checks the installed apps first. The page waits a while for that news.
+export const awaitsNews = (record, waiting, server) => record?.phase === "asked" && waiting?.reason === "execute_step"
+  && isAt(record, momentOf(waiting)) && Date.now() - record.at < PREPARING_MS && !(Date.parse(server?.started_at) > record.at);
+
+// What the screen shows now. `preparing`: the app was asked for, and the server does not say yet that it works. `waiting` is what the run waits for; `sending`: this tab has the request in flight;
+// `hand`: the moment the person chose to write it.
+export function phaseOf({ status, waiting, view, server, record, sending = false, hand = null }) {
+  if (ENDED.includes(status)) return { name: "ended" };
+  const at = momentOf(waiting);
+  const before = sending && waiting && at.attempt < (record?.minAttempt || 1);   // the text that is being changed is still there
+  if (waiting && waiting.reason !== "execute_step" && !before) {
+    return { name: TEXT_REVIEWS.includes(waiting.reason) && textsOf(view).has(keyOf(waiting)) ? "review" : "decide", ...at };
+  }
+  const works = Boolean(waiting) && server?.state === "working";
+  if (sending || works) return { name: "working", ...at, preparing: !works };
+  if (!waiting || server?.state === "delivered") return { name: "queued", ...at };
+  if (hand && isAt(hand, at)) return { name: "manual", ...at };
+  if (!server) return { name: "checking", ...at };
+  if (awaitsNews(record, waiting, server)) return { name: "working", ...at, preparing: true };
+  const failure = newestFailure({ at, server, record });
+  return failure ? { name: "failed", ...at, failure } : { name: "ready", ...at };
+}
+
+// The app said that something is missing and the area has no review: the run ended and nobody was told. After a review, the person read it.
+export const endsUntold = ({ record, entry, entries }) => record?.phase === "done" && Boolean(record.needsInfo) && isAt(record, momentOf(entry))
+  && !entries.some((item) => item.kind === "waiting" && TEXT_REVIEWS.includes(item.reason) && keyOf(item) === keyOf(entry));
+
+// The conversation: the request, who gets it, every text with its version and every change that was asked for, in order. A text
+// comes only from its saved result, so it is there once and whole. `view` null: the results have not been read yet.
+export function chatItems(entries, view) {
+  const texts = textsOf(view);
+  const many = new Map();
+  for (const item of texts.values()) many.set(item.step_id, (many.get(item.step_id) || 0) + 1);
+  const seen = new Map();
+  const last = stepEntries(entries).at(-1);
+  const endsInText = Boolean(last) && texts.has(keyOf(last));   // else the result of the run is another one, and its closing shows it
+  const changes = (view?.history || []).filter((item) => item.kind === "changes_requested" && item.feedback)
+    .sort((a, b) => a.seq - b.seq);
+  const items = [];
+  const flush = (seq) => { while (changes.length && changes[0].seq < seq) { const item = changes.shift(); items.push({ type: "change", key: "change|" + item.seq, text: item.feedback }); } };
+  for (const entry of entries) {
+    flush(entry.seq);
+    const text = texts.get(keyOf(entry));
+    const key = [entry.seq, entry.kind, entry.message_id || ""].join("|");
+    if (entry.kind === "launched") {
+      if (!entry.has_request) items.push({ type: "entry", key, entry });
+      if (entry.area_title) items.push({ type: "handover", key: "handover", area: entry.area_title });
+    } else if (entry.kind === "step" && text) {
+      const version = (seen.get(entry.step_id) || 0) + 1;
+      seen.set(entry.step_id, version);
+      items.push({ type: "text", key, entry, title: text.data.title, content: text.data.content, version: many.get(entry.step_id) > 1 ? version : 0 });
+    } else if (entry.kind === "waiting" && (entry.reason === "execute_step" || (TEXT_REVIEWS.includes(entry.reason) && text)
+      || (REVIEW_REASONS.includes(entry.reason) && !entry.decision))) continue;   // a review that was decided asks for nothing
+    else if (entry.kind === "final" && entry.status === "completed" && (endsInText || !view)) continue;
+    else if (!view && ["step", "waiting"].includes(entry.kind)) continue;
+    else items.push({ type: "entry", key, entry });
+  }
+  flush(Infinity);
+  return items;
+}
+
+export function elapsedText(ms) {
+  const seconds = Math.max(0, Math.floor(ms / 1000));
+  return seconds < 60 ? t("thread.office.elapsed_s", { count: seconds }) : t("thread.office.elapsed_m", { count: Math.floor(seconds / 60) });
+}
+
+// One sentence with a way out for each reason, and at most one link. A code nobody knows gets the general sentence, never the code.
+const LINKS = { area_protected: "privacy", level_required: "privacy", permission_required: "privacy", app_unavailable: "apps", bundle_scan_pending: "pending", bundle_scan_blocked: "pending",
+  request_too_long: "office", secret_in_text: "office", answer_too_long: "office", limit_reached: "office",
+  app_folder_configured: "office", app_needs_git: "office" };
+const PLAIN = ["step_not_supported", "area_too_long", "app_running", "waiting_turn", "timeout", "invalid_output", "run_changed",
+  "user_click_required", "not_ready", "connection_lost", "bundle_scan_running"];
+const NO_SESSION = ["missing_or_invalid_session", "approval_session_unavailable"];
+
+export function reasonView(reason, { app, area, officeId = "", limit = null, cause = "" }) {
+  const known = Object.hasOwn(LINKS, reason) || PLAIN.includes(reason);
+  const data = { app, area: area || t("thread.office.this_area") };
+  const reset = reason === "limit_reached" ? resetText(limit?.resets_at) : "";
+  const text = reason === "user_click_required" && NO_SESSION.includes(cause) ? t("thread.office.reason.no_session", data)
+    : reset ? t("thread.office.reason.limit_reached_at", { ...data, reset }) : t("thread.office.reason." + (known ? reason : "other"), data);
+  const place = known ? LINKS[reason] : "";
+  const href = ["apps", "pending"].includes(place) ? routeHref(place) : !officeId ? "" : place === "privacy" ? routeHref("offices", officeId)
+    : place === "office" ? officeHref(officeId) : "";
+  return { text, link: href ? { href, label: t("thread.office.link." + place) } : null };
+}

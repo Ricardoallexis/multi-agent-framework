@@ -450,6 +450,66 @@ export const HELP = {
     "hint": "Download the document as a .md file in your browser.",
     "more": ["Your browser creates the file; the server does not write to your computer.", "The filename includes the title and the beginning of the run ID."]
   },
+  "thread.office_start": {
+    "title": "Start",
+    "hint": "Send your request to the app you chose.",
+    "more": ["This click is your permission for this one request.", "The app writes the text; you decide later if you use it."]
+  },
+  "thread.office_retry": {
+    "title": "Try again",
+    "hint": "Send the same request to the same app once more.",
+    "more": ["It counts as another use of that app.", "If the reason is still there, it will stop again."]
+  },
+  "thread.office_manual": {
+    "title": "Do it by hand",
+    "hint": "Show the usual form to write or paste the text yourself.",
+    "more": ["You can use any program and paste its answer there.", "You can go back to the app while you have not sent it."]
+  },
+  "thread.office_app": {
+    "title": "Back to the app",
+    "hint": "Close the form and leave the text to the app.",
+    "more": ["Nothing is sent until you press the button to start or to try again.", "What you wrote in the form is kept while this page is open."]
+  },
+  "thread.office_cancel": {
+    "title": "Cancel the work",
+    "hint": "End this work without a text.",
+    "more": ["It asks you first, because it cannot be undone.", "To ask for it again, write in the box at the bottom."]
+  },
+  "thread.office_use": {
+    "title": "Use this text",
+    "hint": "Accept the text and finish the work.",
+    "more": ["Then you can copy it or save it.", "Nothing is published or sent anywhere by itself."]
+  },
+  "thread.office_change": {
+    "title": "Ask for a change",
+    "hint": "Go to the box at the bottom to say what to change.",
+    "more": ["If an app wrote the text, it prepares another version when you send it.", "The versions before it stay in the conversation."]
+  },
+  "thread.office_discard": {
+    "title": "Discard the text",
+    "hint": "End the work without using this text.",
+    "more": ["It asks you first, because it cannot be undone.", "The text can still be read in this conversation."]
+  },
+  "thread.office_copy": {
+    "title": "Copy the text",
+    "hint": "Copy the title and the text to paste them elsewhere.",
+    "more": ["It copies plain text, whole.", "If the browser does not allow it, select the text and copy it yourself."]
+  },
+  "thread.office_link": {
+    "title": "Where to fix it",
+    "hint": "Open the place where you can fix the reason.",
+    "more": ["This work stays here as it is.", "Come back to it from the list of recent work."]
+  },
+  "thread.office_box": {
+    "title": "Your message to the office",
+    "hint": "Ask for a change, or for something else when the work ended.",
+    "more": ["With a text to review, what you write is the change you ask for.", "When the work ended, it opens a new request in the same office for you to check and send."]
+  },
+  "thread.office_send": {
+    "title": "Send your message",
+    "hint": "Send what you wrote in the box.",
+    "more": ["Sending a change also gives it to the app that wrote the text: this click is your permission for that one use.", "It is off while the app works or while there is something to choose above."]
+  },
   "thread.previous": {
     "title": "View earlier steps",
     "hint": "Load saved outputs from earlier steps in this run.",

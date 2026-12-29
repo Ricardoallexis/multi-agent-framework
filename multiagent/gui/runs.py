@@ -203,7 +203,8 @@ def _history(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
         elif kind == "human_revision":
             regenerated = payload.get("mode") == "regenerate"
             entry.update(kind="regenerated" if regenerated else "changes_requested",
-                         feedback="" if regenerated else _clean(payload.get("feedback") or ""))
+                         # Whole: in a run of an office it is the person's own message (the request body limits it to 4000).
+                         feedback="" if regenerated else str(payload.get("feedback") or ""))
             if "comments" in payload:
                 entry["comments"] = _clean(payload["comments"])
             entry.update(actor=_event_actor(payload))
@@ -244,6 +245,8 @@ def _steps(run: dict[str, Any], definition: dict[str, Any] | None, events: list[
                 executor[step_id] = {"kind": "function", "function": payload["function"]}
         elif kind == "step_completed":
             completed[step_id] = completed.get(step_id, 0) + 1
+            if payload.get("execution_mode") == "external_output":  # pasted during a review: not by who wrote the text before
+                executor[step_id] = {"kind": "human", "provider": "external_output", "model": "external"}
             executor.setdefault(step_id, {})["completed"] = True
         elif kind == "model_selected":
             executor[step_id] = {"kind": "model", "provider": payload.get("provider"), "model": payload.get("model")}
@@ -375,7 +378,8 @@ def run_view(services, run: dict[str, Any]) -> dict[str, Any]:
         "counters": {
             "model_calls": int(run.get("llm_calls") or 0),
             "max_model_calls": int(run.get("max_llm_calls") or 0),
-            "human_steps": sum(1 for entry in history if entry["kind"] == "response_submitted"),
+            "human_steps": sum(1 for entry in history if entry["kind"] == "response_submitted"
+                               and not str(entry.get("provider") or "").startswith("app:")),   # an app wrote it, not a person
             "steps_total": total,
             "steps_done": sum(1 for step in steps if step["state"] == "done"),
             "steps_skipped": sum(1 for step in steps if step["state"] == "skipped"),
