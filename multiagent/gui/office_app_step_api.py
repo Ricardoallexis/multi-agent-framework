@@ -21,6 +21,14 @@ class AppStepBody(BaseModel):
 
 
 def add_office_app_step_routes(api: APIRouter, services: Any) -> None:
+    @api.get("/runs/{run_id}/app-step")
+    def app_step_status(run_id: str) -> dict[str, Any]:
+        return services.office_app_step.status(run_id)
+
+    @api.get("/app-step/support")
+    def app_step_support(bundle: str, workflow_id: str) -> dict[str, Any]:
+        return services.office_app_step.support(bundle, workflow_id)
+
     @api.post("/runs/{run_id}/app-step")
     async def app_step(run_id: str, body: AppStepBody) -> dict[str, Any]:
         result = await services.office_app_step.run(

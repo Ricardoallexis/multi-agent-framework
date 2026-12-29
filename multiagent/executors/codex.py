@@ -68,7 +68,7 @@ from ..tasks.envelopes import (
     MAX_CONTRACT_CHANGES_CHARS, MAX_DECISION_CHARS, MAX_DECISIONS, MAX_PATH_CHARS, MAX_REQUESTS, MAX_RESULT_BYTES,
     MAX_RESULT_PATHS, MAX_RISK_CHARS, MAX_RISKS, MAX_SUMMARY_CHARS, MAX_TEST_NOT_RUN_CHARS, MAX_TESTS_NOT_RUN,
     MAX_USAGE_KEY_CHARS, MAX_USAGE_KEYS, MAX_USAGE_TEXT_CHARS, TASK_RESULT_SCHEMA, EnvelopeError,
-    canonical_json, validate_task_envelope, validate_task_result,
+    SPLITTABLE_RESULT_LISTS, canonical_json, split_overlong_texts, validate_task_envelope, validate_task_result,
 )
 from . import limits, process
 from .contract import (
@@ -616,6 +616,16 @@ class CodexExecutorAdapter:
             return validate_task_result(stream.envelope, task_id=request.task_id, attempt=envelope["attempt"],
                                         agent=agent), None
         except (EnvelopeError, TypeError, ValueError) as exc:
+            if (isinstance(exc, EnvelopeError) and exc.reason == "too_long"
+                    and exc.field in SPLITTABLE_RESULT_LISTS):
+                repaired, notes = split_overlong_texts(stream.envelope)
+                if notes:
+                    # The service splits it again and records the note, as it does for the other apps.
+                    try:
+                        validate_task_result(repaired, task_id=request.task_id, attempt=envelope["attempt"], agent=agent)
+                        return stream.envelope, None
+                    except (EnvelopeError, TypeError, ValueError) as repair_error:
+                        exc = repair_error
             field = getattr(exc, "field", "result")
             return None, f"invalid_result_envelope: {field}: {_excerpt(str(exc))}"
 

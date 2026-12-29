@@ -64,15 +64,20 @@ class AppDraftServices:
 
     async def run(self, *, click: Click, executor_id: str, model: str | None, fingerprint: str, payload: str,
                   objective: str, title: str, group_prefix: str,
-                  timeout_seconds: int = TIMEOUT_SECONDS) -> dict[str, Any]:
+                  timeout_seconds: int = TIMEOUT_SECONDS,
+                  on_task_created: Callable[[str], None] | None = None,
+                  is_cancelled: Callable[[], bool] | None = None) -> dict[str, Any]:
         """Spend the click, then store context, create one task, and retire it in all outcomes."""
         fields = {"executor_id": executor_id, "model": model, "sha256": fingerprint}
         async with click(fields):
             return await anyio.to_thread.run_sync(lambda: self._one(
-                executor_id, model, payload, objective, title, group_prefix, timeout_seconds))
+                executor_id, model, payload, objective, title, group_prefix, timeout_seconds,
+                on_task_created, is_cancelled))
 
     def _one(self, executor_id: str, model: str | None, payload: str,
-             objective: str, title: str, group_prefix: str, timeout_seconds: int) -> dict[str, Any]:
+             objective: str, title: str, group_prefix: str, timeout_seconds: int,
+             on_task_created: Callable[[str], None] | None,
+             is_cancelled: Callable[[], bool] | None) -> dict[str, Any]:
         services = self._services
         ref = uuid4().hex
         group_id, task_id = group_prefix + ref, "app-draft-" + ref
@@ -84,11 +89,17 @@ class AppDraftServices:
                                        continuity={"mode": "manual", "previous_chat": {
                                            "mode": "full", "blob_sha256": blob["sha256"], "chars": len(payload)}},
                                        file_scope=[])
+            if on_task_created is not None:
+                on_task_created(task_id)
             try:
+                if is_cancelled is not None and is_cancelled():
+                    return {"reason": "run_changed"}
                 outcome = services.executors.run_task(task_id, executor_id, model, actor=ACTOR,
                                                       timeout_seconds=timeout_seconds, wait=True)
                 kind = outcome.get("outcome") if isinstance(outcome, dict) else None
                 reason = str((outcome or {}).get("reason") or "") if isinstance(outcome, dict) else ""
+                if is_cancelled is not None and is_cancelled():
+                    return {"reason": "run_changed"}
                 if kind == "submitted":
                     return {"reason": "", "result": services.envelopes.get_result(task_id),
                             "model": outcome.get("model") or model}
@@ -104,12 +115,23 @@ class AppDraftServices:
                     return {"reason": "secret_in_text"}
                 # The app ran to its end but its answer was refused; anything else is an app that could not do the run.
                 ended = isinstance(outcome, dict) and outcome.get("run_status") == "completed"
-                return {"reason": "invalid_output" if ended else "app_unavailable"}
+                notes = (outcome or {}).get("notes") or [] if isinstance(outcome, dict) else []
+                evidence = str((outcome or {}).get("evidence") or "") if isinstance(outcome, dict) else ""
+                diagnostic = " ".join([reason, evidence, *map(str, notes)]).casefold().replace("_", " ")
+                missing_envelope = ("invalid result envelope" in diagnostic or
+                                    "no result envelope" in diagnostic or
+                                    "result envelope was rejected" in diagnostic or
+                                    # Codex says it this way; with error events it is a login or network failure.
+                                    "no final message" in diagnostic and "error event" not in diagnostic)
+                return {"reason": "invalid_output" if ended or missing_envelope else "app_unavailable"}
             except ServiceError as exc:
+                if is_cancelled is not None and is_cancelled():
+                    return {"reason": "run_changed"}
                 limit = self._limit(executor_id, exc)
                 return {"reason": "limit_reached", "limit": limit} if limit else {"reason": "app_unavailable"}
             except Exception:
-                return {"reason": "app_unavailable"}
+                return {"reason": "run_changed" if is_cancelled is not None and is_cancelled()
+                        else "app_unavailable"}
             finally:
                 try:
                     services.tasks.transition(task_id, "cancel", actor=ACTOR,

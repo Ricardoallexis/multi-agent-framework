@@ -709,6 +709,7 @@ def build_router(services) -> APIRouter:
     @router.post("/runs/{run_id}/cancel")
     def cancel(run_id: str, body: CancelBody):
         services.runs.cancel(run_id, force=body.force)
+        services.office_app_step.cancel(run_id)
         return run_view(services, services.runs.get(run_id))
 
     @router.post("/runs/{run_id}/human-submit")

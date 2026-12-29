@@ -962,7 +962,9 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
 
     @app.post("/api/v1/runs/{run_id}/cancel")
     def cancel(run_id: str, force: bool = False):
-        return services.runs.cancel(run_id, force=force)
+        run = services.runs.cancel(run_id, force=force)
+        services.office_app_step.cancel(run_id)
+        return run
 
     @app.get("/api/v1/runs/{run_id}/human-next")
     def human_next(run_id: str):
