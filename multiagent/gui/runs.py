@@ -41,6 +41,25 @@ LIST_FIELDS = ("id", "workflow_id", "project_name", "status", "bundle", "waiting
                "llm_calls", "max_llm_calls", "created_at", "updated_at", "error")
 
 
+def office_run_names(services: Any, runs: list[dict[str, Any]]) -> dict[str, str]:
+    """``{bundle: «Office · Area»}`` for these runs, as in a run conversation. The offices are read once, not per run."""
+    offices = getattr(services, "offices", None)
+    bundles = {run["bundle"] for run in runs if isinstance(run.get("bundle"), str)}
+    if offices is None or not bundles:
+        return {}
+    try:
+        return {area["bundle"]: office["name"] + " · " + area["name"]
+                for office in offices.list() for area in office.get("areas") or []
+                if area.get("bundle") in bundles and office.get("name") and area.get("name")}
+    except Exception:  # a missing office catalog must not hide a persisted run
+        return {}
+
+
+def app_step_state(services: Any, run: dict[str, Any]) -> str:
+    """What the app of a waiting office step is doing: ``working``, ``delivered``, ``failed``…"""
+    return services.office_app_step.status(str(run["id"]))["state"]
+
+
 class _Body(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -638,7 +657,16 @@ def build_router(services) -> APIRouter:
 
     @router.get("/runs")
     def list_runs(limit: int = Query(50, ge=1, le=200), status: str = ""):
-        return [{key: run.get(key) for key in LIST_FIELDS} for run in services.runs.list(limit=limit, status=status)]
+        runs = services.runs.list(limit=limit, status=status)
+        names, rows = office_run_names(services, runs), []
+        for run in runs:
+            row = {key: run.get(key) for key in LIST_FIELDS}
+            if run.get("bundle") in names:
+                row["display_name"] = names[run["bundle"]]
+            if run.get("waiting_reason") == "execute_step" and app_step_state(services, run) == "working":
+                row["app_step_working"] = True
+            rows.append(row)
+        return rows
 
     @router.get("/runs/{run_id}")
     def get_run(run_id: str):

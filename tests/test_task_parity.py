@@ -514,9 +514,13 @@ def test_facade_http_and_cli_give_the_same_results(monkeypatch, capsys, tmp_path
 # Approvals; neither has an /api/v1 route or a CLI command of its own, on purpose (tests/test_orq_t70.py).
 PERSON_ONLY = {"request_group_authorization", "authorize_group_with_approval"}
 
+# OFA-T22: services/app_draft.py closes the empty group it opened itself; nobody asks for it from outside, so it has no
+# /api/v1 route and no CLI command (tests/test_ofa_t22.py).
+FRAMEWORK_ONLY = {"retire_group"}
+
 
 def test_the_parity_script_covers_every_public_operation():
     operations = {op for op, _ in SCRIPT}
     public = {name for name, member in vars(TaskServices).items() if callable(member) and not name.startswith("_")}
-    assert PERSON_ONLY <= public
-    assert operations == public - PERSON_ONLY
+    assert PERSON_ONLY | FRAMEWORK_ONLY <= public
+    assert operations == public - PERSON_ONLY - FRAMEWORK_ONLY

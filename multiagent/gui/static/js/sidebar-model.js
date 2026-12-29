@@ -326,10 +326,10 @@ export function runItems(runs, mode = "advanced") {
   return (runs || []).map((run) => {
     const dot = runDot(run.status);
     return {
-      key: "run:" + run.id, kind: "run", app: "workflow", title: run.workflow_id || run.id,
+      key: "run:" + run.id, kind: "run", app: "workflow", title: run.display_name || run.workflow_id || run.id,
       project: String(run.project_name || "").trim() || noProjectLabel(), folder: "",
-      dot, detail: runStatus(run.status).label, updatedAt: run.updated_at || run.created_at || null,
-      route: [section, run.id], attention: run.status === "waiting_human",
+      dot, detail: runStatus(run.app_step_working ? "running" : run.status).label, updatedAt: run.updated_at || run.created_at || null,
+      route: [section, run.id], attention: run.status === "waiting_human" && !run.app_step_working,
     };
   });
 }

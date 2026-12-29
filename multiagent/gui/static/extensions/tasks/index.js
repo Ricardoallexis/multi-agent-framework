@@ -18,6 +18,7 @@ import { HELP } from "./help.js";
 import {
   MAX_CAUSE, canReview, causeProblem, chipOf, countText, emptyText, failureText, filterHref, historyLines, list, projectHref,
   readGroups, readScopeName, readTask, readTasks, resultParts, reviewChatHref, routeFilter, scopeText, sendReview,
+  visibleGroups,
 } from "./model.js";
 
 registerHelp(HELP, "tasks");
@@ -254,8 +255,9 @@ export function TasksView({ token, route, embedded = "" }) {
     try {
       const found = await readGroups(token, filter);
       if (call !== calls.current.groups) return null;
-      setGroups(found); setGroupsError("");
-      return found;
+      const visible = visibleGroups(found, simple);
+      setGroups(visible); setGroupsError("");
+      return visible;
     } catch (_) {
       if (call === calls.current.groups) { setGroups((previous) => previous || []); setGroupsError(t("ext.tasks.error.load_groups")); }
       return null;
@@ -316,7 +318,7 @@ export function TasksView({ token, route, embedded = "" }) {
       readScopeName(token, filter).then((name) => { if (alive) setScopeName(name); });
     }
     return () => { alive = false; };
-  }, [filterKey, token]);
+  }, [filterKey, token, simple]);
 
   // After a task opens from a row, its detail takes the focus (on a phone it is below the list).
   useEffect(() => {

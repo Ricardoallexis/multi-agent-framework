@@ -138,11 +138,19 @@ class AppDraftServices:
                                               cause="app draft finished")
                 except ServiceError:
                     pass
+                try:
+                    services.tasks.retire_group(group_id, actor=ACTOR, cause="app draft finished")
+                except ServiceError:
+                    pass
         except Exception:
             # A task creation failure cannot leave an open task in this group.
             try:
                 services.tasks.transition(task_id, "cancel", actor=ACTOR,
                                           cause="app draft setup failed")
+            except ServiceError:
+                pass
+            try:
+                services.tasks.retire_group(group_id, actor=ACTOR, cause="app draft setup failed")
             except ServiceError:
                 pass
             raise

@@ -1214,6 +1214,28 @@ class TaskServices:
             return self._apply_group_state(conn, group_id, state, actor=actor, cause=cause,
                                            expected_revision=expected_revision)
 
+    @service_errors
+    def retire_group(self, group_id: str, *, actor: str, cause: str) -> dict[str, Any]:
+        """Close an internal group that has no live tasks, without claiming delivery."""
+        actor = _text("actor", actor, maximum=100)
+        cause = _text("cause", cause, maximum=500)
+        with self.store.transaction() as conn:
+            group = self._group_or_missing(group_id, conn)
+            if group.get("kind") == "activities" or group.get("project_id"):
+                raise _conflict("Project groups cannot be retired", group_id=group_id)
+            if group["lifecycle_state"] == "closed":
+                return self._group_view(group, conn)
+            if any(task["state"] != "cancelled" for task in self.store.list_tasks(group_id=group_id, conn=conn)):
+                raise _conflict("A group with live work cannot be retired", group_id=group_id)
+            updated = self.store.set_group_lifecycle(conn, group_id, state="closed",
+                                                     expected_revision=group["revision"])
+            if updated is None:
+                raise _missing("Group", group_id)
+            self.store.append_event(conn, "group.lifecycle_changed", actor=actor, group_id=group_id,
+                                    cause=cause, payload={"from": group["lifecycle_state"], "to": "closed",
+                                                          "revision": updated["revision"]})
+            return self._group_view(updated, conn)
+
     def _apply_group_state(self, conn: sqlite3.Connection, group_id: str, state: str, *, actor: str, cause: str,
                            expected_revision: int, ignore_cancelled: bool = False) -> dict[str, Any]:
         """The body of ``set_group_state`` inside the caller's transaction (``projects.close_stage`` shares it).

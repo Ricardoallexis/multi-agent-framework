@@ -14,6 +14,11 @@ import { fmtDate } from "../../js/text.js";
 
 export const list = (value) => (Array.isArray(value) ? value : []);
 
+// The groups the framework opens for its own app work (services/app_draft.py); advanced mode still lists them.
+const INTERNAL_GROUPS = ["OfficeStep-", "OfficeDraft-", "OfficeReview-"];
+export const visibleGroups = (groups, simple) => list(groups).filter((group) =>
+  !simple || !INTERNAL_GROUPS.some((prefix) => String(group?.id || "").startsWith(prefix)));
+
 export const MAX_CAUSE = 500;          // ReviewBody.cause in tasks_api.py
 const MAX_FILTER = 128;                // the filters of the routes (services.tasks.MAX_FILTER_CHARS)
 const PROJECT_PREFIX = "project:";     // «#tasks/project:<id>»; a folder id never has a colon

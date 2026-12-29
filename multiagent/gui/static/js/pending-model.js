@@ -126,14 +126,15 @@ export function countPending(items) {
 export function pendingIds(items) {
   return (Array.isArray(items) ? items : [])
     .filter((item) => item && typeof item.id === "string")
-    .map((item) => item.id);
+    .map((item) => item.type === "run" && item.attempt != null
+      ? `${item.id}:${item.reason_code || item.reason || ""}:${item.attempt}` : item.id);
 }
 
 export function newlyPending(items, seenIds, enabled, permission) {
   if (!enabled || permission !== "granted" || !Array.isArray(seenIds)) return [];
   const seen = new Set(seenIds);
   return (Array.isArray(items) ? items : [])
-    .filter((item) => item && typeof item.id === "string" && !seen.has(item.id));
+    .filter((item) => item && typeof item.id === "string" && !seen.has(pendingIds([item])[0]));
 }
 
 // GUI3-T05: «Pendientes» is one screen (#pending) with a tab for the whole list and one per view registered with group "pending".
