@@ -281,6 +281,19 @@ def test_an_app_whose_limit_ended_while_the_page_was_open_can_be_chosen_when_the
     assert out == {"still": True, "off": False, "failed": False}
 
 
+@needs_node
+def test_the_first_reading_of_an_office_also_waits_for_the_quota_being_read():
+    out = kit("""
+      const served = answer; let first = true;
+      answer = (call) => { if (!first || !call.path.includes("composer/options")) return served(call);
+        first = false; return reply({ options: [{ ...W.options[0], available: false, selectable: false, reason: "quota_paused" }], quota_renewing: true }); };
+      await open();
+      await waitUntil(() => whoName() === "Codex" && rows().Codex?.off !== true, 9000, "Codex with no click: " + whoName());
+      console.log(JSON.stringify(calls.filter((call) => call.path.includes("composer/options")).length));
+    """, options=[CODEX])
+    assert out >= 2
+
+
 # --- never ready together with a reason ----------------------------------------------------------------------------------
 
 READY_WORDS = ["Todo listo", "Listo para", "Ready to", "All set", "Everything is ready"]

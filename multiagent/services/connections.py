@@ -434,8 +434,8 @@ class ConnectionServices:
         return {"connections": rows, "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def fresh_snapshot(self, max_age: float = SNAPSHOT_MAX_AGE_SECONDS) -> dict[str, Any] | None:
-        """The snapshot when every row is measured (the apps as the consent says) and none is older than ``max_age`` seconds,
-        else ``None`` and the caller uses ``list()``."""
+        """The snapshot when every row is measured (the apps as the consent says), none is older than ``max_age`` seconds and
+        none shows a limit that has already ended (USO-T18), else ``None`` and the caller uses ``list()``."""
         known = dict(self._last)
         now = self.clock().astimezone(timezone.utc)
         for identifier in IDS:
@@ -446,7 +446,7 @@ class ConnectionServices:
                 age = (now - datetime.fromisoformat(row["checked_at"])).total_seconds()
             except (KeyError, TypeError, ValueError):
                 return None
-            if age > max_age:
+            if age > max_age or self._limit_ended(row, now):
                 return None
         return self.snapshot()
 

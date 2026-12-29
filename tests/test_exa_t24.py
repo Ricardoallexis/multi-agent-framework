@@ -162,6 +162,8 @@ def test_a_question_with_a_secret_is_left_out_and_the_answer_stays(world):
     ("Presupuesto_2026_cocina_v3_final.xlsx", True), ("Contrato_arrendamiento_Lopez_2026_firmado.pdf", True),
     ("Screenshot_20261220-101532_WhatsApp.png", True), ("Factura_A00123_Proveedor_Luz_Dic2026.pdf", True),
     ("sk-FAKEsynthetic0123456789ABCDEFGH", False), ("sk-FAKEsynthetic0123456789ABCDEFGH.txt", False), ("aB3dE6gH9jK2mN5pQ8sT1vW4xY7zC0fG", False),
+    ("aB3dE6gH9jK2mN5pQ8sT1vW4xY7zC0fG.pdf", False), ("Kx7-pQ2v_Zt9LmN4rB8wYc3HdJ6sFgTa1.png", False),
+    ("PresupuestoCocinaReformaIntegral2026Final.xlsx", True),
 ])
 def test_the_name_of_a_file_in_a_question_is_not_a_secret(label, kept):
     question = {**QUESTION, "options": [{"label": label, "description": ""}, {"label": "Otro", "description": ""}]}

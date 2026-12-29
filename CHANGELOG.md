@@ -403,6 +403,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- USO-T18, EXA-T24: Corrections of the last review: the first reading of the apps of an office also waits for the quota being read; a late list of apps no longer replaces the one read after it; an answer that shows a limit already over is not used as fresh; and a random key with a file ending is no longer taken for the name of a file in a question of an app.
 - USO-T18: The quota of your apps no longer stays as it was when the server started. It is read again while the server is open, and at once when the reset of a limit has passed, so an app that was at its limit can be chosen again as soon as you open the menu.
 - The summary before a launch no longer says that it is ready for an instant, while it still has to check the request, so a quick click is never lost.
 - A new session that does not start keeps its button and its reason instead of copying your answers into the box, a chat notices what another window did after a first disagreement, and the limit of a single Claude model no longer looks like the limit of the whole app when its own reading says there is room.

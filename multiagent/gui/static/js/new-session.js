@@ -2644,8 +2644,9 @@ function SingleExecutorSession({
   function renewChoices() {   // USO-T18: a pause that ended changes this list too
     onRenew?.();
     if (composer.loading) return;
+    const turn = ++switchMenuReads.current;   // the menu of a launched chat uses it too; leaving the page moves it on
     apiGet("/gui/api/composer/executors", token).then(
-      (data) => setComposer({ options: data.executors || [], loading: false, error: null }), () => {});
+      (data) => { if (turn === switchMenuReads.current) setComposer({ options: data.executors || [], loading: false, error: null }); }, () => {});
   }
 
   useLayoutEffect(() => {   // CI-T16: at once, as the first app below: never over a model the person just chose
@@ -4668,18 +4669,17 @@ export function NewSession({ token, mock }) {
   // The menu of an office shows every app, also the ones that its privacy turns off. They are read again on entering and on leaving
   // an office, so out of it the chosen app is there from the start.
   const composerOptionsPath = "/gui/api/composer/options" + (effectiveOfficeId && !officeId && !cloudPermission ? "?local_only=true" : "");
-  function refreshComposerOptions(isCurrent = () => true) {
+  function refreshComposerOptions() {
     setComposerOptions({ data: null, loading: true, error: null });
-    apiGet(composerOptionsPath, token).then(
-      (data) => { if (isCurrent()) setComposerOptions({ data, loading: false, error: null }); },
-      (failure) => { if (isCurrent()) setComposerOptions((current) => ({ ...current, loading: false, error: asError(failure) })); },
-    );
+    optionsRead.current?.();
+    optionsRead.current = readRenewing(composerOptionsPath, token,
+      (data) => setComposerOptions({ data, loading: false, error: null }),
+      (failure) => setComposerOptions((current) => ({ ...current, loading: false, error: asError(failure) })));
   }
   useEffect(() => {
     if (runId) return undefined;
-    let active = true;
-    refreshComposerOptions(() => active);
-    return () => { active = false; optionsRead.current?.(); };
+    refreshComposerOptions();
+    return () => optionsRead.current?.();
   }, [composerOptionsPath, Boolean(officeId), token, runId]);
   const optionsRead = useRef(null);
   function renewComposerOptions() {          // USO-T18: the same for the apps of an office

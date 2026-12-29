@@ -489,12 +489,20 @@ def unchanged_envelope(envelope: Mapping[str, Any]) -> dict[str, Any]:
 
 # -------- task result --------
 _FILE_ENDING = re.compile(r"\.[A-Za-z][A-Za-z0-9]{1,4}(?![A-Za-z0-9_.-])")
+_NAME_PART = re.compile(r"[A-Z]?[a-z]+|[A-Z]+(?![a-z])|[0-9]+")
+
+
+def _reads_as_a_name(token: str) -> bool:
+    """Words and numbers, as people name files. In a random key the case and the digits change every one or two characters."""
+    parts = _NAME_PART.findall(token)
+    return len(parts) > 1 and sum(map(len, parts)) >= 3 * len(parts)
 
 
 def _holds_secret(question: Mapping[str, Any]) -> bool:
     """Whether a question looks like it holds a secret. A long name of a file is not one: apps ask which file to use."""
     text = canonical_json(question).decode("utf-8")
-    return any(kind != "long_token" or not _FILE_ENDING.match(text, end) for _, end, kind in _scan_secrets(text))
+    return any(kind != "long_token" or not (_FILE_ENDING.match(text, end) and _reads_as_a_name(text[start:end]))
+               for start, end, kind in _scan_secrets(text))
 
 
 def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -> dict[str, Any]:

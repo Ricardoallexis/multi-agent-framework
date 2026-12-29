@@ -150,6 +150,17 @@ def test_a_limit_that_ended_in_an_app_with_no_reading_does_not_block_it_for_ever
     assert row["available"] is True and row["reason"] is None and row["quota"]["windows"] == []
 
 
+def test_a_known_answer_that_shows_a_limit_already_over_is_not_used_as_fresh(world):
+    world.quota["codex"] = {"used": 100, "resets": START + timedelta(seconds=20)}
+    world.rows()
+    world.now += timedelta(seconds=19)
+    assert world.service.fresh_snapshot() is not None
+    world.now += timedelta(seconds=2)
+    world.quota["codex"] = {"used": 1, "resets": world.now + timedelta(hours=5)}
+    assert world.service.fresh_snapshot() is None       # whoever asked (an office, a launch) measures instead
+    assert world.rows()["codex_cli"]["available"] is True and world.service.fresh_snapshot() is not None
+
+
 def test_a_limit_that_only_seems_over_is_not_asked_on_every_visit(world):
     world.quota["codex"] = {"used": 100, "resets": START + timedelta(minutes=10)}
     world.rows()
@@ -260,3 +271,27 @@ def test_the_menu_of_a_page_open_for_hours_lets_the_person_choose_the_app_again(
       render(null, root);
     """.replace("MODE", json.dumps(mode)))
     assert out == {"before": ["true", True], "limit": False, "quota": True, "reads": 1}
+
+
+@needs_node
+def test_a_late_list_of_apps_does_not_replace_the_one_read_after_it():
+    out = scene("""
+      api.connections = [codex(2)];
+      api.executors = codexOptions();
+      const root = await mount("en", "simple");
+      const trigger = () => byId(root, "ns-executor-trigger");
+      await waitUntil(() => (trigger()?.textContent || "").includes("gpt-test"), 5000, "the page is ready");
+      const late = []; let reads = 0;
+      api.routes["GET /gui/api/composer/executors"] = () => { reads += 1; return reads === 1
+        ? new Promise((resolve) => late.push(() => resolve(reply({ executors: [] })))) : reply({ executors: [{ ...codexOptions()[0], models: ["gpt-test", "gpt-new"] }] }); };
+      const models = () => allElements(root).filter((node) => node.localName === "input" && node.getAttribute("data-kind") === "model").map((node) => node.getAttribute("data-value"));
+      click(trigger()); await pause(40); click(trigger()); await pause(40); click(trigger());
+      await waitUntil(() => reads === 2, 5000, "both readings: " + reads);
+      const open = () => click(allElements(root).find((node) => node.getAttribute?.("data-executor") === "codex_cli"));
+      open();
+      await waitUntil(() => models().includes("gpt-new"), 5000, "the last list");
+      late[0](); await pause(120);
+      console.log(JSON.stringify(models()));
+      render(null, root);
+    """)
+    assert out == ["gpt-test", "gpt-new"]
