@@ -208,6 +208,7 @@ def test_office_workflows_are_discreet_in_simple_and_selectable_without_advanced
             : [{ id: "weekly_menu", bundle: "cafe_internal_id__menu_internal_id", label: "Weekly menu" }]);
           if (path === "/gui/api/connections") return reply({ connections: [] });
           if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path === "/gui/api/runs/preview") return reply({ routing: { steps: [], catalog_models: [] }, steps: [], missing_inputs: [], empty_optional_inputs: [] });
           if (path.startsWith("/gui/api/runs")) return reply([]);
           throw new Error("Unexpected fake API request: " + path);
         };
@@ -725,6 +726,7 @@ def test_office_selector_lives_in_composer_shell_and_simple_mode_hides_missing_i
           if (path.includes("/inputs")) return reply({ description: "Check stock", inputs: [] });
           if (path === "/gui/api/connections") return reply({ connections: [] });
           if (path.startsWith("/gui/api/composer/options")) return reply({ options: [] });
+          if (path === "/gui/api/runs/preview") return reply({ routing: { steps: [], catalog_models: [] }, steps: [], missing_inputs: [], empty_optional_inputs: [] });
           if (path.startsWith("/gui/api/runs")) return reply([]);
           throw new Error("Unexpected fake API request: " + path);
         };

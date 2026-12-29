@@ -229,6 +229,42 @@ def test_a_refused_summary_never_says_that_it_is_ready(lang, failing):
 
 
 @needs_node
+def test_the_summary_is_not_ready_before_its_preview_is_read():
+    """For an instant it said «ready» and the click did nothing: found by the whole suite on a busy machine."""
+    out = run_folder_scene(REFUSE + r"""
+      api.routes["GET /gui/api/workflows"] = () => reply([{ id: "write_draft", description: "Write a clear text" }]);
+      api.routes["GET /gui/api/workflows/write_draft/inputs"] = () => reply({ id: "write_draft", description: "Write a clear text",
+        inputs: [], steps: [] });
+      api.routes["POST /gui/api/new-session/interpret"] = () => reply({ source: "keywords", reason: "no_model", proposal: null });
+      const open = [];
+      api.routes["POST /gui/api/runs/preview"] = () => new Promise((resolve) => { open.push(() => resolve(okPreview())); });
+      const root = await mount("en", "advanced");
+      const send = () => byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
+      type(root, "Write a clear text");
+      await pause();
+      send();
+      await waitUntil(() => Boolean(byClass(root, "ns-card-name")), 5000, "the workflow's card");
+      let card = byClass(root, "ns-card-name");
+      while (card && card.localName !== "button") card = card.parentNode;
+      click(card || allElements(root).find((node) => node.localName === "button" && hasClass(node, "ns-card")));
+      await waitUntil(() => Boolean(byClass(root, "ns-question")), 5000, "the project question");
+      type(root, "Example");
+      await pause();
+      send();
+      const launch = () => allElements(byClass(root, "ns-confirm")).find((node) => node.localName === "button" && node.textContent.trim() === "Launch");
+      const seen = [];
+      const look = () => { if (byClass(root, "ns-confirm")) seen.push(launch().disabled); };
+      while (open.length === 0) { look(); await new Promise((resolve) => setImmediate(resolve)); }
+      await pause(); look();
+      open.splice(0).forEach((answer) => answer());
+      await waitUntil(() => !launch().disabled, 5000, "a summary that can be launched");
+      console.log(JSON.stringify({ early: seen.length > 1, enabled: seen.filter((disabled) => !disabled).length }));
+      render(null, root);
+    """)
+    assert out == {"early": True, "enabled": 0}, out
+
+
+@needs_node
 def test_a_refused_single_session_never_says_that_it_is_ready():
     out = run_folder_scene(REFUSE + SINGLE_MODEL_SETUP + r"""
       api.routes["POST /gui/api/runs"] = refused;

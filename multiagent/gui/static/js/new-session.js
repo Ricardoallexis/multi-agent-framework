@@ -4089,7 +4089,7 @@ export function NewSession({ token, mock }) {
   const [preview, setPreview] = useState(null);
   const [previewWorkflowKey, setPreviewWorkflowKey] = useState("");
   const [previewError, setPreviewError] = useState(null);
-  const [previewing, setPreviewing] = useState(false);
+  const [previewAsked, setPreviewing] = useState(false);
   const [launchError, setLaunchError] = useState(null);
   const [pickedRoutes, setRoutingOverrides] = useState({});
   // OFA-T19: who does the work of an office. `pickedWho` is only what the person chose, with its office; the rest is read from it.
@@ -4604,6 +4604,8 @@ export function NewSession({ token, mock }) {
   const cloudPermission = !unresolvedOfficeBundle
     && (!effectiveOfficeId || officeAreaAllowsCloud(currentOfficePrivacy, privacyAreaId));
   const currentWorkflowKey = selectedWorkflow ? [selectedWorkflow.bundle || "", selectedWorkflow.id].join("|") : "";
+  // Also before the preview is asked for: the first paint of the summary must not say «ready», nor take a click that would do nothing.
+  const previewing = previewAsked || (conv.phase === "confirm" && !previewError && (!preview || previewWorkflowKey !== currentWorkflowKey));
   // OFA-T19: who does the work of an office. The rest of the page reads the four values under it, which are the ones of the model
   // unless an app or the person does it. An app is never «only on this computer»: only the tick of the person, or the level of the
   // area, puts that in its request, and then the app is off.

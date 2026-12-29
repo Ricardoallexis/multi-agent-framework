@@ -402,6 +402,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- The summary before a launch no longer says that it is ready for an instant, while it still has to check the request, so a quick click is never lost.
 - A new session that does not start keeps its button and its reason instead of copying your answers into the box, a chat notices what another window did after a first disagreement, and the limit of a single Claude model no longer looks like the limit of the whole app when its own reading says there is room.
 - Keep the app or the model that a person chooses in the chat at the very moment its list appears; the first one of the list no longer replaces it (CI-T16).
 - Office areas: while an app writes a step, its run is listed as work in the background and not as something waiting for you; when the text arrives, one notice says so. Run lists and search show "Office · Area" instead of the workflow id, and the internal task groups of those drafts are closed when the app ends and hidden from Tasks in simple mode (OFA-T22).
