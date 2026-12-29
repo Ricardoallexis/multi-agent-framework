@@ -1,12 +1,12 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // The limits chip of the sidebar footer (GUI4-T10): a mini bar for the app closest to its limit and a popover with one row per app.
-// It only reads GET /gui/api/connections (cached, no spend); it never probes, never switches an app
+// It only reads GET /gui/api/connections (what the server knows, no spend); it never probes, never switches an app
 // or a model, and never polls: it reads when it mounts and each time the popover opens. The logic is in limits-chip-model.js.
 // UX-T01a: the chip says «62 % used (38 % left)» in both modes (the user's rule for every quota percent). In simple mode its name is
 // left for screen readers; with no figure it shows only its name. UX-T24: a narrow bar puts it on two lines, it never cuts it.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
-import { apiGet } from "./api.js";
+import { readRenewing } from "./renewing-read.js";
 import { currentMode, onModeChange } from "./gui-mode.js";   // UX-T01a
 import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
@@ -46,12 +46,14 @@ export function LimitsChip() {
   const chip = useRef(null);
   const alive = useRef(true);
   const request = useRef(0);   // only the newest reading may set the rows
-  useEffect(() => () => { alive.current = false; }, []);
+  const stop = useRef(null);
+  useEffect(() => () => { alive.current = false; stop.current?.(); }, []);
 
-  // Reads cached facts only; a failure leaves the last rows in place and says so in the popover.
+  // Reads known facts only; a failure leaves the last rows in place and says so in the popover.
   const read = () => {
     const mine = ++request.current;
-    apiGet("/gui/api/connections", token).then(
+    stop.current?.();
+    stop.current = readRenewing("/gui/api/connections", token,
       (payload) => { if (alive.current && mine === request.current) setData({ rows: appLimitRows(payload), loaded: true, failed: false }); },
       () => { if (alive.current && mine === request.current) setData((previous) => ({ ...previous, loaded: true, failed: true })); },
     );

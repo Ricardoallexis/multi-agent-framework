@@ -9,6 +9,7 @@
 // without a valid proposal the words are compared with names and descriptions, and the chat says which one it used.
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
+import { readRenewing } from "./renewing-read.js";
 import { launchWithClick } from "./launch-click.js";
 import { parseClearCommand, switchBlock } from "./chat-switch-model.js";
 import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
@@ -1137,6 +1138,7 @@ export function SingleSession({
   onLaunched = null,   // GUI5-T27: the folder keeps the context this launch used
   notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
   noApp = false,   // UX-T07: no app is active, so this screen says where to activate one (the person does it)
+  onRenew = null,   // USO-T18: the menu opened: ask for the quota again
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [model, setModel] = useState("");
@@ -1237,7 +1239,7 @@ export function SingleSession({
   const offApps = picker.disconnected.filter((item) => item.kind === "executor" && !item.limited);   // UX-T08: last, with a link and nothing else
   const chooseModel = (id, close) => { setModel(id); setConfirmCloud(false); edit(); close(true); };
   const modelControl = html`<${SinglePicker} kind="model" id="ns-single-model-trigger" popoverId="ns-single-popover"
-    label=${t("new_session.single_session_model")} text=${pillText} content=${(close) => html`<div class="ns-picker-menu">
+    label=${t("new_session.single_session_model")} text=${pillText} onOpen=${onRenew} content=${(close) => html`<div class="ns-picker-menu">
     <div class="ns-picker-list-col" onKeyDown=${pickerListKeys}>
     ${executors.length > 0 && html`<section class="ns-auto-group"><h3>${t("model_picker.apps_pc")}</h3>
       ${executors.map((item) => html`<button type="button" key=${item.id} class="ns-auto-option" ...${helpFor("chat.single_model")}
@@ -2594,6 +2596,7 @@ function SingleExecutorSession({
   notices = null, start = null, followUp = null,   // GUI5-T30: NewSession's notices, welcome lists and follow-up note
   reopenId = "",   // GUI5-T39b: the task of a launch whose chat is opened again from its address; it only reads
   onNoApp = null,   // UX-T07: simple mode found no active app, so the screen with a model takes over
+  onRenew = null,   // USO-T18: the menu opened: ask for the quota again
 }) {
   const folderBlocked = Boolean(folder) && folder.available === false;   // GUI5-T26
   const [executorId, setExecutorId] = useState(fresh?.executorId || initialExecutorId);   // GUI5-T62: `fresh`: the chat emptied before
@@ -2637,6 +2640,13 @@ function SingleExecutorSession({
     );
     return () => { active = false; };
   }, [token, reopenId]);
+
+  function renewChoices() {   // USO-T18: a pause that ended changes this list too
+    onRenew?.();
+    if (composer.loading) return;
+    apiGet("/gui/api/composer/executors", token).then(
+      (data) => setComposer({ options: data.executors || [], loading: false, error: null }), () => {});
+  }
 
   useLayoutEffect(() => {   // CI-T16: at once, as the first app below: never over a model the person just chose
     if (!executorId || model) return;
@@ -3703,7 +3713,7 @@ function SingleExecutorSession({
       onClick=${() => setChoiceInfoOpen((value) => !value)}>${pillText}</button>
     </div></div>` : html`<${SinglePicker} kind="executor" id="ns-executor-trigger" popoverId="ns-executor-popover"
     label=${launched ? t("chat_switch.menu_title") : t("new_session.executor_choice")} text=${pillText} disabled=${Boolean(launched) && busy} ownFocus=${true}
-    onOpen=${launched ? readSwitchMenu : () => setMenuSeq((value) => value + 1)} openRequest=${Boolean(launched) && switchMenu.ask} content=${(close, open) => html`<${ExecutorMenu} key=${launched ? "switch" + switchMenu.seq : menuSeq}
+    onOpen=${launched ? readSwitchMenu : () => { setMenuSeq((value) => value + 1); renewChoices(); }} openRequest=${Boolean(launched) && switchMenu.ask} content=${(close, open) => html`<${ExecutorMenu} key=${launched ? "switch" + switchMenu.seq : menuSeq}
       rows=${menuRows} selectedId=${launched ? chatApp.executorId : executorId} busy=${busy} active=${open} close=${close}
       models=${launched ? [] : picker.models} onPickModel=${!launched && onSwitchModel ? (provider) => { close(); onSwitchModel(provider, task); } : null}
       onChoose=${launched ? selectSwitch : (id, result) => chooseExecutor(id, result.model, result.effort)}
@@ -4534,12 +4544,21 @@ export function NewSession({ token, mock }) {
   }, [runId, officeId]);
 
   // SES-T02: connection checks only read status; choosing a row never launches it.
+  const connectionsRead = useRef(null);      // USO-T18: how to stop the reading in course
+  useEffect(() => () => connectionsRead.current?.(), []);
   function refreshConnections() {
     setConnections((current) => ({ data: current.data, loading: true, error: null }));
-    apiGet("/gui/api/connections", token).then(
+    connectionsRead.current?.();
+    connectionsRead.current = readRenewing("/gui/api/connections", token,
       (data) => { if (alive.current) setConnections({ data, loading: false, error: null }); },
-      (failure) => { if (alive.current) setConnections({ data: null, loading: false, error: asError(failure) }); },
-    );
+      (failure) => { if (alive.current) setConnections({ data: null, loading: false, error: asError(failure) }); });
+  }
+  // USO-T18: the menu opens with what is known, and the quota is asked again meanwhile. Nothing on the screen waits for it.
+  function renewConnections() {
+    if (connections.loading) return;
+    connectionsRead.current?.();
+    connectionsRead.current = readRenewing("/gui/api/connections", token,
+      (data) => { if (alive.current) setConnections({ data, loading: false, error: null }); });
   }
 
   useEffect(() => {
@@ -4660,8 +4679,15 @@ export function NewSession({ token, mock }) {
     if (runId) return undefined;
     let active = true;
     refreshComposerOptions(() => active);
-    return () => { active = false; };
+    return () => { active = false; optionsRead.current?.(); };
   }, [composerOptionsPath, Boolean(officeId), token, runId]);
+  const optionsRead = useRef(null);
+  function renewComposerOptions() {          // USO-T18: the same for the apps of an office
+    if (composerOptions.loading) return;
+    optionsRead.current?.();
+    optionsRead.current = readRenewing(composerOptionsPath, token,
+      (data) => { if (alive.current) setComposerOptions({ data, loading: false, error: null }); });
+  }
   const localModelKnown = Boolean(connections.data && !connections.loading && !connections.error
     && preview?.routing && previewWorkflowKey === currentWorkflowKey && !previewing && !previewError);
   const localModelAvailable = localModelKnown && hasAvailableLocalModel(connections.data, preview.routing);
@@ -5598,7 +5624,7 @@ export function NewSession({ token, mock }) {
     }}
     notices=${html`${officeListNotice}
       ${officePrivacy.error && html`<p class="message error small" role="alert">${errorText(officePrivacy.error)}</p>`}`}
-    start=${singleStart} followUp=${singleFollowUp} noApp=${noApp} />`;
+    start=${singleStart} followUp=${singleFollowUp} noApp=${noApp} onRenew=${renewConnections} />`;
   if (sessionKind === "single-executor" && !officeId) return html`<${SingleExecutorSession} key=${"live" + routeChanges.current} token=${token} mock=${mock}
     connections=${connections.data} connectionLoading=${connections.loading} connectionError=${connections.error}
     task=${draft} onTaskChange=${setDraft} project=${project} projects=${projectChoices} onProject=${chooseProject}
@@ -5607,7 +5633,7 @@ export function NewSession({ token, mock }) {
     folder=${folder} folderControl=${folderControl} onLaunched=${(left = false) => { if (!left) setFollowUpNotice(false); saveFolderContext({ mode: "single-executor" }, left); }}
     onSwitchModel=${(provider, keptTask) => {
       setDraft(keptTask); setSingleProvider(provider); setSessionKind("single");
-    }} onRetry=${refreshConnections} onBack=${() => setSessionKind("single")}
+    }} onRetry=${refreshConnections} onRenew=${renewConnections} onBack=${() => setSessionKind("single")}
     onNoApp=${() => { setNoApp(true); setSessionKind("single"); }}
     notices=${officeListNotice}
     start=${singleStart} followUp=${singleFollowUp} />`;
@@ -5639,7 +5665,7 @@ export function NewSession({ token, mock }) {
   const whoControl = officeId ? html`<${SinglePicker} key=${routeKey} kind="single" id="ns-who-trigger" popoverId="ns-who-popover"
     label=${t("new_session.office_who_label")} disabled=${busy} help=${helpFor("chat.office", { scope: "office-who" })}
     text=${html`<span class="sr-only">${t("new_session.office_who_label")}: </span>${who || whoReady ? whoLabel(whoList, who) : t("new_session.office_who_reading")}`}
-    openRequest=${whoAsked} onOpen=${() => setWhoAsked(false)}
+    openRequest=${whoAsked} onOpen=${() => { setWhoAsked(false); renewComposerOptions(); }}
     content=${(close) => html`<${WhoMenu} rows=${whoList} who=${who} officeId=${officeId} reading=${!whoReady} failed=${whoReady && whoFailed} disabled=${busy}
       auto=${currentMode() === "simple" ? null : { on: pickedAutomatic, effort: automaticEffort, onAuto: changeAutomaticModel, onEffort: setAutomaticEffort }}
       onChoose=${(row) => { chooseWho(whoOf(row)); close(true); }} onModel=${(model) => chooseWho({ id: who.id, model })}
@@ -5648,7 +5674,7 @@ export function NewSession({ token, mock }) {
     <${ModelPicker} key=${routeKey} connections=${connectionData} selectedId=${selectedConnection}
       onSelect=${setSelectedConnection} loading=${connections.loading || composerOptions.loading}
       error=${connections.error || composerOptions.error}
-      onRetry=${() => { refreshConnections(); refreshComposerOptions(); }}
+      onRetry=${() => { refreshConnections(); refreshComposerOptions(); }} onRenew=${() => { renewConnections(); renewComposerOptions(); }}
       onConnect=${() => { location.hash = routeHref("apps"); }} composerOptions=${composerOptions.data}
       onAutoChange=${changeAutomaticModel} onEffortChange=${setAutomaticEffort} onSelectExecutor=${chooseExecutor}
       help=${{ ...pickerHelp, picker: null, connect: null }}

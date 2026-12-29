@@ -10,6 +10,9 @@ GUI5-T54b: the apps are measured once at server start in the background (``start
 as soon as its own measurement ends, a request for an app that is being measured waits for that measurement instead of
 starting another one, and the last result is saved (``apps-last-result.json``, the rows the GUI already shows) so the
 page can draw it at once, with its age, while the new measurement runs.
+
+USO-T18: while the server stays open ``list()`` reads the quota of the measured apps again (it detects nothing): in the background
+when it is old, and before it answers when a limit it shows has already ended, so that app can be chosen again.
 """
 from __future__ import annotations
 
@@ -32,6 +35,7 @@ from ..executors import acp_probe, effort_levels, process
 from ..executors.antigravity import LAUNCH_FLOOR_PERCENT, NOTICE_ID, PAUSE_FLOOR_PERCENT
 from ..executors.acp_probe import probe_codex_acp, resolve_codex_acp
 from ..routing.executor_capabilities import CapabilityEvidence, SupportState, validate_executor_descriptor
+from ..sessions.usage_sources import parse_instant
 from ..setup import detect as detect_module
 from ..setup import guided
 from ..setup.detect import COMMANDS, CONTRACT_DATE, detect
@@ -49,6 +53,10 @@ LABELS = {"gemini": "Gemini", "openai": "OpenAI", "ollama": "Ollama", "claude_cl
           "codex_acp": "Codex ACP", "copilot_cli": "GitHub Copilot CLI", "antigravity_cli": "Antigravity (agy)"}
 # GUI5-T35: how old a measured row may be for the composer options to use the snapshot instead of measuring again.
 SNAPSHOT_MAX_AGE_SECONDS = 30.0
+# USO-T18: the apps are measured once, but their quota moves while the server stays open. ``list()`` reads it again when the last
+# reading is this old, and sooner when a limit it shows has already ended (then at most once in ``QUOTA_ENDED_SECONDS``).
+QUOTA_MAX_AGE_SECONDS = 300.0
+QUOTA_ENDED_SECONDS = 60.0
 # GUI5-T54b: the time one app may take to be measured (measured on 2026-12-12: the slowest app took 2.2 s, a hung command is
 # cut by the process layer at 8 s, so two of them in a row take 16 s): after this, that app reads «did not respond in time»
 # and the others are not held back. A request for an app already being measured waits at most the limit plus a margin.
@@ -211,6 +219,9 @@ class ConnectionServices:
         self._written_seq = 0
         # The last real fact of each app (never a timed-out one): what an activation compares with when an app does not answer.
         self._known_facts: dict[str, dict[str, Any]] = {}
+        # USO-T18: the quota readings that run now (app row -> its end) and when each row's quota was last asked.
+        self._quota_reads: dict[str, threading.Event] = {}
+        self._quota_asked: dict[str, datetime] = {}
 
     # -------- EXA-T05: the consent to search for apps --------
     def discovery_guarded(self, detector: Callable[..., dict] | None = None) -> bool:
@@ -859,6 +870,93 @@ class ConnectionServices:
         except Exception:
             return {"apps": []}
 
+    def _read_plan(self, app: str) -> dict[str, Any]:
+        """The plan usage of one app, as ``plans()`` gives it (the others are not read)."""
+        reader = getattr(self._services.usage, "plan", None)
+        if not callable(reader):
+            return self._read_plans()
+        try:
+            return {"apps": [reader("antigravity" if app == "agy" else app)]}
+        except Exception:
+            return {"apps": []}
+
+    # -------- USO-T18: the quota is read again while the server stays open --------
+    @staticmethod
+    def _limit_ended(row: Mapping[str, Any], now: datetime) -> bool:
+        """The row still says «limit reached», and the time it gave for the reset has passed."""
+        windows = (row.get("quota") or {}).get("windows") or []
+        times = [window.get("resets_at") for window in windows if (window.get("used_percent") or 0) >= 100]
+        times += [row.get("paused_until"), (row.get("limit") or {}).get("resets_at")]
+        for value in times:
+            moment = parse_instant(value)
+            if moment is not None and moment <= now:
+                return True
+        return False
+
+    def _renew_quotas(self) -> bool:
+        """Read again the quota of the measured apps that need it, each in a thread of its own. It detects nothing.
+
+        It waits only for the apps whose limit has ended: until their quota is read they cannot be chosen. For the others what
+        is known goes out at once. ``True`` while some reading still runs, so the page asks again in a moment.
+        """
+        waits = []
+        with self._state_lock:
+            now = self.clock().astimezone(timezone.utc)
+            if self._closing or not self.discovery_allowed():
+                return False
+            for identifier, app in APPS.items():
+                row = self._last.get(identifier)
+                if row is None or self._app_unmeasured(identifier, True) or not row.get("installed") or app not in self._detected_facts:
+                    continue
+                ended = self._limit_ended(row, now)
+                running = self._quota_reads.get(identifier)
+                if running is None:
+                    measured = None if ended else parse_instant(row.get("checked_at"))   # a limit that ended does not wait for its age
+                    known = [moment for moment in (measured, self._quota_asked.get(identifier)) if moment]
+                    if known and (now - max(known)).total_seconds() < (QUOTA_ENDED_SECONDS if ended else QUOTA_MAX_AGE_SECONDS):
+                        continue
+                    running = threading.Event()
+                    self._quota_asked[identifier] = now
+                    self._quota_reads[identifier] = running
+                    threading.Thread(target=self._renew_quota, args=(identifier, row, ended, self._generation, running),
+                                     name="connections-quota", daemon=True).start()
+                if ended:
+                    waits.append(running)
+        deadline = time.monotonic() + APP_TIME_LIMIT_SECONDS
+        for running in waits:
+            running.wait(max(0.0, deadline - time.monotonic()))
+        with self._state_lock:
+            return bool(self._quota_reads)
+
+    def _renew_quota(self, identifier: str, before: dict[str, Any], ended: bool, generation: int, done: threading.Event) -> None:
+        """The same row with a new quota, from the facts it was measured with. A reading with no data changes nothing, but for a
+        limit that ended in an app that can be used without one."""
+        app = APPS[identifier]
+        try:
+            plans = self._read_plan(app)
+            entry = next((item for item in plans["apps"] if item.get("app") == ("antigravity" if app == "agy" else app)), {})
+            if entry.get("status") not in {"ok", "partial"} and not (ended and app in {"claude", "codex"}):
+                return
+            with self._state_lock:
+                fact = dict(self._detected_facts[app][1])
+            batch = {"observed_at": before.get("detection_observed_at"), "contexts": {"packaged_process": {"apps": [fact]}}}
+            row = self._check(identifier, batch, plans)
+            row.pop("_effects", None)
+            # the app itself was not measured again: its times stay, and the quota carries the time of its own reading
+            row.update(checked_at=before["checked_at"], detection_observed_at=before.get("detection_observed_at"))
+            with self._state_lock:
+                if self._closing or generation != self._generation or self._last.get(identifier) is not before:
+                    return                         # the answer changed, or somebody measured the app meanwhile
+                self._last[identifier] = row
+            self._save_last()
+        except Exception:  # noqa: BLE001 - a reading that fails leaves what was known
+            return
+        finally:
+            with self._state_lock:
+                if self._quota_reads.get(identifier) is done:
+                    del self._quota_reads[identifier]
+            done.set()
+
     def list(self) -> dict[str, Any]:
         self._join_whole_flight()           # GUI5-T54b: the apps are being measured already: wait for that, do not measure again
         # Nothing below holds a lock while it waits or measures; ``_state_lock`` is taken only to decide and to publish.
@@ -891,6 +989,7 @@ class ConnectionServices:
             if identifier in {"gemini", ACP_CONNECTION_ID} or identifier not in self._last or (
                     identifier in APPS and self._app_unmeasured(identifier)):
                 self.check(identifier)
+        renewing = self._renew_quotas()
         with self._state_lock:
             originals = dict(self._last)
         rows = {identifier: dict(row) for identifier, row in originals.items()}
@@ -907,7 +1006,7 @@ class ConnectionServices:
                 row["limit"] = limit_notice(self._services, identifier, rows=rows.values())
                 if identifier in originals:
                     originals[identifier]["limit"] = row["limit"]
-        return {"connections": [rows[identifier] for identifier in IDS],
+        return {"connections": [rows[identifier] for identifier in IDS], "quota_renewing": renewing,
                 "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def check(self, identifier: str, *, batch: dict[str, Any] | None = None,

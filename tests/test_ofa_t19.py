@@ -265,6 +265,22 @@ def test_who_could_not_be_read_says_so_and_can_be_checked_again():
     assert out["failed"][:2] == [True, True] and out["off"] is False
 
 
+@needs_node
+def test_an_app_whose_limit_ended_while_the_page_was_open_can_be_chosen_when_the_menu_opens():
+    out = kit("""
+      await open();
+      await waitUntil(() => rows().Codex?.off === true, 5000, "Codex at its limit");
+      W.options = [{ ...W.options[0], available: true, selectable: true, reason: "" }];
+      click(chip());
+      await waitUntil(() => rows().Codex?.off === false, 5000, "Codex again");
+      const still = opened();
+      W.fail["composer/options"] = { network: true };                   // a silent reading that fails keeps what was known
+      click(chip()); await pause(); click(chip()); await pause(80);
+      console.log(JSON.stringify({ still, off: rows().Codex.off, failed: words(menu()).includes("No se pudieron comprobar tus apps y modelos.") }));
+    """, options=[{**CODEX, "available": False, "selectable": False, "reason": "quota_paused"}])
+    assert out == {"still": True, "off": False, "failed": False}
+
+
 # --- never ready together with a reason ----------------------------------------------------------------------------------
 
 READY_WORDS = ["Todo listo", "Listo para", "Ready to", "All set", "Everything is ready"]

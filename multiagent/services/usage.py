@@ -491,6 +491,12 @@ class UsageServices:
             apps.append(build(config, now) if app in enabled else {"app": app, "status": "disabled"})
         return {"generated_at": _iso(now), "apps": apps}
 
+    def plan(self, app: str) -> dict[str, Any]:
+        """The entry of one app of ``plans()``. Only its own reading is made."""
+        build = {"claude": self._plan_claude, "codex": self._plan_codex, "copilot": self._plan_copilot,
+                 "antigravity": self._plan_antigravity}[app]
+        return build(self._config(), self._now()) if app in self._enabled() else {"app": app, "status": "disabled"}
+
     @staticmethod
     def _window_view(window: RateWindow, now: datetime, *, started: datetime | None = None,
                      last_hit_at: datetime | None = None, detail: str | None = None,

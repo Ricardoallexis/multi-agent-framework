@@ -440,7 +440,10 @@ launches nothing and does not change the workflow's routing.
 framework already knows: whether the program is installed and its version, the
 signed-in state that each app reports without generating, whether the key setting is
 set (the value is never returned), the executor's enabled and paused state, the usage
-plan and, for Ollama, its health probe. The answer is cached: if the read fails,
+plan and, for Ollama, its health probe. The answer is cached, except the quota: while the
+server stays open it is read again when it is more than five minutes old, and at once when
+the reset of a limit has passed (USO-T18), so opening the menu shows the app as usable
+again. An app that was not measured is never searched for by this. If the read fails,
 **Reintentar** asks again, and `POST /gui/api/connections/{id}/check` re-checks one row.
 A row is selectable only when it is enabled and has no reason. The same facts come from
 `multiagent connections [--check ID]` and `GET /api/v1/connections`.

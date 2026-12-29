@@ -133,13 +133,13 @@ def test_slot_mounts_the_chip_and_the_chip_only_reads():
     shell = (JS / "shell.js").read_text(encoding="utf-8")
     slot = re.search(r"/\* GUI4-T10 \*/\s*const limitsSlot = html`(.*?)`;", shell, re.S)
     assert slot and 'data-slot="limits"' in slot[1] and "<${LimitsChip} />" in slot[1]
-    for name in ("limits-chip.js", "limits-chip-model.js"):
+    for name in ("limits-chip.js", "limits-chip-model.js", "renewing-read.js"):   # USO-T18: the last one only reads again
         source = (JS / name).read_text(encoding="utf-8")
         assert "apiPost" not in source and "/probe" not in source and "/check" not in source and "setInterval" not in source, name
         assert "style=" not in source and "innerHTML" not in source, name
         assert "SPDX-License-Identifier: Apache-2.0" in source
     chip = (JS / "limits-chip.js").read_text(encoding="utf-8")
-    assert chip.count('apiGet("/gui/api/connections"') == 1 and 'navigate("usage")' in chip
+    assert chip.count('readRenewing("/gui/api/connections"') == 1 and "apiGet" not in chip and 'navigate("usage")' in chip
     model_imports = re.findall(r'from "(\./[^"]+)"', (JS / "limits-chip-model.js").read_text(encoding="utf-8"))
     assert sorted(model_imports) == ["./i18n.js", "./quota-text.js"]
 

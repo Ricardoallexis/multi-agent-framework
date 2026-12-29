@@ -10,7 +10,7 @@ import { t } from "./i18n.js";
 
 export function ModelPicker({ connections, selectedId, onSelect, loading, error, onRetry, onConnect, help = {},
   composerOptions = null, onAutoChange = null, onEffortChange = null, onSelectExecutor = null,
-  noModelLabel = "", noModelNote = "", appsLink = null }) {
+  noModelLabel = "", noModelNote = "", appsLink = null, onRenew = null }) {
   const hasAutoCallbacks = typeof onAutoChange === "function" || typeof onEffortChange === "function";
   const hasNewPicker = hasAutoCallbacks || typeof onSelectExecutor === "function";
   const [open, setOpen] = useState(false);
@@ -91,7 +91,7 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
       aria-controls="ns-auto-popover"
       aria-labelledby=${noConnected ? undefined : "ns-model-label"}
       ref=${triggerRef} ...${helpFor("chat.model_picker")}
-      onClick=${() => setOpen(!open)}>${error && noConnected
+      onClick=${() => { if (!open) onRenew?.(); setOpen(!open); }}>${error && noConnected
         ? t("model_picker.check_failed")
         : noConnected
         ? (noModelLabel || t("model_picker.connect_model"))

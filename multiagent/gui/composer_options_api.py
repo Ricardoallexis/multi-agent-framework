@@ -96,7 +96,8 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
     # GUI5-T35: a complete and recent snapshot is enough; only a missing or old row makes it measure again.
     fresh = getattr(connection_service, "fresh_snapshot", None)
     snapshot = fresh() if callable(fresh) else None
-    rows = (snapshot if snapshot is not None else connection_service.list()).get("connections", [])
+    known = snapshot if snapshot is not None else connection_service.list()
+    rows = known.get("connections", [])
     executors = getattr(services, "executors", None)
     statuses = _executor_status_by_id(executors) if executors is not None else None
     by_id = {
@@ -147,7 +148,7 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
         if context_window is not None:
             option["context_window"] = context_window
         options.append(option)
-    return {"options": options}
+    return {"options": options, "quota_renewing": bool(known.get("quota_renewing"))}      # USO-T18: ask again in a moment
 
 
 def add_composer_options_routes(api: APIRouter, services) -> None:
