@@ -446,11 +446,19 @@ def classify_claude_limit(text: object, *, observed_at: datetime | None = None, 
 
 # --------------------------------------------------------------------------- the adapter
 
+# EXA-T26: the names Claude Code takes for the newest model of each family, so this list does not grow old when a model comes out.
+# ``claude --help`` (2.1.346) names fable, opus and sonnet; haiku answered a real run (operator test, 2026-12-28).
+MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")
+
+
 class ClaudeAdapter:
     """Executor application adapter of Claude Code (``claude -p``); see the module docstring for its rules."""
 
     adapter_id = ADAPTER_ID
     version = ADAPTER_VERSION
+    # What the menus of the GUI offer beside the app's own model. The catalog still declares no closed list for Claude: a full
+    # model name keeps passing, and the assignment of tasks does not change.
+    suggested_models = MODEL_ALIASES
 
     def __init__(self, *, command: Sequence[str] = (PROGRAM,), executor_id: str = DEFAULT_EXECUTOR_ID,
                  max_turns: int | None = None, max_budget_usd: float | None = None,

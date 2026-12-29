@@ -179,6 +179,9 @@ export function panelEfforts(efforts, refused = []) {
   return { items: list, single: null, ...extra };
 }
 
+// EXA-T26: the short names of Claude's families are ids in lower case; every other id is shown as it is.
+export const modelLabel = (id) => (/^(?:opus|sonnet|haiku|fable)$/.test(id) ? id[0].toUpperCase() + id.slice(1) : String(id));
+
 // EXA-T20d: the models of an app panel split in the ones the app confirmed and the ones it has not («not checked yet»).
 // The one place that rule lives; `unverified` is set by executorPanel (new-session-model.js).
 export function panelModels(models) {

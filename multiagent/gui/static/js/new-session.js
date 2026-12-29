@@ -25,7 +25,7 @@ import { ChatQuestions, useChatQuestions } from "./chat-questions.js";
 import { currentMode } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
-import { buildModelPicker, groupAgyModels, panelEfforts, panelModels, pickerListKeys } from "./model-picker-model.js";
+import { buildModelPicker, groupAgyModels, modelLabel, panelEfforts, panelModels, pickerListKeys } from "./model-picker-model.js";
 import { askLevelOnce, LEVEL_OPTIONS, QUESTION_LINES } from "./office-level-question.js";
 import {
   PROJECT_KEY, SOURCE_KEYWORDS, SOURCE_MODEL, STARTERS, SECRET_REVIEW_REASON, answerRows, buildLimitNotice,
@@ -109,7 +109,8 @@ const lostFocus = () => { const at = document.activeElement; return !at || at ==
 const prefillOf = (state) => { const question = currentQuestion(state); return question ? state.answers[question.key] || "" : ""; };
 const displayKnownStepId = (id) => id === "answer" ? t("new_session.answer_step") : String(id);
 const appModelName = (id) => (id ? displayKnownModel(id) : t("new_session.app_model"));   // OFA-T17: "" is the app's own model
-const displayKnownModel = (id) => id === "local_default" ? t("new_session.local_default_model") : String(id);
+const displayKnownModel = (id) => id === "local_default" ? t("new_session.local_default_model") : modelLabel(id);
+const firstModel = (option) => (option?.own_model === true ? "" : option?.models?.[0] || "");   // EXA-T26: an app with its own model starts with it
 const EXECUTOR_FAILURE_KEYS = {
   quota: "new_session.executor_failure_quota",
   blocked_open_session: "new_session.executor_failure_blocked_open_session",
@@ -1726,7 +1727,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     const picker = buildModelPicker(rows);
     const active = (picker.executors || []).map((item) => {
       const option = (options || []).find((candidate) => candidate.executor_id === item.id);
-      return { id: item.id, label: item.label, models: option?.models || [], available: item.selectable === true && option?.available === true };
+      return { id: item.id, label: item.label, models: option?.models || [], ownModel: option?.own_model === true, available: item.selectable === true && option?.available === true };
     });
     // GUI5-T49: the apps that are off are known by name, so a request that names one can say so; they never review.
     const off = (picker.disconnected || []).filter((item) => item.kind === "executor")
@@ -2204,16 +2205,16 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
       </fieldset>`}
       ${chosen && (!simple || showModels) && chosen.models.length > 0 && html`<fieldset class="ns-review-choices">
         <legend>${t("new_session.review_model")}</legend>
-        ${chosen.models.map((model) => html`<label key=${model} class="ns-executor-choice">
+        ${chosen.models.map((model) => html`<label key=${model || "app-default"} class="ns-executor-choice">
           <input type="radio" name="ns-review-model" data-kind="review-model" data-value=${model} checked=${model === chosenModel}
             disabled=${busy} ...${helpFor("chat.executor_launch", { scope: "review-panel" })} onClick=${() => setPanel((value) => ({ ...value, pick: { executorId: chosen.id, model } }))} />
-          <span>${model}</span></label>`)}
+          <span>${appModelName(model)}</span></label>`)}
       </fieldset>`}
       ${chosen?.id === author?.executorId && html`<p class="ns-review-hint">${t("new_session.review_same_app", { app: chosen.label })}</p>`}
       ${reasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${reasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
       ${chosen && html`<div class="ns-chain-plan">
-        <p role="status">${chainPlanText({ reviewer: chosenModel && (!simple || showModels) ? `${chosen.label} (${chosenModel})` : chosen.label,
+        <p role="status">${chainPlanText({ reviewer: chosenModel && (!simple || showModels) ? `${chosen.label} (${modelLabel(chosenModel)})` : chosen.label,
           author: authorName || t("new_session.review_this_app"), rounds: 0 })}</p>
         <${ChainConfirm} summary=${panelSummary} simple=${simple} busy=${busy} onReread=${onReread}
           onRereadSettings=${readQuotaPolicy} />
@@ -2288,7 +2289,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
     ${draftShown && quotaNote}
     ${draftShown && scopeNote}
     ${draftShown && html`<div class="ns-chain-plan" ref=${draftBox} role="group" aria-label=${t("new_session.chain_plan_label")}>
-      <p>${chainPlanText({ reviewer: draft.model ? `${draft.label} (${draft.model})` : draft.label, author: authorName || t("new_session.review_this_app"),
+      <p>${chainPlanText({ reviewer: draft.model ? `${draft.label} (${modelLabel(draft.model)})` : draft.label, author: authorName || t("new_session.review_this_app"),
         rounds: draft.rounds, defaulted: draft.defaulted, capped: draft.capped, analyze: true })}</p>
       ${draftReasons.length > 0 && html`<ul class="ns-review-reasons" aria-label=${t("new_session.confirm_reasons")}>
         ${draftReasons.map((reason) => html`<li key=${reason}>${reason}</li>`)}</ul>`}
@@ -2652,7 +2653,7 @@ function SingleExecutorSession({
   useLayoutEffect(() => {   // CI-T16: at once, as the first app below: never over a model the person just chose
     if (!executorId || model) return;
     const option = composer.options.find((item) => item.executor_id === executorId);
-    if (option) setModel(option.models?.[0] || "");   // GUI5-T36: the effort stays at the app's default ("")
+    if (option) setModel(firstModel(option));   // GUI5-T36: the effort stays at the app's default ("")
   }, [executorId, composer.options, model]);
 
   // UX-T07: in simple mode the box starts with an app already chosen: the app launched last in this browser (only its id is
@@ -3147,7 +3148,7 @@ function SingleExecutorSession({
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" } : { executorId, model, effort };
   const contextOf = (id, option) => ({ executorId: id, models: option?.models || [], efforts: option?.efforts || [],
     effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
-    modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [], available: option?.available === true,
+    modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [], available: option?.available === true, ownDefault: option?.own_model === true,
     variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [],
     selected: launched && switchPick?.executorId === id ? switchPick : current });
   const selectedAvailable = Boolean(selected && selected.selectable && selectedOption && selectedOption.available);
@@ -3203,7 +3204,7 @@ function SingleExecutorSession({
   function chooseExecutor(id, nextModel = null, nextEffort = "") {
     const option = composer.options.find((item) => item.executor_id === id);
     setExecutorId(id);
-    setModel(nextModel ?? (option?.models?.[0] || ""));
+    setModel(nextModel ?? firstModel(option));
     setEffort(nextEffort);
     backToBox();
     setLaunchError(null);

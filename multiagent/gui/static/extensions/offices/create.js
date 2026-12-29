@@ -14,6 +14,7 @@ import { apiGet, apiPost } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
 import { currentLanguage, t } from "../../js/i18n.js";
 import { launchWithClick } from "../../js/launch-click.js";
+import { modelLabel } from "../../js/model-picker-model.js";
 import { officeHref } from "../../js/route.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";
@@ -109,7 +110,7 @@ function WhoPicker({ state, who, scope, onRetry }) {
     <select id=${"offices-create-model-" + scope} value=${who.model} ...${helpFor("offices.create_model", { scope })}
       onChange=${(event) => officeDraft.chooseModel(event.target.value)}>
       <option value="" selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>
-      ${who.models.map((model) => html`<option key=${model} value=${model} selected=${model === who.model}>${model}</option>`)}
+      ${who.models.map((model) => html`<option key=${model} value=${model} selected=${model === who.model}>${modelLabel(model)}</option>`)}
     </select>
     <${Help} topic="offices.create_model" compact=${true} scope=${scope} />
   </div>`;
@@ -410,7 +411,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
         <select id="offices-create-review-model" value=${reviewer.model} disabled=${waiting} ...${helpFor("offices.create_review", { scope: "model" })}
           onChange=${(event) => officeDraft.chooseReviewerModel(event.target.value)}>
           <option value="">${t(reviewer.current.id === "copilot_cli" ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>
-          ${reviewer.current.models.map((model) => html`<option key=${model} value=${model}>${model}</option>`)}
+          ${reviewer.current.models.map((model) => html`<option key=${model} value=${model}>${modelLabel(model)}</option>`)}
         </select>
         <${Help} topic="offices.create_review" compact=${true} scope="model" />
       </div>`}

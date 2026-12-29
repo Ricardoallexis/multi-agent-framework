@@ -41,6 +41,13 @@ def _executor_available(
     return connection_row is None or (connection_row.get("enabled") is True and connection_row.get("available") is True)
 
 
+def _suggested_models(executors, executor_id: Any) -> list[str]:
+    """EXA-T26: the short model names the adapter of an app offers when its catalog declares no list; ``[]`` for the others."""
+    resolve = getattr(getattr(executors, "registry", None), "resolve", None)
+    names = getattr(resolve(executor_id), "suggested_models", ()) if callable(resolve) and executor_id else ()
+    return [name for name in names if isinstance(name, str)] if isinstance(names, (tuple, list)) else []
+
+
 def composer_executor_options(
     executors,
     *,
@@ -51,6 +58,7 @@ def composer_executor_options(
 
     With ``connection_rows`` the app must also be connected in them; a row nobody measured yet is not a connection.
     Without them the choice says nothing about the connection: the page that asks reads ``/gui/api/connections`` too.
+    ``own_model`` says that the app also works with the model set in the app itself, and a new chat starts with that one.
     """
     if executors is None:
         return {"executors": []}
@@ -68,6 +76,9 @@ def composer_executor_options(
             status_row=statuses.get(executor_id) if statuses is not None and executor_id else None,
             connection_row=None if connected is None else connected.get(executor_id, {}),
         )
+        if item["available"] and not item.get("models"):
+            item["models"] = _suggested_models(executors, executor_id)
+            item["own_model"] = bool(item["models"])
         options.append(item)
     return {"executors": options}
 

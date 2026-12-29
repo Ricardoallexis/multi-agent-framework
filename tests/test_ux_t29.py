@@ -159,7 +159,7 @@ def test_claude_ready_with_empty_models_is_selectable_in_both_lists_and_server_a
         assert claude_opt["status"] == "available"
         assert claude_opt["enabled"] is True and claude_opt["available"] is True
         assert claude_opt["reason"] is None
-        assert claude_opt["models"] == []
+        assert claude_opt["models"] == ["opus", "sonnet", "haiku", "fable"]       # EXA-T26: suggested, never required
         assert claude_opt["efforts"] == []
 
         exec_res = world.client.get("/gui/api/composer/executors", headers=world.headers)
@@ -167,7 +167,7 @@ def test_claude_ready_with_empty_models_is_selectable_in_both_lists_and_server_a
         executors = {row["executor_id"]: row for row in exec_res.json()["executors"]}
         assert "claude_cli" in executors
         assert executors["claude_cli"]["available"] is True
-        assert executors["claude_cli"]["models"] == []
+        assert executors["claude_cli"]["models"] == claude_opt["models"] and executors["claude_cli"]["own_model"] is True
         assert executors["claude_cli"]["efforts"] == []
 
         # Server accepts launching Claude without a model both in chat launch and office draft.
@@ -218,7 +218,7 @@ def test_office_draft_model_accepts_claude_without_models_and_omits_model_field(
         assert out["body"] == {"text": "I run a small bakery and need weekly menus", "executor_id": "claude_cli"}
         assert out["ready"] is True
         assert out["who"]["needsModel"] is False
-        assert out["who"]["models"] == []
+        assert out["who"]["models"] == ["opus", "sonnet", "haiku", "fable"]
     finally:
         world.client.close()
         world.services.runs.close()

@@ -144,7 +144,8 @@ export function acceptOffer(task) {
 
 // GUI5-T40: review by another app. The apps are [{id, label, models, available}] in the order of «Apps»; the author is
 // {executorId, model}. An app that is off never reviews. The author's own app reviews only with another model; any other
-// app uses its first model (an app with no model list uses its own default, except Copilot, which needs a model).
+// app uses its first model (an app with no model list uses its own default, except Copilot, which needs a model). EXA-T26: an app
+// that lists models and also has its own (`ownModel`) starts with its own, "".
 export function reviewChoices(apps, author) {
   const list = Array.isArray(apps) ? apps : [];
   const authorId = author?.executorId || "";
@@ -157,7 +158,8 @@ export function reviewChoices(apps, author) {
       const others = known.filter((model) => model !== authorModel);
       if (others.length) choices.push({ id: app.id, label: app.label || app.id, models: others, model: others[0] });
     } else if (known.length) {
-      choices.push({ id: app.id, label: app.label || app.id, models: known, model: known[0] });
+      const models = app.ownModel === true ? ["", ...known] : known;
+      choices.push({ id: app.id, label: app.label || app.id, models, model: models[0] });
     } else if (app.id !== "copilot_cli") {
       choices.push({ id: app.id, label: app.label || app.id, models: [], model: "" });
     }
@@ -866,13 +868,14 @@ const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@\/+-]{0,79}$/;
 export const validModelName = (value) => typeof value === "string" && MODEL_NAME.test(value) && !value.includes("..");
 
 // ctx: { executorId, models, efforts, variants, selected: { executorId, model, effort }, effortStates, effortRefused,
-// modelStates, modelRefused, available } for one app row. OFA-T17: an active app that gives no list of models uses its own: the
-// model is "" (sent as null) and says «App's default». Copilot is the exception: it always needs a model. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
+// modelStates, modelRefused, available, ownDefault } for one app row. OFA-T17: an active app that gives no list of models uses its
+// own: the model is "" (sent as null) and says «App's default». Copilot is the exception: it always needs a model. EXA-T26: with
+// `ownDefault` the app has a list and also its own model, which goes first and is the one a new chat starts with. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
 // {model: [levels the app refused]}. EXA-T20d: modelStates is {model: "checked" | "unverified"} and modelRefused is [models the
 // app refused in its version]; an app that sends modelStates (and has no grouped models) also takes a model the person types.
 function pickerContext(ctx) {
   const { executorId = "", models = [], efforts = [], variants = [], selected = {}, effortStates = {}, effortRefused = {},
-    modelStates = {}, modelRefused = [], available = false } = ctx || {};
+    modelStates = {}, modelRefused = [], available = false, ownDefault = false } = ctx || {};
   const grouped = Array.isArray(variants) && variants.length > 0;
   const mine = Boolean(executorId) && selected?.executorId === executorId;
   const list = Array.isArray(models) ? models : [];
@@ -880,17 +883,18 @@ function pickerContext(ctx) {
   const stateMap = modelStates && typeof modelStates === "object" ? modelStates : {};
   const refusedModels = Array.isArray(modelRefused) ? modelRefused : [];
   const allowOther = !grouped && Object.keys(stateMap).length > 0;
-  const ownModel = Boolean(executorId) && executorId !== "copilot_cli" && available === true && !grouped && list.length === 0;
+  const ownModel = Boolean(executorId) && executorId !== "copilot_cli" && available === true && !grouped && (ownDefault === true || list.length === 0);
+  const first = ownModel ? "" : list[0] || "";
   // A model the launch may send: one of the app's list, or (a person's typed name) one of a valid shape that was not refused.
   const usable = (model) => list.includes(model) || (ownModel && model === "") || (allowOther && validModelName(model) && !refusedModels.includes(model));
   return {
     grouped, mine, selected: selected || {}, variants: grouped ? variants : [],
     models: list, levels: orderEfforts(efforts),
     states: effortStates && typeof effortStates === "object" ? effortStates : {},
-    modelStates: stateMap, refusedModels, allowOther, ownModel, usable,
+    modelStates: stateMap, refusedModels, allowOther, ownModel, usable, first,
     refusedOf: (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []),
-    // The model the panel shows efforts for: the chosen one, or the app's first.
-    shown: (c) => (mine && usable(selected.model) ? selected.model : list[0] || ""),
+    // The model the panel shows efforts for: the chosen one, or the one the app starts with.
+    shown: () => (mine && usable(selected.model) ? selected.model : first),
     current: grouped && mine ? splitVariant(variants, selected.model) : null,
   };
 }
@@ -963,7 +967,7 @@ export function pickExecutorChoice(ctx, kind, value) {
   }
   const shown = c.shown(c);
   if (kind !== "effort" || (value !== "" && (!c.levels.includes(value) || c.refusedOf(shown).includes(value)))) return null;
-  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.models[0];
+  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.first;
   return model || c.ownModel ? { model: model || "", effort: value, done: true } : null;
 }
 
@@ -977,7 +981,7 @@ export function executorChoiceParts(ctx) {
     })();
     return item.level ? [item.base, effortLabel(item.level)] : [item.base];
   }
-  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.models[0];
+  const model = c.mine && c.usable(c.selected.model) ? c.selected.model : c.first;
   if (!model && !c.ownModel) return [];
   const name = model || t("new_session.app_model");
   if (!c.levels.length) return [name];

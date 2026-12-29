@@ -5,7 +5,7 @@
 // OFA-T19: the menu of who does the work (in the row of the box where the model goes) and what the summary asks before it starts.
 import { html } from "../vendor/htm-preact-standalone.module.js";
 import { Help, helpFor } from "./help.js";
-import { AUTO_EFFORTS, pickerListKeys } from "./model-picker-model.js";
+import { AUTO_EFFORTS, modelLabel, pickerListKeys } from "./model-picker-model.js";
 import { folderErrorText } from "./new-session-model.js";
 import { HAND_ROW, MODEL_ROW, isApp } from "./office-chat-model.js";
 import { routeHref } from "./route.js";
@@ -81,7 +81,7 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
       <select id="ns-who-model" value=${who.model} disabled=${disabled || !chosen.usable} ...${helpFor("chat.office", { scope: "office-who" })}
         onChange=${(event) => onModel(event.target.value)}>
         ${!chosen.needsModel && html`<option value="">${t("new_session.app_model")}</option>`}
-        ${chosen.models.map((model) => html`<option key=${model} value=${model}>${model}</option>`)}
+        ${chosen.models.map((model) => html`<option key=${model} value=${model}>${modelLabel(model)}</option>`)}
       </select></div>`}
     ${auto && who?.id === MODEL_ROW && html`<div class="ns-who-auto">
       <div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong><small>${t("model_picker.auto_description")}</small></div>
