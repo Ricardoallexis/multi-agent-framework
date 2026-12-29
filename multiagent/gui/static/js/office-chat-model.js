@@ -156,6 +156,15 @@ export function officeTurn(text, { conversation, choices, chosen = null, single 
   return found ? { ...found, request } : { ask: true, request };
 }
 
+// All that the person wrote for a job that is not started, for when they leave the page: the request and their other answers, each
+// with its name. What only the model proposed is not theirs.
+export function writtenSoFar(state) {
+  if (!["ask", "confirm"].includes(state.phase)) return state.pendingText;
+  const others = state.questions.filter((question) => question.source === "input" && question.key !== state.requestKey
+    && !state.pendingPrefill.includes(question.key) && String(state.answers[question.key] || "").trim());
+  return others.reduce((text, question) => joined(text, `${question.label}: ${state.answers[question.key]}`), requestOf(state));
+}
+
 // What the coordinator said last about the text of the person, without the line that only says that the summary is ready.
 export function lastAnswer(conversation) {
   const { messages, workflow } = conversation;
@@ -202,7 +211,8 @@ export function modelPlace({ mock = false, options = null, privacy = null, areaI
   const steps = promptSteps(routing);
   if (routing?.steps?.length && !steps.length) return "fixed";
   const provider = new Map((routing?.catalog_models || []).map((model) => [model.id, model.provider]));
-  const needs = steps.map((step) => (step.model ? [step.model] : step.model_options || []).map((id) => provider.get(id)).filter(Boolean));
+  // `fallback_model` is who takes over when the first one fails: the request goes there too.
+  const needs = steps.map((step) => [...(step.model ? [step.model] : step.model_options || []), step.fallback_model].map((id) => provider.get(id)).filter(Boolean));
   const can = needs.map((list) => list.filter((id) => ready.has(id)));
   if (!ready.size || needs.some((list, index) => list.length && !can[index].length)) return "";
   if (can.flat().some((id) => id !== "ollama")) return "internet";
@@ -224,14 +234,14 @@ export function whoRows({ options = null, privacy = null, areaId = null, areaNam
       : ownDevice ? t("new_session.office_start_own_device", { option: t("privacy.local_only") })
       : own && !APP_WHY[facts.get(item.id)?.reason] && item.reason && !item.selectable ? item.reason : own;
     return { id: item.id, label: item.label, usable: !why, why, link: refusal ? "privacy" : ownDevice || !why ? "" : "apps", models: item.models, needsModel,
-      quota: item.quota, ownDevice: !refusal && ownDevice };
+      quota: item.quota, ownDevice: !refusal && ownDevice, ready: !own };
   });
   const local = Boolean(areaId) && officeAreaPrivacy(privacy, areaId)?.data_class === "restricted";   // the text would leave the computer by hand
   return [
     { id: MODEL_ROW, label: t("new_session.office_who_" + shown), usable: Boolean(place), why: place ? "" : t("new_session.office_start_no_model"),
       link: place ? "" : "apps", models: [], needsModel: false, place },
     ...apps,
-    { id: HAND_ROW, label: t("new_session.office_who_hand"), usable: !local, why: local ? t("new_session.office_who_protected", area) : "", note: t("new_session.office_who_hand_note"),
+    { id: HAND_ROW, label: t("new_session.office_who_hand"), usable: !local, why: local ? t("new_session.office_who_hand_local", area) : "", note: t("new_session.office_who_hand_note"),
       link: local ? "privacy" : "", models: [], needsModel: false },
   ];
 }
@@ -268,12 +278,14 @@ const SUPPORT_WHY = { area_protected: ["protected", "privacy"], level_required: 
 // Whether the work can start, and if not why, in one place: the words, the button and launch() read it, so they never disagree.
 // { ready, checking, reason, link, retry, ask, who, untick }: `link` is a page that solves it, `retry` offers to check again, `ask` that
 // the permission is missing, `who` to choose another and `untick` to take back the tick. The first reason that holds is the one shown.
-export function startState({ row = null, area = "", reading = false, failed = false, nobody = false, unsent = false, previewing = false, previewError = null, routing = null, support = null,
+// `held` is the row of a ready app that this area or the tick keeps out: then that is the reason, not that nothing is ready.
+export function startState({ row = null, area = "", reading = false, failed = false, nobody = false, held = null, unsent = false, previewing = false, previewError = null, routing = null, support = null,
   mock = false, confirmReal = false, fileToolsMissing = false }) {
   const no = (reason, more = {}) => ({ ready: false, checking: false, reason, link: "", retry: false, ask: false, who: false, untick: false, ...more });
   const app = isApp(row?.id) ? row.label : "";
   if (!row && reading) return no(t("new_session.office_who_reading"), { checking: true });
   if (!row && failed) return no(t("new_session.office_who_failed"), { retry: true });
+  if (!row && nobody && held) return no(held.why, { link: held.link, who: true, untick: Boolean(held.ownDevice) });
   if (!row) return no(nobody ? t("new_session.office_who_none") : t("new_session.office_who_choose") + ".", { who: true, link: nobody ? "apps" : "" });
   if (unsent) return no(t("new_session.blocker_unsent_text"));
   if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), retry: failed });

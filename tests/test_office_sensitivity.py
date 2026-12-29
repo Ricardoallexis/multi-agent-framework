@@ -460,6 +460,24 @@ def test_gui_preview_treats_the_area_as_sensitive(world):
     assert chosen("demo__notices", sensitive=True) == "local_default"
 
 
+def test_gui_preview_names_the_model_that_takes_over(world):
+    start, tmp = world
+    services = start()
+    root = make_demo(tmp)
+    prefer_cloud(root, ("notices",))
+    flow = root / "areas" / "notices" / "workflows" / "spec_review.yaml"
+    flow.write_text(flow.read_text(encoding="utf-8").replace("preferred_model: cloud_fast", "preferred_model: local_default")
+                    .replace("fallback_model: null", "fallback_model: cloud_fast"), encoding="utf-8")
+    services.offices.import_folder(root, actor=ACTOR)
+
+    def step(mode=ExecutionMode.AUTO, sensitive=False):
+        return _routing_preview(services, "spec_review", "demo__notices", INPUTS, mode, sensitive)["steps"][0]
+
+    assert (step()["model"], step()["fallback_model"]) == ("local_default", "cloud_fast")      # the request goes there when the first one fails
+    assert step(sensitive=True)["fallback_model"] is None and step(ExecutionMode.LOCAL)["fallback_model"] is None
+    assert step(ExecutionMode.HUMAN_GUIDED)["fallback_model"] is None
+
+
 def test_privacy_note():
     note = PRIVACY_NOTE
     assert note == ("Passwords, keys and tokens: I will always ask you about them one at a time.",

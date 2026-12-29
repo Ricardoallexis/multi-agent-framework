@@ -798,7 +798,7 @@ KIT = r"""
 TWO_FLOWS = {**BAKERY, "inputs": {"menu/price_list": flow("Prepara la lista de precios."), "menu/weekly_menu": flow("Escribe los platos de la semana."),
                                   "orders/draft": BAKERY["inputs"]["orders/draft"]}}
 ADDED = "Lo sumé a tu pedido. Para pedir otra cosa, usa «＋» y «Empezar de nuevo»."
-CHECK_SUMMARY = "Revisa el resumen y toca «Empezar»."
+CHECK_SUMMARY = "Para seguir, usa los botones del resumen."
 UNCHANGED = "No cambié tu pedido. Escribe qué corregir, usa «Cambiar», o «＋» y «Empezar de nuevo» para pedir otra cosa."
 
 
@@ -937,7 +937,7 @@ def test_naming_an_area_of_two_jobs_asks_which_one_and_keeps_the_text():
 
 
 @needs_node
-@pytest.mark.parametrize("lang, line", [("es", CHECK_SUMMARY), ("en", "Check the summary and select “Start”.")])
+@pytest.mark.parametrize("lang, line", [("es", CHECK_SUMMARY), ("en", "To go on, use the buttons of the summary.")])
 def test_a_yes_in_the_summary_changes_nothing_and_starts_nothing(lang, line):
     out = kit(f"""
       await open(2, "#new/office/bakery", {{ lang: "{lang}" }});
@@ -1600,17 +1600,18 @@ def test_a_question_of_an_office_is_announced_and_gives_the_focus_back():
         await send("Hola, buenos días");
         await waitUntil(() => Boolean(named(button)), 5000, "the question " + button);
         await pause(60);
-        const role = allElements(root).find((node) => hasClass(node, "ns-msg") && allElements(node).includes(named(button))).getAttribute("role");
+        const card = allElements(root).find((node) => hasClass(node, "ns-msg") && allElements(node).includes(named(button)));
+        const role = card.getAttribute("role"), there = document.activeElement === card;
         active = named(button);
         click(named(button));
         await waitUntil(() => !box().disabled, 5000, "the box is free");
         await pause(300);
-        return [role, document.activeElement === box()];
+        return [role, there, document.activeElement === box()];
       };
       console.log(JSON.stringify({ cloud: await ask(() => reply(CLOUD), "No enviar"), sent: await ask((body) => reply(body.confirm_cloud ? NOTHING : CLOUD), "Enviar"),
         level: await ask(level, "Cancelar"), failed: await ask(level, t("office_level.question.normal")), secret: await ask(() => reply(SECRET), "Editar mensaje") }));
     """)
-    assert out == {"cloud": ["alert", True], "sent": ["alert", True], "level": ["alert", True], "failed": ["alert", True], "secret": ["alert", True]}
+    assert out == {name: ["alert", True, True] for name in ("cloud", "sent", "level", "failed", "secret")}
 
 
 @needs_node

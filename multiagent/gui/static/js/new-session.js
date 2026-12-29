@@ -58,7 +58,8 @@ import {
 } from "./new-session-model.js";
 import { AREA_TAG_ID, AREAS_ID, AreaTag, OfficeAreas, OfficeHeader } from "./office-chat.js";   // OFA-T17
 import { LaunchError, OfficeStart, OfficeSummary, WhoMenu } from "./office-chat.js";   // OFA-T19
-import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn } from "./office-chat-model.js";
+import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn,
+  writtenSoFar } from "./office-chat-model.js";
 import { HAND_ROW, MODEL_ROW, allowApps, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
   whoRows } from "./office-chat-model.js";   // OFA-T19
 import { startAppStep } from "./office-step.js";   // OFA-T19A
@@ -4055,6 +4056,8 @@ export function NewSession({ token, mock }) {
   const [selectedConnection, setSelectedConnection] = useState(null);
   const [sessionKind, setSessionKind] = useState(restored ? restored.sessionKind : startKind(officeId, officeArea));
   const [draft, setDraft] = useState(restored ? restored.draft : "");
+  const shownDraft = useRef("");
+  shownDraft.current = draft;
   const [project, setProject] = useState("");
   const [folder, setFolder] = useState(null);                        // GUI5-T26: the project folder of «Folder»
   const [recentFolders, setRecentFolders] = useState({ folders: null, error: null });   // GUI5-T27: «Recent folders»
@@ -4064,6 +4067,7 @@ export function NewSession({ token, mock }) {
   const resumeKind = useRef(null);                                  // GUI5-T27: the mode a resume asks for after its route
   const folderRestored = useRef(false);                             // GUI5-T27: the folder of before a reload, once
   const [followUpNotice, setFollowUpNotice] = useState(false);
+  const [waitingOffice, setWaitingOffice] = useState("");      // OFA-T19: the office that a text not sent is waiting for
   const [projects, setProjects] = useState([]);
   const [recentRuns, setRecentRuns] = useState({ runs: null, error: null });
   const [busy, setBusy] = useState(false);
@@ -4355,9 +4359,16 @@ export function NewSession({ token, mock }) {
       setOfficeLoading(false);
       return undefined;
     }
-    if (!officeList.offices.some((office) => office.id === officeId)) {
+    // The office is gone: what was written for it goes to the box of a new chat.
+    const officeGone = () => {
+      const waiting = consumeFollowUpDraft();
+      if (waiting?.officeId && waiting.officeId !== officeId) saveFollowUpDraft(waiting);
+      else saveFollowUpDraft({ followUpText: joined(waiting?.followUpText, shownDraft.current) });
       setUnknownOfficeNotice(true);
       navigate("new");
+    };
+    if (!officeList.offices.some((office) => office.id === officeId)) {
+      officeGone();
       return undefined;
     }
     let active = true;
@@ -4378,8 +4389,7 @@ export function NewSession({ token, mock }) {
       (failure) => {
         if (!active) return;
         if (failure?.status === 404 || failure?.details?.reason === "office_not_installed") {
-          setUnknownOfficeNotice(true);
-          navigate("new");
+          officeGone();
           return;
         }
         setOfficeError(asError(failure));
@@ -4495,7 +4505,7 @@ export function NewSession({ token, mock }) {
     if (!followUp) return;
     if (followUp.officeId && followUp.officeId !== officeId) {       // OFA-T19: the text of an office waits for that office
       saveFollowUpDraft(followUp);
-      if (!officeId) location.hash = officeHref(followUp.officeId);
+      if (!officeId) setWaitingOffice(followUp.officeId);              // «New chat» stays one, and says where that text is
       return;
     }
     followArea.current = followUp.officeArea ? { officeId, area: followUp.officeArea } : null;
@@ -4519,6 +4529,7 @@ export function NewSession({ token, mock }) {
     setDraft(followUp.followUpText || "");
     setProject(followUp.projectName || "");
     setFollowUpNotice(!officeId);
+    setWaitingOffice("");
     if (composer.current && !composer.current.disabled) composer.current.focus({ preventScroll: true });
   }, [runId, officeId]);
 
@@ -4676,14 +4687,21 @@ export function NewSession({ token, mock }) {
   // OFA-T17: a question that blocks the box of an office has to be seen, also when it adds nothing to the conversation or another one
   // was there. When it closes, the focus goes back to the box, now or when it is free again.
   const officeAsks = Boolean(officeId && (pendingCloud || pendingSecret || officeLevelQuestion || planDraft));
-  const officeAsked = useRef(false);
+  const officeAsked = useRef(false), askBox = useRef(null);
+  const holdAsk = (node) => { if (node) askBox.current = node; };
   useEffect(() => {
-    if (officeAsks) endMark.current?.scrollIntoView?.({ block: "nearest" });
+    if (officeAsks) {
+      endMark.current?.scrollIntoView?.({ block: "nearest" });
+      // The box that had the focus is off now: whoever was there goes to the question itself, never to its first button.
+      const at = document.activeElement;
+      if (!at || at === document.body || at === composer.current) askBox.current?.focus({ preventScroll: true });
+    }
     else if (officeAsked.current && officeId) {
       if (busy) sentInOffice.current = true;
       else composer.current?.focus({ preventScroll: true });
     }
     officeAsked.current = officeAsks;
+    askBox.current = null;
   }, [pendingCloud, pendingSecret, officeLevelQuestion, planDraft]);
   // OFA-T17: the summary grows once, when its preview arrives: «Start» must not end up under the box. Later changes do not scroll.
   // OFA-T19: with an app it also waits for whether the app can do it.
@@ -4823,7 +4841,7 @@ export function NewSession({ token, mock }) {
     : "";
   // OFA-T19: whether the work of an office can start, in one place: what the summary says, its buttons and the click read the same.
   const startWith = (answer) => startState({ row: whoRow, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
-    nobody: !whoList.some((row) => row.usable && row.id !== HAND_ROW), unsent: Boolean(draft.trim()), previewing, previewError,
+    nobody: !whoList.some((row) => row.usable && row.id !== HAND_ROW), held: whoList.find((row) => row.ready && !row.usable) || null, unsent: Boolean(draft.trim()), previewing, previewError,
     routing: preview?.routing || null, fileToolsMissing });
   const start = officeId && conv.phase === "confirm" ? startWith(appSupport) : null;
   const allowWhole = !ownRefusal(currentOfficePrivacy, whoAreaId);
@@ -4837,6 +4855,9 @@ export function NewSession({ token, mock }) {
     setConfirmReal(false);
   }
 
+  // The button that was used goes away with what it solved: the focus goes to the summary, never to another button.
+  const summaryFocus = () => confirmBox.current?.focus?.({ preventScroll: true });
+
   function checkWho() {
     if (composerOptions.error || currentOfficePrivacyState?.error || !byApp) {
       refreshConnections();
@@ -4849,13 +4870,13 @@ export function NewSession({ token, mock }) {
   // The click on «Allow» of the summary: it saves the permission and reads again what the app can do. «Start» stays for the person,
   // so the focus goes to the summary and never to that button.
   async function allowApp() {
-    const startKey = officeRouteKey.current, turn = startTurn.current;
+    const turn = startTurn.current;                                     // not the page: taking the area away keeps this conversation
     if (allowTurn.current === turn || busy || !start?.ask) return;      // a double click asks once
     allowTurn.current = turn;
     setAllowing(true);
     setAllowSaid("");
     const { payload, error } = await allowApps({ officeId, areaId: whoAreaId, whole: allowWhole, token, post: apiPost, get: apiGet });
-    if (replyIsStale(startKey) || turn !== startTurn.current) return;
+    if (!alive.current || turn !== startTurn.current) return;
     allowTurn.current = null;
     setAllowing(false);
     if (payload) setOfficePrivacy((current) => (current.officeId === officeId ? { officeId, data: payload, loading: false, error: null } : current));
@@ -4865,14 +4886,12 @@ export function NewSession({ token, mock }) {
       return;
     }
     setSupportRead((value) => value + 1);
-    confirmBox.current?.focus?.({ preventScroll: true });
+    summaryFocus();
   }
 
   // A link to the page that solves something takes the place of this one: what the person wrote comes back with them.
   function keepOfficeText() {
-    const current = store.current;
-    saveFollowUpDraft({ projectName: project, officeId, officeArea: whoAreaId || "",
-      followUpText: joined(current.phase === "confirm" ? requestOf(current) : current.pendingText, draft) });
+    saveFollowUpDraft({ projectName: project, officeId, officeArea: whoAreaId || "", followUpText: joined(writtenSoFar(store.current), draft) });
   }
 
   const settledCatalog = async () => {
@@ -5557,7 +5576,10 @@ export function NewSession({ token, mock }) {
   const simpleHome = currentMode() === "simple";
   const welcomeLists = html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} />`;
   const singleStart = simpleHome ? null : html`${folderStart}<${RecentConversations} recent=${recentRuns} simple=${false} />`;
-  const followUpLine = followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`;
+  const waitingName = waitingOffice && (officeList.offices.find((item) => item.id === waitingOffice)?.name || t("new_session.unnamed_office"));
+  const followUpLine = followUpNotice ? html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`
+    : waitingOffice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.office_text_waits", { office: waitingName })}
+      ${" "}<a href=${officeHref(waitingOffice)}>${t("new_session.office_text_open")}</a></p>`;
   const startRefusal = officeId && String(launchError?.code || "").startsWith("bundle_scan_") ? { refused: "new_session.office_start_scan" } : START_REFUSED;
   const singleFollowUp = simpleHome
     ? html`${followUpLine}<${WelcomeAfter} token=${token} disabled=${false} onPick=${(starter) => setDraft(starter.label)}>${welcomeLists}<//>`
@@ -5700,7 +5722,7 @@ export function NewSession({ token, mock }) {
   const decisions = html`
     ${planDraft && html`<${PlanDraftCard} token=${token} draft=${planDraft} catalog=${activeCatalog.entries}
       onSaved=${(href) => { setPlanDraft(null); location.hash = href; }} onCancel=${() => setPlanDraft(null)} />`}
-    ${officeLevelQuestion && html`<div class="ns-msg ns-bot notice" role=${officeId ? "alert" : "group"} aria-label=${t("new_session.privacy_question")}>
+    ${officeLevelQuestion && html`<div class="ns-msg ns-bot notice" ref=${holdAsk} tabindex="-1" role=${officeId ? "alert" : "group"} aria-label=${t("new_session.privacy_question")}>
       <p>${t("new_session.privacy_question_text", { area: officeLevelQuestion.areaName })}</p>
       <div class="actions">
         ${LEVEL_OPTIONS.map((option) => html`<button key=${option.value} type="button" class="btn secondary"
@@ -5731,7 +5753,7 @@ export function NewSession({ token, mock }) {
         <p>${t("new_session.source_folder_unavailable")}</p>
       </div>`}`;
   // These two are direct children of the page: a fragment that empties while other blocks go makes the next ones lose their place.
-  const cloudAsk = pendingCloud && html`<div class="ns-msg ns-bot" role=${officeId ? "alert" : "group"} aria-label=${t("new_session.cloud_send_confirmation")}>
+  const cloudAsk = pendingCloud && html`<div class="ns-msg ns-bot" ref=${holdAsk} tabindex="-1" role=${officeId ? "alert" : "group"} aria-label=${t("new_session.cloud_send_confirmation")}>
       <p>${t("new_session.send_text_to_cloud_model", { model: pendingCloud.interpretation.model })}</p>
       <div class="actions">
         <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.cloud_confirm")}
@@ -5741,7 +5763,7 @@ export function NewSession({ token, mock }) {
         <${Help} topic="chat.cloud_confirm" compact=${true} />
       </div>
     </div>`;
-  const secretAsk = pendingSecret && html`<div class="ns-msg ns-bot notice" role="alert" aria-label=${t("new_session.secret_review_required")}>
+  const secretAsk = pendingSecret && html`<div class="ns-msg ns-bot notice" ref=${holdAsk} tabindex="-1" role="alert" aria-label=${t("new_session.secret_review_required")}>
       <p>${t("new_session.secret_review_notice")}</p>
       <p><a href=${routeHref("approvals", pendingSecret.approvalId || undefined)}>${t("new_session.go_to_approvals")}</a></p>
       <div class="actions">
@@ -5758,7 +5780,7 @@ export function NewSession({ token, mock }) {
     line: start.who ? "" : startLine({ row: whoRow, area: whoAreaName }), asksReal: whoRow?.id === MODEL_ROW && whoRow.usable && !mock, confirmReal, setConfirmReal,
     chosen: Boolean(whoRow), starting: busy && starting.current, allowing, allowSaid, officeId, refused: startRefusal,
     onAllow: allowApp, onRefuse: () => setAllowSaid(t("new_session.office_allow_refused", { app: whoRow.label })),
-    onWho: () => setWhoAsked(true), onCheck: checkWho, onUntick: () => setSensitive(false), onLeave: keepOfficeText };
+    onWho: () => setWhoAsked(true), onCheck: () => { checkWho(); summaryFocus(); }, onUntick: () => { setSensitive(false); summaryFocus(); }, onLeave: keepOfficeText };
   const steps = html`
     ${conv.phase === "continue" && html`<${RunsList} runs=${runs} inOffice=${Boolean(officeId)} />`}
     ${question && html`<${QuestionCard} question=${question} n=${n} total=${total} disabled=${busy} onChoose=${(choice) => submit(choice)} />`}
@@ -5813,7 +5835,7 @@ export function NewSession({ token, mock }) {
       ${mock && html`<span class="ns-where-separator" aria-hidden="true"></span>
       <span>${t("new_session.test_run_no_cost")}</span>`}
     </div>`}
-    ${welcome && followUpNotice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`}
+    ${welcome && followUpLine}
     ${welcome && simpleMode && html`<${WelcomeAfter} token=${token} disabled=${busy} onPick=${(starter) => { typing(starter.label); composer.current?.focus?.(); }}>
       ${folderStart}<${RecentConversations} recent=${recentRuns} simple=${true} /><//>`}
     ${mock && currentMode() === "advanced" && html`<p class="muted small ns-mock-note">${t("new_session.mock_note")}</p>`}

@@ -498,6 +498,8 @@ def _routing_preview(services, workflow_id: str, bundle: str | None, inputs: dic
         model, effort, level, status, reasons = preferred, step.get("effort"), None, "catalog_default", []
         model_options = [model] if model in getattr(catalog, "models", {}) else []
         budget_scope = None
+        # Who takes over when the chosen model fails: the page must say it when that one is on the internet.
+        fallback = step.get("fallback_model") if execution_mode is ExecutionMode.AUTO and not sensitive and not profile_id else None
         if execution_mode is ExecutionMode.HUMAN_GUIDED:
             model, effort, status = None, None, "human_guided"
         elif router is not None and profile_id and profile is not None:
@@ -525,6 +527,7 @@ def _routing_preview(services, workflow_id: str, bundle: str | None, inputs: dic
                     if candidate.get("eligible") is True and candidate.get("model_id")
                 ))
                 budget_scope = decision.get("budget_scope")
+                fallback = next(iter(decision.get("fallback_models") or ()), None)
             except (TypeError, ValueError):
                 model, status = None, "selection_unavailable"
                 model_options = []
@@ -535,7 +538,7 @@ def _routing_preview(services, workflow_id: str, bundle: str | None, inputs: dic
                       "profile_id": profile_id, "mode": mode, "level": level, "model": model,
                       "effort": effort, "status": status, "reason_codes": reasons,
                       "model_options": model_options, "effort_options": list(EFFORT_LEVELS),
-                      "budget_scope": budget_scope,
+                      "budget_scope": budget_scope, "fallback_model": fallback,
                       "profile_options": [key for key, item in catalog.routing_profiles.items() if isinstance(item, dict) and item.get("enabled") is True],
                       "mode_options": ["supervised", "automatic", "single"],
                       "level_options": list(dict.fromkeys(catalog.model(key).level for key in model_options if catalog.model(key).level)),

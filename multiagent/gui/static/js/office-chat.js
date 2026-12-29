@@ -63,7 +63,7 @@ function PlaceLink({ link, officeId, scope, onLeave }) {
 export function WhoMenu({ rows, who = null, officeId, reading = false, failed = false, disabled = false, auto = null, onChoose, onModel, onRetry, onLeave }) {
   const links = [...new Set(rows.filter((row) => !row.usable && row.link).map((row) => row.link))];
   const chosen = rows.find((row) => row.id === who?.id);
-  const none = !reading && !failed && !rows.some((row) => row.usable && row.id !== HAND_ROW);
+  const none = !reading && !failed && !rows.some((row) => row.ready || (row.usable && row.id !== HAND_ROW));
   return html`<div class="ns-who-menu" onKeyDown=${pickerListKeys}>
     ${reading && html`<p class="ns-auto-note" role="status">${t("new_session.office_who_reading")}</p>`}
     ${failed && html`<p class="message error small" role="alert">${t("new_session.office_who_failed")}</p>`}

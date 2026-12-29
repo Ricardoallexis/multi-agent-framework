@@ -488,6 +488,15 @@ def unchanged_envelope(envelope: Mapping[str, Any]) -> dict[str, Any]:
 
 
 # -------- task result --------
+_FILE_ENDING = re.compile(r"\.[A-Za-z][A-Za-z0-9]{1,4}(?![A-Za-z0-9_.-])")
+
+
+def _holds_secret(question: Mapping[str, Any]) -> bool:
+    """Whether a question looks like it holds a secret. A long name of a file is not one: apps ask which file to use."""
+    text = canonical_json(question).decode("utf-8")
+    return any(kind != "long_token" or not _FILE_ENDING.match(text, end) for _, end, kind in _scan_secrets(text))
+
+
 def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -> dict[str, Any]:
     """Validate a submitted task result v1 and return it normalized and completed.
 
@@ -510,9 +519,8 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
         if field in data and data[field] != value:
             raise EnvelopeError(field, f"{field} {data[field]!r} does not match the task ({value!r})")
     # Nothing sent ([] or null) is no question at all; [] is kept only for questions that were sent and none could be read.
-    questions = normalize_questions(data["questions"]) if data.get("questions") else None
-    if questions is not None and _scan_secrets(canonical_json(questions).decode("utf-8")):
-        raise EnvelopeError("questions", "questions hold text that looks like a secret")
+    # A question that looks like it holds a secret is left out, never stored; the work of the app is not lost for it.
+    questions = [item for item in normalize_questions(data["questions"]) if not _holds_secret(item)] if data.get("questions") else None
     result = {
         "schema": TASK_RESULT_SCHEMA, **expected,
         "base_commit": _commit("base_commit", data.get("base_commit")),

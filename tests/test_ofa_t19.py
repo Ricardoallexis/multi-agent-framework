@@ -147,6 +147,7 @@ def test_a_protected_area_turns_the_apps_off_whatever_its_permission_says(level,
     """)
     assert words in out["why"]["codex_cli"] and "Menú" in out["why"]["codex_cli"] and out["link"] == "privacy"
     assert (out["why"]["hand"] == "") is hand                  # by hand the text also leaves an area that is «only on this computer»
+    assert hand or out["why"]["hand"] == "Menú es Solo local: aquí solo trabaja un modelo de este equipo."      # no app is in it, so none is named
     assert out["first"] is None                                # nobody is ready, and nothing is lowered to make it so
 
 
@@ -179,10 +180,13 @@ def test_a_connected_model_of_the_internet_does_not_make_a_local_job_ready():
       console.log(JSON.stringify({ local_job: place([gemini], routing(one("local_default"))), its_own: place([gemini], routing(one("gemini-4"))), local: place([gemini, local], routing(one("local_default"))),
         either: place([gemini, local], routing(one(null, ["local_default", "gemini-4"]))), kept: place([gemini, local], routing(one(null, ["local_default", "gemini-4"])), { localOnly: true }),
         unread: place([gemini], null), no_permission: place([gemini], null, { privacy: privacy("non_sensitive", false) }), nobody: place([], null),
-        without_model: place([], routing({ step_id: "f", function: "copy", status: "function" })), unknown: place([gemini], routing(one(null))) }));
+        without_model: place([], routing({ step_id: "f", function: "copy", status: "function" })), unknown: place([gemini], routing(one(null))),
+        takes_over: place([gemini, local], routing({ ...one("local_default"), fallback_model: "gemini-4" })), takes_over_off: place([local], routing({ ...one("local_default"), fallback_model: "gemini-4" })),
+        takes_over_kept: place([gemini, local], routing({ ...one("local_default"), fallback_model: "gemini-4" }), { localOnly: true }) }));
     """)
     assert out == {"local_job": "", "its_own": "internet", "local": "local", "either": "internet", "kept": "local", "unread": "internet", "no_permission": "",
-                   "nobody": "", "without_model": "fixed", "unknown": "internet"}
+                   "nobody": "", "without_model": "fixed", "unknown": "internet",
+                   "takes_over": "internet", "takes_over_off": "local", "takes_over_kept": "local"}       # who takes over gets the request too
 
 
 # --- the box says who does it --------------------------------------------------------------------------------------------
@@ -278,6 +282,9 @@ READY_WORDS = ["Todo listo", "Listo para", "Ready to", "All set", "Everything is
     ({"options": [CODEX]}, 'type("y queso"); await pause(60);', "Envía o borra lo que escribiste.", ["Empezar (off)", "Cambiar"]),
     ({"options": [CODEX], "preview_error": True}, "", "", ["Empezar (off)", "Cambiar"]),
     ({"options": [], "mock": False}, "", "No hay ninguna app ni modelo listos.", None),
+    ({"options": [CODEX], "levels": {"menu": None}, "mock": False}, "", "Menú todavía no tiene nivel de privacidad.", ["Elige quién lo hace", "Abrir Privacidad", "Cambiar"]),
+    ({"options": [CODEX], "levels": {"menu": "sensitive"}, "mock": False}, "", "En Menú, tus datos no salen a una app.", ["Elige quién lo hace", "Abrir Privacidad", "Cambiar"]),
+    ({"options": [CODEX], "levels": {"menu": "restricted"}, "mock": False}, "", "En Menú, tus datos no salen a una app.", ["Elige quién lo hace", "Abrir Privacidad", "Cambiar"]),
     ({"options": [OLLAMA], "mock": False}, "", "Marca la casilla para seguir.", ["Empezar (off)", "Cambiar"]),
 ])
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
@@ -344,6 +351,41 @@ def test_every_reason_has_one_sentence_and_when_nothing_prevents_it_it_is_ready(
         if name != "files":                                    # that sentence was there before: it names the setting that is missing
             assert "_" not in state["reason"], (name, state)
     assert all(out[name]["who"] for name in ("choose", "protected", "level", "unsupported", "long", "something_new", "two_steps", "two_steps_ask", "first_skipped"))
+
+
+@needs_node
+def test_a_ready_app_that_the_tick_keeps_out_is_not_said_to_be_missing():
+    out = kit("""
+      await open(2, "#new/office/bakery", { mode: "advanced", mock: false });
+      click(area("Menú")); await send("Sopa y pan"); await ready(); await settled();
+      await tickLocal(true); await settled();
+      const kept = [line(), buttons()];
+      click(chip()); await pause();
+      const listed = words(menu()).includes("No hay ninguna app ni modelo listos.");
+      click(chip()); await pause();
+      active = named("Quitar «Solo en este equipo (sin nube)»");
+      click(active); await pause(80);
+      const there = document.activeElement === summary();
+      await settled();
+      console.log(JSON.stringify({ kept, listed, there, who: whoName(), after: line() }));
+    """, options=[CODEX])
+    assert "ninguna app" not in out["kept"][0] and "Quitar «Solo en este equipo (sin nube)»" in out["kept"][1]
+    assert out["listed"] is False and out["there"] is True
+    assert out["who"] == "Codex" and "Todo listo" in out["after"]
+
+
+@needs_node
+def test_checking_again_keeps_the_focus_in_the_summary():
+    out = kit("""
+      await wants("Sopa y pan");
+      W.fail = {};
+      active = named("Comprobar otra vez");
+      click(active); await pause(80);
+      const there = document.activeElement === summary();
+      await canStart();
+      console.log(JSON.stringify([there, document.activeElement === summary()]));
+    """, options=[CODEX], fail={"app-step/support": {"network": True}})
+    assert out == [True, True]
 
 
 # --- starting --------------------------------------------------------------------------------------------------------------
@@ -625,6 +667,22 @@ def test_a_permission_that_is_not_saved_says_so_and_sends_nothing(fail, during, 
     assert words in out["text"] and out["runs"] == 0 and out["off"] is False
 
 
+@needs_node
+def test_taking_the_area_away_while_the_permission_is_saved_does_not_stop_the_summary():
+    out = kit("""
+      let first; W.slow = { "/privacy/cloud": { method: "POST", until: new Promise((resolve) => { first = resolve; }) } };
+      await open(1, "#new/office/bakery/menu"); await send("Sopa y pan"); await ready(); await settled();
+      click(named("Permitir en esta oficina")); await pause(60);
+      const saving = words(byClass("ns-allow-said"));
+      click(allElements(tag()).find((item) => item.localName === "button"));
+      await waitUntil(() => location.hash === "#new/office/bakery", 5000, "the whole office"); await pause(150);
+      first(); await pause(300);
+      console.log(JSON.stringify({ saving, stuck: /Guardando/.test(words(root)), off: Boolean(named("Permitir en esta oficina")?.disabled), allowed: W.allowed, summary: Boolean(summary()) }));
+    """, options=[CODEX], allowed=False)
+    assert out["saving"].startswith("Guardando") and out["allowed"] is True
+    assert out["stuck"] is False and out["off"] is False
+
+
 # --- coming back ------------------------------------------------------------------------------------------------------------
 
 THREAD_MODEL = json.dumps((JS / "thread-model.js").as_uri())
@@ -639,12 +697,39 @@ def test_a_text_comes_back_to_its_office_and_its_area(mode, area_, tag):
       window.localStorage.getItem = storage.getItem = (key) => (/mode/.test(key) ? "single" : null);
       saveFollowUpDraft({{ fromRunId: "r", projectName: "Panadería Luz", followUpText: "Las entregas del martes", officeId: "bakery", officeArea: {json.dumps(area_)} }});
       mount("#new", {{ mode: {json.dumps(mode)} }});
-      await waitUntil(() => location.hash === "#new/office/bakery" && allByClass("ns-area-what").length === 2, 5000, "its office");
+      const link = () => allElements(root).find((item) => item.localName === "a" && item.getAttribute("href") === "#new/office/bakery" && words(item) === "Abrir esa oficina");
+      await waitUntil(() => link() && words(root).includes("Panadería Luz"), 5000, "where the text waits"); await pause(120);
+      const here = [location.hash, box()?.value || ""];
+      location.hash = link().getAttribute("href");
+      await waitUntil(() => allByClass("ns-area-what").length === 2, 5000, "its office");
       await pause(120);
+      if (here[0] !== "#new" || here[1]) throw new Error("a new chat stays one: " + here);
       const back = {{ box: box().value, tag: tag() ? tagName() : "", note: words(root).includes(t("new_session.follow_up_ready")), left: consumeFollowUpDraft(), runs: posts("/gui/api/runs").length }};
       console.log(JSON.stringify(back));
     """, options=[CODEX])
     assert out == {"box": "Las entregas del martes", "tag": tag, "note": False, "left": None, "runs": 0}
+
+
+@needs_node
+def test_what_was_written_for_an_office_that_is_gone_goes_to_a_new_chat():
+    out = kit(ELSEWHERE + f"""
+      const {{ saveFollowUpDraft, consumeFollowUpDraft }} = await import({THREAD_MODEL});
+      saveFollowUpDraft({{ fromRunId: "r", projectName: "Panadería Luz", followUpText: "Las entregas del martes", officeId: "gone", officeArea: "" }});
+      mount("#new/office/gone", {{ mode: "advanced" }});
+      await waitUntil(() => location.hash === "#new" && box(), 5000, "a new chat"); await pause(200);
+      console.log(JSON.stringify([box().value, words(root).includes(t("new_session.office_unavailable")), consumeFollowUpDraft()]));
+    """)
+    assert out == ["Las entregas del martes", True, None]
+
+
+@needs_node
+def test_leaving_in_the_middle_of_the_questions_keeps_the_answers():
+    out = node("""
+      const question = (key, label) => ({ key, label, source: "input" }), questions = [question("topic", "Tema"), question("tone", "Tono"), question("size", "Tamaño"), { key: "project", label: "Proyecto", source: "project" }];
+      const state = { phase: "ask", requestKey: "topic", request: "", pendingText: "", questions, pendingPrefill: ["size"], answers: { topic: "Sopa y pan", tone: "Cercano", size: "Largo", project: "Panadería" } };
+      console.log(JSON.stringify([o.writtenSoFar(state), o.writtenSoFar({ ...state, phase: "confirm", pendingPrefill: [] }), o.writtenSoFar({ ...state, phase: "choose", pendingText: "Algo" })]));
+    """)
+    assert out == ["Sopa y pan\nTono: Cercano", "Sopa y pan\nTono: Cercano\nTamaño: Largo", "Algo"]
 
 
 @needs_node

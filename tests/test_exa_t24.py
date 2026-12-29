@@ -144,14 +144,26 @@ def test_only_chat_tasks_receive_question_instructions(world, executor_id):
     assert "never ask for passwords" not in prompt("ordinary-task")
 
 
-def test_a_secret_inside_a_question_is_rejected_by_the_result_gate(world):
+def test_a_question_with_a_secret_is_left_out_and_the_answer_stays(world):
     secret = "sk-FAKEsynthetic0123456789ABCDEFGH"
     question = {**QUESTION, "question": f"Use {secret}?"}
-    world.fake_cli.set("claude", stdout=claude_out(json.dumps(_result(questions=[question]))))
+    world.fake_cli.set("claude", stdout=claude_out(json.dumps(_result(questions=[question, QUESTION]))))
     response = post_launch(world, launch_body("claude_cli"))
     assert response.status_code == 200, response.text
     task_id = response.json()["task_id"]
-    assert response.json()["launch"]["outcome"] == "failed"
+    assert response.json()["launch"]["outcome"] != "failed"
     shown = world.client.get("/gui/api/tasks/" + task_id, headers=world.auth)
-    assert shown.status_code == 200 and shown.json()["result"] is None
-    assert secret not in json.dumps(world.services.tasks.events(task_id=task_id))
+    result = shown.json()["result"]
+    assert shown.status_code == 200 and result["summary"] and [item["question"] for item in result["questions"]] == [QUESTION["question"]]
+    assert secret not in json.dumps(result) and secret not in json.dumps(world.services.tasks.events(task_id=task_id))
+
+
+@pytest.mark.parametrize("label, kept", [
+    ("Presupuesto_2026_cocina_v3_final.xlsx", True), ("Contrato_arrendamiento_Lopez_2026_firmado.pdf", True),
+    ("Screenshot_20261220-101532_WhatsApp.png", True), ("Factura_A00123_Proveedor_Luz_Dic2026.pdf", True),
+    ("sk-FAKEsynthetic0123456789ABCDEFGH", False), ("sk-FAKEsynthetic0123456789ABCDEFGH.txt", False), ("aB3dE6gH9jK2mN5pQ8sT1vW4xY7zC0fG", False),
+])
+def test_the_name_of_a_file_in_a_question_is_not_a_secret(label, kept):
+    question = {**QUESTION, "options": [{"label": label, "description": ""}, {"label": "Otro", "description": ""}]}
+    result = _validate(_result(questions=[question]))
+    assert [item["options"][0]["label"] for item in result["questions"]] == ([label] if kept else [])
