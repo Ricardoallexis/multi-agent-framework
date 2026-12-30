@@ -142,7 +142,7 @@ def test_test_models_badge_has_honest_localized_help():
     assert '"shell.mock_badge": "Prueba"' in es
     assert "no model calls" not in en.lower() and "sin llamadas a modelos" not in es.lower()
     for text in (en, es):
-        for app in ("Codex", "Copilot", "Claude", "agy"):
+        for app in ("Codex", "Copilot", "Claude", "Antigravity"):
             assert app in text
 
 

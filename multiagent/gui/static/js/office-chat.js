@@ -92,7 +92,8 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
       <div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong><small>${t("model_picker.auto_description")}</small></div>
         <button type="button" class=${"switch" + (auto.on ? " on" : "")} role="switch" aria-checked=${auto.on ? "true" : "false"} disabled=${disabled}
           aria-label=${t("model_picker.auto")} ...${helpFor("chat.office", { scope: "office-who" })} onClick=${() => auto.onAuto(!auto.on)}></button></div>
-      ${auto.on && html`<div class="ns-auto-efforts" role="group" aria-label=${t("model_picker.effort")}>
+      ${auto.on && html`<p class="ns-effort-help">${t("new_session.effort_help")}</p>
+      <div class="ns-auto-efforts" role="group" aria-label=${t("model_picker.effort")}>
         ${AUTO_EFFORTS.map((value) => html`<button key=${value} type="button" class=${auto.effort === value ? "active" : ""} disabled=${disabled}
           aria-pressed=${auto.effort === value ? "true" : "false"} ...${helpFor("chat.office", { scope: "office-who" })}
           onClick=${() => auto.onEffort(value)}>${t("model_picker.effort_" + value)}</button>`)}</div>`}

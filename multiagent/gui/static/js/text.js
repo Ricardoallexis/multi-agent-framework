@@ -158,7 +158,7 @@ function describeError(error, refused) {
   const plain = (text) => ({ text, detail: "", joined: text });
   const details = error?.details || {};
   const executor = ({ codex_cli: "Codex", claude_cli: "Claude", copilot_cli: "Copilot",
-    antigravity_cli: "Antigravity (agy)" })[details.executor_id] || details.executor_id || t("new_session.executor");
+    antigravity_cli: "Antigravity" })[details.executor_id] || details.executor_id || t("new_session.executor");
   if (error?.code === "executable_not_found" || (details.reason === "executor_unavailable" && details.code === "executable_not_found")) {
     return plain(t("new_session.executor_not_found", { executor }));
   }

@@ -76,9 +76,9 @@ def test_popover_bar_names_in_spanish_include_window_and_reset():
       console.log(JSON.stringify({ copilot: m.barAria(rows.copilot_cli, rows.copilot_cli.bars[0]),
         agy: m.barAria(rows.antigravity_cli, rows.antigravity_cli.bars[0]), aria: m.rowAria(rows.copilot_cli) }));
     """)
-    assert out["copilot"] == "Copilot CLI, Mes: 72 % usado, se reinicia a las 21:00"
-    assert out["agy"] == "Antigravity (agy), Gemini, Cinco horas: 100 % usado"
-    assert out["aria"] == "Copilot CLI: 72 % usado (queda 28 %)"
+    assert out["copilot"] == "Copilot, Mes: 72 % usado, se reinicia a las 21:00"
+    assert out["agy"] == "Antigravity, Gemini, Cinco horas: 100 % usado"
+    assert out["aria"] == "Copilot: 72 % usado (queda 28 %)"
 
 
 @needs_node
@@ -88,8 +88,8 @@ def test_popover_bar_names_follow_the_active_language():
       console.log(JSON.stringify({ copilot: m.barAria(rows.copilot_cli, rows.copilot_cli.bars[0]),
         agy: m.barAria(rows.antigravity_cli, rows.antigravity_cli.bars[0]) }));
     """, lang="en-US")
-    assert out["copilot"] == "Copilot CLI, Month: 72 % used, resets at 21:00"
-    assert out["agy"] == "Antigravity (agy), Gemini, Five hours: 100 % used"
+    assert out["copilot"] == "Copilot, Month: 72 % used, resets at 21:00"
+    assert out["agy"] == "Antigravity, Gemini, Five hours: 100 % used"
 
 
 @needs_node
@@ -99,7 +99,7 @@ def test_rows_carry_the_app_id_and_the_name_is_resolved_when_painting():
       console.log(JSON.stringify({ keys: Object.keys(row).sort(), name: m.appName(row.id), unknown: m.appName("zzz"),
         officeApi: Object.keys(m).filter((key) => /office|filter/i.test(key)) }));
     """)
-    assert "name" not in out["keys"] and out["name"] == "Copilot CLI" and out["unknown"] == "zzz"
+    assert "name" not in out["keys"] and out["name"] == "Copilot" and out["unknown"] == "zzz"
     assert out["officeApi"] == []      # no filter by office until the scene names the real app of each seat
 
 
@@ -141,7 +141,7 @@ def test_slot_mounts_the_chip_and_the_chip_only_reads():
     chip = (JS / "limits-chip.js").read_text(encoding="utf-8")
     assert chip.count('readRenewing("/gui/api/connections"') == 1 and "apiGet" not in chip and 'navigate("usage")' in chip
     model_imports = re.findall(r'from "(\./[^"]+)"', (JS / "limits-chip-model.js").read_text(encoding="utf-8"))
-    assert sorted(model_imports) == ["./i18n.js", "./quota-text.js"]
+    assert sorted(model_imports) == ["./app-names.js", "./i18n.js", "./quota-text.js"]     # USO-T19: the one map of names
 
 
 # --- UX-T35: one ring per app ----------------------------------------------------------------------------------------------------
@@ -162,12 +162,12 @@ def test_a_ring_is_the_worst_window_of_its_app_and_in_antigravity_the_group_with
       }));
     """)
     assert out["codex"] == {"used": 100, "limitReached": True, "full": [True, False],     # the week still has room: only the five hours are red
-                            "aria": "Codex CLI: 100 % usado (queda 0 %). Límite alcanzado"}
+                            "aria": "Codex: 100 % usado (queda 0 %). Límite alcanzado"}
     assert out["oneGroup"]["used"] == 34 and out["oneGroup"]["limitReached"] is False      # Gemini can still work
     assert out["oneGroup"]["full"] == [False, False, True, False]
     assert out["bothGroups"]["used"] == 100 and out["bothGroups"]["limitReached"] is True
     assert out["paused"]["used"] == 96 and out["paused"]["limitReached"] is True and out["paused"]["full"] == [True]
-    assert out["empty"] == {"used": 0, "limitReached": False, "full": [False], "aria": "Claude CLI: 0 % usado (queda 100 %)"}
+    assert out["empty"] == {"used": 0, "limitReached": False, "full": [False], "aria": "Claude: 0 % usado (queda 100 %)"}
 
 
 @needs_node
@@ -192,12 +192,13 @@ def test_the_chip_draws_one_ring_per_app_with_no_percent_in_sight(lang):
         {"id": "claude_cli", "quota": {"windows": [{"window": "five_hour", "used_percent": 86}]}},
         {"id": "copilot_cli", "quota": {"windows": [{"window": "monthly", "used_percent": 0.4}]}},
         {"id": "antigravity_cli", "quota": None}])
-    assert out["text"] == ("Usage limits" if lang == "en" else "Límites de uso")          # the figures are for screen readers and «Usage»
+    # USO-T19: each ring has the name of its app beside it; the figures are for screen readers and «Usage»
+    assert out["text"] == ("Usage limits" if lang == "en" else "Límites de uso") + "CodexClaudeCopilot"
     assert [ring["app"] for ring in out["rings"]] == ["codex_cli", "claude_cli", "copilot_cli"]      # an app with no figure has no ring
     assert [ring["full"] for ring in out["rings"]] == [True, False, False] == [ring["mark"] for ring in out["rings"]]
     assert [ring["dash"] for ring in out["rings"]] == ["100 100", "86 100", "2 100"]                 # what was used is always seen
     assert all(ring["role"] == "img" and ring["name"] == ring["title"] for ring in out["rings"])
-    assert out["rings"][1]["name"] == ("Claude CLI: 86 % used (14 % left)" if lang == "en" else "Claude CLI: 86 % usado (queda 14 %)")
+    assert out["rings"][1]["name"] == ("Claude: 86 % used (14 % left)" if lang == "en" else "Claude: 86 % usado (queda 14 %)")
     assert out["listed"] == [["codex_cli", "true", None], ["claude_cli", "true", None], ["copilot_cli", "true", None]]
 
 
@@ -282,7 +283,6 @@ def test_dictionaries_have_the_same_keys_and_are_loaded():
     assert "limitsChipEn" in i18n and "limitsChipEs" in i18n
     used = set(re.findall(r't\("(limits\.[\w.]+)"', "".join((JS / n).read_text(encoding="utf-8")
                                                           for n in ("limits-chip.js", "limits-chip-model.js"))))
-    used |= {f"limits.app_{name}" for name in ("claude", "codex", "copilot", "agy")}
     assert used <= set(keys["en"])
 
 
@@ -336,7 +336,7 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
                                encoding="utf-8", timeout=60, env={**os.environ, "TZ": "UTC"})
     assert completed.returncode == 0, completed.stderr
     out = json.loads(completed.stdout)
-    assert out["en"]["barVal"] == out["en"]["simpleVal"] == "Copilot CLI: 72 % used (28 % left)"             # the standing rule
-    assert out["es"]["barVal"] == out["es"]["simpleVal"] == "Copilot CLI: 72 % usado (queda 28 %)"
-    assert out["en"]["rowVal"] == out["en"]["simpleRowVal"] == "Copilot CLI"
-    assert out["es"]["rowVal"] == out["es"]["simpleRowVal"] == "Copilot CLI"
+    assert out["en"]["barVal"] == out["en"]["simpleVal"] == "Copilot: 72 % used (28 % left)"             # the standing rule
+    assert out["es"]["barVal"] == out["es"]["simpleVal"] == "Copilot: 72 % usado (queda 28 %)"
+    assert out["en"]["rowVal"] == out["en"]["simpleRowVal"] == "Copilot"
+    assert out["es"]["rowVal"] == out["es"]["simpleRowVal"] == "Copilot"

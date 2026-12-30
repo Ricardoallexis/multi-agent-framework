@@ -272,7 +272,7 @@ def test_advanced_mode_keeps_its_bar_more_and_footer():
     assert "Projects" in [item["name"] for item in out["nav"]]
     assert out["footerTools"] is True and out["footerRow"] is False
     assert out["footerControls"][1:] == ["Settings", "Help", "Quick guide"]
-    assert out["chip"] == {"title": "Usage limits", "rings": ["Copilot CLI: 62 % used (38 % left)"]}      # UX-T35: a ring; its name says what is left
+    assert out["chip"] == {"title": "Usage limits", "rings": ["Copilot: 62 % used (38 % left)"]}      # UX-T35: a ring; its name says what is left
     assert out["conn"]["visible"] is None and out["conn"]["all"] == "Connected"
 
 
@@ -329,7 +329,7 @@ def test_more_tools_of_customize_open_packages_tasks_floor_plan_and_work_at_once
                                                      ("es", "62 % usado (queda 38 %)", "Límites de uso")])
 def test_the_simple_chip_has_its_name_and_a_ring_and_no_ring_without_data(lang, value, name):
     out = run_scene(_draw("simple") + "console.log(JSON.stringify(facts()));", lang=lang)
-    assert out["chip"] == {"title": name, "rings": ["Copilot CLI: " + value]}      # UX-T35: the figure is the name of the ring
+    assert out["chip"] == {"title": name, "rings": ["Copilot: " + value]}      # UX-T35: the figure is the name of the ring
     empty = run_scene(_draw("simple") + "console.log(JSON.stringify(facts()));", lang=lang, connections=NO_QUOTA)
     assert empty["chip"] == {"title": name, "rings": []}
 

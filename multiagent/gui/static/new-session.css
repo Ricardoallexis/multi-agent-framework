@@ -507,6 +507,7 @@
 .ns-auto-switch-row > div { min-width: 0; }
 .ns-auto-switch-row small { display: block; margin-top: 4px; color: var(--muted); }
 .ns-auto-on p { margin: 12px 0 4px; }
+.ns-auto-on .ns-effort-help, .ns-who-auto .ns-effort-help { margin: 4px 0; }
 .ns-auto-efforts { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .ns-auto-efforts button { flex: 1; min-width: 0; min-height: var(--target); border: 1px solid var(--line); border-radius: 8px;
   background: var(--panel); color: var(--text); cursor: pointer; }

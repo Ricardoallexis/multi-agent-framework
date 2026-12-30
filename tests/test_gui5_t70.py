@@ -392,7 +392,7 @@ def test_a_paused_app_is_told_as_paused_by_the_panel_and_by_a_typed_request(lang
         assert text.startswith(paused) and turn_on not in text, text
     for text in out["off"].values():
         assert turn_on in text and paused not in text, text
-    assert out["other"].startswith(paused) and "Antigravity (agy)" in out["other"]
+    assert out["other"].startswith(paused) and "Antigravity" in out["other"]
     assert out["posts"] == 0
 
 
@@ -524,8 +524,8 @@ def test_agy_has_one_name_in_the_whole_chat():
         context: allByClass(root, "ns-chat-context-app").map((node) => node.textContent) }));
       render(null, root);
     """)
-    assert out["line"].startswith("Antigravity (agy) está revisando…")
-    assert out["now"] == "Trabaja ahora: Antigravity (agy)" and "Antigravity (agy)" in out["context"]
+    assert out["line"].startswith("Antigravity está revisando…")     # USO-T19: the app, not its command
+    assert out["now"] == "Trabaja ahora: Antigravity" and "Antigravity" in out["context"]
 
 
 def test_the_words_of_the_chat_are_the_words_of_settings():
@@ -533,9 +533,9 @@ def test_the_words_of_the_chat_are_the_words_of_settings():
     assert en["new_session.report.title"] == "App report" and es["new_session.report.title"] == "Informe de la app"
     assert not [key for key, text in es.items() if re.search(r"\bcupos?\b", text, re.I)]
     for key in ("new_session.chain_quota_whole_chain", "new_session.chain_quota_accepted", "new_session.chain_quota_scope_note"):
-        assert "lo que agy haga después en esta misma revisión" in es[key], key
-        assert "what agy does later in this same review" in en[key], key
-    for found, words in ((en, r"\bchain\b|agy steps"), (es, r"\bcadena\b|pasos de agy")):
+        assert "lo que Antigravity haga después en esta misma revisión" in es[key], key
+        assert "what Antigravity does later in this same review" in en[key], key
+    for found, words in ((en, r"\bchain\b|\bagy\b"), (es, r"\bcadena\b|\bagy\b")):
         assert not [key for key in found if key.startswith("new_session.chain_") and re.search(words, found[key], re.I)]
     for key in en:
         assert sorted(re.findall(r"\{(\w+)\}", en[key])) == sorted(re.findall(r"\{(\w+)\}", es[key])), key
@@ -555,8 +555,8 @@ def test_the_limits_chip_names_the_windows_and_groups_as_the_rest_of_the_page():
       const lines = q.formatQuotaLines({ windows }, { remaining: true });
       console.log(JSON.stringify({ aria, lines, group: q.groupLabel("Gemini Models"), model: q.groupLabel("Gemini 4 Argon") }));
     """)
-    assert out["aria"] == ["Antigravity (agy), Modelos de Gemini, Cinco horas: 20 % usado", "Antigravity (agy), Modelos de Gemini, Semana: 30 % usado",
-                           "Antigravity (agy), Modelos de Claude y GPT, Semana por modelo: 40 % usado", "Antigravity (agy), Mes: 50 % usado"]
+    assert out["aria"] == ["Antigravity, Modelos de Gemini, Cinco horas: 20 % usado", "Antigravity, Modelos de Gemini, Semana: 30 % usado",
+                           "Antigravity, Modelos de Claude y GPT, Semana por modelo: 40 % usado", "Antigravity, Mes: 50 % usado"]
     assert out["group"] == "Modelos de Gemini" and out["model"] == "Gemini 4 Argon"
     for name in ("Cinco horas", "Semana por modelo", "Mes"):
         assert any(name in line for line in out["lines"]), name

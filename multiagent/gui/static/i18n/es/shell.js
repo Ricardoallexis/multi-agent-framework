@@ -5,7 +5,7 @@ export default {
   "shell.menu": "Menú",
   "shell.instance_label_name": "Esta instancia se llama «{label}».",
   "shell.mock_badge": "Prueba",
-  "shell.mock_title": "Los modelos del framework usan resultados de prueba. Las apps como Codex, Copilot, Claude y agy se ejecutan de verdad y usan su cupo.",
+  "shell.mock_title": "Los modelos del framework usan resultados de prueba. Las apps como Codex, Copilot, Claude y Antigravity se ejecutan de verdad y usan su cupo.",
   "shell.nav_label": "Sesiones y ejecuciones",
   "shell.customize": "Ajustes",
   "shell.help": "Ayuda",
@@ -587,7 +587,7 @@ export default {
     "hint": "Revisa la app, el modelo, el esfuerzo y la cuota antes de aprobar.",
     "more": [
       "Enviar lanza con lo que ves en «Dónde»: app, modelo, esfuerzo, cuota y carpeta. Tu envío es la aprobación.",
-      "El esfuerzo se elige una vez. Vale para todas las apps y modelos hasta que lo cambies; un modelo que no tiene ese nivel usa el más cercano hacia abajo.",
+      "El modelo es quién responde; el esfuerzo, cuánto piensa antes: más es más lento y gasta más. El esfuerzo se elige una vez para todas las apps y modelos; si uno no tiene ese nivel, usa el más cercano hacia abajo.",
       "Solo pide confirmar si la tarea puede editar la carpeta, si la cuota está casi agotada o si la app trae un aviso de cuota. Antigravity respeta además su interruptor, el uso de créditos desactivado y sus pisos de cuota.",
       "El chat muestra el tiempo y el estado mientras la app trabaja; en modo avanzado, los detalles técnicos enlazan su sesión."
     ]
@@ -759,9 +759,9 @@ export default {
   },
   "help.chat.folder_sessions": {
     "title": "Lo hecho en esta carpeta",
-    "hint": "Pulsa una para abrirla: una sesión de CLI se abre en Sesiones y una ejecución, en su hilo.",
+    "hint": "Pulsa una para abrirla: la sesión de una app se abre en Sesiones y una ejecución, en su hilo.",
     "more": [
-      "Muestra las sesiones de CLI que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
+      "Muestra las sesiones de apps que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
       "Aquí solo aparecen las más recientes.",
       "Abrirla no la retoma ni la cambia.",
       "«Ver tareas de la carpeta» abre los grupos de tareas lanzados en esta carpeta, para aprobar sus tareas o pedir cambios."
@@ -833,22 +833,22 @@ export default {
     ]
   },
   "help.customize.chain_quota_warning": {
-    "title": "Revisión por otra app: aviso de cuota de agy",
-    "hint": "Qué pasa si a Antigravity (agy) le queda poca cuota durante una revisión que confirmaste.",
+    "title": "Revisión por otra app: aviso de cuota de Antigravity",
+    "hint": "Qué pasa si a Antigravity le queda poca cuota durante una revisión que confirmaste.",
     "more": [
       "Una revisión va por pasos: otra app revisa el trabajo y la que lo hizo resume la revisión y, si lo pediste, aplica los cambios.",
       "Preguntar en el chat (recomendada): se detiene y ofrece «Aceptar el aviso y seguir» solo para ese paso. Con «Continuidad» automática y menos del 10 %, un paso posterior puede pasar sin preguntar a otra app permitida.",
-      "Seguir sin preguntar: confirmar la revisión acepta también los avisos de agy de sus pasos, con menos del 15 % o del 10 % de cuota. La confirmación lo dice.",
-      "Solo el aviso de agy: los límites de las demás apps, los permisos de carpeta y los secretos no cambian, y al 0 % siempre se detiene. Se guarda en el servidor y vale en todos los navegadores."
+      "Seguir sin preguntar: confirmar la revisión acepta también los avisos de Antigravity de sus pasos, con menos del 15 % o del 10 % de cuota. La confirmación lo dice.",
+      "Solo ese aviso: los límites de las demás apps, los permisos de carpeta y los secretos no cambian, y al 0 % siempre se detiene. Se guarda en el servidor y vale en todos los navegadores."
     ]
   },
   "help.customize.chain_quota_accept_scope": {
     "title": "Revisión por otra app: aceptar con menos del 10 %",
-    "hint": "Hasta dónde llega tu aceptación de un aviso de cuota de agy con menos del 10 % en una revisión.",
+    "hint": "Hasta dónde llega tu aceptación de un aviso de cuota de Antigravity con menos del 10 % en una revisión.",
     "more": [
-      "Solo ese paso (recomendada, la de siempre): si a agy le toca otro paso después, la revisión se detiene mientras dure la pausa.",
-      "También lo que agy haga después: vale mientras esa revisión siga, con la misma pausa y la misma cuota de agy (Gemini, o Claude y GPT). Cada revisión conserva lo elegido al confirmarla.",
-      "Nunca despierta las demás tareas de agy en espera y al 0 % siempre se detiene. «Continuidad» (en «Uso»), que decide qué hacer cuando una app llega a su límite, no cambia.",
+      "Solo ese paso (recomendada, la de siempre): si a Antigravity le toca otro paso después, la revisión se detiene mientras dure la pausa.",
+      "También lo que Antigravity haga después: vale mientras esa revisión siga, con la misma pausa y la misma cuota de Antigravity (Gemini, o Claude y GPT). Cada revisión conserva lo elegido al confirmarla.",
+      "Nunca despierta las demás tareas de Antigravity en espera y al 0 % siempre se detiene. «Continuidad» (en «Uso»), que decide qué hacer cuando una app llega a su límite, no cambia.",
       "Es un ajuste del servidor: vale en todos los navegadores."
     ]
   },

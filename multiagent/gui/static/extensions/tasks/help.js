@@ -30,7 +30,7 @@ export const HELP = {
     "title": "Task groups",
     "hint": "Each group lists its tasks with their state; open a task to see its detail.",
     "more": [
-      "A group made from the app tasks or the command line has no project, and it is listed too.",
+      "A group that belongs to no project is listed too.",
       "The most recent group comes first."
     ]
   },

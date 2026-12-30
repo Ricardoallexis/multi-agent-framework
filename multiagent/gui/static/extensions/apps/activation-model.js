@@ -1,6 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 import "./i18n.js";
+import { currentMode } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 // Pure view-model of «Activar» for the executor cards of «Apps y agentes» (EJE-T02): the five states, the fixed note and the
 // texts of the answers. No DOM and no network. Everything here is plain text; the note of the server is never HTML.
@@ -18,13 +19,14 @@ export const STATE_LABELS = Object.defineProperties({}, Object.fromEntries(
   Object.entries(STATE_KEYS).map(([state, key]) => [state, { enumerable: true, get: () => t(key) }]),
 ));
 
-// The names the server uses in the note (``services/executor_activations.py``).
+// The names of the apps in the answers of «Activar». The note of the server (``services/executor_activations.py``) uses the same ones, except
+// for `codex_acp`: it says «the live conversation with Codex (the codex-acp program)», which is right in both modes.
 export const EXECUTOR_NAMES = {
   codex_cli: "Codex",
   codex_acp: "Codex ACP",
   claude_cli: "Claude",
   copilot_cli: "Copilot",
-  antigravity_cli: "Antigravity (agy)",
+  antigravity_cli: "Antigravity",
 };
 
 export const STOP_ALL_CONFIRM = t("ext.apps.activation.stop_all.confirm");
@@ -39,7 +41,9 @@ export function rememberExecutorName(executorId, name) {
   if (typeof executorId === "string" && executorId && typeof name === "string" && name.trim()) OWN_NAMES.set(executorId, name.trim());
 }
 
-export function executorName(executorId) {
+// USO-T19: Codex is there twice, as the app and as a live conversation with it: simple mode tells the second one apart in plain words.
+export function executorName(executorId, mode = currentMode()) {
+  if (executorId === "codex_acp" && mode === "simple") return t("ext.apps.acp.name_simple");
   return EXECUTOR_NAMES[executorId] || OWN_NAMES.get(executorId) || String(executorId || t("ext.apps.activation.executor"));
 }
 

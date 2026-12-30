@@ -1077,7 +1077,7 @@ def test_in_edge_an_app_that_cannot_go_on_keeps_the_answers_and_offers_another_c
     page.until("person.shown(document.querySelector('.ns-follow-resume'))")
     page.until(FOCUS % json.dumps(".ns-follow-resume button"))
     assert len(prompts(agy, "antigravity_cli")) == before and page.get("person.all('.ns-round-note')") == [
-        "No enviado: Antigravity (agy) no recibió este mensaje."]
+        "No enviado: Antigravity no recibió este mensaje."]
     assert page.get(f"document.querySelector('{BOX}').value") == ""
     photo(page, shots, "refused", ".ns-follow-resume")
     page.press(".ns-follow-resume button")

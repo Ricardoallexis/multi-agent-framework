@@ -5,20 +5,21 @@
 // or a model, and never polls: it reads when it mounts, each time the popover opens and when a used-up limit comes back. The logic is in limits-chip-model.js.
 // UX-T35: a ring is the share its app has used, in the colour of that app, with no figure: one percent for all of them read as if
 // every app were at its limit. The figures stay in the names for screen readers and in Usage. A ring at its limit is red with «!».
+// USO-T19: the name of the app is seen beside its ring, still with no figure; in the popover each bar shows its own percentage.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { readRenewing } from "./renewing-read.js";
 import { loadToken } from "./auth.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
-import { appLimitRows, appName, backInMs, backText, barAria, barName, ringOf, rowAria } from "./limits-chip-model.js";
+import { appLimitRows, appName, backInMs, backText, barAria, barName, ringOf, rowAria, usedText } from "./limits-chip-model.js";
 import { groupLabel } from "./quota-text.js";
 import { navigate } from "./route.js";
 import { Icon } from "./ui/icon.js";
 
 const helpEntry = () => ({ title: t("limits.help_title"), hint: t("limits.help_hint"), more: [t("limits.help_more_1"), t("limits.help_more_2")] });
 
-// `named`: the ring says its app and figure; beside the name of the app it is only a drawing. The fill is an SVG attribute, never a
-// style, and starts at the top.
+// `named`: the ring says its app and figure to a screen reader, so the name seen beside it is hidden from it; in the popover the name is
+// read and the ring is only a drawing. The fill is an SVG attribute, never a style, and starts at the top.
 function Ring({ row, named = false }) {
   const { used, limitReached } = ringOf(row);
   return html`<svg class=${"limit-ring" + (limitReached ? " full" : "")} data-app=${row.id} viewBox="0 0 24 24" focusable="false"
@@ -42,7 +43,8 @@ function QuotaRow({ row }) {
       return html`${showGroup && html`<div class="quota-group">${groupLabel(bar.group)}</div>`}
         <div class="quota-window"><span class="quota-window-name" aria-hidden="true">${barName(bar)}</span>
           <progress class=${"limit-bar" + (bar.limitReached ? " full" : "")} max="100" value=${bar.used} aria-label=${label} title=${label}></progress>
-          ${bar.limitReached && html`<span class="quota-limit">${backText(bar)}</span>`}</div>`;
+          ${bar.limitReached ? html`<span class="quota-limit">${backText(bar)}</span>`
+            : html`<span class="quota-window-used" aria-hidden="true">${usedText(bar)}</span>`}</div>`;
     })}
   </div>`;
 }
@@ -101,7 +103,8 @@ export function LimitsChip() {
     <button type="button" class="tool-btn limit-chip" ref=${chip} aria-expanded=${open ? "true" : "false"} aria-controls="limits-popover"
       ...${helpFor("limits.chip")} onClick=${() => setOpen(!open)}>
       ${!shown.length && html`<${Icon} name="chart" />`}<span class="limit-chip-title">${t("limits.title")}</span>
-      ${shown.length > 0 && html`<span class="limit-chip-rings">${shown.map((row) => html`<${Ring} key=${row.id} row=${row} named=${true} />`)}</span>`}
+      ${shown.length > 0 && html`<span class="limit-chip-rings">${shown.map((row) => html`<span class="limit-chip-app" key=${row.id}><${Ring} row=${row} named=${true} />
+        <span class="limit-chip-name" aria-hidden="true">${appName(row.id)}</span></span>`)}</span>`}
     </button>
     <${Help} topic="limits.chip" entry=${helpEntry()} compact=${true} />
     <section class="limits-popover popover-surface" id="limits-popover" aria-label=${t("limits.title")} hidden=${!open}>

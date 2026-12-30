@@ -475,7 +475,7 @@ export const HELP = {
     "hint": "Review the app, model, effort, and quota before approval.",
     "more": [
       "Sending launches with what “Where” shows: app, model, effort, quota, and folder. Your send is the approval.",
-      "You choose the effort once. It is used with every app and model until you change it; a model without that level uses the nearest lower one.",
+      "The model is who answers; the effort is how much it thinks first: more is slower and uses more. You choose the effort once, for every app and model; a model without that level uses the nearest lower one.",
       "It only asks you to confirm when the task can edit the folder, the quota is nearly used up, or the app brings a quota warning. Antigravity also follows its switch, disabled credit use, and quota thresholds.",
       "The chat shows the time and the status while the app works; in advanced mode, the technical details link to its session."
     ]
@@ -618,9 +618,9 @@ export const HELP = {
   },
   "chat.folder_sessions": {
     "title": "Work in this folder",
-    "hint": "Select one to open it: a CLI session opens in Sessions, a run opens its thread.",
+    "hint": "Select one to open it: the session of an app opens in Sessions, a run opens its thread.",
     "more": [
-      "It lists the CLI sessions that ran in this folder and the framework runs linked to it.",
+      "It lists the app sessions that ran in this folder and the framework runs linked to it.",
       "Only the most recent ones appear here.",
       "Opening one does not resume or change it.",
       "“View folder tasks” opens the task groups launched in this folder, to approve their tasks or ask for changes."
@@ -687,14 +687,14 @@ export const HELP = {
     "more": ["This setting applies to this installation in every browser and is saved on the server.", "Turning it off hides advanced sections but does not remove them. Pinned sections stay pinned if you turn it on again.", "The interface updates when you change this setting; you do not need to reload the page."]
   },
   "customize.chain_quota_warning": {
-    "title": "Review by another app: agy quota warning",
-    "hint": "What happens if Antigravity (agy) is low on quota during a review you confirmed.",
-    "more": ["A review runs in steps: another app reviews the work, and the app that did it sums up the review and, if you asked for it, makes the changes.", "Ask in the chat (recommended): it stops and offers “Accept the warning and go on” for that step only. With automatic “Continuity” and less than 10 % left, a later step may go to another allowed app without asking.", "Go on without asking: confirming a review also accepts the agy warnings of its steps, with less than 15 % or 10 % left. The confirmation says so.", "Only agy's warning: other apps' limits, folder permissions and secrets do not change, and 0 % always stops. It is saved on the server and applies in every browser."]
+    "title": "Review by another app: Antigravity quota warning",
+    "hint": "What happens if Antigravity is low on quota during a review you confirmed.",
+    "more": ["A review runs in steps: another app reviews the work, and the app that did it sums up the review and, if you asked for it, makes the changes.", "Ask in the chat (recommended): it stops and offers “Accept the warning and go on” for that step only. With automatic “Continuity” and less than 10 % left, a later step may go to another allowed app without asking.", "Go on without asking: confirming a review also accepts the Antigravity warnings of its steps, with less than 15 % or 10 % left. The confirmation says so.", "Only Antigravity's warning: other apps' limits, folder permissions and secrets do not change, and 0 % always stops. It is saved on the server and applies in every browser."]
   },
   "customize.chain_quota_accept_scope": {
     "title": "Review by another app: accepting under 10 %",
-    "hint": "How far your acceptance of an agy quota warning with less than 10 % left reaches inside a review.",
-    "more": ["Only that step (recommended, the default): if agy has another step later, the review stops while the pause lasts.", "Also what agy does later: it counts while that review runs, under the same pause and for the same agy quota (Gemini, or Claude and GPT). Each review keeps the choice it was confirmed with.", "It never wakes the other agy tasks that wait, and 0 % always stops. “Continuity” (in “Usage”), which decides what happens when an app reaches its limit, does not change.", "This setting is saved on the server and applies in every browser."]
+    "hint": "How far your acceptance of an Antigravity quota warning with less than 10 % left reaches inside a review.",
+    "more": ["Only that step (recommended, the default): if Antigravity has another step later, the review stops while the pause lasts.", "Also what Antigravity does later: it counts while that review runs, under the same pause and for the same Antigravity quota (Gemini, or Claude and GPT). Each review keeps the choice it was confirmed with.", "It never wakes the other Antigravity tasks that wait, and 0 % always stops. “Continuity” (in “Usage”), which decides what happens when an app reaches its limit, does not change.", "This setting is saved on the server and applies in every browser."]
   },
   "shell.advanced_only": {
     "title": "Advanced-mode view",

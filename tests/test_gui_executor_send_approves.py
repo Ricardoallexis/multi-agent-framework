@@ -279,7 +279,7 @@ def test_antigravity_with_its_floor_warning_asks_and_accepts_it_only_with_the_ca
       console.log(JSON.stringify({ shown, body: launches()[0].body }));
       render(null, root);
     """.replace("__FLOOR__", json.dumps(floor)))
-    assert out["shown"] == {"reasons": ["Antigravity (agy) brings a quota warning."], "posts": 0}
+    assert out["shown"] == {"reasons": ["Antigravity brings a quota warning."], "posts": 0}
     body = out["body"]
     assert body["confirmed"] is True and body["executor_id"] == "antigravity_cli" and body["model"] == "gemini-test"
     assert body.get("accept_quota_warning") is True
@@ -451,7 +451,7 @@ def test_the_executor_help_says_that_sending_launches_and_when_it_asks_in_englis
         assert false_now not in joined_es, false_now
     assert en[0].startswith("Sending launches with what “Where” shows")
     assert es[0].startswith("Enviar lanza con lo que ves en «Dónde»")
-    assert en[1].startswith("You choose the effort once") and es[1].startswith("El esfuerzo se elige una vez")      # UX-T33
+    assert "You choose the effort once" in en[1] and "El esfuerzo se elige una vez" in es[1]      # UX-T33; USO-T19 says first what it is
     assert "edit the folder" in en[2] and "nearly used up" in en[2]
     assert "editar la carpeta" in es[2] and "casi agotada" in es[2]
 

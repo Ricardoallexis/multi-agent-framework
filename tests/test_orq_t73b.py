@@ -259,8 +259,8 @@ def test_the_stop_line_says_how_far_the_click_reaches_from_the_frozen_plan():
       }
       console.log(JSON.stringify(result));
     """.replace("__NEW_SESSION__", json.dumps((JS / "new-session.js").as_uri())))
-    for lang, once, whole in (("en", "this step only", "what agy does later in this same review"),
-                              ("es", "solo para este paso", "también para lo que agy haga después en esta misma revisión")):
+    for lang, once, whole in (("en", "this step only", "what Antigravity does later in this same review"),
+                              ("es", "solo para este paso", "también para lo que Antigravity haga después en esta misma revisión")):
         found = out[lang]
         assert once in found["one"] and whole not in found["one"]
         assert whole in found["whole"] and once not in found["whole"]
@@ -379,13 +379,13 @@ SETTINGS = r"""
 
 SETTINGS_FACTS = r"""
   const block = () => all().find((node) => node.localName === "section"
-    && /agy/.test(node.getAttribute("aria-label") || "")) || null;
+    && /Antigravity/.test(node.getAttribute("aria-label") || "")) || null;
   const radio = (name, value) => all().find((node) => node.localName === "input" && node.getAttribute("name") === name
     && node.value === value);
   const scopes = ["one_step", "whole_chain"];
   const roles = (role) => all(block()).filter((node) => node.getAttribute?.("role") === role).map(text);
   const setFacts = () => ({ titles: byClass("customize-title").map(text), section: text(block()),
-    sections: all().filter((node) => node.localName === "section" && /agy/.test(node.getAttribute("aria-label") || "")).length,
+    sections: all().filter((node) => node.localName === "section" && /Antigravity/.test(node.getAttribute("aria-label") || "")).length,
     checked: scopes.filter((value) => radio("chain-quota-accept-scope", value)?.checked),
     warning: ["ask", "accept_on_confirm"].filter((value) => radio("chain-quota-warning", value)?.checked),
     labels: scopes.map((value) => text(radio("chain-quota-accept-scope", value)?.parentNode)),
@@ -416,7 +416,7 @@ ASK = {"mode": "ask", "source": "default"}
 def test_settings_show_the_second_control_in_the_same_block_and_one_step_is_the_default(mode):
     out = run_settings("console.log(JSON.stringify(setFacts()));", setting=ASK,
                        scope={"mode": "one_step", "source": "default"}, mode=mode)
-    assert "When Antigravity (agy) has little usage left" in out["titles"] and out["sections"] == 1     # UX-T24: its new title
+    assert "When Antigravity has little usage left" in out["titles"] and out["sections"] == 1     # UX-T24: its new title
     assert out["checked"] == ["one_step"] and out["warning"] == ["ask"]
     assert out["legends"] == ["When another app reviews your work and has little usage left, should it ask you first?",
                               "When you accept an Antigravity warning with less than 10 % of its usage left"]
@@ -605,8 +605,8 @@ def test_a_first_review_refused_under_ten_percent_shows_its_button_and_the_reach
       render(null, root);
     """.replace("__SCOPE__", json.dumps(scope_value)), lang)
     once = {"es": "solo para este paso", "en": "this step only"}[lang]
-    whole = {"es": "también para lo que agy haga después en esta misma revisión",
-             "en": "what agy does later in this same review"}[lang]
+    whole = {"es": "también para lo que Antigravity haga después en esta misma revisión",
+             "en": "what Antigravity does later in this same review"}[lang]
     assert out["error"] is None and out["stop"] is True
     assert ("menos del 10 %" if lang == "es" else "less than 10 %") in out["text"]
     if scope_value == "one_step":
@@ -633,7 +633,7 @@ def test_a_running_chain_with_an_acceptance_reminds_it_on_its_line():
       console.log(JSON.stringify({ text: chainRow(root).textContent, accept: Boolean(buttonNamed(root, __ACCEPT__)) }));
       render(null, root);
     """)
-    assert out["text"].startswith("Vuelta 1 de 2:") and "vale también para lo que agy haga después" in out["text"]
+    assert out["text"].startswith("Vuelta 1 de 2:") and "vale también para lo que Antigravity haga después" in out["text"]
     assert out["accept"] is False
 
 

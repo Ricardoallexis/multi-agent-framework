@@ -595,7 +595,7 @@ export const HELP = {
     ]
   },
   "acp_thread.section": {
-    "title": "ACP agent conversation",
+    "title": "Live conversation with the agent",
     "hint": "The agent's messages appear here in the order they arrive.",
     "more": [
       "Everything the agent writes is shown as text: nothing opens and nothing runs.",
@@ -611,7 +611,7 @@ export const HELP = {
     ]
   },
   "acp_thread.text": {
-    "title": "Message for the ACP agent",
+    "title": "Message for the agent",
     "hint": "Write what you want to ask in the next turn.",
     "more": [
       "You can send it only when no turn is running.",
@@ -623,12 +623,12 @@ export const HELP = {
     "hint": "Start another turn with this text.",
     "more": [
       "If the area consent is not set up, file permissions are denied.",
-      "Nothing switches transport by itself."
+      "Nothing else starts by itself."
     ]
   },
   "acp_thread.start_text": {
     "title": "First message",
-    "hint": "Write what you want to ask the ACP agent.",
+    "hint": "Write what you want to ask the agent.",
     "more": [
       "It is the first turn of the conversation, in the area package shown above.",
       "You can keep writing in the conversation that opens."
@@ -636,17 +636,17 @@ export const HELP = {
   },
   "acp_thread.start": {
     "title": "Start conversation",
-    "hint": "Open a live conversation with the ACP agent and send this message.",
+    "hint": "Open a live conversation with the agent and send this message.",
     "more": [
       "Needs the app checked and activated.",
-      "If ACP is not available, nothing switches to CLI by itself: you choose."
+      "If the live conversation is not available, nothing else starts by itself: you choose."
     ]
   },
   "acp_thread.cli": {
-    "title": "Choose CLI",
-    "hint": "Go to a new session and use the command-line app instead.",
+    "title": "Use the installed app",
+    "hint": "Go to a new session and use the app installed on this computer.",
     "more": [
-      "CLI is the default transport.",
+      "It is the usual way to work, without a live conversation.",
       "This link only opens the new-session screen."
     ]
   },

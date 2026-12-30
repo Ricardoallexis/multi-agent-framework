@@ -35,7 +35,7 @@ export const HELP = {
     "title": "Surface",
     "hint": "Where it was used: a desktop app or terminal.",
     "more": [
-      "Desktop means the desktop app, CLI means the terminal, and Framework means runs in this program.",
+      "Desktop means the desktop app, Terminal means the app used in a console, and Framework means runs in this program.",
       "Unknown means the source did not say.",
       "This works with the other filters."
     ]

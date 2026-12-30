@@ -121,7 +121,7 @@ export default {
   "sessions.loading_more": "Loading…",
   "sessions.load_more": "Load more",
   "sessions.desktop": "Desktop",
-  "sessions.cli": "CLI (terminal)",
+  "sessions.cli": "Terminal",
   "sessions.unknown_surface": "Unknown",
   "sessions.no_title": "Untitled (",
   "sessions.framework_task": "Task from the framework",

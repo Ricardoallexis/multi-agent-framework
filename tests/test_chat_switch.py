@@ -1008,7 +1008,7 @@ def test_agy_can_be_chosen_with_its_quota_window_marked_and_its_warning_accepted
     assert out["opened"] == {"model": "Model gemini-3-pro · High", "context": "summary", "reads": [out["own"]]}
     assert out["body"]["model"] == "gemini-3-pro-high" and out["body"]["effort"] is None
     assert out["body"].get("accept_quota_warning") is (True if warning else None)
-    assert any("Antigravity (agy)" in line for line in out["seen"]) is warning
+    assert any("Antigravity" in line for line in out["seen"]) is warning
 
 
 # --- the criteria of the card that the first round left without a test

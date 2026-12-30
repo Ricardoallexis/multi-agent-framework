@@ -6,7 +6,7 @@ const TONES = { done: "success", review: "warning", doing: "info", ready: "neutr
   todo: "neutral", blocked: "danger", unauthorized: "attention" };
 const APPS = { gemini: "Gemini", openai: "OpenAI", ollama: "Ollama",
   claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot",
-  antigravity_cli: "Antigravity (agy)" };
+  antigravity_cli: "Antigravity" };
 
 export function pieces(data) {
   return (Array.isArray(data?.segments) ? data.segments : []).map((item) => {

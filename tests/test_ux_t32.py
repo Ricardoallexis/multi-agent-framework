@@ -181,17 +181,17 @@ def test_agy_card_renders_primary_activate_or_resume_button_and_other_three_apps
     """, language=lang)
 
     do_it = "Hazlo por mí" if lang == "es" else "Do it for me"
-    ready_agy = out["readyMap"]["Antigravity (agy)"]
+    ready_agy = out["readyMap"]["Antigravity"]
     assert ready_agy["primary"] == [activate_label]
     assert do_it not in ready_agy["allButtons"]
 
-    paused_agy = out["pausedMap"]["Antigravity (agy)"]
+    paused_agy = out["pausedMap"]["Antigravity"]
     assert paused_agy["primary"] == [resume_label]
     assert do_it not in paused_agy["allButtons"]
 
-    assert out["readyMap"]["Claude Code"]["primary"] == [do_it]
-    assert out["readyMap"]["Codex CLI"]["primary"] == [do_it]
-    assert out["readyMap"]["GitHub Copilot CLI"]["primary"] == [activate_label]
+    assert out["readyMap"]["Claude"]["primary"] == [do_it]
+    assert out["readyMap"]["Codex"]["primary"] == [do_it]
+    assert out["readyMap"]["Copilot"]["primary"] == [activate_label]
 
 
 @needs_node

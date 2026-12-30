@@ -2,12 +2,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure view-model for «Apps y agentes» (#apps): transforms /gui/api/connections and /gui/api/setup/status without DOM or network.
 import "./i18n.js";
+import { modeKey } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { fmtDate } from "../../js/text.js";
 import { formatQuotaLines, percentText } from "../../js/quota-text.js";
 import { APP_NAMES } from "../../js/app-names.js";   // GUI5-T31c
 import { limitReachedText, quotaWarningText } from "../../js/new-session-model.js";
-import { EXECUTOR_NAMES, activationView, manualEnableText } from "./activation-model.js";   // EJE-T02
+import { EXECUTOR_NAMES, activationView, executorName, manualEnableText } from "./activation-model.js";   // EJE-T02
 import { ACP_ID, acpView } from "./acp-model.js";   // ACP-T04
 import { isUnsearched, wasNotMeasured } from "./discovery-model.js";   // EXA-T05
 
@@ -46,6 +47,8 @@ const LABELS = {
   openai: APP_NAMES.openai,
   ollama: APP_NAMES.ollama,
 };
+// USO-T19: simple mode calls an app by its short name, as every other screen does; advanced keeps the name of the installed program.
+const appLabel = (id, mode) => (mode === "simple" && EXECUTOR_NAMES[id] ? executorName(id, mode) : LABELS[id] || id);
 
 const REASONS = {
   not_installed: "ext.apps.reason.not_installed",
@@ -78,7 +81,7 @@ const SIMPLE_REASONS = Object.fromEntries([
 const simpleReasonText = (reason) => t(REASONS[reason] && !SIMPLE_REASONS[reason] ? REASONS[reason] : SIMPLE_REASONS[reason] || "ext.apps.reason_simple.unknown");
 const reasonText = (reason) => REASONS[reason] ? t(REASONS[reason]) : t("ext.apps.reason.unavailable");
 
-export const agyNotice = () => t("ext.apps.agy_notice");
+export const agyNotice = (mode) => t(modeKey("ext.apps.agy_notice", mode));
 
 // EJE-T02: the person turns an executor on with «Activar» (one by one, after the fixed note of the server).
 export const executorEnableNotice = () => t("ext.apps.executor_enable_notice");
@@ -230,7 +233,7 @@ export const advancedStepText = () => t("ext.apps.advanced_step");
 const ADVANCED_STEP_KINDS = ["enable_model"];
 
 export function missingAction(row, kind, setupStatus, mode = "advanced", activation = null) {
-  const action = advancedAction(row, kind, setupStatus, activation);
+  const action = advancedAction(row, kind, setupStatus, mode, activation);
   if (mode !== "simple" || !action) return action;
   if (action.kind === "acp_install") return { kind: "advanced_only", title: action.title, text: t("ext.apps.acp.install.advanced_only") };
   if (ADVANCED_STEP_KINDS.includes(action.kind)) return { kind: "advanced_only", title: action.title, text: advancedStepText() };
@@ -252,12 +255,13 @@ export function missingAction(row, kind, setupStatus, mode = "advanced", activat
   return action;
 }
 
-function advancedAction(row, kind, setupStatus, activation = null) {
+function advancedAction(row, kind, setupStatus, mode, activation) {
   if (row.available === true) return null;
   const step = row.missing_step;
   if (row.id === ACP_ID && (step === "install" || step === "probe")) {   // ACP-T04: install runs fixed console command; probe stays in acp.js
+    const name = executorName(ACP_ID, mode);
     return step === "install"
-      ? consoleAction(row, "install", t("ext.apps.acp.install.title"), t("ext.apps.acp.install.detail"), setupStatus)
+      ? consoleAction(row, "install", t("ext.apps.acp.install.title", { name }), t("ext.apps.acp.install.detail", { name }), setupStatus)
       : { kind: "acp_probe", title: t("ext.apps.acp.probe.title"), detail: t("ext.apps.acp.probe.detail") };
   }
   if (isAgyNoticePending(row, activation)) {
@@ -280,7 +284,7 @@ function advancedAction(row, kind, setupStatus, activation = null) {
       return {
         kind: "enable_executor",
         title: t("ext.apps.activation.state.ready"),
-        notice: isAgy ? agyNotice() : executorEnableNotice(),
+        notice: isAgy ? agyNotice(mode) : executorEnableNotice(),
         manualText: manualEnableText(),
       };
     }
@@ -664,7 +668,7 @@ export const checkAnswered = (checks, id) => checks && { ...checks, done: Math.m
 export function checksWait(checks, hasRows = true) {
   const hint = t("common.wait.hint");
   if (!checks.total) return { label: t(hasRows ? "ext.apps.wait.activations" : "ext.apps.loading"), total: null, hint };
-  const name = (item) => EXECUTOR_NAMES[item.id] || LABELS[item.id] || item.id;
+  const name = (item) => (EXECUTOR_NAMES[item.id] ? executorName(item.id) : LABELS[item.id] || item.id);
   const oldest = checks.active[0];
   return {
     label: t("ext.apps.wait.checking"),
@@ -757,7 +761,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     activationPending,
     id: row.id,
     kind,
-    label: LABELS[row.id] || row.id,
+    label: appLabel(row.id, mode),
     available: row.available === true,
     defaultOpen: mode === "simple" ? false : isPendingStep(row),
     // GUI5-T54b: an app nothing is known of yet (no fact, check running) is never «Install needed» or «Sign in needed»:
@@ -816,7 +820,7 @@ export function doItForMeSummary(id, step, label = LABELS[id] || id) {
   if (id === "antigravity_cli" && step === "install") return t("ext.apps.do_it.summary.agy_install");
   if (id === "antigravity_cli" && step === "notice") return t("ext.apps.do_it.summary.agy_notice");
   if (id === "antigravity_cli" && step === "login") return t("ext.apps.do_it.summary.agy_login");
-  if (id === "codex_acp" && step === "install") return t("ext.apps.do_it.summary.codex_acp_install");
+  if (id === "codex_acp" && step === "install") return t("ext.apps.do_it.summary.codex_acp_install", { name: label });
   if (step === "install") return t("ext.apps.do_it.summary.install", { name: label });
   return t("ext.apps.do_it.summary.login", { name: label });
 }
@@ -866,7 +870,7 @@ const DEFAULT_CATALOG = [
   { id: "ollama", kind: "model", price: "free_plan", account: "none" },
 ];
 
-export function installCatalogView(connectionsPayload, setupStatus = null) {
+export function installCatalogView(connectionsPayload, setupStatus = null, mode = "advanced") {
   if (!connectionsPayload || !Array.isArray(connectionsPayload.connections)) return [];
   const rows = connectionsPayload.connections;
   if (rows.length > 0 && rows.every((row) => row.measured === false || row.ui_state === "checking")) return [];
@@ -891,7 +895,7 @@ export function installCatalogView(connectionsPayload, setupStatus = null) {
     items.push({
       id: spec.id,
       kind: spec.kind,
-      label: LABELS[spec.id],
+      label: appLabel(spec.id, mode),
       description,
       priceLabel,
       accountLabel,
@@ -916,7 +920,7 @@ export function buildAppsView(connectionsPayload, setupStatus = null, mode = "ad
     .map((row) => buildEntry(row, "executor", setupStatus, mode, activationById.get(row.id) || null, activationsLoaded));
   const models = MODEL_IDS.map((id) => byId.get(id)).filter(Boolean).map((row) => buildEntry(row, "model", setupStatus, mode));
   const modelGroups = groupModelsByType(models);
-  const installCatalog = installCatalogView(connectionsPayload, setupStatus);
+  const installCatalog = installCatalogView(connectionsPayload, setupStatus, mode);
   return {
     executors,
     models,

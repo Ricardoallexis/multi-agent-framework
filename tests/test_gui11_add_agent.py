@@ -49,6 +49,7 @@ def node(body: str, language: str = "en"):
         f"const thread = await import({base('js', 'thread-model.js')});",
         f"const route = await import({base('js', 'route.js')});",
         f"ui.setLanguage({json.dumps(language)});",
+        f"(await import({base('js', 'gui-mode.js')})).setCurrentMode('advanced');",     # USO-T19: the names of advanced mode; simple mode has its own in test_uso_t19.py
         "globalThis.fetch = () => { throw new Error('nothing here may touch the network'); };",
         "function walk(node, out) {",
         "  if (node == null || typeof node === 'boolean') return;",
@@ -407,8 +408,8 @@ def test_the_route_carries_only_the_agent_id_and_codex_routes_stay_as_they_were(
 @needs_node
 def test_the_title_of_the_thread_is_the_name_the_server_gives_and_codex_keeps_its_text():
     for language, codex, named, generic, messages in (
-            ("en", "Codex ACP chat", "Made-up agent chat", "ACP chat", "Made-up agent messages"),
-            ("es", "Conversación con Codex ACP", "Conversación con Made-up agent", "Conversación ACP", "Mensajes de Made-up agent")):
+            ("en", "Codex ACP chat", "Made-up agent chat", "Live conversation", "Made-up agent messages"),
+            ("es", "Conversación con Codex ACP", "Conversación con Made-up agent", "Conversación en vivo", "Mensajes de Made-up agent")):
         out = node("""
           const list = { agents: [{ id: 'my-agent', name: ' Made-up agent ' }, { id: 'other', name: 7 }] };
           const title = (who) => thread.acpText('thread.acp.title', who);
@@ -598,8 +599,8 @@ def test_the_thread_help_phrases_are_true_for_codex_and_for_an_own_agent():
     thread_topics = runs_en[runs_en.index('"acp_thread.section"'):runs_en.index('"acp_thread.cli"')]
     thread_topics_es = runs_es[runs_es.index('"help.acp_thread.section"'):runs_es.index('"help.acp_thread.cli"')]
     assert "Codex" not in thread_topics and "Codex" not in thread_topics_es
-    for phrase in ("ACP agent conversation", "Message for the ACP agent", "ask the ACP agent.", "conversation with the ACP agent and send"):
+    for phrase in ("Live conversation with the agent", "Message for the agent", "ask the agent.", "conversation with the agent and send"):
         assert phrase in thread_topics, phrase
-    for phrase in ("Conversación con el agente ACP", "Mensaje para el agente ACP", "pedirle al agente ACP.", "conversación en vivo con el agente ACP y envía"):
+    for phrase in ("Conversación en vivo con el agente", "Mensaje para el agente", "pedirle al agente.", "conversación en vivo con el agente y envía"):
         assert phrase in thread_topics_es, phrase
     assert runs_en.count('"acp_thread.section"') == 1 and runs_en.count('"acp_thread.start"') == 1   # no duplicate topics per agent

@@ -64,7 +64,7 @@ def test_acp_consent_session_routes_and_replay(tmp_path):
     connections._acp_probe_result = {"status": "compatible", "protocol_version": 1}
     connections._acp_probe_path = "synthetic-acp"
     asked = services.executor_activations.request("codex_acp")
-    assert "Codex ACP" in asked["note"]
+    assert "the live conversation with Codex" in asked["note"]
     services.user_approvals.decide(asked["approval_id"], "approve")  # synthetic person decision
     assert services.executor_activations.activate("codex_acp", asked["approval_id"])["state"] == "active"
     assert "codex_cli" not in services.executor_activations._read()
@@ -481,9 +481,40 @@ def test_activation_request_installed_but_unprobed_needs_a_probe(tmp_path):
 def test_activation_request_after_a_compatible_probe_succeeds(tmp_path):
     services, _ = build(tmp_path, activated=False)
     asked = services.executor_activations.request("codex_acp")
-    assert asked["approval_id"] and "Codex ACP" in asked["note"]
+    assert asked["approval_id"] and "the live conversation with Codex" in asked["note"]
     row = {item["id"]: item for item in services.executor_activations.status()}["codex_acp"]
     assert row["state"] == "ready" and row["probe_required"] is False
+    services.runs.close()
+
+
+def test_the_note_is_plain_and_the_approval_is_of_the_program_and_not_of_the_words(tmp_path, monkeypatch):
+    services, _ = build(tmp_path, activated=False)
+    activations, connections = services.executor_activations, services.connections
+    asked = activations.request("codex_acp")
+    # USO-T19: the card says «Codex live» in simple mode and «Codex ACP» in advanced mode; the note is right beside both.
+    assert asked["note"].split("\n") == [
+        f"You are about to activate the live conversation with Codex (the codex-acp program) at {asked['fingerprint']['path']} with protocol version 1.",
+        "This enables a live conversation with Codex, not the Codex that does your tasks. "
+        "An office or area consent must be configured separately before file permissions are granted.",
+        "Activation does not allow paid usage or expand the working directory. "
+        "Provider terms and quota still apply. You can deactivate it at any time."]
+    assert (asked["note_id"], asked["sha256"]) == ("executor-activation-note/1", activations.fingerprint("codex_acp")["sha256"])
+    # Other words are the same approval: it is bound to the fingerprint of the program.
+    with monkeypatch.context() as patch:
+        patch.setattr("multiagent.services.executor_activations.note_text", lambda *args: "Other words")
+        again = activations.request("codex_acp")
+    assert again == {**asked, "note": "Other words"}
+    services.user_approvals.decide(asked["approval_id"], "approve")  # synthetic person decision
+    # Another program is not what was approved, whatever the note says.
+    connections._acp_resolver = lambda cwd: "other-acp"
+    connections._acp_probe_path = "other-acp"
+    with pytest.raises(ServiceError) as caught:
+        activations.activate("codex_acp", asked["approval_id"])
+    assert caught.value.details["reason"] == "executor_paused_changed"
+    fresh = activations.request("codex_acp")
+    assert fresh["approval_id"] != asked["approval_id"] and fresh["sha256"] != asked["sha256"] and "other-acp with protocol" in fresh["note"]
+    services.user_approvals.decide(fresh["approval_id"], "approve")  # synthetic person decision
+    assert activations.activate("codex_acp", fresh["approval_id"])["state"] == "active"
     services.runs.close()
 
 

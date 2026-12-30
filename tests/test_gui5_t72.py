@@ -145,7 +145,7 @@ def stop_in_round(world, monkeypatch, cause: str):
 
 
 ROUND_STOPS = {"paused": "quota", "off": "failed", "no_place": "no_free_place", "restart": "restart"}
-ISSUES = {"paused": ("apply_changes_paused", {"app": "Antigravity (agy)"}), "off": ("apply_changes_off", {"app": "Codex"}),
+ISSUES = {"paused": ("apply_changes_paused", {"app": "Antigravity"}), "off": ("apply_changes_off", {"app": "Codex"}),
           "no_place": ("apply_changes_no_place", {})}
 
 

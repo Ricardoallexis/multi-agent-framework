@@ -167,7 +167,7 @@ def test_the_stop_line_says_the_band_that_accepting_is_for_this_step_only_and_th
     for lang, once, zero in ((en, "this step only", "0 %"), (es, "solo para este paso", "0 %")):
         for case in ("launch", "pause", "none"):
             text = lang[case]["text"]
-            assert "Antigravity (agy)" in text and once in text and zero in text, text
+            assert "Antigravity" in text and once in text and zero in text, text
             assert "_" not in text and "{" not in text, text
     assert "15 %" not in en["none"]["text"] and "10 %" not in en["none"]["text"]
     assert "Límite alcanzado" in es["quota"]                       # the stop at the limit keeps its words
@@ -240,7 +240,7 @@ SETTING = r"""
 
 SETTING_FACTS = r"""
   const block = () => all().find((node) => node.localName === "section"
-    && /agy/.test(node.getAttribute("aria-label") || "")) || null;
+    && /Antigravity/.test(node.getAttribute("aria-label") || "")) || null;
   const radio = (value) => all().find((node) => node.localName === "input" && node.getAttribute("name") === "chain-quota-warning"
     && node.value === value);
   const setFacts = () => ({ titles: byClass("customize-title").map(text), section: text(block()),
@@ -266,21 +266,21 @@ def run_setting(steps: str, *, setting=None, lang: str = "en", mode: str = "simp
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
 def test_settings_show_the_two_options_ask_is_the_default_and_the_note_says_only_agy(mode):
     out = run_setting("console.log(JSON.stringify(setFacts()));", setting={"mode": "ask", "source": "default"}, mode=mode)
-    assert "When Antigravity (agy) has little usage left" in out["titles"]     # UX-T24: in plain words, beside the notifications
+    assert "When Antigravity has little usage left" in out["titles"]     # UX-T24: in plain words, beside the notifications
     assert out["checked"] == ["ask"] and out["calls"] == [["GET", None]]
     assert out["labels"] == ["Ask me in the chat before going on (recommended)",
                              "Go on without asking: confirming the review accepts Antigravity's warnings"]
-    for words in ("only for the warning of Antigravity (agy)", "15 %", "10 %", "other apps do not change",
+    for words in ("only for the warning of Antigravity", "15 %", "10 %", "other apps do not change",
                   "0 % always stops", "folder permissions and secrets do not change"):
         assert words in out["section"], words
     assert out["alert"] is None and out["status"] is None
     spanish = run_setting("console.log(JSON.stringify(setFacts()));", setting={"mode": "accept_on_confirm"}, lang="es",
                           mode=mode)
-    assert "Cuando a Antigravity (agy) le queda poco uso" in spanish["titles"]
+    assert "Cuando a Antigravity le queda poco uso" in spanish["titles"]
     assert spanish["checked"] == ["accept_on_confirm"]
     assert spanish["labels"] == ["Preguntar en el chat antes de seguir (recomendada)",
                                  "Seguir sin preguntar: al confirmar la revisión se aceptan los avisos de Antigravity"]
-    assert "solo cubre el aviso de Antigravity (agy)" in spanish["section"] and "al 0 % siempre se detiene" in spanish["section"]
+    assert "solo cubre el aviso de Antigravity" in spanish["section"] and "al 0 % siempre se detiene" in spanish["section"]
 
 
 @needs_node
@@ -396,7 +396,7 @@ def test_a_chain_stopped_by_the_warning_asks_in_the_chat_and_one_click_continues
     assert before["prompt"] is False and before["decide"] is False and before["hint"] is None    # no final decision meanwhile
     assert before["line"] is False and before["error"] is False
     if lang == "es":
-        assert "Antigravity (agy)" in before["text"] and "menos del 15 %" in before["text"]
+        assert "Antigravity" in before["text"] and "menos del 15 %" in before["text"]
         assert "solo para este paso" in before["text"]
     else:
         assert "less than 10 %" in before["text"] and "keep waiting" in before["text"]
@@ -460,7 +460,7 @@ def test_the_confirmation_says_what_the_setting_accepts_only_when_it_is_on(polic
     """.replace("__POLICY__", json.dumps(policy)))
     if policy == "accept_on_confirm":
         for note in (out["typed"]["note"], out["panel"]):
-            assert note and "Antigravity (agy)" in note and "0 %" in note and "demás apps" in note, note
+            assert note and "Antigravity" in note and "0 %" in note and "demás apps" in note, note
         assert out["typed"]["before"] is True and out["panelBefore"] is True   # read before confirming
         assert out["posted"]["accept_quota_warning"] is True
     else:                                                          # off: the safe default

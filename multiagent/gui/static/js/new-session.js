@@ -309,7 +309,7 @@ function Messages({ messages, initialTopic = "", hasReviewTopic = false }) {
   </div>`;
 }
 
-// GUI5-T70: one name per app in the whole chat, the one of Ajustes and of the list of apps: agy is «Antigravity (agy)» here too.
+// GUI5-T70: one name per app in the whole chat, the one of Ajustes and of the list of apps: agy is «Antigravity» here too.
 const chatAppName = (id) => (appKey(id) === "antigravity" ? connectionLabel("antigravity_cli") : appName(id));
 
 // GUI5-T70: what asks for a confirmation is brought into view when it opens, with the focus on its title (never on the button
@@ -3730,7 +3730,7 @@ function SingleExecutorSession({
     .filter((text, index, list) => text.trim() && list.indexOf(text) === index).join("\n\n");
 
   const executorLabels = {
-    claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity (agy)",
+    claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity",
   };
   // GUI5-T65: the chat this one comes from, and the newest one that went on from it.
   const linksRead = chatLinks.chatId === linkedId;

@@ -150,7 +150,7 @@ def test_simple_step_speaker_is_a_test_model_or_a_visible_name_never_an_id_in_pa
     assert out["known"]["speaker"] == "gpt-6-luna" and out["knownEs"]["speaker"] == "gpt-6-luna"
     assert out["localDefault"]["speaker"] == "Local default model"
     assert out["unknown"]["speaker"] == "Model" and out["unknownEs"]["speaker"] == "Modelo"
-    assert out["copilot"]["speaker"] == "GitHub Copilot"
+    assert out["copilot"]["speaker"] == "Copilot"     # USO-T19
     for name in ("fakeEn", "fakeEs", "mock", "known", "knownEs", "localDefault", "unknown", "unknownEs"):
         assert "(" not in out[name]["speaker"], name
     # Advanced mode keeps the event label and the step's model line, as in e44964a.

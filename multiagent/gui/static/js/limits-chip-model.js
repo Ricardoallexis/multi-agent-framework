@@ -2,20 +2,17 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure model of the limits chip of the sidebar footer (GUI4-T10): rows from GET /gui/api/connections,
 // the ring of each app, and accessible bar names. No DOM or network; it never switches an app or a model.
+import { knownAppName } from "./app-names.js";
 import { currentLanguage, t } from "./i18n.js";
 import { groupLabel, leftPercent, percentText, windowLabel } from "./quota-text.js";
 
-// connection id -> the words that name that app in a seat of an office scene.
-const APPS = {
-  claude_cli: { name: "limits.app_claude", words: ["claude"] },
-  codex_cli: { name: "limits.app_codex", words: ["codex"] },
-  copilot_cli: { name: "limits.app_copilot", words: ["copilot"] },
-  antigravity_cli: { name: "limits.app_agy", words: ["agy", "antigravity"] },
-};
+// The connections that are an app with a limit of its own.
+const APPS = new Set(["claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"]);
 const LIMIT_REASONS = new Set(["limit_reached", "quota_paused", "quota_below_pause_floor"]);
 const WINDOW_ORDER = { five_hour: 0, weekly: 1, model_weekly: 2, monthly: 3, spend: 4 };
 
-export const appName = (id) => (Object.hasOwn(APPS, id) ? t(APPS[id].name) : String(id));
+// USO-T19: the name of the rest of the screens (app-names.js), in both modes: a limit is of the account, not of one way to use the app.
+export const appName = (id) => knownAppName(id) || String(id);
 
 const finite = (value) => typeof value === "number" && Number.isFinite(value);
 
@@ -48,7 +45,7 @@ export function appLimitRows(payload) {
   const connections = Array.isArray(payload?.connections) ? payload.connections : [];
   const rows = [];
   for (const item of connections) {
-    if (!item || !Object.hasOwn(APPS, item.id)) continue;
+    if (!item || !APPS.has(item.id)) continue;
     const bars = sortedBars(item);
     if (!bars.length) continue;
     const worst = bars.reduce((best, bar) => bar.used > best.used ? bar : best);
@@ -108,7 +105,7 @@ export function barAria(row, bar) {
   return t("limits.bar_aria_reset", { detail, time });
 }
 
-// The words a screen reader gets for a ring, and its tooltip: «Copilot CLI: 72 % used (28 % left)».
+// The words a screen reader gets for a ring, and its tooltip: «Copilot: 72 % used (28 % left)».
 export function rowAria(row) {
   const { used, limitReached } = ringOf(row);
   const text = t("limits.used_aria", { app: appName(row.id),
@@ -119,6 +116,9 @@ export function rowAria(row) {
 const SPANS = { five_hour: "limits.bar_span.five_hour", weekly: "limits.bar_span.week", monthly: "limits.bar_span.month", spend: "limits.bar_span.spend" };
 // The short name beside a bar: «5 hours», «Week», «Month»; a window this list does not know keeps the name the rest of the page uses.
 export const barName = (bar) => (Object.hasOwn(SPANS, bar.window || "") ? t(SPANS[bar.window]) : windowLabel(bar.window));
+
+// The figure seen beside a bar that still has room: «73 % used». A used-up one says when it comes back instead (backText).
+export const usedText = (bar) => t("limits.bar_used", { percent: percentText(bar.used) });
 
 // When a used-up window comes back: only the time if it is today, else the day too; «Limit reached» while the app does not say it.
 export function backText(bar, now = new Date()) {

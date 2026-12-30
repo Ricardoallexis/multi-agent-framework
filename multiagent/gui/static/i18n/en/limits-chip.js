@@ -3,10 +3,6 @@
 export default {
   "limits.title": "Usage limits",
   "limits.close": "Close limits",
-  "limits.app_claude": "Claude CLI",
-  "limits.app_codex": "Codex CLI",
-  "limits.app_copilot": "Copilot CLI",
-  "limits.app_agy": "Antigravity (agy)",
   "limits.used_aria": "{app}: {percent}",
   "limits.detail_summary": "{used} used ({left} left)",
   "limits.bar_span.five_hour": "5 hours",
@@ -15,6 +11,7 @@ export default {
   "limits.bar_span.spend": "Spend",
   "limits.bar_group": "{app}, {group}",
   "limits.bar_aria": "{app}, {window}: {percent} used",
+  "limits.bar_used": "{percent} used",
   "limits.bar_aria_reset": "{detail}, resets at {time}",
   "limits.limit_reached": "Limit reached",
   "limits.back_at": "Back at {time}",
@@ -25,6 +22,6 @@ export default {
   "limits.view_all": "View all",
   "limits.help_title": "Usage limits",
   "limits.help_hint": "One ring per app: the fuller it is, the more of its limit you have used.",
-  "limits.help_more_1": "Red with «!» means it reached its limit. In Antigravity the ring is the group of models with the most left. Open it to see each limit and when it comes back.",
+  "limits.help_more_1": "Red with «!» means it reached its limit. In Antigravity the ring is the group of models with the most left. Open it to see how much of each limit is used and when it comes back.",
   "limits.help_more_2": "It only shows what the apps already reported. It never changes the app or the model by itself.",
 };

@@ -545,7 +545,7 @@ def test_an_app_that_is_off_or_unknown_launches_nothing_and_a_line_says_so_and_p
       console.log(JSON.stringify({ off, unknown, two, writes: writesOf().length }));
       render(null, root);
     """)
-    assert "Antigravity (agy) no está disponible ahora." in out["off"]["text"]
+    assert "Antigravity no está disponible ahora." in out["off"]["text"]
     assert "Puedes escribir: «Que lo revise Copilot»." in out["off"]["text"]
     assert out["off"]["box"] == "" and out["off"]["plan"] is False
     assert "No conozco una app llamada «pepito»." in out["unknown"] and "«Que lo revise Copilot»" in out["unknown"]

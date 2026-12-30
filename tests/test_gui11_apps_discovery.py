@@ -575,12 +575,14 @@ def test_a_failed_version_check_and_the_other_refusals_read_in_plain_words_in_bo
 
 @needs_node
 def test_the_search_card_names_the_five_clis_and_never_promises_the_whole_disk():
-    for mode in ("simple", "advanced"):
+    for mode, english, spanish_names in (     # USO-T19: simple mode names the apps, not their commands
+            ("simple", "Claude, Codex, Copilot, Antigravity and the Codex live adapter", "Claude, Codex, Copilot, Antigravity y el adaptador de Codex en vivo"),
+            ("advanced", "Claude, Codex, Copilot, agy and codex-acp", "Claude, Codex, Copilot, agy y codex-acp")):
         view = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery())}, '{mode}')));")
-        assert "Claude, Codex, Copilot, agy and codex-acp" in view["scope"], mode
+        assert english in view["scope"], mode
         assert "never across the whole disk" in view["scope"] and "Choose file…" in view["scope"], mode
         spanish = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery())}, '{mode}')));", language="es-ES")
-        assert "Claude, Codex, Copilot, agy y codex-acp" in spanish["scope"] and "nunca en todo el disco" in spanish["scope"], mode
+        assert spanish_names in spanish["scope"] and "nunca en todo el disco" in spanish["scope"], mode
     advanced = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery())}, 'advanced')));")
     assert "PATH" in advanced["scope"] and "~/.local/bin" in advanced["scope"]
     card = (APPS / "discovery.js").read_text(encoding="utf-8")
@@ -741,10 +743,10 @@ def test_the_help_question_waits_for_the_search_question_and_lists_its_commands_
 
 @needs_node
 @pytest.mark.parametrize("language, listed, none_found", [
-    ("en-US", "GitHub Copilot CLI: levels read from its help (version 1.0.124), not checked yet: low, high.",
-     "Codex CLI: its help (version 0.9.0) lists no effort levels."),
-    ("es-ES", "GitHub Copilot CLI: niveles leídos de su ayuda (versión 1.0.124), sin comprobar: low, high.",
-     "Codex CLI: su ayuda (versión 0.9.0) no lista niveles de esfuerzo."),
+    ("en-US", "Copilot: levels read from its help (version 1.0.124), not checked yet: low, high.",
+     "Codex: its help (version 0.9.0) lists no effort levels."),
+    ("es-ES", "Copilot: niveles leídos de su ayuda (versión 1.0.124), sin comprobar: low, high.",
+     "Codex: su ayuda (versión 0.9.0) no lista niveles de esfuerzo."),
 ])
 def test_a_read_help_adds_one_short_line_per_app(language, listed, none_found):
     records = {"copilot": {"version": "1.0.124", "levels": ["low", "high"], "outcome": "listed_in_help"},

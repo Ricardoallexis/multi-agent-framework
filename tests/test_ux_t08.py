@@ -524,10 +524,10 @@ def test_the_new_texts_exist_in_english_and_spanish():
     """)
     assert out == {"en": ["This model only has this level.", "This model does not let you choose the level: it uses its own.",
                           "This model goes up to X.", "This model does not have X. It uses Y.",
-                          "More effort thinks better, but takes longer and uses more quota.", "Connect in Apps & models"],
+                          "The model is who answers; the effort is how much it thinks first. More effort is slower and uses more of your limit.", "Connect in Apps & models"],
                    "es": ["Este modelo solo tiene este nivel.", "Este modelo no deja elegir el nivel: usa el suyo.",
                           "Este modelo llega hasta X.", "Este modelo no tiene X. Se usa Y.",
-                          "Más esfuerzo piensa mejor, pero tarda más y gasta más cuota.", "Conectar en Apps y modelos"]}
+                          "El modelo es quién responde; el esfuerzo, cuánto piensa antes. Más esfuerzo es más lento y gasta más de tu límite.", "Conectar en Apps y modelos"]}
 
 
 # --- geometry in Edge (criterion 7, MAF_EDGE=1) ----------------------------------------------------------------------

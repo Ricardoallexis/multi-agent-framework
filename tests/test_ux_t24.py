@@ -246,7 +246,7 @@ def test_the_warning_is_one_question_and_the_thresholds_are_folded_right_below(l
         assert part["summary"] == {"en": "More information", "es": "Más información"}[lang]
     asks, goes_on = {"en": ("If it asks you first", "If it goes on without asking"),
                      "es": ("Si te pregunta antes", "Si sigue sin preguntar")}[lang]
-    for words in ("15 %", "10 %", "0 %", "Antigravity (agy)", asks, goes_on):
+    for words in ("15 %", "10 %", "0 %", "Antigravity", asks, goes_on):
         assert words in warning["more"], words
     assert "0 %" in scope["more"]
 
@@ -300,22 +300,24 @@ def test_the_ring_says_used_and_left_to_a_screen_reader(lang):
     out = run_scene(_draw("simple") + r"""
       console.log(JSON.stringify(byClass("limit-ring", one("limit-chip")).map((node) => node.getAttribute("aria-label"))));
     """, lang=lang, connections=FULL)
-    assert out == [f"{name}: {SAYS[lang]}" for name in ("Copilot CLI", "Codex CLI", "Claude CLI", "Antigravity (agy)")]
+    assert out == [f"{name}: {SAYS[lang]}" for name in ("Copilot", "Codex", "Claude", "Antigravity")]
 
 
 CHIP = r"""(() => {
   const chip = document.querySelector(".limit-chip"), value = document.querySelector(".limit-chip-rings"), side = document.getElementById("sidebar");
   const lines = [...value.querySelectorAll(".limit-ring")].map((ring) => ring.getBoundingClientRect());
-  // The rings are whole when no box around them is narrower than they are: the chip, and every one up to the sidebar.
+  const names = [...value.querySelectorAll(".limit-chip-name")].map((name) => name.getBoundingClientRect());     // USO-T19
+  // The rings and the names are whole when no box around them is narrower than they are: the chip, and every one up to the sidebar.
   const cut = [];
   for (let node = value; node && node !== side.parentElement; node = node.parentElement) {
     const box = node.getBoundingClientRect();
-    if (lines.some((rect) => rect.left < box.left - 0.5 || rect.right > box.right + 0.5 || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5)) cut.push(node.className || node.localName);
+    if ([...lines, ...names].some((rect) => rect.left < box.left - 0.5 || rect.right > box.right + 0.5 || rect.top < box.top - 0.5 || rect.bottom > box.bottom + 0.5)) cut.push(node.className || node.localName);
   }
   const title = document.querySelector(".limit-chip-title");
   const controls = [...document.querySelectorAll(".side-footer button")].filter((node) => node.getClientRects().length && !node.closest("[hidden]") && !node.classList.contains("help-toggle"));
   const boxes = controls.map((node) => node.getBoundingClientRect());
   return { width: side.getBoundingClientRect().width, rings: lines.map((rect) => [Math.round(rect.width), Math.round(rect.height)]), cut, lines: new Set(lines.map((rect) => Math.round(rect.top))).size,
+    names: [names.length, new Set(names.map((rect) => Math.round(rect.left))).size],
     titleCut: title.scrollWidth - title.clientWidth,
     rows: new Set(boxes.map((box) => Math.round((box.top + box.bottom) / 2))).size, small: Math.min(...boxes.map((box) => box.height)), footer: document.querySelector(".side-footer").scrollWidth - document.querySelector(".side-footer").clientWidth,
     overlap: boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5)),
@@ -344,9 +346,10 @@ def test_the_chip_cuts_no_ring_at_200_240_and_320_pixels_of_sidebar_in_edge(tmp_
     assert len(cases) == 32
     for case in cases:                                                     # criterion 2
         assert case["width"] == case["asked"] and case["rings"] == [[18, 18]] * 4, case
-        assert case["cut"] == [] and case["titleCut"] <= 0 and case["lines"] == 1, case
+        assert case["cut"] == [] and case["titleCut"] <= 0, case
+        assert case["lines"] == 2 and case["names"] == [4, 2], case            # USO-T19: with their names, two per line
         if case["asked"] >= 264 and case["name"].startswith("simple") and case["name"].endswith("-off"):
-            assert case["rows"] == 1, case                                 # four apps still leave room for «Ajustes» and «?»
+            assert case["rows"] <= 2, case                                 # four apps with their names take at most a row over «Ajustes» and «?»
         # With the help always in view the footer already overflowed by 1 px before this card (the «?» of its last control).
         assert case["small"] >= 44 and case["footer"] <= (1 if case["name"].endswith("-on") else 0) and case["overlap"] is False, case
 

@@ -528,7 +528,7 @@ def test_a_key_in_the_context_waits_for_the_approval_in_a_clean_chat(agy, live, 
     """.replace("__SECRET__", json.dumps(secret)) + show("{ said, title: byClass(chat, 'ns-switch-mark-title').textContent, hash: location.hash }") + "}", tmp_path)
     new_id = out["hash"].rsplit("/", 1)[1]
     assert agy.services.tasks.get_task(new_id)["state"] == "paused" and len(agy.fake_agy.runs()) == before
-    assert out["said"] == ["Finish the footer"] and out["title"] == "Now Antigravity (agy) continues · received a summary"
+    assert out["said"] == ["Finish the footer"] and out["title"] == "Now Antigravity continues · received a summary"
     assert [row[:4] for row in links(agy)] == [(AUTHOR, new_id, "summary", True)] and out["errors"] == []
 
 

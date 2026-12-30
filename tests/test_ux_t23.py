@@ -289,13 +289,13 @@ def test_activations_are_asked_with_the_snapshot_and_a_measured_card_does_not_wa
       const together = calls.filter((call) => call === "GET activations").length;
       snapshot.answer({ connections: [claude, blank("codex_cli")] });
       const check = await take("check:codex_cli"); await settle();
-      const pending = { claude: words(card("Claude Code")), activate: Boolean(button(root, "Activate")) };
+      const pending = { claude: words(card("Claude")), activate: Boolean(button(root, "Activate")) };
       (await take("activations")).answer({ executors: [activation("claude_cli", "ready"), activation("codex_cli", "ready")] });
-      await waitUntil(() => Boolean(button(card("Claude Code"), "Activate")), 5000, "the measured card");
-      const measured = { codex: Boolean(button(card("Codex CLI"), "Activate")), codexText: words(card("Codex CLI")), wait: words(wait()) };
+      await waitUntil(() => Boolean(button(card("Claude"), "Activate")), 5000, "the measured card");
+      const measured = { codex: Boolean(button(card("Codex"), "Activate")), codexText: words(card("Codex")), wait: words(wait()) };
       check.answer(codex);
       (await take("activations")).answer({ executors: [activation("claude_cli", "ready"), activation("codex_cli", "ready")] });
-      await waitUntil(() => Boolean(button(card("Codex CLI"), "Activate")), 5000, "the last card");
+      await waitUntil(() => Boolean(button(card("Codex"), "Activate")), 5000, "the last card");
       await waitUntil(() => !wait(), 5000, "the wait to go");
       console.log(JSON.stringify({ together, pending, measured, reads: calls.filter((call) => call === "GET activations").length }));
       render(null, root);
@@ -491,9 +491,12 @@ def test_each_card_has_at_most_one_main_action(mode, console):
     """)
     step = "Do it for me" if console else "Guide me"
     cards = out["out"]
-    assert cards["Claude Code"] == [step] and cards["Codex CLI"] == ["Activate"]
-    assert cards["GitHub Copilot CLI"] == ["Activate"]                       # an optional sign-in never competes with it
-    assert cards["Antigravity (agy)"] == ["Activate"]                         # UX-T32: activating it already accepts its notice
+    # USO-T19: simple mode calls each app by its short name; advanced, by the program that is installed.
+    claude, codex, copilot, agy = (("Claude", "Codex", "Copilot", "Antigravity") if mode == "simple"
+                                   else ("Claude Code", "Codex CLI", "GitHub Copilot CLI", "Antigravity (agy)"))
+    assert cards[claude] == [step] and cards[codex] == ["Activate"]
+    assert cards[copilot] == ["Activate"]                                     # an optional sign-in never competes with it
+    assert cards[agy] == ["Activate"]                                         # UX-T32: activating it already accepts its notice
     assert cards["Gemini"] == ["Use the system store"] and cards["OpenAI"] == ["Save key"] and cards["Ollama"] == ["Guide me"]
     assert out["catalog"] and all(len(item) == 1 for item in out["catalog"])
 
@@ -582,7 +585,7 @@ def test_after_an_answer_the_focus_goes_to_the_search_card_only_when_it_was_lost
         const pressed = button(search(), label); pressed.focus();
         server.discovery = saved; hold.add("discovery"); pressed.emit("click");
         const put = await take("discovery"); hold.delete("discovery");
-        if (move) allElements(card("Codex CLI")).find((node) => node.localName === "summary").focus();
+        if (move) allElements(card(mode === "simple" ? "Codex" : "Codex CLI")).find((node) => node.localName === "summary").focus();
         put.answer(saved); await settle();
       };
       const start = async (discovery) => { render(null, root); focused = null; server.discovery = discovery; open(mode);
@@ -604,15 +607,15 @@ def test_search_once_shows_the_progress_and_no_card_still_says_not_searched():
       const unsearched = { id: "codex_cli", kind: "executor", measured: true, reason: "consent_required", discovery: "consent_required", checked_at: now };
       server.snapshot = { connections: [unsearched] }; server.activations = { executors: [] }; server.discovery = { answer: null };
       open("simple"); await waitUntil(() => Boolean(search()) && cards().length === 1, 5000, "the page"); await settle();
-      const before = words(card("Codex CLI"));
+      const before = words(card("Codex"));
       server.snapshot = { connections: [blank("codex_cli")] }; server["check:codex_cli"] = codex;
       hold.add("discovery"); hold.add("check:codex_cli"); button(search(), "Search once").emit("click");
       const put = await take("discovery"); hold.delete("discovery"); server.discovery = { answer: "accepted" };
       put.answer({ discovery: { answer: "accepted" }, connections: [blank("codex_cli")] });
       const check = await take("check:codex_cli"); await settle();
-      const during = { wait: words(wait()), card: words(card("Codex CLI")) };
+      const during = { wait: words(wait()), card: words(card("Codex")) };
       check.answer(codex); await settle();
-      console.log(JSON.stringify({ before, during, after: wait() === null, card: words(card("Codex CLI")) }));
+      console.log(JSON.stringify({ before, during, after: wait() === null, card: words(card("Codex")) }));
       render(null, root);
     """)
     assert "Not searched yet" in out["before"]
@@ -632,7 +635,7 @@ def test_the_codex_acp_card_has_one_main_button_whatever_it_is_asking(mode):
         "/gui/api/offices/shop": { id: "shop", name: "Shop", areas: [{ id: "sales", name: "Sales", bundle: "shop-sales" }] },
         "/gui/api/connections/codex_acp/history": { ...saved, keep_history: false },
         "/gui/api/threads/acp": { conversations: [{ id: "c1", bundle: "shop-sales", started_at: now, message_count: 2 }] } });
-      const box = () => card("Codex ACP");
+      const box = () => card(mode === "simple" ? "Codex live" : "Codex ACP");
       const main = () => allElements(box()).filter((node) => hasClass(node, "btn") && !hasClass(node, "secondary")).map(words);
       const load = async (row, state) => { render(null, root); server.snapshot = { connections: [row] }; server.activations = { executors: [{ ...activation("codex_acp", state), probe_required: row.missing_step === "probe" }] };
         open(mode); await waitUntil(() => cards().length === 1 && !wait() && Boolean(button(box(), "Delete all conversations")), 5000, "the card"); await settle(); };
@@ -661,7 +664,8 @@ def test_the_codex_acp_card_has_one_main_button_whatever_it_is_asking(mode):
       console.log(JSON.stringify(out));
       render(null, root);
     """)
-    start, save, delete_all = ["Start conversation with Codex ACP"], ["Save consent"], ["Yes, delete all"]
+    name = "Codex live" if mode == "simple" else "Codex ACP"                  # USO-T19: told apart from «Codex» in plain words
+    start, save, delete_all = [f"Start conversation with {name}"], ["Save consent"], ["Yes, delete all"]
     assert out == {"start": start, "edit": save, "stillThere": True, "editThenDeleteAll": delete_all, "backToEdit": save, "saved": start,
                    "offer": ["Delete this area's saved conversations"], "kept": start, "noArea": [], "probe": ["Check"], "probeEdit": save,
                    "activate": ["Activate"], "activateDeleteAll": delete_all}

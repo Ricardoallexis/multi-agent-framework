@@ -434,7 +434,7 @@ def test_1_a_summary_corrected_before_sending_is_what_the_new_app_receives(agy, 
     assert page.get("person.said()") == [message]                                # the bubble has only the person's words
     turns = page.until("person.text('.ns-before summary')")
     assert turns == "Antes, con Codex · 2 mensajes"
-    assert page.until("person.text('.ns-switch-mark-title')") == "Ahora sigue Antigravity (agy) · recibió un resumen"
+    assert page.until("person.text('.ns-switch-mark-title')") == "Ahora sigue Antigravity · recibió un resumen"
     page.press(".ns-before summary")
     page.until("document.querySelectorAll('.ns-before .ns-msg').length === 2")
     assert page.get("[...document.querySelectorAll('.ns-before .ns-msg')].map(person.words)") == ["Summarize the current project.", "Did the work."]
@@ -466,7 +466,7 @@ def test_2_in_a_short_chat_the_whole_conversation_is_the_marked_option(agy, live
     answered(page, new)
     assert [received(text) for text in prompts(agy, AGY[0])] == [exact]
     old.unchanged()
-    assert page.until("person.text('.ns-switch-mark-title')") == "Now Antigravity (agy) continues · received the full conversation"
+    assert page.until("person.text('.ns-switch-mark-title')") == "Now Antigravity continues · received the full conversation"
     assert page.problems() == []
 
 

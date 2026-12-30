@@ -37,6 +37,9 @@ export function onModeChange(listener) {
   return () => listeners.delete(listener);
 }
 
+// USO-T19: the key of a text that has a plain twin for simple mode (`<key>_simple`), where «CLI», «ACP» or a command would say nothing.
+export const modeKey = (key, mode = current) => (mode === "simple" ? key + "_simple" : key);
+
 // Advanced shows everything; simple shows only what is declared simple.
 export function visibleIn(entry, mode = "advanced") {
   return mode !== "simple" || Boolean(entry) && entry.mode === "simple";

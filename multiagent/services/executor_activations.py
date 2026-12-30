@@ -43,7 +43,7 @@ SYSTEM_ACTOR = "system:executor-activations"
 CHANNEL = "gui"
 # the executor ids and the app names of the detector (``setup/detect.py``)
 _APPS = {"codex_cli": "codex", "claude_cli": "claude", "copilot_cli": "copilot", "antigravity_cli": "agy"}
-_LABELS = {"codex_cli": "Codex", "claude_cli": "Claude", "copilot_cli": "Copilot", "antigravity_cli": "Antigravity (agy)", "codex_acp": "Codex ACP"}
+_LABELS = {"codex_cli": "Codex", "claude_cli": "Claude", "copilot_cli": "Copilot", "antigravity_cli": "Antigravity", "codex_acp": "Codex ACP"}
 _MAJOR = re.compile(r"v?(\d+)")
 
 
@@ -133,9 +133,10 @@ def note_text(executor_id: str, fingerprint: Mapping[str, Any], name: str | None
                 "If the executable, its arguments or the version it announces change, activation is paused and "
                 "you will be asked again. You can deactivate it at any time.")
     if executor_id == "codex_acp":
-        return (f"You are about to activate Codex ACP at {fingerprint.get('path') or 'your computer'} "
+        return ("You are about to activate the live conversation with Codex (the codex-acp program) at "
+                f"{fingerprint.get('path') or 'your computer'} "
                 f"with protocol version {fingerprint.get('major')}.\n"
-                "This enables an interactive transport, not the Codex CLI executor. "
+                "This enables a live conversation with Codex, not the Codex that does your tasks. "
                 "An office or area consent must be configured separately before file permissions are granted.\n"
                 "Activation does not allow paid usage or expand the working directory. "
                 "Provider terms and quota still apply. You can deactivate it at any time.")

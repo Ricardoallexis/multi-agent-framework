@@ -3,10 +3,6 @@
 export default {
   "limits.title": "Límites de uso",
   "limits.close": "Cerrar límites",
-  "limits.app_claude": "Claude CLI",
-  "limits.app_codex": "Codex CLI",
-  "limits.app_copilot": "Copilot CLI",
-  "limits.app_agy": "Antigravity (agy)",
   "limits.used_aria": "{app}: {percent}",
   "limits.detail_summary": "{used} usado (queda {left})",
   "limits.bar_span.five_hour": "5 horas",
@@ -15,6 +11,7 @@ export default {
   "limits.bar_span.spend": "Gasto",
   "limits.bar_group": "{app}, {group}",
   "limits.bar_aria": "{app}, {window}: {percent} usado",
+  "limits.bar_used": "{percent} usado",
   "limits.bar_aria_reset": "{detail}, se reinicia a las {time}",
   "limits.limit_reached": "Límite alcanzado",
   "limits.back_at": "Vuelve a las {time}",
@@ -25,6 +22,6 @@ export default {
   "limits.view_all": "Ver todo",
   "limits.help_title": "Límites de uso",
   "limits.help_hint": "Un aro por app: cuanto más lleno, más has usado de su límite.",
-  "limits.help_more_1": "En rojo con «!», llegó a su límite. En Antigravity, el aro es el del grupo de modelos con más margen. Ábrelo para ver cada límite y cuándo vuelve.",
+  "limits.help_more_1": "En rojo con «!», llegó a su límite. En Antigravity, el aro es el del grupo de modelos con más margen. Ábrelo para ver cuánto llevas usado de cada límite y cuándo vuelve.",
   "limits.help_more_2": "Solo muestra lo que las apps ya informaron. Nunca cambia de app ni de modelo por sí sola.",
 };

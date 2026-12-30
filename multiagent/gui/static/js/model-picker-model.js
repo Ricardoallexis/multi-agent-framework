@@ -10,7 +10,7 @@ export const EXECUTOR_IDS = ["claude_cli", "codex_cli", "copilot_cli", "antigrav
 
 const LABELS = {
   gemini: "Gemini", openai: "OpenAI", ollama: "Ollama",
-  claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity (agy)",
+  claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity",
 };
 const STEPS = {
   install: "model_picker.step_install", session: "model_picker.step_session", key: "model_picker.step_key",
@@ -121,7 +121,7 @@ export function pickerGroups(payload, composerOptions = null, query = "") {
   }
   const needle = String(query || "").trim().toLocaleLowerCase();
   for (const key of Object.keys(groups)) {
-    groups[key] = groups[key].filter((item) => !needle || [item.label, item.id, ...item.models]
+    groups[key] = groups[key].filter((item) => !needle || [item.label, item.id, item.id === "antigravity_cli" ? "agy" : "", ...item.models]
       .some((part) => String(part).toLocaleLowerCase().includes(needle)));
   }
   return groups;

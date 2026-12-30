@@ -12,7 +12,7 @@ export const HELP = {
       "You can save a Gemini or OpenAI key here. An app starts only when you activate it."
     ]
   },
-  "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, ACP data, and file choices.", "Open this group to check the app again."]},
+  "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, and file choices.", "Open this group to check the app again."]},
   "apps.draft_model": {
     "title": "Model that prepares drafts",
     "hint": "Choose the model that writes the drafts of the whole app.",
@@ -45,7 +45,7 @@ export const HELP = {
     "title": "Apps",
     "hint": "Command-line apps and the status of their templates.",
     "more": [
-      "Includes Claude, Codex, Copilot, and Antigravity (agy), with their version, sign-in, and permissions.",
+      "Includes Claude, Codex, Copilot, and Antigravity, with their version, sign-in, and permissions.",
       "Each app shows only the action for its first missing step."
     ]
   },
@@ -127,7 +127,7 @@ export const HELP = {
     "title": "Activate an app",
     "hint": "Read a fixed notice. If you accept it, the framework can start this app.",
     "more": [
-      "Only you can activate it here, one at a time. The command line, API, plans, and agents cannot do this.",
+      "Only you can activate it here, one at a time. No other program, plan, or agent can do this.",
       "Activation is saved in a local setting outside the repository. The catalog stays off.",
       "You can deactivate it at any time."
     ]
@@ -154,7 +154,7 @@ export const HELP = {
     "hint": "Stop running work and pause all apps.",
     "more": [
       "It asks first. Afterward, activate each app again by hand, one at a time.",
-      "For agy, it also writes a switch-off file. If the app did not create that file, it leaves it alone."
+      "For Antigravity, it also writes a switch-off file. If the app did not create that file, it leaves it alone."
     ]
   },
   "apps.paused": {
@@ -266,7 +266,7 @@ export const HELP = {
   },
   "apps.acp_area": {
     "title": "Office and area",
-    "hint": "Choose the area whose folder Codex ACP may work in.",
+    "hint": "Choose the area whose folder Codex may work in during a live conversation.",
     "more": [
       "The consent and the conversation belong to the area you choose here.",
       "The server finds the office and the area from the package; this page never sends them."
@@ -290,23 +290,23 @@ export const HELP = {
   },
   "apps.acp_start": {
     "title": "Start the conversation",
-    "hint": "Open a live conversation with Codex ACP in this area.",
+    "hint": "Open a live conversation with Codex in this area.",
     "more": [
       "It needs the adapter checked and activated, and an area chosen.",
-      "If ACP is not available, nothing switches to CLI by itself: you choose."
+      "If the live conversation is not available, nothing else starts by itself: you choose."
     ]
   },
   "apps.acp_cli": {
-    "title": "Choose CLI",
-    "hint": "Go to a new session and use the command-line app instead.",
+    "title": "Use the installed app",
+    "hint": "Go to a new session and use the app installed on this computer.",
     "more": [
-      "CLI is the default transport and handles work without a live conversation.",
+      "It is the usual way and handles work without a live conversation.",
       "This link only opens the new session screen."
     ]
   },
   "apps.acp_history": {
     "title": "Saved conversations",
-    "hint": "The Codex ACP conversations this device kept, newest first.",
+    "hint": "The live conversations with Codex this device kept, newest first.",
     "more": [
       "Open one to read it. A saved conversation cannot be continued.",
       "They live in the data folder of this device, not in the area folder, and an office export does not carry them.",
@@ -340,7 +340,7 @@ export const HELP = {
   },
   "apps.agents": {
     "title": "Your own agents",
-    "hint": "Declare a program that speaks ACP and use it for conversations.",
+    "hint": "Declare a program of your own and use it for conversations.",
     "more": [
       "This is an advanced option. An agent you add starts disabled.",
       "You check it, activate it and remove it yourself. Nothing here runs by itself.",

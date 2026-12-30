@@ -47,8 +47,8 @@ console.log(JSON.stringify({
   unknown: err("opaque_code", {}),
 }));
 """)
-    assert result["missing"] == ("No se pudo iniciar la app: no se encontró Codex. Comprueba que su CLI "
-                                 "esté instalado y disponible desde la consola del sistema.")
+    assert result["missing"] == ("No se pudo iniciar la app: no se encontró Codex. Comprueba que "
+                                 "esté instalada y disponible desde la consola del sistema.")
     assert "Claude no está disponible" in result["unavailable"]
     assert "ruta de la aplicación, cuenta" in result["changed"]
     assert "Revísala en Apps y modelos" in result["changed"]

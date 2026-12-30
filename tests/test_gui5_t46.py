@@ -91,8 +91,8 @@ def test_active_activation_status_reuses_recent_raw_detection(tmp_path):
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
-@pytest.mark.parametrize("language,label", [("en-US", "Codex CLI, Five hours: 3 % used, resets at 03:01"),
-                                            ("es-MX", "Codex CLI, Cinco horas: 3 % usado, se reinicia a las 03:01")])
+@pytest.mark.parametrize("language,label", [("en-US", "Codex, Five hours: 3 % used, resets at 03:01"),
+                                            ("es-MX", "Codex, Cinco horas: 3 % usado, se reinicia a las 03:01")])
 def test_limit_bars_ordered_and_named(language, label):
     out = node("""
       const rows=m.appLimitRows({connections:[
@@ -115,8 +115,8 @@ def test_limit_bars_ordered_and_named(language, label):
 
 
 @pytest.mark.skipif(NODE is None, reason="node is not installed")
-@pytest.mark.parametrize("language,limit_text", [("en", "Limit reached"), ("es", "Límite alcanzado")])
-def test_popover_shows_bars_without_visible_percent_and_limit_only_when_full(language, limit_text):
+@pytest.mark.parametrize("language,limit_text,used", [("en", "Limit reached", "used"), ("es", "Límite alcanzado", "usado")])
+def test_popover_shows_bars_with_their_percent_and_limit_only_when_full(language, limit_text, used):
     script = DOM_PRELUDE + f"""
       const {{ setLanguage }} = await import({json.dumps((JS / 'i18n.js').as_uri())});
       const {{ LimitsChip }} = await import({json.dumps((JS / 'limits-chip.js').as_uri())});
@@ -140,7 +140,8 @@ def test_popover_shows_bars_without_visible_percent_and_limit_only_when_full(lan
     assert done.returncode == 0, done.stderr
     rows = json.loads(done.stdout)
     assert len(rows[0]["bars"]) == 2 and len(rows[1]["bars"]) == 1
-    assert "3 %" not in rows[0]["text"] and "81 %" not in rows[0]["text"]
+    assert f"3 % {used}" in rows[0]["text"] and f"81 % {used}" in rows[0]["text"]     # USO-T19: each bar shows its figure
+    assert "%" not in rows[1]["text"]                                                 # a used-up one says its limit instead
     assert limit_text not in rows[0]["text"] and limit_text in rows[1]["text"]
     assert all(b["label"] == b["title"] for row in rows for b in row["bars"])
     assert "full" not in rows[0]["bars"][1]["class"] and "full" in rows[1]["bars"][0]["class"]
@@ -151,9 +152,9 @@ def test_popover_shows_bars_without_visible_percent_and_limit_only_when_full(lan
 @needs_edge
 def test_popover_bars_fit_390_px(tmp_path):
     markup = '<div class="limits"><section class="limits-popover popover-surface">' \
-             '<div class="quota-row"><div class="quota-title">Codex CLI</div>' \
-             '<div class="quota-window"><span class="quota-window-name">5 horas</span><progress class="limit-bar" max="100" value="3"></progress></div>' \
-             '<div class="quota-window"><span class="quota-window-name">Semana</span><progress class="limit-bar" max="100" value="81"></progress></div></div></section></div>'
+             '<div class="quota-row"><div class="quota-title">Codex</div>' \
+             '<div class="quota-window"><span class="quota-window-name">5 horas</span><progress class="limit-bar" max="100" value="3"></progress><span class="quota-window-used">3 % usado</span></div>' \
+             '<div class="quota-window"><span class="quota-window-name">Semana</span><progress class="limit-bar" max="100" value="81"></progress><span class="quota-window-used">81 % usado</span></div></div></section></div>'
     body = f"""
       await resize(390, 844);
       await load({json.dumps(markup)}, '.quota-row');
@@ -175,8 +176,8 @@ def test_popover_bars_fit_390_px(tmp_path):
     result = json.loads(done.stdout)[0]
     assert result["overflow"] <= 0
     assert result["popWidth"] <= 390
-    assert len({bar["left"] for bar in result["bars"]}) == 1          # UX-T35: the bars start together, after their names
-    assert all(bar["right"] == result["right"] and bar["left"] > result["left"] and bar["width"] > result["rowWidth"] / 2
+    # USO-T19: each bar is under its name and its figure, as wide as the panel lets it.
+    assert all(bar["right"] == result["right"] and bar["left"] == result["left"] and bar["width"] == result["rowWidth"]
                for bar in result["bars"])
 
 

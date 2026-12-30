@@ -5,7 +5,7 @@ export default {
   "shell.menu": "Menu",
   "shell.instance_label_name": "This instance is called “{label}”.",
   "shell.mock_badge": "Test",
-  "shell.mock_title": "Framework models use test results. Apps such as Codex, Copilot, Claude and agy run for real and use their quota.",
+  "shell.mock_title": "Framework models use test results. Apps such as Codex, Copilot, Claude and Antigravity run for real and use their quota.",
   "shell.nav_label": "Sessions and runs",
   "shell.customize": "Settings",
   "shell.help": "Help",

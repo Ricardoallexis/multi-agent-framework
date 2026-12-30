@@ -466,7 +466,7 @@ def test_with_little_quota_the_summary_says_so_and_only_its_own_button_goes_on(l
 @needs_node
 def test_with_almost_no_quota_it_does_not_start_and_another_can_be_chosen():
     out = kit("""
-      await open(); await choose("Antigravity (agy)"); click(area("Menú")); await send("Sopa y pan"); await ready(); await settled();
+      await open(); await choose("Antigravity"); click(area("Menú")); await send("Sopa y pan"); await ready(); await settled();
       const least = [line(), buttons()]; if (startButton()) click(startButton()); await pause(80); const none = sent().length;
       await choose("Codex"); await settled(); await canStart(); stay(); click(startButton());
       await waitUntil(() => posts("/gui/api/runs/run-1/app-step").length === 2, 5000, "the app");

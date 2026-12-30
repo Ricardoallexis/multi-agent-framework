@@ -112,6 +112,7 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
           onClick=${() => { setAuto(!auto); onAutoChange(!auto); }}></button>`}</div>`}
       ${auto && hasAutoCallbacks && !noConnected ? html`<div class="ns-auto-on">
         ${typeof onEffortChange === "function" && html`<div><p>${t("model_picker.effort")}</p>
+        <p class="ns-effort-help">${t("new_session.effort_help")}</p>
         <div class="ns-auto-efforts" role="group" aria-label=${t("model_picker.effort")}>
           ${AUTO_EFFORTS.map((value) => html`<button type="button" key=${value} class=${effort === value ? "active" : ""}
             aria-pressed=${effort === value ? "true" : "false"} onClick=${() => { setEffort(value); onEffortChange(value); }}

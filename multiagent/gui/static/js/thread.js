@@ -14,7 +14,7 @@ import { authHeaders } from "./auth.js";
 import { parseBlock, startStream } from "./stream.js";
 import { SegmentBar } from "./segment-bar.js";   // AVZ-T04
 import { acpStartHref, acpThreadHref, navigate, officeHref, routeHref } from "./route.js";
-import { currentMode } from "./gui-mode.js";   // SIM-T03
+import { currentMode, modeKey } from "./gui-mode.js";   // SIM-T03
 import { folderName } from "./context-where.js";   // GUI5-T31b
 import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, earlierReviewLabel, entryKey, followUpProjectName, groupThread, isNearEnd, isTerminal, mergeThread, pollAfter, streamAfter,
   nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, saveFollowUpDraft, shortcutsFor, detailHref, conversationTitle,
@@ -686,7 +686,7 @@ export function AcpStart({ token, bundle, agent = "" }) {
       ${failure.titleKey && html`<p class="acp-unavailable-title">${t(failure.titleKey)}</p>`}
       <p class="message error">${failure.message || t(failure.textKey)}</p>
       ${failure.unavailable && html`<div class="acp-controls">
-        <a class="btn secondary" href="#new" ...${helpFor("acp_thread.cli")}>${t("thread.acp.choose_cli")}</a><${Help} topic="acp_thread.cli" compact=${true} />
+        <a class="btn secondary" href="#new" ...${helpFor("acp_thread.cli")}>${t(modeKey("thread.acp.choose_cli"))}</a><${Help} topic="acp_thread.cli" compact=${true} />
       </div>`}
     </div>`}
   </section>`;

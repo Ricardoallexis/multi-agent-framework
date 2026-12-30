@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure run-thread state. A poll overlaps the last seq because synthetic entries may share it.
 
+import { knownAppName } from "./app-names.js";
+import { currentMode, modeKey } from "./gui-mode.js";
 import { routeHref } from "./route.js";
 import { t } from "./i18n.js";
 import { TASK_STATE_TEXT } from "./plan-card-model.js";
@@ -369,18 +371,23 @@ export function acpWho(agentId, agents) {
   return name ? { mode: "named", name } : { mode: "generic", name: "" };
 }
 // The text of a thread line that names the agent: the key of today for Codex ACP, `<key>_named` ({name}) or `<key>_generic` for another.
-export const acpText = (key, who) => (who.mode === "codex" ? t(key) : who.mode === "named" ? t(key + "_named", { name: who.name }) : t(key + "_generic"));
+// USO-T19: in simple mode the conversation with Codex ACP is one «with Codex».
+export function acpText(key, who) {
+  const name = who.mode === "codex" && currentMode() === "simple" ? knownAppName("codex") : who.name;
+  return name ? t(key + "_named", { name }) : t(who.mode === "codex" ? key : key + "_generic");
+}
 
 const ACP_UNAVAILABLE = ["acp_unavailable", "acp_activation_required", "acp_probe_required", "acp_area_required", "acp_session_limit",
   "executor_paused_changed", "executor_stopped_by_person"];
 const ACP_REASONS_THAT_NAME_CODEX = ["acp_activation_required", "executor_paused_changed", "executor_stopped_by_person"];
 // A 409 reads «ACP no disponible» with its reason and keeps CLI as an option. Nothing starts CLI by itself. Keys, not texts.
-// EXA-T06: for an own agent (`ownAgent`) the three reasons that name Codex ACP have their own keys, which name nobody.
+// EXA-T06: for an own agent (`ownAgent`) the three reasons that name Codex ACP have their own keys, which name nobody (USO-T19: simple mode
+// uses them too).
 export function acpStartFailure(failure, ownAgent = false) {
   const reason = failure && failure.details && typeof failure.details === "object" ? failure.details.reason : "";
   if (failure && failure.status === 409 && ACP_UNAVAILABLE.includes(reason)) {
-    const own = ownAgent && ACP_REASONS_THAT_NAME_CODEX.includes(reason);
-    return { unavailable: true, reason, titleKey: "thread.acp.unavailable", textKey: (own ? "thread.acp.reason_agent." : "thread.acp.reason.") + reason, message: "" };
+    const own = (ownAgent || currentMode() === "simple") && ACP_REASONS_THAT_NAME_CODEX.includes(reason);
+    return { unavailable: true, reason, titleKey: modeKey("thread.acp.unavailable"), textKey: (own ? "thread.acp.reason_agent." : "thread.acp.reason.") + reason, message: "" };
   }
   if (failure && failure.status === 404 && reason === "acp_agent_not_found") {
     return { unavailable: false, reason: "agent_not_found", titleKey: "", textKey: "thread.acp.start.agent_not_found", message: "" };

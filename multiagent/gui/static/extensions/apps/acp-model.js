@@ -4,10 +4,13 @@
 // the area consent and the start of a conversation. No DOM and no network. Everything from the server is text; the install
 // command is shown to be copied and run by the person: nothing here (or anywhere in the product) runs it.
 import "./i18n.js";
+import { modeKey } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { acpThreadHref } from "../../js/route.js";
+import { executorName } from "./activation-model.js";
 
 export const ACP_ID = "codex_acp";
+export const acpName = () => executorName(ACP_ID);   // USO-T19: «Codex ACP», and «Codex live» in simple mode
 export const ACP_PROBE_PATH = `/gui/api/connections/${ACP_ID}/acp-probe`;
 export const ACP_CONSENT_PATH = `/gui/api/connections/${ACP_ID}/consent`;
 export const ACP_HISTORY_PATH = `/gui/api/connections/${ACP_ID}/history`;
@@ -55,7 +58,7 @@ export function acpFacts(row) {
     { id: "compatible", label: t("ext.apps.acp.field.compatible"), value: compatibleText(row) },
     { id: "authenticated", label: t("ext.apps.acp.field.authenticated"), value: yesNo(row.authenticated) },
     { id: "activated", label: t("ext.apps.acp.field.activated"), value: yesNo(row.activated) },
-    { id: "transport", label: t("ext.apps.acp.field.transport"), value: t("ext.apps.acp.transport_cli") },
+    { id: "transport", label: t(modeKey("ext.apps.acp.field.transport")), value: t(modeKey("ext.apps.acp.transport_cli")) },
   ];
   if (typeof row.version === "string" && row.version) facts.push({ id: "version", label: t("ext.apps.acp.field.version"), value: row.version });
   if (row.protocol_version !== null && row.protocol_version !== undefined && row.protocol_version !== "") {
@@ -169,7 +172,7 @@ const UNAVAILABLE_REASONS = {
 export function startFailure(failure) {
   const reason = details(failure).reason;
   if (failure && failure.status === 409 && UNAVAILABLE_REASONS[reason]) {
-    return { unavailable: true, reason, title: t("ext.apps.acp.unavailable"), text: t(UNAVAILABLE_REASONS[reason]) };
+    return { unavailable: true, reason, title: t(modeKey("ext.apps.acp.unavailable")), text: t(UNAVAILABLE_REASONS[reason], { name: acpName() }) };
   }
   if (failure && failure.status === 404) return { unavailable: false, reason: "not_found", title: "", text: t("ext.apps.acp.consent.not_found") };
   return { unavailable: false, reason: "failed", title: "", text: (failure && failure.message) || t("ext.apps.acp.start.failed") };

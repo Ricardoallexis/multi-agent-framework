@@ -302,6 +302,7 @@ const appAliases = (app) => {
     .filter((word) => word.length >= 3));
   const base = String(app.id).toLowerCase().replace(/[_-](cli|acp)$/, "");
   if (base.length >= 3) names.add(base);
+  if (base === "antigravity") names.add("agy");   // USO-T19: its command, which the name no longer carries and a person may type
   return [...names];
 };
 const escapeWord = (word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -1255,7 +1256,7 @@ const CONNECTION_LABELS = {
   claude_cli: "Claude",
   codex_cli: "Codex",
   copilot_cli: "Copilot",
-  antigravity_cli: "Antigravity (agy)",
+  antigravity_cli: "Antigravity",
 };
 const MODEL_PROVIDER_IDS = new Set(["gemini", "openai", "ollama"]);
 const EXECUTOR_PROVIDER_IDS = new Set(["claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"]);

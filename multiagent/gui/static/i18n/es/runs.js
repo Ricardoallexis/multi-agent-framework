@@ -857,7 +857,7 @@ export default {
     ]
   },
   "help.acp_thread.section": {
-    "title": "Conversación con el agente ACP",
+    "title": "Conversación en vivo con el agente",
     "hint": "Los mensajes del agente aparecen aquí en el orden en que llegan.",
     "more": [
       "Todo lo que escribe el agente se muestra como texto: nada se abre ni se ejecuta.",
@@ -873,7 +873,7 @@ export default {
     ]
   },
   "help.acp_thread.text": {
-    "title": "Mensaje para el agente ACP",
+    "title": "Mensaje para el agente",
     "hint": "Escribe lo que quieres pedir en el siguiente turno.",
     "more": [
       "Solo se puede enviar cuando no hay un turno en marcha.",
@@ -885,12 +885,12 @@ export default {
     "hint": "Empieza otro turno con este texto.",
     "more": [
       "Si el consentimiento del área no está configurado, los permisos de archivos se niegan.",
-      "Nada cambia de transporte por su cuenta."
+      "Nada más empieza solo."
     ]
   },
   "help.acp_thread.start_text": {
     "title": "Primer mensaje",
-    "hint": "Escribe lo que quieres pedirle al agente ACP.",
+    "hint": "Escribe lo que quieres pedirle al agente.",
     "more": [
       "Es el primer turno de la conversación, en el paquete del área que ves arriba.",
       "Podrás seguir escribiendo en la conversación que se abre."
@@ -898,17 +898,17 @@ export default {
   },
   "help.acp_thread.start": {
     "title": "Empezar conversación",
-    "hint": "Abre una conversación en vivo con el agente ACP y envía este mensaje.",
+    "hint": "Abre una conversación en vivo con el agente y envía este mensaje.",
     "more": [
       "Necesita la app comprobada y activada.",
-      "Si ACP no está disponible, nada pasa a CLI por su cuenta: tú eliges."
+      "Si la conversación en vivo no está disponible, nada más arranca por su cuenta: tú eliges."
     ]
   },
   "help.acp_thread.cli": {
-    "title": "Elegir CLI",
-    "hint": "Ve a una sesión nueva y usa la aplicación de línea de comandos.",
+    "title": "Usar la app instalada",
+    "hint": "Ve a una sesión nueva y usa la app instalada en este equipo.",
     "more": [
-      "CLI es el transporte por defecto.",
+      "Es la forma de trabajar de siempre, sin conversación en vivo.",
       "Este enlace solo abre la pantalla de sesión nueva."
     ]
   },

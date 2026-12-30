@@ -239,7 +239,7 @@ multiagent office privacy OFFICE [--area AREA] [--sensitive] [--local-only] [--n
 
 - "Passwords, keys and tokens: I will always ask you about them one at a time."
 - "Areas marked Local only."
-- "With an executor (Claude, Codex, Copilot, agy), the agent can read the entire office working directory, not just the task."
+- "With an executor (Claude, Codex, Copilot, Antigravity), the agent can read the entire office working directory, not just the task."
 
 **GUI privacy view.** «Privacidad» shows the level and cloud permission for the office and each area. Raising a level
 and removing cloud permission take effect immediately. Lowering a level and allowing cloud models require the one-use

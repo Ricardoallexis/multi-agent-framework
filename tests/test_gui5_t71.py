@@ -226,7 +226,7 @@ def test_on_the_real_server_another_tab_does_not_accept_the_work_under_review(ag
     refused = out["refused"]
     assert refused["state"] == "submitted" and refused["step"] == "reviewing" and refused["accepts"] == 0
     assert refused["error"] == texts("es")["new_session.accept_in_review"]
-    assert refused["line"].startswith("Antigravity (agy) está revisando…") and refused["ghost"] != "Sí, lo acepto"
+    assert refused["line"].startswith("Antigravity está revisando…") and refused["ghost"] != "Sí, lo acepto"
     assert out["opened"]["error"] is None and out["accepts"] == [200]
 
 
@@ -599,7 +599,7 @@ def test_a_stop_for_the_other_quota_says_so_with_the_words_the_server_really_wri
     for lang in ("es", "en"):
         words, lines = texts(lang), out[lang]
         for (accepted, model, left), line in zip(GAPS, lines):
-            assert not line.startswith(words["new_session.chain_stop.quota"]) and "Antigravity (agy)" in line, line
+            assert not line.startswith(words["new_session.chain_stop.quota"]) and "Antigravity" in line, line
             assert "claude_gpt" not in line and "«gemini»" not in line and "_" not in line and "{" not in line, line
             if accepted:
                 assert names[lang][accepted] in line, line

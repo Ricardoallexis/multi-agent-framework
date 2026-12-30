@@ -25,6 +25,8 @@ def node(body: str):
         f"import * as model from {json.dumps((JS / 'thread-model.js').as_uri())};",
         f"import * as stream from {json.dumps((JS / 'stream.js').as_uri())};",
         f"import * as route from {json.dumps((JS / 'route.js').as_uri())};",
+        f"import {{ setCurrentMode }} from {json.dumps((JS / 'gui-mode.js').as_uri())};",
+        "setCurrentMode('advanced');",     # USO-T19: the names of advanced mode; simple mode has its own in test_uso_t19.py
     ])
     result = subprocess.run([NODE, *ENGLISH, "--input-type=module", "-e", imports + "\n" + body], capture_output=True, text=True,
                             encoding="utf-8", cwd=STATIC_DIR, timeout=60)

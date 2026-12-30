@@ -141,8 +141,8 @@ def test_setup_api_exposes_new_plans_and_help_links_and_rejects_client_commands(
 
 @needs_node
 @pytest.mark.parametrize("lang,expected_state", [
-    ("en", "One step left: open agy once and accept its notice"),
-    ("es", "Falta un paso: abrir agy una vez y aceptar su aviso"),
+    ("en", "One step left: open Antigravity once and accept its notice"),
+    ("es", "Falta un paso: abrir Antigravity una vez y aceptar su aviso"),
 ])
 def test_agy_signed_in_notice_pending_never_says_sign_in_needed(lang, expected_state):
     out = _run_node(f"""
@@ -178,7 +178,7 @@ def test_agy_signed_in_notice_pending_never_says_sign_in_needed(lang, expected_s
             assert case["simpleStep"] == "notice"
             assert case["kind"] == "console" and case["step"] == "notice"
             assert case["tech"] == "agy"
-    assert "agy" in out["summary"].lower()
+    assert "antigravity" in out["summary"].lower()
 
 
 @needs_node
@@ -402,34 +402,34 @@ def test_in_edge_simple_mode_do_it_for_me_guide_me_catalog_and_rwd(tmp_path):
         };
         await until(`document.querySelector(".apps-view")?.getAttribute("aria-busy") === "false" && document.querySelectorAll(".apps-card").length === 4 && document.querySelectorAll(".apps-catalog-card").length === 4`, "cards and catalog");
 
-        const cardBy = (label) => `[...document.querySelectorAll(".apps-card")].find(c => c.textContent.includes(${JSON.stringify(label)}))`;
-        const agyTextBefore = await evaluate(`(${cardBy("Antigravity (agy)")}).textContent`);
+        const cardBy = (label) => `[...document.querySelectorAll(".apps-card")].find(c => c.querySelector(".apps-card-name")?.textContent === ${JSON.stringify(label)})`;
+        const agyTextBefore = await evaluate(`(${cardBy("Antigravity")}).textContent`);
         const phoneOverflow = await evaluate(`document.documentElement.scrollWidth - window.innerWidth`);
         const minBtnHeight390 = await evaluate(`Math.min(...[...document.querySelectorAll(".apps-simple-guided .btn, .apps-catalog-card .btn")].map(b => b.getBoundingClientRect().height))`);
 
-        // Click "Guíame" on Claude Code card and walk 4 steps to reach "Dónde preguntar".
-        await evaluate(`(${cardBy("Claude Code")}).querySelectorAll(".apps-simple-guided button").forEach(b => { if (b.textContent.trim() === "Guíame") b.click(); })`);
+        // Click "Guíame" on the Claude card and walk 4 steps to reach "Dónde preguntar".
+        await evaluate(`(${cardBy("Claude")}).querySelectorAll(".apps-simple-guided button").forEach(b => { if (b.textContent.trim() === "Guíame") b.click(); })`);
         for (let step = 0; step < 4; step++) {
-          await until(`(${cardBy("Claude Code")}).querySelector(".apps-guide") && !(${cardBy("Claude Code")}).querySelector(".apps-guide button").disabled`, "guide step " + step);
-          await evaluate(`(${cardBy("Claude Code")}).querySelector(".apps-guide button").click()`);
+          await until(`(${cardBy("Claude")}).querySelector(".apps-guide") && !(${cardBy("Claude")}).querySelector(".apps-guide button").disabled`, "guide step " + step);
+          await evaluate(`(${cardBy("Claude")}).querySelector(".apps-guide button").click()`);
         }
-        await until(`Boolean((${cardBy("Claude Code")}).querySelector(".apps-guide a"))`, "where to ask link");
-        const whereToAsk = await evaluate(`(() => { const a = (${cardBy("Claude Code")}).querySelector(".apps-guide a"); return { text: a.textContent.trim(), href: a.getAttribute("href"), target: a.getAttribute("target") }; })()`);
+        await until(`Boolean((${cardBy("Claude")}).querySelector(".apps-guide a"))`, "where to ask link");
+        const whereToAsk = await evaluate(`(() => { const a = (${cardBy("Claude")}).querySelector(".apps-guide a"); return { text: a.textContent.trim(), href: a.getAttribute("href"), target: a.getAttribute("target") }; })()`);
 
         // Click "Hazlo por mí" on Antigravity card: plain summary first, no console POST before confirm.
         const postsBeforeConfirm = await evaluate(`window.__calls.filter(c => c.url.endsWith("/setup/console") && c.method === "POST").length`);
-        await evaluate(`(${cardBy("Antigravity (agy)")}).querySelector(".apps-simple-guided button").click()`);
-        await until(`Boolean((${cardBy("Antigravity (agy)")}).querySelector(".apps-confirm-summary"))`, "plain confirm summary");
-        const confirmSummary = await evaluate(`(${cardBy("Antigravity (agy)")}).querySelector(".apps-confirm-summary").textContent`);
-        await evaluate(`(${cardBy("Antigravity (agy)")}).querySelector(".apps-confirm button").click()`);
-        await until(`window.__fixed && /Lista/.test((${cardBy("Antigravity (agy)")}).textContent)`, "agy resolved after console close");
+        await evaluate(`(${cardBy("Antigravity")}).querySelector(".apps-simple-guided button").click()`);
+        await until(`Boolean((${cardBy("Antigravity")}).querySelector(".apps-confirm-summary"))`, "plain confirm summary");
+        const confirmSummary = await evaluate(`(${cardBy("Antigravity")}).querySelector(".apps-confirm-summary").textContent`);
+        await evaluate(`(${cardBy("Antigravity")}).querySelector(".apps-confirm button").click()`);
+        await until(`window.__fixed && /Lista/.test((${cardBy("Antigravity")}).textContent)`, "agy resolved after console close");
 
-        // Switch to desktop 1280px and verify Details holds technical command for Claude Code.
+        // Switch to desktop 1280px and verify Details holds technical command for Claude.
         await send("Emulation.setDeviceMetricsOverride", {width: 1280, height: 800, deviceScaleFactor: 1, mobile: false});
-        await evaluate(`(${cardBy("Claude Code")}).querySelector("details.apps-card-details").open = true`);
-        await evaluate(`(${cardBy("Claude Code")}).querySelector("details.apps-tech-details").open = true`);
+        await evaluate(`(${cardBy("Claude")}).querySelector("details.apps-card-details").open = true`);
+        await evaluate(`(${cardBy("Claude")}).querySelector("details.apps-tech-details").open = true`);
         const desktopOverflow = await evaluate(`document.documentElement.scrollWidth - window.innerWidth`);
-        const techCommand = await evaluate(`(${cardBy("Claude Code")}).querySelector(".apps-tech-details").textContent`);
+        const techCommand = await evaluate(`(${cardBy("Claude")}).querySelector(".apps-tech-details").textContent`);
         const consolePosts = await evaluate(`window.__calls.filter(c => c.url.endsWith("/setup/console") && c.method === "POST")`);
         const claudeChecks = await evaluate(`window.__calls.filter(c => c.url.includes("/connections/claude_cli/check?retry=1")).length`);
 
@@ -451,13 +451,13 @@ def test_in_edge_simple_mode_do_it_for_me_guide_me_catalog_and_rwd(tmp_path):
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
     assert out["problems"] == []
-    assert "Falta un paso: abrir agy una vez y aceptar su aviso" in out["agyTextBefore"]
+    assert "Falta un paso: abrir Antigravity una vez y aceptar su aviso" in out["agyTextBefore"]
     assert "Falta iniciar sesión" not in out["agyTextBefore"]
     assert out["phoneOverflow"] <= 0 and out["desktopOverflow"] <= 0
     assert out["minBtnHeight390"] >= 44
     assert out["postsBeforeConfirm"] == 0
     assert out["consolePosts"][0]["body"] == {"id": "antigravity_cli", "step": "notice", "language": "es"}
-    assert "agy" in out["confirmSummary"].lower()
+    assert "antigravity" in out["confirmSummary"].lower()
     assert out["whereToAsk"] == {"text": "Dónde preguntar", "href": "https://code.claude.com/docs", "target": None}
     assert out["claudeChecks"] >= 4
     assert "winget install Anthropic.ClaudeCode" in out["techCommand"]

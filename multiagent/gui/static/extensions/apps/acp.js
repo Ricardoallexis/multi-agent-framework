@@ -6,9 +6,10 @@ import "./i18n.js";
 import { html, useEffect, useLayoutEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
+import { modeKey } from "../../js/gui-mode.js";
 import { acpStartHref } from "../../js/route.js";
 import { t } from "../../js/i18n.js";
-import { ACP_DELETE_ALL_PATH, ACP_HISTORY_PATH, ACP_ID, ACP_LIST_PATH, ACP_PROBE_PATH, ACP_CONSENT_PATH, NEW_SESSION_HREF, acpDeletePath, consentBody,
+import { ACP_DELETE_ALL_PATH, ACP_HISTORY_PATH, ACP_ID, ACP_LIST_PATH, ACP_PROBE_PATH, ACP_CONSENT_PATH, NEW_SESSION_HREF, acpDeletePath, acpName, consentBody,
   consentFailureText, consentNote, consentReadPath, consentStateText, consentView, historyBody, historyRetentionText, historyRows,
   historyStateText, notReadyFailure, officeChoices, rowsOfBundle } from "./acp-model.js";
 
@@ -59,13 +60,13 @@ function InstallPanel({ item, install, probe }) {
     }
   }
   return html`<div class="apps-step apps-acp-install">
-    <p class="apps-step-title">${t("ext.apps.acp.install.title")}</p>
-    <p class="apps-step-text">${t("ext.apps.acp.install.detail")}</p>
+    <p class="apps-step-title">${t("ext.apps.acp.install.title", { name: acpName() })}</p>
+    <p class="apps-step-text">${t("ext.apps.acp.install.detail", { name: acpName() })}</p>
     ${!open && html`<div class="apps-actions">
       <button type="button" class=${mainClass(item, "install")} ...${helpFor("apps.acp_install")} onClick=${() => setOpen(true)}>${t("ext.apps.acp.install.button")}</button>
       <${Help} topic="apps.acp_install" compact=${true} />
     </div>`}
-    ${open && html`<div class="apps-confirm apps-acp-install-panel" role="group" aria-label=${t("ext.apps.acp.install.title")}>
+    ${open && html`<div class="apps-confirm apps-acp-install-panel" role="group" aria-label=${t("ext.apps.acp.install.title", { name: acpName() })}>
       <p class="apps-step-text">${t("ext.apps.acp.install.you_run_it")}</p>
       <p class="apps-snippet-label">${t("ext.apps.acp.install.command")}</p>
       <pre class="data">${install.command}</pre>
@@ -342,14 +343,14 @@ function StartLink({ item, bundle, ready, probeNeeded }) {
   const failure = ready ? null : notReadyFailure(probeNeeded);
   return html`<div class="apps-acp-start">
     ${ready && html`<div class="apps-actions">
-      <a class=${mainClass(item, "start")} href=${acpStartHref(bundle)} ...${helpFor("apps.acp_start")}>${t("ext.apps.acp.start.button")}</a>
+      <a class=${mainClass(item, "start")} href=${acpStartHref(bundle)} ...${helpFor("apps.acp_start")}>${t("ext.apps.acp.start.button", { name: acpName() })}</a>
       <${Help} topic="apps.acp_start" compact=${true} />
     </div>`}
     ${failure && html`<div class="apps-acp-unavailable" role="alert">
       <p class="apps-step-title">${failure.title}</p>
       <p class="message error apps-status-line">${failure.text}</p>
       <div class="apps-actions">
-        <a class="btn secondary" href=${NEW_SESSION_HREF} ...${helpFor("apps.acp_cli")}>${t("ext.apps.acp.choose_cli")}</a>
+        <a class="btn secondary" href=${NEW_SESSION_HREF} ...${helpFor("apps.acp_cli")}>${t(modeKey("ext.apps.acp.choose_cli"))}</a>
         <${Help} topic="apps.acp_cli" compact=${true} />
       </div>
     </div>`}

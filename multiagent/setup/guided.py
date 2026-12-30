@@ -96,7 +96,7 @@ _CONSOLE_TEXT = {
         "what_to_do": {
             "install": "What to do: press Enter to start installing, follow any prompts in this window, and wait until it finishes.",
             "login": "What to do: press Enter to start signing in, complete sign-in in your browser or here, and wait until this window says it finished.",
-            "notice": "What to do: press Enter to open Antigravity (agy), read and accept its notice, then close it.",
+            "notice": "What to do: press Enter to open Antigravity, read and accept its notice, then close it.",
         },
         "how_to_know": "How to know when it finishes: wait until this window says “Finished. You can close this window now.”",
         "start_prompt": "Press Enter to start, or close this window to cancel... ",
@@ -114,7 +114,7 @@ _CONSOLE_TEXT = {
         "what_to_do": {
             "install": "Qué hacer: pulsa Enter para empezar a instalar, sigue los avisos que salgan aquí y espera a que termine.",
             "login": "Qué hacer: pulsa Enter para iniciar sesión, complétala en tu navegador o aquí y espera a que esta ventana avise que terminó.",
-            "notice": "Qué hacer: pulsa Enter para abrir Antigravity (agy), lee y acepta su aviso y luego ciérralo.",
+            "notice": "Qué hacer: pulsa Enter para abrir Antigravity, lee y acepta su aviso y luego ciérralo.",
         },
         "how_to_know": "Cómo saber que terminó: espera hasta que esta ventana diga «Terminó. Ya puedes cerrar esta ventana.»",
         "start_prompt": "Pulsa Enter para empezar, o cierra esta ventana para cancelar... ",

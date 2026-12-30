@@ -132,7 +132,7 @@ PRIVACY_APPROVAL_KIND = "office_privacy_change"
 PRIVACY_NOTE: tuple[str, ...] = (
     "Passwords, keys and tokens: I will always ask you about them one at a time.",
     "Areas marked Local only.",
-    "With an executor (Claude, Codex, Copilot, agy), the agent can read the entire office working directory, "
+    "With an executor (Claude, Codex, Copilot, Antigravity), the agent can read the entire office working directory, "
     "not just the task.",
 )
 

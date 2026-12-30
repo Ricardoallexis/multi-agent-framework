@@ -30,6 +30,8 @@ def node(body: str, language: str = "en-US"):
         f"import * as model from {json.dumps((APPS / 'model.js').as_uri())};",
         f"import * as activation from {json.dumps((APPS / 'activation-model.js').as_uri())};",
         f"import dictionaries from {json.dumps((APPS / 'i18n.js').as_uri())};",
+        f"import {{ setCurrentMode }} from {json.dumps((STATIC_DIR / 'js' / 'gui-mode.js').as_uri())};",
+        "setCurrentMode('advanced');",     # USO-T19: the names of advanced mode; simple mode has its own in test_uso_t19.py
     ])
     result = subprocess.run([NODE, *navigator(language), "--input-type=module", "-e", imports + "\n" + body], capture_output=True,
                             text=True, encoding="utf-8", cwd=STATIC_DIR, timeout=60)
@@ -314,7 +316,7 @@ SPANISH = {
     "ext.apps.acp.install.button": "Instalar", "ext.apps.acp.consent.configure": "Configurar consentimiento del área",
     "ext.apps.acp.consent.allow_write": "Permitir escribir archivos en esta área",
     "ext.apps.acp.consent.note": "El consentimiento no activa apps, no permite uso de pago ni amplía la carpeta de trabajo.",
-    "ext.apps.acp.start.button": "Empezar conversación con Codex ACP", "ext.apps.acp.unavailable": "ACP no disponible",
+    "ext.apps.acp.start.button": "Empezar conversación con {name}", "ext.apps.acp.unavailable": "ACP no disponible",
     "ext.apps.acp.choose_cli": "Elegir CLI", "ext.apps.acp.no_data_yet": "Sin dato todavía",
 }
 

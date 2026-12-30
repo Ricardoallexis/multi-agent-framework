@@ -143,12 +143,12 @@ def test_simple_mode_reads_mode_language_appearance_help_notifications_more_tool
     out = run_customize(SHOW)
     # UX-T24: the mode is first, and agy's warning of review chains (ORQ-T73a) sits beside the notifications, in both modes.
     assert out["titles"] == ["Simple / advanced mode", "Language", "Appearance", "Help", "Notifications",
-                             "When Antigravity (agy) has little usage left", "More tools"]   # criterion 1
+                             "When Antigravity has little usage left", "More tools"]   # criterion 1
     assert out["sections"] == out["titles"] and out["resetLast"] is True
     assert out["advancedSwitch"] == "Advanced mode"         # the switch keeps its text
     spanish = run_customize(SHOW, lang="es")
     assert spanish["titles"] == ["Modo simple / avanzado", "Idioma", "Aspecto", "Ayuda", "Avisos",
-                                 "Cuando a Antigravity (agy) le queda poco uso", "Más herramientas"]
+                                 "Cuando a Antigravity le queda poco uso", "Más herramientas"]
     assert spanish["resetLast"] is True and spanish["advancedSwitch"] == "Modo avanzado"
 
 
@@ -167,7 +167,7 @@ def test_pins_and_context_cards_show_only_in_advanced_mode_and_keep_what_they_sa
     assert simple["pins"] == [] and simple["cardRadios"] == 0                  # criterion 2
     assert "Sidebar" not in simple["sections"] and "Context" not in simple["sections"]
     assert advanced["titles"] == ["Simple / advanced mode", "Language", "Appearance", "Help", "Notifications",
-                                  "When Antigravity (agy) has little usage left", "More tools", "Sidebar", "Context"]   # UX-T24
+                                  "When Antigravity has little usage left", "More tools", "Sidebar", "Context"]   # UX-T24
     assert ["Pin Usage", "true"] in advanced["pins"] and advanced["cardRadios"] >= 12 and advanced["tokensNever"] is True
     assert advanced["resetLast"] is True
     for facts in (simple, advanced, out["back"]):                              # the saved values do not change

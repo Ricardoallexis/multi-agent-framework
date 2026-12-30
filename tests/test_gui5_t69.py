@@ -87,8 +87,8 @@ def test_the_settings_and_their_help_explain_a_review_and_the_continuity(lang, r
 
 
 @pytest.mark.parametrize("lang, only, always, same", [
-    ("en", "only for the warning of antigravity (agy)", "0 % always stops", "folder permissions and secrets do not change"),
-    ("es", "solo cubre el aviso de antigravity (agy)", "al 0 % siempre se detiene",
+    ("en", "only for the warning of antigravity", "0 % always stops", "folder permissions and secrets do not change"),
+    ("es", "solo cubre el aviso de antigravity", "al 0 % siempre se detiene",
      "no cambian los permisos de carpeta ni los secretos")])
 def test_the_meaning_of_the_settings_does_not_change(lang, only, always, same):
     texts = shown(lang)

@@ -118,12 +118,12 @@ def test_known_technical_reasons_have_simple_text():
       const advanced = Object.fromEntries(reasons.map((r) => [r, entry(r, "advanced").reasonText]));
       console.log(JSON.stringify({{ simple, advanced }}));
     """))
-    assert out["simple"]["notice_not_accepted"] == "Open agy once and accept its notice."
+    assert out["simple"]["notice_not_accepted"] == "Open Antigravity once and accept its notice."
     assert out["simple"]["reachability_unknown"] == "We can't check this without using your quota. Try it from a chat."
     for reason in TECHNICAL_REASONS:
         assert out["simple"][reason] and out["simple"][reason] != out["advanced"][reason], reason
         assert reason not in out["simple"][reason]
-    assert out["advanced"]["notice_not_accepted"] == "The agy notice has not been accepted."
+    assert out["advanced"]["notice_not_accepted"] == "The Antigravity notice has not been accepted."
 
 
 @needs_node

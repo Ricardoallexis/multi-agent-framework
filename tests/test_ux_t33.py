@@ -270,7 +270,7 @@ def test_office_job_retry_keeps_the_level_it_started_with():
 @pytest.mark.parametrize("app,models,levels,button,body", [
     ("codex_cli", ["gpt-small"], ["low", "medium", "high"], "Codex · Alto",
      {"executor_id": "codex_cli", "model": None, "effort": "high"}),
-    ("antigravity_cli", ["gemini-4-argon-low", "gemini-4-argon-high"], [], "Antigravity (agy) · gemini-4-argon · Alto",
+    ("antigravity_cli", ["gemini-4-argon-low", "gemini-4-argon-high"], [], "Antigravity · gemini-4-argon · Alto",
      {"executor_id": "antigravity_cli", "model": "gemini-4-argon-high"}),
 ])
 def test_first_office_step_sends_the_level_of_its_model(app, models, levels, button, body):

@@ -449,7 +449,7 @@ def test_mouse_the_chosen_app_is_first_with_a_mark_and_another_model_costs_two_c
     assert out["afterModel"] == {
         "pill": {"text": "gemini-x · Normal", "title": "Copilot · gemini-x · Normal"}, "open": True, "chosen": ["copilot_cli"],
         "effortGroup": "fieldset", "legend": "Effort", "beside": True, "stored": "medium", "note": "",
-        "help": "More effort thinks better, but takes longer and uses more quota.",
+        "help": "The model is who answers; the effort is how much it thinks first. More effort is slower and uses more of your limit.",
         "levels": [["low", False, "Low"], ["medium", True, "Normal"], ["high", False, "High"]]}
     assert out["afterEffort"] == {"pill": {"text": "gemini-x · High", "title": "Copilot · gemini-x · High"},
                                   "focus": "ns-executor-trigger", "stored": "high"}
@@ -668,8 +668,8 @@ def test_antigravity_panel_groups_its_models_and_launches_the_full_model_id():
     assert out["fresh"]["models"] == ["claude-opus-5-5", "gemini-4-hydrogen", "gemini-pro-orchestrator-g1-pro"]
     assert out["fresh"]["levels"] == [] and out["fresh"]["expected"] in out["fresh"]["notice"]      # Claude is still the chosen app
     assert out["levels"] == {"values": [["low", False], ["medium", True], ["high", False], ["xhigh", False]], "open": True,
-                             "pill": {"text": "gemini-4-hydrogen · Normal", "title": "Antigravity (agy) · gemini-4-hydrogen · Normal"}}
-    assert out["pill"] == {"text": "gemini-4-hydrogen · Extra", "title": "Antigravity (agy) · gemini-4-hydrogen · Extra"}
+                             "pill": {"text": "gemini-4-hydrogen · Normal", "title": "Antigravity · gemini-4-hydrogen · Normal"}}
+    assert out["pill"] == {"text": "gemini-4-hydrogen · Extra", "title": "Antigravity · gemini-4-hydrogen · Extra"}
     assert out["nearest"] == {"values": [["low", False], ["medium", False], ["high", True]], "pill": "claude-opus-5-5 · High",
                               "note": "This model goes up to High.", "stored": "xhigh"}
     assert out["back"] == {"pill": "gemini-4-hydrogen · Extra", "note": ""}

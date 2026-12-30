@@ -191,7 +191,7 @@ def test_agy_note_name_and_other_names():
     result = node("""
       console.log(JSON.stringify(["codex_cli", "claude_cli", "copilot_cli", "antigravity_cli"].map((id) => model.activationNote({text: "t"}, id).confirmLabel)));
     """)
-    assert result == ["Activar Codex", "Activar Claude", "Activar Copilot", "Activar Antigravity (agy)"]
+    assert result == ["Activar Codex", "Activar Claude", "Activar Copilot", "Activar Antigravity"]
 
 
 @needs_node
@@ -287,7 +287,7 @@ def test_foreign_kill_switch_line():
       const normal = model.activationView(row, {id: "antigravity_cli", state: "ready", paused: null, kill_switch_foreign: false});
       console.log(JSON.stringify({ready, paused, normal}));
     """)
-    line = "agy está apagado por un archivo que no puso la app; quítalo tú para activarlo"
+    line = "Antigravity está apagado por un archivo que no puso la app; quítalo tú para activarlo"
     assert result["ready"]["detail"] == line and result["ready"]["actions"] == []
     assert result["paused"]["actions"] == [] and result["paused"]["detail"].endswith(line)
     assert result["normal"]["actions"] == ["activate"]

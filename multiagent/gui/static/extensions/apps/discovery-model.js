@@ -4,6 +4,7 @@
 // answers «Search once», the server measures nothing and its rows say `consent_required`; this module only turns that answer and
 // the fixed presets into texts and buttons. Everything from the server is plain text; no command here is ever run by the page.
 import "./i18n.js";
+import { knownAppName } from "../../js/app-names.js";
 import { t } from "../../js/i18n.js";
 import { fmtDate } from "../../js/text.js";
 
@@ -16,6 +17,8 @@ const PRESET_LABELS = {
   copilot: "GitHub Copilot CLI",
   agy: "Antigravity (agy)",
 };
+// USO-T19: advanced names the program that is installed; simple, the app.
+const presetName = (app, advanced) => (advanced ? PRESET_LABELS[app] : knownAppName(app)) || app;
 const APP_ORDER = ["claude", "codex", "copilot", "agy"];
 // EXA-T20a: the apps whose help may be read (their adapter passes the effort), in the order of their lines.
 const HELP_APPS = ["codex", "copilot"];
@@ -40,7 +43,7 @@ function readLines(reads) {
 // The official install commands of the presets (the same list as the install console). agy has none: it is information only.
 export function presetLines(presets, advanced) {
   return (Array.isArray(presets) ? presets : []).filter((item) => item && typeof item.app === "string").map((item) => {
-    const name = PRESET_LABELS[item.app] || item.app;
+    const name = presetName(item.app, advanced);
     const command = Array.isArray(item.install?.command) ? item.install.command.map(String).join(" ") : "";
     if (!command) return { app: item.app, name, installable: false, command: null, source: null, sourceDate: null, text: t("ext.apps.discovery.preset_none", { name }) };
     return {
@@ -58,14 +61,14 @@ export function presetLines(presets, advanced) {
 }
 
 // EXA-T20a: one short line per app whose help was read: the level names (never the help text) and the version.
-function recordLines(records) {
+function recordLines(records, advanced) {
   const source = records && typeof records === "object" ? records : {};
   return HELP_APPS.filter((app) => source[app] && typeof source[app] === "object").map((app) => {
     const record = source[app];
     const levels = Array.isArray(record.levels) ? record.levels.filter((level) => typeof level === "string") : [];
     const key = record.outcome === "listed_in_help" && levels.length > 0 ? "ext.apps.help_read.levels"
       : record.outcome === "none_found" ? "ext.apps.help_read.none_found" : "ext.apps.help_read.unreadable";
-    return { app, text: t(key, { name: PRESET_LABELS[app] || app, version: text(record.version) || "?", levels: levels.join(", ") }) };
+    return { app, text: t(key, { name: presetName(app, advanced), version: text(record.version) || "?", levels: levels.join(", ") }) };
   });
 }
 
@@ -91,7 +94,7 @@ export function helpReadView(discovery, searchAnswer, advanced) {
       ? [{ id: "help_withdraw", answer: "declined", label: t("ext.apps.help_read.withdraw"), primary: false }]
       : [{ id: "help_accept", answer: "accepted", label: t("ext.apps.help_read.accept"), primary: true },
         ...(answer === null ? [{ id: "help_decline", answer: "declined", label: t("ext.apps.help_read.decline"), primary: false }] : [])],
-    levels: recordLines(source.records),
+    levels: recordLines(source.records, advanced),
   };
 }
 

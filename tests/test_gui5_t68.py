@@ -123,7 +123,7 @@ def test_a_warning_the_page_already_shows_is_accepted_only_with_the_setting_that
         for body in bodies:
             assert body.get("accept_quota_warning") is (True if policy == "accept_on_confirm" else None), body
     for said in (out["said"], out["panelSaid"]):
-        assert len(said) == 1 and "Antigravity (agy)" in said[0], said
+        assert len(said) == 1 and "Antigravity" in said[0], said
         assert (WARNS[lang] in said[0]) is (policy == "ask"), said
 
 
@@ -682,7 +682,7 @@ def test_on_the_real_server_the_first_review_shows_and_is_followed_while_it_runs
       render(null, root);
     """, tmp_path)
     for seen in (out["sent"], out["first"]):
-        assert seen["line"] and seen["line"].startswith("Antigravity (agy) está revisando…"), seen
+        assert seen["line"] and seen["line"].startswith("Antigravity está revisando…"), seen
         assert seen["stop"] is True and seen["plan"] is False and "aceptas" not in seen["accept"] and seen["error"] is None
     assert out["first"]["reads"] == 1
     assert out["yes"]["state"] == "submitted" and "Hay una revisión en marcha" in out["yes"]["note"]
@@ -752,7 +752,7 @@ def test_on_the_real_server_a_warning_already_there_stops_and_asks_unless_the_se
     """.replace("__ASKS__", json.dumps(policy == "ask")), tmp_path)
     wait_chain()
     flags = [kwargs.get("accept_quota_warning") is True for task, kwargs in script.calls if kind_of(task) == "review"]
-    assert "Antigravity (agy)" in out["said"]
+    assert "Antigravity" in out["said"]
     if policy == "ask":
         assert WARNS["es"] in out["said"] and out["note"] is False
         assert all("accept_quota_warning" not in body for body in out["bodies"])
@@ -819,7 +819,7 @@ def test_stop_is_visible_and_44_pixels_high_while_the_first_review_runs(agy, liv
         capture_output=True, text=True, encoding="utf-8", timeout=120, env=os.environ.copy())
     assert done.returncode == 0, done.stderr
     for seen in json.loads(done.stdout):
-        assert seen["line"].startswith("Antigravity (agy) está revisando…") and seen["panel"] is False, seen
+        assert seen["line"].startswith("Antigravity está revisando…") and seen["panel"] is False, seen
         assert "aceptas" not in seen["accept"], seen
         width, height, left, right = seen["stop"]
         assert width >= 44 and height >= 44 and left >= 0 and right >= 0 and seen["onTop"] is True, seen

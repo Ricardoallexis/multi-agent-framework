@@ -44,9 +44,12 @@
 .limit-chip { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; width: 100%; min-height: var(--target); text-align: left; background: var(--panel); }
 .limit-chip:hover, .limit-chip[aria-expanded="true"] { background: var(--hover); }
 .limit-chip-title { flex: 1 1 auto; min-width: 0; }
-/* UX-T35: one ring per app, in its colour; the ones that do not fit beside the name go under it. */
-.limit-chip-rings { display: inline-flex; flex: none; align-items: center; gap: 5px; }
-.limit-chip-rings .limit-ring { width: 18px; height: 18px; }   /* four of them share the row with «Ajustes» and «?» */
+/* UX-T35: one ring per app, in its colour, under the title when they do not fit beside it. USO-T19: each one with the name of its app.
+   Four do not fit on one line of the bar, so they go two per line: a name is never cut, and opening the chip does not move them. */
+.limit-chip-rings { display: inline-grid; flex: none; grid-template-columns: repeat(2, max-content); align-items: center; gap: 4px 8px; }
+.limit-chip-app { display: inline-flex; align-items: center; gap: 4px; }
+.limit-chip-name { font-size: var(--fs-xs); font-weight: 400; white-space: nowrap; }
+.limit-chip-rings .limit-ring { width: 18px; height: 18px; }
 .limit-ring { display: block; flex: none; width: 22px; height: 22px; color: var(--ns-other); }
 .limits [data-app="codex_cli"] { --limit-color: var(--ns-codex); }
 .limits [data-app="copilot_cli"] { --limit-color: var(--ns-copilot); }
@@ -77,11 +80,13 @@
 .limits-popover .icon-only { min-width: var(--target); justify-content: center; padding: 0; }
 .quota-row { padding: 10px 0; border-top: 1px solid var(--line); }
 .quota-title { display: flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
-.quota-window { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 2px 8px; margin-top: 6px; }
+/* USO-T19: the name and its figure share a line and the bar has the next one whole; a text that does not fit goes to a line of its own. */
+.quota-window { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; margin-top: 6px; }
 .quota-window-name { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.quota-row .limit-bar { min-width: 0; }
+.quota-window-used { margin-left: auto; color: var(--muted); font-size: var(--fs-xs); white-space: nowrap; }
+.quota-row .limit-bar { order: 1; min-width: 0; }
 .quota-group { margin-top: 8px; color: var(--muted); font-size: var(--fs-xs); overflow-wrap: anywhere; }
-.quota-limit { grid-column: 1 / -1; color: var(--bad); font-size: var(--fs-sm); }
+.quota-limit { margin-left: auto; color: var(--bad); font-size: var(--fs-sm); text-align: right; }
 .quota-detail { margin: 4px 0 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .limits-popover .btn.text { width: 100%; }
 .limit-chip:focus-visible, .limits-popover .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
