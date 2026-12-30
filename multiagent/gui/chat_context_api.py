@@ -47,7 +47,7 @@ def add_chat_context_routes(api: APIRouter, services) -> None:
                                   expected_revision=body.expected_revision)
 
     @api.get("/executors/launch-links")
-    def launch_links(limit: int = Query(100, ge=1, le=200)):
+    def launch_links(limit: int = Query(200, ge=1, le=200)):          # the lists and the page read the same links
         return {"links": chat.links(limit)}
 
     @api.post("/executors/launch/{task_id}/stop-waiting")

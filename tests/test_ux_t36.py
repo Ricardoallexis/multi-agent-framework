@@ -217,6 +217,8 @@ def test_two_ways_on_from_the_same_chat_never_have_the_same_title_in_the_three_l
     (THREE[:2], [link(A, C, 2), link(A, B, 1)], [["Second", ["First"]]]),              # the newest way on is not listed
     ([THREE[0], THREE[2]], [link(B, C, 2), link(A, B, 1)], [["First", []], ["Third", []]]),       # the one between is not: two rows
     ([THREE[0], THREE[2]], [{**link(B, C, 2), "old_title": "Second"}, {**link(A, B, 1), "old_title": "First"}], [["First", []], ["Third", []]]),
+    # a title with something like a key: the row has the one of the link, without it, as the heading of the page
+    (THREE, [{**link(B, C, 2), "old_title": "Second"}, {**link(A, B, 1), "old_title": "[REDACTED] one"}], [["[REDACTED] one", ["First", "Second"]]]),
 ])
 def test_a_chat_that_the_list_does_not_have_never_gives_two_rows_the_same_title(launches, links, rows):
     out = run_model(MODEL + r"""
@@ -293,32 +295,37 @@ def test_a_title_the_page_remembered_goes_when_the_first_chat_went_on_another_wa
 @pytest.mark.parametrize("read", ["failed", "at once"])
 def test_two_ways_on_made_in_this_page_never_have_the_same_heading_while_the_links_are_not_read(read):
     out = goes_on(r"""
-      onContext(() => reply(contextOf({ state: "paused", previous_chat_max: 24000 })), "codex_cli", "gpt-test");
+      const context = (id) => onContext(() => reply(contextOf({ task_id: id, state: "paused", previous_chat_max: 24000 })), "codex_cli", "gpt-test", launchOf(id));
+      context(TASK_ID);
       api.routes["POST /gui/api/executors/launch"] = (body) => {
         const id = "gui-executor-" + body.launch_ref;
         chat(id, body.task, "Partly done");
+        context(id);
         return reply({ task_id: id, status: { task: { state: "running" } } }, 202);
       };
       api.routes["GET " + LINKS] = () => (__READ__ === "failed" ? refuse(500, "broken") : new Promise(() => {}));
-      const goOn = async (text) => { const root = await stoppedChat();
+      const goOn = async (text, from = "#new/exec/" + TASK_ID) => { const root = await reopen(from, { lang: "en" });
+        await waitUntil(() => Boolean(byClass(root, "ns-track")) && !box(root).disabled, 5000, "the stopped chat");
+        await pause(150);
         await sendNext(root, text);
-        await waitUntil(() => location.hash !== "#new/exec/" + TASK_ID && Boolean(byClass(root, "ns-track")), 5000, "the chat that goes on");
+        await waitUntil(() => location.hash !== from && Boolean(byClass(root, "ns-track")), 5000, "the chat that goes on");
         const seen = { address: location.hash, heading: heading(root) };
         render(null, root);
         return seen; };
       const one = await goOn("Now go on");
+      const after = await goOn("And the footer", one.address);
       const two = await goOn("Another way");
       const later = {};
-      for (const [name, address] of [["one", one.address], ["two", two.address]]) {
+      for (const [name, address] of [["one", one.address], ["after", after.address], ["two", two.address]]) {
         const root = await reopen(address, { lang: "en" });
         await waitUntil(() => Boolean(byClass(root, "ns-track")), 5000, "the chat");
         await pause(150);
         later[name] = heading(root);
         render(null, root);
       }
-      console.log(JSON.stringify({ made: [one.heading, two.heading], later }));
+      console.log(JSON.stringify({ made: [one.heading, after.heading, two.heading], later }));
     """.replace("__READ__", json.dumps(read)))
-    assert out == {"made": ["Fix the page title"] * 2, "later": {"one": "Now go on", "two": "Fix the page title"}}
+    assert out == {"made": ["Fix the page title"] * 3, "later": {"one": "Now go on", "after": "And the footer", "two": "Fix the page title"}}
 
 
 # --- 1c: the chats before the one just before ---------------------------------------------------------------------------------

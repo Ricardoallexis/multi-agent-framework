@@ -3177,7 +3177,7 @@ function SingleExecutorSession({
       writeNewSessionExecutor((retry && seen?.request?.executor_id) || card.id);
       if (onLaunched) onLaunched(true);
       keepText(chatKey(pending.oldId), "");         // UX-T34: it was sent
-      rememberConversationTitle(id, card.mode === "none" ? "" : chatTitle, pending.oldId);
+      rememberConversationTitle(id, card.mode === "none" ? "" : chatTitle, true);
       publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: id });
       if (!leftChat.current) {                     // who went somewhere else stays there
         leftChat.current = true;

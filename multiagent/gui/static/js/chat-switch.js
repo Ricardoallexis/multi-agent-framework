@@ -34,14 +34,11 @@ export function rememberUnsentMessage(id, text) { unsentMessages.set(id, text); 
 export function consumeUnsentMessage(id) { const text = unsentMessages.get(id) || ""; unsentMessages.delete(id); return text; }
 
 // UX-T36: the title of the first chat of a conversation, for the chats that go on from it: the page already knows it when it goes on.
-// "" forgets it. `from` is the chat this one goes on from: the other ways on from it are conversations of their own from now on.
+// "" forgets it. They only fill the wait for the links. With `goesOn` the chat has just gone on from another one, whose other ways on
+// are conversations of their own from now on, so what the page knew before is forgotten.
 const conversationTitles = new Map();
-const wentOnFrom = new Map();
-export function rememberConversationTitle(id, title, from = "") {
-  if (from) {
-    for (const [other, old] of wentOnFrom) if (old === from) conversationTitles.delete(other);
-    wentOnFrom.set(id, from);
-  }
+export function rememberConversationTitle(id, title, goesOn = false) {
+  if (goesOn) conversationTitles.clear();
   conversationTitles.set(id, title);
 }
 export const conversationTitleOf = (id) => conversationTitles.get(id) || "";

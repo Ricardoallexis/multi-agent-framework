@@ -543,7 +543,7 @@ blob; only `{task_id, mode, blob_sha256, chars}` is saved in the new task's cont
 failure cancels the task before launch and returns 500 `context_not_saved`.
 `GET /gui/api/executors/launch/{task_id}/sent-context` returns `{mode, text}` when opened, using the same page
 token, and fails clearly if its blob is missing. The `context` response includes `previous_chat_max: 24000`.
-`launch-links` gives `old_title` and `new_title`, the titles of both chats without detected secrets. It also lists these links with `separate: true`; step 1 links have `separate: false` and their
+`launch-links` returns the newest links, 200 by default and at most (`limit`). It gives `old_title` and `new_title`, the titles of both chats without detected secrets. It also lists these links with `separate: true`; step 1 links have `separate: false` and their
 `message_chars` still counts the person's message. Every link has `started`: a separate link is listed from the
 creation of its task, with `started: false` and a null `new_executor_id` until the app starts, and is left out only
 when the launch was cancelled before it started. `whole` is null unless `mode` is `full`; it is false when that

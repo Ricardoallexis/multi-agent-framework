@@ -315,7 +315,7 @@ export function launchItems(launches, folders = [], links = []) {
     const listedOnes = chats.map((link) => ids.has(link.old_task_id));
     const from = listedOnes.lastIndexOf(false) + 1;
     const first = listedOnes.indexOf(true) === -1 || listedOnes.indexOf(true) === from ? chats[0] : chats[from];
-    return titles.get(first?.old_task_id) || String(first?.old_title || "").trim();
+    return String(first?.old_title || "").trim() || titles.get(first?.old_task_id) || "";      // the same one as the heading of the page
   };
   return listed
     .map((launch) => {

@@ -332,6 +332,13 @@ def test_a_chain_made_before_the_earlier_part_travelled_says_so(chats):
     assert read(chats, "c")["full"]["whole"] is False
 
 
+def test_the_lists_read_as_many_links_as_the_page(chats, monkeypatch):
+    """They ask without a number and the page asks for 200: with fewer links a row would have another title than its page."""
+    monkeypatch.setattr(ChatContextServices, "links", lambda self, limit: [{"limit": limit}])
+    asked = [chats.client.get(LINKS, headers=chats.auth, params=params).json()["links"] for params in ({}, {"limit": 200})]
+    assert asked == [[{"limit": 200}]] * 2
+
+
 def test_the_links_say_the_title_of_the_old_chat_without_its_secrets(chats):
     secret = "AKIA" + "FAKE0123456789AB"
     begin(chats, "a", "Paint the door green")
