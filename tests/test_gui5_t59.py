@@ -361,6 +361,8 @@ DRIVE = EDGE_CLOSE_JS + r"""
 @needs_edge
 def test_in_a_real_browser_the_focus_stays_in_the_group_and_everything_fits_at_390_pixels(tmp_path):
     class Handler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"   # one connection for many files, as in CI-T16: with one per file Edge can lose one
+
         def guess_type(self, path):
             return {".js": "text/javascript", ".css": "text/css"}.get(Path(str(path)).suffix.lower()) or super().guess_type(path)
 

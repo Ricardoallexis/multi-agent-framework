@@ -337,6 +337,8 @@ def test_in_edge_simple_mode_do_it_for_me_guide_me_catalog_and_rwd(tmp_path):
     (tmp_path / "t54a.html").write_text(page, encoding="utf-8")
 
     class Handler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"   # one connection for many files, as in CI-T16: with one per file Edge can lose one
+
         def guess_type(self, path):
             return {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}.get(Path(str(path)).suffix.lower()) \
                 or super().guess_type(path)

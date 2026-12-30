@@ -1351,6 +1351,8 @@ def test_in_edge_an_app_card_changes_by_itself_without_reloading_the_page(tmp_pa
     (tmp_path / "t54b.html").write_text(page, encoding="utf-8")
 
     class Handler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"   # one connection for many files, as in CI-T16: with one per file Edge can lose one
+
         def guess_type(self, path):      # a browser refuses a module served as text/plain (the Windows registry may say so)
             return {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}.get(Path(str(path)).suffix.lower()) \
                 or super().guess_type(path)

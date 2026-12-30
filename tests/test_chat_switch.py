@@ -1338,6 +1338,8 @@ EDGE_PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta
 @needs_edge
 def test_the_real_card_fits_a_phone_and_keeps_its_contrast_in_light_and_dark(tmp_path):
     class Handler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"   # one connection for many files, as in CI-T16: with one per file Edge can lose one
+
         def guess_type(self, path):
             return {".js": "text/javascript", ".css": "text/css"}.get(Path(str(path)).suffix.lower()) or super().guess_type(path)
 
