@@ -236,8 +236,11 @@ def test_the_summary_is_not_ready_before_its_preview_is_read():
       api.routes["GET /gui/api/workflows/write_draft/inputs"] = () => reply({ id: "write_draft", description: "Write a clear text",
         inputs: [], steps: [] });
       api.routes["POST /gui/api/new-session/interpret"] = () => reply({ source: "keywords", reason: "no_model", proposal: null });
-      const open = [];
-      api.routes["POST /gui/api/runs/preview"] = () => new Promise((resolve) => { open.push(() => resolve(okPreview())); });
+      const open = [], seen = [];
+      const launch = () => allElements(byClass(root, "ns-confirm")).find((node) => node.localName === "button" && node.textContent.trim() === "Launch");
+      const look = () => { if (byClass(root, "ns-confirm")) seen.push(launch().disabled); };
+      // Looked at in the instant the preview is asked for, so what is seen does not depend on how busy the machine is.
+      api.routes["POST /gui/api/runs/preview"] = () => { look(); return new Promise((resolve) => { open.push(() => resolve(okPreview())); }); };
       const root = await mount("en", "advanced");
       const send = () => byClass(root, "ns-composer").emit("submit", { target: byClass(root, "ns-composer") });
       type(root, "Write a clear text");
@@ -251,9 +254,6 @@ def test_the_summary_is_not_ready_before_its_preview_is_read():
       type(root, "Example");
       await pause();
       send();
-      const launch = () => allElements(byClass(root, "ns-confirm")).find((node) => node.localName === "button" && node.textContent.trim() === "Launch");
-      const seen = [];
-      const look = () => { if (byClass(root, "ns-confirm")) seen.push(launch().disabled); };
       while (open.length === 0) { look(); await new Promise((resolve) => setImmediate(resolve)); }
       await pause(); look();
       open.splice(0).forEach((answer) => answer());
