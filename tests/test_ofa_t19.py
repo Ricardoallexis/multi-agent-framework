@@ -535,7 +535,8 @@ def test_one_click_creates_the_job_and_gives_its_step_to_the_app():
     """, options=[CODEX, {**OLLAMA, "selectable": False, "available": False}], support={"supported": True, "step_id": "compose", "reason": ""})
     before = out["before"]
     assert "Menú va a preparar tu texto con Codex. Tu pedido se enviará a Codex, fuera de este equipo." in before["text"]
-    assert "Trabaja solo con lo que escribas aquí; no abre archivos ni páginas." in before["text"] and "Codex trabaja de verdad" in before["text"]
+    assert "Trabaja con lo que escribas aquí y con el nombre y la descripción de la oficina; no abre archivos ni páginas." in before["text"]
+    assert "Codex trabaja de verdad" in before["text"]
     assert "sin costo" not in before["text"] and "Encargo" not in before["text"] and before["buttons"] == ["Empezar", "Cambiar"]
     assert before["sent"] == 0 and before["title"] == "Menú"
     assert before["preview"]["execution_mode"] == "human_guided" and before["preview"]["sensitive"] is False and before["preview"]["routing_preferences"] == {}

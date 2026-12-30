@@ -556,7 +556,8 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   only).
 
 The command is `agy -p "Read <prompt file> in the current folder and do exactly what it says." [--model M] --mode
-plan|auto --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...`. Read permission uses `--mode plan`, the
+plan|auto --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...`. In read mode the prompt also tells agy to
+open the file with its file reading tool and not with the terminal. Read permission uses `--mode plan`, the
 only mode that leaves the folder unchanged: the folder is listed before and after the run, and a change fails the attempt
 (`read_only_folder_changed`). Write permission uses `--mode auto`, whose sandbox sees only the folder and the
 active virtual environment and Python installation; `ANTIGRAVITY_ADD_DIRS` adds further folders. If

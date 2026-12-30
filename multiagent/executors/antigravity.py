@@ -10,6 +10,8 @@ Command (``build_command``), in this order; ``--model`` and ``--add-dir`` are co
     agy -p "Read <file> in the current folder and do exactly what it says." [--model M]
         --mode plan|auto --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...
 
+In ``read`` that sentence is followed by another one: open the file with the file reading tool, not with the terminal.
+
 * **Off by default, and supervised.** The executor is enabled only when its catalog declaration says
   ``enabled: true`` AND the person who runs the framework accepted the third-party notice (``notice_accepted`` must be
   ``NOTICE_ID``; the notice text is in ``docs/EXECUTORS.md``, the README and ``.env.example``). Each launch goes
@@ -233,9 +235,13 @@ def result_file_name(request: ExecutorLaunchRequest) -> str:
     return f"maf-result-{_task_part(request)}.json"
 
 
-def fixed_prompt(file_name: str) -> str:
-    """The only sentence in argv: fixed words plus a validated file name."""
-    return f"Read {file_name} in the current folder and do exactly what it says."
+def fixed_prompt(file_name: str, permission: Permission = Permission.WRITE) -> str:
+    """The only sentences in argv: fixed words plus a validated file name."""
+    sentence = f"Read {file_name} in the current folder and do exactly what it says."
+    if permission is Permission.READ:       # OFA-T23: plan mode denies every command, and a denied one ends the run
+        sentence += (" Open it with your file reading tool, never with the terminal: the terminal is closed and trying "
+                     "a command ends the run.")
+    return sentence
 
 
 def print_timeout_seconds(timeout_seconds: int) -> int:
@@ -246,9 +252,10 @@ def print_timeout_seconds(timeout_seconds: int) -> int:
 # --------------------------------------------------------------------------- prompt (pure)
 
 _RULES = {
-    Permission.READ: ("Permission for this run: READ ONLY (agy plan mode). Read and analyse what you need, but do not "
-                      "create, change or delete any file and do not run commands that change anything. There is "
-                      "nothing to implement: give the answer itself in your final message, not a plan to approve."),
+    Permission.READ: ("Permission for this run: READ ONLY (agy plan mode). Read and analyse what you need with your "
+                      "file reading tool, but do not create, change or delete any file. Do not use the terminal, not "
+                      "even to read a file: it is closed, and trying a command ends the run without your answer. There "
+                      "is nothing to implement: give the answer itself in your final message, not a plan to approve."),
     Permission.WRITE: ("Permission for this run: WRITE. You may create and change files, but only inside the current "
                        "folder and, when \"file_scope\" in the envelope is not empty, only at the paths it lists."),
 }
@@ -846,7 +853,7 @@ class AntigravityAdapter:
         permission = _check_permission(request.permission)
         _check_folder(request.workdir, "invalid_workdir")
         timeout = _check_timeout(request.timeout_seconds)
-        argv = [*self._program, "-p", fixed_prompt(name)]
+        argv = [*self._program, "-p", fixed_prompt(name, permission)]
         if model:
             argv += ["--model", model]
         argv += ["--mode", MODES[permission], "--output-format", "stream-json",

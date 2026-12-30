@@ -133,7 +133,7 @@ export default {
   "new_session.office_who_not_ready": "It is not ready yet.",
   "new_session.office_who_no_answer": "It did not answer when it was checked.",
   "new_session.office_start_app": "{area} will prepare your text with {app}. Your request will be sent to {app}, outside this computer.",
-  "new_session.office_start_limits": "It works only with what you write here; it does not open files or pages.",
+  "new_session.office_start_limits": "It works with what you write here and with the name and description of the office; it does not open files or pages.",
   "new_session.office_start_quota": "It counts toward your {app} usage limit.",
   "new_session.office_start_app_real": "You are in test mode, but {app} works for real.",
   "new_session.office_start_local": "{area} will prepare your text with the model on this computer.",

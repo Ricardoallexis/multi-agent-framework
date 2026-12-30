@@ -133,7 +133,7 @@ export default {
   "new_session.office_who_not_ready": "Todavía no está lista.",
   "new_session.office_who_no_answer": "No respondió al comprobarla.",
   "new_session.office_start_app": "{area} va a preparar tu texto con {app}. Tu pedido se enviará a {app}, fuera de este equipo.",
-  "new_session.office_start_limits": "Trabaja solo con lo que escribas aquí; no abre archivos ni páginas.",
+  "new_session.office_start_limits": "Trabaja con lo que escribas aquí y con el nombre y la descripción de la oficina; no abre archivos ni páginas.",
   "new_session.office_start_quota": "Cuenta para tu límite de uso de {app}.",
   "new_session.office_start_app_real": "Estás en modo de prueba, pero {app} trabaja de verdad.",
   "new_session.office_start_local": "{area} va a preparar tu texto con el modelo de este equipo.",

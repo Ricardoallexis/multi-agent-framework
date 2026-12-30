@@ -303,7 +303,7 @@ def test_read_runs_in_plan_mode_write_in_auto_mode_and_no_dangerous_flag_is_ever
     adapter = make_adapter(fake, tmp_path, add_dirs=[extra])
     read = adapter.build_command(make_request(workdir, effort="high"))
     name = prompt_file_name(make_request(workdir))
-    assert read == [*fake.program, "-p", fixed_prompt(name), "--model", MODEL, "--mode", "plan",
+    assert read == [*fake.program, "-p", fixed_prompt(name, Permission.READ), "--model", MODEL, "--mode", "plan",
                     "--output-format", "stream-json", "--print-timeout", "48s"]
     write = adapter.build_command(make_request(workdir, write=True, model=None, timeout_seconds=1800))
     assert write == [*fake.program, "-p", fixed_prompt(name), "--mode", "auto", "--output-format", "stream-json",

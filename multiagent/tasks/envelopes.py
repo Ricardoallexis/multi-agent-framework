@@ -122,9 +122,9 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 class EnvelopeError(ValueError):
     """An envelope or reference is invalid; ``field`` names the offending field.
 
-    ORQ-T69: ``reason`` says why in a word a caller can test (``"too_long"`` for a text over its limit, ``"too_large"``
-    for a result over :data:`MAX_RESULT_BYTES`), ``index`` is the position of the item in its list and ``limit`` the
-    limit that was passed. They are ``None`` when they do not apply; the message stays the same.
+    ORQ-T69: ``reason`` says why in a word a caller can test (``"too_long"`` for a text or a list over its limit,
+    ``"too_large"`` for a result over :data:`MAX_RESULT_BYTES`), ``index`` is the position of the item in its list and
+    ``limit`` the limit that was passed. They are ``None`` when they do not apply; the message stays the same.
     """
 
     def __init__(self, field: str, message: str, *, reason: str | None = None, index: int | None = None,
@@ -283,7 +283,8 @@ def _list(field: str, value: Any, *, maximum: int) -> list[Any]:
         raise EnvelopeError(field, f"{field} must be a list")
     items = list(value)
     if len(items) > maximum:
-        raise EnvelopeError(field, f"{field} has more than {maximum} items")
+        # OFA-T23: the same reason as a long text, so whoever repairs a long result also repairs this one.
+        raise EnvelopeError(field, f"{field} has more than {maximum} items", reason="too_long", limit=maximum)
     return items
 
 
@@ -554,7 +555,8 @@ def validate_task_result(data: Any, *, task_id: str, attempt: int, agent: str) -
     return result
 
 
-# ORQ-T69: the lists whose items may be split when one is over its limit, with (most items, most characters).
+# ORQ-T69: the lists whose items may be split when one is over its limit, and joined when there are too many
+# (OFA-T23), with (most items, most characters).
 SPLITTABLE_RESULT_LISTS = {
     "decisions": (MAX_DECISIONS, MAX_DECISION_CHARS),
     "risks": (MAX_RISKS, MAX_RISK_CHARS),
@@ -562,6 +564,9 @@ SPLITTABLE_RESULT_LISTS = {
 }
 SPLIT_MARKS = ("; ", ". ", ", ")
 SPLIT_PREFIX = "(cont.) "
+JOIN_PREFIX = "+ "          # how an app marks an entry that goes on with the paragraph of the one before (an office area)
+_LIST_LINE = re.compile(r"\s*(?:[-*\u2022]|\d{1,3}[.)])\s")
+_BARE_MARK = re.compile(r"(?:[-*\u2022+]|\d{1,3}[.)]|\(cont\.\))?")
 
 
 def _split_item(text: str, chars: int) -> tuple[str, str] | None:
@@ -581,16 +586,55 @@ def _split_item(text: str, chars: int) -> tuple[str, str] | None:
     return first, second
 
 
+def text_after(content: str, piece: str) -> str:
+    """What the next entry of a list adds to the text that the entries before it make, with what goes between them."""
+    if piece.startswith(JOIN_PREFIX):
+        return " " + piece[len(JOIN_PREFIX):].lstrip()
+    last = content.rsplit("\n", 1)[-1]
+    together = (_LIST_LINE.match(piece) and _LIST_LINE.match(last)
+                or piece.startswith("|") and last.lstrip().startswith("|"))        # one list, or one table
+    return ("\n" if together else "\n\n") + piece
+
+
+def _join_items(items: list[str], most: int, chars: int) -> list[str] | None:
+    """Neighbours put together, from the first item and only until ``most`` are left; ``None`` when they do not fit.
+
+    Two items meet as :func:`text_after` says for the whole list, so the text they make together is the same as before.
+    An entry that goes on with a paragraph loses its mark when it is joined, so those wait until nothing else fits; in a
+    list that starts with ``"+ "`` the marks are bullets and stay. An empty item, or one that is only a mark, would read
+    as something else once joined: the list is then left alone.
+    """
+    if any(_BARE_MARK.fullmatch(item) for item in items):
+        return None
+    for through_cuts in (False,) if items[0].startswith(JOIN_PREFIX) else (False, True):
+        content, joined, extra = "", [], len(items) - most
+        for item in items:
+            added = " " + item[len(SPLIT_PREFIX):] if item.startswith(SPLIT_PREFIX) else text_after(content, item)
+            if (extra and joined and len(joined[-1]) + len(added) <= chars
+                    and (through_cuts or not item.startswith((SPLIT_PREFIX, JOIN_PREFIX)))):
+                joined[-1] += added
+                extra -= 1
+            elif len(joined) == most:
+                break
+            else:
+                joined.append(item)
+            content = content + added if content else item.removeprefix(JOIN_PREFIX)
+        if not extra:
+            return joined
+    return None
+
+
 def split_overlong_texts(result: Any) -> tuple[Any, list[str]]:
-    """Split the items of ``decisions``, ``risks`` and ``tests_not_run`` that pass their limit; ``(result, notes)``.
+    """Make ``decisions``, ``risks`` and ``tests_not_run`` fit their limits without losing a word; ``(result, notes)``.
 
     Only the length is repaired and no word changes: an item over its limit is cut in two at its last ``"; "``,
     ``". "`` or ``", "`` that leaves both pieces within the limit, and the second piece starts with ``"(cont.) "``.
-    A list is left as it was when one of its long items has no such mark, when an item is not text, or when the
-    split would pass the number of items the list allows. ``summary``, ``patch`` and every other field are never
-    touched, and the caller's object is not changed. One note per split item says which one, for example
-    ``"decisions[0] split in two by the framework, wording unchanged"``. Whether the result is then valid is still
-    for :func:`validate_task_result` to say.
+    A list that then has too many items gets neighbours joined until it fits (:func:`_join_items`, OFA-T23). A list is
+    left as it was when one of its long items has no such mark, when an item is not text, or when the items do not fit
+    even joined. A list within its limits, ``summary``, ``patch`` and every other field are never touched, and the
+    caller's object is not changed. One note per split item says which one, for example
+    ``"decisions[0] split in two by the framework, wording unchanged"``, and one per joined list says how many there
+    were. Whether the result is then valid is still for :func:`validate_task_result` to say.
     """
     if not isinstance(result, Mapping):
         return result, []
@@ -600,7 +644,7 @@ def split_overlong_texts(result: Any) -> tuple[Any, list[str]]:
         items = result.get(field)
         if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
             continue
-        pieces: list[str] = []
+        pieces: list[str] | None = []
         split_at: list[int] = []
         for index, item in enumerate(items):
             text = item.strip()
@@ -613,9 +657,14 @@ def split_overlong_texts(result: Any) -> tuple[Any, list[str]]:
             pieces.extend(split)
             split_at.append(index)
         else:
-            if split_at and len(pieces) <= most:
+            count = len(pieces)
+            if count > most:
+                pieces = _join_items([piece.strip() for piece in pieces], most, chars)
+            if pieces and (split_at or count > most):
                 repaired[field] = pieces
                 notes.extend(f"{field}[{index}] split in two by the framework, wording unchanged" for index in split_at)
+                if count > most:
+                    notes.append(f"{field}: {count} entries joined into {most} by the framework, wording unchanged")
     return (repaired, notes) if notes else (result, [])
 
 

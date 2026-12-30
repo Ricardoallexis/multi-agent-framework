@@ -530,8 +530,16 @@ def test_a_long_decision_without_a_sentence_mark_before_the_limit_is_not_repaire
     assert notes == [] and repaired == data
 
 
-def test_a_split_that_would_pass_the_number_of_decisions_is_not_made():
-    data = result(decisions=[LONG_DECISION] + [f"decision {index}" for index in range(19)])
+def test_a_split_that_passes_the_number_of_decisions_joins_two_others():
+    short = [f"decision {index}" for index in range(19)]
+    data = result(decisions=[LONG_DECISION, *short])
+    repaired, notes = split_overlong_texts(data)
+    assert notes == [SPLIT_NOTE.format(0), "decisions: 21 entries joined into 20 by the framework, wording unchanged"]
+    assert submit(repaired)["decisions"] == [HEAD, "(cont.) " + TAIL + "\n\n" + short[0], *short[1:]]
+
+
+def test_a_split_is_not_made_when_the_decisions_do_not_fit_even_joined():
+    data = result(decisions=[LONG_DECISION] + ["x" * 200] * 19)
     repaired, notes = split_overlong_texts(data)
     assert notes == [] and repaired == data and len(repaired["decisions"]) == 20
 
