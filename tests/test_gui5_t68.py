@@ -565,7 +565,7 @@ class Live:
             self.port = probe.getsockname()[1]
         app = create_app(services=world.services)
         self.code = app.state.approval_sessions.bootstrap_code = "live-approval-code"
-        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning"))
+        self.server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=self.port, log_level="warning", timeout_graceful_shutdown=3))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
         self.thread.start()
         deadline = time.monotonic() + 20
