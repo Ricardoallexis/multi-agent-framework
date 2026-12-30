@@ -139,12 +139,18 @@ A finished launch of the single session can continue with another app, or with a
   also true when only the model changes.
 - **Privacy is checked against the old task.** `GET /gui/api/executors/launch/{task_id}/context` and
   `POST …/continue-link` ask whether the chosen app may receive data of the old task's class. If it may not, they give
-  the reason `data_not_allowed`, no context and no link; with «Nothing» no data leaves the old chat, so the link is allowed. Detected secrets are covered before the context leaves the
-  server, and the launch goes through the [secret gate](#the-secret-gate-before-a-launch) like any other.
+  the reason `data_not_allowed`, no context and no link; with «Nothing» no data leaves the old chat, so the link is allowed.
+  A chat does not inherit the data class of the one it came from, so the same question is asked for every earlier chat whose
+  text would travel with it: one that the app may not receive is left out, and the card says that not everything goes.
+  Detected secrets are covered before the context leaves the server, and the launch goes through the
+  [secret gate](#the-secret-gate-before-a-launch) like any other.
 - **Known limit.** The page sends the summary or the conversation in the launch itself (`previous_chat`), and the launch
   checks the old task too, before the click is asked for and again before it is used. The check covers that field only: a
   caller or a person who copies the text by hand into the message (`task`) does not go through the check of the old task,
-  and then the launch looks only at the data class of the new one.
+  and then the launch looks only at the data class of the new one. An earlier chat that the app may not receive is found by
+  comparing the text with the ones the server offers, so a summary that was read for another app and then changed is not
+  recognised; the page reads the context again for each app. A hand-off of the same task to another app asks only about the
+  data class of that task: not about the earlier chats whose text it already carries.
 
 ### Only a person turns an executor on
 
@@ -195,7 +201,8 @@ the background and keeps its pause and kill switch.
 A new GUI executor launch may send `previous_chat` separately from the person's task: the old chat ID,
 `summary` or `full` mode, the exact approved text (1 to 24,000 characters), and its expected revision.
 The server checks that the old task is a GUI chat, is no longer busy, has not changed, and may share its
-data with the destination. It does this before requesting the launch click and again before spending it.
+data with the destination, and that the text has no earlier chat that the destination may not receive. It
+does this before requesting the launch click and again before spending it.
 Follow-ups cannot take this field. The ordinary confirmation, click, folder permission, and secret review
 still apply. The text enters the task envelope with a fixed information-only note and no old chat ID.
 Attempts 0 and 1 get all approved text. Later attempts get all of it up to 2,500 characters, or an

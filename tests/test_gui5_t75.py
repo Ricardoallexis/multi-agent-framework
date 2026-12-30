@@ -94,22 +94,23 @@ def phone(launches: list[dict], links) -> dict:
 @needs_node
 def test_two_linked_chats_are_one_first_level_row_in_the_three_lists():
     launches, links = [chat(A, "First", 1), chat(B, "Second", 2)], [link(A, B, 1)]
-    assert sidebar_scene(launches, links)["top"] == ["Second"]
+    assert sidebar_scene(launches, links)["top"] == ["First"]                # UX-T36: the row of the new chat has the title of the first one
     page = folder_page(launches, links)
-    assert page["top"] == ["Second"] and page["under"] == [["Before: First", "#new/exec/" + A]]
+    assert page["top"] == ["First"] and page["under"] == [["Before: First", "#new/exec/" + A]]
     assert page["errors"] == []
     rows = phone(launches, links)
-    assert rows["top"] == ["Second"] and rows["hrefs"] == ["#new/exec/" + B]
+    assert rows["top"] == ["First"] and rows["hrefs"] == ["#new/exec/" + B]
 
 
 @needs_node
 def test_three_linked_chats_are_one_row_and_the_folder_page_has_both_old_ones_under_the_last():
     launches = [chat(A, "First", 1), chat(B, "Second", 2), chat(C, "Third", 3)]
     links = [link(A, B, 1), link(B, C, 2)]
-    assert sidebar_scene(launches, links)["top"] == ["Third"]
+    assert sidebar_scene(launches, links)["top"] == ["First"]
     page = folder_page(launches, links, lang="es")
-    assert page["top"] == ["Third"] and [row[0] for row in page["under"]] == ["Antes: First", "Antes: Second"]
-    assert phone(launches, links)["top"] == ["Third"]
+    assert page["top"] == ["First"] and [row[0] for row in page["under"]] == ["Antes: First", "Antes: Second"]
+    rows = phone(launches, links)
+    assert rows["top"] == ["First"] and rows["hrefs"] == ["#new/exec/" + C]
 
 
 # --- criterion 3: no chat is lost --------------------------------------------------------------------------------------------------
@@ -135,8 +136,8 @@ def test_a_review_whose_chat_was_not_read_stays_as_a_row_of_its_own():
     launches, links = [chat(A, "First", 1), chat(B, "Second", 2), review(D + "-review-1", D, 3)], [link(A, B, 1)]
     assert sorted(sidebar_scene(launches, links)["top"]) == sorted(folder_page(launches, links)["top"])
     page = folder_page(launches, links)
-    assert len(page["top"]) == 2 and "Second" in page["top"] and page["under"] == [["Before: First", "#new/exec/" + A]]
-    assert phone(launches, links)["top"] == ["Look at the work", "Second"]
+    assert len(page["top"]) == 2 and "First" in page["top"] and page["under"] == [["Before: First", "#new/exec/" + A]]
+    assert phone(launches, links)["top"] == ["Look at the work", "First"]
 
 
 @needs_node
@@ -146,8 +147,9 @@ def test_a_chat_that_continued_in_another_folder_is_under_the_newest_one_in_that
   await mount("f-beta");
   console.log(JSON.stringify(pageLists()));
 """, sessions=[])
-    assert out["top"] == ["Second"] and out["under"] == [["Before: First", "#new/exec/" + A]]
-    assert phone(launches, links)["top"] == ["Second"]
+    assert out["top"] == ["First"] and out["under"] == [["Before: First", "#new/exec/" + A]]
+    rows = phone(launches, links)
+    assert rows["top"] == ["First"] and rows["hrefs"] == ["#new/exec/" + B]
 
 
 # --- criterion 4: the read of the links fails -----------------------------------------------------------------------------------------
@@ -167,13 +169,13 @@ def test_when_the_links_cannot_be_read_the_lists_are_the_ones_of_before_and_say_
 @needs_node
 def test_the_phone_counts_its_three_rows_after_the_old_chats_are_taken_out():
     launches = [chat(A, "First", 8), chat(B, "Second", 9), chat(C, "Third", 10), chat(D, "Fourth", 2), chat(E, "Fifth", 1)]
-    assert phone(launches, [link(A, B, 1), link(B, C, 2)])["top"] == ["Third", "Fourth", "Fifth"]
+    assert phone(launches, [link(A, B, 1), link(B, C, 2)])["top"] == ["First", "Fourth", "Fifth"]
 
 
 @needs_node
 def test_a_review_of_a_continued_chat_takes_no_row_of_the_phone_and_the_old_chat_in_use_lifts_the_row():
     launches = [chat(A, "First", 30), chat(B, "Second", 2), chat(C, "Third", 20), review(REVIEW_A, A, 40), chat(D, "Fourth", 1)]
-    assert phone(launches, [link(A, B, 1)])["top"] == ["Second", "Third", "Fourth"]
+    assert phone(launches, [link(A, B, 1)])["top"] == ["First", "Third", "Fourth"]
 
 
 @needs_node
@@ -203,7 +205,7 @@ def test_the_review_of_an_old_chat_names_its_app_and_the_ones_of_the_current_cha
     links = [link(A, B, 1)]
     assert [row["text"] for row in sidebar_scene(REVIEWED, links, lang=lang)["before"]] == expected
     page = folder_page(REVIEWED, links, lang=lang)
-    assert page["top"] == ["Second"] and [row[0] for row in page["under"]] == expected
+    assert page["top"] == ["First"] and [row[0] for row in page["under"]] == expected
     assert page["toggles"] == (["▸2 reviews, 1 analysis"] if lang == "en" else ["▸2 revisiones, 1 análisis"])
 
 
@@ -229,10 +231,10 @@ def test_the_fold_of_the_page_has_an_id_of_its_own_because_the_sidebar_draws_the
 def test_each_list_reads_the_links_once_and_accepts_fields_it_does_not_know():
     launches, links = [chat(A, "First", 1), chat(B, "Second", 2)], [{**link(A, B, 1), "started": True, "later": {"x": 1}}]
     page = folder_page(launches, links)
-    assert page["top"] == ["Second"] and page["reads"] == 1
+    assert page["top"] == ["First"] and page["reads"] == 1
     rows = phone(launches, links)
-    assert rows["top"] == ["Second"] and rows["reads"] == 1
-    assert sidebar_scene(launches, links)["top"] == ["Second"]
+    assert rows["top"] == ["First"] and rows["reads"] == 1
+    assert sidebar_scene(launches, links)["top"] == ["First"]
 
 
 @needs_node

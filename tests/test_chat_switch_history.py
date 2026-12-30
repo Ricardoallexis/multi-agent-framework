@@ -67,7 +67,7 @@ HISTORY = r"""
   api.routes["GET " + pathOf(OLD)] = () => reply(oldStatus(OLD, [person("Fix the page title"), app("I fixed the title.")]));
   const linkReads = () => calls.filter((call) => call.path === LINKS_PATH).length;
   const readsOf = (id) => calls.filter((call) => call.method === "GET" && call.path === pathOf(id)).length;
-  const fold = (root) => byClass(root, "ns-before");
+  const fold = (root) => allByClass(root, "ns-before").at(-1) || null;     // of the chat just before; the older ones come first (UX-T36)
   const details = (root) => allElements(fold(root)).find((node) => node.localName === "details");
   const summaryOf = (root) => (fold(root) ? allElements(fold(root)).find((node) => node.localName === "summary").textContent.trim() : null);
   const unfold = async (root, open = true) => { const node = details(root); node.open = open;

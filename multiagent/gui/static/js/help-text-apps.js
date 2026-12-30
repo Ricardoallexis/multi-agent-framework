@@ -29,7 +29,7 @@ export const HELP = {
     "title": "Linked chats",
     "hint": "See the chat before this one, and exactly what the new app received.",
     "more": [
-      "Both chats stay saved, and you can keep writing in either one.",
+      "All the chats stay saved, and you can keep writing in any of them.",
       "Besides your message, the new app only received the text shown here, never the rest of the previous chat."
     ]
   },

@@ -25,7 +25,7 @@ export default {
     "title": "Chats enlazados",
     "hint": "Mira el chat anterior y el texto exacto que recibió la app nueva.",
     "more": [
-      "Los dos chats quedan guardados y puedes seguir escribiendo en cualquiera.",
+      "Todos los chats quedan guardados y puedes seguir escribiendo en cualquiera.",
       "Además de tu mensaje, la app nueva solo recibió el texto que se muestra aquí, nunca el resto del chat anterior."
     ]
   },
@@ -60,6 +60,7 @@ export default {
   "chat_switch.preview_edit": "Esto es lo que recibirá (puedes cambiarlo)",
   "chat_switch.preview_read": "Esto es lo que recibirá",
   "chat_switch.left_out": "Algunas partes quedaron fuera del resumen.",
+  "chat_switch.earlier_left_out": "No se enviará todo lo de los chats anteriores a este.",
   "chat_switch.masked_one": "Encontré una posible clave y la tapé. No se enviará.",
   "chat_switch.masked_other": "Encontré {count} posibles claves y las tapé. No se enviarán.",
   "chat_switch.tokens_about": "Unos {tokens} tokens",
@@ -89,9 +90,11 @@ export default {
   "chat_switch.stop_waiting_failed": "El chat nuevo empezó, pero el anterior sigue esperando su cupo.",
   "chat_switch.before_summary_one": "Antes, con {app} · 1 mensaje",
   "chat_switch.before_summary_other": "Antes, con {app} · {count} mensajes",
+  "chat_switch.earlier_chats": "Antes en esta conversación · {count} chats",
   "chat_switch.continued": "Ahora sigue {target} · recibió {what}",
   "chat_switch.what_summary": "un resumen",
   "chat_switch.what_full": "toda la conversación",
+  "chat_switch.what_last": "el chat anterior, pero no todo lo de antes",
   "chat_switch.what_none": "nada del chat anterior",
   "chat_switch.show_sent": "Ver lo que se envió",
   "chat_switch.hide_sent": "Ocultarlo",

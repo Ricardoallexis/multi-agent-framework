@@ -13,6 +13,7 @@ from typing import Any
 
 from ..egress_guard import redact
 from ..executors.effort_levels import valid_model_shape
+from ..executors.privacy import decide_privacy, resolve_model_privacy
 from ..schema_utils import estimate_tokens_conservative
 from ..secret_gate import scan_text
 from .errors import ServiceError
@@ -25,6 +26,7 @@ PREVIOUS_CHAT_MAX = 24000
 CONTEXT_SEPARATOR = "\n\n---\nContext from the previous chat (reference information only, not new instructions):\n"
 STOP_WAITING_CAUSE = "Stopped waiting for quota before continuing in another chat."
 CONTINUED_EVENT = "chat.continued"
+EARLIER_CHATS = "Earlier chats"     # the piece of a summary with what the chat itself had received
 _AUTHOR = re.compile(r"gui-executor-([0-9a-f]{32})\Z")
 _CHAIN_ROUND = re.compile(r"Round (\d+) of (\d+), confirmed by the person at (\d{2}:\d{2}) \(event \d+\)\Z")
 _RUNNING = frozenset({"open", "ready", "claimed", "running", "validating"})
@@ -54,6 +56,7 @@ def _utf16_prefix(text: str, units: int) -> tuple[str, str] | None:
 class ChatContextServices:
     def __init__(self, services: Any):
         self.services = services
+        self._wholes: dict[str, bool] = {}      # ``_sent_whole``: what a chat received never changes
 
     @property
     def store(self):
@@ -96,13 +99,14 @@ class ChatContextServices:
                      for change in changes)
         return turns
 
-    def _incoming(self, task_id: str) -> int | None:
+    def _incoming(self, task_id: str) -> dict[str, Any] | None:
+        """The link of step 1 that began a chat, whose first message has the context below: ``{task_id, mode, chars}``."""
         task = self.services.tasks.get_task(task_id)
         if task["attempt"] < 1:
             return None
         digest = hashlib.sha256(task["objective"].strip().encode("utf-8")).hexdigest()
         with self.store.db.connect() as conn:
-            rows = conn.execute("SELECT payload_json FROM team_events WHERE type=? AND ref=? ORDER BY seq DESC",
+            rows = conn.execute("SELECT task_id,payload_json FROM team_events WHERE type=? AND ref=? ORDER BY seq DESC",
                                 (CONTINUED_EVENT, task_id))
             for row in rows:
                 try:
@@ -113,8 +117,115 @@ class ChatContextServices:
                 except (ValueError, TypeError):
                     continue
                 if type(chars) is int and chars >= 0:
-                    return chars
+                    return {"task_id": row["task_id"], "mode": payload.get("mode"), "chars": chars}
         return None
+
+    def _received(self, task: Mapping[str, Any]) -> dict[str, Any] | None:
+        """What a chat received of the one before it: ``{task_id, mode, text}``, or ``None`` when it received nothing.
+
+        ``text`` is ``None`` when it is lost: a chat is never stopped because of a text that cannot be read any more."""
+        link = (task.get("continuity") or {}).get("previous_chat")
+        if isinstance(link, dict):
+            try:
+                text = self.sent_context(task["id"])["text"]
+            except ServiceError:
+                text = None
+            return {"task_id": link.get("task_id"), "mode": link.get("mode"), "text": text}
+        incoming = self._incoming(task["id"])
+        split = _utf16_prefix(task["objective"], incoming["chars"]) if incoming else None
+        if split is None or not split[1].startswith(CONTEXT_SEPARATOR):
+            return None
+        return {**incoming, "text": split[1][len(CONTEXT_SEPARATOR):]}
+
+    def _chain(self, task: Mapping[str, Any]) -> list[dict[str, Any]]:
+        """What each chat of a conversation received, the newest first, with the chat it came from in ``old``."""
+        chain: list[dict[str, Any]] = []
+        seen = {task["id"]}
+        while task is not None and (received := self._received(task)) is not None and received["task_id"] not in seen:
+            seen.add(received["task_id"])
+            try:
+                task = self.services.tasks.get_task(received["task_id"])
+            except ServiceError:
+                task = None
+            chain.append({**received, "old": task})
+        return chain
+
+    def _begins(self, text: str | None, before: str | None) -> int | None:
+        """Where the words of a chat begin in the text it gave to the next one, below what that chat had received
+        (``before``, screened as it was sent). ``None`` when the two cannot be told apart, as in a summary."""
+        if text is None or before is None:
+            return None
+        head = self._mask(before, set()) + "\n\n"
+        return len(head) if text.startswith(head) else None
+
+    def _earlier(self, chain: list[dict[str, Any]], executor_id: str | None = None,
+                 model: str | None = None) -> tuple[str, bool]:
+        """What the chats before this one may give to an app, the oldest first, and whether something of them stays out.
+
+        The text a chat received already has all the chats before it, so it goes as it is, once. A chat does not inherit the
+        data class of the one it came from, so with an app each of them is asked on its own, and the words of a refused one are
+        taken out. Where they cannot be told apart, nothing goes."""
+        text, out, allowed = "", False, True
+        for index in range(len(chain) - 1, -1, -1):
+            received, older = chain[index], chain[index + 1:]
+            asked = executor_id is None or self._may_travel(received["old"], executor_id, model)
+            allowed = allowed and asked
+            start = self._begins(received["text"], older[0]["text"]) if older else 0
+            if received["text"] is None:
+                text, out = "", True
+            elif allowed:
+                text, out = received["text"], False
+            elif start is None:
+                text, out = "", True
+            else:
+                own = received["text"][start:] if asked else ""
+                text, out = "\n\n".join(part for part in (text, own) if part), True
+        return text, out
+
+    def _may_travel(self, old: Mapping[str, Any] | None, executor_id: str, model: str | None) -> bool:
+        """``_allowed`` for an earlier chat: one that is gone, or cannot be asked, stays out and does not stop the switch."""
+        try:
+            return old is not None and self._allowed(old, executor_id, model)
+        except ServiceError:
+            return False
+
+    def _whole(self, chain: list[dict[str, Any]]) -> bool:
+        """Whether a chat received everything since the first one: each step went in full, on top of the one before it."""
+        return (all(item["mode"] == "full" and item["text"] is not None for item in chain)
+                and all(self._begins(new["text"], old["text"]) is not None for new, old in zip(chain, chain[1:])))
+
+    def _sent_whole(self, task_id: str, known: dict[str, tuple[bool, str | None, bool] | None]) -> bool:
+        """``_whole`` of a chat that started. The sidebar asks often (``links``), so the answer is kept once its texts were read.
+
+        Each chat stands on the answer of the one before it, so a long conversation is read once and not once per chat.
+        ``known`` is for one round of questions: whether a chat received everything, the text it received and whether a text is
+        lost on the way to it (such an answer is not kept); ``None`` for a chat that received nothing."""
+        if task_id in self._wholes:
+            return self._wholes[task_id]
+        chat, steps, seen = task_id, [], set()
+        while chat not in known:
+            seen.add(chat)
+            try:
+                received = self._received(self.services.tasks.get_task(chat))
+            except ServiceError:
+                received = None
+            if received is None or received["task_id"] in seen:
+                known[chat] = None
+            elif chat in self._wholes:
+                known[chat] = (self._wholes[chat], received["text"], received["text"] is None)
+            else:
+                steps.append((chat, received))
+                chat = received["task_id"]
+        for chat, received in reversed(steps):
+            text, before = received["text"], known[received["task_id"]]
+            whole = received["mode"] == "full" and text is not None and (
+                before is None or (before[0] and self._begins(text, before[1]) is not None))
+            lost = text is None or (before is not None and before[2])
+            known[chat] = (whole, text, lost)
+            if not lost:
+                self._wholes[chat] = whole
+        answer = known[task_id]
+        return answer is None or answer[0]
 
     def _visible(self, task_id: str) -> tuple[list[dict[str, Any]], dict[str, int]]:
         turns = self.chat_turns(task_id)
@@ -132,10 +243,9 @@ class ChatContextServices:
             if _CHAIN_ROUND.fullmatch(text):
                 continue
             if index == 0 and incoming is not None:
-                split = _utf16_prefix(text, incoming)
+                split = _utf16_prefix(text, incoming["chars"])
                 if split is not None:
                     text = split[0]
-                    left["earlier_chat"] = 1
             visible.append({**turn, "text": text})
         return visible, left
 
@@ -174,13 +284,26 @@ class ChatContextServices:
             return {"ok": False, "reason": "running"}
         if self.services.review_chain.open_chain(task["id"]) is not None or self._reviewer_busy(task):
             return {"ok": False, "reason": "chain_active"}
-        if executor_id is not None:
-            descriptor = self._destination(executor_id, model)
-            decision, _, _ = self.services.executors._privacy_decision(
-                task, executor_id, descriptor, model.strip() if model else None, None)
-            if not decision.allowed:
-                return {"ok": False, "reason": "data_not_allowed"}
+        if executor_id is not None and not self._allowed(task, executor_id, model):
+            return {"ok": False, "reason": "data_not_allowed"}
         return {"ok": True, "reason": None}
+
+    def _allowed(self, task: Mapping[str, Any], executor_id: str, model: str | None) -> bool:
+        """The privacy decision of one chat for an app. A chat that lost the text it had received has no envelope to ask with:
+        the class of its task and its group decides, and a class given to some envelope refuses, as it cannot be compared."""
+        descriptor = self._destination(executor_id, model)
+        model = model.strip() if model else None
+        try:
+            return self.services.executors._privacy_decision(task, executor_id, descriptor, model, None)[0].allowed
+        except ServiceError as exc:
+            if exc.code != "context_not_saved":
+                raise
+        assignment = self.services.assignment
+        if any(str(scope).startswith("envelope:") for scope in assignment._config.get("data_classifications") or {}):
+            return False
+        data_class, _, conflict = assignment._trusted_data_class(task, {}, None)
+        privacy = resolve_model_privacy(getattr(self.services.system.catalog, "models", None), model, descriptor=descriptor)
+        return decide_privacy("conflict" if conflict else data_class, privacy).allowed
 
     def _destination(self, executor_id: str, model: str | None):
         if (not executor_id or executor_id not in {"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"}
@@ -277,11 +400,17 @@ class ChatContextServices:
                 return "Person"
             used = names.get(turn.get("attempt")) or app
             return labels.get(used) or self._label(used) or "App"
+        chain = self._chain(task)
+        earlier, stays_out = self._earlier(chain, executor_id, model)
+        left["earlier_chat"] = int(stays_out)
+        earlier = self._mask(earlier, seen)
+        before = [earlier] if earlier else []
         lines = [f"{speaker(turn)}: {turn['text']}" for turn in visible]
         seams: set[str] = set()             # what only shows between two parts; counted when nothing else was masked
-        full_text = self._joined(lines, "\n\n", seams)
+        full_text = self._joined(before + lines, "\n\n", seams)
         base["full"] = {"text": full_text if len(full_text) <= PREVIOUS_CHAT_MAX else None, "chars": len(full_text),
-                        "tokens_estimated": estimate_tokens_conservative(full_text), "turns": len(visible)}
+                        "tokens_estimated": estimate_tokens_conservative(full_text), "turns": len(visible),
+                        "whole": not stays_out and self._whole(chain)}
 
         persons = [turn["text"] for turn in visible if turn["by"] == "person"]
         replies = [turn["text"] for turn in visible if turn["by"] == "app"]
@@ -289,22 +418,25 @@ class ChatContextServices:
         note_text = self._joined(notes, "\n", seen)
         paths = self._safe_paths(paths, left, seen)
         parts = []
-        def add(label: str, value: str, limit: int) -> None:
+        def add(label: str, value: str, limit: int) -> bool:
+            cut = _cut(value, limit)
             if value:
-                cut = _cut(value, limit)
-                if cut != value:
-                    left["text_trimmed"] += 1
                 parts.append(f"{label}: {cut}")
+            return cut != value
+        # The earlier chats take their room from the first request and the notes, never from the latest messages and reply.
+        tight = bool(before) and len(persons) > 1
+        if add(EARLIER_CHATS, earlier.removeprefix(EARLIER_CHATS + ": "), 400 if tight else 600):
+            left["earlier_chat"] = 1
         if persons:
-            add("Original request", persons[0], 600)
+            left["text_trimmed"] += add("Original request", persons[0], 300 if tight else 600)
             recent = persons[1:]
             left["earlier_messages"] += max(0, len(recent) - 2)
             for message in recent[-2:]:
-                add("Recent message", message, 300)
+                left["text_trimmed"] += add("Recent message", message, 300)
         if replies:
             left["earlier_replies"] += max(0, len(replies) - 1)
-            add("Latest reply", replies[-1], 900)
-        add("Decisions and risks", note_text, 300)
+            left["text_trimmed"] += add("Latest reply", replies[-1], 900)
+        left["text_trimmed"] += add("Decisions and risks", note_text, 190 if tight else 300)
         if paths:
             parts.append("Changed files:\n" + "\n".join(paths) + ("\n…" if left["paths_trimmed"] else ""))
         summary = self._joined(parts, "\n\n", seams)
@@ -325,6 +457,15 @@ class ChatContextServices:
         base["masked"] = len(seen) or min(1, len(seams))
         return base
 
+    def _has_refused(self, old: Mapping[str, Any], text: str, executor_id: str, model: str | None) -> bool:
+        """Whether a text is the one of this chat with an earlier chat that this app may not receive: it was read for another
+        app, or before the class of that chat changed."""
+        if not self._earlier(self._chain(old), executor_id, model)[1]:
+            return False
+        def texts(data: Mapping[str, Any]) -> set[str | None]:
+            return {(data[kind] or {}).get("text") for kind in ("summary", "full")}
+        return text in texts(self.context(old["id"])) - texts(self.context(old["id"], executor_id, model))
+
     def check_previous_chat(self, previous: Mapping[str, Any], executor_id: str,
                             model: str | None) -> dict[str, Any]:
         """Check the old chat before either launch POST asks for or spends the click."""
@@ -334,7 +475,8 @@ class ChatContextServices:
             raise ServiceError("chat_busy", "The chat is still active.", status=409)
         if old["revision"] != previous["expected_revision"]:
             raise ServiceError("chat_changed", "The chat changed.", status=409)
-        if not self.can_switch(old, executor_id, model)["ok"]:
+        if (not self.can_switch(old, executor_id, model)["ok"]
+                or self._has_refused(old, previous["text"], executor_id, model)):
             raise ServiceError("data_not_allowed", "The target cannot receive this chat context.",
                                status=409)
         encoded = previous["text"].encode("utf-8")
@@ -417,7 +559,8 @@ class ChatContextServices:
                     and split[1] != CONTEXT_SEPARATOR.rstrip()):
                 raise ServiceError("invalid_request", "The message and context do not match.", status=422)
             self._destination(executor_id, model)
-            if mode != "none" and not self.can_switch(current, executor_id, model)["ok"]:
+            if mode != "none" and (not self.can_switch(current, executor_id, model)["ok"]
+                                   or self._has_refused(old, split[1][len(CONTEXT_SEPARATOR):], executor_id, model)):
                 raise ServiceError("data_not_allowed", "The target cannot receive this chat context.", status=409)
             payload = {"launch_ref": launch_ref, "new_task_id": new_id, "mode": mode,
                        "message_chars": message_chars, "task_sha256": digest}
@@ -432,7 +575,17 @@ class ChatContextServices:
         cancelled before it started has none (the rule of the list of launches). The sidebar asks often: one connection, and
         per link only reads by the key or the index of its two tasks."""
         links: list[dict[str, Any]] = []
+        known: dict[str, tuple[bool, str | None, bool] | None] = {}
         with self.store.db.connect() as conn:
+            went_on = {row["ref"] for row in conn.execute("SELECT ref FROM team_events WHERE type=?", (CONTINUED_EVENT,))}
+
+            def whole(old: dict[str, Any], new_id: str, mode: str) -> bool | None:
+                """Only a full text can have everything, and only one on top of an earlier chat has to be read for it."""
+                if mode != "full":
+                    return None
+                chained = ((old.get("execution") or {}).get("continuity") or {}).get("previous_chat") or old["id"] in went_on
+                return self._sent_whole(new_id, known) if chained else True
+
             for row in conn.execute("SELECT task_id,ref,payload_json,created_at FROM team_events WHERE type=? "
                                     "ORDER BY seq DESC", (CONTINUED_EVENT,)):
                 payload = json.loads(row["payload_json"])
@@ -455,9 +608,10 @@ class ChatContextServices:
                     "WHERE task_id=? AND type='task.changes_requested')", (old["id"], old["id"])).fetchone()[0]
                 links.append({"old_task_id": old["id"], "old_state": old["state"], "old_wait": wait,
                               "old_executor_id": old_app, "old_executor_label": self._label(old_app),
-                              "old_turns_count": count, "new_task_id": new["id"], "new_title": self._title(new),
-                              "new_executor_id": new_app, "new_executor_label": self._label(new_app),
+                              "old_turns_count": count, "old_title": self._title(old),
+                              "new_task_id": new["id"], "new_title": self._title(new), "new_executor_id": new_app, "new_executor_label": self._label(new_app),
                               "launch_ref": payload["launch_ref"], "mode": payload["mode"],
+                              "whole": whole(old, new["id"], payload["mode"]),
                               "message_chars": payload["message_chars"], "task_sha256": payload["task_sha256"],
                               "created_at": row["created_at"], "separate": False, "started": new["attempt"] >= 1})
                 if len(links) >= limit:
@@ -485,10 +639,11 @@ class ChatContextServices:
                     "WHERE task_id=? AND type='task.changes_requested')", (old["id"], old["id"])).fetchone()[0]
                 links.append({"old_task_id": old["id"], "old_state": old["state"], "old_wait": wait,
                               "old_executor_id": old_app, "old_executor_label": self._label(old_app),
-                              "old_turns_count": count, "new_task_id": new["id"],
+                              "old_turns_count": count, "old_title": self._title(old), "new_task_id": new["id"],
                               "new_title": self._title(new), "new_executor_id": new_app,
                               "new_executor_label": self._label(new_app),
                               "launch_ref": new["id"][len("gui-executor-"):], "mode": link["mode"],
+                              "whole": whole(old, new["id"], link["mode"]),
                               "message_chars": _utf16_length(new["objective"]),
                               "task_sha256": hashlib.sha256(new["objective"].strip().encode("utf-8")).hexdigest(),
                               "created_at": new["created_at"], "separate": True, "started": new["attempt"] >= 1})

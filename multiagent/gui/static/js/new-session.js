@@ -11,12 +11,13 @@ import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/ht
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { readRenewing } from "./renewing-read.js";
 import { launchWithClick } from "./launch-click.js";
-import { LAUNCH_TASK_MAX, buildContextChoices, parseClearCommand, slashCommand, switchBlock } from "./chat-switch-model.js";
+import { LAUNCH_TASK_MAX, buildContextChoices, conversationLinks, earlierLinks, parseClearCommand, slashCommand, switchBlock, textToKeep } from "./chat-switch-model.js";
 import { CARD_KEY, chatKey, keepText, keptText, newChatKey, takeNewText } from "./kept-text.js";   // UX-T34
 import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
   sameSwitchChoice, saveSwitchLink, stopOldWait, switchAppReady, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
 import { ContinuedNote, PreviousChatFold, SwitchMark, followChatLinks, personMessage } from "./chat-switch.js";   // GUI5-T65
 import { consumeUnsentMessage, rememberSwitchApp, rememberStopWaitingFailure, rememberUnsentMessage, switchAppOf } from "./chat-switch.js";   // GUI5-T67
+import { EarlierChats, conversationTitleOf, rememberConversationTitle } from "./chat-switch.js";   // UX-T36
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -2941,7 +2942,7 @@ function SingleExecutorSession({
     boxAfterStop.current = false;
     if (lostFocus()) node.focus?.({ preventScroll: true });
   }, [stopped, tracking.data]);
-  const keepable = followDraft !== null ? followDraft : followText === t("chat_switch.better_summary_request") ? "" : followText;
+  const keepable = followDraft !== null ? followDraft : followText === t("chat_switch.better_summary_request") ? "" : textToKeep(followText);
   useLayoutEffect(() => { if (linkedId) keepText(chatKey(linkedId), questionConfirm.current ? "" : keepable); }, [linkedId, keepable]);
   const cardKept = useRef(false);                  // only this screen forgets the text of its own card: another one may still take it
   useLayoutEffect(() => {
@@ -2957,6 +2958,15 @@ function SingleExecutorSession({
     if (quotaRenewing.current && connections?.quota_renewing !== true) readChoices();
     quotaRenewing.current = connections?.quota_renewing === true;
   }, [connections]);
+  // GUI5-T65: the chat this one comes from, and the newest one that went on from it.
+  const linksRead = chatLinks.chatId === linkedId;
+  const links = linkedId && linksRead ? chatLinks.links : [];
+  const incoming = links.find((link) => link.new_task_id === linkedId) || null;
+  const outgoing = links.find((link) => link.old_task_id === linkedId) || null;
+  // UX-T36: a chat that goes on from another one is the same conversation, so its heading is the title of the first chat. The links say it,
+  // by the rule of the lists; while they do not say where this chat comes from, the page uses what it remembers, or the chat's own title.
+  const firstTitle = (incoming ? conversationLinks(links, linkedId)[0]?.old_title : conversationTitleOf(linkedId || reopenId)) || "";
+  useEffect(() => { if (incoming) rememberConversationTitle(linkedId, firstTitle); }, [linkedId, incoming === null, firstTitle]);
 
   const drawSwitch = (card) => { switchNow.current = card; setSwitchCard(card); };
   const patchSwitch = (change) => { if (switchNow.current) drawSwitch({ ...switchNow.current, ...change }); };
@@ -3167,6 +3177,7 @@ function SingleExecutorSession({
       writeNewSessionExecutor((retry && seen?.request?.executor_id) || card.id);
       if (onLaunched) onLaunched(true);
       keepText(chatKey(pending.oldId), "");         // UX-T34: it was sent
+      rememberConversationTitle(id, card.mode === "none" ? "" : chatTitle, pending.oldId);
       publishLocal({ type: EXECUTOR_LAUNCH_EVENT, task_id: id });
       if (!leftChat.current) {                     // who went somewhere else stays there
         leftChat.current = true;
@@ -3726,17 +3737,15 @@ function SingleExecutorSession({
 
   // GUI5-T64: what the person wrote and did not send: the message of a closed card and the text of the box (never the request
   // for a better summary, which the page wrote).
-  const unsentText = () => [switchKept.current, followText !== t("chat_switch.better_summary_request") ? followText : ""]
+  const unsentText = () => [switchKept.current, followText !== t("chat_switch.better_summary_request") ? textToKeep(followText) : ""]
     .filter((text, index, list) => text.trim() && list.indexOf(text) === index).join("\n\n");
 
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity",
   };
-  // GUI5-T65: the chat this one comes from, and the newest one that went on from it.
-  const linksRead = chatLinks.chatId === linkedId;
-  const links = linkedId && linksRead ? chatLinks.links : [];
-  const incoming = links.find((link) => link.new_task_id === linkedId) || null;
-  const outgoing = links.find((link) => link.old_task_id === linkedId) || null;
+  // UX-T36: the chat just before has its own block. One older chat has it too, and two or more share a closed one.
+  const older = earlierLinks(links, linkedId).slice(0, -1);
+  const before = incoming ? [...(older.length > 1 ? [] : older), incoming] : [];
   const linkedName = (id, label) => label || executorLabels[id] || chatAppName(id);
   const ownMessage = (text) => personMessage(text, incoming, Boolean(linkedId) && !linksRead);
   const sessions = tracking.data?.task?.sessions || [];
@@ -3814,6 +3823,8 @@ function SingleExecutorSession({
   });
   // GUI5-T39b: a reopened chat shows the app, model and effort its launch used, as the server read them; it chooses nothing.
   const request = tracking.data?.request || null;
+  // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
+  const chatTitle = firstTitle || (typeof request?.title === "string" && request.title.trim() ? request.title : "");
   const ranWith = shownChoice(request?.executor_id, request?.model, request?.effort);
   const reopenedParts = request?.executor_id ? [request.executor_label || executorLabels[request.executor_id] || chatAppName(request.executor_id),
     ...(ranWith.model ? [displayKnownModel(ranWith.model)] : []), ...(ranWith.effort ? [effortLabel(ranWith.effort)] : [])] : [];
@@ -3921,7 +3932,7 @@ function SingleExecutorSession({
         onRefresh=${refreshAfterAccept} renderExtra=${(authorTask, setReviewActive, plain) => html`<${ReviewOffer} key=${answer.ref + ":review"} task=${authorTask} onActive=${setReviewActive}
           taskId=${followId} state=${taskState} review=${tracking.data?.review || null}
           author=${{ executorId: chatApp.executorId, model: chatApp.model }} connections=${connections}
-          chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain} title=${request?.title || ""}
+          chain=${chain} authorName=${followAppName} facts=${reviewFacts} hub=${decisionHub} onHint=${showOffer} plain=${plain} title=${chatTitle}
           folder=${factsFolder} onReread=${rereadFacts} roundWaits=${Boolean(roundText)} hold=${questionBatch.hold}
           token=${token} simple=${simple} onRefresh=${refreshAfterAccept} />`} />` };
   }
@@ -3968,7 +3979,7 @@ function SingleExecutorSession({
       ${attemptOutcome && html`<span class="ns-track-line">${t("new_session.last_attempt")}: ${executorOutcomeText(attemptOutcome)}</span>`}` });
   }
   if (answer && !turns) thread.push(answerBubble);
-  const workTopic = t("new_session.chat_work_topic", { title: request?.title || t("new_session.single_executor_session") });
+  const workTopic = t("new_session.chat_work_topic", { title: chatTitle || t("new_session.single_executor_session") });
   // The round cause is emitted by the review chain (review_chain.py); the changes start at its first round. An ordinary
   // question has no reliable review timestamp here, so it stays in the work topic.
   const changeTurn = chain?.round > 0 && turns
@@ -3982,12 +3993,10 @@ function SingleExecutorSession({
     message.appName = followAppName;
   });
 
-  // GUI5-T39b: once the launch is read, the chat is named by its title (the server's, the same as the history's).
-  const chatTitle = typeof request?.title === "string" && request.title.trim() ? request.title : "";
   // The page (main.js) draws the h2 unless this is simple mode or a chat opened from its address, so there is always one.
   const ownHeading = simple || Boolean(reopenId);
   // UX-T34: a clean chat with the same app and folder is one button beside the title (it was in «＋», and «Start over» at the end).
-  const freshChat = launched || run ? () => clearChat({ draft: followDraft !== null ? followDraft : unsentText() || task }) : null;
+  const freshChat = launched || run ? () => clearChat({ draft: textToKeep(followDraft !== null ? followDraft : unsentText() || task) }) : null;
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class=${"ns-intro" + (freshChat ? " ns-intro-chat" : "")}>
       ${chatTitle
@@ -4008,8 +4017,11 @@ function SingleExecutorSession({
       <button type="button" class="btn secondary" ...${helpFor("chat.executor_launch")} onClick=${onRetry}>${t("new_session.retry_connections")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} /></div>`}
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
-    ${incoming && html`<${PreviousChatFold} key=${incoming.old_task_id} link=${incoming} links=${links} token=${token} nameOf=${linkedName} />
-      <${SwitchMark} key=${linkedId} link=${incoming} task=${turns?.[0]?.text || chatRequest?.objective || sentTask || task} model=${chatApp.model}
+    ${older.length > 1 && html`<${EarlierChats} chats=${older} links=${links} token=${token} nameOf=${linkedName} />`}
+    ${before.map((link) => html`<${PreviousChatFold} key=${link.old_task_id} link=${link} links=${links} token=${token} nameOf=${linkedName}
+      scope=${link === incoming ? "" : link.old_task_id}
+      unfolded=${link === incoming && link.mode !== "none" && Boolean(link.old_executor_id) && link.old_executor_id === link.new_executor_id} />`)}
+    ${incoming && html`<${SwitchMark} key=${linkedId} link=${incoming} task=${turns?.[0]?.text || chatRequest?.objective || sentTask || task} model=${chatApp.model}
         simple=${simple} nameOf=${linkedName} token=${token} />`}
     ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
     <${LimitBanner} notice=${activeLimit} connections=${connections} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
@@ -4110,7 +4122,7 @@ function SingleExecutorSession({
     ${clearNotice && html`<${ClearedNotice} notice=${clearNotice} />`}
     ${early && readingApps && html`<p class="ns-early-send muted small" role="status">${t("new_session.send_too_early")}</p>`}
     ${foundFirst?.kept && followText && !switchCard && html`<p class="ns-cut-first muted small" role="status">${t("new_session.cut_first_sent")}</p>`}
-    ${switchCard && !goingOn ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${goingOn ? "" : takesMore || foundFirst?.kept ? followText : task} onTask=${(value) => { if (takesMore) setFollowText(value); else { if (!value) retryLaunch.current = null; updateTask(value); edit(); } }}
+    ${switchCard && !goingOn ? html`<p class="ns-switch-composer-locked" role="status">${t("chat_switch.composer_locked")}</p>` : html`<${SessionBox} task=${goingOn ? "" : launched || foundFirst?.kept ? followText : task} onTask=${(value) => { if (takesMore) setFollowText(value); else { if (!value) retryLaunch.current = null; updateTask(value); edit(); } }}
       onSubmit=${send} disabled=${canFollow ? questionBatch.locked : canGoOn ? false : Boolean(goingOn) || ready || busy || Boolean(launched) || followDraft !== null}
       label=${t("new_session.task")} placeholder=${questionBatch.locked ? t("chat_questions.locked") : takesMore ? t("new_session.follow_up_placeholder", { app: followAppName })
         : stoppable || goingOn ? t("new_session.working_placeholder", { app: followAppName }) : t("new_session.task_placeholder")}
@@ -4632,7 +4644,7 @@ export function NewSession({ token, mock }) {
   // UX-T34: the text waits in memory while the person looks at another section. A message that was sent leaves the box, so it is not
   // kept; nor is an answer the page proposes, nor what waits for a secret to be reviewed (heldSecretState has it).
   // `draftOf` is the office the text was written in: when the address changes, both change together in the effect above.
-  const keepDraft = pendingSecret || draft === prefillOf(conv) ? "" : draft;
+  const keepDraft = pendingSecret || draft === prefillOf(conv) ? "" : textToKeep(draft);
   useLayoutEffect(() => { if (draftOf !== null) keepText(newChatKey(draftOf), keepDraft); }, [draftOf, keepDraft]);
   // Coming back from a run (#new/run/<id>) the address is the same section, so the effect of the route does nothing: the box takes its
   // text here, and also when another mode takes the place of a first message whose card was open.

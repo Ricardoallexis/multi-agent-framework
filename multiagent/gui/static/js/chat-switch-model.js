@@ -106,7 +106,39 @@ export function slashCommand(text) {
   return start.startsWith("/") ? ["/clear", "/limpiar"].find((command) => command.startsWith(start)) || "" : "";
 }
 
+// UX-T36: what goes to another box, or waits in this one, of a text that was not sent: a command that was begun is no text of the person.
+export const textToKeep = (text) => (slashCommand(text) ? "" : text);
+
 export const parseClearCommand = (text) => /^\/(?:clear|limpiar)$/i.test(String(text ?? "").trim());
+
+// UX-T36: the links that lead to a chat from the first one before it, oldest first. A chat that received nothing from the one before it
+// has none, and chats linked in a circle have no first one.
+export function earlierLinks(links, chatId) {
+  const list = Array.isArray(links) ? links : [];
+  const back = (id) => list.find((link) => link.new_task_id === id && link.mode !== "none");
+  const found = [];
+  const seen = new Set([chatId]);
+  for (let link = back(chatId); link; link = back(link.old_task_id)) {
+    if (seen.has(link.old_task_id)) return [];
+    seen.add(link.old_task_id);
+    found.unshift(link);
+  }
+  return found;
+}
+
+// UX-T36: of those links, the ones of the same conversation: the one rule for the title of the first chat, on the page and in the lists.
+// A conversation goes on only in the newest chat that came from the one before, also when that one took nothing with it. Any other way on
+// is a conversation of its own, although it still shows what came before it.
+export function conversationLinks(links, chatId) {
+  const newest = new Map();
+  for (const link of Array.isArray(links) ? links : []) {
+    const when = Date.parse(link.created_at) || 0;
+    if (!(when <= newest.get(link.old_task_id)?.when)) newest.set(link.old_task_id, { newTaskId: link.new_task_id, when });
+  }
+  const earlier = earlierLinks(links, chatId);
+  const other = earlier.map((link) => newest.get(link.old_task_id).newTaskId === link.new_task_id).lastIndexOf(false);
+  return earlier.slice(other + 1);
+}
 
 export function switchTargetLabel({ appName = "", model = "", simple = false } = {}) {
   return simple || !model ? appName : `${appName} · ${model}`;

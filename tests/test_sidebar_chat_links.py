@@ -65,7 +65,7 @@ def scene(launches: list[dict], links: list[dict] | None, *, lang: str = "en", c
 @pytest.mark.parametrize(("lang", "prefix"), [("en", "Before: "), ("es", "Antes: ")])
 def test_new_chat_has_old_chat_beneath_it_with_status_link_and_current_mark(lang, prefix):
     out = scene([launch(A, "First"), launch(B, "Second")], [link(A, B, 1)], lang=lang, current=A)
-    assert out["top"] == ["Second"]
+    assert out["top"] == ["First"]                     # UX-T36: the row of the new chat has the title of the first one
     assert out["before"] == [{"text": prefix + "First", "href": "#new/exec/" + A,
                               "current": "page", "title": "First", "dot": True}]
     assert out["reads"] and out["toggles"] == []
@@ -103,7 +103,7 @@ def test_malformed_links_reply_keeps_the_last_good_links(bad):
       await pause(1800);
       console.log(JSON.stringify({{ before, after: titles(), alerts: byClass("side-alert").length }}));
     """, data=data, mode="advanced")
-    assert out == {"before": ["Second"], "after": ["Second"], "alerts": 0}
+    assert out == {"before": ["First"], "after": ["First"], "alerts": 0}
 
 
 @needs_node
@@ -125,7 +125,7 @@ def test_three_changes_ten_links_and_a_cycle_keep_every_chat_and_review_summary(
         review: m.subagentSummary([review, {{ role: "continued", dot: "working" }}]),
       }}));
     """)
-    assert out["line"] == [["Chat 10", [f"Chat {i}" for i in range(10)]]]
+    assert out["line"] == [["Chat 0", [f"Chat {i}" for i in range(10)]]]
     assert sorted(out["cycle"]) == sorted(f"Chat {i}" for i in range(11))
     assert out["review"]["text"] == "1 review" and out["review"]["working"] is False
 
@@ -155,6 +155,7 @@ def test_only_latest_valid_link_nests_old_chat_once_and_leaves_review_role_intac
     """)
     assert out["old"]["parentKey"] == "launch:" + C and out["old"]["role"] == "continued"
     assert out["review"]["parentKey"] == "launch:" + A and out["review"]["role"] == "review"
+    # UX-T36: the newest way on from the first chat is not listed, so «Third» is a conversation of its own, with its own title.
     assert out["roots"] == [["Third", ["First", "Second", "Review"]]]
 
 
@@ -166,18 +167,18 @@ def test_an_old_chat_in_use_keeps_its_new_chat_in_view():
     old = {**launch(A, "First", status="running"), "updated_at": "2026-12-16T09:00:00Z"}
     launches = [*others, old, launch(B, "Second")]
     out = scene(launches, [link(A, B, 1)])
-    assert out["top"][0] == "Second" and [row["text"] for row in out["before"]] == ["Before: First"]
+    assert out["top"][0] == "First" and [row["text"] for row in out["before"]] == ["Before: First"]
     group = run_node(MODEL + f"""
       const rows = m.launchItems({json.dumps(launches)}, [], {json.dumps([link(A, B, 1)])});
       console.log(JSON.stringify(m.buildGroups(rows)[0].items.slice(0, m.GROUP_LIMIT).map((row) => row.title)));
     """)
-    assert group[0] == "Second"
+    assert group[0] == "First"
 
 
 @needs_node
 def test_prior_chat_without_reviews_has_no_empty_toggle():
     out = scene([launch(A, "First"), launch(B, "Second")], [link(A, B, 1)])
-    assert out["top"] == ["Second"] and out["toggles"] == []
+    assert out["top"] == ["First"] and out["toggles"] == []
     assert [row["text"] for row in out["before"]] == ["Before: First"]
 
 

@@ -116,6 +116,7 @@
 .ns-before { align-items: flex-start; }
 .ns-before > details { flex: 1 1 0; min-width: min(100%, 14rem); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); overflow-wrap: anywhere; }
 .ns-before > .help-block:not(.open) { margin: 10px 10px 0 0; }
+.ns-before .ns-before { width: 100%; }
 .ns-before summary { display: flex; align-items: center; gap: 8px; min-height: var(--target); padding: 4px 12px; border-radius: 8px; cursor: pointer; list-style: none; }
 .ns-before summary::-webkit-details-marker { display: none; }
 .ns-before summary::before { content: "\25B8"; flex: none; width: 1em; color: var(--muted); }

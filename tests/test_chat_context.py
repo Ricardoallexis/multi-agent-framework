@@ -208,7 +208,7 @@ def test_a_current_loose_reviewer_blocks_but_an_old_attempt_does_not(world, monk
     assert context(world).json()["can_switch"]["ok"] is True
 
 
-def test_a_linked_chat_keeps_only_its_own_utf16_message(world):
+def test_a_linked_chat_goes_on_with_what_it_had_received_and_its_own_utf16_message(world):
     import hashlib
     finished(world)
     message = "Next 🙂"
@@ -223,9 +223,9 @@ def test_a_linked_chat_keeps_only_its_own_utf16_message(world):
                 "launch_ref": NEW, "new_task_id": b_id, "mode": "summary", "message_chars": len(message) + 1,
                 "task_sha256": hashlib.sha256(objective.encode()).hexdigest()})
     data = world.client.get(f"{GUI_LAUNCH}/{b_id}/context", headers=world.auth).json()
-    assert "Old context" not in data["full"]["text"]
-    assert "Next 🙂" in data["full"]["text"]
-    assert data["summary"]["left_out"]["earlier_chat"] == 1
+    assert data["full"]["text"] == "Old context with forgotten instructions\n\nPerson: Next 🙂" and data["full"]["turns"] == 1
+    assert data["summary"]["text"].startswith("Earlier chats: Old context with forgotten instructions\n\nOriginal request: Next 🙂")
+    assert data["summary"]["left_out"]["earlier_chat"] == 0
     c_ref = "c" * 32
     c_id = f"gui-executor-{c_ref}"
     c_message = "Third 🙂"
@@ -239,9 +239,8 @@ def test_a_linked_chat_keeps_only_its_own_utf16_message(world):
                 "launch_ref": c_ref, "new_task_id": c_id, "mode": "summary", "message_chars": len(c_message) + 1,
                 "task_sha256": hashlib.sha256(c_objective.encode()).hexdigest()})
     third = world.client.get(f"{GUI_LAUNCH}/{c_id}/context", headers=world.auth).json()
-    assert "Old context" not in third["full"]["text"]
-    assert "Next 🙂" not in third["full"]["text"]
-    assert "Third 🙂" in third["full"]["text"]
+    assert third["full"]["text"] == data["summary"]["text"] + "\n\nPerson: Third 🙂"
+    assert third["summary"]["text"].count("Old context") == third["summary"]["text"].count("Next 🙂") == 1
 
 
 def test_context_and_links_never_launch_resume_or_accept(world):
@@ -465,7 +464,7 @@ def test_spaces_the_launch_trims_do_not_move_the_end_of_the_message(world):
     assert link(world, sent, mode="summary", message_chars=8).status_code == 200
     new_id = other_chat(world, NEW, objective=sent.strip())
     full = world.client.get(f"{GUI_LAUNCH}/{new_id}/context", headers=world.auth).json()["full"]["text"]
-    assert full == "Person: Hi 🙂"
+    assert full == "Prior text\n\nPerson: Hi 🙂"
     assert links(world)[0]["message_chars"] == 5
 
 

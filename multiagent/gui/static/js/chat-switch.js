@@ -33,6 +33,19 @@ const unsentMessages = new Map();
 export function rememberUnsentMessage(id, text) { unsentMessages.set(id, text); }
 export function consumeUnsentMessage(id) { const text = unsentMessages.get(id) || ""; unsentMessages.delete(id); return text; }
 
+// UX-T36: the title of the first chat of a conversation, for the chats that go on from it: the page already knows it when it goes on.
+// "" forgets it. `from` is the chat this one goes on from: the other ways on from it are conversations of their own from now on.
+const conversationTitles = new Map();
+const wentOnFrom = new Map();
+export function rememberConversationTitle(id, title, from = "") {
+  if (from) {
+    for (const [other, old] of wentOnFrom) if (old === from) conversationTitles.delete(other);
+    wentOnFrom.set(id, from);
+  }
+  conversationTitles.set(id, title);
+}
+export const conversationTitleOf = (id) => conversationTitles.get(id) || "";
+
 export const saveSwitchLink = (path, token, body) => apiPost(path + "/continue-link", token, body);
 // The server takes no empty model: without the field, it is the app's own.
 export const switchContextPath = (path, { id, model }) => path + "/context?executor_id=" + encodeURIComponent(id)
@@ -198,6 +211,7 @@ export function ChatSwitchCard({ card, source, target, sameApp, sameModel = fals
     </div>`}
     ${context?.masked > 0 && html`<p class="ns-switch-masked" role="status">${t(context.masked === 1 ? "chat_switch.masked_one" : "chat_switch.masked_other", { count: context.masked })}</p>`}
     ${mode === "summary" && leftOut(context?.summary?.left_out) && html`<p>${t("chat_switch.left_out")}</p>`}
+    ${mode === "full" && context?.full?.whole === false && html`<p>${t("chat_switch.earlier_left_out")}</p>`}
     ${!simple && mode === "summary" && onBetterSummary && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.switch")}
       onClick=${onBetterSummary}>${t("chat_switch.better_summary", { source })}</button>`}
     ${context?.hold && html`<fieldset class="ns-switch-wait" disabled=${busy} ...${helpFor("chat.switch")}>
@@ -292,7 +306,9 @@ function previousMessages(data, link) {
 
 // Closed it reads nothing; the first opening reads the old chat once. One that could not be read is tried again at the next
 // opening. The «?» is beside the <details>: inside it, a closed one would hide its explanation.
-export function PreviousChatFold({ link, links, token, nameOf }) {
+// UX-T36: `unfolded` begins open, for a chat that goes on in the same app: what came before is read and shown at once. `number` and
+// `opening` (how that chat began) tell it apart from the other ones of the same block.
+export function PreviousChatFold({ link, links, token, nameOf, unfolded = false, scope = "", number = 0, opening = "" }) {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState(false);
   const asked = useRef(false);
@@ -300,8 +316,8 @@ export function PreviousChatFold({ link, links, token, nameOf }) {
   useEffect(() => () => { alive.current = false; }, []);
   const app = nameOf(link.old_executor_id, link.old_executor_label);
   const count = link.old_turns_count;
-  const read = async (event) => {
-    if (!event.currentTarget.open || asked.current) return;
+  const read = async () => {
+    if (asked.current) return;
     asked.current = true;
     setFailed(false);
     const found = await apiGet(LAUNCH_PATH + encodeURIComponent(link.old_task_id), token).catch(() => null);
@@ -310,11 +326,13 @@ export function PreviousChatFold({ link, links, token, nameOf }) {
     asked.current = false;
     setFailed(true);
   };
+  useEffect(() => { if (unfolded) read(); }, [unfolded]);
   const messages = data ? previousMessages(data, links.find((item) => item.new_task_id === link.old_task_id)) : [];
-  const title = t(count === 1 ? "chat_switch.before_summary_one" : "chat_switch.before_summary_other", { app, count });
+  const name = t(count === 1 ? "chat_switch.before_summary_one" : "chat_switch.before_summary_other", { app, count });
+  const title = (number ? number + ". " : "") + name + (opening ? " · " + opening : "");
   return html`<div class="ns-before">
-    <details onToggle=${read}>
-      <summary ...${helpFor("chat.switch_history")}>${title}</summary>
+    <details open=${unfolded} onToggle=${(event) => { if (event.currentTarget.open) read(); }}>
+      <summary ...${helpFor("chat.switch_history", { scope })}>${title}</summary>
       <div class="ns-before-body">
         ${!data && !failed && html`<p class="ns-before-reading muted small" role="status">${t("panel.reading")}</p>`}
         ${failed && html`<p class="ns-before-failed" role="status">${t("chat_switch.reason_context_unreadable")}</p>`}
@@ -323,16 +341,30 @@ export function PreviousChatFold({ link, links, token, nameOf }) {
             : html`<div key=${index} class=${"ns-msg ns-" + message.role}><span class="sr-only">${message.role === "user"
               ? t("new_session.you_prefix") : app + ": "}</span>${message.text}</div>`))}
         </div>`}
-        <a class="btn secondary" ...${helpFor("chat.switch_history")} href=${execThreadHref(link.old_task_id)}>${t("chat_switch.cleared_open_old")}</a>
+        <a class="btn secondary" ...${helpFor("chat.switch_history", { scope })} href=${execThreadHref(link.old_task_id)}>${t("chat_switch.cleared_open_old")}</a>
       </div>
     </details>
-    <${Help} topic="chat.switch_history" compact=${true} />
+    <${Help} topic="chat.switch_history" compact=${true} scope=${scope} />
+  </div>`;
+}
+
+// UX-T36: the chats before the one just before, when they are two or more: one closed block with the block of each one, oldest first.
+// Closed it reads nothing, and neither does opening it: each chat is read when its own block opens.
+export function EarlierChats({ chats, links, token, nameOf }) {
+  return html`<div class="ns-before ns-before-earlier">
+    <details>
+      <summary ...${helpFor("chat.switch_history", { scope: "earlier" })}>${t("chat_switch.earlier_chats", { count: chats.length })}</summary>
+      <div class="ns-before-body">${chats.map((link, index) => html`<${PreviousChatFold} key=${link.old_task_id} link=${link} links=${links}
+        token=${token} nameOf=${nameOf} scope=${link.old_task_id} number=${index + 1} opening=${link.old_title} />`)}</div>
+    </details>
+    <${Help} topic="chat.switch_history" compact=${true} scope="earlier" />
   </div>`;
 }
 
 // `task` is the whole first text of the new chat: what the button shows is cut from it, never written again. GUI5-T67: a context
 // sent apart is not in that text: the server gives it back as it was sent. It is read once, the first time the button opens it;
-// a read that failed is tried again at the next opening.
+// a read that failed is tried again at the next opening. UX-T36: `link.whole` is false when a full conversation left out something of
+// the chats before it, and the heading says so; an older server does not say it.
 export function SwitchMark({ link, task, model, simple, nameOf, token }) {
   const [open, setOpen] = useState(false);
   const [received, setReceived] = useState(null);
@@ -354,7 +386,7 @@ export function SwitchMark({ link, task, model, simple, nameOf, token }) {
     setFailed(true);
   };
   const title = t("chat_switch.continued", { target: nameOf(link.new_executor_id, link.new_executor_label),
-    what: t("chat_switch.what_" + (["summary", "full"].includes(link.mode) ? link.mode : "none")) });
+    what: t("chat_switch.what_" + (link.mode === "full" && link.whole === false ? "last" : ["summary", "full"].includes(link.mode) ? link.mode : "none")) });
   const tokens = context ? buildContextChoices({ context: { summary: { text: context } } }).choices[0].tokens : 0;
   const size = apart && context === null ? "" : tokensText(tokens);      // no figure for a text that was not read
   return html`<section class="ns-switch-mark" aria-label=${title}>

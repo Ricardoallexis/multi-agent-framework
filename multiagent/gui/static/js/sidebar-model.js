@@ -8,6 +8,7 @@ import { DEFAULT_LABELS, labelEntry, labelSet, statusText } from "./ui/labels.js
 import { currentMode, visibleIn } from "./gui-mode.js";
 import { t } from "./i18n.js";
 import { APP_NAMES, appKey, knownAppName } from "./app-names.js";
+import { conversationLinks } from "./chat-switch-model.js";
 
 // GUI3-T03: one route per navigation section. Extensions with no group remain reachable in Más.
 // SIM-T02: in simple mode only the sections that say `mode: "simple"` are listed (a pinned advanced one stays pinned, it just is
@@ -287,20 +288,35 @@ export function chatLinks(answer) {
 
 // launches: the "launches" of GET /gui/api/executors/launches; folders: the registered folders. Each launch is a row with
 // its title, the app it ran in (the app-names.js key), its registered folder's name (folderOf's rule) and the address of
-// its chat, «#new/exec/<task id>».
+// its chat, «#new/exec/<task id>». UX-T36: a chat that goes on from another one also has the title of the first chat of its
+// `conversation` (`conversationLinks`): a way on that is not listed still ends it. A first chat too old for the list has its title in the
+// link; when a chat in the middle is not listed, the ones before it are a row of their own and keep that title.
 export function launchItems(launches, folders = [], links = []) {
   const byId = new Map(folderRows(folders).map((folder) => [folder.id, folder]));
   const listed = (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id);
   const ids = new Set(listed.map((launch) => launch.task_id));
+  const titles = new Map(listed.map((launch) => [launch.task_id, String(launch.title || "").trim()]));
+  const reviews = new Set(listed.filter(launchParent).map((launch) => launch.task_id));
   const newest = new Map();
+  const known = [];
   for (const link of Array.isArray(links) ? links : []) {
-    if (!link || !ids.has(link.old_task_id) || !ids.has(link.new_task_id) || link.old_task_id === link.new_task_id) continue;
+    if (!link || link.old_task_id === link.new_task_id) continue;
     const when = Date.parse(link.created_at);
     if (!Number.isFinite(when)) continue;
+    if (!reviews.has(link.old_task_id)) known.push(link);
+    if (!ids.has(link.old_task_id) || !ids.has(link.new_task_id)) continue;
     if (!newest.has(link.old_task_id) || when > newest.get(link.old_task_id).when) {
       newest.set(link.old_task_id, { newTaskId: link.new_task_id, when });
     }
   }
+  known.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+  const conversationOf = (id) => {
+    const chats = conversationLinks(known, id);
+    const listedOnes = chats.map((link) => ids.has(link.old_task_id));
+    const from = listedOnes.lastIndexOf(false) + 1;
+    const first = listedOnes.indexOf(true) === -1 || listedOnes.indexOf(true) === from ? chats[0] : chats[from];
+    return titles.get(first?.old_task_id) || String(first?.old_title || "").trim();
+  };
   return listed
     .map((launch) => {
       const folder = (launch.folder_id && byId.get(launch.folder_id)) || null;
@@ -308,14 +324,16 @@ export function launchItems(launches, folders = [], links = []) {
       const executor = launch.executor_id;
       const sub = launchParent(launch);
       const continued = !sub && newest.get(launch.task_id);
+      const conversation = conversationOf(launch.task_id);
       return {
         key: "launch:" + launch.task_id, kind: "launch", app: appKey(executor) || (executor ? String(executor) : "executor"),
-        title: String(launch.title || "").trim() || t("new_session.single_executor_session"), folderId: folder?.id || "",
+        title: titles.get(launch.task_id) || t("new_session.single_executor_session"), folderId: folder?.id || "",
         project: folder?.name || noProjectLabel(), folder: folder ? folder.path : "",
         dot: runDot(status), detail: runStatus(status).label, updatedAt: launch.updated_at || launch.created_at || null,
         route: ["new/exec", launch.task_id],
         ...(sub ? { parentKey: "launch:" + sub.parent, role: sub.role }
           : continued ? { parentKey: "launch:" + continued.newTaskId, role: "continued" } : {}),
+        ...(conversation ? { conversation } : {}),
       };
     });
 }
@@ -369,9 +387,13 @@ const plain = (text) => String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, 
 export function matches(item, query) {
   const words = plain(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const haystack = plain([item.title, item.project, appLabel(item.app), DOTS[item.dot], item.detail, item.who].join(" "));
+  const haystack = plain([item.title, item.asked, item.project, appLabel(item.app), DOTS[item.dot], item.detail, item.who].join(" "));
   return words.every((word) => haystack.includes(word));
 }
+
+// UX-T36: a chat that goes on from another one is the same conversation: its row has the title of the first chat, and what was asked in
+// it stays in `asked` for the search. The earlier chats below it keep their own titles.
+const conversationRow = (item) => (item.conversation ? { ...item, title: item.conversation, asked: item.title } : item);
 
 // GUI5-T48: the items that carry a `parentKey` whose parent is in the list leave the top level and become the parent's `children`
 // (oldest first), however deep: a subagent never counts as a conversation and goes where its chat goes, shown or folded. A child
@@ -396,8 +418,7 @@ export function nestChildren(items) {
     if (root === item) top.push(item);
     else children.set(root.key, [...(children.get(root.key) || []), item]);
   }
-  if (!children.size) return top;
-  return top.map((item) => (children.has(item.key)
+  return top.map(conversationRow).map((item) => (children.has(item.key)
     ? { ...item, children: children.get(item.key).sort((a, b) => stamp(a.updatedAt) - stamp(b.updatedAt)) } : item));
 }
 
@@ -408,7 +429,7 @@ export function oneRowPerChat(items) {
   const newest = new Map(nestChildren(items).filter((item) => (item.children || []).some((child) => child.role === "continued"))
     .map((item) => [item.key, item]));
   const under = new Set([...newest.values()].flatMap((item) => item.children.map((child) => child.key)));
-  return (Array.isArray(items) ? items : []).filter((item) => !under.has(item.key)).map((item) => newest.get(item.key) || item);
+  return (Array.isArray(items) ? items : []).filter((item) => !under.has(item.key)).map((item) => newest.get(item.key) || conversationRow(item));
 }
 
 // GUI5-T75: the earlier chat a review or an analysis belongs to, among the rows nested with it; null when it is of the current chat.
