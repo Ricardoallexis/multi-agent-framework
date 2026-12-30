@@ -139,6 +139,8 @@ const en = {
   "ext.offices.create.talk.limits": "Check {areas}: from their descriptions, they seem to do more than write. An area only gives you a text; it does not program, publish or browse.",
   "ext.offices.create.talk.back": "You went back to the previous draft.",
   "ext.offices.create.talk.edited": "You edited “{area}”.",
+  "ext.offices.create.talk.marked": "You marked as private: {areas}.",
+  "ext.offices.create.talk.unmarked": "You removed the private mark from: {areas}.",
   "ext.offices.create.review.title": "Ask another app for an opinion",
   "ext.offices.create.review.intro": "Choose a different app to look at this draft.",
   "ext.offices.create.review.choose": "Choose another ready app to continue.",
@@ -192,7 +194,13 @@ const en = {
   "ext.offices.create.rules": "Rules it follows ({count})",
   "ext.offices.create.private": "Handles private data",
   "ext.offices.create.not_private": "Not marked as private data",
-  "ext.offices.create.private_note": "An area with private data never uses remote models, and apps such as Codex or Claude do not work on it: only a model on this computer does. A correction does not remove this mark; you can change it in Privacy after installing.",
+  "ext.offices.create.private_note": "An area with private data never uses remote models, and apps such as Codex or Claude do not work on it: only a model on this computer does. A correction does not remove this mark; you can change it in the card of the area or, after installing, in Privacy.",
+  "ext.offices.create.private_on": "Mark as private",
+  "ext.offices.create.private_off": "Remove the private mark",
+  "ext.offices.create.private_ask.title": "Is there private data here?",
+  "ext.offices.create.private_ask.text": "Areas marked as private: {areas}. Apps such as Codex or Claude will not be able to work there, only a model on this computer. If you do not answer, the mark stays.",
+  "ext.offices.create.private_ask.keep": "Yes, keep it private",
+  "ext.offices.create.private_ask.none": "No, there is no private data",
   "ext.offices.create.area_more": "See what it does in detail",
   "ext.offices.create.mark.new": "New",
   "ext.offices.create.mark.changed": "Changed: {fields}",
@@ -670,6 +678,8 @@ const es = {
   "ext.offices.create.talk.limits": "Revisa {areas}: por su descripción, parece que harán algo más que escribir. Un área solo te entrega un texto; no programa, no publica ni navega.",
   "ext.offices.create.talk.back": "Volviste al borrador anterior.",
   "ext.offices.create.talk.edited": "Editaste «{area}».",
+  "ext.offices.create.talk.marked": "Marcaste como privada: {areas}.",
+  "ext.offices.create.talk.unmarked": "Quitaste la marca de privada a: {areas}.",
   "ext.offices.create.review.title": "Pedir otra opinión",
   "ext.offices.create.review.intro": "Elige otra app para que mire este borrador.",
   "ext.offices.create.review.choose": "Elige otra app lista para continuar.",
@@ -723,7 +733,13 @@ const es = {
   "ext.offices.create.rules": "Reglas que sigue ({count})",
   "ext.offices.create.private": "Maneja datos privados",
   "ext.offices.create.not_private": "Sin datos privados marcados",
-  "ext.offices.create.private_note": "Un área con datos privados nunca usa modelos remotos y tampoco la trabajan apps como Codex o Claude: solo un modelo de este equipo. Una corrección no quita esta marca; puedes cambiarla en Privacidad después de instalar.",
+  "ext.offices.create.private_note": "Un área con datos privados nunca usa modelos remotos y tampoco la trabajan apps como Codex o Claude: solo un modelo de este equipo. Una corrección no quita esta marca; puedes cambiarla en la tarjeta del área o, después de instalar, en Privacidad.",
+  "ext.offices.create.private_on": "Marcar como privada",
+  "ext.offices.create.private_off": "Quitar la marca de privada",
+  "ext.offices.create.private_ask.title": "¿Hay datos privados aquí?",
+  "ext.offices.create.private_ask.text": "Áreas marcadas como privadas: {areas}. Las apps como Codex o Claude no podrán trabajar ahí, solo un modelo de este equipo. Si no respondes, la marca se queda.",
+  "ext.offices.create.private_ask.keep": "Sí, dejarlo en privado",
+  "ext.offices.create.private_ask.none": "No, no hay datos privados",
   "ext.offices.create.area_more": "Ver qué hace en detalle",
   "ext.offices.create.mark.new": "Nueva",
   "ext.offices.create.mark.changed": "Cambió: {fields}",
@@ -1207,7 +1223,16 @@ const es = {
     "hint": "Cambia tú los textos de esta área.",
     "more": [
       "Guardar cambios los deja en este borrador. No se envía ni se instala nada.",
-      "La próxima corrección parte de lo que escribiste. Los datos privados se cambian en Privacidad después de instalar."
+      "La próxima corrección parte de lo que escribiste. Los datos privados tienen su propio botón, junto a Editar."
+    ]
+  },
+  "help.offices.create_private": {
+    "title": "Datos privados",
+    "hint": "Di si un área maneja datos que no deben salir de este equipo.",
+    "more": [
+      "Son datos privados, por ejemplo, los nombres, las direcciones, la salud o las cuentas de personas reales.",
+      "Las apps como Codex o Claude y los modelos remotos no trabajan en un área privada; un modelo de este equipo sí.",
+      "Solo tú quitas la marca: una corrección de la IA nunca la quita. Puedes volver a ponerla aquí o, después de instalar, en Privacidad."
     ]
   },
   "help.offices.create_tabs": {

@@ -1,6 +1,6 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
-import { html, useEffect, useState } from "../../vendor/htm-preact-standalone.module.js";
+import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
@@ -35,6 +35,10 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
   const [message, setMessage] = useState("");
   const [pendingLower, setPendingLower] = useState(null);
   const [pendingCloud, setPendingCloud] = useState(null);
+  const [place, setPlace] = useState("");   // the control used last: its question, its error and its message go beside it
+  const control = useRef(null);
+  const question = useRef(null);
+  const pending = Boolean(pendingLower || pendingCloud);
 
   useEffect(() => {
     let active = true;
@@ -48,6 +52,18 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
   }, [token, officeId]);
 
   const rows = privacyRows(payload, areas);
+  const use = (key, event) => { control.current = event.currentTarget; setPlace(key); };
+
+  // OFA-T24: the question takes the focus, and once it is over, or the change is made, the control it came from has it again. A
+  // control that is off while the server answers loses it; someone who went somewhere else meanwhile stays there.
+  useLayoutEffect(() => {
+    const at = document.activeElement;
+    const free = !at || at === document.body || at === control.current || at.disabled;
+    if (pending) { if (free) question.current?.focus(); return; }
+    if (busy) return;
+    if (free) control.current?.focus();
+    control.current = null;
+  }, [pending, busy]);
 
   async function setHigherLevel(body) {
     if (busy) return;
@@ -201,8 +217,31 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
     await setHigherLevel({ area, sensitivity: null, local_only: null, cloud_allowed: false });
   }
 
-  const pending = Boolean(pendingLower || pendingCloud);
   const scope = "privacy-" + officeId;
+  const beside = (key) => place === key && html`
+    ${error && html`<p class="message error small" role="alert">${error}</p>`}
+    ${message && html`<p class="message small" role="status">${message}</p>`}
+    ${pendingLower && html`<div class="offices-privacy-confirm" role="group" aria-label=${t("ext.offices.privacy.lower_level")}
+      aria-describedby=${scope + "-question"} tabIndex="-1" ref=${question}>
+      <p id=${scope + "-question"}>${t("ext.offices.privacy.lower_prompt", { name: pendingLower.name,
+        from: levelText(pendingLower.from), to: levelText(pendingLower.to) })}</p>
+      <button type="button" class="btn" disabled=${busy} ...${helpFor("offices.lower", { scope })}
+        onClick=${confirmLower}>${t("ext.offices.privacy.lower_level")}</button>
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.lower", { scope })}
+        onClick=${cancelLower}>${t("ext.offices.cancel")}</button>
+      <${Help} topic="offices.lower" compact=${true} scope=${scope} />
+    </div>`}
+    ${pendingCloud && html`<div class="offices-privacy-confirm" role="group" aria-label=${t("ext.offices.privacy.allow_cloud")}
+      aria-describedby=${scope + "-question"} tabIndex="-1" ref=${question}>
+      <p id=${scope + "-question"}>${pendingCloud.area
+        ? t("ext.offices.privacy.allow_cloud_area", { area: rows.find((row) => row.id === pendingCloud.area)?.name || pendingCloud.area })
+        : t("ext.offices.privacy.allow_cloud_office")}</p>
+      <button type="button" class="btn" disabled=${busy} ...${helpFor("offices.privacy", { scope: scope + "-cloud-confirm" })}
+        onClick=${grantCloud}>${t("ext.offices.privacy.allow_cloud")}</button>
+      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.privacy", { scope: scope + "-cloud-confirm" })}
+        onClick=${cancelCloud}>${t("ext.offices.cancel")}</button>
+      <${Help} topic="offices.privacy" compact=${true} scope=${scope + "-cloud-confirm"} />
+    </div>`}`;
   return html`<section class="offices-privacy" aria-label=${t("ext.offices.privacy.aria_label", { office: name || officeId })}>
     <div class="offices-privacy-head">
       <p class="offices-privacy-title">${t("ext.offices.privacy.title")}</p>
@@ -210,27 +249,28 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
         ...${helpFor("offices.privacy", { scope })} onClick=${onClose}>${t("ext.offices.privacy.close")}</button>
       <${Help} topic="offices.privacy" compact=${true} scope=${scope} />
     </div>
-    ${error && html`<p class="message error small" role="alert">${error}</p>`}
-    ${message && html`<p class="message small" role="status">${message}</p>`}
+    ${error && !payload && html`<p class="message error small" role="alert">${error}</p>`}
     ${!payload && !error && html`<p class="muted small" role="status">${t("ext.offices.privacy.loading")}</p>`}
     ${payload && html`<div class="offices-privacy-office">
       <label class="offices-privacy-toggle">
         <input type="checkbox" checked=${payload.local_only === true} disabled=${busy || pending}
           ...${helpFor("offices.privacy", { scope: scope + "-office-local" })}
-          onChange=${(event) => changeOfficeLocalOnly(event.target.checked)} />
+          onChange=${(event) => { use("local", event); changeOfficeLocalOnly(event.target.checked); }} />
         ${t("ext.offices.privacy.office_local_only")}
       </label>
       <${Help} topic="offices.privacy" compact=${true} scope=${scope + "-office-local"} />
+      ${beside("local")}
       <p class="offices-meta">${displayActor(payload.cloud?.set_by,
         payload.cloud?.source === "default" ? "ext.offices.privacy.unset" : "ext.offices.privacy.office")} · ${displayDate(payload.cloud?.set_at)}
         · ${payload.cloud?.source === "default" ? t("office_level.source.default") : t("office_level.source.office")}</p>
       <p class="offices-meta">${payload.cloud?.allowed ? t("ext.offices.privacy.cloud_allowed_office") : t("ext.offices.privacy.cloud_denied_office")}</p>
       <button type="button" class="btn secondary small" disabled=${busy || pending}
         ...${helpFor("offices.privacy", { scope: scope + "-office-cloud" })}
-        onClick=${() => payload.cloud?.allowed ? revokeCloud(null) : requestCloud(null)}>
+        onClick=${(event) => { use("cloud", event); if (payload.cloud?.allowed) revokeCloud(null); else requestCloud(null); }}>
         ${payload.cloud?.allowed ? t("ext.offices.privacy.deny") : t("ext.offices.privacy.allow_cloud")}
       </button>
       <${Help} topic="offices.privacy" compact=${true} scope=${scope + "-office-cloud"} />
+      ${beside("cloud")}
     </div>
     <div class="offices-privacy-areas">
       ${rows.map((row) => html`<article key=${row.id} class="offices-privacy-area">
@@ -238,12 +278,13 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
         <label class="offices-privacy-field">${t("ext.offices.level.label")}
           <select value=${row.level || ""} disabled=${busy || pending}
             ...${helpFor("offices.privacy", { scope: scope + "-" + row.id + "-level" })}
-            onChange=${(event) => changeAreaLevel(row, event.target.value)}>
+            onChange=${(event) => { use("level:" + row.id, event); changeAreaLevel(row, event.target.value); }}>
             <option value="" disabled>${t("ext.offices.level.none")}</option>
             ${LEVEL_OPTIONS.map((option) => html`<option value=${option.value}>${option.label}</option>`)}
           </select>
         </label>
         <${Help} topic="offices.privacy" compact=${true} scope=${scope + "-" + row.id + "-level"} />
+        ${beside("level:" + row.id)}
         <p class="offices-meta">${displayActor(row.setBy, row.sourceText === t("office_level.source.unset")
           ? "ext.offices.privacy.unset" : "ext.offices.privacy.office")}
           · ${displayDate(row.setAt)} · ${row.sourceText}</p>
@@ -255,10 +296,11 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
           · ${displayDate(row.cloudSetAt)} · ${row.cloudSourceText}</p>
         <button type="button" class="btn secondary small" disabled=${busy || pending}
           ...${helpFor("offices.privacy", { scope: scope + "-" + row.id + "-cloud" })}
-          onClick=${() => row.cloudEffective ? revokeCloud(row.id) : requestCloud(row.id)}>
+          onClick=${(event) => { use("cloud:" + row.id, event); if (row.cloudEffective) revokeCloud(row.id); else requestCloud(row.id); }}>
           ${row.cloudEffective ? t("ext.offices.privacy.deny") : t("ext.offices.privacy.allow_cloud")}
         </button>
         <${Help} topic="offices.privacy" compact=${true} scope=${scope + "-" + row.id + "-cloud"} />
+        ${beside("cloud:" + row.id)}
         ${row.dataClass === "sensitive" || row.dataClass === "restricted"
           ? html`<p class="offices-meta">${t("ext.offices.privacy.area_never_cloud")}</p>`
           : row.dataClass === null
@@ -267,25 +309,6 @@ export function PrivacyPanel({ token, officeId, name = "", areas = [], onClose }
             : null}
       </article>`)}
     </div>
-    ${pendingLower && html`<div class="offices-privacy-confirm" role="group" aria-label=${t("ext.offices.privacy.lower_level")}>
-      <p>${t("ext.offices.privacy.lower_prompt", { name: pendingLower.name,
-        from: levelText(pendingLower.from), to: levelText(pendingLower.to) })}</p>
-      <button type="button" class="btn" disabled=${busy} ...${helpFor("offices.lower", { scope })}
-        onClick=${confirmLower}>${t("ext.offices.privacy.lower_level")}</button>
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.lower", { scope })}
-        onClick=${cancelLower}>${t("ext.offices.cancel")}</button>
-      <${Help} topic="offices.lower" compact=${true} scope=${scope} />
-    </div>`}
-    ${pendingCloud && html`<div class="offices-privacy-confirm" role="group" aria-label=${t("ext.offices.privacy.allow_cloud")}>
-      <p>${pendingCloud.area
-        ? t("ext.offices.privacy.allow_cloud_area", { area: rows.find((row) => row.id === pendingCloud.area)?.name || pendingCloud.area })
-        : t("ext.offices.privacy.allow_cloud_office")}</p>
-      <button type="button" class="btn" disabled=${busy} ...${helpFor("offices.privacy", { scope: scope + "-cloud-confirm" })}
-        onClick=${grantCloud}>${t("ext.offices.privacy.allow_cloud")}</button>
-      <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("offices.privacy", { scope: scope + "-cloud-confirm" })}
-        onClick=${cancelCloud}>${t("ext.offices.cancel")}</button>
-      <${Help} topic="offices.privacy" compact=${true} scope=${scope + "-cloud-confirm"} />
-    </div>`}
     <div class="offices-privacy-note">
       <p class="offices-privacy-note-title">${t("office_level.note_title")}</p>
       <${Help} topic="offices.privacy_note" compact=${true} scope=${scope + "-note"} />

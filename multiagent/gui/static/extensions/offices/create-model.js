@@ -10,6 +10,7 @@
 // the person changes it; choosing sends nothing.
 // OFA-T18: the conversation is kept turn by turn, with what each answer changed as the server compared it, and the texts of an area
 // can be edited by hand. A request that ends without a draft adds nothing: the draft, the words and the conversation stay as they were.
+// OFA-T24: the person decides which areas are private before installing. Only their press takes the mark off; an answer never does.
 import { appName } from "../../js/app-names.js";
 import { limitReachedText } from "../../js/new-session-model.js";
 import { pickerGroups } from "../../js/model-picker-model.js";
@@ -273,6 +274,7 @@ export function turnView(turn) {
   if (turn.kind === "person") return { kind: "person", text: turn.text };
   if (turn.kind === "back") return { kind: "note", text: t("ext.offices.create.talk.back") };
   if (turn.kind === "edit") return { kind: "note", text: t("ext.offices.create.talk.edited", { area: turn.area }) };
+  if (turn.kind === "private") return { kind: "note", text: t(turn.on ? "ext.offices.create.talk.marked" : "ext.offices.create.talk.unmarked", { areas: joinNames(turn.areas) }) };
   if (turn.kind === "review") return { kind: "review", author: appName(turn.reply.executor_id),
     suggestions: names(turn.reply.suggestions), empty: t("ext.offices.create.review.empty") };
   const reply = turn.reply;
@@ -359,7 +361,7 @@ export const EDIT_LABELS = {
   delivers: "ext.offices.create.delivers", rules: "ext.offices.create.edit.rules",
 };
 
-// The answer with one area edited by hand. The private mark is not a text and stays as it is.
+// The answer with one area edited by hand. The private mark is not a text: it stays as it is here and has its own button.
 function withEdit(answer, index, values) {
   const area = answer.draft.areas[index], name = text(values.name).trim();
   const next = { ...area, name, rules: ruleLines(values.rules) };
@@ -368,6 +370,15 @@ function withEdit(answer, index, values) {
   return { ...answer, by_hand: [...new Set([...list(answer.by_hand), index])],
     draft: { ...answer.draft, areas: answer.draft.areas.map((item, at) => (at === index ? next : item)) } };
 }
+
+// The answer with the private mark of some areas as the person says: one more edit by hand.
+const withPrivate = (answer, indexes, on) => ({ ...answer, by_hand: [...new Set([...list(answer.by_hand), ...indexes])],
+  draft: { ...answer.draft, areas: answer.draft.areas.map((area, at) => (indexes.includes(at) ? { ...area, sensitive: on } : area)) } });
+
+// The areas marked as private that the person has not decided on, by their position: the question before using the draft is about
+// them. It blocks nothing: without an answer they stay private.
+export const privateAsked = (state) => list(state.answer && state.answer.draft.areas)
+  .map((area, index) => (area && area.sensitive && !state.leftPrivate.includes(text(area.name)) ? index : -1)).filter((index) => index >= 0);
 
 // The one main button of each moment. What is written comes first, the fields of an area or a correction: using the draft then would
 // leave it out.
@@ -397,8 +408,9 @@ const blank = () => ({
   correction: "",       // what the person would change
   basis: "",            // the text the draft on screen was made from; a correction goes with it, not with later edits of the box
   answer: null,         // the last answer with a draft
-  turns: [],            // the conversation: {kind: "person", text}, {kind: "answer", reply, before}, {kind: "back"} or {kind: "edit", area}
+  turns: [],            // the conversation: {kind: "person", text}, {kind: "answer", reply, before}, {kind: "back"}, {kind: "edit", area} or {kind: "private", areas, on}
   editing: null,        // {index, values}: the area whose fields are open
+  leftPrivate: [],      // the names of the areas the person decided to leave private: they are not asked about again
   done: null,           // {id, name}: the office that was just installed, until the panel is closed
   phase: "",            // "" | "drafting" | "staging"
   where: "draft",       // the control the last request came from: "draft" | "correct" | "stage"; its outcome is shown beside it
@@ -464,7 +476,7 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       const other = state.answer ? { answer: state.answer, basis: state.basis, correction: correct ? state.correction : "", newer: false } : null;
       const turns = [...state.turns, { kind: "person", text: (correct ? state.correction : request).trim() },
         { kind: "answer", reply, before: correct ? state.answer.draft : null }];
-      arrive({ answer: reply, basis: request, other, turns, ...(correct ? { correction: "" } : {}) });
+      arrive({ answer: reply, basis: request, other, turns, ...(correct ? { correction: "" } : { leftPrivate: [] }) });
     } else if (kind === "cloud_confirmation_required" && !app) {
       arrive({ pending: { answer: reply, correct }, confirmedModel: "" });
     } else {
@@ -551,7 +563,25 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
       if (!state.editing || editError(state.editing.values)) return;
       const { index, values } = state.editing;
       const answer = withEdit(state.answer, index, values);
-      set({ editing: null, ...(answer ? { answer, turns: [...state.turns, { kind: "edit", area: answer.draft.areas[index].name }] } : {}) });
+      if (!answer) { set({ editing: null }); return; }
+      const was = text(state.answer.draft.areas[index].name), area = answer.draft.areas[index].name;
+      set({ editing: null, answer, turns: [...state.turns, { kind: "edit", area }], leftPrivate: state.leftPrivate.map((name) => (name === was ? area : name)) });
+    },
+    // The private mark of some areas, on or off, as the person presses. An area they marked themselves is not asked about.
+    setPrivate(indexes, on) {
+      if (state.phase || state.editing || !state.answer) return;
+      const areas = state.answer.draft.areas, changed = indexes.filter((index) => areas[index] && Boolean(areas[index].sensitive) !== on);
+      if (!changed.length) return;
+      const said = changed.map((index) => text(areas[index].name));
+      set({ answer: withPrivate(state.answer, changed, on), turns: [...state.turns, { kind: "private", areas: said, on }],
+        leftPrivate: on ? [...state.leftPrivate, ...said] : state.leftPrivate.filter((name) => !said.includes(name)) });
+    },
+    // The answer to the question about the marked areas: they stay private, or none of them handles private data.
+    answerPrivate(keep) {
+      if (state.phase || state.editing) return;
+      const asked = privateAsked(state);
+      if (keep) set({ leftPrivate: [...state.leftPrivate, ...asked.map((index) => text(state.answer.draft.areas[index].name))] });
+      else this.setPrivate(asked, false);
     },
     ready,
     ask,

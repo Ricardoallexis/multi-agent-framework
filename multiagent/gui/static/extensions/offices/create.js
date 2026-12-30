@@ -9,6 +9,8 @@
 // server for the one-use click of that press, and each press is one run.
 // OFA-T18: with a draft the panel is a conversation (left) and the live card of the office (right): the coordinator on top, the areas
 // below, each one with what the last answer changed in it. On a narrow screen they are two tabs.
+// OFA-T24: the private mark of each area is decided here, before installing: a short question above «Use this draft» and a button in
+// each area.
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "../../js/api.js";
 import { EffortControl } from "../../js/effort-control.js";
@@ -21,9 +23,10 @@ import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";
 import {
   CORRECTION_MAX, EDIT_FIELDS, EDIT_LABELS, MODEL_CHOICE, TEXT_MAX, chosen, cloudView, createOfficeDraft, draftView, editError, errorText, hasAdvice, lostView,
-  mainAction, noticeView, reviewerView, tooLongText, turnView, whoView,
+  mainAction, noticeView, privateAsked, reviewerView, tooLongText, turnView, whoView,
 } from "./create-model.js";
 import { ImportOffice } from "./import.js";
+import { joinNames } from "./model.js";
 
 export const officeDraft = createOfficeDraft();
 
@@ -239,6 +242,7 @@ function AreaCard({ area, index, editing, locked }) {
   const edit = useRef(null);
   const was = useRef(false);
   const open = Boolean(editing && editing.index === index);
+  const markLabel = t(area.isPrivate ? "ext.offices.create.private_off" : "ext.offices.create.private_on");
   useLayoutEffect(() => { if (was.current && !open && focusIsFree()) edit.current?.focus(); was.current = open; }, [open]);
   return html`<li class=${"offices-create-area" + (area.mark ? " is-marked" : "")}>
     <div class="offices-create-area-head">
@@ -261,8 +265,25 @@ function AreaCard({ area, index, editing, locked }) {
       <button ref=${edit} type="button" class="btn secondary" disabled=${locked} aria-label=${t("ext.offices.create.edit.button_of", { area: area.name })}
         ...${helpFor("offices.create_edit", { scope })} onClick=${() => officeDraft.startEdit(index)}>${t("ext.offices.create.edit.button")}</button>
       <${Help} topic="offices.create_edit" compact=${true} scope=${scope} />
+      <button type="button" class="btn secondary" disabled=${locked} aria-label=${markLabel + ": " + area.name}
+        ...${helpFor("offices.create_private", { scope })} onClick=${() => officeDraft.setPrivate([index], !area.isPrivate)}>${markLabel}</button>
+      <${Help} topic="offices.create_private" compact=${true} scope=${scope} />
     </div>`}
   </li>`;
+}
+
+// The short question about the areas marked as private. Either answer takes the focus to what is next: using the draft.
+function PrivateQuestion({ areas, locked, onAnswered }) {
+  const answer = (keep) => { officeDraft.answerPrivate(keep); onAnswered(); };
+  return html`<div class="offices-create-notice offices-create-private-ask" role="group" aria-label=${t("ext.offices.create.private_ask.title")}>
+    <p><strong>${t("ext.offices.create.private_ask.title")}</strong></p>
+    <p>${t("ext.offices.create.private_ask.text", { areas })}</p>
+    <div class="offices-create-actions">
+      <button type="button" class="btn secondary" disabled=${locked} ...${helpFor("offices.create_private", { scope: "ask" })} onClick=${() => answer(true)}>${t("ext.offices.create.private_ask.keep")}</button>
+      <button type="button" class="btn secondary" disabled=${locked} ...${helpFor("offices.create_private", { scope: "ask" })} onClick=${() => answer(false)}>${t("ext.offices.create.private_ask.none")}</button>
+      <${Help} topic="offices.create_private" compact=${true} scope="ask" />
+    </div>
+  </div>`;
 }
 
 // After installing: the way into the new office. Leaving the page closes it; «Create an office» starts another one in its place.
@@ -295,6 +316,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   const lastTurn = useRef(null);
   const box = useRef(null);
   const fix = useRef(null);
+  const next = useRef(null);                // «Use this draft»
   const cardTitle = useRef(null);
   const told = useRef(null);
   const whoFold = useRef(null);
@@ -360,9 +382,11 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   </section>`;
 
   const lostLines = lostView(state.answer);
+  const locked = waiting || Boolean(state.editing);
+  const asksPrivate = joinNames(privateAsked(state).map((index) => draft.areas[index].name));
   const note = sendNote(state, who, true);
   const swap = state.other && html`<div class="offices-create-actions">
-    <button type="button" class="btn secondary" disabled=${waiting || Boolean(state.editing)} ...${helpFor("offices.create_previous")}
+    <button type="button" class="btn secondary" disabled=${locked} ...${helpFor("offices.create_previous")}
       onClick=${() => { officeDraft.showOther(); setPicked({ tab: "office", at: state.arrivals }); toHeading.current = true; }}>${t(state.other.newer ? "ext.offices.create.newer" : "ext.offices.create.previous")}</button>
     <${Help} topic="offices.create_previous" compact=${true} />
   </div>`;
@@ -378,7 +402,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
   const conversation = html`<section class="offices-create-talk" aria-label=${t("ext.offices.create.talk.title")} hidden=${narrow && tab !== "talk"}>
     <ol class="offices-create-turns" role="log" aria-label=${t("ext.offices.create.talk.title")}>${state.turns.map((turn, index) => html`<${Turn} key=${index} turn=${turnView(turn)} turnIndex=${index}
       last=${index === (reviewLast >= 0 ? reviewLast : answers.at(-1)) ? lastTurn : null} lost=${index === current ? lost : null}
-      locked=${waiting || Boolean(state.editing)} onApplied=${() => fix.current?.focus()} />`)}</ol>
+      locked=${locked} onApplied=${() => fix.current?.focus()} />`)}</ol>
     ${lost && current === -1 ? lost : null}
     <form class="offices-create-form offices-create-composer" onSubmit=${(event) => { event.preventDefault(); officeDraft.ask(send, { correct: true }); }}>
       <label for="offices-create-correction">${t("ext.offices.create.change_label")}</label>
@@ -440,10 +464,11 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
     ${!lost && swap}
     <${Coordinator} areas=${draft.areaNames} />
     <ul class="offices-create-areas" aria-label=${t("ext.offices.create.areas")}>${draft.areas.map((area, index) => html`<${AreaCard} key=${index} area=${area} index=${index}
-      editing=${state.editing} locked=${waiting || Boolean(state.editing)} />`)}</ul>
-    ${draft.hasPrivate && html`<p class="muted small">${t("ext.offices.create.private_note")}</p>`}
+      editing=${state.editing} locked=${locked} />`)}</ul>
+    ${asksPrivate ? html`<${PrivateQuestion} areas=${asksPrivate} locked=${locked} onAnswered=${() => next.current?.focus()} />`
+      : draft.hasPrivate && html`<p class="muted small">${t("ext.offices.create.private_note")}</p>`}
     <div class="offices-create-actions">
-      <button type="button" class=${button(main === "use")} disabled=${waiting || Boolean(state.editing)} ...${helpFor("offices.create_use")}
+      <button ref=${next} type="button" class=${button(main === "use")} disabled=${locked} ...${helpFor("offices.create_use")}
         onClick=${() => officeDraft.stage(send, currentLanguage())}>${t("ext.offices.create.use")}</button>
       <${Help} topic="offices.create_use" compact=${true} />
     </div>

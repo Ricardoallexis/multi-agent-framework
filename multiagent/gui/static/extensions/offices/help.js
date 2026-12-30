@@ -147,7 +147,16 @@ export const HELP = {
     "hint": "Change the texts of this area yourself.",
     "more": [
       "Save changes keeps them in this draft. Nothing is sent and nothing is installed.",
-      "The next correction starts from what you wrote. Private data is set in Privacy after installing."
+      "The next correction starts from what you wrote. Private data has its own button, next to Edit."
+    ]
+  },
+  "offices.create_private": {
+    "title": "Private data",
+    "hint": "Say whether an area handles data that must not leave this computer.",
+    "more": [
+      "Private data is, for example, the names, addresses, health or accounts of real people.",
+      "Apps such as Codex or Claude and remote models do not work on a private area; a model on this computer does.",
+      "Only you remove the mark: a correction from the AI never does. You can put it back here or, after installing, in Privacy."
     ]
   },
   "offices.create_tabs": {

@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- OFA-T24: Before installing a drafted office you decide which areas are private. A short question above «Use this draft» names the marked areas and says that apps such as Codex or Claude cannot work there, and each area has its own button; only your press removes a mark. In the Privacy of an installed office, each confirmation opens beside the control you used and takes the focus.
 - Claude takes an effort level (low, medium, high, xhigh, max), and Codex shows the models and levels that the installed Codex lists itself, read in the same visit that reads its quota (EXA-T27).
 - EXA-T26: Claude shows its models in every menu (new chat, office work, who prepares or reviews an office, review of a result): Opus, Sonnet, Haiku and Fable, after "App's default", which stays the one a new chat starts with. They are the short names Claude Code takes for the newest model of each family, so the list does not go out of date when one comes out.
 - Read the 5-hour and weekly plan quota of Claude Code live, with its own `/usage` command that spends no model (2.1.346 or later), so Claude shows its quota like the other apps and pauses when it reaches a limit. The weekly limit of a single model is not shown (USO-T17).
