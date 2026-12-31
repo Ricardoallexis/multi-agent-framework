@@ -254,7 +254,7 @@ link to this thread.
 ## Create a project by talking
 
 **Proyectos** has a **Nuevo proyecto** button that opens an empty box. The person says what they
-want to achieve; the model of **Nueva sesión** drafts the project once, and nothing is offered
+want to achieve; the model of **Nueva sesión**, or an installed app if the person chooses one, drafts the project once, and nothing is offered
 ready-made: the draft comes only from the text. The model returns a title, stages with a title and
 tasks with a title and an objective, and nothing else. The service turns that into a project plan
 (`maf.project-template/1`) with no model: the key comes from the title, the stages are `S1`, `S2`, ...,

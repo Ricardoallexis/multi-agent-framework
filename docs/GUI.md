@@ -1159,8 +1159,8 @@ its planned end says how many days late. Without planned dates only the real
 closings show. It is not a forecast and promises no end date.
 
 **New project.** **Proyectos** has a **Nuevo proyecto** button that opens an
-empty box: it offers no ready-made project. Say what you want to achieve and
-the model chosen for new conversations drafts it once as stages with tasks.
+empty box: it offers no ready-made project. Say what you want to achieve,
+choose who prepares it, and it is drafted once as stages with tasks.
 Before a remote model gets the text, the box names the model, says that the
 text leaves this computer and that the project will be private, and names a
 local model if the catalog has one; nothing changes by itself. The box asks
@@ -1174,10 +1174,10 @@ open project, see **Add a stage** below. See
 [Planning](PLANNING.md#create-a-project-by-talking).
 
 **Add a stage.** An open project shows **Add a stage**. It opens the same
-conversation box as **New project**, empty and with nothing to choose: the
+conversation box as **New project**, empty; the only choice is who prepares it, and the
 stage always goes to the project on screen, whose id travels only in the route.
 Say what the new stage should cover; the request, the project title and the
-titles of its stages go to the model chosen for new conversations, which drafts
+titles of its stages go to whoever you choose, which drafts
 one stage with its tasks, and a remote model asks first, as in **New project**.
 The card shows the stage and its tasks, what could not be verified, and two
 buttons. **Add this stage** is the only thing that writes, with the preview's
@@ -1190,6 +1190,16 @@ project; **Add this stage** is still yours to press. If a stage or task with
 the same id already exists, nothing is added and the card shows the problem;
 use **Change something** to fix it. A run thread has no **Add a stage** of its
 own; its **Project** link leads to the project view.
+
+**Who prepares a project or a stage (PRY-T17).** Both boxes ask **Who prepares it?**, with the same
+chooser as **Create an office**: the AI model set up here or one of your installed apps. What cannot
+be used now stays in view, off, with its reason. Choosing sends nothing. With an app, the button
+names it (**Draft the project with Claude**) and a note says which text it receives and what that
+does not allow: it cannot see your folders, change files, create anything or start a task. Each
+press is one run and counts toward your usage limit. **Stop waiting** lets you go on, but the app
+finishes on its own. With an app, a project has at most 20 tasks in total and a stage at most 12; an
+answer that does not fit, does not have the expected shape or looks like it has a password is left
+out with its reason. **Draft again** sends the draft and your correction to whoever is chosen then.
 
 **Project page of a folder** (UX-T12, simple mode). The name of a group in **Proyectos** opens
 `#folder/<folder id>`; a group with no registered folder still opens **Nuevo chat**. The header has the folder's
@@ -1215,7 +1225,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/stream?project=<id>` | Sequence-only change notices for one active project. |
 | `GET /gui/api/map?project=<id>&only=active\|all` | Project, task and linked-session map. |
 | `GET /gui/api/work-progress?project=<id>` or `?group=<id>` | Read-only progress for segmented work (two or more tasks). Requires the GUI token. |
-| `POST /gui/api/projects/draft`, `/projects/plan`, `/projects/create` | Draft a project from a request (`gui_new_session_model`, once per draft), preview it with `projects.plan` and its `plan_sha256`, and create it only with that hash; the actor (`user:operator`) is fixed by the server. See [the API](API.md#gui-routes-local-token-protected). |
+| `POST /gui/api/projects/draft`, `/projects/plan`, `/projects/create` | Draft a project from a request (`gui_new_session_model` or, with `executor_id`, an active app; once per draft), preview it with `projects.plan` and its `plan_sha256`, and create it only with that hash; the actor (`user:operator`) is fixed by the server. See [the API](API.md#gui-routes-local-token-protected). |
 | `POST /gui/api/offices/draft` | Draft an office from a request or a correction. With an optional `executor_id`, `model` and `effort` (UX-T33), an active app prepares it instead of the drafting model (OFA-T12): the route checks the app, refuses secrets and texts that are too long before the click, and needs a one-use launch click bound to that app, model and exact input (`approval_id`). The app runs read-only in a task folder of the framework for at most 180 seconds (360 with `xhigh` and 540 with `max` or `ultra`); its answer is only text and is checked before it can be staged for the usual installation approval. A limit says when it resets, and a correction returns the areas and rules it left out (`missing_areas`, `fewer_rules`) |
 | `POST /gui/api/offices/{office_id}/export/draft`, `/export/preview`, `/export/download` | Draft a screened export of an office from a request, check the chosen package, and build the `.zip` only on download. See [the API](API.md#gui-routes-local-token-protected). |
 | `GET /gui/api/offices/stage/{stage_id}/checks`, `POST /gui/api/offices/stage/{stage_id}/explain`, `/rehearse` | Read the fixed report of a staged package, ask a model to explain it from screened text, and rehearse its flows once in Mock in a disposable folder. While a package whose tools write files has not been rehearsed, `POST …/install` answers `409 rehearsal_required`. See [the API](API.md#gui-routes-local-token-protected). |
