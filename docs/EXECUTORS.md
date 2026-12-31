@@ -37,6 +37,24 @@ Every Copilot CLI launch and resume passes `--deny-tool=shell --disable-builtin-
 approved read-only console commands. The explicit server names cover bundled servers that the built-in switch does not
 disable, so the executor does not load these MCP servers.
 
+Every Claude Code launch and resume passes `--restricted --strict-mcp-config` and a closed `--tools` list: `Read`, `Grep`
+and `Glob` for read permission, plus `Edit` and `Write` for write permission. The file tools stay inside the work folder,
+and the person's settings, hooks and connectors are left out; `--safe-mode` is not used so it does not drop the `CLAUDE.md`
+of the work folder. Read runs use `--permission-mode dontAsk` and not plan mode, which runs Haiku as Sonnet. A default
+model or a proxy written in Claude's own settings files is ignored with the personal settings. A run that tried to open
+something outside the folder fails with the note `failure: outside_folder`, without the path. `--restricted` needs
+Claude Code 2.1.248 or later: an older one refuses the run, which ends with `failure: app_outdated`.
+
+Jobs do not use the personal connectors, add-ons or saved rules of the installed app. Codex runs with
+`--ignore-user-config`, `--ignore-rules` and `-c features.apps=false` (the connectors of the signed-in ChatGPT account
+do not come from the config file); on Windows it also turns on its own unelevated sandbox (`-c windows.sandbox=unelevated`),
+because without the personal config its console is otherwise blocked. Copilot is offered only the tools of the
+permission (`--available-tools`, as separate arguments: its npm `.cmd` refuses a comma list), no temporary folder
+(`--disallow-temp-dir`), and an empty `COPILOT_ALLOW_ALL`. Antigravity gets per-run deny rules in `--settings`:
+`mcp(*)` always and `command(*)` when reading. Each bundled adapter declares this in its `isolation` attribute; CLI
+recipes declare nothing. Copilot may still start a personal connector internally, but its tools never reach the model.
+An app too old for one of these options ends with `failure: app_outdated`.
+
 The service uses read permission by default. A task with a file scope may receive write permission inside its task
 work folder. The folder comes from the task/executor configuration or the framework's task work-folder root; invalid
 folders are refused. The adapters use a fixed prompt template and pass the canonical task envelope through stdin or a
@@ -156,7 +174,7 @@ A finished launch of the single session can continue with another app, or with a
 
 Turning an executor on is the person's decision, made in the GUI, one executor at a time. The rules:
 
-- **Only the person, one by one.** «Apps y agentes» shows **Activar** on a card that is installed and signed in
+- **Only the person, one by one.** «Apps y modelos» shows **Activar** on a card that is installed and signed in
   (`ready`). There is no «Activar todos». The command line, the HTTP API (`/api/v1`), MCP, the plans and the agents
   cannot activate: the routes are browser-only, and anything else answers that a person is needed
   (`409`, `details.reason: person_required`).
@@ -181,7 +199,7 @@ Turning an executor on is the person's decision, made in the GUI, one executor a
   touched: the card says agy is off because of a file the app did not write, and the person removes it.
 - **The limits do not change.** The quotas, the permissions, the privacy classes and the secret gate apply as before.
 - **Detection waits for the person.** Executor detection runs only after the person accepts **Search for apps on this
-  computer** in «Apps y agentes». A saved activation does not depend on it and stays active. Without that consent,
+  computer** in «Apps y modelos». A saved activation does not depend on it and stays active. Without that consent,
   launching an already activated executor does not compare its fingerprint, because comparing requires probing the
   app, so a change of path, major version or account is noticed only once the answer is **Search once**. A previous
   pause and **Apagar todos** still apply.
@@ -256,7 +274,7 @@ imitate your click; the guide to the secret gate states that risk in full.
 for Claude and Codex, whether it is signed in, and keeps the evidence under `.local/setup-evidence/`. agy is only
 informational. To fix what is missing, the person opens a visible console, either with
 `multiagent setup install <app>` and `multiagent setup login <app>` (`claude`, `codex`, `copilot`; `agy` has `login`
-only) or with **Abrir consola** in «Apps y agentes» of the [operator GUI](GUI.md#views), which calls
+only) or with **Abrir consola** in «Apps y modelos» of the [operator GUI](GUI.md#views), which calls
 `POST /gui/api/setup/console`.
 
 - The console shows a fixed, dated official command (winget for Claude and Copilot, npm for Codex; never a remote
@@ -268,7 +286,7 @@ only) or with **Abrir consola** in «Apps y agentes» of the [operator GUI](GUI.
 - agy has no `install` step, and its `login` has no command: the person signs in from their own terminal.
 
 The framework installs nothing in the background and never types credentials. When an executor is installed and
-signed in, «Apps y agentes» offers **Activar**
+signed in, «Apps y modelos» offers **Activar**
 ([Only a person turns an executor on](#only-a-person-turns-an-executor-on)); it no longer shows lines to copy.
 
 Codex ACP is a separate `codex-acp` executable; finding `codex` does not mean that `codex-acp` is installed. A person
@@ -410,7 +428,13 @@ has no activation record; **Apagar todos** does not turn it off either.
 
 Codex can also use the explicitly selected `AcpTransport` for an interactive session. It starts an already installed
 `codex-acp` through the bounded process runner, negotiates ACP protocol version 1, then sends `session/new` and
-`session/prompt` over JSON-RPC 2.0 on stdio. `session/update` provides live events. `session/cancel` waits briefly for
+`session/prompt` over JSON-RPC 2.0 on stdio. `session/update` provides live events. Live ACP conversations select a
+known mode advertised by the app before the first prompt (`read-only`, `read_only` or `readOnly` for an area without
+write permission; `workspace-write` or `workspace_write` for an area with it). If the app offers no recognized mode, the
+conversation falls back to the existing framework permission checks, and read-only areas carry `mode_warning` so the GUI
+warns the person. An explicit mode refusal (`AcpModeRejected`) prevents the conversation from starting. Mode notices
+(`current_mode_update` and `config_option_update`) are monitored after selection succeeds, and a switch to more
+permissions stops the turn. `session/cancel` waits briefly for
 the pending prompt to return `stopReason: "cancelled"`, keeping the session available for another turn; an unresponsive
 agent's process tree is stopped. The client announces `fs.readTextFile` only with a verified scope, and
 `fs.writeTextFile` only when that scope also permits writing and the launch has write permission; the request methods
@@ -563,11 +587,12 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   only).
 
 The command is `agy -p "Read <prompt file> in the current folder and do exactly what it says." [--model M] --mode
-plan|auto --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...`. In read mode the prompt also tells agy to
+plan|auto --settings <JSON> --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...`. In read mode the prompt also tells agy to
 open the file with its file reading tool and not with the terminal. Read permission uses `--mode plan`, the
 only mode that leaves the folder unchanged: the folder is listed before and after the run, and a change fails the attempt
 (`read_only_folder_changed`). Write permission uses `--mode auto`, whose sandbox sees only the folder and the
-active virtual environment and Python installation; `ANTIGRAVITY_ADD_DIRS` adds further folders. If
+active virtual environment and Python installation; `ANTIGRAVITY_ADD_DIRS` adds further folders. `--settings` passes
+per-run deny rules: `mcp(*)` always and `command(*)` in read mode. If
 agy reports that a mode is not available for the account, a read run fails (`read_only_mode_unavailable`) and a write
 run notes it. `--dangerously-skip-permissions` is never passed. The effort is part of agy's model id
 (`gemini-4-argon-high`), so the catalog declares no separate effort.

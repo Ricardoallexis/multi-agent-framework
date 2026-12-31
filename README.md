@@ -78,7 +78,7 @@ You need Python 3.12, 3.13 or 3.14. If it is missing, the launcher opens the dow
 
 The first time, the launcher creates `.venv`, installs the pinned dependencies from `requirements.txt` (this needs the network), prepares the database and opens the interface in your browser, in Mock mode. Later starts only open the interface; the dependencies are installed again only when `requirements.txt` changes. It always runs `python -m ...` from `.venv` and touches nothing outside this folder and `.local/`. If a step fails, it says which one and waits for a key before closing.
 
-The first start writes the time to `.local/primer-recorrido-inicio.txt` (or to `%LOCAL_DIR%`, when that variable is set). To use real models, use «Inicio» > «Pasar a modelos reales» in the interface; the choice is kept in `.local/gui-settings.json`.
+The first start writes the time to `.local/primer-recorrido-inicio.txt` (or to `%LOCAL_DIR%`, when that variable is set). To use real models after trying the test mode, use «Primeros pasos» (in the «?» menu, or «Inicio» in advanced mode) > «Pasar a modelos reales» in the interface; the choice is kept in `.local/gui-settings.json`.
 
 On Windows, if the optional window package (`pywebview`) is missing, the launcher asks once, on its console, whether to install it now (`pip install "pywebview==6.2.1"`, downloaded from PyPI). Nothing is installed unless you type `y`. Answer `n` and the choice is kept in `.local/gui-settings.json` (`desktop_window`), and the interface opens in the browser from then on. To be asked again, set `MAF_ASK_WINDOW=1` and run `Iniciar.cmd`.
 

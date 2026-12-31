@@ -89,7 +89,7 @@ active Copilot project settings file here.
 
 ## What the GUI shows
 
-«Apps y agentes» in the [operator GUI](GUI.md#views) lists, read only, whether each template is
+«Apps y modelos» in the [operator GUI](GUI.md#views) lists, read only, whether each template is
 present and whether it is active: `docs/permissions/claude-settings.template.json` against
 `.claude/settings.json` (and whether `.claude/settings.local.json` exists), and
 `docs/permissions/codex-config.template.toml` against `.codex/config.toml`. For Copilot it says

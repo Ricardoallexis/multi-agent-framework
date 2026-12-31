@@ -16,7 +16,7 @@ The gate reads the text that is about to be sent and looks for four kinds of sec
 | Type | What it looks for |
 | --- | --- |
 | `private_key` | A PEM private key block. |
-| `secret_key` | Known key formats (OpenAI-style, Google API, AWS, GitHub, Slack and similar) and assignments such as `password=...`, `api_key: ...` or `client_secret=...`. |
+| `secret_key` | Known key formats (OpenAI-style, Google API, AWS, GitHub, Slack and similar), assignments such as `password=...`, `api_key: ...` or `client_secret=...`, and a password, a PIN or a key [named in plain words](#names-in-plain-words). |
 | `bearer` | `Bearer` tokens, `Authorization: Basic ...` values and three-part JSON web tokens. |
 | `long_token` | A long run of base64-like characters with high entropy, outside URLs, UUIDs, hex digests and blob references. |
 
@@ -29,6 +29,27 @@ for secrets and for personal data.
 Personal data (emails, phone numbers, documents, financial numbers) is not a secret type here. The egress
 policy handles it (`EGRESS_DEFAULT`, the `egress:` policy of a step). A key in the user part of an address
 (`https://user:KEY@host`) reads as an email too, but it counts as a secret.
+
+### Names in plain words
+
+The gate also reads the usual names of a secret in Spanish and in English, followed by `:`, `=`, `es` or `is`:
+
+| Name | What stops |
+| --- | --- |
+| `contraseña`, `contrasena`, `password`, `passwd` | Any value after `:` or `=`. After `es` or `is`, a value with letters and digits: «la contraseña es obligatoria» does not stop. |
+| `PIN` | Four digits or more. |
+| `clave`, `pwd`, `token`, `api key` | A value with capitals, small letters and digits. These words have other uses («palabra clave», a product code). |
+
+A few words may come between the name and the value («contraseña del wifi», «clave de API»), and the name may be
+in bold, in a table or inside the tags of a page.
+
+A blank that waits to be filled in does not stop: `[tu contraseña]`, `[your PIN]`, `<clave>`, `________` or `***`. A real
+value inside the brackets does, and so does a value with capitals, small letters and digits after a blank on the
+same line. The same holds for the English names of the first list (`password`, `api_key` and the like).
+
+When an app wrote a text and the person asks for a change, the server reads the change before it is saved. One that
+looks like it holds a secret is refused with its reason, and the text stays in the box so that it can be corrected and
+sent again.
 
 The gate applies to two kinds of destination:
 
@@ -109,8 +130,11 @@ request. The events are listed in [Telemetry](../TELEMETRY.md#secret-gate-events
   it. The permission templates in [`docs/permissions/`](../permissions/) (read-only by default, deny rules
   for key and credential files) remain the defense against that. Keep them in use.
 - **It matches patterns.** A secret with a shape it does not know, an obfuscated value or one split across
-  messages can pass. So can one whose own characters are written as escapes (`\u0041` for `A`), and a quoted
+  messages can pass. When a chat goes on in another app, a name at the end of one message and its value at the
+  start of the next are covered. So can one whose own characters are written as escapes (`\u0041` for `A`), and a quoted
   name with its value (`"password": "..."`) when the value has no known shape. A harmless long string can be held; reject it or approve it.
+- **It does not guess.** A simple value after a word with other uses passes (a `clave` with only small letters and
+  digits), and so does a secret that nothing names.
 - **It does not read what a model returns**, files a model reads through tools, or your own commands in a
   terminal.
 - **It does not gate local models.** Ollama stays on your computer.

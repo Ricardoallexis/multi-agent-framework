@@ -443,9 +443,14 @@ framework already knows: whether the program is installed and its version, the
 signed-in state that each app reports without generating, whether the key setting is
 set (the value is never returned), the executor's enabled and paused state, the usage
 plan and, for Ollama, its health probe. The answer is cached, except the quota: while the
-server stays open it is read again when it is more than five minutes old, and at once when
+server stays open it is read again when it is more than five minutes old, and when
 the reset of a limit has passed (USO-T18), so opening the menu shows the app as usable
-again. An app that was not measured is never searched for by this. If the read fails,
+again. If a reading that began before the reset is still running, the answer waits for it
+and makes one more reading, inside the same 12 seconds for all the apps (CI-T17). That
+reading may be the answer that the usage service keeps for a short time (60 seconds, 180
+for Claude): it is enough, because a limit whose reset has passed no longer counts. Copilot
+is the exception: its kept answer still says that nothing is left, so it can take one
+minute more. Otherwise, after a limit has ended an app is asked at most once a minute. An app that was not measured is never searched for by this. If the read fails,
 **Reintentar** asks again, and `POST /gui/api/connections/{id}/check` re-checks one row.
 A row is selectable only when it is enabled and has no reason. The same facts come from
 `multiagent connections [--check ID]` and `GET /api/v1/connections`.
@@ -572,6 +577,8 @@ The first review shows from your click on (GUI5-T68): the panel or the line you 
 
 **How far one acceptance under 10 % reaches (ORQ-T73b).** A second control in the same block of *Ajustes*, «When you accept an Antigravity warning with less than 10 % of its usage left», says what your click covers when agy has paused under 10 %: «It covers only that step (recommended)», the default, or «It also covers what Antigravity does later in that same review». The plan freezes it when you confirm the chain. With the default, the next agy step of the chain meets the pause in force and the chain stops with the usage limit. With the second option, the line of the stop says the click also covers what agy does later in this same review, and while the chain runs its line reminds it; those steps (only the step of that chain that runs now, on that same app and that same pause) are launched with your acceptance. It covers only the agy quota that warning was about, Gemini, or Claude and GPT (ORQ-T79): a later step whose model uses the other one goes on without asking only if a recent reading says 15 % or more of it is left; if it has less, or it cannot be read, the chain stops with the usage limit and that step does not start; the line of the stop then names both quotas and how much is left of the other one, when it is known (GUI5-T71). The sentences about this acceptance say that it is only for the quota of that warning. If that other quota falls below 15 % between the reading and the start, the step starts anyway; at 0 % it stops. It never lifts the pause and never wakes, resumes or hands over other agy tasks that wait; a resume, a hand-off and any automatic launch never inherit it; another pause, a stop, «Stop» or the end of the chain ends it; 0 % always stops, and the Continuity does not change. Before you confirm a chain with that option on, a note under its line says so. If the chat cannot read either setting, the box of the confirmation (GUI5-T56) shows «Quota warning settings: Not available», the confirmation waits (no click, typed «yes» or Enter sends anything) and «Read again» reads both settings again (`GET /gui/api/settings/chain-quota-warning` and `GET /gui/api/settings/chain-quota-accept-scope`); the later steps follow what the server froze in the plan.
 
+**Why a run failed (SEC-T19).** Two causes have their own sentence. «Update the app» («Actualiza la app») means that the installed app does not know an option that the program needs, so it did not start; the office screens link to «Apps y modelos». «It tried to open files outside the work folder and was not allowed to» («Quiso abrir archivos fuera de la carpeta del trabajo y no se le permitió») means that the app was refused a file outside the folder of the work. The chat says the cause of its last attempt; a job of an office, «Create an office» and «Ask for another opinion» say it with what to do next. When another app reviews a chat and its run fails, the line «It stopped: the review by … failed.» adds the cause, read from the reviewer's last attempt. Any other failure keeps its usual sentence, and a cause that the page does not know says «The run failed.» («La ejecución falló.»).
+
 **Stopping a run from the chat.** While an app's task is running, the round button of the box is **Stop**, a square in the place of the arrow (UX-T34). It asks once, right above it («The app stops working. What it already wrote stays.»; Esc closes the question), and only «Yes, stop» sends one `POST /gui/api/executors/launch/{task_id}/stop` with an empty body (EXA-T22). The line of the chat then says «Stopped», the task is left as that route leaves it (paused) and the box takes the next message; if the app had already ended, the chat just follows what the next read says. The button never shows when the task is not running, and stopping one run neither pauses the app nor touches agy's kill switch.
 
 Each launch is a row of «Recientes» on the left, with its title, app, age and status dot (the words of a run), in the group of its registered folder, or «No project» when it has none or the folder was removed. The page tells the sidebar at the click, at the first status read and at the end, so the row appears within about 2 s; the chat does not move. The app's own session for that launch is not a second row, running or finished: it is left out when it is linked to the task, when it ran in the work folder of a listed launch, or when it is the same app in the launch's registered folder, started within two minutes of the launch and still titled with the framework's own prompt. In doubt both rows stay. A click on the row opens `#new/exec/<task id>` and marks it `aria-current` (also right after a launch, from the address as it is).
@@ -596,13 +603,15 @@ links to «Ver detalle», the run in «Ejecuciones».
 
 **When the summary cannot launch (OFA-T14).** The automatic effort applies only to steps with an ECO profile; other steps, such as those of an office created from a draft, run with their own settings. When the server refuses a request, the message says so in your language and adds the server's reason after «Details:» (in English). While the summary shows an error, it does not say that the work is ready.
 
-**An app writes the text of an area (OFA-T15, OFA-T21).** A step that waits for a text can be written by one of your installed apps, read-only and without your folders. Before asking for your click, the server checks the area's data level and cloud permission, the kind of result the step expects, secrets and the app you chose. The answer goes to the run's normal review: you approve it, ask for changes or reject it. Each change is a new run of the app and needs a new click, and there is no maximum. If the app fails, takes too long or its answer cannot be read, the step keeps waiting for a text; an app that was refused before it started is remembered in the same way, with its reason, until the server restarts. When agy has less than 15 % of its quota left, the server answers `low_quota` and sends nothing, unless the body carries `accept_quota_warning: true`, which is part of what the click approves and counts for that launch only. Canceling the run stops the app. `GET /gui/api/app-step/support` says if an area can use an app before a run exists; with `executor_id` it also says if that app cannot work in the folder of this program (`app_needs_git`, `app_folder_configured`). The status of a run's step never includes its text.
+**An app writes the text of an area (OFA-T15, OFA-T21).** A step that waits for a text can be written by one of your installed apps, read-only and without your folders. Before asking for your click, the server checks the area's data level and cloud permission, the kind of result the step expects, secrets and the app you chose. The answer goes to the run's normal review: you approve it, ask for changes or reject it. Each change is a new run of the app and needs a new click, and there is no maximum. A change that looks like it holds a password or a key is refused before it is saved, with its reason, and stays in the box to correct it (SEC-T21). If the app fails, takes too long or its answer cannot be read, the step keeps waiting for a text; an app that was refused before it started is remembered in the same way, with its reason, until the server restarts. When agy has less than 15 % of its quota left, the server answers `low_quota` and sends nothing, unless the body carries `accept_quota_warning: true`, which is part of what the click approves and counts for that launch only. Canceling the run stops the app. `GET /gui/api/app-step/support` says if an area can use an app before a run exists; with `executor_id` it also says if that app cannot work in the folder of this program (`app_needs_git`, `app_folder_configured`). The status of a run's step never includes its text. The step must ask for exactly `title` and `content`, or for one field marked as the document (`x-maf-document`), alone or with a text `title` where 120 characters fit; any other field, even an optional one, answers `step_not_supported`. The answer is saved with the names of the contract.
 
 **While the app writes (OFA-T22).** The run shows as background work while the app is writing; when the text arrives, it goes back to **Pending** and gives one notice. The lists of runs show the name of the office and its area. The internal groups of these steps are hidden in simple mode and removed when the app finishes.
 
-**A job of an office done by an app, as a chat (OFA-T19).** In simple mode the run reads as a chat. While the installed apps are checked it says «Getting {app} ready…»; then «{app} is preparing your text» with the time it has taken, and you can leave and come back: what you wrote in the box stays while the page is open. The text appears once, signed «{area} · {app}», with «Use this text», «Ask for a change» and «Discard»; when the app says something is missing, «Ask for a change» comes first. Every change asks for another version and the earlier ones stay to read. A result that is not just a title and a text is reviewed in the usual card, with all its fields. If the app cannot do it, one sentence says why and what to do, with «Try again» (or «Start anyway», when little quota is left) and «Do it by hand»; «Ask for it again» opens the office with what you wrote. If it was writing a change, «Use the earlier version» and «Copy text» keep the text of before at hand: using it sends it to the usual review, and the conversation says that you chose it and which app wrote it. A lost connection or a server error while the app works changes nothing: the page keeps what it knew and reads again. This browser remembers which app does each job, never its texts, for up to 20 jobs and 30 days, and forgets a job when it ends. When nobody is known, for example on another device after the server restarted, the page asks «Choose who does it», with the ready apps that this area and this folder allow, and «Do it by hand»; choosing an app is the click that launches it, with the model and the effort its button names. The box at the bottom sends the change while a text waits for you, and a new request once the job ended. Each launch is one click of yours; the page never starts an app by itself. Advanced mode keeps the usual form and controls, and Runs shows the app and its model on the step.
+**A job of an office done by an app, as a chat (OFA-T19).** In simple mode the run reads as a chat. While the installed apps are checked it says «Getting {app} ready…»; then «{app} is preparing your text» with the time it has taken, and you can leave and come back: what you wrote in the box stays while the page is open. The text appears once, signed «{area} · {app}», with «Use this text», «Ask for a change» and «Discard»; when the app says something is missing, «Ask for a change» comes first. Every change asks for another version and the earlier ones stay to read. A result can be a text with a title or a text alone, whatever its fields are called (OFA-T25): the server reads in the contract which field is marked as the document and says it next to each result (`text_fields`), also for the steps that are done and after a restart. The page never guesses it. Without a title no line is left empty and «Copy text» copies only the text; «Use the earlier version» gives the text back with its own fields. Any other result is reviewed in the usual card, with all its fields. If the app cannot do it, one sentence says why and what to do, with «Try again» (or «Start anyway», when little quota is left) and «Do it by hand»; «Ask for it again» opens the office with what you wrote. If it was writing a change, «Use the earlier version» and «Copy text» keep the text of before at hand: using it sends it to the usual review, and the conversation says that you chose it and which app wrote it. A lost connection or a server error while the app works changes nothing: the page keeps what it knew and reads again. This browser remembers which app does each job, never its texts, for up to 20 jobs and 30 days, and forgets a job when it ends. When nobody is known, for example on another device after the server restarted, the page asks «Choose who does it», with the ready apps that this area and this folder allow, and «Do it by hand»; choosing an app is the click that launches it, with the model and the effort its button names. The box at the bottom sends the change while a text waits for you, and a new request once the job ended. Each launch is one click of yours; the page never starts an app by itself. Advanced mode keeps the usual form and controls, and Runs shows the app and its model on the step.
 
 **Who does the work of an office (OFA-T19).** The button beside «+» says who will do it: the model of the office, an installed app or you («Do it by hand»). A row that cannot do it is off and says why, and links to **Apps and models** or to the office **Privacy**. With no local model and exactly one ready app, that app is already chosen; with several, you choose. In advanced mode the row of the model keeps **Auto** and its effort. An app uses the effort you chose (UX-T33), and the button names the app, its model and the level. An app never works for an area marked Sensitive or Local only, for an area without a level, or while you keep «Only on this device (no cloud)» ticked; nothing lowers a level or removes your tick for you. The first time, the summary asks whether the office may send its requests outside this computer. That permission also opens internet models for its Normal areas, and is undone in **Offices → Privacy**. Allowing starts nothing. The summary also says, before anything starts, that an app cannot work in the folder of this program. With less than 15 % of its quota left it says so («88 % used (12 % left)», for the group of the model you chose) and the button reads «Start anyway»; with less than 10 % it asks you to choose another option. «Start» checks the app again, creates the run with that step in `human_guided` and hands it to the app. In test mode an app still works for real, and the summary says so.
+
+**One state and one name for a job (UX-T39).** The sidebar, the recent conversations, the jobs of an area, «Ejecuciones» and its detail use the same words. «Working» means that the program or an app is at work and you do not have to do anything. «Waiting for your review» means that there is a result to read. «Waiting for your decision» means that the job cannot go on without you: nobody has started it, its app failed, a model or a function asks before it runs, or the program was restarted while the app was writing. The conversation of the job still names the app. While some job works, the open lists read the runs again every 5 seconds, and also when an app starts or ends in this window; a hidden page reads nothing until you see it again. The chats of the apps keep their own pace. A job of an office is called «Office · Area», and one without an office has a readable name. Advanced mode also shows the internal names, in the background. «Ready» does not appear while something is being checked, after a failed check or with a box left to tick.
 
 *Stops as messages.* A run that waits for a person becomes a card in the thread
 with the actions the server accepts for that wait: «Aprobar», «Pedir cambios» (a
@@ -661,9 +670,10 @@ ends the run as cancelled, «Interrumpir» and «Ajustar» make it wait for you,
 that waits for you is still settled with its cards. The tasks have the same
 routes (`/gui/api/tasks/{id}/messages`). The box is part of the opt-in
 availability policy (`AVAILABILITY_ENABLED`, off by default): while it is off,
-`GET /gui/api/inbox/policy` says so with its reason, the box shows that reason and
-sends nothing, and the server answers `409` with `availability_disabled`. A run
-that has ended no longer takes messages.
+`GET /gui/api/inbox/policy` says so with its reason, the box shows that reason in
+advanced mode (in simple mode a disabled box says «You can write when it finishes.»
+without linking to «Apps y modelos») and sends nothing, and the server answers `409`
+with `availability_disabled`. A run that has ended no longer takes messages.
 
 *Limits.* The cards show text only: nothing the server or a model wrote is
 interpreted as HTML or Markdown. The preview of `file.write` appears only when the
@@ -676,10 +686,12 @@ a run reads on stream events, with polling every 4 s as a fallback; the team and
 read once and reload after a decision. The chat answers nothing by itself: every
 approval is a person's click.
 
+When a job is reopened in simple mode, the conversation first says «Checking how your job is going…» until the server answers. If that read fails, it says so and tries again; for a job that has ended it names «Actualizar» («Refresh thread» under «⋯») to read again, and a job that is gone is said to be no longer available. The message box appears only once the server answer is loaded. Advanced mode keeps its controls and wording.
+
 **Apps y modelos** (`#apps`, the extension `multiagent/gui/static/extensions/apps/`) shows
 the same connection status as the picker, in full, and only the step each tool is
-missing. The executors (Claude Code, Codex CLI, GitHub Copilot CLI, Antigravity) come
-first and the models (Gemini, OpenAI, Ollama) after them. The screen paints at once from
+missing. The apps come first, one box each, and the models (Gemini, OpenAI, Ollama) after
+them. The screen paints at once from
 `GET /gui/api/connections?cached=1`, which answers what the server already knows without
 detecting any app or reading any quota (a row nobody measured comes as `measured: false`
 with its name). The guide, the activations and the composer options load apart and each one
@@ -690,6 +702,14 @@ row updates by itself, or says "Could not check this app. Try again." and keeps 
 comprobar**. **Actualizar** does the same for every row. The server measures one `list()` at
 a time, reads the plan quotas once per `list()`, and does not make the checks of different
 rows wait for each other. It spends no model and opens nothing.
+
+**Which rows are the same app (AGE-T01).** Both answers of `GET /gui/api/connections` also carry `agents`: each app once (`id`, `name`) with its `ways` in the order they are shown. A way has a `kind` (`tasks`, `live`, `own_app` or `key`), a `status` (`connected`, `not_yet` or `by_hand`), `recommended` (only the first one) and `connection_id`, the row that holds its state, its button and its permission (`null` unless it is `connected`). The table is `multiagent/services/app_ways.py`; it repeats nothing of the rows, and `POST /gui/api/connections/{id}/check` still answers with one row and no `agents`.
+
+**One box per app (AGE-T01).** Each app appears once, with its state, its quota, its models and its ways of use: **Give it work** («Pedirle trabajos», recommended), **Talk live** («Conversar en vivo»), **Open its own app** («Abrir su propia app») and **Use it with a key** («Usarla con una clave»). Only the ways that app has are listed; one the program cannot connect yet says «Todavía no desde aquí» («Not from here yet»), without a button. The list comes from the table `agents` of `GET /gui/api/connections` (`multiagent/services/app_ways.py`), so a new entry gets its box without a change in the page, and a row that is in no box keeps its own card. Each way keeps its own state, permission, confirmation and button: turning one on or off does not change the other, and the ids of the activations are the same as before. While only the live way was turned on, the box says so and names the way that chats, projects and offices need. The key button leads to the card of that service («Otros servicios» in simple mode, its tab in advanced mode); a key is never written in the box. A box opens by itself when something waits for you, and there is one main button at a time. **Detalles técnicos** (**Technical details**) has one part for each connected way of giving it work or talking live, with the facts and the checks, and **Desactivar** in advanced mode; the names CLI and ACP show only in advanced mode.
+
+**The apps that you add (AGE-T03).** Each agent of your own and each command-line recipe has its box, too: an agent has the way **Talk live** and a recipe has **Give it work**. Simple mode shows the ones that exist, with their state and the buttons to turn them on and off. Advanced mode keeps the program paths, the arguments, editing, removing and the forms to add them. A way says that it does not use your personal connectors only when its adapter declares it for reading and for writing; a recipe never says it.
+
+**Open its own app (AGE-T04).** Claude, Codex and Copilot have the button **Abrir app** (**Open app**) in that line when launching is allowed (`gui_allow_launch`) and the program runs on Windows; otherwise, and always for Antigravity, the line says «Ábrela tú desde tu equipo» («Open it yourself on your computer»). The button opens the person's own app: no job, conversation or folder goes with it, and nothing is turned on or off. The page calls `POST /gui/api/apps/{id}/open` with no more data than the id; the server runs a fixed command with the guards of opening a session (the permission to launch, two seconds between launches, the home folder, a clean environment and the document policy) and writes `app.opened` in the log, without the command. Codex says first that its installer may open if its desktop app is missing.
 
 **Search for apps on this computer.** Until the person answers **Search once** in the card
 at the top, the screen starts nothing when it opens: every app row says "Not searched yet"
@@ -715,7 +735,7 @@ already activated stays activated and available without it.
 
 **An app that already has a session (USO-T16, UX-T32).** Copilot counts as signed in with a current reading of the account's quota or with its local quota cache; a failed, expired or not entitled reading still asks you to sign in. Its first-use notice does not send Antigravity (agy) back to sign in: when the app is ready the card offers **Activate**, or **Resume** when it is paused, because turning it on is where you accept the notice. Nothing turns an app on or removes a pause by itself. **Check again** on Copilot or agy forgets the last failed reading and keeps the good ones.
 
-In advanced mode each tool in the list is a fold: its 44 px summary shows the name, the state in words and,
+A model, or an app that is in no box, keeps its card. In advanced mode it is a fold: its 44 px summary shows the name, the state in words and,
 while folded, the missing step in one line. A tool with a pending step starts open; the
 others start folded. In simple mode there are no tabs and every card is closed: it shows the name, one state
 (**Lista**, **Falta instalar**, **Falta iniciar sesión**, **Falta probar**, **Falta activar**, **En pausa** or
@@ -760,7 +780,7 @@ not write, the card says «Antigravity está apagado por un archivo que no puso 
 is only in the advanced mode. Help keys: `apps.activate`, `apps.activation_note`, `apps.deactivate`, `apps.stop_all` and
 `apps.paused`. The rules are in [Only a person turns an executor on](EXECUTORS.md#only-a-person-turns-an-executor-on).
 
-*Codex ACP in «Apps y modelos».* The Codex ACP card is the same card as the other executors and shows five facts apart:
+*Codex ACP in «Apps y modelos».* Codex ACP is the way **Talk live** («Conversar en vivo») of the box of Codex, and its part of «Detalles técnicos» (**Technical details**) shows five facts apart:
 installed, compatible, authenticated (empty until a session has opened), activated and the default transport, which is
 CLI. The adapter version and protocol show only while they belong to the executable that is installed now. The step
 that is missing comes first:
@@ -769,15 +789,15 @@ that is missing comes first:
   an ordinary link. The app never runs the command: you run it in your own console and then press “Check again”. In
   simple mode this step only says it belongs to advanced mode.
 - **Check.** “Check” (or “Check again”) asks the installed adapter to introduce itself and nothing else. It never
-  activates or signs in. “Activate” does not appear until the check is done; if the executable changes later, the card
+  activates or signs in. “Activate” does not appear until the check is done; if the executable changes later, that part
   asks for a new check and the saved activation is not paused for that. Until an adapter answers, “Compatible” says
-  “Not checked yet”; “No” means it answered with a protocol version the app cannot use. If the check fails, the card
+  “Not checked yet”; “No” means it answered with a protocol version the app cannot use. If the check fails, that part
   says why beside the button (it did not answer in time, it closed without answering, it could not be opened).
 - **Activate.** “Activate” works as for every executor: a fixed notice, its fingerprint and the one-use approval that
   only you can press. No agent accepts the notice.
 
 Once Codex ACP is activated, choose an office and area (the same ones the sidebar lists). **Area consent** is read per
-package and, until it is configured, the card offers “Configure area consent” with the switch “Allow file writes in
+package and, until it is configured, that part offers “Configure area consent” with the switch “Allow file writes in
 this area”. The server finds the office and area from the package; the page never sends them. The note beside it is
 fixed: consent does not activate executors, allow paid usage, or expand the working folder.
 
@@ -785,24 +805,24 @@ The consent for file writes is a switch with its visible label. With the area ch
 ACP” is a link that only navigates to the conversation view for that package (`#new/acp-new/<package>`); Apps has no
 text field. There you see the package, the permissions notice if the area has no consent, and the box for your first
 message. “Start conversation” sends it and replaces that entry with the live thread (`#new/acp/<id>`), so Back does
-not return to an empty form. If ACP is not available, either the card or that view says “ACP unavailable” with the
-reason and keeps “Choose CLI” visible; it never changes transport by itself. In simple mode the same card is called
-“Codex live”, and those two texts are “Live conversation unavailable” and “Use the installed app” (USO-T19).
+not return to an empty form. If ACP is not available, either that part or that view says “ACP unavailable” with the
+reason and keeps “Choose CLI” visible; it never changes transport by itself. In simple mode Codex ACP uses the name
+“Codex live” («Codex en vivo»), and those two texts are “Live conversation unavailable” and “Use the installed app” (USO-T19).
 
 *The ACP thread.* The header has “Refresh” and the usual shortcuts. Messages, thoughts (folded), tools with their
 status, changes, plans, session usage, the end of each turn and errors appear in order and continue from the last one
 received after a reconnection. Everything the agent writes is plain text: paths are shown whole and nothing is opened
 or run. “Cancel turn” appears while a turn runs; otherwise a box and “Send” start another turn. If the area has no
-consent, the thread says once that permissions are denied and links to the card. The agent session lives in memory: a
-restart ends it, and the thread says so without retrying.
+consent, the thread says once that permissions are denied and links to «Apps y modelos». The agent session lives in memory: a
+restart ends it, and the thread says so without retrying. The live conversation warns when the app offers no recognized read-only mode. If the app refuses a requested mode, the start page explains whether reading or bounded writing was requested. When a mode switch stops a turn, the same explanation appears in the live and saved conversation and tells the person to start another one.
 
-*Saved ACP conversations.* The Codex ACP card lists the conversations saved on this device, with their area, date and
+*Saved ACP conversations.* The Codex ACP section in Codex's box lists the conversations saved on this device, with their area, date and
 number of messages, and marks a file that cannot be read. It also holds the switch “Keep the history of this area”,
 which shows what the server reports: areas classified non-sensitive save by default, and every other area saves only
 after you turn the switch on. The switch can be set before the area consent and is saved apart from it: it creates no
 consent and gives the agent no permission. Changing the switch closes the area's open conversations. Turning it off
 stops saving and offers to delete what the area already saved; nothing is deleted unless you press the button.
-“Delete all conversations” on the card and “Delete this conversation” in the thread ask first, and cannot be undone.
+“Delete all conversations” there and “Delete this conversation” in the thread ask first, and cannot be undone.
 A saved conversation opens read only: you can read it and delete it,
 but not continue the agent session, and a link starts a new conversation in the same area. History stays on this
 device for 30 days and the app neither shares nor encrypts it. Recognized secrets are redacted before saving, but
@@ -822,7 +842,7 @@ activation pauses and the card says what changed. “Remove” asks first, close
 deletes its activation; its saved conversations stay. An entry that no longer passes the rules is shown as not valid,
 with its reason, and can only be edited or removed. “Start a conversation” appears on an active, valid and checked
 agent and opens the same ACP thread, titled and labelled with the agent's name. The agent serves conversations in the
-app only, never workflow steps. A saved conversation of your own agent is listed on the Codex ACP card and opens under
+app only, never workflow steps. A saved conversation of your own agent is listed in the saved-conversations list of Codex ACP and opens under
 that agent's name, or as a generic agent if it was removed; conversations saved before this change still open as Codex
 ACP until they expire.
 
@@ -1448,12 +1468,12 @@ export, the export assistant, import again, privacy and remove. Advanced mode ad
 internal names, package, diagnostic codes and the model of each member. Team permission declarations are shown as
 declarations, not as runtime guarantees.
 
-The view reads the office list and area requirements, then requests a scene immediately for each installed office. While
+The view reads the office list, then the area requirements and the scene of every office at the same time. The cards appear together once each of those first reads arrived or failed, or after three seconds: an office that takes longer says that its status is still being read, and only its card changes when it answers. When you come back to Offices, or after creating, importing or removing, the last list stays in view until the new one is ready. While
 the view is open, each scene is refreshed every four seconds and when the page becomes visible again. If a refresh fails,
 the last scene stays visible with a reconnect notice. With no installed offices, the page says what an
 office is and shows its buttons; nothing opens by itself and no scenes are requested.
 
-**Create an office.** «Create an office» is the main button of Offices when there are none; «Import an office» stays beside it. Tell what you do and which work you want the team to handle, and press «Prepare draft». The draft shows the name, what the office is for and one card per area: what you ask it for, what it gives you, its rules, and a clear mark on the areas that handle private data. «What would you change?» corrects the draft as many times as you want; a correction never removes a private mark. When areas are marked as private, a short question above «Use this draft» names them and says that apps such as Codex or Claude cannot work there: «Yes, keep it private» or «No, there is no private data» (OFA-T24). It blocks nothing, and without an answer the mark stays; each area also has its own button, «Mark as private» or «Remove the private mark». Only your press removes a mark. «Use this draft» opens the same installation card as an import, with «Explain this office», «Try with example data» and one approval; «Back to the draft» installs nothing. Before a remote model receives the text, the page names it and asks; the answer also covers the corrections until the panel is closed. A possible secret links to Approvals, and a missing model or a usage limit links to Apps and models; no model is switched by itself. The conversation is kept in memory while the app is open, also when you visit another tab, and a reload clears it.
+**Create an office.** «Create an office» is the main button of Offices when there are none; «Import an office» stays beside it. Tell what you do and which work you want the team to handle, and press «Prepare draft». The draft shows the name, what the office is for and one card per area: what you ask it for, what it gives you, its rules, and a clear mark on the areas that handle private data. «What would you change?» corrects the draft as many times as you want; a correction never removes a private mark. When areas are marked as private, a short question above «Use this draft» names them and says that apps such as Codex or Claude cannot work there: «Yes, keep it private» or «No, there is no private data» (OFA-T24). It blocks nothing, and without an answer the mark stays; each area also has its own button, «Mark as private» or «Remove the private mark». Only your press removes a mark. Your «No, there is no private data», or the button of an area, also counts for the next corrections while the area keeps its name and what you ask it for, whichever app or model prepares them (OFA-T28). The question comes back only for an area that is new, that is now asked for something else, whose name is repeated or that you had not spoken about; in the first three cases it says why. Going back to the previous draft or editing an area by hand keeps your answer; a new draft starts without it. «Use this draft» opens the same installation card as an import, with «Explain this office», «Try with example data» and one approval; «Back to the draft» installs nothing. Before a remote model receives the text, the page names it and asks; the answer also covers the corrections until the panel is closed. A possible secret links to Approvals, and a missing model or a usage limit links to Apps and models; no model is switched by itself. The conversation is kept in memory while the app is open, also when you visit another tab, and a reload clears it.
 
 **Who prepares it (OFA-T13).** Choose the AI model set up here or one of your installed apps; the model row names the model and says whether it runs on this computer or in the cloud, and what is not ready stays in the list with its reason and a link to Apps and models. Choosing sends nothing. With an app, the button names it («Prepare with Claude») and each press is one read-only run that counts toward your usage limit; Copilot also needs you to choose its model, and the others keep it under «More options». The app receives only the texts of this panel and does not see your folders. It uses the effort of UX-T33, which the panel also lets you change. It can take up to 3 minutes, or up to 9 with a lot of effort; «Stop waiting» does not stop the app. If an app reaches its limit, is busy or cannot answer, the panel says so and you choose what to do. When a correction by an app leaves out areas or rules, a notice names them before you install, with «Go back to the previous draft»; going back sends nothing.
 
@@ -1756,12 +1776,19 @@ nothing and says so, with a link to «Apps y modelos».
 
 | Step | Done when |
 | --- | --- |
+| `connect` | `connections.list()` has an available row that is not a stand-in (only the rows are read, never a token) |
+| `activate` | `executor_activations.active_ids()` has an app that does jobs. One turned on only for live conversations does not count, and when no installed CLI app that does jobs is detected (for instance when only a live-only app is installed), the step does not apply |
 | `install` | `installed.list()` has an entry with `state: "ok"` (an installed office area or package counts) |
 | `try_mock` | A `completed` run created by this process, in Mock, whose document renders |
-| `connect` | `connections.list()` has an available row that is not a stand-in (only the rows are read, never a token) |
-| `activate` | `executor_activations.active_ids()` is not empty |
 | `real_run` | A `completed` run created by this process with real models, whose document renders |
 
+- **Who can work now (UX-T38).** `who_can_work` travels apart from the steps, because a done step stays done and an
+  app can be paused later. It is computed on each answer and never saved: `ready` (an active app or CLI recipe that
+  does jobs, an app enabled by hand in `catalog/models.yaml`, or an available model row), `paused` (nobody is ready,
+  an activation is paused, and no app is active for live conversations), `none` (nobody, including when an app is only
+  active for live conversations) or `unknown` (the connections could not be read or are not yet measured). It reads
+  only the saved activations, the catalog executor status and the connection rows (for models); it searches for
+  nothing, turns nothing on and spends no quota.
 - **Only the runs of this process count.** `try_mock` and `real_run` look at `completed` runs whose `created_at` is not
   before the start of the process (`FirstRunServices.started_at`), and at the mode of the process
   (`settings.mock_mode`). A Mock run never marks `real_run`.
@@ -1786,17 +1813,29 @@ missing steps, each with its first action (the same model, the same confirmation
 screen stays in Ctrl+K and at `#start`. «Tiempos» (the technical times with «Copiar») is drawn in advanced mode only.
 Done steps never come back: the server keeps them, and the screen reads `pending` and `steps`.
 
+While `who_can_work` is `none`, the «Primeros pasos» card shows one step, «Elige quién va a trabajar contigo», with a link
+to «Apps y modelos»: «Buscar apps» until the person allows the search, «Activar una app» when one that does jobs was
+found, «Conectar una app» otherwise. While it is `paused`, the card says «Tus apps están en pausa» with «Revisar y
+activar» linking to «Apps y modelos», also when no step is missing. Chats, documents, settings and help stay open in
+both cases, and the other steps stay in «Ver todos los pasos» (`#start`). `ready`, `unknown` and an answer without the
+field change nothing.
+
+In simple mode the texts say «modo de prueba» («Hacer una prueba», «Volver al modo de prueba»); advanced mode keeps
+«Mock» («Probar en Mock», «Volver a Mock»).
+
 | Step | Actions |
 | --- | --- |
-| `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Crear o importar una oficina» (link to `#offices`) |
-| `try_mock` | «Probar en Mock» (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en el hilo» |
 | `connect` | «Conectar una app» (link to «Apps y modelos») |
-| `activate` | «Activar una app» (link to «Apps y modelos»; the activation itself is there, never here) |
+| `activate` | «Activar una app» (link to «Apps y modelos»; the activation itself is there, never here), only when the step applies |
+| `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Crear o importar una oficina» (link to `#offices`) |
+| `try_mock` | «Hacer una prueba» in simple mode / «Probar en Mock» in advanced mode (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en el hilo» |
 | `real_run` | «Pasar a modelos reales», only with `offer_real`; then «Correr con tus datos» (link to `#new`) |
 
 - **«Pasar a modelos reales»** first shows the fixed note «Los modelos reales pueden costar dinero o usar tu cuota.
-  Puedes volver a Mock aquí mismo» and waits for a second click. It then posts `{"models": "real"}` and shows the
-  server's text («Close this window and reopen the Iniciar launcher»). «Volver a Mock» posts `{"models": "mock"}`.
+  Puedes volver al modo de prueba después, en «Primeros pasos».» in simple mode («Puedes volver a Mock aquí mismo» in
+  advanced mode) and waits for a second click. It then posts `{"models": "real"}` and shows the
+  server's text («Close this window and reopen the Iniciar launcher»). «Volver al modo de prueba» («Volver a Mock» in
+  advanced mode) posts `{"models": "mock"}`.
 - **Tiempos** (advanced mode only, UX-T06) shows `times_text` as plain text, and «Copiar» writes exactly that text to the clipboard. It is the only
   «Copiar» of the screen, and it copies the hours, never a setting.
 - **Refresh.** The screen asks again every 4 seconds while it is open and when it is opened again. It never sends a

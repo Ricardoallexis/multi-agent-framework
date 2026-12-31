@@ -332,7 +332,7 @@ same document is available with `--json`. It contains the office id, name and st
 current plan; each area's data class, degraded fixes, state, label and members; labelled office relations; and whether
 the run list was truncated. It deliberately omits machine paths, run inputs and outputs, and step text.
 
-The scene never checks connections: it uses the latest result checked in «Apps y agentes» or the installation detail;
+The scene never checks connections: it uses the latest result checked in «Apps y modelos» or the installation detail;
 without a prior check, it does not mark `requirement_missing`.
 
 Runs in `queued`, `running`, `waiting_human` or `paused` remain visible. Other runs are included only when updated in
