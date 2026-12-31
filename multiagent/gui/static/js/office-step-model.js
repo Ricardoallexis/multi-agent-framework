@@ -50,9 +50,16 @@ export function knownApp({ server, record, entries, wanted = "" }) {
 }
 
 const keyOf = (item) => (item.step_id || "") + "|" + (item.attempt ?? "");
-// Exactly a title and a text, as the server asks of an app: any other shape is reviewed in the usual card, which shows every field.
-const isText = ({ data }) => Boolean(data) && Object.keys(data).length === 2 && typeof data.title === "string" && typeof data.content === "string" && Boolean(data.content.trim());
-const textsOf = (view) => new Map((view?.artifacts || []).filter(isText).map((item) => [keyOf(item), item]));
+// A result that is a text, with a title or without one. Which field is which is said by the server (`text_fields`, from the contract) and
+// never guessed here; exactly `title` and `content` needs nobody to say it. Any other shape is reviewed in the usual card, which shows every field.
+const isPlain = (data) => Object.keys(data).length === 2 && typeof data.title === "string" && typeof data.content === "string";
+function textOf({ data, text_fields: said }) {
+  const fields = !data ? null : said || (isPlain(data) ? { title: "title", content: "content" } : null);
+  const read = (name) => name && typeof data[name] === "string" && data[name].trim() ? data[name] : "";
+  const content = fields && read(fields.content);
+  return content ? { title: read(fields.title), content, data } : null;
+}
+const textsOf = (view) => new Map((view?.artifacts || []).map((item) => [keyOf(item), { stepId: item.step_id, ...textOf(item) }]).filter(([, text]) => text.content));
 
 // A moment of a run is a step and an attempt: the attempts start at 1 again in every step. What a tab kept without the step still counts.
 export const momentOf = (item) => ({ stepId: item?.step_id || "", attempt: item?.attempt ?? null });
@@ -104,7 +111,7 @@ export const endsUntold = ({ record, entry, entries }) => record?.phase === "don
 export function chatItems(entries, view) {
   const texts = textsOf(view);
   const many = new Map();
-  for (const item of texts.values()) many.set(item.step_id, (many.get(item.step_id) || 0) + 1);
+  for (const { stepId } of texts.values()) many.set(stepId, (many.get(stepId) || 0) + 1);
   const seen = new Map();
   const last = stepEntries(entries).at(-1);
   const endsInText = Boolean(last) && texts.has(keyOf(last));   // else the result of the run is another one, and its closing shows it
@@ -122,7 +129,7 @@ export function chatItems(entries, view) {
     } else if (entry.kind === "step" && text) {
       const version = (seen.get(entry.step_id) || 0) + 1;
       seen.set(entry.step_id, version);
-      items.push({ type: "text", key, entry, title: text.data.title, content: text.data.content, version: many.get(entry.step_id) > 1 ? version : 0 });
+      items.push({ type: "text", key, entry, title: text.title, content: text.content, data: text.data, version: many.get(entry.step_id) > 1 ? version : 0 });
     } else if (entry.kind === "waiting" && (entry.reason === "execute_step" || (TEXT_REVIEWS.includes(entry.reason) && text)
       || (REVIEW_REASONS.includes(entry.reason) && !entry.decision))) continue;   // a review that was decided asks for nothing
     else if (entry.kind === "final" && entry.status === "completed" && (endsInText || !view)) continue;
@@ -133,11 +140,14 @@ export function chatItems(entries, view) {
   return items;
 }
 
-// The text of before, handed in again by the person as it was: it stays signed by who wrote it, and the note says who chose it. A
-// text that was pasted has no author this route may name.
-export function earlierBody({ entry, title, content, version }) {
+// What the person copies: the text, after its title when it has one.
+export const copyOf = ({ title, content }) => title ? title + "\n\n" + content : content;
+
+// The text of before, handed in again by the person as it was, with the fields it had: it stays signed by who wrote it, and the note
+// says who chose it. A text that was pasted has no author this route may name.
+export function earlierBody({ entry, data, version }) {
   const { provider = "", model = "" } = entry.executor || {}, appId = appIdOf(entry.executor), count = version || 1;
-  return { raw_response: JSON.stringify({ title, content }), provider: provider && provider !== "external_output" ? provider : "human", model: model || "",
+  return { raw_response: JSON.stringify(data), provider: provider && provider !== "external_output" ? provider : "human", model: model || "",
     notes: appId ? t("thread.office.earlier_note", { count, app: appName(appId) }) : t("thread.office.earlier_note_hand", { count }) };
 }
 

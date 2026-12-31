@@ -13,6 +13,7 @@ file paths are dropped and long strings are cut.
 """
 from __future__ import annotations
 
+from itertools import zip_longest
 from typing import Any, Literal
 
 from fastapi import APIRouter, Query
@@ -352,6 +353,9 @@ def run_view(services, run: dict[str, Any]) -> dict[str, Any]:
                           retry_at=limit_attempt.get("retry_at"), provider=limit_attempt.get("provider"))
              if limit_attempt else None)
     project_id, project_title = _project_of_run(services, run)
+    # OFA-T25: which fields of a result are its title and its text, for the page to draw, copy and give back.
+    office_step = getattr(services, "office_app_step", None)
+    texts = office_step.result_fields(run) if office_step is not None else []
     return {
         "id": run["id"],
         "workflow_id": run["workflow_id"],
@@ -395,8 +399,9 @@ def run_view(services, run: dict[str, Any]) -> dict[str, Any]:
                            "expected_contract": pending["expected_contract"]} if _awaits_human_step(run, pending) else None),
         "history": history,
         "artifacts": [{"step_id": a["step_id"], "attempt": a["attempt"], "kind": a["kind"],
-                       "approved": bool(a["approved"]), "created_at": a["created_at"], "data": a["data"]}
-                      for a in run.get("artifacts", [])],
+                       "approved": bool(a["approved"]), "created_at": a["created_at"], "data": a["data"],
+                       **({"text_fields": fields} if fields else {})}
+                      for a, fields in zip_longest(run.get("artifacts", []), texts)],
         "events": [{"seq": e["seq"], "ts": e["ts"], "type": e["event_type"], "payload": _clean(e["payload"])}
                    for e in events[-EVENTS_SHOWN:]],
         "events_total": len(events),

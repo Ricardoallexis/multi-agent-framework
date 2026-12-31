@@ -12,7 +12,7 @@ import { Help, helpFor } from "./help.js";
 import { Confirm, HumanActions } from "./human-actions.js";
 import { launchWithClick } from "./launch-click.js";
 import { appChoice, isApp, lowQuota, lowQuotaText, whoLabel, whoOf, whoRows } from "./office-chat-model.js";
-import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, appOf, awaitsNews, byPerson, chatItems, earlierBody, elapsedText, endsUntold, isAt, isExample, isPassing, knownApp,
+import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, appOf, awaitsNews, byPerson, chatItems, copyOf, earlierBody, elapsedText, endsUntold, isAt, isExample, isPassing, knownApp,
   lastExecutor, momentOf, officeOf, phaseOf, reasonView, signature } from "./office-step-model.js";
 import { appName } from "./app-names.js";
 import { navigate, officeHref, routeHref } from "./route.js";
@@ -336,7 +336,7 @@ function ChatItem({ item }) {
     <div class="thread-card-head"><strong>${speakerName(item.entry, t("thread.office.coordinator"))}</strong>
       ${isExample(item.entry.executor) && html`<span class="badge mock office-step-example">${t("thread.office.example")}</span>`}
       ${item.version > 0 && html`<span class="muted small">${t("thread.office.version", { count: item.version })}</span>`}</div>
-    <p class="office-step-title">${item.title}</p>
+    ${item.title && html`<p class="office-step-title">${item.title}</p>`}
     <p class="office-step-content">${item.content}</p></li>`;
 }
 
@@ -433,7 +433,7 @@ function OfficeNow({ office }) {
   };
   const keepIt = () => { setOpen(null); setTimeout(() => quiet.current?.focus(), 0); };
   const copy = async () => {
-    try { await navigator.clipboard.writeText(office.text.title + "\n\n" + office.text.content); setOpen({ key, copied: "done" }); }
+    try { await navigator.clipboard.writeText(copyOf(office.text)); setOpen({ key, copied: "done" }); }
     catch (_) { setOpen({ key, copied: "failed" }); }
   };
   const who = signature(area, office.appId);
