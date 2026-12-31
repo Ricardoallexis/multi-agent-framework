@@ -30,6 +30,11 @@ const officePath = (id) => LIST_PATH + "/" + encodeURIComponent(id);
 const scenePath = (id) => officePath(id) + "/scene";
 const requestError = (error, fallbackKey) => (error && error.message) || t(fallbackKey);
 
+// UX-T45: the cards are drawn together, once the two first reads of every office arrived or failed (or this long passed), so none
+// moves while the person aims at another. Until then the last list drawn stays in view, also after a visit to another page.
+const FIRST_READS_MS = 3000;
+let lastDrawn = null;
+
 // The ONE notice of an office: everything that is missing, with a link for each team (nothing approves several at once) and the
 // way to fix each other step. Only the first one is the main button, and only when it is the office's next step.
 function MissingNotice({ status, scope, busy, onImport }) {
@@ -257,6 +262,7 @@ export function OfficesView({ token, route }) {
   const [detailErrors, setDetailErrors] = useState({});
   const [scenes, setScenes] = useState({});
   const [offline, setOffline] = useState({});
+  const [waited, setWaited] = useState(false);
   const [listError, setListError] = useState("");
   const [refreshKey, setRefreshKey] = useState(0);
   // Back from #approvals with a plain import open, the card is there without pressing anything.
@@ -274,39 +280,49 @@ export function OfficesView({ token, route }) {
   useEffect(() => onModeChange(setMode), []);
   useEffect(() => subscribeRegistry(() => setPlanAvailable(isRegisteredView("floor_plan"))), []);
 
+  const readOnce = ({ id }) => (Object.hasOwn(scenes, id) || Object.hasOwn(offline, id))
+    && (Object.hasOwn(details, id) || Object.hasOwn(detailErrors, id));
+  const ready = offices !== null && (waited || offices.every(readOnce));
+  const read = { token, offices, details, detailErrors, scenes, offline };
+  const kept = lastDrawn?.token === token ? lastDrawn : null;
+  const shown = ready ? read : kept || { offices: null };
+  // `token` is not in the list below on purpose: when it changes, these are still the reads of the one before. An empty list is not
+  // kept: it would say «no offices» while the first one, just installed, is being read.
+  useLayoutEffect(() => { if (ready) lastDrawn = offices.length ? read : null; },
+    [ready, offices, details, detailErrors, scenes, offline]);
+
   useEffect(() => {
     let active = true;
+    let timer;
     setOffices(null);
     setDetails({});
     setDetailErrors({});
     setScenes({});
     setOffline({});
+    setWaited(false);
     setListError("");
     async function load() {
-      let rows;
+      let rows = kept?.offices;
       try {
         const answer = await apiGet(LIST_PATH, token);
         rows = Array.isArray(answer?.offices) ? answer.offices : [];
       } catch (error) {
         if (active) setListError(requestError(error, "ext.offices.error.read_list"));
-        return;
+        if (!rows) return;    // the offices in view are read again, so their cards say whether they still answer
       }
       if (!active) return;
       setOffices(rows);
-      if (!rows.length) return;
-      const results = await Promise.all(rows.map(async (office) => {
-        try {
-          return [office.id, await apiGet(officePath(office.id), token), ""];
-        } catch (error) {
-          return [office.id, null, requestError(error, "ext.offices.error.read_office")];
-        }
-      }));
-      if (!active) return;
-      setDetails(Object.fromEntries(results.map(([id, detail]) => [id, detail])));
-      setDetailErrors(Object.fromEntries(results.filter(([, , error]) => error).map(([id, , error]) => [id, error])));
+      timer = setTimeout(() => setWaited(true), FIRST_READS_MS);
+      for (const { id } of rows) {
+        apiGet(officePath(id), token).then(
+          (detail) => { if (active) setDetails((current) => ({ ...current, [id]: detail })); },
+          (error) => {
+            if (active) setDetailErrors((current) => ({ ...current, [id]: requestError(error, "ext.offices.error.read_office") }));
+          });
+      }
     }
     load();
-    return () => { active = false; };
+    return () => { active = false; clearTimeout(timer); };
   }, [token, refreshKey]);
 
   useEffect(() => {
@@ -366,15 +382,15 @@ export function OfficesView({ token, route }) {
     setRefreshKey((current) => current + 1);
   };
   return html`<section class="offices-view" aria-label=${t("ext.offices.title")}>
-    ${mode === "simple" && planAvailable && offices?.length > 0 && html`<nav class="floor-plan-tabs offices-tabs" aria-label=${t("ext.floor_plan.tabs")}>
+    ${mode === "simple" && planAvailable && shown.offices?.length > 0 && html`<nav class="floor-plan-tabs offices-tabs" aria-label=${t("ext.floor_plan.tabs")}>
       <a class="btn floor-plan-tab is-current" href=${routeHref("offices")} aria-current="page" ...${helpFor("offices.tabs", { scope: "tab-list" })}>${t("ext.floor_plan.tab.list")}</a>
-      <a class="btn secondary floor-plan-tab" href=${routeHref("floor_plan", offices[0].id)} ...${helpFor("offices.tabs", { scope: "tab-plan" })}>${t("ext.floor_plan.tab.plan")}</a>
+      <a class="btn secondary floor-plan-tab" href=${routeHref("floor_plan", shown.offices[0].id)} ...${helpFor("offices.tabs", { scope: "tab-plan" })}>${t("ext.floor_plan.tab.plan")}</a>
       <${Help} topic="offices.tabs" compact=${true} scope="tab-list" />
       <${Help} topic="offices.tabs" compact=${true} scope="tab-plan" />
     </nav>`}
     <div class="offices-entries">
       <div class="offices-actions offices-create-entry">
-        <button ref=${createEntry} type="button" class=${"btn" + (offices?.length === 0 && !creating && !importing ? "" : " secondary")} aria-expanded=${creating && !justInstalled ? "true" : "false"}
+        <button ref=${createEntry} type="button" class=${"btn" + (shown.offices?.length === 0 && !creating && !importing ? "" : " secondary")} aria-expanded=${creating && !justInstalled ? "true" : "false"}
           ...${helpFor("offices.create", { scope: "entry" })} onClick=${toggleCreate}>${t("ext.offices.create.button")}</button>
         <${Help} topic="offices.create" compact=${true} scope="entry" />
       </div>
@@ -390,13 +406,13 @@ export function OfficesView({ token, route }) {
     ${importing && html`<${ImportOffice} token=${token} into=${importTarget.into || null}
       reimport=${importTarget.reimport || null} onDone=${finishImport} />`}
     ${listError && html`<p class="message error" role="alert">${listError}</p>`}
-    ${offices === null && !listError && html`<p class="muted" role="status">${t("ext.offices.loading")}</p>`}
-    ${offices && offices.length === 0 && !creating && html`<div class="offices-empty" role="status">
+    ${shown.offices === null && !listError && html`<p class="muted" role="status">${t("ext.offices.loading")}</p>`}
+    ${shown.offices?.length === 0 && !creating && html`<div class="offices-empty" role="status">
       <p>${t("ext.offices.empty")}</p><p>${t("ext.offices.empty_what")}</p></div>`}
-    ${offices && offices.length > 0 && html`<div class="offices-list">
-      ${offices.map((office) => html`<${OfficeCard} key=${office.id} office=${office}
-        detail=${details[office.id]} detailError=${detailErrors[office.id]}
-        scene=${scenes[office.id]} offline=${Boolean(offline[office.id])} token=${token}
+    ${shown.offices?.length > 0 && html`<div class="offices-list">
+      ${shown.offices.map((office) => html`<${OfficeCard} key=${office.id} office=${office}
+        detail=${shown.details[office.id]} detailError=${shown.detailErrors[office.id]}
+        scene=${shown.scenes[office.id]} offline=${Boolean(shown.offline[office.id])} token=${token}
         mode=${mode} quiet=${creating}
         onImport=${startImport} onChanged=${() => setRefreshKey((current) => current + 1)}
         privacyOpenFor=${privacyOpenFor} />`)}
