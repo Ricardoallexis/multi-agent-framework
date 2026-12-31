@@ -364,12 +364,14 @@ class RunServices:
     # --- operations ---------------------------------------------------------
 
     @service_errors
-    def create(self, request: RunRequest | SocialPostRequest, *, bundle: str | None = None) -> dict[str, Any]:
+    def create(self, request: RunRequest | SocialPostRequest, *, bundle: str | None = None,
+               events: tuple[tuple[str, dict[str, Any]], ...] = ()) -> dict[str, Any]:
         """Validate the workflow and queue a run; returns the new (or idempotent) run.
 
         ``bundle`` selects a registered bundle for ``request.workflow_id``.
         A generic request may carry ``task_id``: the task must exist in the system database (a bundle's runs live in
         another one) and the link never changes; usage and telemetry of the run are then counted for that task.
+        ``events`` are saved together with a new run, or not at all; an idempotent run keeps its own.
         Errors: ``not_found`` (workflow, bundle or task), ``invalid_definition``, ``idempotency_conflict``.
         """
         task_id = getattr(request, "task_id", None)
@@ -416,7 +418,7 @@ class RunServices:
         if write_permission_event:
             write_permission_event = runtime.service.store.find_idempotent_run(request) is None
         try:
-            run = runtime.service.create_run(request, team_binding=team_binding)
+            run = runtime.service.create_run(request, team_binding=team_binding, events=events)
         except ValueError as exc:
             if isinstance(exc, FunctionStepRequestError):
                 raise

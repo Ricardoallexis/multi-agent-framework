@@ -685,10 +685,8 @@ def build_router(services) -> APIRouter:
         kept = services.office_texts.take(
             body.bundle, [(item.name, item.text) for item in body.texts], inputs=body.inputs, sensitive=body.sensitive,
             by_hand=ExecutionMode.HUMAN_GUIDED in (body.execution_mode, *body.step_modes.values())) if body.texts else []
-        run = services.runs.create(request, bundle=body.bundle)
-        if kept or services.office_texts.names(run):
-            services.office_texts.link(run["id"], kept)
-            run = services.runs.get(run["id"])
+        run = services.runs.create(request, bundle=body.bundle, events=services.office_texts.events(kept))
+        services.office_texts.same(run, kept)
         if body.folder_id is not None:
             _link_project_folder(services, run["id"], body.folder_id)
         return run_view(services, run)

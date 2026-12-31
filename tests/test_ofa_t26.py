@@ -329,6 +329,32 @@ def test_the_same_click_sent_twice_is_one_job_with_its_texts_once(world):
     assert other.status_code == 409 and other.json()["detail"]["code"] == "idempotency_conflict"
 
 
+def test_a_job_is_never_saved_without_its_texts_even_when_the_program_stops_right_after(world, monkeypatch):
+    texts, create = [{"name": "carta.txt", "text": "Hola"}], world.services.runs.create
+
+    def stops(*args, **more):
+        create(*args, **more)
+        raise RuntimeError("the program stopped")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(world.services.runs, "create", stops)
+        with pytest.raises(RuntimeError, match="stopped"):
+            ask(world, texts)
+    [run] = world.services.runs.list()
+    assert [event["payload"]["texts"][0]["name"] for event in world.services.runs.get(run["id"])["events"]
+            if event["event_type"] == "office_texts_added"] == ["carta.txt"]
+    assert ask(world, texts).json()["id"] == run["id"]
+    assert quoted(sent(world, turn(world.services, run["id"])), "carta.txt") == "Hola"
+
+
+def test_a_job_that_started_without_texts_does_not_get_them_later(world):
+    first = ask(world, [])
+    again = ask(world, [{"name": "carta.txt", "text": "Hola"}])
+    assert first.status_code == 202 and again.status_code == 409 and again.json()["detail"]["code"] == "idempotency_conflict"
+    assert "office_texts" not in world.client.get(f"/gui/api/runs/{first.json()['id']}", headers=world.headers).json()
+    assert "PERSON_TEXTS" not in sent(world, turn(world.services, first.json()["id"]))
+
+
 # --- later versions, a restart, another job -------------------------------------------------------------------------------------
 
 def test_a_change_sends_the_same_texts_again_without_choosing_them_again(world):

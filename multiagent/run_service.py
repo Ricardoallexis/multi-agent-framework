@@ -41,11 +41,13 @@ class RunService:
         return self.create_run(request)
 
     def create_run(self, request: RunRequest | SocialPostRequest, *,
-                   team_binding: dict[str, Any] | None = None) -> dict[str, Any]:
+                   team_binding: dict[str, Any] | None = None,
+                   events: tuple[tuple[str, dict[str, Any]], ...] = ()) -> dict[str, Any]:
         """Validate and persist a named workflow, preserving social request compatibility.
 
         ``team_binding`` is the ``team_version_bound`` payload of a bundle's approved team (``services.runs``): the
-        roles the steps name are checked against it, and it is stored with the run in the same transaction."""
+        roles the steps name are checked against it, and it is stored with the run in the same transaction, as are
+        ``events`` (``(event_type, payload)``), which a run that already existed does not get."""
         existing = self.store.find_idempotent_run(request)
         if existing is not None:
             return existing
@@ -63,7 +65,8 @@ class RunService:
             skills_dir=getattr(getattr(self.engine, "prompts", None), "skills_dir", None))
         if getattr(request, "routing_preferences", None):
             validate_run_preferences(self.engine, request, definition)
-        events = ((TEAM_VERSION_BOUND, team_binding),) if team_binding is not None else ()
+        if team_binding is not None:
+            events = ((TEAM_VERSION_BOUND, team_binding), *events)
         run_mode = getattr(request, "operating_mode", None)
         team_mode = (team_binding or {}).get("team", {}).get("mode")
         if run_mode is not None or team_mode is not None:

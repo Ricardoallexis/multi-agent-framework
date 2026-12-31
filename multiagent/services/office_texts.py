@@ -17,7 +17,6 @@ import zipfile
 import zlib
 from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
-from threading import Lock
 from typing import Any
 from xml.parsers import expat
 
@@ -259,7 +258,6 @@ class OfficeTextsServices:
 
     def __init__(self, services: Any) -> None:
         self._services = services
-        self._lock = Lock()
 
     # --- which area can take them ---------------------------------------------------------------------------------------
 
@@ -332,14 +330,14 @@ class OfficeTextsServices:
             kept.append({"name": name, "sha256": blob["sha256"], "chars": len(text)})
         return kept
 
-    def link(self, run_id: str, kept: list[dict[str, Any]]) -> None:
-        """Write down once which texts this job has. The same click sent twice is the same job with the same texts."""
-        with self._lock:
-            before = self._of(self._services.runs.get(run_id))
-            if before is None and kept:
-                self._services.runs._find(run_id).store.db.log_event(run_id, EVENT, {"texts": kept})
-            elif (before or []) != kept:
-                raise ServiceError(IDEMPOTENCY_CONFLICT, "This job was started with other texts", status=409, details={"run_id": run_id})
+    def events(self, kept: list[dict[str, Any]]) -> tuple[tuple[str, dict[str, Any]], ...]:
+        """What says which texts a new job has. It is saved with the job itself, so no job is ever left without them."""
+        return ((EVENT, {"texts": kept}),) if kept else ()
+
+    def same(self, run: Mapping[str, Any], kept: list[dict[str, Any]]) -> None:
+        """The same click sent twice is the same job; with other texts it is refused, because that job keeps its own."""
+        if (self._of(run) or []) != kept:
+            raise ServiceError(IDEMPOTENCY_CONFLICT, "This job was started with other texts", status=409, details={"run_id": run["id"]})
 
     # --- while the job lives ------------------------------------------------------------------------------------------------
 
