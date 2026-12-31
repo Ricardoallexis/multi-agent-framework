@@ -307,3 +307,38 @@ def test_view_is_wired_and_plain_text():
     assert "add_package_routes(api, services)" in gui_init
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     assert "/* PAQ-T02 */" in css and ".package-row.degraded" in css and "style=" not in read("packages.js")
+
+
+@needs_node
+def test_error_messages_follow_language_switch():
+    out = run_node("""
+      import { setLanguage } from "./js/i18n.js";
+      import { packageErrorText } from %s;
+      const sample = () => ({
+        code: packageErrorText({ details: { reason: "advanced_mode_required", action: "install_code" } }),
+        actionOther: packageErrorText({ details: { reason: "advanced_mode_required", action: "other" } }),
+        unsafe: packageErrorText({ details: { reason: "zip_unsafe_entry" } }),
+        big: packageErrorText({ status: 413, details: {} }),
+        fallback: packageErrorText(new Error("x")),
+      });
+      setLanguage("es");
+      const es = sample();
+      setLanguage("en");
+      const en = sample();
+      setLanguage("es");
+      const esAgain = sample();
+      console.log(JSON.stringify({ es, en, esAgain }));
+    """ % uri("packages-model.js"))
+    assert "modo avanzado" in out["es"]["code"]
+    assert "modo avanzado" in out["es"]["actionOther"]
+    assert "ruta" in out["es"]["unsafe"]
+    assert "demasiado grande" in out["es"]["big"]
+    assert "No se pudo completar" in out["es"]["fallback"]
+
+    assert "advanced mode" in out["en"]["code"]
+    assert "advanced mode" in out["en"]["actionOther"]
+    assert "disallowed path" in out["en"]["unsafe"]
+    assert "too large" in out["en"]["big"]
+    assert "Could not complete" in out["en"]["fallback"]
+
+    assert out["esAgain"] == out["es"]

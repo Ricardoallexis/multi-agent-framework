@@ -168,22 +168,110 @@ def test_dictionary_has_english_and_spanish_for_the_same_keys_and_help_in_spanis
 def test_texts_follow_the_language_and_keep_their_data():
     script = f"""
       import {uri("i18n.js")};
+      import {{ HELP }} from {uri("help.js")};
       import {{ t }} from {json.dumps((STATIC_DIR / "js" / "i18n.js").as_uri())};
       const m = await import({uri("model.js")});
       const note = m.effectNote({{ selection: "auto", mode: "eco", margin: 3 }});
       console.log(JSON.stringify({{
         eco: t(note.key, note.params), name: t("ext.concurrency.mode.performance"),
         limit: t("ext.concurrency.limit.link"), budget: t("ext.concurrency.budget.change"),
+        limitRule: t("ext.concurrency.limit.rule"),
+        limitHelpEs: t("help.concurrency.limit_link"),
+        budgetHelpEs: t("help.concurrency.budget_link"),
+        limitHelpEn: HELP["concurrency.limit_link"],
+        budgetHelpEn: HELP["concurrency.budget_link"],
         now: t("ext.concurrency.now.quota_window", {{ limit: 2, app: "Codex", window: "5-hour", margin: 10 }}),
+        warnings: ["performance", "maximum"].flatMap((mode) => ["named", "generic"].map((kind) =>
+          t("ext.concurrency.warning." + mode + "." + kind, {{ app: "Codex", window: "5-hour" }}))),
       }}));
     """
     es = run_node(script)
     assert es["eco"].startswith("Eco (margen 3 %)") and es["name"] == "Rendimiento"
     assert es["limit"] == "Qué pasa al llegar al límite" and es["budget"] == "Cambiar en Uso"
     assert "Como máximo 2 a la vez" in es["now"] and "Codex" in es["now"]
+    assert "Continuidad" in es["limitRule"] and "pregunte siempre" in es["limitRule"]
+    assert "nada cambia de modelo" not in es["limitRule"] and "sin preguntarte" in es["limitRule"]
+    assert all("Continuidad" in text and "se te pregunta" not in text for text in es["warnings"]), es["warnings"]
+    es_limit_help = " ".join([es["limitHelpEs"]["hint"], *es["limitHelpEs"]["more"]])
+    assert "Continuidad" in es_limit_help and "pregunte siempre" in es_limit_help
+    assert "nada cambia solo" not in es_limit_help
+    es_budget_help = " ".join([es["budgetHelpEs"]["hint"], *es["budgetHelpEs"]["more"]])
+    assert "editar" in es_budget_help and "Hasta que Uso permita editarlo" not in es_budget_help
+
     en = run_node(script, ENGLISH_NAVIGATOR)
     assert en["eco"].startswith("Eco (margin 3 %)") and en["name"] == "Performance"
     assert en["limit"] == "What happens at the limit" and en["budget"] == "Change in Usage"
+    assert "Continuity" in en["limitRule"] and "always ask" in en["limitRule"]
+    assert "nothing changes model, app or quota pool by itself" not in en["limitRule"] and "without asking" in en["limitRule"]
+    assert all("Continuity" in text and "you are asked" not in text for text in en["warnings"]), en["warnings"]
+    en_limit_help = " ".join([en["limitHelpEn"]["hint"], *en["limitHelpEn"]["more"]])
+    assert "Continuity" in en_limit_help and "always ask" in en_limit_help
+    assert "nothing changes by itself" not in en_limit_help
+    en_budget_help = " ".join([en["budgetHelpEn"]["hint"], *en["budgetHelpEn"]["more"]])
+    assert "edit" in en_budget_help and "Until Usage lets you edit it" not in en_budget_help
+
+
+@needs_node
+def test_card_reads_settings_budget_and_handles_empty_or_failed_read(tmp_path):
+    module = card_module(tmp_path)
+
+    def mount_with(budget_status: int, budget_payload: dict):
+        return run_node(f"""
+          {HARNESS}
+          globalThis.fetch = async (url, options = {{}}) => {{
+            const reply = (status, payload) => ({{ ok: status < 400, status, json: async () => payload }});
+            if (url === "/gui/api/settings/concurrency") return reply(200, {json.dumps(CONFIG)});
+            if (url === "/gui/api/settings") return reply(200, {{ model_levels: {{}} }});
+            if (url === "/gui/api/usage/costs") return reply(200, {{}});
+            if (url === "/gui/api/settings/budget") return reply({budget_status}, {json.dumps(budget_payload)});
+            return reply(404, {{ detail: "unknown" }});
+          }};
+          globalThis.__mode = "advanced";
+          globalThis.__effects = true;
+          globalThis.sessionStorage = {{ getItem: () => "tok", setItem: () => {{}} }};
+          const mod = await import({json.dumps(module.as_uri())});
+          view = mod.ConcurrencyView; viewProps = {{ token: "tok" }};
+          let out = await settle();
+          console.log(JSON.stringify({{ text: allText(out) }}));
+        """)
+
+    single = mount_with(200, {
+        "source": "gui",
+        "providers": {"openai": {"amount": 50, "mode": "warn"}},
+        "budgets": [{"id": "gui.openai", "scope": "month", "currency": "USD", "amount": 50, "mode": "warn", "provider": "openai"}],
+    })
+    assert "openai (50 USD al mes)" in single["text"]      # the budget of one provider is not the budget of all of them
+
+    multiple = mount_with(200, {
+        "source": "gui",
+        "providers": {"gemini": {"amount": 20, "mode": "warn"}, "openai": {"amount": 50, "mode": "cut"}},
+        "budgets": [
+            {"id": "gui.gemini", "scope": "month", "currency": "USD", "amount": 20, "mode": "warn", "provider": "gemini"},
+            {"id": "gui.openai", "scope": "month", "currency": "USD", "amount": 50, "mode": "cut", "provider": "openai"},
+        ],
+    })
+    assert "gemini (20 USD al mes), openai (50 USD al mes)" in multiple["text"]
+
+    # 0 is «do not spend», not «no budget»; and a monthly budget does not hide the ones of another kind.
+    zero = mount_with(200, {"budgets": [{"id": "gui.openai", "scope": "month", "currency": "USD", "amount": 0, "provider": "openai"}]})
+    assert "openai (0 USD al mes)" in zero["text"] and "Sin presupuesto." not in zero["text"]
+    mixed = mount_with(200, {"source": "environment", "providers": {}, "budgets": [
+        {"id": "all", "scope": "month", "project": None, "currency": "USD", "amount": 40, "mode": "warn", "provider": None},
+        {"id": "web", "scope": "project", "project": "web", "currency": "EUR", "amount": 15.5, "mode": "cut", "provider": None},
+        {"id": "each", "scope": "run", "project": None, "currency": "USD", "amount": 2, "mode": "cut", "provider": None},
+    ]})
+    assert "40 USD al mes, web (15.5 EUR en total), 2 USD por ejecución" in mixed["text"]
+
+    empty = mount_with(200, {"source": "default", "providers": {}, "budgets": []})
+    assert "Sin presupuesto." in empty["text"]
+
+    for unreadable in ({}, {"budgets": [{"id": "x", "scope": "month", "currency": "USD", "amount": None}]}):
+        text = mount_with(200, unreadable)["text"]
+        assert "USD" not in text and "Sin presupuesto." not in text and "No se pudo leer el presupuesto" in text
+
+    failed = mount_with(500, {"detail": {"message": "boom"}})
+    assert "USD" not in failed["text"] and "50" not in failed["text"] and "Sin presupuesto." not in failed["text"]
+    assert "Uso" in failed["text"]
 
 
 # --- the rendered card: no budget field, the two links to Usage, nothing written by loading -----------------------------------
@@ -298,7 +386,7 @@ globalThis.fetch = async (url, options = {}) => {
   const reply = (status, payload) => ({ ok: status < 400, status, json: async () => payload });
   if (method === "GET" && url === "/gui/api/settings/concurrency") return globalThis.__failLoad ? reply(500, { detail: { message: "boom" } }) : reply(200, config);
   if (method === "GET" && url === "/gui/api/settings") return reply(200, { model_levels: {} });
-  if (method === "GET" && url === "/gui/api/usage/costs") return reply(200, {});
+  if (method === "GET" && url === "/gui/api/settings/budget") return reply(200, { budgets: [] });
   if (method === "PUT" && url === "/gui/api/settings/concurrency") {
     if (globalThis.__failSave) return reply(422, { detail: { code: "invalid_request", message: "no way" } });
     config = { ...config, ...JSON.parse(options.body) };
@@ -398,7 +486,7 @@ def test_loading_only_reads_and_save_sends_one_minimal_put(tmp_path):
       console.log(JSON.stringify({ afterLoad, before, ready, puts: calls.filter((c) => c.method === "PUT"), total: calls.length,
         saved: allText(out).includes("Guardado."), after: button(out, "Guardar").props.disabled }));
     """)
-    assert result["afterLoad"] == ["GET /gui/api/settings/concurrency", "GET /gui/api/settings", "GET /gui/api/usage/costs"]
+    assert result["afterLoad"] == ["GET /gui/api/settings/concurrency", "GET /gui/api/settings", "GET /gui/api/settings/budget"]
     assert result["before"] is True and result["ready"] is False
     assert result["puts"] == [{"method": "PUT", "url": "/gui/api/settings/concurrency", "body": {"mode": "eco"}}]
     assert result["total"] == 4 and result["saved"] is True and result["after"] is True
@@ -509,7 +597,7 @@ def test_the_card_never_names_a_budget_write_nor_a_setting_of_continuity():
     index = (EXT / "index.js").read_text(encoding="utf-8")
     assert index.count('href="#usage"') == 2
     assert not re.search(r"<input[^>]*budget", index, re.I)
-    assert "/gui/api/usage/costs" in index and "usage.js" not in index
+    assert "/gui/api/settings/budget" in index and "usage.js" not in index
 
 
 def test_the_apps_screen_only_gets_a_link_to_the_card_and_the_card_is_a_registered_view():

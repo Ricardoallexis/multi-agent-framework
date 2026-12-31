@@ -7,11 +7,11 @@
 export const HELP = {
   "sessions.list": {
     "title": "All sessions",
-    "hint": "Claude, Codex, and Copilot sessions and framework runs, newest first.",
+    "hint": "Claude, Codex, Copilot, and Antigravity sessions and framework runs, newest first.",
     "more": [
       "This view only reads sessions. It does not change or delete them.",
       "Only the folders you allow are read.",
-      "Open a row to see the full conversation and follow new messages."
+      "Open a row to see the full conversation and follow new messages. Antigravity rows show general details only."
     ]
   },
   "sessions.refresh": {
@@ -26,7 +26,7 @@ export const HELP = {
     "title": "Session source",
     "hint": "The tool that created the session.",
     "more": [
-      "Claude, Codex, and Copilot are the tools where you opened a session. Framework means a run in this program.",
+      "Claude, Codex, Copilot, and Antigravity are the apps where you opened a session. Antigravity shows general details only. Framework means a run in this program.",
       "All does not filter by source.",
       "The filter applies as soon as you choose an option."
     ]

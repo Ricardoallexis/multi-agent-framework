@@ -170,3 +170,133 @@ def test_simple_usage_has_no_primary_buttons_in_edge(node_root, tmp_path):
         .filter((node) => !node.classList.contains('secondary') && !node.classList.contains('text')).length)()`));
     """
     assert run_edge(body, tmp_path) == [0]
+
+
+@needs_node
+def test_overlapping_usage_refreshes_ignore_stale_success_and_stale_error(node_root):
+    out = run_node(node_root, DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import("./js/gui-mode.js");
+      const { setLanguage } = await import("./js/i18n.js");
+      const { render, html } = await import("./vendor/htm-preact-standalone.module.js");
+      const { Usage } = await import("./js/usage.js");
+      const ok = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      const plansOf = (pct) => ({ generated_at: new Date().toISOString(), apps: [
+        { app: "codex", status: "ok", windows: [{ window: "weekly", state: "current", used_percent: pct }] },
+      ] });
+      const deferred = () => {
+        let resolve, reject;
+        const promise = new Promise((res, rej) => { resolve = res; reject = rej; });
+        return { promise, resolve, reject };
+      };
+      const queue = [
+        () => Promise.resolve(ok(plansOf(10))),
+      ];
+      globalThis.fetch = async (path) => {
+        if (path === "/gui/api/usage/plans") return queue.shift()();
+        return ok({});
+      };
+      setCurrentMode("simple");
+      setLanguage("en");
+      location._hash = "#usage";
+      const root = document.createElement("div");
+      render(html`<${Usage} token="fake" />`, root);
+      await waitUntil(() => root.textContent.includes("10 % used"), 5000, "initial render");
+
+      const reload = () => allElements(root).find((node) => node.localName === "button" && node.getAttribute("class")?.includes("usage-reload"));
+      const d2 = deferred();
+      queue.push(() => d2.promise);
+      queue.push(() => Promise.resolve(ok(plansOf(80))));
+      reload().emit("click");
+      reload().emit("click");
+      await waitUntil(() => root.textContent.includes("80 % used"), 5000, "newer success");
+      d2.resolve(ok(plansOf(15)));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const afterStaleSuccess = {
+        text: root.textContent,
+        errors: allElements(root).filter((node) => node.getAttribute("role") === "alert").map((node) => node.textContent),
+      };
+
+      const d4 = deferred();
+      queue.push(() => d4.promise);
+      queue.push(() => Promise.resolve(ok(plansOf(92))));
+      reload().emit("click");
+      reload().emit("click");
+      await waitUntil(() => root.textContent.includes("92 % used"), 5000, "second newer success");
+      d4.reject(new Error("stale failure"));
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      const afterStaleError = {
+        text: root.textContent,
+        errors: allElements(root).filter((node) => node.getAttribute("role") === "alert").map((node) => node.textContent),
+      };
+
+      render(null, root);
+      console.log(JSON.stringify({ afterStaleSuccess, afterStaleError }));
+    """)
+    assert "80 % used" in out["afterStaleSuccess"]["text"]
+    assert "15 % used" not in out["afterStaleSuccess"]["text"]
+    assert out["afterStaleSuccess"]["errors"] == []
+    assert "92 % used" in out["afterStaleError"]["text"]
+    assert out["afterStaleError"]["errors"] == []
+
+
+@needs_node
+def test_a_superseded_usage_reading_never_leaves_the_page_loading_or_the_button_disabled(node_root):
+    """A new token starts a new reading while the first one is still open: only the last one decides what the page shows."""
+    out = run_node(node_root, DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import("./js/gui-mode.js");
+      const { setLanguage } = await import("./js/i18n.js");
+      const { render, html } = await import("./vendor/htm-preact-standalone.module.js");
+      const { Usage } = await import("./js/usage.js");
+      const ok = (payload) => ({ ok: true, status: 200, json: async () => payload });
+      const plansOf = (pct) => ({ generated_at: new Date().toISOString(), apps: [
+        { app: "codex", status: "ok", windows: [{ window: "weekly", state: "current", used_percent: pct }] },
+      ] });
+      const open = [];
+      globalThis.fetch = (path) => path === "/gui/api/usage/plans"
+        ? new Promise((resolve, reject) => { open.push({ resolve, reject }); }) : Promise.resolve(ok({}));
+      setCurrentMode("advanced");
+      setLanguage("en");
+      location._hash = "#usage";
+      const root = document.createElement("div");
+      const show = (token) => render(html`<${Usage} token=${token} />`, root);
+      const pause = () => new Promise((resolve) => setTimeout(resolve, 40));
+      const seen = () => {
+        const group = allElements(root).find((node) => node.getAttribute("class") === "usage-refresh-control");
+        const button = allElements(group).find((node) => node.localName === "button");
+        return { text: root.textContent, label: button.textContent, disabled: Boolean(button.disabled) || button.getAttribute("disabled") !== null };
+      };
+      const { t } = await import("./js/i18n.js");
+      const words = { loading: t("usage.loading"), refresh: t("usage.refresh") };
+
+      show("a");
+      await waitUntil(() => open.length === 1, 5000, "first reading");
+      show("b");
+      await waitUntil(() => open.length === 2, 5000, "second reading");
+      open[0].resolve(ok(plansOf(15)));
+      await pause();
+      const oldFirst = seen();                       // the old answer came first: the page still waits for the new one
+      open[1].resolve(ok(plansOf(80)));
+      await waitUntil(() => root.textContent.includes("80"), 5000, "the new reading");
+      await pause();
+      const newDone = seen();
+
+      show("c");
+      await waitUntil(() => open.length === 3, 5000, "third reading");
+      show("d");
+      await waitUntil(() => open.length === 4, 5000, "fourth reading");
+      open[3].resolve(ok(plansOf(92)));
+      await waitUntil(() => root.textContent.includes("92"), 5000, "the last reading");
+      await pause();
+      const oldNeverAnswered = seen();               // the third one never answers and nobody waits for it
+      open[2].reject(new Error("late"));
+      await pause();
+      const oldFailedLate = seen();
+      render(null, root);
+      console.log(JSON.stringify({ words, oldFirst, newDone, oldNeverAnswered, oldFailedLate }));
+    """)
+    words = out["words"]
+    assert words["loading"] in out["oldFirst"]["text"] and out["oldFirst"]["disabled"] is True, out["oldFirst"]
+    for name in ("newDone", "oldNeverAnswered", "oldFailedLate"):
+        seen = out[name]
+        assert words["loading"] not in seen["text"] and seen["disabled"] is False and seen["label"] == words["refresh"], (name, seen)
+    assert out["oldFailedLate"]["text"] == out["oldNeverAnswered"]["text"]

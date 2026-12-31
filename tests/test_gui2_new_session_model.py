@@ -652,3 +652,22 @@ def test_single_session_status_help_has_a_visible_label():
     """GUI test 2026-11-20: 98bec8d labelled the orchestrator's status «?», but single session kept its own lone «?»."""
     chat = source("new-session.js")
     assert 'Estado de Gemini y Copilot <${Help} topic="chat.connection_checks"' in chat
+
+
+def test_connection_checks_help_covers_live_and_saved_copilot_quota_in_both_languages():
+    import json
+    import re
+    from multiagent.gui import STATIC_DIR
+
+    en_source = (STATIC_DIR / "js" / "help-text-shell.js").read_text(encoding="utf-8")
+    es_source = (STATIC_DIR / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")
+    en_help = json.loads(re.search(r'^  "chat\.connection_checks": (\{.*?^  \}),$', en_source, re.S | re.M)[1])
+    es_help = json.loads(re.search(r'^  "help\.chat\.connection_checks": (\{.*?^  \}),$', es_source, re.S | re.M)[1])
+
+    en_text = " ".join([en_help["title"], en_help["hint"], *en_help["more"]]).lower()
+    es_text = " ".join([es_help["title"], es_help["hint"], *es_help["more"]]).lower()
+
+    assert "live" in en_text and ("saved" in en_text or "cache" in en_text)
+    assert "only while its local cache" not in en_text and "cannot be chosen" in en_text
+    assert "en vivo" in es_text and ("copia" in es_text or "caché" in es_text)
+    assert "solo es elegible cuando su caché local" not in es_text and "no se puede elegir" in es_text

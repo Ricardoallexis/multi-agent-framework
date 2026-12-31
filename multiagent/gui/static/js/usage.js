@@ -1,7 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Usage view: presents local measurements from the usage API as untrusted text.
-import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
+import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPut } from "./api.js";
 import { Help, helpFor } from "./help.js";
 import { t, currentLanguage } from "./i18n.js";
@@ -391,7 +391,10 @@ export function Usage({ token }) {
   const [mode, setMode] = useState(currentMode);
   useEffect(() => onModeChange(setMode), []);
   const [refreshing, setRefreshing] = useState(false);
+  const latestRefresh = useRef(0);
   async function refresh() {
+    const requestId = latestRefresh.current + 1;
+    latestRefresh.current = requestId;
     setRefreshing(true);
     const now = new Date();
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).toISOString();
@@ -403,15 +406,24 @@ export function Usage({ token }) {
       apiGet("/gui/api/usage/tokens?since=" + encodeURIComponent(weekStart) + "&until=" + encodeURIComponent(until), token),
       apiGet("/gui/api/usage/costs", token),
     ]);
-    const previous = data;
-    const value = (index, key) => requests[index].status === "fulfilled" ? requests[index].value : previous[key];
-    setData({
-      loading: false, plans: value(0, "plans"), today: value(1, "today"), week: value(2, "week"), costs: value(3, "costs"),
-      errors: requests.map((result, index) => result.status === "rejected" ? [t("usage.plans_error_name"), t("usage.today_tokens"), t("usage.week_tokens"), t("usage.costs_error_name")][index] : null).filter(Boolean),
-    });
+    if (requestId !== latestRefresh.current) return;
+    const value = (previous, index, key) => requests[index].status === "fulfilled" ? requests[index].value : previous[key];
+    setData((previous) => ({
+      loading: false,
+      plans: value(previous, 0, "plans"),
+      today: value(previous, 1, "today"),
+      week: value(previous, 2, "week"),
+      costs: value(previous, 3, "costs"),
+      errors: requests.map((result, index) => result.status === "rejected"
+        ? [t("usage.plans_error_name"), t("usage.today_tokens"), t("usage.week_tokens"), t("usage.costs_error_name")][index]
+        : null).filter(Boolean),
+    }));
     setRefreshing(false);
   }
-  useEffect(() => { refresh(); }, [token]);
+  useEffect(() => {
+    refresh();
+    return () => { latestRefresh.current += 1; };
+  }, [token]);
   const extra = registeredUsageSections();   // tabs that extensions add (CNT-T06); none unless one registered
   const tabs = [
     { id: "plans", label: t("usage.plans_tab") }, { id: "global", label: t("usage.global_tab") }, { id: "costs", label: t("usage.costs_heading") },

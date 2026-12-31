@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Entry module of the extension «concurrency» (PAR-T04): the card «Jobs at once» (#concurrency, and the second tab of «Usage»), reached from «Apps y agentes».
 // It reads GET /gui/api/settings/concurrency (the cap in force and why), GET /gui/api/settings (the levels already confirmed)
-// and GET /gui/api/usage/costs (the budget line, read only). It writes only PUT /gui/api/settings/concurrency, and only
+// and GET /gui/api/settings/budget (the budget line, read only). It writes only PUT /gui/api/settings/concurrency, and only
 // when the person presses «Guardar»: never when it loads. Money and what happens at a limit are changed in «Uso» (#usage);
 // this card shows and links them, it has no budget field. The cap itself is the server's calculation: the card never computes it.
 import "./i18n.js";
@@ -52,12 +52,13 @@ async function putConcurrency(token, body) {
 const appName = (id) => (APPS.includes(id) ? t("ext.concurrency.app." + id) : String(id || ""));
 const windowName = (id) => (KNOWN_WINDOWS.includes(id) ? t("ext.concurrency.window." + id) : String(id || ""));
 
-// A note from model.js is {key, params}; the names of apps and windows are translated here.
+// A note from model.js is {key, params}; the names of apps and windows are translated here, and so is a list of notes (`items`).
 function noteText(note) {
   if (!note) return "";
   const params = { ...note.params };
   if ("app" in params) params.app = appName(params.app);
   if ("window" in params) params.window = windowName(params.window);
+  if (Array.isArray(params.items)) params.items = params.items.map((item) => (item.name ? `${item.name} (${noteText(item)})` : noteText(item))).join(", ");
   return t(note.key, params);
 }
 
@@ -182,7 +183,7 @@ export function ConcurrencyView({ token }) {
   const [config, setConfig] = useState(null);
   const [draft, setDraft] = useState(null);
   const [levels, setLevels] = useState([]);
-  const [costs, setCosts] = useState(null);
+  const [budget, setBudget] = useState(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -196,10 +197,10 @@ export function ConcurrencyView({ token }) {
     setLoadError(null);
     setSaveError(null);
     setSaved(false);
-    const [configRes, settingsRes, costsRes] = await Promise.allSettled([
+    const [configRes, settingsRes, budgetRes] = await Promise.allSettled([
       apiGet(CONCURRENCY_PATH, token),
       apiGet("/gui/api/settings", token),
-      apiGet("/gui/api/usage/costs", token),
+      apiGet("/gui/api/settings/budget", token),
     ]);
     if (configRes.status === "fulfilled") {
       setConfig(configRes.value);
@@ -208,7 +209,7 @@ export function ConcurrencyView({ token }) {
       setLoadError(configRes.reason);
     }
     setLevels(settingsRes.status === "fulfilled" ? confirmedLevels(settingsRes.value) : []);
-    setCosts(costsRes.status === "fulfilled" ? costsRes.value : null);
+    setBudget(budgetRes.status === "fulfilled" ? budgetRes.value : null);
     setLoading(false);
   }
 
@@ -295,7 +296,7 @@ export function ConcurrencyView({ token }) {
       </div>
     </div>`}
     ${config && advanced && html`<div class="concurrency-budget">
-      <p class="concurrency-budget-line"><strong>${t("ext.concurrency.budget.title")}:</strong> ${noteText(budgetLine(costs))}</p>
+      <p class="concurrency-budget-line"><strong>${t("ext.concurrency.budget.title")}:</strong> ${noteText(budgetLine(budget))}</p>
       <div class="concurrency-links">
         <a class="btn secondary" href="#usage" ...${helpFor("concurrency.budget_link")}>${t("ext.concurrency.budget.change")}</a>
         <${Help} topic="concurrency.budget_link" compact=${true} />

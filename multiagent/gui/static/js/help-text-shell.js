@@ -260,7 +260,7 @@ export const HELP = {
     "hint": "Type your request or answer here. Press Enter to send it.",
     "more": [
       "Enter sends the message, and Shift+Enter adds a new line.",
-      "You can type the commands /workflow, /continuar, /ayuda, and /clear (it starts a fresh chat).",
+      "Only /clear (or /limpiar) works in every chat to start fresh; /workflow, /continuar, and /ayuda work only in the guided chat (not in a chat with one app or one model).",
       "When a question appears, your text answers the input shown."
     ]
   },
@@ -594,10 +594,10 @@ export const HELP = {
   },
   "chat.connection_checks": {
     "title": "Gemini and Copilot status",
-    "hint": "Gemini marked “Not checked” is tested when you send; Copilot uses its cache for the month.",
+    "hint": "Gemini marked “Not checked” is tested when you send; Copilot, by its live limit or a saved copy.",
     "more": [
       "“Not checked” means Gemini has a key and can be used, but has not replied in this session.",
-      "Copilot can be used only while its local cache for the month is current. Without a valid cache, it remains unchecked.",
+      "Copilot is checked by reading its usage limit live or, if that fails, the copy saved this month on this computer. Without either, it stays unchecked and cannot be chosen.",
       "You can review each connection in “Apps and models”."
     ]
   },

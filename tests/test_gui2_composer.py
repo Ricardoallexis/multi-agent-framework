@@ -607,3 +607,22 @@ def test_on_the_real_page_the_person_starts_with_gemini_when_claude_and_gpt_ran_
     assert "Antigravity" in after["pill"] and after["send"] is True and after["spent"] == "" and after["overflow"] <= 0, after
     assert min(after["size"]) >= 44, after
     assert agy.fake_agy.runs() == []                                         # nothing was launched
+
+
+def test_composer_help_scopes_commands_in_english_and_spanish():
+    import re
+
+    en_source = (STATIC_DIR / "js" / "help-text-shell.js").read_text(encoding="utf-8")
+    es_source = (STATIC_DIR / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")
+    en_help = json.loads(re.search(r'^  "chat\.composer": (\{.*?^  \}),$', en_source, re.S | re.M)[1])
+    es_help = json.loads(re.search(r'^  "help\.chat\.composer": (\{.*?^  \}),$', es_source, re.S | re.M)[1])
+    en_text = " ".join([en_help["title"], en_help["hint"], *en_help["more"]]).lower()
+    es_text = " ".join([es_help["title"], es_help["hint"], *es_help["more"]]).lower()
+
+    assert "only /clear" in en_text and "every chat" in en_text
+    assert "/workflow" in en_text and "/continuar" in en_text and "/ayuda" in en_text
+    assert "guided chat" in en_text and "chat with one app" in en_text and "one model" in en_text
+
+    assert "solo /clear" in es_text and "todos los chats" in es_text
+    assert "/workflow" in es_text and "/continuar" in es_text and "/ayuda" in es_text
+    assert "chat guiado" in es_text and "chat con una app" in es_text and "un modelo" in es_text

@@ -85,28 +85,28 @@ export function packageRows(payload, mode) {
 }
 
 // What the server answered, in plain words. `error` is an ApiError (code, message, details).
-const REASON_TEXT = {
-  zip_unsafe_entry: t("packages.zip_unsafe"),
-  zip_invalid: t("packages.zip_invalid"),
-  zip_too_large: t("packages.zip_too_large"),
-  example_not_available: t("packages.example_unavailable"),
-  bundle_name_in_use: t("packages.name_in_use"),
-  bundle_busy: t("packages.busy"),
-  bundle_not_installed: t("packages.not_installed"),
-  installed_bundle_changed: t("packages.installed_changed"),
-  copy_fingerprint_mismatch: t("packages.copy_mismatch"),
-  links_not_allowed: t("packages.links_disallowed"),
+const REASON_KEY = {
+  zip_unsafe_entry: "packages.zip_unsafe",
+  zip_invalid: "packages.zip_invalid",
+  zip_too_large: "packages.zip_too_large",
+  example_not_available: "packages.example_unavailable",
+  bundle_name_in_use: "packages.name_in_use",
+  bundle_busy: "packages.busy",
+  bundle_not_installed: "packages.not_installed",
+  installed_bundle_changed: "packages.installed_changed",
+  copy_fingerprint_mismatch: "packages.copy_mismatch",
+  links_not_allowed: "packages.links_disallowed",
 };
-const ACTION_TEXT = {
-  install_code: t("packages.install_code_advanced"),
-  install_folder: t("packages.install_folder_advanced"),
-  trust_functions: t("packages.trust_advanced"),
+const ACTION_KEY = {
+  install_code: "packages.install_code_advanced",
+  install_folder: "packages.install_folder_advanced",
+  trust_functions: "packages.trust_advanced",
 };
 
 export function packageErrorText(error) {
   const details = (error && error.details) || {};
-  if (details.reason === "advanced_mode_required") return ACTION_TEXT[details.action] || t("packages.action_advanced");
-  if (REASON_TEXT[details.reason]) return REASON_TEXT[details.reason];
-  if (error && error.status === 413) return REASON_TEXT.zip_too_large;
+  if (details.reason === "advanced_mode_required") return t(ACTION_KEY[details.action] || "packages.action_advanced");
+  if (REASON_KEY[details.reason]) return t(REASON_KEY[details.reason]);
+  if (error && error.status === 413) return t(REASON_KEY.zip_too_large);
   return t("packages.action_failed");
 }

@@ -106,7 +106,7 @@ export const HELP = {
     "hint": "Opens Usage, where what to do at a limit is decided.",
     "more": [
       "This card does not save that decision.",
-      "At a limit nothing changes by itself: you are asked."
+      "A job can move to another app without asking you only if Continuity allows it; there you can choose to always ask first."
     ]
   },
   "concurrency.budget_link": {
@@ -114,7 +114,7 @@ export const HELP = {
     "hint": "Opens Usage, where the budget for the APIs is changed.",
     "more": [
       "This card only reads it: the budget is changed in one place.",
-      "Until Usage lets you edit it, it is shown there read only."
+      "In Usage, under API and budget, you can edit each provider's monthly budget."
     ]
   }
 };

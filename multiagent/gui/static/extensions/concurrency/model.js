@@ -1,7 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Pure helpers of the extension «concurrency» (PAR-T04): no DOM and no network. They turn what
-// GET /gui/api/settings/concurrency, GET /gui/api/settings and GET /gui/api/usage/costs answer into a draft the person edits,
+// GET /gui/api/settings/concurrency, GET /gui/api/settings and GET /gui/api/settings/budget answer into a draft the person edits,
 // the smallest PUT body that applies it, and the keys of the fixed sentences the card shows (index.js translates them).
 // Nothing here decides a number: the cap comes from services.concurrency on the server and the card only shows it.
 
@@ -178,18 +178,24 @@ export function warningNote(draft, effective) {
 // A temporary mode that ran out is Normal again: the server says so in `mode_reason`.
 export const modeExpired = (config) => Boolean(config && config.mode_reason === "temporary_mode_expired");
 
-// The read-only budget line. The costs answer has no budget field today, so «none» is only said when a `budgets` list is
-// there and empty; with no field at all the line says it is not reported here and the person goes to «Usage».
-export function budgetLine(costs) {
-  if (!costs || typeof costs !== "object") return { key: "ext.concurrency.budget.unavailable", params: {} };
-  const list = Array.isArray(costs.budgets) ? costs.budgets : null;
-  const monthly = list ? list.filter((item) => item && item.scope === "month" && Number.isFinite(Number(item.amount))) : [];
-  if (monthly.length > 0) {
-    const first = monthly[0];
-    return { key: "ext.concurrency.budget.amount", params: { amount: Number(first.amount), currency: String(first.currency || "USD") } };
-  }
-  if (list) return { key: "ext.concurrency.budget.none", params: {} };
-  return { key: "ext.concurrency.budget.unavailable", params: {} };
+// What each budget covers: a month, a whole project or one run (the scopes of the server's `UsageBudget`).
+const BUDGET_SCOPES = ["month", "project", "run"];
+const readableBudget = (item) => Boolean(item) && BUDGET_SCOPES.includes(item.scope) && typeof item.amount === "number" && Number.isFinite(item.amount);
+
+// The read-only budget line, from GET /gui/api/settings/budget. One monthly budget for everything is a plain sentence; any other is
+// listed with its provider or project and what it covers, so the budget of one provider never reads as the budget of all of them.
+// «None» is only said for an empty `budgets` list: a failed or unreadable answer invents no amount and points to «Usage».
+export function budgetLine(answer) {
+  const list = answer && Array.isArray(answer.budgets) ? answer.budgets : null;
+  if (list && list.length === 0) return { key: "ext.concurrency.budget.none", params: {} };
+  const items = (list || []).filter(readableBudget).map((item) => ({
+    name: [item.provider, item.project].filter(Boolean).join(", "),
+    key: "ext.concurrency.budget.item." + item.scope,
+    params: { amount: item.amount, currency: String(item.currency || "USD") },
+  }));
+  if (items.length === 0) return { key: "ext.concurrency.budget.unavailable", params: {} };
+  if (items.length === 1 && !items[0].name && items[0].key.endsWith(".month")) return { key: "ext.concurrency.budget.amount", params: items[0].params };
+  return { key: "ext.concurrency.budget.list", params: { items } };
 }
 
 // The levels the person already confirmed (GET /gui/api/settings → model_levels), sorted by model id. Read only here.

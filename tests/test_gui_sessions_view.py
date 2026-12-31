@@ -277,3 +277,21 @@ def test_empty_roots_page_has_the_hint_the_client_shows(tmp_path):
     assert page["sessions"] == [] and page["hint"] and "gui_session_roots" in page["hint"]
     help_text = read("session-text.js")
     assert "gui_session_roots" in help_text and "GUI_SESSION_ROOTS" in help_text
+
+
+def test_sessions_help_lists_antigravity_with_general_details_only_in_both_languages():
+    en_source = (JS / "help-text-lists.js").read_text(encoding="utf-8")
+    es_source = (STATIC_DIR / "i18n" / "es" / "sessions.js").read_text(encoding="utf-8")
+    en_list = json.loads(re.search(r'^  "sessions\.list": (\{.*?^  \}),$', en_source, re.S | re.M)[1])
+    en_source_help = json.loads(re.search(r'^  "sessions\.source": (\{.*?^  \}),$', en_source, re.S | re.M)[1])
+    es_list = json.loads(re.search(r'^  "help\.sessions\.list": (\{.*?\}),$', es_source, re.M)[1])
+    es_source_help = json.loads(re.search(r'^  "help\.sessions\.source": (\{.*?\}),$', es_source, re.M)[1])
+
+    for entry in (en_list, en_source_help):
+        joined = " ".join([entry["title"], entry["hint"], *entry["more"]]).lower()
+        assert "antigravity" in joined
+        assert "general details only" in joined
+    for entry in (es_list, es_source_help):
+        joined = " ".join([entry["title"], entry["hint"], *entry["more"]]).lower()
+        assert "antigravity" in joined
+        assert "datos generales" in joined

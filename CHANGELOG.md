@@ -434,6 +434,9 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- UX-T47: Several texts now say what really happens. Rejecting a tool call warns in English too that the run fails and cannot be undone. «Jobs at once» says that a job can move to another app without asking you only if «Continuity» allows it. The help says which commands work in each chat, how the usage limit of Copilot is checked, and that Antigravity sessions show general details only.
+- UX-T47: «Jobs at once» shows your API budgets, each with its provider or project and what it covers. Until now it always said that the budget was not reported there.
+- UX-T47: In Usage, an old reading that answers late no longer replaces the newest one, and the error messages of Packages follow the language you choose without reloading the page.
 - UX-T48: With the page in English, the card of a task stopped by a usage limit, and the box that confirms a hand-off, no longer mix in Spanish when they say what would go to the other app. When the app gives a reset time but the wait does not end by itself, the card now says that only you can resume the task.
 - When Antigravity has used up the week of one group of models, choosing a model of that group says that it has no usage left and to choose another one, instead of "app unavailable". The models of the other group keep working and the app is not paused.
 - The live conversation with Codex starts again: the current `codex-acp` sends a notice that the program took for an error. On Windows Codex now runs in its own sandbox there too, so it can read the files of its folder; before, everything it tried to read was refused. When a turn is cut, the page says why in plain words instead of "cancelled".

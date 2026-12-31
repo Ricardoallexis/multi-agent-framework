@@ -431,3 +431,32 @@ def test_client_texts_are_spanish_and_name_the_counters_clearly():
     assert "Llamadas al modelo" in run_detail and "máximo" in run_detail
     assert "no matching step" not in text + run_detail and "Model calls" not in text + run_detail
     assert "Todos los pasos terminaron" in text + run_detail
+
+
+def _runs_dictionary(lang: str) -> dict[str, str]:
+    source = (STATIC_DIR / "i18n" / lang / "runs.js").read_text(encoding="utf-8")
+    return {
+        key: json.loads('"' + value + '"')
+        for key, value in re.findall(r'^  "([^"]+)": "((?:[^"\\]|\\.)*)"', source, re.M)
+    }
+
+
+def test_rejecting_tool_approval_fails_run_and_copy_warns_honestly(env):
+    run_id = guided_run(env)
+    env.services.system.store.update_run(
+        run_id, status="waiting_human", waiting_reason="tool_approval", waiting_step="create", waiting_attempt=1,
+    )
+    rejected = post(env, f"/runs/{run_id}/reject", {"feedback": "No"})
+    assert rejected.status_code == 200, rejected.text
+    assert rejected.json()["status"] == "failed" and rejected.json()["terminal"] is True
+
+    human_actions = (STATIC_DIR / "js" / "human-actions.js").read_text(encoding="utf-8")
+    assert "runs.human.reject.tool_warning" in human_actions and "runs.human.reject.tool_done" in human_actions
+    en = _runs_dictionary("en")
+    es = _runs_dictionary("es")
+    assert "fail" in en["runs.human.reject.tool_warning"].lower()
+    assert "cannot be undone" in en["runs.human.reject.tool_warning"].lower()
+    assert "fail" in en["runs.human.reject.tool_done"].lower()
+    assert "error" in es["runs.human.reject.tool_warning"].lower()
+    assert "no se puede deshacer" in es["runs.human.reject.tool_warning"].lower()
+    assert "error" in es["runs.human.reject.tool_done"].lower()

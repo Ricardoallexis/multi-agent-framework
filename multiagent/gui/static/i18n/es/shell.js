@@ -375,7 +375,7 @@ export default {
     "hint": "Escribe aquí tu petición o tu respuesta; Intro la envía.",
     "more": [
       "Intro envía el mensaje y Mayús+Intro añade una línea nueva.",
-      "Puedes escribir los comandos /workflow, /continuar, /ayuda y /limpiar (empieza un chat limpio).",
+      "Solo /clear (o /limpiar) vale en todos los chats para empezar uno limpio; /workflow, /continuar y /ayuda solo funcionan en el chat guiado (no en un chat con una app o con un modelo).",
       "Durante las preguntas, lo que escribes es la respuesta a la entrada que se muestra."
     ]
   },
@@ -701,10 +701,10 @@ export default {
   },
   "help.chat.connection_checks": {
     "title": "Estado de Gemini y Copilot",
-    "hint": "Gemini «Sin comprobar» se prueba al enviar; Copilot usa su caché del mes.",
+    "hint": "Gemini «Sin comprobar» se prueba al enviar; Copilot, con su límite en vivo o una copia guardada.",
     "more": [
       "«Sin comprobar» significa que Gemini tiene clave y es elegible, pero aún no respondió en esta sesión.",
-      "Copilot solo es elegible cuando su caché local del mes está vigente; sin caché válida sigue sin comprobarse.",
+      "Copilot se comprueba leyendo su límite de uso en vivo o, si no se puede, la copia guardada este mes en este equipo. Sin ninguna de las dos, sigue sin comprobarse y no se puede elegir.",
       "Puedes revisar el detalle de cada conexión en «Apps y modelos»."
     ]
   },
