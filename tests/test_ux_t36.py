@@ -43,6 +43,10 @@ GOES_ON = STOPPED + r"""
   const folds = (root) => allByClass(root, "ns-before").map((node) => ({ open: allElements(node).find((item) => item.localName === "details").getAttribute("open") !== null,
     said: allByClass(node, "ns-msg").map((item) => item.childNodes.filter((child) => !hasClass(child, "sr-only")).map((child) => child.textContent).join("")),
     old: allElements(node).find((item) => item.localName === "a").getAttribute("href") }));
+  // UX-T43: the chats before this one with the same app, as they are in its thread: what they say and the link to each one.
+  const joinedChats = (root) => allByClass(root, "ns-joined-chat").map((node) => ({
+    said: allByClass(node, "ns-msg").map((item) => item.childNodes.filter((child) => !hasClass(child, "sr-only")).map((child) => child.textContent).join("")),
+    old: allElements(node).find((item) => item.localName === "a")?.getAttribute("href") ?? null }));
 """
 
 
@@ -70,9 +74,9 @@ def test_after_a_stop_the_chat_that_goes_on_keeps_the_title_and_shows_what_came_
       for (const text of ["Now go on", "And the footer"]) {
         const from = location.hash;
         await sendNext(root, text);
-        await waitUntil(() => location.hash !== from && folds(root).some((fold) => fold.said.length > 0) && Boolean(byClass(root, "ns-track")), 5000, "the chat that goes on");
+        await waitUntil(() => location.hash !== from && joinedChats(root).some((chat) => chat.said.length > 0) && Boolean(byClass(root, "ns-track")), 5000, "the chat that goes on");
         await pause(150);
-        seen.steps.push({ heading: heading(root), folds: folds(root), from });
+        seen.steps.push({ heading: heading(root), blocks: folds(root).length, chats: joinedChats(root), from });
       }
       console.log(JSON.stringify({ ...seen, posts: launches().length }));
       render(null, root);
@@ -80,10 +84,10 @@ def test_after_a_stop_the_chat_that_goes_on_keeps_the_title_and_shows_what_came_
     once, twice = out["steps"]
     assert out["first"] == "Fix the page title" and out["posts"] == 2
     assert once["heading"] == twice["heading"] == "Fix the page title"
-    # The same app goes on: the messages of the chat before are on the screen, with the link to it.
-    assert once["folds"] == [{"open": True, "said": ["Fix the page title", "I began with the title."], "old": once["from"]}]
-    assert twice["folds"] == [{"open": False, "said": [], "old": once["from"]},
-                              {"open": True, "said": ["Now go on", "Partly done: Now go on"], "old": twice["from"]}]
+    # The same app goes on: the messages of the chats before are in the same thread (UX-T43), with the link to each one.
+    first = {"said": ["Fix the page title", "I began with the title."], "old": once["from"]}
+    assert once["blocks"] == twice["blocks"] == 0 and once["chats"] == [first]
+    assert twice["chats"] == [first, {"said": ["Now go on", "Partly done: Now go on"], "old": twice["from"]}]
 
 
 def test_the_title_of_the_first_chat_is_there_at_once_after_going_on_and_when_the_page_opens_again():
@@ -104,8 +108,8 @@ def test_the_title_of_the_first_chat_is_there_at_once_after_going_on_and_when_th
       kept.unshift(linked(ONE, TWO), linked(TASK_ID, ONE));
       api.routes["GET " + LINKS] = () => reply({ links: kept });
       const later = await reopen("#new/exec/" + TWO, { lang: "en" });     // this page never saw it
-      await waitUntil(() => heading(later) === "Fix the page title", 5000, "the title of the first chat");
-      console.log(JSON.stringify({ now, again: folds(later).map((fold) => fold.old), ids: [TASK_ID, ONE].map((id) => "#new/exec/" + id) }));
+      await waitUntil(() => heading(later) === "Fix the page title" && joinedChats(later).filter((chat) => chat.old).length === 2, 5000, "the title of the first chat");
+      console.log(JSON.stringify({ now, again: joinedChats(later).map((chat) => chat.old), ids: [TASK_ID, ONE].map((id) => "#new/exec/" + id) }));
       render(null, later);
     """)
     assert out["now"] == "Fix the page title" and out["again"] == out["ids"]
@@ -118,12 +122,13 @@ def test_a_chat_that_starts_from_nothing_or_whose_first_one_is_not_known_has_its
       kept.push(linked(TASK_ID, ONE, __WHY__ === "nothing" ? { mode: "none" } : __WHY__ === "untitled" ? { old_title: "" } : {}));
       if (__WHY__ === "circle") kept.push(linked(ONE, TASK_ID));
       const root = await reopen("#new/exec/" + ONE, { lang: "en" });
-      await waitUntil(() => folds(root).length > 0, 5000, "the fold");
+      await waitUntil(() => folds(root).length + joinedChats(root).length > 0, 5000, "the chat before");
       await pause(150);
-      console.log(JSON.stringify({ heading: heading(root), folds: folds(root).length, alerts: allElements(root).filter((node) => node.getAttribute?.("role") === "alert").length }));
+      console.log(JSON.stringify({ heading: heading(root), folds: folds(root).length, joined: joinedChats(root).length, alerts: allElements(root).filter((node) => node.getAttribute?.("role") === "alert").length }));
       render(null, root);
     """.replace("__WHY__", json.dumps(why)))
-    assert out == {"heading": "Now go on", "folds": 1, "alerts": 0}
+    # UX-T43: what began from nothing is no thread with the chat before, so that one keeps its block.
+    assert out == {"heading": "Now go on", "folds": int(why == "nothing"), "joined": int(why != "nothing"), "alerts": 0}
 
 
 def test_a_chat_that_goes_on_in_another_app_keeps_the_title_and_its_fold_closed():
@@ -154,15 +159,15 @@ def test_the_links_back_to_the_first_chat_are_followed_in_order_and_never_in_a_c
 THREE = [launch(A, "First"), launch(B, "Second"), launch(C, "Third")]
 
 
-@pytest.mark.parametrize("lang, before", [("en", "Before: "), ("es", "Antes: ")])
-def test_the_three_lists_have_one_row_with_the_title_of_the_first_chat_once_and_twice(lang, before):
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_three_lists_have_one_row_with_the_title_of_the_first_chat_once_and_twice(lang):
     once = sidebar_scene(THREE[:2], [link(A, B, 1)], lang=lang)
-    assert once["top"] == ["First"] and [row["text"] for row in once["before"]] == [before + "First"]
+    assert once["top"] == ["First"] and once["before"] == []              # UX-T43: an earlier chat that nobody uses has no row below
     links = [link(B, C, 2), link(A, B, 1)]
     twice = sidebar_scene(THREE, links, lang=lang)
-    assert twice["top"] == ["First"] and [row["text"] for row in twice["before"]] == [before + "First", before + "Second"]
+    assert twice["top"] == ["First"] and twice["before"] == []
     page = folder_page(THREE, links, lang=lang)
-    assert page["top"] == ["First"] and [row[0] for row in page["under"]] == [before + "First", before + "Second"]
+    assert page["top"] == ["First"] and page["under"] == []
     assert phone(THREE, links) | {"reads": 1} == {"top": ["First"], "hrefs": ["#new/exec/" + C], "reads": 1}
 
 
@@ -200,15 +205,15 @@ def test_a_chat_is_of_the_first_conversation_only_while_each_link_is_the_newest_
     assert out["fresh"] == [["", "ab"], ["", ""]]
 
 
-@pytest.mark.parametrize("launches, links, top, under", [
-    (THREE, [link(A, C, 2), link(A, B, 1)], {C: "First", B: "Second"}, {"First"}),
-    (FOUR, [link(A, D, 3), link(B, C, 2), link(A, B, 1)], {D: "First", C: "Second"}, {"First", "Second"}),
+@pytest.mark.parametrize("launches, links, top", [
+    (THREE, [link(A, C, 2), link(A, B, 1)], {C: "First", B: "Second"}),
+    (FOUR, [link(A, D, 3), link(B, C, 2), link(A, B, 1)], {D: "First", C: "Second"}),
 ])
-def test_two_ways_on_from_the_same_chat_never_have_the_same_title_in_the_three_lists(launches, links, top, under):
+def test_two_ways_on_from_the_same_chat_never_have_the_same_title_in_the_three_lists(launches, links, top):
     side = sidebar_scene(launches, links)
-    assert sorted(side["top"]) == sorted(top.values()) and {row["title"] for row in side["before"]} == under
+    assert sorted(side["top"]) == sorted(top.values()) and side["before"] == []
     page = folder_page(launches, links)
-    assert sorted(page["top"]) == sorted(top.values()) and {row[0] for row in page["under"]} == {"Before: " + title for title in under}
+    assert sorted(page["top"]) == sorted(top.values()) and page["under"] == []
     rows = phone(launches, links)
     assert dict(zip(rows["hrefs"], rows["top"])) == {"#new/exec/" + key: title for key, title in top.items()}
 
@@ -237,7 +242,7 @@ def test_a_first_chat_too_old_for_the_list_still_gives_its_title_to_the_row_of_t
     assert sidebar_scene(listed, blank)["top"] == ["Third"]
 
 
-def test_the_heading_follows_the_same_rule_and_the_fold_of_the_other_way_on_stays():
+def test_the_heading_follows_the_same_rule_and_what_came_before_the_other_way_on_stays():
     out = goes_on(r"""
       const THREE = "gui-executor-" + "3".repeat(32);
       chat(ONE, "Now go on", "Partly done"); chat(TWO, "And the footer", "Partly done"); chat(THREE, "Another way", "Partly done");
@@ -246,17 +251,17 @@ def test_the_heading_follows_the_same_rule_and_the_fold_of_the_other_way_on_stay
       const seen = {};
       for (const [name, id] of Object.entries({ one: ONE, two: TWO, three: THREE })) {
         const root = await reopen("#new/exec/" + id, { lang: "en" });
-        await waitUntil(() => folds(root).some((fold) => fold.said.length > 0), 5000, "the fold");
+        await waitUntil(() => joinedChats(root).some((chat) => chat.said.length > 0), 5000, "the chats before");
         await pause(150);
-        seen[name] = { heading: heading(root), folds: folds(root).map((fold) => fold.old) };
+        seen[name] = { heading: heading(root), before: joinedChats(root).map((chat) => chat.old) };
         render(null, root);
       }
       console.log(JSON.stringify({ ...seen, ids: [TASK_ID, ONE].map((id) => "#new/exec/" + id) }));
     """)
     first, one = out["ids"]
-    assert out["one"] == {"heading": "Now go on", "folds": [first]}
-    assert out["two"] == {"heading": "Now go on", "folds": [first, one]}
-    assert out["three"] == {"heading": "Fix the page title", "folds": [first]}
+    assert out["one"] == {"heading": "Now go on", "before": [first]}
+    assert out["two"] == {"heading": "Now go on", "before": [first, one]}
+    assert out["three"] == {"heading": "Fix the page title", "before": [first]}
 
 
 @pytest.mark.parametrize("read", ["later", "failed", "at once"])
@@ -271,7 +276,7 @@ def test_a_title_the_page_remembered_goes_when_the_first_chat_went_on_another_wa
       };
       let root = await stoppedChat();
       await sendNext(root, "Now go on");
-      await waitUntil(() => location.hash !== "#new/exec/" + TASK_ID && folds(root).some((fold) => fold.said.length > 0), 5000, "the chat that goes on");
+      await waitUntil(() => location.hash !== "#new/exec/" + TASK_ID && joinedChats(root).some((chat) => chat.said.length > 0), 5000, "the chat that goes on");
       const seen = { address: location.hash, first: heading(root) };
       kept.unshift(linked(TASK_ID, TWO, { created_at: iso(T0 + 120000) }));       // another way on from the first chat, in another window
       const bus = await import(__BUS__);
@@ -330,10 +335,12 @@ def test_two_ways_on_made_in_this_page_never_have_the_same_heading_while_the_lin
 
 # --- 1c: the chats before the one just before ---------------------------------------------------------------------------------
 
+# UX-T43: the blocks are of the chats before a change of app, so the last chat of these chains goes on in another one.
 CHAIN = r"""
   const IDS = [TASK_ID, ...Array.from({ length: 11 }, (_, index) => "gui-executor-" + (index + 1).toString(16).repeat(32))];
   const longChain = (count) => { IDS.slice(0, count).forEach((id, index) => { chat(id, index ? "Message " + index : "Fix the page title", "Answer " + index);
       if (index) kept.unshift(linked(IDS[index - 1], id, { new_title: "Message " + index, created_at: iso(T0 + index * 60000) })); });
+    kept[0].new_executor_id = "claude_cli";
     return IDS[count - 1]; };
   const summary = (node) => allElements(node).find((item) => item.localName === "summary");
   const opened = async (node) => { const details = allElements(node).find((item) => item.localName === "details");
@@ -350,7 +357,7 @@ CHAIN = r"""
 def test_a_long_chain_has_one_closed_block_for_the_older_chats_and_each_one_is_told_apart(lang, title, first):
     out = goes_on(CHAIN + r"""
       const root = await reopen("#new/exec/" + longChain(12), { lang: __LANG__ });
-      await waitUntil(() => folds(root).some((fold) => fold.said.length > 0) && Boolean(group(root)), 5000, "the folds");
+      await waitUntil(() => Boolean(group(root)), 5000, "the folds");
       await pause(150);
       const details = allElements(group(root)).find((item) => item.localName === "details");
       const seen = { title: summary(group(root)).textContent.trim(), open: details.getAttribute("open") !== null,
@@ -374,7 +381,7 @@ def test_a_long_chain_has_one_closed_block_for_the_older_chats_and_each_one_is_t
 def test_one_older_chat_is_shown_without_a_block(count, blocks):
     out = goes_on(CHAIN + r"""
       const root = await reopen("#new/exec/" + longChain(__COUNT__), { lang: "en" });
-      await waitUntil(() => folds(root).some((fold) => fold.said.length > 0), 5000, "the folds");
+      await waitUntil(() => folds(root).length > 0, 5000, "the folds");
       await pause(150);
       console.log(JSON.stringify({ blocks: allByClass(root, "ns-before-earlier").length,
         rows: allByClass(root, "ns-before").filter((node) => !hasClass(node, "ns-before-earlier")).map((node) => summary(node).textContent.trim()) }));
@@ -388,8 +395,8 @@ def test_one_older_chat_is_shown_without_a_block(count, blocks):
 # --- 1d: what the page says that the app received -------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("lang, all_of_it, only_last", [
-    ("en", "Now Codex continues · received the full conversation", "Now Codex continues · received the previous chat, but not everything before it"),
-    ("es", "Ahora sigue Codex · recibió toda la conversación", "Ahora sigue Codex · recibió el chat anterior, pero no todo lo de antes")])
+    ("en", "Now Claude continues · received the full conversation", "Now Claude continues · received the previous chat, but not everything before it"),
+    ("es", "Ahora sigue Claude · recibió toda la conversación", "Ahora sigue Claude · recibió el chat anterior, pero no todo lo de antes")])
 def test_the_mark_says_the_full_conversation_only_when_all_of_it_went(lang, all_of_it, only_last):
     out = goes_on(CHAIN + r"""
       const id = longChain(3);

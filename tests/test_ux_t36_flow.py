@@ -13,12 +13,12 @@ from tests.test_gui5_t74 import SIZES, photo
 SAID = ["Write a price list for a bakery with all the breads, the cakes and the drinks of the week", "Only the bread, please",
         "Add the price of each one", "Now sort them by price"]
 STOP = ".ns-stop-round > .ns-send"
-# What a phone needs from the blocks: nothing out of the page or of the block around it, and a target of 44 px for each thing to press.
-BLOCKS = r"""(() => { const all = [...document.querySelectorAll(".ns-before")].filter(person.shown);
+# What a phone needs from the chats before: nothing out of the page or of the chat around it, and a target of 44 px for each thing to press.
+BLOCKS = r"""(() => { const all = [...document.querySelectorAll(".ns-joined-chat, .ns-joined-chat > *")].filter(person.shown);
   const box = (node) => node.getBoundingClientRect();
   const past = (node, outer) => box(node).left < box(outer).left - .5 || box(node).right > box(outer).right + .5;
   return { overflow: Math.max(0, document.documentElement.scrollWidth - innerWidth),
-    out: all.filter((node) => box(node).left < 0 || box(node).right > innerWidth + .5 || (node.parentElement.closest(".ns-before") && past(node, node.parentElement.closest(".ns-before")))).length,
+    out: all.filter((node) => box(node).left < 0 || box(node).right > innerWidth + .5 || (node.parentElement.closest(".ns-joined-chat") && past(node, node.parentElement.closest(".ns-joined-chat")))).length,
     small: all.flatMap((node) => [...node.querySelectorAll("summary, a.btn")]).filter(person.shown).map((node) => [node.innerText, box(node).width, box(node).height])
       .filter(([, wide, high]) => wide < 44 || high < 44) }; })()"""
 
@@ -50,13 +50,11 @@ def test_a_chat_that_was_stopped_three_times_is_one_conversation(agy, live, pers
     page.until("person.shown(document.querySelector('.ns-executor-response'))")
 
     def whole():
-        """The conversation as the person sees it: its title, its blocks and its row."""
-        page.until("document.querySelectorAll('.ns-before-earlier').length === 1 && document.querySelector('.ns-before:not(.ns-before-earlier) > details[open] .ns-msg')")
+        """The conversation as the person sees it: its title, its one thread (UX-T43) and its row."""
+        page.until("document.querySelectorAll('.ns-joined .ns-answer-end').length === 3")
         assert page.get("document.querySelector('.ns-title[title]').innerText.trim()").startswith(SAID[0][:40])      # a long one is cut
-        assert page.get("person.said().at(-1)") == SAID[-1]
-        assert page.get("person.text('.ns-before-earlier > details > summary')") == "Antes en esta conversación · 2 chats"
-        assert page.get("document.querySelector('.ns-before-earlier > details').open") is False
-        assert SAID[2] in page.get("[...document.querySelectorAll('.ns-before:not(.ns-before-earlier) > details[open] .ns-msg')].map(person.words).join('|')")
+        assert page.get("person.said()") == SAID and page.get("document.querySelectorAll('.ns-before, .ns-switch-mark').length") == 0
+        assert page.get("[...document.querySelectorAll('.ns-joined .ns-answer-end')].map(person.words)") == ["Respuesta detenida"] * 3
         rows = page.until("(() => { const found = person.all('.side-item').filter((text) => /bakery|bread|price/.test(text)); "
                           "return found.length && !found.some((text) => text.includes('Trabajando')) ? found : null; })()")
         assert len(rows) == 1 and "Write a price list" in rows[0], rows
@@ -69,15 +67,13 @@ def test_a_chat_that_was_stopped_three_times_is_one_conversation(agy, live, pers
     page.get("location.reload()")
     page.until("person.shown(document.querySelector('.ns-executor-response'))")
     whole()
-    page.press(".ns-before-earlier > details > summary")
-    page.press(".ns-before-earlier .ns-before > details > summary")
-    page.until("document.querySelector('.ns-before-earlier .ns-before .ns-msg')")
-    assert SAID[0] in page.get("person.words(document.querySelector('.ns-before-earlier .ns-before .ns-msg'))")
+    page.press(".ns-joined-step summary")
+    assert page.until("person.shown(document.querySelector('.ns-joined-step a.btn')) && document.querySelector('.ns-joined-step a.btn').hash") == "#new/exec/" + chats[0]
     for width, height in SIZES:
         for scheme in ("light", "dark"):
             page.look(width, height, scheme)
             page.until(f"innerWidth === {width} && !document.getAnimations().some((item) => item instanceof CSSTransition)")
-            page.get("document.querySelector('.ns-before-earlier').scrollIntoView({ block: 'start', behavior: 'instant' })")
+            page.get("document.querySelector('.ns-joined').scrollIntoView({ block: 'start', behavior: 'instant' })")
             photo(page, tmp_path, f"earlier-{width}-{scheme}")
             assert page.get(BLOCKS) == {"overflow": 0, "out": 0, "small": []}, (width, scheme)
     assert page.problems() == []

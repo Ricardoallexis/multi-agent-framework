@@ -440,12 +440,11 @@ def test_1_a_summary_corrected_before_sending_is_what_the_new_app_receives(agy, 
     assert page.get("[...document.querySelectorAll('.ns-before .ns-msg')].map(person.words)") == ["Summarize the current project.", "Did the work."]
     page.button(".ns-switch-mark", "Ver lo que se envió")
     assert page.until("person.shown(document.querySelector('.ns-switch-sent')) && document.querySelector('.ns-switch-sent').textContent") == summary
-    # In the list, the old row hangs from the new one and is no row of its own.
-    rows = page.until(f"""(() => {{ const below = document.querySelector('.side-child-link[href="#new/exec/{AUTHOR}"]');
-      const row = below?.closest('.side-sub')?.parentElement;
-      return row && {{ below: below.querySelector('.side-child-text').innerText.trim(), above: row.querySelector('.side-item')?.getAttribute('href'),
-        own: document.querySelectorAll('.side-item[href="#new/exec/{AUTHOR}"]').length }}; }})()""")
-    assert rows == {"below": "Antes: Summarize the current project.", "above": "#new/exec/" + new, "own": 0}
+    # In the list the two chats are one row, the one of the new chat with the title of the first: the old one has none, also below it (UX-T43).
+    rows = page.until(f"""(() => {{ const row = document.querySelector('.side-item[href="#new/exec/{new}"]');
+      return row && !document.querySelector('.side-item[href="#new/exec/{AUTHOR}"]') && {{ title: row.querySelector('.side-title').innerText.trim(),
+        below: document.querySelectorAll('.side-child-link').length }}; }})()""")
+    assert rows == {"title": "Summarize the current project.", "below": 0}
     picture(page, tmp_path, "linked", ".ns-before", LINKED)
     assert len(list(tmp_path.glob("*.png"))) == 8
     assert page.problems() == []

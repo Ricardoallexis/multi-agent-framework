@@ -26,6 +26,7 @@ FAILURES = ["404", "500", "network", "malformed"]
 
 
 def chat(task_id: str, title: str, minute: int, **extra) -> dict:
+    """A chat used after every link of these tests: an earlier one keeps its row below the new one (UX-T43)."""
     return {**launch(task_id, title), "updated_at": f"2026-12-10T10:{minute:02d}:00Z", **extra}
 
 
@@ -98,6 +99,8 @@ def test_two_linked_chats_are_one_first_level_row_in_the_three_lists():
     page = folder_page(launches, links)
     assert page["top"] == ["First"] and page["under"] == [["Before: First", "#new/exec/" + A]]
     assert page["errors"] == []
+    idle = folder_page([launch(A, "First"), launch(B, "Second")], links)
+    assert idle["top"] == ["First"] and idle["under"] == []                    # UX-T43: not used since the other one went on
     rows = phone(launches, links)
     assert rows["top"] == ["First"] and rows["hrefs"] == ["#new/exec/" + B]
 

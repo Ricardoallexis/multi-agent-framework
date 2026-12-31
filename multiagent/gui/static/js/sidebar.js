@@ -20,7 +20,7 @@ import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
 import { JOB_EVENT, onJobNews, someWorking, whileWorking } from "./job-state.js";   // UX-T39
 import { relativeTime } from "./session-text.js";
-import { activityItems, appLabel, barRows, buildGroups, chatLinks, chatRoute, countsOf, earlierChatOf, FOLDER_ADDED_EVENT, folderGroupKey, folderRows, GROUP_LIMIT, isCurrent, launchItems, LINKS_PATH, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, splitHistory, subagentSummary, withRegisteredFolders } from "./sidebar-model.js";
+import { activityItems, appLabel, barRows, buildGroups, chatLinks, chatRoute, countsOf, earlierChatOf, FOLDER_ADDED_EVENT, folderGroupKey, folderRows, GROUP_LIMIT, isCurrent, launchItems, LINKS_PATH, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, paletteRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, splitHistory, subagentSummary, withRegisteredFolders } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
 import { refreshStart, useStartStatus } from "./start.js";   // INI-T03
 import { onChoiceChange, readMoreNoticeSeen, readPinnedSections, readSectionOpen, writeHelpMode, writeMoreNoticeSeen, writeNewSessionFolder, writeSectionOpen } from "./shell-state.js";
@@ -69,14 +69,16 @@ function ChooseFolders() {
 // nested list, so a screen reader announces them as part of the chat, and the button says whether the list is open.
 // GUI5-T75: the page of a folder draws the same rows, with its own `idPrefix` (the bar may show the same chat at the same time). What
 // was asked for in an earlier chat says so with its app: «Review · chat with Codex · Copilot · Complete».
+// UX-T43: an earlier chat of the conversation has a row below it only while it is in use (launchItems) or it is the one that is open.
 export function SubRows({ item, currentOf = () => false, idPrefix = "side-sub-" }) {
   const kids = item.children;
-  const continued = kids.filter((child) => child.role === "continued");
+  const continued = kids.filter((child) => child.role === "continued" && (child.inUse || currentOf(child)));
   const reviews = kids.filter((child) => child.role !== "continued");
   const summary = subagentSummary(reviews);
   const [chosen, setChosen] = useState(null);
   const open = chosen === null ? summary.working || reviews.some((child) => currentOf(child)) : chosen;
   const listId = idPrefix + String(item.key).replace(/[^A-Za-z0-9_-]+/g, "-");
+  if (continued.length + reviews.length === 0) return null;
   return html`<div class="side-sub">
     ${continued.length > 0 && html`<ul class="side-children">
       ${continued.map((child) => {
@@ -402,7 +404,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     });
     return () => { active = false; };
   }, [paletteOpen, token, paletteOfficeIds]);
-  const paletteItems = itemEntries(historyItems, mode, { recent: true, now });
+  const paletteItems = itemEntries(paletteRows(historyItems), mode, { recent: true, now });
   const paletteEntries = [
     ...sectionEntries(navigation, pendingTabs(registeredViews().filter((view) => visibleIn(view, mode)), [], false)
       .map((tab) => ({ ...tab, route: tabRoute(tab.id) })), mode, {

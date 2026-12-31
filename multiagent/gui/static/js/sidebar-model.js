@@ -291,7 +291,9 @@ export function chatLinks(answer) {
 // its title, the app it ran in (the app-names.js key), its registered folder's name (folderOf's rule) and the address of
 // its chat, «#new/exec/<task id>». UX-T36: a chat that goes on from another one also has the title of the first chat of its
 // `conversation` (`conversationLinks`): a way on that is not listed still ends it. A first chat too old for the list has its title in the
-// link; when a chat in the middle is not listed, the ones before it are a row of their own and keep that title.
+// link; when a chat in the middle is not listed, the ones before it are a row of their own and keep that title. UX-T43: the earlier chat of a
+// link is `inUse` while its app works, is in line or waits for its quota, and when it was used after the other one went on: only then
+// it has a row below it. One that stopped waiting for its quota cannot be used again: the change of its date was that.
 export function launchItems(launches, folders = [], links = []) {
   const byId = new Map(folderRows(folders).map((folder) => [folder.id, folder]));
   const listed = (Array.isArray(launches) ? launches : []).filter((launch) => launch && typeof launch.task_id === "string" && launch.task_id);
@@ -307,7 +309,7 @@ export function launchItems(launches, folders = [], links = []) {
     if (!reviews.has(link.old_task_id)) known.push(link);
     if (!ids.has(link.old_task_id) || !ids.has(link.new_task_id)) continue;
     if (!newest.has(link.old_task_id) || when > newest.get(link.old_task_id).when) {
-      newest.set(link.old_task_id, { newTaskId: link.new_task_id, when });
+      newest.set(link.old_task_id, { newTaskId: link.new_task_id, when, wait: link.old_wait });
     }
   }
   known.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
@@ -326,6 +328,8 @@ export function launchItems(launches, folders = [], links = []) {
       const sub = launchParent(launch);
       const continued = !sub && newest.get(launch.task_id);
       const conversation = conversationOf(launch.task_id);
+      const inUse = Boolean(continued) && (["queued", "running"].includes(status) || continued.wait === "waiting"
+        || (continued.wait !== "stopped" && Date.parse(launch.updated_at) > continued.when));
       return {
         key: "launch:" + launch.task_id, kind: "launch", app: appKey(executor) || (executor ? String(executor) : "executor"),
         title: titles.get(launch.task_id) || t("new_session.single_executor_session"), folderId: folder?.id || "",
@@ -333,7 +337,7 @@ export function launchItems(launches, folders = [], links = []) {
         dot: runDot(status), detail: runStatus(status).label, updatedAt: launch.updated_at || launch.created_at || null,
         route: ["new/exec", launch.task_id],
         ...(sub ? { parentKey: "launch:" + sub.parent, role: sub.role }
-          : continued ? { parentKey: "launch:" + continued.newTaskId, role: "continued" } : {}),
+          : continued ? { parentKey: "launch:" + continued.newTaskId, role: "continued", inUse } : {}),
         ...(conversation ? { conversation } : {}),
       };
     });
@@ -388,11 +392,13 @@ const lastUse = (item) => Math.max(stamp(item.updatedAt),
 // Lower case without accents, so "ejecucion" finds "Ejecución".
 const plain = (text) => String(text || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
-// Every word of the query must appear in the title, project, app, state or detail of the item.
+// Every word of the query must appear in the title, project, app, state or detail of the item. UX-T43: the row of a conversation is the
+// only one of its earlier chats, so their titles and their apps are words of it too.
 export function matches(item, query) {
   const words = plain(query).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
-  const haystack = plain([item.title, item.asked, item.project, appLabel(item.app), DOTS[item.dot], item.detail, item.who].join(" "));
+  const earlier = (item.children || []).filter((child) => child.role === "continued").flatMap((child) => [child.title, appLabel(child.app)]);
+  const haystack = plain([item.title, item.asked, item.project, appLabel(item.app), DOTS[item.dot], item.detail, item.who, ...earlier].join(" "));
   return words.every((word) => haystack.includes(word));
 }
 
@@ -435,6 +441,14 @@ export function oneRowPerChat(items) {
     .map((item) => [item.key, item]));
   const under = new Set([...newest.values()].flatMap((item) => item.children.map((child) => child.key)));
   return (Array.isArray(items) ? items : []).filter((item) => !under.has(item.key)).map((item) => newest.get(item.key) || conversationRow(item));
+}
+
+// UX-T43: the rows of the search of Ctrl+K, which has none below another: a conversation is the row of its newest chat, found also by the
+// words of the earlier ones (`matches`). An earlier chat still in use has its own, that says so; the reviews keep theirs.
+export function paletteRows(items) {
+  const top = new Map(nestChildren(items).map((item) => [item.key, item]));
+  return (Array.isArray(items) ? items : []).map((item) => top.get(item.key)
+    || (item.role !== "continued" ? item : item.inUse && { ...item, title: t("chat_switch.sidebar_before", { title: item.title }) })).filter(Boolean);
 }
 
 // GUI5-T75: the earlier chat a review or an analysis belongs to, among the rows nested with it; null when it is of the current chat.

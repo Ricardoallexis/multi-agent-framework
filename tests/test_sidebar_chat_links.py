@@ -177,7 +177,7 @@ def test_an_old_chat_in_use_keeps_its_new_chat_in_view():
 
 @needs_node
 def test_prior_chat_without_reviews_has_no_empty_toggle():
-    out = scene([launch(A, "First"), launch(B, "Second")], [link(A, B, 1)])
+    out = scene([launch(A, "First", status="running"), launch(B, "Second")], [link(A, B, 1)])      # UX-T43: only one in use has its row
     assert out["top"] == ["First"] and out["toggles"] == []
     assert [row["text"] for row in out["before"]] == ["Before: First"]
 
@@ -185,7 +185,7 @@ def test_prior_chat_without_reviews_has_no_empty_toggle():
 @needs_node
 def test_long_prior_title_uses_wrapping_link_and_mobile_target_rules():
     long_title = "An invented long title " + "verylongword" * 18
-    out = scene([launch(A, long_title), launch(B, "Second")], [link(A, B, 1)])
+    out = scene([launch(A, long_title, status="running"), launch(B, "Second")], [link(A, B, 1)])
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     assert out["before"][0]["text"] == "Before: " + long_title
     assert ".side-child-link:focus-visible" in css
@@ -198,7 +198,7 @@ def test_long_prior_title_uses_wrapping_link_and_mobile_target_rules():
 @needs_edge
 def test_long_prior_chat_link_fits_and_is_keyboard_reachable_at_390_px(tmp_path):
     title = "A previous chat with " + "verylongword" * 18
-    data = {"sessions": [], "launches": [launch(A, title), launch(B, "New chat")], "runs": [], "boards": []}
+    data = {"sessions": [], "launches": [launch(A, title, status="running"), launch(B, "New chat")], "runs": [], "boards": []}
     out = run_scene(UNTIL + SERIALIZE + f"""
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (path) => String(path) === "/gui/api/executors/launch-links"

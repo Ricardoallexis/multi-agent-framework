@@ -23,10 +23,11 @@ export default {
   },
   "help.chat.switch_history": {
     "title": "Chats enlazados",
-    "hint": "Mira el chat anterior y el texto exacto que recibió la app nueva.",
+    "hint": "Mira el chat anterior y el texto exacto que recibió la app.",
     "more": [
+      "Si sigue la misma app, por ejemplo después de detenerla, sus mensajes anteriores son parte de la misma conversación y una línea dice dónde se detuvo una respuesta.",
       "Todos los chats quedan guardados y puedes seguir escribiendo en cualquiera.",
-      "Además de tu mensaje, la app nueva solo recibió el texto que se muestra aquí, nunca el resto del chat anterior."
+      "Además de tu mensaje, la app solo recibió el texto que se muestra aquí, nunca el resto del chat anterior."
     ]
   },
   "chat_switch.clear_command": "Empezar un chat limpio con la misma app y carpeta. Este queda guardado.",
@@ -100,6 +101,14 @@ export default {
   "chat_switch.hide_sent": "Ocultarlo",
   "chat_switch.wait_stopped_note": "El chat anterior dejó de esperar su cupo.",
   "chat_switch.wait_kept_note": "El chat anterior sigue esperando su cupo.",
+  "chat_switch.answer_stopped": "Respuesta detenida",
+  "chat_switch.answer_failed": "La respuesta falló",
+  "chat_switch.no_answer": "Sin respuesta · {reason}",
+  "chat_switch.joined_summary": "{app} recibió solo un resumen de lo anterior.",
+  "chat_switch.joined_part": "{app} recibió el chat anterior, pero no todo lo de antes.",
+  "chat_switch.joined_received": "Qué recibió {app}",
+  "chat_switch.earlier_show": "Ver mensajes anteriores",
+  "chat_switch.earlier_hide": "Ocultar mensajes anteriores",
   "chat_switch.old_continued": "Este chat siguió con {target}.",
   "chat_switch.open_new": "Abrir el chat nuevo",
 };

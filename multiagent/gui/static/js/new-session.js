@@ -11,13 +11,14 @@ import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/ht
 import { ApiError, apiGet, apiPatch, apiPost } from "./api.js";
 import { readRenewing } from "./renewing-read.js";
 import { launchWithClick } from "./launch-click.js";
-import { LAUNCH_TASK_MAX, buildContextChoices, conversationLinks, earlierLinks, parseClearCommand, slashCommand, switchBlock, textToKeep } from "./chat-switch-model.js";
+import { LAUNCH_TASK_MAX, buildContextChoices, conversationLinks, parseClearCommand, slashCommand, switchBlock, textToKeep } from "./chat-switch-model.js";
 import { CARD_KEY, chatKey, keepText, keptText, newChatKey, takeNewText } from "./kept-text.js";   // UX-T34
 import { BLOCKED_KEYS, ChatSwitchCard, closedSwitchText, consumeStopWaitingFailure, joinSwitchRead, launchSwitch, openSwitchCard,
   sameSwitchChoice, saveSwitchLink, stopOldWait, switchAppReady, switchCanSend, switchCardTouched, switchContextPath, switchReasons, switchText } from "./chat-switch.js";   // GUI5-T64
 import { ContinuedNote, PreviousChatFold, SwitchMark, followChatLinks, personMessage } from "./chat-switch.js";   // GUI5-T65
 import { consumeUnsentMessage, rememberSwitchApp, rememberStopWaitingFailure, rememberUnsentMessage, switchAppOf } from "./chat-switch.js";   // GUI5-T67
 import { EarlierChats, conversationTitleOf, rememberConversationTitle } from "./chat-switch.js";   // UX-T36
+import { JoinedChats, attemptEnds, chatThread } from "./chat-switch.js";   // UX-T43
 import { EXECUTOR_LAUNCH_EVENT, publishLocal } from "./bus.js";   // GUI5-T39c: the history on the left hears of a launch
 import { CreateRun, PreviewPanel } from "./create-run.js";
 import { isRegisteredView } from "./extensions.js";
@@ -284,8 +285,9 @@ function StopRun({ taskId, token, onStopped, chain = false, starting = null, ear
   </div>`;
 }
 
-// GUI5-T39a: a message may bring its own markup (body, built with html`` and so still text) and an extra class.
-function Messages({ messages, initialTopic = "", hasReviewTopic = false }) {
+// GUI5-T39a: a message may bring its own markup (body, built with html`` and so still text) and an extra class. UX-T43: `before` is what
+// comes before the first message, in the same log.
+function Messages({ messages, initialTopic = "", hasReviewTopic = false, before = null }) {
   const logRef = useRef(null);
   const [reading, setReading] = useState(initialTopic);
   useEffect(() => {
@@ -312,10 +314,10 @@ function Messages({ messages, initialTopic = "", hasReviewTopic = false }) {
   return html`<div class="ns-chat-log">
     ${initialTopic && hasTopic && html`<div class="ns-reading" aria-hidden="true">${t("new_session.chat_reading", { topic: reading || initialTopic })}</div>`}
     <div class="ns-thread" role="log" aria-label=${t("new_session.conversation")} ref=${logRef}>
-      ${rows.map((message) => html`
+      ${before}${rows.map((message) => html`
         ${message.topicStart && html`<h4 class="ns-topic-heading">${message.topic}</h4>`}
         ${message.showName && html`<span class="ns-speaker" data-app=${message.colorKey}>${message.appName}</span>`}
-        ${message.role === "note" ? html`<p key=${message.id} class="ns-round-note muted small">${message.text}</p>` : html`<div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
+        ${message.role === "note" ? html`<p key=${message.id} class=${"ns-round-note muted small" + (message.className ? " " + message.className : "")}>${message.text}</p>` : html`<div key=${message.id} class=${"ns-msg " + (message.role === "user" ? "ns-user" : "ns-bot")
           + (message.className ? " " + message.className : "")} data-app=${message.role === "user" ? null : message.colorKey}>
           <span class="sr-only">${message.role === "user" ? t("new_session.you_prefix") : message.showName ? "" : t("new_session.assistant_prefix")}</span>${message.body}${message.text}
         </div>`}`) }
@@ -3831,9 +3833,6 @@ function SingleExecutorSession({
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity",
   };
-  // UX-T36: the chat just before has its own block. One older chat has it too, and two or more share a closed one.
-  const older = earlierLinks(links, linkedId).slice(0, -1);
-  const before = incoming ? [...(older.length > 1 ? [] : older), incoming] : [];
   const linkedName = (id, label) => label || executorLabels[id] || chatAppName(id);
   const ownMessage = (text) => personMessage(text, incoming, Boolean(linkedId) && !linksRead);
   const sessions = tracking.data?.task?.sessions || [];
@@ -3880,6 +3879,10 @@ function SingleExecutorSession({
   const chatApp = chatRequest?.executor_id
     ? { executorId: chatRequest.executor_id, model: chatRequest.model || "", effort: chatRequest.effort || "" }
     : switchedTo ? { executorId: switchedTo.id, model: switchedTo.model, effort: switchedTo.effort } : { executorId, model: launchModel, effort: launchEffort };
+  // UX-T43: the chats before this one with the same app are its thread (`joined`). UX-T36: the chat of another app just before them has its
+  // own block. One older chat has it too, and two or more share a closed one.
+  const { joined, opening, older } = chatThread(links, linkedId, chatApp.executorId);
+  const before = opening ? [...(older.length > 1 ? [] : older), opening] : [];
   const asServerHas = Boolean(reopenId || foundFirst);   // GUI5-T73
   const followAppName = (!asServerHas && executorName) || chatRequest?.executor_label || switchedTo?.label || executorLabels[chatApp.executorId]
     || chatAppName(chatApp.executorId);   // EXA-T21c: a recipe's name comes from the server, never «unknown»
@@ -4036,7 +4039,9 @@ function SingleExecutorSession({
   let notSent = false;                          // GUI5-T80: the last message was refused, so no line below speaks of a delivery
   if (turns) {
     const lastAnswer = turns.reduce((found, turn, index) => (turn.role === "bot" ? index : found), -1);
+    const ends = attemptEnds(tracking.data, true).map((end, index) => ({ at: end.at, id: "end-" + index, role: "note", className: "ns-answer-end", text: end.text }));   // UX-T43
     turns.forEach((turn, index) => {
+      thread.push(...ends.filter((end) => end.at === index));
       if (turn.role === "user") {
         const round = chain ? chainRoundText(turn.text) : "";   // GUI5-T70: the chain asked for this round; it is no message of the person
         thread.push({ id: "turn-" + index, role: round ? "note" : "user", text: round || (index === 0 ? ownMessage(turn.text) : turn.text) });
@@ -4048,9 +4053,12 @@ function SingleExecutorSession({
       thread.push({ id: "turn-" + index, role: "bot", className: "ns-executor-response", body: html`${withCard ? answerBubble.body
         : words && html`<p>${words}</p>`}${last && trackLine?.phase === "done" && html`<span class="ns-track-done">${trackLine.text}</span>`}` });
     });
-    if (followSent && turns.length <= followSent.count) thread.push({ id: "follow-sent", role: "user", text: followSent.text });
+    const lastTurn = thread[thread.length - 1]?.role;
+    thread.push(...ends.filter((end) => end.at >= turns.length));
+    const sends = followSent && turns.length <= followSent.count;
+    if (sends) thread.push({ id: "follow-sent", role: "user", text: followSent.text });
     // GUI5-T80: the app did not take the person's answer (it cannot go on with its session), so the chat does not leave it as sent.
-    notSent = Boolean(resumeShown) && questionBatch.asked && thread[thread.length - 1]?.role === "user";
+    notSent = Boolean(resumeShown) && questionBatch.asked && (sends || lastTurn === "user");
     if (notSent) {
       thread.push({ id: "not-sent", role: "note", text: t("chat_questions.not_sent", { app: followAppName }) });
     }
@@ -4086,6 +4094,7 @@ function SingleExecutorSession({
     message.appName = followAppName;
   });
 
+  const wholeTask = turns?.[0]?.text || chatRequest?.objective || sentTask || task;
   // The page (main.js) draws the h2 unless this is simple mode or a chat opened from its address, so there is always one.
   const ownHeading = simple || Boolean(reopenId);
   // UX-T34: a clean chat with the same app and folder is one button beside the title (it was in «＋», and «Start over» at the end).
@@ -4115,11 +4124,12 @@ function SingleExecutorSession({
     ${composer.error && html`<p class="message error" role="alert">${errorText(composer.error)}</p>`}
     ${older.length > 1 && html`<${EarlierChats} chats=${older} links=${links} token=${token} nameOf=${linkedName} />`}
     ${before.map((link) => html`<${PreviousChatFold} key=${link.old_task_id} link=${link} links=${links} token=${token} nameOf=${linkedName}
-      scope=${link === incoming ? "" : link.old_task_id}
-      unfolded=${link === incoming && link.mode !== "none" && Boolean(link.old_executor_id) && link.old_executor_id === link.new_executor_id} />`)}
-    ${incoming && html`<${SwitchMark} key=${linkedId} link=${incoming} task=${turns?.[0]?.text || chatRequest?.objective || sentTask || task} model=${chatApp.model}
+      scope=${link === opening ? "" : link.old_task_id} />`)}
+    ${opening && !joined.length && html`<${SwitchMark} key=${linkedId} link=${opening} task=${wholeTask} model=${chatApp.model}
         simple=${simple} nameOf=${linkedName} token=${token} />`}
-    ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))} />`}
+    ${(ready || launched || busy || run) && html`<${Messages} messages=${thread} initialTopic=${workTopic} hasReviewTopic=${Boolean(answer && (tracking.data?.review || chain))}
+      before=${joined.length > 0 && html`<${JoinedChats} chatId=${linkedId} thread=${{ joined, opening }} links=${links} token=${token} nameOf=${linkedName}
+        simple=${simple} task=${wholeTask} model=${chatApp.model} />`} />`}
     <${LimitBanner} notice=${activeLimit} connections=${quotaRows} busy=${busy} onSelectSuggestion=${launched ? openSwitch : selectSuggestion} />
     ${launchError && html`<${LaunchError} error=${launchError} />`}
     ${cutPending && html`<div class="notice ns-cut-status" role="status">

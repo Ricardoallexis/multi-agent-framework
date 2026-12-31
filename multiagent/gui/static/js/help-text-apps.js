@@ -27,10 +27,11 @@ export const HELP = {
   },
   "chat.switch_history": {
     "title": "Linked chats",
-    "hint": "See the chat before this one, and exactly what the new app received.",
+    "hint": "See the chat before this one, and exactly what the app received.",
     "more": [
+      "When the same app goes on, as after you stop it, its earlier messages are part of the same conversation, and a line says where an answer stopped.",
       "All the chats stay saved, and you can keep writing in any of them.",
-      "Besides your message, the new app only received the text shown here, never the rest of the previous chat."
+      "Besides your message, the app only received the text shown here, never the rest of the previous chat."
     ]
   },
   "open.claude": {
