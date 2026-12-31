@@ -185,6 +185,8 @@ const NOTICES = {
 const APP_NOTICES = {
   limit_reached: ["ext.offices.create.reason.app_limit_next", "apps"],
   app_unavailable: ["ext.offices.create.reason.app_unavailable", "apps"],
+  app_outdated: ["ext.offices.create.reason.app_outdated", "apps"],
+  outside_folder: ["ext.offices.create.reason.app_outside", ""],
   waiting_turn: ["ext.offices.create.reason.app_busy", ""],
   timeout: ["ext.offices.create.reason.app_timeout", ""],
   invalid_output: ["ext.offices.create.reason.app_invalid", ""],

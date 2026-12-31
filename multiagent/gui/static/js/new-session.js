@@ -82,7 +82,7 @@ import { StatusChip } from "./ui/status-chip.js";   // UX-T09: the dot of a chat
 import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft, saveFollowUpDraft } from "./thread-model.js";
-import { MODE_LABELS, errorText, exampleText, fmtDate, reportArtifactUrl, statusInfo } from "./text.js";
+import { MODE_LABELS, errorText, exampleText, fmtDate, notedFailure, reportArtifactUrl, statusInfo } from "./text.js";
 import { currentLanguage, t } from "./i18n.js";
 import { readableName } from "./readable-name.js";
 
@@ -120,6 +120,8 @@ const EXECUTOR_FAILURE_KEYS = {
   blocked_open_session: "new_session.executor_failure_blocked_open_session",
   authentication: "new_session.executor_failure_authentication",
   permission_denied: "new_session.executor_failure_permission_denied",
+  app_outdated: "new_session.executor_failure_app_outdated",
+  outside_folder: "new_session.executor_failure_outside_folder",
   other: "new_session.executor_failure_other",
 };
 const displayExecutorNote = (note) => {
@@ -1504,9 +1506,19 @@ function otherQuotaText(chain, next = "", unreviewed = false, author = "") {
   return chainCauseText(needed ? "quota_other" : "quota_other_unnamed", next, names, unreviewed);
 }
 
+// SEC-T19: the cause of a review that failed, when its last attempt names one that the person can act on; "" for any other.
+const failureCause = (attempts) => {
+  const code = notedFailure((attempts || []).slice(-1)[0]);
+  return code ? errorText({ code: "executor_failure", details: { failure_kind: code } }) : "";
+};
+
 export function chainReachLine(chain, names = {}) {
   const row = chainLine(chain, names);
   if (!chain) return row;
+  if (row?.phase === "stopped" && chain.stop === "reviewer_failed" && names.failure) {   // after what happened, before what to do
+    const cause = t("new_session.chain_cause.reviewer_failed", { reviewer: names.reviewer || "" });
+    return { ...row, text: row.text.replace(cause, () => cause + " " + names.failure) };
+  }
   const otherQuota = row?.phase === "stopped" ? otherQuotaText(chain, names.next, names.unreviewed, names.author || "") : "";
   if (otherQuota) return { ...row, text: otherQuota };
   if (row?.phase === "stopped" && chain.stop === "quota_warning" && chain.quota_warning?.band === "pause_floor"
@@ -1736,7 +1748,7 @@ function ReviewOffer({ task, taskId, state, review, author, connections, token, 
   const nextStep = roundWaits ? "apply" : ask ? "ask" : !decided && (offer.decide || plain?.can) ? "decide" : "none";
   // GUI5-T80: «Answer its questions» goes away with the questions; the stop itself stays saved in the chain and keeps its line.
   const chainRow = gone || starting ? null : chainReachLine(chain, { author: authorName, reviewer: reviewerFull, unreviewed, next: nextStep,
-    answered: !hold });   // ORQ-T73b
+    answered: !hold, failure: failureCause(current?.task?.attempts) });   // ORQ-T73b
   if (chainRow?.clock && !analyzingSince.current) analyzingSince.current = Date.now();
   const sensitive = chain && !starting && chain.stop !== "sensitive_path" && Array.isArray(chain.sensitive)
     ? chain.sensitive.filter((item) => typeof item === "string" && item) : [];
@@ -3764,7 +3776,8 @@ function SingleExecutorSession({
   const attemptText = chainAttempt === "answer" ? t("new_session.track_answer")
     : attemptOutcome && !(endedBadly && chainAttempt) ? executorOutcomeText(attemptOutcome) : "";
   const taskEnded = TRACK_FINAL_STATES.includes(taskState) || failedAttempt || stoppedAttempt;
-  const failureText = failedAttempt ? errorText({ code: "executor_failure", details: { failure_kind: failureKind || "other" } }) : "";
+  const failureText = failedAttempt ? errorText({ code: "executor_failure",
+    details: { failure_kind: notedFailure(latestAttempt || launched?.launch) || failureKind || "other" } }) : "";   // SEC-T19
   const sessionLinks = {
     claude_cli: "claude", codex_cli: "codex", copilot_cli: "copilot", antigravity_cli: "antigravity",
   };

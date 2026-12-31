@@ -316,6 +316,8 @@ export default {
   "new_session.executor_failure_blocked_open_session": "The session is already open.",
   "new_session.executor_failure_authentication": "Authentication failed.",
   "new_session.executor_failure_permission_denied": "Permission denied.",
+  "new_session.executor_failure_app_outdated": "Update the app: its version is old and lacks an option that this program needs, so it did not start.",
+  "new_session.executor_failure_outside_folder": "It tried to open files outside the work folder and was not allowed to.",
   "new_session.executor_failure_other": "The run failed.",
   "new_session.executor_not_found": "The app could not start: {executor} was not found. Check that it is installed and available from the system terminal.",
   "new_session.executor_unavailable": "{executor} is unavailable. Check its installation and session in Apps & models.",

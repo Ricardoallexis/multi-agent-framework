@@ -21,6 +21,14 @@ export const statusInfo = (status) => legacyInfo("run", status);
 
 export const stepStateLabel = (state) => labelEntry(labelSet("step"), state).text;
 
+// SEC-T19: the causes of a failed run that an adapter names with a fixed code (executors/contract.py): the kind of the failure,
+// or the first note of the attempt when the kind alone does not tell it. Any other code answers "".
+const NOTED_FAILURES = ["app_outdated", "outside_folder"];
+export function notedFailure(attempt) {
+  const codes = (attempt?.notes || []).map((note) => /^failure:\s*([a-z_]+)$/.exec(String(note))?.[1]);
+  return [...codes, attempt?.failure_kind].find((code) => NOTED_FAILURES.includes(code)) || "";
+}
+
 export function skipReason(skip) {
   const condition = skip && skip.condition;
   if (condition === "requires_web") return t("common.skip.requires_web");
@@ -176,9 +184,10 @@ function describeError(error, refused) {
   if (typeof failure === "string") {
     const limit = ["quota", "rate_limited", "plan_limit", "credits_exhausted", "limit_unknown"].includes(failure);
     const key = limit ? "quota" : failure;
-    if (["quota", "blocked_open_session", "authentication", "permission_denied", "other"].includes(key)) {
+    if (["quota", "blocked_open_session", "authentication", "permission_denied", "other", ...NOTED_FAILURES].includes(key)) {
       return plain(t("new_session.executor_failure_" + key));
     }
+    if (error?.code === "executor_failure") return plain(t("new_session.executor_failure_other"));   // a kind nobody knows
   }
   if (details.missing_inputs && details.missing_inputs.length) {
     return plain(t("common.error.missing_inputs", { names: details.missing_inputs.join(", ") }));

@@ -147,11 +147,11 @@ export function elapsedText(ms) {
 }
 
 // One sentence with a way out for each reason, and at most one link. A code nobody knows gets the general sentence, never the code.
-const LINKS = { area_protected: "privacy", level_required: "privacy", permission_required: "privacy", app_unavailable: "apps", bundle_scan_pending: "pending", bundle_scan_blocked: "pending",
+const LINKS = { area_protected: "privacy", level_required: "privacy", permission_required: "privacy", app_unavailable: "apps", app_outdated: "apps", bundle_scan_pending: "pending", bundle_scan_blocked: "pending",
   request_too_long: "office", secret_in_text: "office", answer_too_long: "office", limit_reached: "office", low_quota: "office",
   app_folder_configured: "office", app_needs_git: "office" };
 const PLAIN = ["step_not_supported", "area_too_long", "app_running", "waiting_turn", "timeout", "invalid_output", "run_changed",
-  "user_click_required", "not_ready", "connection_lost", "bundle_scan_running"];
+  "user_click_required", "not_ready", "connection_lost", "bundle_scan_running", "outside_folder"];
 const NO_SESSION = ["missing_or_invalid_session", "approval_session_unavailable"];
 
 export function reasonView(reason, { app, area, officeId = "", limit = null, cause = "" }) {

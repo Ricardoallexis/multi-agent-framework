@@ -311,6 +311,8 @@ export default {
   "thread.office.reason.secret_in_text": "Tu pedido parece llevar una contraseña o una clave, así que no se envió a {app}. Quítala y pídelo de nuevo.",
   "thread.office.reason.app_running": "{app} ya está trabajando en este texto. Espera a que termine.",
   "thread.office.reason.app_unavailable": "{app} no pudo hacerlo ahora. Revísala en Apps y modelos y prueba otra vez.",
+  "thread.office.reason.app_outdated": "Actualiza la app: tu versión de {app} es antigua y le falta una opción que este programa necesita, así que no empezó. Cuando la actualices, prueba otra vez, o hazlo a mano.",
+  "thread.office.reason.outside_folder": "Quiso abrir archivos fuera de la carpeta del trabajo y no se le permitió, así que {app} no terminó el texto. Prueba otra vez o hazlo a mano.",
   "thread.office.reason.limit_reached": "{app} llegó a su límite de uso. Prueba más tarde, pídelo de nuevo con otra app o hazlo a mano.",
   "thread.office.reason.limit_reached_at": "{app} llegó a su límite de uso ({reset}). Prueba después, pídelo de nuevo con otra app o hazlo a mano.",
   "thread.office.reason.low_quota": "{app} tiene poca cuota: más del 85 % usado (queda menos del 15 %). No se envió nada. Puedes empezar de todos modos, aunque se puede acabar a la mitad, pedirlo de nuevo con otra app o hacerlo a mano.",

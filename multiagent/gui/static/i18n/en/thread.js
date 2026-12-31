@@ -311,6 +311,8 @@ export default {
   "thread.office.reason.secret_in_text": "Your request looks like it has a password or a key, so it was not sent to {app}. Take it out and ask again.",
   "thread.office.reason.app_running": "{app} is already working on this text. Wait until it finishes.",
   "thread.office.reason.app_unavailable": "{app} could not do it now. Check it in Apps and models and try again.",
+  "thread.office.reason.app_outdated": "Update the app: your version of {app} is old and lacks an option that this program needs, so it did not start. Once it is updated, try again, or do it by hand.",
+  "thread.office.reason.outside_folder": "It tried to open files outside the work folder and was not allowed to, so {app} did not finish the text. Try again or do it by hand.",
   "thread.office.reason.limit_reached": "{app} reached its usage limit. Try later, ask again with another app or do it by hand.",
   "thread.office.reason.limit_reached_at": "{app} reached its usage limit ({reset}). Try after that, ask again with another app or do it by hand.",
   "thread.office.reason.low_quota": "{app} has little quota: more than 85 % used (less than 15 % left). Nothing was sent. You can start anyway, though it may run out halfway, ask again with another app or do it by hand.",

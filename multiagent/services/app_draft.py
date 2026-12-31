@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import anyio
 
+from ..executors.contract import APP_OUTDATED_NOTE, OUTSIDE_FOLDER_NOTE
 from ..executors.effort_levels import fit_level, valid_model_shape
 from .errors import ServiceError
 from .limits import LIMIT_REASONS, limit_notice
@@ -25,6 +26,8 @@ TIMEOUT_SECONDS = 180
 # What Antigravity says when it does not start because little of its quota is left: some is left, so it is no limit yet.
 LOW_QUOTA_NOTES = {"launch_refused: quota_below_launch_floor": "quota_below_launch_floor",
                    "not_started: quota under the pause floor": "quota_below_pause_floor"}
+# SEC-T19: the causes that an adapter names with a fixed note. The service returns the notes, not the kind of the failure.
+FAILURE_NOTES = {note: note.removeprefix("failure: ") for note in (APP_OUTDATED_NOTE, OUTSIDE_FOLDER_NOTE)}
 
 
 def timeout_for(effort: str | None, seconds: int) -> int:
@@ -160,6 +163,9 @@ class AppDraftServices:
                                                                                 retry_at=retry_at)}
                 if kind == "secret_review_required":
                     return {"reason": "secret_in_text"}
+                noted = next((FAILURE_NOTES[note] for note in notes if note in FAILURE_NOTES), None)
+                if noted:
+                    return {"reason": noted}
                 # The app ran to its end but its answer was refused; anything else is an app that could not do the run.
                 ended = isinstance(outcome, dict) and outcome.get("run_status") == "completed"
                 evidence = str((outcome or {}).get("evidence") or "") if isinstance(outcome, dict) else ""

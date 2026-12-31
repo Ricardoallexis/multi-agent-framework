@@ -82,6 +82,7 @@ class FailureKind(str, Enum):
     AUTHENTICATION = "authentication"
     PERMISSION_DENIED = "permission_denied"
     TRANSPORT_UNAVAILABLE = "transport_unavailable"
+    APP_OUTDATED = "app_outdated"       # SEC-T19: the installed app does not know an option of the framework; it did not start
     OTHER = "other"
 
     @classmethod
@@ -101,6 +102,12 @@ class FailureKind(str, Enum):
 
 LIMIT_KINDS = frozenset({FailureKind.RATE_LIMITED, FailureKind.PLAN_LIMIT, FailureKind.CREDITS_EXHAUSTED,
                          FailureKind.LIMIT_UNKNOWN})
+
+# SEC-T19: the first note of a run that failed for a cause the person can act on. The adapter returns the failed result with
+# its kind and this note (it never raises: the service would lose the cause), and puts the note first because only six are kept.
+# Reading outside the folder of the work stays ``PERMISSION_DENIED``: only its note tells it apart. The screens translate both.
+APP_OUTDATED_NOTE = f"failure: {FailureKind.APP_OUTDATED.value}"
+OUTSIDE_FOLDER_NOTE = "failure: outside_folder"
 
 
 class LimitWindow(str, Enum):

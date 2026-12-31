@@ -316,6 +316,8 @@ export default {
   "new_session.executor_failure_blocked_open_session": "La sesión ya está abierta.",
   "new_session.executor_failure_authentication": "Falló la autenticación.",
   "new_session.executor_failure_permission_denied": "Permiso denegado.",
+  "new_session.executor_failure_app_outdated": "Actualiza la app: su versión es antigua y le falta una opción que este programa necesita, así que no empezó.",
+  "new_session.executor_failure_outside_folder": "Quiso abrir archivos fuera de la carpeta del trabajo y no se le permitió.",
   "new_session.executor_failure_other": "La ejecución falló.",
   "new_session.executor_not_found": "No se pudo iniciar la app: no se encontró {executor}. Comprueba que esté instalada y disponible desde la consola del sistema.",
   "new_session.executor_unavailable": "{executor} no está disponible. Comprueba su instalación y sesión en Apps y modelos.",
