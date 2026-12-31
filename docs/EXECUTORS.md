@@ -20,17 +20,22 @@ real run with Claude Code 2.1.346); a model without the level takes the closest 
 that does not know `--effort` refuses the run: update it. Codex takes `-c model_reasoning_effort=<level>` and Copilot
 `--effort`. In Antigravity the level is part of the model name.
 
-**Models of Codex.** The menus show the models and levels that the installed Codex lists itself (`model/list` of
-`codex app-server`), read in the same visit that reads its quota: no model is called and no quota is spent. Until the
-first reading, or if it fails, the menus show what the catalog declares. Only model and level names are kept, in memory.
-A model Codex lists and the catalog does not is launched as one named by the person.
+**Models of the apps.** The menus show the models that the installed Codex, Copilot and Antigravity list themselves:
+`model/list` of `codex app-server`, `models.list` of the headless Copilot protocol, and `agy models`. No model is
+called and no quota is spent. Each app is asked only with the permission to search for apps, installed and signed in,
+and never in mock mode. The last good list of each app is saved in `app-models.json` of the local folder: model names,
+effort levels, the version of the app and times. A reading that fails, comes empty or cannot be understood leaves the
+list before it. Until the first reading, the menus show what the catalog declares. A model that an app lists and the
+catalog does not is launched as one named by the person. The table is `READERS` in
+`multiagent/services/app_models.py`; a new app is one more row.
 
 **Copilot needs a model.** A Copilot CLI launch or resume without a model is refused with `model_required` before any
 command line or prompt file is built, so Copilot never falls back to its own default model (which can be a Claude
-model). A resume uses the model recorded for the session, and is refused when none is recorded. The other refusals
-stay: a Claude model is `claude_model_rejected`, a model that is not a plain id is `invalid_model`, and the privacy
-check still runs. Pass `model`, or let the assignment profile's routing decision supply one. The framework sets no
-spending cap on a Copilot run (`--max-ai-credits` is not used).
+model). A resume uses the model recorded for the session, and is refused when none is recorded. A Claude model runs
+through Copilot only when a person picks it, at launch or on a resume of that session; every automatic choice still
+refuses it with `claude_model_rejected`. A model that is not a plain id is `invalid_model`, and the privacy check
+still runs. Pass `model`, or let the assignment profile's routing decision supply one. The framework sets no spending
+cap on a Copilot run (`--max-ai-credits` is not used).
 
 Every Copilot CLI launch and resume passes `--deny-tool=shell --disable-builtin-mcps --disable-mcp-server computer-use
 --disable-mcp-server github-mcp-server` after the permission flags. The shell denial prevents even automatically

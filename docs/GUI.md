@@ -718,13 +718,17 @@ rows wait for each other. It spends no model and opens nothing.
 at the top, the screen starts nothing when it opens: every app row says "Not searched yet"
 and no process runs; **Not now** keeps it that way. The answer (`accepted` or `declined`,
 with its hour and who gave it) is saved in `gui-settings.json`; the result of a search is
-not, so the next start measures again without asking, and **Withdraw consent** stops it.
-The consent lets the product run only fixed read-only commands (the version and the
-session status of each app) and releases nothing else: no install, no sign-in, no
+not, except the names of the models, so the next start measures again without asking, and
+**Withdraw consent** stops it and deletes those names.
+The consent lets the product run only fixed read-only commands (the version, the
+session status and the models of each app) and releases nothing else: no install, no sign-in, no
 activation, no credentials, no quota. Once the answer is **Search once**, **Actualizar**
 and **Volver a comprobar** measure again without asking, and each install keeps its own
 confirmation. The card is the only place that writes the answer. An executor that is
 already activated stays activated and available without it.
+
+**The models of each app (MOD-T10).** `GET /gui/api/connections` carries `app_models`: for each app that can say its models, `read_at`, `models` (the first one is where a new chat starts), `new` (for seven days), `retired` (for thirty days), `reason` and `reading`. Opening the page asks, in the background, each app whose list is a day old or was given by another version; after a failure it waits one hour. `multiagent connections` shows the saved lists and asks nobody. `POST /gui/api/connections/models/refresh` asks one app or all of them now. `GET /gui/api/composer/executors` and `GET /gui/api/composer/options` carry `model_retired`, the models that an app no longer has and that its menu leaves out.
+
 **Read the help** is a second question in the same card, shown after **Search once** and saved apart (`app_help_read`, `PUT /gui/api/connections/discovery` with `{"help_read"}`): with its own yes the product runs `codex --help` and `copilot --help` once per new version and keeps only the effort levels the help lists, marked not checked yet; the help text is never saved, shown or sent to a model, and the composer offers the same levels as before.
 **Check efforts.** In Apps and models, an active Codex or Copilot executor with unverified effort levels offers Check efforts. The panel lets a person choose a model and review the levels, run count, quota, and read-only scope before requesting a one-use approval. Stop prevents further levels from starting after the current level finishes, and the result of each level appears in the panel.
 
@@ -1232,6 +1236,7 @@ The token-protected GUI routes these views use:
 | `GET /gui/api/runs/{id}/tool-approval/preview?permission_request_id=` | Content and diff of a pending `file.write` approval, only when the rebuilt arguments match its fingerprint; writes nothing. |
 | `GET /gui/api/connections`, `POST /gui/api/connections/{id}/check` | Connection facts for the seven model providers and executor apps (`?cached=1` returns only what is known, without measuring), or a fresh check of one; no model is called and no key value is returned. |
 | `GET /gui/api/connections/discovery`, `PUT /gui/api/connections/discovery` | The person's answer to **Search for apps on this computer** (`{answer, at, by}`, read only), or saving it (`{"answer"}`, `accepted` or `declined`, GUI token only; with `"measure": false` it answers at once and the page checks each app itself, showing the progress); saving `accepted` makes the first measurement and answers it with the connections. No `/api/v1` route or CLI command writes it. |
+| `POST /gui/api/connections/models/refresh` | Ask one app (`{"app": "<id>"}`) or every app that can say it (`{}`) which models it offers, now and without spending quota. GUI token only. |
 | `GET /gui/api/setup/status` | For «Apps y modelos»: whether launching is allowed (`gui_allow_launch`) and the console is supported, the read-only presence of each permission template, and the fixed, dated install and sign-in plans (read only; no template file is read, only checked for presence). |
 | `POST /gui/api/setup/console` | Open the visible Windows console for a fixed `install` or `login` step of a tool; the body is only `{"id", "step"}` (any other field is 422, an unsupported step 400). It answers `202` with a `console_id` as soon as the console starts, without waiting for it to close (`200` when the step has nothing to open). It answers `403 launch_disabled` when `gui_allow_launch` is off, `409 console_already_open` while another console is open and `409 launch_unsupported` outside Windows. |
 | `GET /gui/api/setup/console` | State of the latest console: `none`, `open`, `closed` (with the exit code and the new measurement) or `failed` (read only). |
