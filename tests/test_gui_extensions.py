@@ -490,6 +490,75 @@ def test_slot_and_usage_labels_limit_the_trimmed_text():
 
 
 @needs_node
+def test_a_name_given_as_a_function_is_read_each_time_and_a_fixed_text_still_works():   # UX-T46 (M17)
+    out = run_node(f"""
+      import {{ registerSlot, registeredSlots, registerUsageSection, registeredUsageSections, registerView, registeredViews }} from {url(JS / "extensions.js")};
+      const View = () => null;
+      const attempt = (fn) => {{ try {{ fn(); return null; }} catch (error) {{ return error.message; }} }};
+      let word = "  One  ";
+      const name = () => {{ if (word === "boom") throw new Error("boom"); return word; }};
+      registerView({{ id: "moving", owner: "sample", label: name, component: View, order: 1 }});
+      registerView({{ id: "fixed", owner: "sample", label: "Fixed", component: View, order: 2 }});
+      registerSlot("moving", View, {{ owner: "sample", title: name, order: 1 }});
+      registerSlot("fixed", View, {{ owner: "sample", title: "Fixed", order: 2 }});
+      registerUsageSection({{ id: "moving", owner: "sample", label: name, component: View }});
+      const read = () => [...registeredViews().map((v) => v.label), ...registeredSlots().map((s) => s.title), registeredUsageSections()[0].label];
+      const before = read(), entry = registeredViews()[0];
+      word = "Uno";
+      const after = read();
+      const broken = [];
+      for (word of ["boom", "", "x".repeat(31), null]) broken.push(...new Set([registeredViews()[0].label, registeredSlots()[0].title, registeredUsageSections()[0].label]));
+      console.log(JSON.stringify({{
+        before, after, broken, same: entry === registeredViews()[0],
+        refused: [attempt(() => registerView({{ id: "bad", owner: "sample", label: () => "", component: View }})),
+          attempt(() => registerSlot("bad", View, {{ owner: "sample", title: () => "x".repeat(31) }})),
+          attempt(() => registerUsageSection({{ id: "bad", owner: "sample", label: () => 7, component: View }}))],
+      }}));
+    """)
+    assert out["before"] == ["One", "Fixed", "One", "Fixed", "One"]
+    assert out["after"] == ["Uno", "Fixed", "Uno", "Fixed", "Uno"]
+    assert out["broken"] == ["Uno"] * 4                          # a name that fails later never stops the page: the last good one stays
+    assert out["same"] is True                                   # the entry itself does not change, only its name
+    assert out["refused"] == ["registerView: label must be 1 to 30 characters", "registerSlot: title must be 1 to 30 characters",
+                              "registerUsageSection: label must be 1 to 30 characters"]
+
+
+@needs_node
+def test_the_names_of_apps_offices_and_projects_follow_the_language():   # UX-T46 (M17)
+    manifest = [item for item in discover_extensions(STATIC_DIR) if item["id"] in ("apps", "offices", "project")]
+    # the list of screens is the real one of main.js (heading, sidebar, Ctrl+K and «Personalizar» draw from it)
+    sections = re.search(r"\.\.\.registeredViews\(\)\.map\(.*?\)\)", ui_text(JS / "main.js"))[0]
+    out = run_node(f"""
+      import {{ pathToFileURL }} from "node:url";
+      import {{ loadExtensions, registeredViews, registeredSlots }} from {url(JS / "extensions.js")};
+      import {{ setLanguage }} from {url(JS / "i18n.js")};
+      import {{ cardRows }} from {url(JS / "customize-model.js")};
+      import {{ navigationSections }} from {url(JS / "sidebar-model.js")};
+      const base = {json.dumps(str(STATIC_DIR))};
+      setLanguage("en");
+      const report = await loadExtensions({{
+        fetchManifest: async () => ({{ extensions: {json.dumps(manifest)} }}),
+        importModule: (target) => import(pathToFileURL(base + target.replace("/gui/static", "")).href),
+        addStylesheet: async () => {{}},
+      }});
+      const names = () => ({{
+        sidebar: navigationSections([], [{sections}], [], "simple", false).primary.map((row) => row.label),
+        cards: cardRows(registeredSlots(), {{}}).filter((card) => card.name === "project").map((card) => card.title),
+        panel: registeredSlots().map((slot) => slot.title),
+      }});
+      const en = names();
+      setLanguage("es");
+      const es = names();
+      setLanguage("en");
+      console.log(JSON.stringify({{ failed: report.failed, en, es, back: names() }}));
+    """)
+    assert out["failed"] == []
+    assert out["en"] == {"sidebar": ["Offices", "Projects", "Apps and models"], "cards": ["Project"], "panel": ["Project"]}
+    assert out["es"] == {"sidebar": ["Oficinas", "Proyectos", "Apps y modelos"], "cards": ["Proyecto"], "panel": ["Proyecto"]}
+    assert out["back"] == out["en"]
+
+
+@needs_node
 def test_loader_keeps_going_past_a_broken_extension_and_refuses_urls_outside_the_convention():
     out = run_node(f"""
       import {{ loadExtensions }} from {url(JS / "extensions.js")};

@@ -55,6 +55,7 @@ const chipLabels = (chip = null) => ({
 });
 
 const CONSOLE_POLL_MS = 4000;
+const CONSOLE_POLL_MISSES = 5;   // UX-T46: this many polls in a row with no answer (20 s) and the page stops watching the window
 
 // UX-T23: one main action per card (`item.primary`, model.js); a card that does not say it keeps its buttons as they are.
 const actionClass = (item, action) => (!item.primary || item.primary === action ? "btn" : "btn secondary");
@@ -87,6 +88,7 @@ function consoleErrorText(error) {
   if (error.code === "launch_disabled") return t("ext.apps.console.launch_disabled");
   if (error.code === "launch_unsupported") return t("ext.apps.console.launch_unsupported");
   if (error.code === "effect_not_authorized") return t("ext.apps.console.effect_not_authorized");
+  if (error.code === "console_unanswered") return t("ext.apps.console.poll_lost");
   return errorText(error);
 }
 
@@ -170,7 +172,8 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
         setResult(finalResult);
         if (onOutcome) onOutcome({ ranStep, result: finalResult });
       } else {
-        setError(new ApiError({ code: "console_failed", message: t("ext.apps.console.poll_failed") }));
+        setError(state.state === "unanswered" ? new ApiError({ code: "console_unanswered" })
+          : new ApiError({ code: "console_failed", message: t("ext.apps.console.poll_failed") }));
       }
     } finally {
       onBusyChange(false);
@@ -181,16 +184,25 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
   useEffect(() => {
     if (!consoleId) return undefined;
     let stopped = false;
+    let unanswered = 0;   // polls sent since the last answer, so a service that stays silent counts as one that fails
     const timer = setInterval(async () => {
+      if (unanswered >= CONSOLE_POLL_MISSES) {
+        stopped = true;
+        clearInterval(timer);
+        finishRef.current({ state: "unanswered" });
+        return;
+      }
+      unanswered += 1;
       try {
         const state = await apiGet("/gui/api/setup/console", token);
         if (stopped) return;
+        unanswered = 0;
         if (state.console_id === consoleId && state.state === "open") return;
         stopped = true;
         clearInterval(timer);
         finishRef.current(state.console_id === consoleId ? state : { state: "failed" });
       } catch (_) {
-        // A missed poll is not an error: the next one reads the same state.
+        // A loose missed poll is not an error: the next one reads the same state.
       }
     }, CONSOLE_POLL_MS);
     return () => { stopped = true; clearInterval(timer); };
@@ -1482,4 +1494,4 @@ export function AppsView({ token }) {
   </section>`;
 }
 
-registerView({ id: "apps", label: t("ext.apps.view"), topic: "apps.view", component: AppsView, order: 70, owner: "apps", group: "primary", icon: "apps", mode: "simple" });
+registerView({ id: "apps", label: () => t("ext.apps.view"), topic: "apps.view", component: AppsView, order: 70, owner: "apps", group: "primary", icon: "apps", mode: "simple" });

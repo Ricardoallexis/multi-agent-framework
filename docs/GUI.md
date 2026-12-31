@@ -1539,14 +1539,16 @@ code**, which needs the risk checkbox before download, and the detailed lists. B
 names it, says that it receives screened text and may cost money, and asks; no model is switched by itself. A request
 held for a secret review is kept in memory while the person decides it in «Pendientes», and the next attempt sends the
 same approval. A fixed note says that pattern checks cannot guarantee that no sensitive data remains. The direct
-export still downloads, and warns when the file may contain personal data.
+export still downloads, and warns when the file may contain personal data. Your yes to a remote model is for that
+text only: if you change the text, a correction or the choice to include code, the box asks again.
 
 **Explain this office to me** sits under the card of a staged package. The conversation says what each area does, what
 each tool reads, writes and asks permission for, which inputs nobody asks for, which data is missing and what could not
 be verified; the person can ask as often as they like. A model only describes: it reads screened text with secrets and
 personal data masked, never code, and it never changes a finding, the risk checkbox or the one approval per version.
 Before a remote model is used, the box names it and lists the files it would receive, and asks; protected offices and
-offices that do not allow remote models get a fixed summary with no model. **Try with example data** runs the flows once in a
+offices that do not allow remote models get a fixed summary with no model. Your yes is for that question only: if you
+change it, the box asks again. **Try with example data** runs the flows once in a
 temporary folder with made-up data and deletes it when it ends; it shows which steps ran, which were not tried (code the
 person has not accepted, steps that need a person), which inputs were missing and which files it would have written. One
 trial runs at a time. If the office's tools write files, Install asks for a trial first; a trial that fails does not
@@ -1726,7 +1728,7 @@ for these steps.
 
 **Apps and models also loads fast the first time (GUI5-T54b).** When the server starts and the person already said yes to searching for apps, it measures the apps once in the background (it never delays the start). Each app gets its row as soon as its own measurement ends; the slowest app no longer holds the others back. A request for an app that is being measured (the page's own check, the composer options, the activation status, and the check or answer that comes right after the person gives the search permission) waits for that measurement instead of starting another one, so the apps are measured once. Every app has a time limit (12 seconds): an app that does not answer in time reads **Did not respond in time** with **Retry**, and it keeps what the activation knew of it (a slow app never changes a fingerprint, so it never pauses or resumes an activation, and the activation never measures the apps again for it). An app is never probed twice at once (a probe cut off by the time limit that still runs, a running measurement or another check of that app holds the next one back, and a Retry keeps showing **Checking…** until it ends). A measurement that was running when the person withdrew the search permission is dropped: nothing of it is stored, saved or shown, and the server's end cancels it. The last result is saved in the local folder (`apps-last-result.json`: only the rows the GUI already shows, never the raw facts of the detector). After a restart, the snapshot draws those rows at once with their own age (**Checked 2 h ago · checking…**) and the page measures them again. A saved app row is never shown while the search permission is withdrawn.
 
-**Set an app up without technical steps (GUI5-T54a).** In «Apps y modelos», a card that needs a step (install, sign in, or agy's notice) shows **Do it for me** and **Guide me**, in simple mode too, and no command on screen: the command, its official source and its date are under **Technical details**. **Do it for me** opens a visible console on this PC that shows the command and its source and runs it only after the person presses Enter; the server takes no command from the page. The commands are fixed and dated in `multiagent/setup/guided.py`: package installs (winget, npm), each app's own sign-in command and, only where the vendor documents no package, its official install script (agy: Google's script from its Quickstart page). Ollama has no **Do it for me**: **Guide me** opens its official Windows page to download its installer. When agy is signed in but its notice is not accepted yet, the card says **One step left: open Antigravity once and accept its notice**, never that a sign-in is needed; **Do it for me** opens agy in a visible window and the person accepts the notice there. “Apps you can install” lists Claude Code, agy, Copilot CLI, Codex CLI and Ollama with their free or paid plan and the account each needs. Dates on the page (**Activated by you on …**, the end of a pause) are in local time.
+**Set an app up without technical steps (GUI5-T54a).** In «Apps y modelos», a card that needs a step (install, sign in, or agy's notice) shows **Do it for me** and **Guide me**, in simple mode too, and no command on screen: the command, its official source and its date are under **Technical details**. **Do it for me** opens a visible console on this PC that shows the command and its source and runs it only after the person presses Enter; the server takes no command from the page. The commands are fixed and dated in `multiagent/setup/guided.py`: package installs (winget, npm), each app's own sign-in command and, only where the vendor documents no package, its official install script (agy: Google's script from its Quickstart page). Ollama has no **Do it for me**: **Guide me** opens its official Windows page to download its installer. When agy is signed in but its notice is not accepted yet, the card says **One step left: open Antigravity once and accept its notice**, never that a sign-in is needed; **Do it for me** opens agy in a visible window and the person accepts the notice there. If the page gets no answer about the open window five times in a row (about 20 seconds), it stops watching it, says so and frees the buttons: finish in the window if it is still open, and use the refresh button at the top of the page to check again. “Apps you can install” lists Claude Code, agy, Copilot CLI, Codex CLI and Ollama with their free or paid plan and the account each needs. Dates on the page (**Activated by you on …**, the end of a pause) are in local time.
 
 ## Adding a view, a panel section or help texts
 
@@ -1764,6 +1766,10 @@ registerSlot("projects", ProjectCard, { title: "Proyecto", topic: "projects.card
   `name.topic` form as the slot topics). `main.js` draws the page heading from `label` and
   places the «?» button of `topic` beside it, so the view must not draw a heading of its
   own: the name would show twice. A `topic` that is not a help key is refused.
+  `label` is 1 to 30 characters: a fixed text, or a function that returns it, such as
+  `label: () => t("ext.projects.view")`. The function is read each time the name is drawn, so
+  the name follows the language; a fixed text stays as it was registered. The `title` of
+  `registerSlot` and the `label` of `registerUsageSection` work the same way.
   The last four fields are optional and are checked at registration:
   - `group`: `"primary"` (a fixed row of the sidebar), `"pending"` (a tab of «Pendientes»,
     not a row) or `"more"` (under «Más»; the default).

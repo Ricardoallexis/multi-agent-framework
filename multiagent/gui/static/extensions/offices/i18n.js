@@ -1410,6 +1410,7 @@ const es = {
     "hint": "Un modelo remoto recibe el texto filtrado de la oficina y puede tener un costo.",
     "more": [
       "Enviar consulta una vez al modelo indicado. Cancelar deja el texto en este equipo.",
+      "Tu sí vale solo para este texto: si lo cambias, se te pregunta otra vez.",
       "Una oficina con áreas sensibles o solo locales nunca va a un modelo remoto."
     ]
   },
@@ -1534,6 +1535,7 @@ const es = {
     "hint": "Un modelo remoto recibe el texto revisado del paquete y puede tener un costo.",
     "more": [
       "Enviar consulta una vez al modelo indicado. Cancelar deja el texto en este equipo.",
+      "Tu sí vale solo para esta pregunta: si la cambias, se te pregunta otra vez.",
       "Una oficina con áreas sensibles o solo locales nunca va a un modelo remoto."
     ]
   },

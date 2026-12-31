@@ -417,5 +417,5 @@ export function ProjectSlot({ token, route, onContent }) {
   </div>`;
 }
 
-registerView({ id: "project", owner: "project", group: "primary", icon: "folder", label: t("ext.project.title"), topic: "project.view", component: ProjectView, order: 40, mode: "simple" });
-registerSlot("project", ProjectSlot, { title: t("ext.project.project"), topic: "project.slot", owner: "project", order: 40 });
+registerView({ id: "project", owner: "project", group: "primary", icon: "folder", label: () => t("ext.project.title"), topic: "project.view", component: ProjectView, order: 40, mode: "simple" });
+registerSlot("project", ProjectSlot, { title: () => t("ext.project.project"), topic: "project.slot", owner: "project", order: 40 });

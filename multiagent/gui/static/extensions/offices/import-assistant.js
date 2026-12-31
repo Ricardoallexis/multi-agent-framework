@@ -115,7 +115,7 @@ function Conversation({ token, stageId, onClose, scope }) {
   const [error, setError] = useState("");
   const approval = useRef(kept ? kept.approvalId : "");
   const approvalText = useRef(kept ? kept.request : "");           // the question that approval was asked for
-  const confirmedModel = useRef(kept ? kept.confirmedModel : "");   // the remote model the person said yes to in this box
+  const confirmedModel = useRef(kept ? kept.confirmedModel : "");   // the remote model the person said yes to, for the question in this box
   const alive = useRef(true);
   const advanced = mode === "advanced";
   useEffect(() => onModeChange(setMode), []);
@@ -133,6 +133,12 @@ function Conversation({ token, stageId, onClose, scope }) {
     return () => { current = false; };
   }, [stageId, token]);
 
+  // The yes to a remote model is for one question: with another one, the yes and the notice that offered it are gone.
+  const dropCloudYes = () => {
+    confirmedModel.current = "";
+    setNotice((current) => (current && current.cloud ? null : current));
+  };
+
   async function ask({ confirmCloud = false, value = question } = {}) {
     if (busy) return;
     setBusy(true); setError(""); setNotice(null);
@@ -142,7 +148,7 @@ function Conversation({ token, stageId, onClose, scope }) {
       let reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, {
         confirmCloud, approvalId: approval.current, cloudModel: confirmedModel.current }));
       if (!alive.current) return;
-      // The person already said yes to this very model in this box: the same yes is sent, any other model asks again.
+      // The person already said yes to this very model for this question: the same yes is sent, any other model asks again.
       if (answerKind(reply) === "cloud_confirmation_required" && reply.model && reply.model === confirmedModel.current) {
         reply = await apiPost(stagePath(stageId, "explain"), token, explainBody(value, {
           confirmCloud: true, approvalId: approval.current, cloudModel: confirmedModel.current }));
@@ -193,7 +199,7 @@ function Conversation({ token, stageId, onClose, scope }) {
       <label for=${"offices-ia-question-" + scope}>${t("ext.offices.ia.question_label")}</label>
       <textarea id=${"offices-ia-question-" + scope} maxLength=${TEXT_MAX} value=${question} disabled=${busy}
         placeholder=${t("ext.offices.ia.question_label")} ...${helpFor("offices.import_assistant_question", { scope })}
-        onInput=${(event) => setQuestion(event.target.value)}></textarea>
+        onInput=${(event) => { setQuestion(event.target.value); dropCloudYes(); }}></textarea>
       <${Help} topic="offices.import_assistant_question" compact=${true} scope=${scope} />
       <p class="muted small">${t("ext.offices.ia.model_note")}</p>
       <div class="offices-ia-actions">

@@ -434,6 +434,9 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- UX-T46: The names of the added pages, such as Apps, Offices and Project, follow the language without a reload. An extension can give its name as a function; a fixed text still works.
+- UX-T46: A recipe names the cloud model that would get the text and says in words why nothing was drafted. When the page gets no answer about an open setup window five times in a row, it stops asking, says how to check again and frees the buttons.
+- UX-T46: Importing into another office starts clean instead of keeping the file and the card of the previous one. In the office assistants, your yes to a remote model is for one text: if you change it, or add the code of the office, you are asked again.
 - UX-T47: Several texts now say what really happens. Rejecting a tool call warns in English too that the run fails and cannot be undone. «Jobs at once» says that a job can move to another app without asking you only if «Continuity» allows it. The help says which commands work in each chat, how the usage limit of Copilot is checked, and that Antigravity sessions show general details only.
 - UX-T47: «Jobs at once» shows your API budgets, each with its provider or project and what it covers. Until now it always said that the budget was not reported there.
 - UX-T47: In Usage, an old reading that answers late no longer replaces the newest one, and the error messages of Packages follow the language you choose without reloading the page.

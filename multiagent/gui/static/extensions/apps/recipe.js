@@ -62,7 +62,7 @@ function RecipeCard({ row, mode, token, refresh }) {
         { previous: draft, correction, confirm_cloud: cloud, cloud_model: cloud ? cloudModel : null,
           approval_id: approvalId });
       if (result.reason === "cloud_confirmation_required") {
-        setCloudNeeded(true); setCloud(false); setCloudModel(result.model); setError(t("ext.apps.recipe.cloud_confirm")); return;
+        setCloudNeeded(true); setCloud(false); setCloudModel(result.model); setError(reasonText(result.reason)); return;
       }
       if (result.reason === "secret_review_required") {
         setApprovalId(result.approval_id); setError(reasonText(result.reason)); return;
@@ -77,7 +77,7 @@ function RecipeCard({ row, mode, token, refresh }) {
         usage: result.draft.usage ? JSON.stringify(result.draft.usage) : "" }));
     })}>${t("ext.apps.recipe.draft")}</button>
     <${Help} topic="apps.recipe_draft" compact=${true} scope=${scope} />
-    ${cloudNeeded && html`<label><input type="checkbox" ...${helpFor("apps.recipe_draft", { scope })} checked=${cloud} onChange=${(event) => setCloud(event.target.checked)} />${t("ext.apps.recipe.cloud_confirm")}</label>`}
+    ${cloudNeeded && html`<label><input type="checkbox" ...${helpFor("apps.recipe_draft", { scope })} checked=${cloud} onChange=${(event) => setCloud(event.target.checked)} />${t("ext.apps.recipe.cloud_confirm", { model: cloudModel })}</label>`}
     <label>${t("ext.apps.recipe.correction")}<input ...${helpFor("apps.recipe_draft", { scope })} value=${correction} onInput=${(event) => setCorrection(event.target.value)} /></label>
     <label>${t("ext.apps.recipe.name")}<input ...${helpFor("apps.recipe_fields", { scope })} value=${form.name} onInput=${field("name")} /></label>
     <${Help} topic="apps.recipe_fields" compact=${true} scope=${scope} />

@@ -66,7 +66,7 @@ def real_extension_views() -> list[dict]:
         source = (STATIC_DIR / "extensions" / name / "index.js").read_text(encoding="utf-8")
         call = re.search(r"registerView\(\{(.*?)\}\);", source, re.S)[1]
         view = {key: re.search(key + r':\s*"([^"]*)"', call)[1] for key in ("id", "icon", "mode")}
-        label = re.search(r'label:\s*(?:"([^"]*)"|t\("([^"]+)"\))', call)
+        label = re.search(r'label:\s*(?:"([^"]*)"|(?:\(\) => )?t\("([^"]+)"\))', call)
         view["label"] = label[1] if label[1] is not None else extension_words(name)[label[2]]
         group = re.search(r'group:\s*"(\w+)"', call)
         if group:

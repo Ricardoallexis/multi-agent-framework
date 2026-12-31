@@ -29,6 +29,9 @@ const LIST_PATH = "/gui/api/offices";
 const officePath = (id) => LIST_PATH + "/" + encodeURIComponent(id);
 const scenePath = (id) => officePath(id) + "/scene";
 const requestError = (error, fallbackKey) => (error && error.message) || t(fallbackKey);
+// One import box per place it writes to: a new office, an area of one office or a new version of one office. With another place the
+// box starts clean, so the file, the card and the accepted risk of one office are never offered for the next one.
+const importKey = ({ into, reimport }) => (into ? "area-" + into : reimport ? "reimport-" + reimport : "new-office");
 
 // UX-T45: the cards are drawn together, once the two first reads of every office arrived or failed (or this long passed), so none
 // moves while the person aims at another. Until then the last list drawn stays in view, also after a visit to another page.
@@ -377,8 +380,9 @@ export function OfficesView({ token, route }) {
     setInstalled(t("ext.offices.create.installed", { name }));
     setRefreshKey((current) => current + 1);
   };
-  const finishImport = () => {
-    setImportTarget(null);
+  // An answer that arrives for an office the box no longer shows refreshes the list, and leaves the box of the other office open.
+  const finishImport = (key) => {
+    setImportTarget((current) => (current && importKey(current) === key ? null : current));
     setRefreshKey((current) => current + 1);
   };
   return html`<section class="offices-view" aria-label=${t("ext.offices.title")}>
@@ -403,8 +407,8 @@ export function OfficesView({ token, route }) {
     ${!creating && officeDraft.hasWork() && html`<p class="muted small offices-create-saved">${t("ext.offices.create.saved")}</p>`}
     ${installed && html`<p class="message small offices-create-installed" role="status" tabIndex="-1" ref=${installedNotice}>${installed}</p>`}
     ${creating && html`<${CreateOffice} token=${token} focusFirst=${pressed.current} onClose=${closeCreate} onInstalled=${createdOffice} />`}
-    ${importing && html`<${ImportOffice} token=${token} into=${importTarget.into || null}
-      reimport=${importTarget.reimport || null} onDone=${finishImport} />`}
+    ${importing && html`<${ImportOffice} key=${importKey(importTarget)} token=${token} into=${importTarget.into || null}
+      reimport=${importTarget.reimport || null} onDone=${() => finishImport(importKey(importTarget))} />`}
     ${listError && html`<p class="message error" role="alert">${listError}</p>`}
     ${shown.offices === null && !listError && html`<p class="muted" role="status">${t("ext.offices.loading")}</p>`}
     ${shown.offices?.length === 0 && !creating && html`<div class="offices-empty" role="status">
@@ -422,7 +426,7 @@ export function OfficesView({ token, route }) {
 
 registerView({
   id: "offices",
-  label: t("ext.offices.title"),
+  label: () => t("ext.offices.title"),
   topic: "offices.view",
   component: OfficesView,
   order: 30,

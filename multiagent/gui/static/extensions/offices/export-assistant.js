@@ -50,12 +50,18 @@ export function ExportAssistant({ token, officeId, onClose }) {
   const [includeCode, setIncludeCode] = useState(false);
   const [codeRisk, setCodeRisk] = useState(false);
   const approval = useRef(kept ? kept.approvalId : "");
-  const confirmedModel = useRef(kept ? kept.confirmedModel : "");                // the remote model the person said yes to in this box
+  const confirmedModel = useRef(kept ? kept.confirmedModel : "");                // the remote model the person said yes to, for what is sent now
   const baseText = useRef("");                      // the request, with the corrections so far
   const alive = useRef(true);
   const heading = useRef(null);
   const advanced = includeCodeAllowed(mode);
-  useEffect(() => onModeChange(setMode), []);
+  // The yes to a remote model is for one text and its files: with another request, another correction or the code of the office
+  // (which counts in advanced mode only), the yes and the notice that offered it are gone.
+  const dropCloudYes = () => {
+    confirmedModel.current = "";
+    setNotice((current) => (current && current.cloud ? null : current));
+  };
+  useEffect(() => onModeChange((next) => { setMode(next); dropCloudYes(); }), []);
   useEffect(() => () => { alive.current = false; }, []);
   useEffect(() => { if (answer && heading.current) heading.current.focus(); }, [answer]);
 
@@ -73,7 +79,7 @@ export function ExportAssistant({ token, officeId, onClose }) {
       const options = { includeCode: withCode, approvalId: approval.current };
       let reply = await post("draft", draftBody(value, { ...options, confirmCloud, cloudModel: confirmedModel.current }));
       if (!alive.current) return;
-      // The person already said yes to this very model in this box: the same yes is sent, any other model asks again.
+      // The person already said yes to this very model for this text: the same yes is sent, any other model asks again.
       if (answerKind(reply) === "cloud_confirmation_required" && reply.model && reply.model === confirmedModel.current) {
         reply = await post("draft", draftBody(value, { ...options, confirmCloud: true, cloudModel: confirmedModel.current }));
         if (!alive.current) return;
@@ -153,12 +159,12 @@ export function ExportAssistant({ token, officeId, onClose }) {
       <label for=${"offices-xa-text-" + officeId}>${t("ext.offices.xa.text_label")}</label>
       <textarea id=${"offices-xa-text-" + officeId} maxLength=${TEXT_MAX} value=${request} disabled=${busy}
         ...${helpFor("offices.export_assistant_text", { scope: officeId })}
-        onInput=${(event) => setRequest(event.target.value)}></textarea>
+        onInput=${(event) => { setRequest(event.target.value); dropCloudYes(); }}></textarea>
       <${Help} topic="offices.export_assistant_text" compact=${true} scope=${officeId} />
       <p class="muted small">${t("ext.offices.xa.model_note")}</p>
       ${advanced && html`<label class="check-inline">
         <input type="checkbox" checked=${includeCode} disabled=${busy} ...${helpFor("offices.export_assistant_code", { scope: officeId })}
-          onChange=${(event) => { setIncludeCode(event.target.checked); if (!event.target.checked) setCodeRisk(false); }} />
+          onChange=${(event) => { setIncludeCode(event.target.checked); if (!event.target.checked) setCodeRisk(false); dropCloudYes(); }} />
         ${t("ext.offices.include_code")}
       </label>`}
       ${withCode && html`<label class="check-inline">
@@ -227,7 +233,7 @@ export function ExportAssistant({ token, officeId, onClose }) {
         <label for=${"offices-xa-fix-" + officeId}>${t("ext.offices.xa.change_label")}</label>
         <textarea id=${"offices-xa-fix-" + officeId} maxLength=${TEXT_MAX} value=${correction} disabled=${busy}
           ...${helpFor("offices.export_assistant_change", { scope: officeId })}
-          onInput=${(event) => setCorrection(event.target.value)}></textarea>
+          onInput=${(event) => { setCorrection(event.target.value); dropCloudYes(); }}></textarea>
         ${correctionTooLong(baseText.current, correction) && html`<p class="message error small" role="alert">${t("ext.offices.xa.too_long")}</p>`}
         <div class="offices-xa-actions">
           <button type="button" class="btn" disabled=${busy || !canRedraft(baseText.current, correction)}
@@ -235,7 +241,7 @@ export function ExportAssistant({ token, officeId, onClose }) {
             onClick=${() => ask(composeText(baseText.current, correction))}>${busy ? t("ext.offices.xa.drafting") : t("ext.offices.xa.redraft")}</button>
           <button type="button" class="btn secondary" disabled=${busy}
             ...${helpFor("offices.export_assistant_change", { scope: officeId })}
-            onClick=${() => { setChanging(false); setCorrection(""); }}>${t("ext.offices.xa.cancel")}</button>
+            onClick=${() => { setChanging(false); setCorrection(""); dropCloudYes(); }}>${t("ext.offices.xa.cancel")}</button>
         </div>
       </div>`}
       <div class="offices-xa-actions">

@@ -17,6 +17,8 @@ from multiagent.gui import STATIC_DIR
 from test_office_import_chat import SAMPLE, _package, _sample_adapter
 from test_office_install_card import _decide
 from test_office_rehearsal import _client, _real_files, world  # noqa: F401  (world is a fixture)
+from tests.test_gui9_launch import DOM_PRELUDE
+from tests.test_ofa_t10 import STAGED
 
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -580,3 +582,170 @@ def test_without_a_model_an_area_carries_no_text_and_the_note_is_the_import_one(
     assert es == "Esto solo explica el paquete. No aprueba ni instala nada: tú decides al instalar."
     box = source("import-assistant.js")
     assert 'role="note">${t("ext.offices.ia.note")}' in box and 'ext.offices.xa.note' not in box
+
+
+# --- the real page with a small DOM (UX-T46) -----------------------------------------------------------------------------------
+
+# Two offices in advanced mode. Each package read from a folder gets its own stage, with the office it was asked for; a request
+# whose address is in `held` waits until the test lets it go.
+OFFICES_PAGE = DOM_PRELUDE + r"""
+  document.addEventListener = () => {}; document.removeEventListener = () => {};
+  const { setLanguage, t } = await import(__I18N__);
+  const { setCurrentMode } = await import(__MODE__);
+  const { render, html } = await import(__PREACT__);
+  const { OfficesView } = await import(__VIEW__);
+  setLanguage(__LANG__); setCurrentMode("advanced");
+  const text = (key) => t("ext.offices." + key);
+  const posts = [], held = {}, explained = [];
+  let lists = 0, stages = 0;
+  const answer = (body) => ({ ok: true, status: 200, json: async () => body });
+  globalThis.fetch = async (path, options = {}) => {
+    const url = String(path).split("?")[0].replace("/gui/api/", "");
+    if (options.method === "POST") {
+      const body = JSON.parse(options.body);
+      posts.push([url, body]);
+      const step = url.split("/").pop();
+      if (held[step]) await new Promise((resolve) => { held[step] = resolve; });
+      if (step === "stage-folder") { stages += 1; return answer({ ...__CARD__, stage_id: "s" + stages, approval_id: "ap" + stages }); }
+      if (step === "challenge") return answer({ code: "once", sha256: "f1" });
+      if (step === "explain") return answer(explained.shift()(body));
+      return answer({});
+    }
+    if (url === "offices") { lists += 1; return answer({ offices: [{ id: "first", name: "First", state: "ok" }, { id: "second", name: "Second", state: "ok" }] }); }
+    if (url.endsWith("/scene")) return answer({ office: { id: "o", name: "O", state: "ok" }, orchestrator: { state: "idle" }, areas: [] });
+    if (url.endsWith("/checks")) return answer(__REPORT__);
+    if (url.endsWith("/privacy")) return answer({ areas: [] });
+    return answer({ id: url.split("/")[1], requirements: { areas: [] }, areas: [] });
+  };
+  const root = document.createElement("div");
+  render(html`<${OfficesView} token="fake" route=${null} />`, root);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const find = (from, cls) => allElements(from).filter((node) => hasClass(node, cls));
+  const buttons = (label, from = root) => allElements(from).filter((node) => node.localName === "button" && node.textContent.trim() === label);
+  const press = async (node) => { if (!node || node.disabled) throw new Error("no button to press"); node.emit("click"); await settle(); };
+  const addArea = (position) => press(buttons(text("add_area"))[position]);
+  const box = () => find(root, "offices-importer")[0];
+  const folderField = () => (box() ? allElements(box()) : []).find((node) => node.localName === "input" && node.type === "text");
+  // The field and its button are only there while no package was read: without them `now()` tells what is drawn instead.
+  const writeFolder = async (value) => { const field = folderField(); if (!field) return; field.value = value; field.emit("input"); await settle(); };
+  const readFolder = async () => { const [node] = buttons(text("import.review_folder"), box()); if (node) await press(node); };
+  const now = () => ({ importer: Boolean(box()), folder: folderField()?.value ?? null, cards: find(root, "offices-import-card").length,
+    install: buttons(text("install.button")).length, risk: find(root, "offices-risk-ack").flatMap(allElements).filter((node) => node.checked).length });
+  await waitUntil(() => buttons(text("add_area")).length === 2, 5000, "the two offices");
+  await settle();
+"""
+CLEAN = {"importer": True, "folder": "", "cards": 0, "install": 0, "risk": 0}
+
+
+def offices_page(body: str, language: str = "en"):
+    script = OFFICES_PAGE + body + "\n  render(null, root);"
+    for key, path in {"__VIEW__": EXT / "index.js", "__I18N__": JS / "i18n.js", "__MODE__": JS / "gui-mode.js",
+                      "__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js"}.items():
+        script = script.replace(key, json.dumps(path.as_uri()))
+    for key, value in {"__LANG__": language, "__CARD__": STAGED, "__REPORT__": REPORT}.items():
+        script = script.replace(key, json.dumps(value))
+    return run_node(script)
+
+
+@needs_node
+def test_the_import_box_starts_clean_for_each_office_it_is_opened_for():
+    out = offices_page(r"""
+      await addArea(0);
+      await writeFolder("C:/packages/one");
+      const written = now();
+      await addArea(0);                                     // the same office again: what was written stays
+      const again = now();
+      await addArea(1);
+      const other = now();
+      await addArea(0);
+      await writeFolder("C:/packages/one"); await readFolder();
+      const risk = find(root, "offices-risk-ack").flatMap(allElements).find((node) => node.localName === "input");
+      risk.checked = true; risk.emit("change"); await settle();
+      const card = now();
+      await addArea(1);
+      const afterCard = now();
+      await writeFolder("C:/packages/two"); await readFolder();
+      const second = now();
+      console.log(JSON.stringify({ written, again, other, card, afterCard, second, posts }));
+    """)
+    assert out["written"] == out["again"] == {**CLEAN, "folder": "C:/packages/one"}
+    assert out["card"] == {**CLEAN, "folder": None, "cards": 1, "install": 1, "risk": 1}
+    assert out["other"] == out["afterCard"] == CLEAN                      # nothing of the first office is offered to the second
+    assert out["second"] == {**CLEAN, "folder": None, "cards": 1, "install": 1}
+    assert out["posts"] == [["offices/stage-folder", {"folder": "C:/packages/one", "into": "first", "reimport": None}],
+                            ["offices/stage-folder", {"folder": "C:/packages/two", "into": "second", "reimport": None}]]
+
+
+@needs_node
+def test_an_answer_for_the_first_office_neither_draws_in_nor_closes_the_box_of_the_second():
+    out = offices_page(r"""
+      held["stage-folder"] = true;
+      await addArea(0);
+      await writeFolder("C:/packages/one"); await readFolder();
+      await addArea(1);
+      await writeFolder("C:/packages/two");
+      held["stage-folder"](); delete held["stage-folder"]; await settle();
+      const lateCard = now();
+
+      await addArea(0);
+      await writeFolder("C:/packages/one"); await readFolder();
+      const risk = find(root, "offices-risk-ack").flatMap(allElements).find((node) => node.localName === "input");
+      risk.checked = true; risk.emit("change"); await settle();
+      held.install = true;
+      await press(buttons(text("install.button"))[0]);
+      await addArea(1);
+      await writeFolder("C:/packages/two");
+      const before = lists;
+      held.install(); delete held.install;
+      await waitUntil(() => lists === before + 1, 5000, "the offices read again after the late install"); await settle();
+      const lateInstall = now();
+      await addArea(0);
+      await writeFolder("C:/packages/three"); await readFolder();
+      const mine = find(root, "offices-risk-ack").flatMap(allElements).find((node) => node.localName === "input");
+      mine.checked = true; mine.emit("change"); await settle();
+      await press(buttons(text("install.button"))[0]);
+      await waitUntil(() => lists === before + 2, 5000, "the offices read again after its own install"); await settle();
+      console.log(JSON.stringify({ lateCard, lateInstall, open: now().importer,
+        installs: posts.map(([url]) => url).filter((url) => url.endsWith("/install")) }));
+    """)
+    assert out["lateCard"] == out["lateInstall"] == {**CLEAN, "folder": "C:/packages/two"}
+    assert out["open"] is False                                           # its own install closes the box
+    assert out["installs"] == ["offices/stage/s2/install", "offices/stage/s3/install"]
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_a_changed_question_drops_the_yes_to_the_cloud_model_and_asks_again(language):
+    out = offices_page(r"""
+      const cloud = () => ({ reason: "cloud_confirmation_required", model: "cloud_fast", receives: ["README.md"] });
+      const told = () => ({ ...__REPORT__, stage_id: "s1", source: "model" });
+      explained.push(cloud, cloud, told, cloud, told, cloud);
+      await press(buttons(text("import.button"))[0]);
+      await writeFolder("C:/packages/one"); await readFolder();
+      await press(buttons(text("ia.entry"))[0]);
+      const question = () => allElements(root).find((node) => node.localName === "textarea");
+      const write = async (value) => { question().value = value; question().emit("input"); await settle(); };
+      const ask = async () => { find(root, "offices-ia-form")[0].emit("submit"); await settle(); };
+      const asked = () => find(root, "offices-ia-notice").map((node) => node.getAttribute("aria-label"));
+      const sent = () => posts.filter(([url]) => url.endsWith("/explain")).map(([, body]) => body);
+
+      await write("Is it safe?"); await ask();
+      const first = asked();
+      await write("What does it send out?");                  // the yes that was offered was for the first question
+      const changed = asked();
+      const oldYes = buttons(t("ext.offices.xa.cloud_send", { model: "cloud_fast" })).length;
+      if (oldYes === 0) await ask();
+      const second = asked();
+      await press(buttons(t("ext.offices.xa.cloud_send", { model: "cloud_fast" }))[0]);
+      await ask();                                            // the same question again: the yes still holds
+      const repeated = asked();
+      await write("And who reads it?"); await ask();
+      console.log(JSON.stringify({ title: text("xa.cloud_title"), first, changed, second, repeated, third: asked(), sent: sent() }));
+    """, language)
+    asks = [out["title"]]
+    yes = {"confirm_cloud": True, "cloud_model": "cloud_fast"}
+    assert out["first"] == out["second"] == asks and out["changed"] == out["repeated"] == []
+    assert out["sent"] == [
+        {"question": "Is it safe?"}, {"question": "What does it send out?"}, {"question": "What does it send out?", **yes},
+        {"question": "What does it send out?"}, {"question": "What does it send out?", **yes}, {"question": "And who reads it?"}]
+    assert out["third"] == asks                                           # a yes to one question never sends another one

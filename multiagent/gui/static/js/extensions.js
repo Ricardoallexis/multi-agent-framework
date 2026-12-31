@@ -24,6 +24,8 @@
 //   registerUsageSection({ id, label, component, order, owner })   a tab of the «Uso» screen after Planes, Global and API y presupuesto
 //                                                   (CNT-T06; props: token); the ids of the built-in tabs are reserved
 //   registerHelp(entries, owner)                    help entries { title, hint, more } for <Help topic=...> and helpFor()
+// label and title are 1 to 30 characters: a fixed text, or a function that gives it (label: () => t("ext.<name>.view")). The
+// function is read each time the name is drawn, so the name follows the language; a fixed text stays as it was registered.
 // owner is the extension folder id. A failed import removes only that owner's registrations; calls without owner stay registered.
 //
 // This file imports nothing, so it loads anywhere (the page, Node tests). The one dynamic import() of the GUI is here:
@@ -82,6 +84,19 @@ function record(owner, registry, key) {
   ownership.get(owner).push([registry, key]);
 }
 
+// Reads a visible name (UX-T46): null when it is not 1 to 30 characters, otherwise a reader that never fails. A function that
+// throws or gives a bad name after it was registered keeps the last good one, so one extension never stops the page.
+const validName = (value) => (typeof value === "string" && value.trim() && value.trim().length <= 30 ? value.trim() : null);
+function nameReader(source) {
+  let last = validName(typeof source === "function" ? source() : source);
+  if (last === null) return null;
+  if (typeof source !== "function") return () => last;
+  return () => {
+    try { last = validName(source()) || last; } catch (_) { /* the last good name stays */ }
+    return last;
+  };
+}
+
 function rollback(owner) {
   const registrations = ownership.get(owner) || [];
   ownership.delete(owner);
@@ -93,14 +108,15 @@ export function registerView({ id, label, component, topic = null, order, owner,
   if (typeof id !== "string" || !ID.test(id)) refuse("registerView: id must be lowercase letters, digits and _ (got " + String(id) + ")");
   if (RESERVED_SECTIONS.includes(id)) refuse("registerView: \"" + id + "\" is the route of a built-in screen");
   if (views.has(id)) refuse("registerView: \"" + id + "\" is already registered");
-  if (typeof label !== "string" || !label.trim() || label.trim().length > 30) refuse("registerView: label must be 1 to 30 characters");
+  const name = nameReader(label);
+  if (!name) refuse("registerView: label must be 1 to 30 characters");
   if (typeof component !== "function") refuse("registerView: component must be a function");
   if (topic !== null && (typeof topic !== "string" || !TOPIC.test(topic))) refuse("registerView: topic must be a help key like \"name.topic\"");
   if (!["primary", "pending", "more"].includes(group)) refuse("registerView: group must be primary, pending or more");
   if (pendingType !== null && !PENDING_TYPES.includes(pendingType)) refuse("registerView: pendingType must be approval, continuity or task");
   if (!VIEW_ICONS.has(icon)) refuse("registerView: icon must be an icon name");
   if (!VIEW_MODES.includes(mode)) refuse("registerView: mode must be \"simple\" or \"advanced\"");
-  views.set(id, { id, key: id, label: label.trim(), component, topic, order: orderOf(order), group, icon, pendingType, mode });
+  views.set(id, { id, key: id, get label() { return name(); }, component, topic, order: orderOf(order), group, icon, pendingType, mode });
   record(owner, views, id);
   changed();
 }
@@ -113,10 +129,11 @@ export function registerSlot(name, component, { title, topic = null, order, owne
   if (RESERVED_SLOTS.includes(name)) refuse("registerSlot: \"" + name + "\" is a section of the built-in panel");
   if (slots.has(name)) refuse("registerSlot: \"" + name + "\" is already registered");
   if (typeof component !== "function") refuse("registerSlot: component must be a function");
-  if (typeof title !== "string" || !title.trim() || title.trim().length > 30) refuse("registerSlot: title must be 1 to 30 characters");
+  const heading = nameReader(title);
+  if (!heading) refuse("registerSlot: title must be 1 to 30 characters");
   if (topic !== null && (typeof topic !== "string" || !TOPIC.test(topic))) refuse("registerSlot: topic must be a help key like \"name.topic\"");
   if (!SLOT_MODES.includes(defaultMode)) refuse("registerSlot: defaultMode must be \"auto\", \"always\" or \"never\"");
-  slots.set(name, { name, key: name, title: title.trim(), topic, component, defaultMode, order: orderOf(order) });
+  slots.set(name, { name, key: name, get title() { return heading(); }, topic, component, defaultMode, order: orderOf(order) });
   record(owner, slots, name);
   changed();
 }
@@ -127,9 +144,10 @@ export function registerUsageSection({ id, label, component, order, owner } = {}
   if (typeof id !== "string" || !ID.test(id)) refuse("registerUsageSection: id must be lowercase letters, digits and _ (got " + String(id) + ")");
   if (RESERVED_USAGE_SECTIONS.includes(id)) refuse("registerUsageSection: \"" + id + "\" is a tab of the built-in Uso screen");
   if (usageSections.has(id)) refuse("registerUsageSection: \"" + id + "\" is already registered");
-  if (typeof label !== "string" || !label.trim() || label.trim().length > 30) refuse("registerUsageSection: label must be 1 to 30 characters");
+  const name = nameReader(label);
+  if (!name) refuse("registerUsageSection: label must be 1 to 30 characters");
   if (typeof component !== "function") refuse("registerUsageSection: component must be a function");
-  usageSections.set(id, { id, key: id, label: label.trim(), component, order: orderOf(order) });
+  usageSections.set(id, { id, key: id, get label() { return name(); }, component, order: orderOf(order) });
   record(owner, usageSections, id);
   changed();
 }

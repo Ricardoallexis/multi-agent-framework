@@ -17,12 +17,14 @@ from fastapi import APIRouter, Depends, FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.testclient import TestClient
 
-from edge_gate import EDGE, EDGE_CLOSE_JS, EdgeServer, needs_edge
+from edge_gate import EDGE, EDGE_CLOSE_JS, STYLES_IN_JS, EdgeServer, needs_edge
 from multiagent.gui import STATIC_DIR
 from multiagent.gui.security import require_json, require_token
 from multiagent.gui.setup_api import APP_STEPS, HELP_LINKS, TOOL_TO_APP, add_setup_routes
 from multiagent.services.errors import ServiceError
 from multiagent.setup import guided
+from tests.test_gui3_context_panel import _shell_dom_prelude
+from tests.test_gui5_t16 import run_edge
 
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -244,6 +246,108 @@ def test_do_it_for_me_summaries_guide_me_and_catalog_in_en_and_es():
             assert all(entry["summaryLine"] == " · ".join((entry["description"], entry["priceLabel"], entry["accountLabel"])) for entry in by_id.values())
 
 
+# UX-T46 (M23): the real page in Node with a fake DOM. The test moves the clock of the console poll by hand and says what each poll gets.
+CONSOLE_SCENE = r"""
+  const polls = new Map(); let nextTimer = 1e6;
+  const realInterval = globalThis.setInterval, realClear = globalThis.clearInterval;
+  globalThis.setInterval = (fn, ms) => { if (ms !== 4000) return realInterval(fn, ms); polls.set(++nextTimer, fn); return nextTimer; };
+  globalThis.clearInterval = (id) => { if (!polls.delete(id)) realClear(id); };
+  const { render, html } = await import(__PREACT__);
+  const { setLanguage } = await import(__I18N__);
+  const { setCurrentMode } = await import(__MODE__);
+  const { AppsView } = await import(__APPS__);
+  setLanguage(__LANG__); setCurrentMode("simple");
+  let answer = "open", asked = 0;
+  globalThis.fetch = async (path, options = {}) => {
+    const url = String(path), reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (url.endsWith("/setup/console")) {
+      if (options.method === "POST") return reply({ console_id: "c1", state: "open" }, 202);
+      asked += 1;
+      if (answer === "down") throw new TypeError("no answer");
+      if (answer === "broken") return reply({ detail: "x" }, 503);
+      if (answer === "silent") return new Promise(() => {});
+      return reply({ console_id: "c1", state: answer, console_exit_code: 0 });
+    }
+    if (url.includes("/connections?cached=1")) return reply({ connections: [] });
+    if (url.includes("/setup/status")) return reply({ allow_launch: true, console_supported: true, permissions: {}, plans: {}, help_links: {} });
+    if (url.includes("/executors/activations")) return reply({ executors: [] });
+    if (url.includes("/connections/discovery")) return reply({ answer: "accepted", allowed: true, presets: [], reads: {} });
+    if (url.includes("/check")) return reply({ id: "claude_cli", kind: "executor", measured: true, installed: true, available: true });
+    if (url.includes("/composer/options")) return reply({ options: [] });
+    return reply({});
+  };
+  const root = document.createElement("div");
+  document.body.appendChild(root);
+  render(html`<${AppsView} token="fake" />`, root);
+  const pause = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+  const cards = () => allElements(root).filter((node) => hasClass(node, "apps-catalog-card"));
+  const buttons = (card) => allElements(card).filter((node) => node.localName === "button" && hasClass(node, "btn"));
+  const consoleButton = (card) => buttons(card)[0];
+  const alerts = () => allElements(root).filter((node) => node.getAttribute?.("role") === "alert").map((node) => node.textContent.replace(/\s+/g, " ").trim());
+  const press = async (node) => { node.emit("click", { target: node }); await pause(); };
+  const poll = async (kind, times = 1) => {
+    answer = kind;
+    for (let index = 0; index < times; index += 1) { for (const fn of [...polls.values()]) fn(); await pause(10); }
+  };
+  const seen = () => ({ watching: polls.size, asked, alerts: alerts(), other: [consoleButton(cards()[1]).textContent.trim(), consoleButton(cards()[1]).disabled] });
+  const open = async () => { await press(consoleButton(cards()[0])); await press(buttons(cards()[0])[0]); await waitUntil(() => polls.size === 1, 3000, "the console poll"); };
+  await waitUntil(() => cards().length === 5, 5000, "the catalog");
+"""
+
+
+def _console(steps: str, language: str = "en") -> dict:
+    scene = CONSOLE_SCENE.replace("__LANG__", json.dumps(language))
+    for name, path in {"__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js", "__I18N__": STATIC_DIR / "js" / "i18n.js",
+                       "__MODE__": STATIC_DIR / "js" / "gui-mode.js", "__APPS__": APPS_JS / "index.js"}.items():
+        scene = scene.replace(name, json.dumps(path.as_uri()))
+    return _run_node(_shell_dom_prelude() + scene + steps + "\n  process.exit(0);\n")
+
+
+LOST = {
+    "en": "We stopped watching the window: this page got no answer several times in a row. If the window is still open, finish there. "
+          "Then use the refresh button at the top of this page to check again.",
+    "es": "Dejamos de seguir la ventana: esta página no recibió respuesta varias veces seguidas. Si la ventana sigue abierta, termina ahí. "
+          "Después usa el botón de actualizar, arriba en esta página, para volver a comprobar.",
+}
+
+
+@needs_node
+@pytest.mark.parametrize("language, kind", [("en", "down"), ("es", "broken"), ("en", "silent")])
+def test_a_console_poll_that_never_answers_stops_says_so_and_frees_the_buttons(language, kind):
+    """UX-T46 (M23): the service is down, answers with an error or stays silent. After five polls with no answer the page stops asking."""
+    out = _console(f"""
+      await open();
+      const start = seen();
+      await poll({json.dumps(kind)}, 5);
+      const before = seen();
+      await poll({json.dumps(kind)});
+      const lost = seen(), idle = buttons(cards()[0])[0].disabled;
+      await poll({json.dumps(kind)}, 3);
+      console.log(JSON.stringify({{ start, before, lost, idle, after: seen() }}));
+    """, language)
+    waiting, free = {"en": ("Finish in the open window…", "Do it for me"), "es": ("Termina en la ventana abierta…", "Hazlo por mí")}[language]
+    assert out["start"]["other"] == [waiting, True] and out["start"]["watching"] == 1
+    assert out["before"]["other"] == [waiting, True] and out["before"]["alerts"] == [] and out["before"]["watching"] == 1
+    assert out["lost"]["alerts"] == [LOST[language]] and out["lost"]["watching"] == 0
+    assert out["lost"]["other"] == [free, False] and out["idle"] is False and out["lost"]["asked"] == 5
+    assert out["after"] == out["lost"]                                    # nothing else is asked
+
+
+@needs_node
+def test_a_loose_miss_of_the_console_poll_changes_nothing():
+    """UX-T46 (M23): only misses in a row count: one answer starts the count again, and the close is still seen."""
+    out = _console("""
+      await open();
+      await poll("down", 4); await poll("open"); await poll("down", 4); await poll("open");
+      const still = seen();
+      await poll("down"); await poll("closed"); await pause(60);
+      console.log(JSON.stringify({ still, watching: polls.size, asked, alerts: alerts(), text: root.textContent.replace(/\\s+/g, " ") }));
+    """)
+    assert out["still"]["watching"] == 1 and out["still"]["alerts"] == [] and out["still"]["other"] == ["Finish in the open window…", True]
+    assert out["watching"] == 0 and out["asked"] == 12 and out["alerts"] == []
+    assert "Finish in the open window…" not in out["text"]                # closed as always: the other buttons work again
+
+
 @needs_node
 def test_local_time_converts_utc_timestamps_in_activation_and_paused_until():
     out = _run_node(f"""
@@ -463,3 +567,102 @@ def test_in_edge_simple_mode_do_it_for_me_guide_me_catalog_and_rwd(tmp_path):
     assert out["whereToAsk"] == {"text": "Dónde preguntar", "href": "https://code.claude.com/docs", "target": None}
     assert out["claudeChecks"] >= 4
     assert "winget install Anthropic.ClaudeCode" in out["techCommand"]
+
+
+# UX-T46: the two texts that got longer, in the real page: the lost window (simple mode) and the cloud model of a recipe (advanced mode).
+WORDS_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>uxt46</title><link rel="icon" href="data:,">
+<link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/extensions/apps/style.css"><main class="content"><div id="root"></div></main>
+<script type="module">
+  import { setCurrentMode } from "/js/gui-mode.js";
+  import { setLanguage } from "/js/i18n.js";
+  import { AppsView } from "/extensions/apps/index.js";
+  import { RecipeSection } from "/extensions/apps/recipe.js";
+  import { render, html } from "/vendor/htm-preact-standalone.module.js";
+  const interval = window.setInterval.bind(window), root = document.getElementById("root");
+  window.setInterval = (fn, ms, ...rest) => interval(fn, ms === 4000 ? 20 : ms, ...rest);    // the wait between polls, cut short
+  window.fetch = async (path, options = {}) => {
+    const url = String(path), reply = (body, status = 200) => ({ ok: status < 400, status, json: async () => body });
+    if (url.endsWith("/setup/console")) return options.method === "POST" ? reply({ console_id: "c1", state: "open" }, 202) : reply({ detail: "x" }, 503);
+    if (url.includes("/connections?cached=1")) return reply({ connections: [] });
+    if (url.includes("/setup/status")) return reply({ allow_launch: true, console_supported: true, permissions: {}, plans: {}, help_links: {} });
+    if (url.includes("/executors/activations")) return reply({ executors: [] });
+    if (url.includes("/connections/discovery")) return reply({ answer: "accepted", allowed: true, presets: [], reads: {} });
+    if (url.includes("/composer/options")) return reply({ options: [] });
+    if (url.endsWith("/help")) return reply({ bytes: 10, flags: ["--model"], levels_by_flag: {} });
+    if (url.endsWith("/draft")) return reply({ reason: "cloud_confirmation_required", draft: null, model: "far-" + "m".repeat(60) });
+    return reply({ recipes: [{ id: "recipe_example", name: "Example", state: "disabled", valid: false, program: "C:/tools/example.exe", argv: ["run"] }] });
+  };
+  window.show = (what, language) => {
+    render(null, root); setLanguage(language); setCurrentMode(what === "recipe" ? "advanced" : "simple");
+    render(what === "recipe" ? html`<${RecipeSection} mode="advanced" token="fake" />` : html`<${AppsView} token="fake" />`, root);
+  };
+</script>"""
+
+
+@needs_node
+@needs_edge
+def test_in_edge_the_lost_window_and_the_cloud_model_of_a_recipe_fit_at_390_px(tmp_path):
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def guess_type(self, path):
+            return {".js": "text/javascript", ".css": "text/css"}.get(Path(str(path)).suffix.lower()) or super().guess_type(path)
+
+        def do_GET(self):
+            if self.path != "/uxt46.html":
+                return super().do_GET()
+            body = WORDS_PAGE.encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        cases = run_edge(r"""
+          const until = async (expression, label) => { const end = Date.now() + 15000;
+            while (Date.now() < end) { if (await evaluate(expression)) return; await new Promise((resolve) => setTimeout(resolve, 50)); }
+            throw new Error("timeout: " + label + " | " + await evaluate("document.body.innerText.slice(0, 500)")); };
+          const press = async (find, label) => { await until(`Boolean(${find}) && !(${find}).disabled`, label); await evaluate(`(${find}).click()`); };
+          const named = (en, es) => `[...document.querySelectorAll("#root button")].find((el) => ["${en}", "${es}"].includes(el.textContent.trim()))`;
+          await resize(390, 844);
+          await send("Page.navigate", { url: __URL__ });
+          await until(`Boolean(window.show) && ${__STYLES__}`, "the page and its style sheets");
+          for (const width of [390, 1280]) for (const language of ["en", "es"]) for (const what of ["console", "recipe"]) {
+            await resize(width, 844);
+            await evaluate(`window.show("${what}", "${language}")`);
+            let text;
+            if (what === "console") {
+              const card = `document.querySelectorAll(".apps-catalog-card")[0]`;
+              await press(`${card}?.querySelector(".btn")`, "the catalog"); await press(`${card}.querySelector(".apps-confirm .btn")`, "the yes");
+              text = `[...document.querySelectorAll("#root [role=alert]")].at(-1)`;
+            } else {
+              await until(`Boolean(${named("Read help", "Leer ayuda")})`, "the recipe");
+              await evaluate(`document.querySelectorAll("#root details").forEach((el) => { el.open = true; })`);
+              await press(named("Read help", "Leer ayuda"), "the help"); await press(named("Draft with AI", "Borrador con IA"), "the draft");
+              text = `document.querySelector("#root input[type=checkbox]")?.parentNode`;
+            }
+            await until(`Boolean(${text})`, what);
+            cases.push(await evaluate(`(() => { const el = ${text}, box = el.getBoundingClientRect(); el.scrollIntoView();
+              const seen = [...document.querySelectorAll("#root *")].filter((node) => node.getClientRects().length > 0);
+              return { width: ${width}, language: "${language}", what: "${what}", text: el.textContent.trim(), drawn: box.width > 0 && box.height > 0,
+                overflow: document.documentElement.scrollWidth - innerWidth, inside: box.left >= 0 && box.right <= innerWidth + 0.5 && el.scrollWidth <= el.clientWidth + 1,
+                small: seen.filter((node) => node.matches(".btn") && node.getBoundingClientRect().height < 43.9).map((node) => node.textContent.trim()) }; })()`));
+          }
+        """.replace("__URL__", json.dumps(f"http://127.0.0.1:{server.server_address[1]}/uxt46.html")).replace("__STYLES__", json.dumps(STYLES_IN_JS)), tmp_path)
+    finally:
+        server.shutdown()
+        server.server_close()
+    model = "far-" + "m" * 60
+    words = {("console", language): LOST[language] for language in LOST} | {
+        ("recipe", "en"): f"Send the help to {model} (cloud) after secret review", ("recipe", "es"): f"Enviar la ayuda a {model} (nube) tras revisar secretos"}
+    assert len(cases) == 8
+    for case in cases:
+        assert case["text"] == words[case["what"], case["language"]] and case["drawn"], case
+        assert case["overflow"] <= 0 and case["inside"], case
+        assert case["width"] > 390 or case["small"] == [], case

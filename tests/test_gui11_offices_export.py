@@ -18,6 +18,7 @@ import pytest
 
 from multiagent.gui import STATIC_DIR
 from test_office_export_chat import _client, real_world  # noqa: F401  (real_world is a fixture)
+from tests.test_gui9_launch import DOM_PRELUDE
 
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -455,3 +456,111 @@ def test_the_phone_styles_bound_the_grid_the_notice_and_the_buttons():
     assert re.search(r"\.offices-xa-notice \{[^}]*min-width: 0", new)
     phone = new[new.index("599.98px"):new.index("forced-colors")]
     assert "max-width: 100%" in phone and "overflow-wrap: anywhere" in phone
+
+
+# --- the real box with a small DOM (UX-T46) ------------------------------------------------------------------------------------
+
+BOX = DOM_PRELUDE + r"""
+  const { setLanguage, t } = await import(__I18N__);
+  const { setCurrentMode } = await import(__MODE__);
+  const { render, html } = await import(__PREACT__);
+  const { ExportAssistant } = await import(__BOX__);
+  setLanguage(__LANG__); setCurrentMode("advanced");
+  const text = (key, values) => t("ext.offices.xa." + key, values);
+  const cloud = (...receives) => ({ reason: "cloud_confirmation_required", model: "cloud_fast", receives });
+  const card = __CARD__;
+  const answers = [], sent = [];
+  globalThis.fetch = async (path, options = {}) => {
+    const step = String(path).split("/").pop();
+    if (step === "draft") sent.push(JSON.parse(options.body));
+    const body = step === "draft" ? answers.shift() : __PREVIEW__;
+    return { ok: true, status: 200, json: async () => body };
+  };
+  const root = document.createElement("div");
+  render(html`<${ExportAssistant} token="fake" officeId="demo" onClose=${() => {}} />`, root);
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 30));
+  const nodes = (name) => allElements(root).filter((node) => node.localName === name);
+  const button = (label) => nodes("button").find((node) => node.textContent.trim() === label);
+  const press = async (label) => { const node = button(label); if (!node || node.disabled) throw new Error("no button: " + label); node.emit("click"); await settle(); };
+  const write = async (position, value) => { const node = nodes("textarea")[position]; node.value = value; node.emit("input"); await settle(); };
+  const send = async () => { nodes("form")[0].emit("submit"); await settle(); };
+  const accept = () => press(text("cloud_send", { model: "cloud_fast" }));
+  // The model that is asked about on the screen, or null.
+  const asked = () => (button(text("cloud_send", { model: "cloud_fast" })) ? "cloud_fast" : null);
+  await settle();
+"""
+YES = {"confirm_cloud": True, "cloud_model": "cloud_fast"}
+
+
+def box_page(body: str, language: str = "en"):
+    script = BOX + body + "\n  render(null, root);"
+    for key, path in {"__BOX__": EXT / "export-assistant.js", "__I18N__": JS / "i18n.js", "__MODE__": JS / "gui-mode.js",
+                      "__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js"}.items():
+        script = script.replace(key, json.dumps(path.as_uri()))
+    for key, value in {"__LANG__": language, "__CARD__": CARD, "__PREVIEW__": PREVIEW}.items():
+        script = script.replace(key, json.dumps(value))
+    return run_node(script)
+
+
+@needs_node
+@pytest.mark.parametrize("language", ["en", "es"])
+def test_a_changed_text_drops_the_yes_to_the_cloud_model_and_asks_again(language):
+    out = box_page(r"""
+      answers.push(cloud("README.md"), cloud("README.md"), card, cloud("README.md"), card);
+      await write(0, "Share it"); await send();
+      const first = asked();
+      await write(0, "Share it without prices");              // the yes that was offered was for the first text
+      const changed = asked();
+      if (!changed) await send();
+      const second = asked();
+      await accept();
+      await send();                                           // the same text again: the yes still holds
+      console.log(JSON.stringify({ first, changed, second, repeated: asked(), sent }));
+    """, language)
+    assert out["first"] == out["second"] == "cloud_fast" and out["changed"] is None and out["repeated"] is None
+    assert out["sent"] == [{"text": "Share it"}, {"text": "Share it without prices"}, {"text": "Share it without prices", **YES},
+                           {"text": "Share it without prices"}, {"text": "Share it without prices", **YES}]
+
+
+# After a yes to «Share it»: the card is on the screen and the model is accepted for that text.
+ACCEPTED = r"""
+  answers.push(cloud("README.md"), card, cloud("README.md", "functions.py"));
+  await write(0, "Share it"); await send(); await accept();
+"""
+
+
+@needs_node
+def test_a_correction_asks_again_and_its_notice_goes_with_it():
+    out = box_page(ACCEPTED + r"""
+      await press(text("change")); await write(1, "No prices"); await press(text("redraft"));
+      const correction = asked();
+      await write(1, "No names");
+      const edited = asked();
+      answers.push(cloud("README.md"));
+      if (correction && !edited) await press(text("redraft"));
+      const again = asked();
+      nodes("button").filter((node) => node.textContent.trim() === text("cancel")).at(-1).emit("click"); await settle();
+      console.log(JSON.stringify({ correction, edited, again, cancelled: asked(), sent }));
+    """)
+    assert out["correction"] == out["again"] == "cloud_fast"
+    assert out["edited"] is None and out["cancelled"] is None             # a correction that was left behind cannot be sent
+    assert out["sent"] == [{"text": "Share it"}, {"text": "Share it", **YES}, {"text": "Share it\n\nCorrection: No prices"},
+                           {"text": "Share it\n\nCorrection: No names"}]
+
+
+@needs_node
+def test_adding_the_code_of_the_office_asks_again():
+    out = box_page(ACCEPTED + r"""
+      const code = async (value) => { const node = nodes("input")[0]; node.checked = value; node.emit("change"); await settle(); };
+      await code(true); await send();
+      const added = asked();                                  // the yes was for the files without the code
+      await code(false);
+      const removed = asked();
+      answers.push(cloud("README.md"));
+      await code(true); setCurrentMode("simple"); await settle(); await send();
+      const simple = asked();
+      setCurrentMode("advanced"); await settle();             // the box of the code counts again
+      console.log(JSON.stringify({ added, removed, simple, advanced: asked(), sent }));
+    """)
+    assert out["added"] == out["simple"] == "cloud_fast" and out["removed"] is None and out["advanced"] is None
+    assert out["sent"] == [{"text": "Share it"}, {"text": "Share it", **YES}, {"text": "Share it", "include_code": True}, {"text": "Share it"}]

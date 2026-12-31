@@ -292,6 +292,7 @@ export const HELP = {
     "hint": "A remote model receives the screened office text and may cost money.",
     "more": [
       "Sending it asks the named model once. Cancel keeps the text on this computer.",
+      "Your yes is for this text only: if you change it, you are asked again.",
       "An office with sensitive or local-only areas never goes to a remote model."
     ]
   },
@@ -400,6 +401,7 @@ export const HELP = {
     "hint": "A remote model receives the screened package text and may cost money.",
     "more": [
       "Sending asks the named model once. Cancel keeps the text on this computer.",
+      "Your yes is for this question only: if you change it, you are asked again.",
       "An office with sensitive or local-only areas never goes to a remote model."
     ]
   },
