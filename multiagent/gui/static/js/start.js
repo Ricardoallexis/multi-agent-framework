@@ -10,7 +10,7 @@ import { currentMode } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { CHECKING_TEXT, EXAMPLE_OFFICE_ID, EXAMPLE_PATH, OFFICES_PATH, POLL_MS, START_PATH, backToMockAction,
-  copyTimes, displayTimesText, firstSteps, startRows } from "./start-model.js";
+  copyTimes, displayTimesText, firstSteps, inStartSidebar, startRows } from "./start-model.js";
 
 // ---- one shared answer, one request at a time --------------------------------------------------------------------------------
 let snapshot = { status: null, failed: false };
@@ -44,6 +44,8 @@ const errorText = (error) => (error && error.message) || t("start.action_error")
 // UX-T06: the «First steps» card of the welcome screen (simple mode). Up to three of the steps that are still missing, each with
 // its first action, from the same model as «Inicio» (firstSteps → startRows → actionsFor). A link only navigates; a POST asks the
 // same confirmation as in «Inicio» before it runs, and nothing runs by itself. With no step left, or in advanced mode, it draws nothing.
+// UX-T38: while nobody can work with the person, or every app is paused, the model gives one step with its own title and note. The
+// chats, the documents and the rest of the program stay as they are.
 export function FirstStepsCard({ token }) {
   const { status } = useStartStatus(token);
   const [busy, setBusy] = useState(false);
@@ -51,6 +53,7 @@ export function FirstStepsCard({ token }) {
   const [message, setMessage] = useState(null);
   const steps = currentMode() === "simple" ? firstSteps(status) : [];
   if (!steps.length) return null;
+  const heading = steps[0].heading || t("start.card_title");
   const run = async (action) => {
     setBusy(true);
     setMessage(null);
@@ -66,9 +69,9 @@ export function FirstStepsCard({ token }) {
     }
   };
   // The one «?» of the card's head (scope "card") describes every control of the card.
-  return html`<section class="first-steps" aria-label=${t("start.card_title")}>
+  return html`<section class="first-steps" aria-label=${heading}>
     <div class="first-steps-head">
-      <h2 class="first-steps-title">${t("start.card_title")}</h2>
+      <h2 class="first-steps-title">${heading}</h2>
       <${Help} topic="start.steps" scope="card" compact=${true} />
     </div>
     <ul class="first-steps-list">
@@ -85,8 +88,9 @@ export function FirstStepsCard({ token }) {
         </div>`}
       </li>`)}
     </ul>
+    ${steps[0].note && html`<span class="first-steps-note muted small">${steps[0].note}</span>`}
     ${message && html`<p class=${"message small" + (message.kind === "error" ? " error" : "")} role=${message.kind === "error" ? "alert" : "status"}>${message.text}</p>`}
-    <a class="first-steps-all" href="#start" ...${helpFor("start.steps", { scope: "card" })}>${t("start.card_all")}</a>
+    ${inStartSidebar(status) && html`<a class="first-steps-all" href="#start" ...${helpFor("start.steps", { scope: "card" })}>${t("start.card_all")}</a>`}
   </section>`;
 }
 

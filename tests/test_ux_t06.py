@@ -60,7 +60,7 @@ def test_the_card_has_up_to_three_steps_and_none_when_nothing_is_missing():
     """ % (json.dumps(pending("connect", "activate")), json.dumps(pending(*STEP_IDS)), json.dumps(pending()),
            json.dumps({**pending("connect"), "pending": []})))
     assert out["two"] == ["connect", "activate"]
-    assert out["five"] == ["install", "try_mock", "connect"]          # the order of «Inicio», cut at three
+    assert out["five"] == ["connect", "activate", "install"]          # the order of «Inicio», cut at three
     assert out["none"] == [] and out["unknown"] == [[], [], []] and out["withoutPending"] == []
 
 
@@ -72,9 +72,9 @@ def test_the_install_step_of_the_card_links_to_offices_and_uses_local_title():
       const { firstSteps } = await import(__START_MODEL__);
       console.log(JSON.stringify(firstSteps(%s)));
     """ % json.dumps(pending("install", "connect")))
-    assert out[0]["id"] == "install" and out[0]["title"] == "Install an office"
-    assert out[0]["action"]["kind"] == "link" and out[0]["action"]["href"] == "#offices"
-    assert out[1]["action"] == {"kind": "link", "label": "Connect an app", "href": "#apps"}
+    assert out[0]["action"] == {"kind": "link", "label": "Connect an app", "href": "#apps"}
+    assert out[1]["id"] == "install" and out[1]["title"] == "Install an office"
+    assert out[1]["action"]["kind"] == "link" and out[1]["action"]["href"] == "#offices"
 
 
 @needs_node
@@ -217,7 +217,7 @@ def test_the_install_step_of_the_card_opens_offices():
   await waitUntil(() => byClass("first-steps").length === 1, 3000, "the card");
   const link = byClass("first-step-action")[0];
   console.log(JSON.stringify({ href: link.getAttribute("href"), name: text(link), steps: byClass("first-step").length }));
-""", answer=pending(*STEP_IDS))
+""", answer=pending("install", "try_mock", "real_run"))
     assert out == {"href": "#offices", "name": "Create or import an office", "steps": 3}
 
 
@@ -261,7 +261,8 @@ def test_a_post_from_the_card_asks_the_same_confirmation_as_inicio_before_it_run
 """, answer=answer)
     assert out["label"] == "Switch to real models" and out["tag"] == "button"
     assert out["beforeClick"] == [] and out["afterFirstClick"] == []   # one click only opens the question
-    assert out["note"] == out["inicioNote"] == "Real models may cost money or use your quota. You can return to Mock here."
+    assert out["note"] == out["inicioNote"] == ("Real models may cost money or use your quota. You can return to test mode later, in "
+                                                "“First steps”.")
     assert out["afterConfirm"] == [["/gui/api/settings/models", {"models": "real"}]]
 
 
@@ -274,6 +275,116 @@ def test_the_technical_times_are_only_in_advanced_mode(mode, times):
   console.log(JSON.stringify({ times: byClass("start-times").length, steps: byClass("start-step").length }));
 """, mode=mode, answer=pending("connect", "activate"))
     assert out == {"times": times, "steps": 2}
+
+
+# --- UX-T38: who will work with you, before anything else ------------------------------------------------------------------
+
+def card_model(value: dict, lang: str = "en") -> list[dict]:
+    return run_node("""
+      const { setLanguage } = await import(__I18N__);
+      setLanguage(%s);
+      const { firstSteps } = await import(__START_MODEL__);
+      console.log(JSON.stringify(firstSteps(%s)));
+    """ % (json.dumps(lang), json.dumps(value)))
+
+
+def with_activation(value: dict, applicable: bool) -> dict:
+    """``value`` where an app that does jobs was found on this computer, or was not."""
+    steps = [{**step, "applicable": applicable} if step["id"] == "activate" else step for step in value["steps"]]
+    return {**value, "steps": steps, "pending": [step for step in value["pending"] if applicable or step != "activate"]}
+
+
+@needs_node
+@pytest.mark.parametrize(("discovery", "found", "label"), [
+    (None, False, "Search for apps"), ("declined", False, "Search for apps"), ("accepted", True, "Activate an app"),
+    ("accepted", False, "Connect an app")])
+def test_with_nobody_to_work_the_card_has_one_step_and_it_leads_to_apps(discovery, found, label):
+    value = with_activation(pending(*STEP_IDS, who_can_work="none", discovery=discovery), found)
+    steps = card_model(value)
+    assert [(step["title"], step["note"], step["action"]) for step in steps] == [
+        ("Choose who will work with you", "It can be an app on this computer or a model.", {"kind": "link", "label": label, "href": "#apps"})]
+
+
+@needs_node
+@pytest.mark.parametrize("state", ["none", "paused"])
+def test_the_one_step_is_there_when_every_step_was_done_before(state):
+    assert len(card_model(pending(who_can_work=state, discovery="accepted"))) == 1
+
+
+@needs_node
+@pytest.mark.parametrize("extra", [{}, {"who_can_work": "unknown"}, {"who_can_work": "ready"}, {"who_can_work": "something new"},
+                                   {"who_can_work": None}])
+def test_ready_unknown_or_an_answer_without_the_state_changes_nothing(extra):
+    assert [step["id"] for step in card_model(pending(*STEP_IDS, **extra))] == ["connect", "activate", "install"]
+    assert card_model(pending(**extra)) == []
+
+
+CARD_FACTS = """
+  drawCard();
+  await waitUntil(() => byClass("first-steps").length === 1, 3000, "the card");
+  const card = byClass("first-steps")[0];
+  await pause(150);
+  console.log(JSON.stringify({ title: text(byClass("first-steps-title")[0]), label: card.getAttribute("aria-label"),
+    steps: byClass("first-step").map((n) => text(byClass("first-step-title", n)[0])),
+    notes: byClass("first-steps-note").map(text), text: text(card),
+    actions: byClass("first-step-action").map((n) => [n.localName, n.getAttribute("href"), text(n)]),
+    all: byClass("first-steps-all").map((n) => n.getAttribute("href")), calls: calls.map((call) => [call.method, call.url]) }));
+"""
+
+
+@needs_node
+@pytest.mark.parametrize(("lang", "title", "step", "action", "note"), [
+    ("en", "First steps", "Choose who will work with you", "Search for apps", "It can be an app on this computer or a model."),
+    ("es", "Primeros pasos", "Elige quién va a trabajar contigo", "Buscar apps", "Puede ser una app de este equipo o un modelo.")])
+def test_the_card_asks_first_who_will_work_with_you_and_searches_for_nothing(lang, title, step, action, note):
+    out = run_dom(CARD_FACTS, lang=lang, answer=pending(*STEP_IDS, who_can_work="none", discovery=None))
+    assert out["title"] == out["label"] == title and out["steps"] == [step] and out["notes"] == [note]
+    assert out["actions"] == [["a", "#apps", action]] and out["all"] == ["#start"]       # the other steps are one link away
+    assert out["calls"] == [["GET", "/gui/api/start"]]
+
+
+@needs_node
+@pytest.mark.parametrize(("lang", "title", "step", "action", "note"), [
+    ("en", "Your apps are paused", "Activate one again so it can work with you.", "Review and activate", "Your chats and documents stay open."),
+    ("es", "Tus apps están en pausa", "Vuelve a activar una para que trabaje contigo.", "Revisar y activar",
+     "Tus chats y documentos siguen abiertos.")])
+@pytest.mark.parametrize("missing", [(), ("real_run",)])
+def test_the_card_says_that_every_app_is_paused_also_when_no_step_is_missing(lang, title, step, action, note, missing):
+    out = run_dom(CARD_FACTS, lang=lang, answer=pending(*missing, who_can_work="paused", discovery="accepted"))
+    assert out["title"] == out["label"] == title and out["steps"] == [step] and out["notes"] == [note]
+    assert out["actions"] == [["a", "#apps", action]] and out["calls"] == [["GET", "/gui/api/start"]]
+    assert out["all"] == (["#start"] if missing else [])           # with no step left, that page would say «No steps remain»
+
+
+@needs_node
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_card_never_says_mock_in_simple_mode(lang):
+    for answer in (pending("install", "try_mock", "real_run"), pending("try_mock"), pending(*STEP_IDS, who_can_work="none"),
+                   pending(who_can_work="paused")):
+        assert "mock" not in run_dom(CARD_FACTS, lang=lang, answer=answer)["text"].lower()
+    out = run_dom("""
+  drawCard();
+  await waitUntil(() => byClass("first-steps").length === 1, 3000, "the card");
+  click(byClass("first-step-action")[0]);
+  await waitUntil(() => byClass("start-confirm").length === 1, 3000, "the confirmation");
+  console.log(JSON.stringify({ text: text(byClass("first-steps")[0]) }));
+""", lang=lang, answer=pending("real_run", offer_real=True))
+    assert "mock" not in out["text"].lower() and ("test mode" if lang == "en" else "modo de prueba") in out["text"]
+
+
+@needs_node
+def test_the_state_never_locks_the_program():
+    """Decision 2: it is the first and only thing offered, and help, settings, chats and documents stay open."""
+    out = run_node("""
+      const { initialSection, parseRoute } = await import(__ROUTE__);
+      const { inStartSidebar, startRows } = await import(__START_MODEL__);
+      const value = %s;
+      console.log(JSON.stringify({ first: initialSection("simple", inStartSidebar(value)), rows: startRows(value).map((row) => row.id),
+        open: ["#new/run/r1", "#customize", "#usage", "#start"].map((hash) => parseRoute(hash).section) }));
+    """ % json.dumps(pending(*STEP_IDS, who_can_work="none")))
+    assert out == {"first": "new", "rows": STEP_IDS, "open": ["new", "customize", "usage", "start"]}
+    view = (JS / "new-session.js").read_text(encoding="utf-8")
+    assert "who_can_work" not in view                                # the chat does not read it: nothing there depends on it
 
 
 # --- Wiring and texts ---------------------------------------------------------------------------------------------------
@@ -297,18 +408,27 @@ def test_the_welcome_screen_mounts_the_card_and_the_texts_exist_in_both_language
 
 EDGE_BODY = r"""
         const titles = {
-          en: ["Install an office", "Try it in Mock and see the document", "Connect an app"],
-          es: ["Instalar una oficina", "Probarlo en Mock y ver el documento", "Conectar una app"],
+          en: ["Install an office", "Do a job in test mode and view the document", "Connect an app"],
+          es: ["Instala una oficina", "Haz un trabajo en modo de prueba y mira el documento", "Conecta una app"],
         };
-        const labels = { en: ["Create or import an office", "Try in Mock", "Connect an app"], es: ["Crear o importar una oficina", "Probar en Mock", "Conectar una app"] };
+        const labels = { en: ["Create or import an office", "Try in test mode", "Connect an app"], es: ["Crear o importar una oficina", "Hacer una prueba", "Conectar una app"] };
+        // UX-T38: the one step of who works with you and the pause: a step, its action and a line under them.
+        const who = {
+          en: { none: ["First steps", "Choose who will work with you", "Search for apps", "It can be an app on this computer or a model."],
+            paused: ["Your apps are paused", "Activate one again so it can work with you.", "Review and activate", "Your chats and documents stay open."] },
+          es: { none: ["Primeros pasos", "Elige quién va a trabajar contigo", "Buscar apps", "Puede ser una app de este equipo o un modelo."],
+            paused: ["Tus apps están en pausa", "Vuelve a activar una para que trabaje contigo.", "Revisar y activar", "Tus chats y documentos siguen abiertos."] },
+        };
         const heading = { en: ["First steps", "See all steps", "Welcome"], es: ["Primeros pasos", "Ver todos los pasos", "Bienvenida"] };
         const [width, height] = [390, 844];
         await resize(width, height);
-        for (const lang of ["en", "es"]) for (const count of [0, 2, 3]) {
-          const rows = [0, 1, 2].slice(0, count).map((i) => `<li class="first-step"><span class="first-step-title">${titles[lang][i]}</span>
+        for (const lang of ["en", "es"]) for (const count of [0, 2, 3, "none", "paused"]) {
+          const only = who[lang][count];
+          const rows = only ? `<li class="first-step"><span class="first-step-title">${only[1]}</span>
+            <a class="btn secondary first-step-action" href="#apps">${only[2]}</a></li>` : [0, 1, 2].slice(0, count).map((i) => `<li class="first-step"><span class="first-step-title">${titles[lang][i]}</span>
             <a class="btn secondary first-step-action" href="#apps">${labels[lang][i]}</a></li>`).join("");
-          const card = count ? `<section class="first-steps"><div class="first-steps-head"><h2 class="first-steps-title">${heading[lang][0]}</h2></div>
-            <ul class="first-steps-list">${rows}</ul><a class="first-steps-all" href="#start">${heading[lang][1]}</a></section>` : "";
+          const card = count ? `<section class="first-steps"><div class="first-steps-head"><h2 class="first-steps-title">${only ? only[0] : heading[lang][0]}</h2></div>
+            <ul class="first-steps-list">${rows}</ul>${only ? `<span class="first-steps-note muted small">${only[3]}</span>` : ""}<a class="first-steps-all" href="#start">${heading[lang][1]}</a></section>` : "";
           const form = `<div class="ns-composer-shell"><form class="ns-composer"><textarea id="ns-composer-input" aria-label="Message"></textarea>
             <div class="ns-box-controls"><button type="button" class="ns-plus">＋</button><button type="submit" class="btn ns-send">↑</button></div></form></div>`;
           const markup = `<div style="padding-top:56px"><main class="content"><div class="ns ns-welcome">${card}
@@ -328,7 +448,7 @@ EDGE_BODY = r"""
 @needs_edge
 def test_the_card_does_not_push_the_text_box_off_the_first_screen_at_390px(tmp_path):
     out = _run_edge(EDGE_BODY, tmp_path)
-    assert len(out) == 6
+    assert len(out) == 10
     for case in out:
         assert case["textareaBottom"] <= case["innerHeight"], case          # the box is visible without scrolling
         assert case["noHScroll"] is True, case

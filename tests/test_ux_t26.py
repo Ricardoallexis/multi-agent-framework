@@ -20,7 +20,7 @@ FILES = ("new-session.js", "pending.js", "start.js", "runs.js", "plans.js")
 EXPECTED_COUNTS = {
     "new-session.js": (736, 736),      # OFA-T17: 23 of the office chat, minus the 3 of the old office page; EXA-T25: 1; GUI5-T80: 13; OFA-T19: 55 of who does it, and 5 of little quota and the folder; UX-T33: 5 more; UX-T34: 3 more, minus «Start over»; SEC-T19: 2 more
     "pending.js": (96, 107),
-    "start.js": (35, 40),
+    "start.js": (46, 51),        # UX-T38: 7 of who works with you, and 4 that say «test mode» in simple mode
     "runs.js": (251, 354),       # OFA-T19A: 15 help texts in Spanish
     "plans.js": (178, 178),
 }
@@ -129,8 +129,8 @@ def test_audited_texts_use_plain_glossary_wording_and_keep_mock_marks():
     assert "{settings}" in es_pend["pending.notify_invite"]
     assert en_pend["pending.notify_invite"].startswith("Get a notification")
     assert es_pend["pending.notify_invite"].startswith("Recibe un aviso")
-    assert en_start["start.not_applicable"] == "Not applicable: no app was detected on this computer."
-    assert es_start["start.not_applicable"] == "No aplica: no se detectó ninguna app en este equipo."
+    assert en_start["start.not_applicable"] == "Not applicable: no app that can do jobs was detected on this computer."
+    assert es_start["start.not_applicable"] == "No aplica: no se detectó ninguna app que haga trabajos en este equipo."
     assert en_runs["runs.detail.bundle"] == "package “{bundle}”"
     assert es_runs["runs.detail.bundle"] == "paquete «{bundle}»"
     assert "Package runs" in en_runs["runs.notice.bundle_poll"]

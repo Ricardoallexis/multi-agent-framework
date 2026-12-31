@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """INI-T02: the first-run path of metric 1, with fake CLIs, «Activar» and a test actor for the document review.
 
-Two starts of the same installation: the first in Mock (install, try, connect, activate), the second with real models
+Two starts of the same installation: the first in Mock (connect, activate, install, try), the second with real models
 (a fake adapter stands in for the provider) and its own ``FirstRunServices``.
 """
 from __future__ import annotations
@@ -49,17 +49,20 @@ def test_first_run_path_all_five_steps(tmp_path):
         mock.connections.list = lambda: {"connections": []}      # the real list() reads the home of the machine
         assert mock.first_run.status()["pending"] == [step for step in STEPS if step != "activate"]
 
-        mock.offices.install_example(actor=ACTOR, channel="test")                          # 1. copy the example office
-        assert mock.first_run.status()["pending"] == ["try_mock", "connect", "real_run"]
-        run_to_completion(mock)                                                             # 2. a Mock run, completed
+        cli = {"id": "claude_cli", "kind": "executor", "installed": True, "available": False, "reason": "disabled"}
+        mock.connections.list = lambda: {"connections": [cli]}                              # a fake CLI, found and not active
         status = mock.first_run.status()
-        assert status["pending"] == ["connect", "real_run"] and status["offer_real"] is True
-        mock.connections.list = lambda: {"connections": [{"id": "claude_cli", "kind": "executor",   # 3. a fake CLI
-                                                          "installed": True, "available": True, "reason": None}]}
-        assert mock.first_run.status()["pending"] == list(STEPS[3:])
-        mock.executor_activations.active_ids = lambda: ["claude_cli"]                       # 4. the double of «Activar»
+        assert status["pending"] == list(STEPS) and status["who_can_work"] == "none"
+        mock.executor_activations.active_ids = lambda: ["claude_cli"]                       # 1 and 2. the double of «Activar»
+        cli.update(available=True, reason=None)
         status = mock.first_run.status()
-        assert status["pending"] == ["real_run"] and status["all_done"] is False
+        assert status["pending"] == list(STEPS[2:]) and status["who_can_work"] == "ready"
+        mock.offices.install_example(actor=ACTOR, channel="test")                          # 3. copy the example office
+        status = mock.first_run.status()
+        assert status["pending"] == ["try_mock", "real_run"] and status["offer_real"] is False
+        run_to_completion(mock)                                                             # 4. a Mock run, completed
+        status = mock.first_run.status()
+        assert status["pending"] == ["real_run"] and status["offer_real"] is True and status["all_done"] is False
 
         answer = mock.first_run.set_models("real")                                          # the button of «Inicio»
         assert answer["models"] == "real" and answer["restart_required"] is True
@@ -86,6 +89,11 @@ def test_first_run_path_all_five_steps(tmp_path):
         assert len(hours) == 5 and hours == sorted(hours)
         assert (tmp_path / "local" / FIRST_RUN_FILE).is_file()
         assert "Run with your data and save the document" in real.first_run.times_text()
+
+        # UX-T38: nobody is active in this second start. The steps stay done and the state, apart from them, says it.
+        real.connections.list = lambda: {"connections": [{**cli, "available": False, "reason": "disabled"}]}
+        status = real.first_run.status()
+        assert status["all_done"] is True and status["pending"] == [] and status["who_can_work"] == "none"
     finally:
         for services in opened:
             services.runs.close()

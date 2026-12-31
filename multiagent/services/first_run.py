@@ -2,20 +2,25 @@
 # SPDX-License-Identifier: Apache-2.0
 """The five steps of "Home" and their times (INI-T02, design §7.7 and L13). Server side only.
 
-Every step is computed from the real state, never from a click:
+Every step is computed from the real state, never from a click. Who will work with the person goes first (UX-T38):
 
-* ``install``: ``installed.list()`` has an entry with ``state: "ok"`` (the ``shipped`` example too);
-* ``try_mock``: a ``completed`` run created by this process, in Mock, whose document can be rendered;
 * ``connect``: ``connections.list()`` has an available row that is not a stand-in (rows only; no token is read; the
   list measures no app until the person answers "Search for apps on this computer", EXA-T05);
 * ``activate``: ``executor_activations.active_ids()`` has an app that does jobs (AGE-T02: one active only for live
   conversations does not count);
+* ``install``: ``installed.list()`` has an entry with ``state: "ok"`` (the ``shipped`` example too);
+* ``try_mock``: a ``completed`` run created by this process, in Mock, whose document can be rendered;
 * ``real_run``: a ``completed`` run created by this process with real models, with its document.
 
 A step that was done stays done: the first time it is seen done, its hour is written to
 ``<local_dir>/primer-recorrido.json`` (atomic write). The file never leaves the computer: it is not an
 ``/api/v1`` resource and no export carries it. The clock starts at ``primer-recorrido-inicio.txt`` (written by the
 launcher, INI-T01) or, when that file is missing, at the first ``status()``.
+
+``who_can_work`` travels apart from the steps (UX-T38): a step stays done for good, but an app can be paused later. It is
+computed on each ``status()`` and never saved: ``ready`` (an active app that does jobs, or an available model),
+``paused`` (nobody is ready, no app is on and an activation is paused), ``none`` (nobody) or ``unknown`` (it could not be
+read).
 """
 from __future__ import annotations
 
@@ -25,7 +30,7 @@ import tempfile
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Mapping
 
 from .app_ways import only_talks_live
 from .executor_activations import EXECUTOR_IDS
@@ -37,14 +42,15 @@ if TYPE_CHECKING:
 FIRST_RUN_FILE = "primer-recorrido.json"
 FIRST_RUN_SCHEMA = "maf.first-run/1"
 START_FILE = "primer-recorrido-inicio.txt"
-STEPS = ("install", "try_mock", "connect", "activate", "real_run")
+STEPS = ("connect", "activate", "install", "try_mock", "real_run")
 STEP_TITLES = {
-    "install": "Install an office",
-    "try_mock": "Try Mock and view the document",
     "connect": "Connect an agent",
     "activate": "Activate it",
+    "install": "Install an office",
+    "try_mock": "Try Mock and view the document",
     "real_run": "Run with your data and save the document",
 }
+READY, PAUSED, NOBODY, UNKNOWN = "ready", "paused", "none", "unknown"      # the values of ``who_can_work``
 RESTART_TEXT = "Close this window and reopen the Iniciar launcher"
 _RUN_LIMIT = 500
 
@@ -148,7 +154,22 @@ class FirstRunServices:
             return True
         return False
 
-    def _check_connect(self) -> bool:
+    def _rows_reader(self) -> Callable[[], list[dict[str, Any]] | None]:
+        """The connection rows for one ``status()``: read when something asks for them, and once (the first reading of a
+        process can take seconds). ``None`` when they cannot be read."""
+        read: list[list[dict[str, Any]] | None] = []
+
+        def rows() -> list[dict[str, Any]] | None:
+            if not read:
+                try:
+                    read.append(list(self._services.connections.list().get("connections", [])))
+                except Exception:      # the steps read as not done and the state as unknown: the screen must still open
+                    read.append(None)
+            return read[0]
+
+        return rows
+
+    def _available(self, rows: Iterable[Mapping[str, Any]]) -> bool:
         """An available connection row that is not a stand-in. Only the rows are read, never a token.
 
         ``connections.list()`` has no row for Mock itself. The one stand-in it can show is a provider whose
@@ -157,30 +178,50 @@ class FirstRunServices:
         from ..adapters.fake import FakeAdapter
 
         adapters = getattr(getattr(self._services, "system", None), "adapters", None) or {}
-        for row in self._services.connections.list().get("connections", []):
-            if row.get("available") is True and not isinstance(adapters.get(row.get("id")), FakeAdapter):
-                return True
-        return False
+        return any(row.get("available") is True and not isinstance(adapters.get(row.get("id")), FakeAdapter) for row in rows)
 
     def _check_activate(self) -> bool:
         return any(not only_talks_live(executor_id) for executor_id in self._services.executor_activations.active_ids())
 
-    def _activate_applicable(self) -> bool:
-        """Only a detected CLI executor that does jobs makes activation a first-run action."""
-        rows = self._services.connections.list().get("connections", [])
-        return any(row.get("id") in EXECUTOR_IDS and not only_talks_live(row["id"]) and row.get("installed") is True
-                   for row in rows)
+    @staticmethod
+    def _activate_applicable(rows: Iterable[Mapping[str, Any]] | None) -> bool:
+        """Only a detected CLI executor that does jobs makes activation a first-run action. Rows that could not be read
+        must not silently dismiss the step."""
+        return rows is None or any(row.get("id") in EXECUTOR_IDS and not only_talks_live(row["id"])
+                                   and row.get("installed") is True for row in rows)
+
+    def _who_can_work(self, rows: Callable[[], list[dict[str, Any]] | None]) -> str:
+        """UX-T38: who can do a job now, from what is known already: nothing is searched for, turned on or asked.
+
+        An app is on when its saved activation, or the catalog, says so, and never because of its row: the row keeps the
+        ``available`` of its last measurement after a pause. The rows are read for the models, when no app is on."""
+        activations = self._services.executor_activations
+        if self._check_activate() or activations.active_recipe_ids():
+            return READY
+        ids = [*(i for i in EXECUTOR_IDS if not only_talks_live(i)), *self._services.cli_recipes.ids()]
+        paused = {executor_id for executor_id, entry in activations._read(ids).items() if entry["paused"]}
+        if any(item["enabled"] and item["executor_id"] not in paused and not only_talks_live(item["executor_id"])
+               for item in self._services.executors.status()["executors"]):
+            return READY               # turned on by hand in the catalog: it has no activation (docs/EXECUTORS.md)
+        listed = rows() or []
+        if self._available(row for row in listed if row.get("kind") == "model"):
+            return READY
+        if not listed or any(row.get("measured") is False for row in listed):
+            return UNKNOWN
+        # «Your apps are paused» would be false while one is still on for live conversations.
+        talks_live = activations.active_ids() or activations.active_agent_ids()
+        return PAUSED if paused and not talks_live else NOBODY
 
     def _process_is_mock(self) -> bool:
         return bool(self._services.settings.mock_mode)
 
-    def _checks(self) -> dict[str, Callable[[], bool]]:
+    def _checks(self, rows: Callable[[], list[dict[str, Any]] | None]) -> dict[str, Callable[[], bool]]:
         mock = self._process_is_mock()
         return {
+            "connect": lambda: self._available(rows() or []),
+            "activate": self._check_activate,
             "install": self._check_install,
             "try_mock": lambda: mock and self._runs_with_document(),
-            "connect": self._check_connect,
-            "activate": self._check_activate,
             "real_run": lambda: not mock and self._runs_with_document(),
         }
 
@@ -192,7 +233,8 @@ class FirstRunServices:
             steps = dict(stored["steps"])
             first_seen = _iso(self._clock())
             changed = False
-            for step, check in self._checks().items():
+            rows = self._rows_reader()
+            for step, check in self._checks(rows).items():
                 if step in steps:
                     continue
                 try:
@@ -209,16 +251,16 @@ class FirstRunServices:
                 changed = True
             if changed:
                 self._write(steps, persisted_start)
-            return self._view(steps, start)
+            try:
+                who = self._who_can_work(rows)
+            except Exception:          # what is not known is not said: the screen draws nothing new
+                who = UNKNOWN
+            return self._view(steps, start, who, "activate" in steps or self._activate_applicable(rows()))
 
-    def _view(self, steps: dict[str, str], start: str) -> dict[str, Any]:
+    def _view(self, steps: dict[str, str], start: str, who_can_work: str, activate_applicable: bool) -> dict[str, Any]:
         begun = _parse(start)
-        try:
-            activate_applicable = self._activate_applicable()
-        except Exception:  # a failed check must not silently dismiss a step
-            activate_applicable = True
         listing = [{"id": step, "title": STEP_TITLES[step], "done": step in steps, "done_at": steps.get(step),
-                    "applicable": step != "activate" or step in steps or activate_applicable}
+                    "applicable": step != "activate" or activate_applicable}
                    for step in STEPS]
         times = []
         for step in STEPS:
@@ -234,6 +276,7 @@ class FirstRunServices:
                 "discovery": answer["answer"] if answer else None,
                 "pending": [item["id"] for item in listing if not item["done"] and item["applicable"]],
                 "all_done": all(item["done"] or not item["applicable"] for item in listing),
+                "who_can_work": who_can_work,
                 "mock": mock, "models": "mock" if mock else "real",
                 "offer_real": "try_mock" in steps and mock,
                 "install_started_at": start, "times": times}

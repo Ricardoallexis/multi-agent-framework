@@ -93,7 +93,7 @@ def test_install_step_from_registry(env):
     install_example(env)
     status = env.first_run.status()
     assert done(status)["install"] is True
-    step = status["steps"][0]
+    step = status["steps"][STEPS.index("install")]
     assert step["done_at"] and [item["id"] for item in status["times"]] == ["install"]
     assert "install" not in status["pending"]
 
@@ -103,7 +103,7 @@ def test_install_step_from_office_registry(env):
     env.services.offices.install_example(actor=ACTOR, channel="test")
     status = env.first_run.status()
     assert done(status)["install"] is True
-    assert status["steps"][0]["done_at"]
+    assert status["steps"][STEPS.index("install")]["done_at"]
     assert "install" not in status["pending"]
 
 
@@ -282,7 +282,7 @@ def test_start_route(env):
     response = env.client.get("/gui/api/start", headers=env.headers)
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["schema"] == FIRST_RUN_SCHEMA and body["pending"][0] == "try_mock"
+    assert body["schema"] == FIRST_RUN_SCHEMA and body["pending"] == ["connect", "try_mock", "real_run"]
     assert "Install an office" in body["times_text"]
     assert env.client.get("/gui/api/start").status_code in (401, 403)
 
@@ -299,3 +299,176 @@ def test_a_run_of_the_same_second_before_the_start_does_not_count(env):
     complete_run(env)
     restarted = FirstRunServices(env.services)             # a new process right after: started_at keeps its fractions
     assert done(restarted.status())["try_mock"] is False
+
+
+# --- UX-T38: who can work now, apart from the steps ------------------------------------------------------------------------
+
+def model_rows(*, ollama=False, measured=True):
+    """The three model rows, as ``connections.list()`` gives them; a row nobody measured yet says so."""
+    state = {} if measured else {"measured": False}
+    return [{"id": identifier, "kind": "model", "available": identifier == "ollama" and ollama, **state}
+            for identifier in ("gemini", "openai", "ollama")]
+
+
+def set_rows(env, *rows):
+    env.services.connections.list = lambda: {"connections": list(rows)}
+
+
+def cli_row(executor_id, **extra):
+    return {"id": executor_id, "kind": "executor", "installed": True, "available": False, **extra}
+
+
+def pause(env, *ids):
+    """The saved activations of ``ids``, all paused, as «Turn all off» leaves them."""
+    env.services.executor_activations._write({executor_id: {
+        "fingerprint": {}, "paused": {"reason": "stopped_by_person", "changes": [], "at": NOW.isoformat()}} for executor_id in ids})
+    assert env.services.executor_activations.active_ids() == []
+
+
+def test_choosing_who_works_goes_before_the_office_the_trial_and_the_real_data():
+    assert STEPS == ("connect", "activate", "install", "try_mock", "real_run")
+
+
+def test_with_nobody_to_work_the_state_is_none(env):
+    set_rows(env, *model_rows(), cli_row("claude_cli"))
+    status = env.first_run.status()
+    assert status["who_can_work"] == "none"
+    assert status["pending"] == list(STEPS)                        # the steps are the ones of always: the state travels apart
+
+
+def test_an_active_app_or_an_available_model_is_ready(env):
+    env.services.system.adapters["ollama"] = object()              # a real provider, not the stand-in of the tests
+    set_rows(env, *model_rows(ollama=True), cli_row("claude_cli"))
+    assert env.first_run.status()["who_can_work"] == "ready"       # a model
+    set_rows(env, *model_rows(), cli_row("claude_cli"))
+    assert env.first_run.status()["who_can_work"] == "none"        # it is read again each time
+    turn_on(env, "claude_cli")
+    assert env.first_run.status()["who_can_work"] == "ready"       # an app
+
+
+def test_the_stand_in_of_the_tests_is_nobody(env):
+    set_rows(env, *model_rows(ollama=True))
+    assert isinstance(env.services.system.adapters["ollama"], FakeAdapter)
+    assert env.first_run.status()["who_can_work"] == "none"
+
+
+def test_an_app_the_person_added_for_jobs_is_ready_and_paused_like_the_others(env, monkeypatch):
+    set_rows(env, *model_rows())
+    monkeypatch.setattr(env.services.executor_activations, "active_recipe_ids", lambda: ["recipe_mine"])
+    assert env.first_run.status()["who_can_work"] == "ready"
+    monkeypatch.setattr(env.services.executor_activations, "active_recipe_ids", lambda: [])
+    monkeypatch.setattr(env.services.cli_recipes, "ids", lambda: ["recipe_mine"])
+    pause(env, "recipe_mine")
+    assert env.first_run.status()["who_can_work"] == "paused"
+
+
+def test_a_live_conversation_is_nobody_for_jobs(env):
+    """AGE-T02: active, available or paused, the live way takes no job."""
+    set_rows(env, *model_rows(), cli_row("codex_cli"), cli_row("codex_acp", available=True))
+    turn_on(env, "codex_acp")
+    assert env.first_run.status()["who_can_work"] == "none"
+    pause(env, "codex_acp")
+    assert env.first_run.status()["who_can_work"] == "none"
+
+
+def test_paused_is_said_only_when_nobody_else_can_work(env):
+    set_rows(env, *model_rows(), cli_row("claude_cli"), cli_row("codex_cli"))
+    pause(env, "claude_cli", "codex_cli")
+    assert env.first_run.status()["who_can_work"] == "paused"
+    env.services.executor_activations._write({
+        "claude_cli": {"fingerprint": {}, "paused": {"reason": "changed", "changes": [], "at": NOW.isoformat()}},
+        "codex_cli": {"fingerprint": {}}})
+    assert env.first_run.status()["who_can_work"] == "ready"
+    pause(env, "claude_cli")
+    env.services.system.adapters["ollama"] = object()
+    set_rows(env, *model_rows(ollama=True), cli_row("claude_cli"))
+    assert env.first_run.status()["who_can_work"] == "ready"
+
+
+def test_the_saved_activation_says_who_is_on_and_never_the_row_of_its_last_measurement(env):
+    """The row of an app is measured once: it still says ``available`` after a pause, until somebody checks the app again."""
+    measured = cli_row("claude_cli", enabled=True, available=True, reason=None)
+    set_rows(env, *model_rows(), measured)
+    turn_on(env, "claude_cli")
+    assert env.first_run.status()["who_can_work"] == "ready"
+    pause(env, "claude_cli")
+    assert env.first_run.status()["who_can_work"] == "paused"
+    env.services.executor_activations.deactivate("claude_cli")
+    assert env.first_run.status()["who_can_work"] == "none"
+
+
+def test_an_app_turned_on_by_hand_in_the_catalog_is_ready(env, monkeypatch):
+    """docs/EXECUTORS.md: it has no activation, and the row of an app whose session cannot be checked is not ``available``."""
+    def catalog(*ids):
+        monkeypatch.setattr(env.services.executors, "status", lambda: {"executors": [
+            {"executor_id": executor_id, "enabled": executor_id in ids} for executor_id in ("claude_cli", "copilot_cli", "codex_acp")]})
+
+    set_rows(env, *model_rows(), cli_row("copilot_cli", enabled=True, reason="session_unverifiable"))
+    catalog("copilot_cli")
+    assert env.first_run.status()["who_can_work"] == "ready"
+    pause(env, "copilot_cli")                                      # its activation is paused: no launch is let through
+    assert env.first_run.status()["who_can_work"] == "paused"
+    pause(env)
+    catalog("codex_acp")
+    assert env.first_run.status()["who_can_work"] == "none"
+
+
+def test_your_apps_are_paused_is_not_said_while_one_is_on_for_live_conversations(env, monkeypatch):
+    set_rows(env, *model_rows(), cli_row("claude_cli"))
+    paused = {"fingerprint": {}, "paused": {"reason": "changed", "changes": [], "at": NOW.isoformat()}}
+    env.services.executor_activations._write({"claude_cli": paused, "codex_acp": {"fingerprint": {}}})
+    assert env.first_run.status()["who_can_work"] == "none"
+    env.services.executor_activations._write({"claude_cli": paused})
+    assert env.first_run.status()["who_can_work"] == "paused"
+    monkeypatch.setattr(env.services.executor_activations, "active_agent_ids", lambda: ["own_agent"])
+    assert env.first_run.status()["who_can_work"] == "none"
+
+
+def test_the_pause_is_said_when_no_step_is_missing_and_nothing_of_it_is_saved(env):
+    folder = env.settings.local_dir
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / FIRST_RUN_FILE).write_text(json.dumps({"schema": FIRST_RUN_SCHEMA, "install_started_at": NOW.isoformat(),
+                                                     "steps": {step: {"done_at": NOW.isoformat()} for step in STEPS}}), encoding="utf-8")
+    before = (folder / FIRST_RUN_FILE).read_bytes()
+    set_rows(env, *model_rows(), cli_row("claude_cli"))
+    pause(env, "claude_cli")
+    status = env.first_run.status()
+    assert status["pending"] == [] and status["all_done"] is True and status["who_can_work"] == "paused"
+    assert (folder / FIRST_RUN_FILE).read_bytes() == before
+    assert env.client.get("/gui/api/start", headers=env.headers).json()["who_can_work"] == "paused"
+
+
+def broken_list():
+    raise RuntimeError("the rows cannot be read")
+
+
+@pytest.mark.parametrize("paused", [(), ("claude_cli",)])
+@pytest.mark.parametrize("listed", [broken_list, lambda: {"connections": []},
+                                    lambda: {"connections": [*model_rows(measured=False), cli_row("claude_cli")]}])
+def test_what_is_not_known_is_unknown_and_the_screen_still_opens(env, listed, paused):
+    env.services.connections.list = listed
+    pause(env, *paused)
+    status = env.first_run.status()
+    assert status["who_can_work"] == "unknown" and "connect" in status["pending"]
+
+
+def test_the_rows_are_read_once_and_not_at_all_when_nothing_asks_for_them(env):
+    reads = []
+    env.services.connections.list = lambda: reads.append(1) or {"connections": [*model_rows(), cli_row("claude_cli")]}
+    env.first_run.status()
+    assert len(reads) == 1                                         # the steps and the state share one reading
+    env.services.connections.list = lambda: reads.append(1) or {"connections": [cli_row("claude_cli", available=True)]}
+    turn_on(env, "claude_cli")
+    assert env.first_run.status()["who_can_work"] == "ready" and len(reads) == 2
+    assert env.first_run.status()["who_can_work"] == "ready" and len(reads) == 2      # an app is active: the start waits for no reading
+
+
+def test_the_state_looks_for_nothing_and_turns_nothing_on(env):
+    calls = []
+    env.services.connections.detector = lambda **kwargs: calls.append(kwargs) or {}
+    env.services.executor_activations.detector = env.services.connections.detector
+    set_rows(env, *model_rows(), cli_row("claude_cli"))
+    pause(env, "claude_cli")
+    saved = (env.settings.local_dir / "executors-activados.json").read_bytes()
+    env.first_run.status()
+    assert calls == [] and (env.settings.local_dir / "executors-activados.json").read_bytes() == saved

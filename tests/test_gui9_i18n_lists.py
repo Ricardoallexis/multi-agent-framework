@@ -96,9 +96,10 @@ def test_known_labels_switch_language_while_ids_and_arbitrary_data_stay_raw():
     result = run_node(source)
     es, en = result["es"], result["en"]
     assert es["tryMock"]["actions"][0]["href"] == en["tryMock"]["actions"][0]["href"] == "#new/office/cafe/menu"
-    assert (es["tryMock"]["title"], en["tryMock"]["title"]) == ("Prueba Mock y mira el documento", "Try Mock and view the document")
-    assert es["tryMock"]["actions"][0]["label"] == "Probar en Mock"
-    assert en["tryMock"]["actions"][0]["label"] == "Try in Mock"
+    assert (es["tryMock"]["title"], en["tryMock"]["title"]) == (       # UX-T38: simple mode, the one a page starts in, says «test mode»
+        "Haz un trabajo en modo de prueba y mira el documento", "Do a job in test mode and view the document")
+    assert es["tryMock"]["actions"][0]["label"] == "Hacer una prueba"
+    assert en["tryMock"]["actions"][0]["label"] == "Try in test mode"
     assert (es["checking"], en["checking"]) == ("Comprobando…", "Checking…")
     assert es["removeNotice"].startswith("Se quita") and en["removeNotice"].startswith("It will be removed")
     assert es["noConversation"].startswith("Sin conversación") and en["noConversation"].startswith("No conversation")

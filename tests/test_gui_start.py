@@ -18,7 +18,7 @@ from gui_text import ui_text
 JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
-STEP_IDS = ["install", "try_mock", "connect", "activate", "real_run"]
+STEP_IDS = ["connect", "activate", "install", "try_mock", "real_run"]
 TITLES = {"install": "Instalar una oficina", "try_mock": "Probarlo en Mock y ver el documento", "connect": "Conectar una app",
           "activate": "Activarlo", "real_run": "Correr con tus datos y guardar el documento"}
 
@@ -61,9 +61,9 @@ def real_sections() -> list[dict]:
 @needs_node
 def test_only_pending_steps_in_order():
     out = run_node(SETUP + "console.log(JSON.stringify(startRows(%s).map((row) => row.id)));" % json.dumps(status(done=["install"])))
-    assert out == ["try_mock", "connect", "activate", "real_run"]
+    assert out == ["connect", "activate", "try_mock", "real_run"]
     out = run_node(SETUP + "console.log(JSON.stringify(startRows(%s).map((row) => row.id)));" % json.dumps(status(done=["install", "connect"])))
-    assert out == ["try_mock", "activate", "real_run"]
+    assert out == ["activate", "try_mock", "real_run"]
     assert run_node(SETUP + "console.log(JSON.stringify([startRows(%s), startRows(null), startRows({})]));" % json.dumps(status(done=STEP_IDS))) == [[], [], []]
 
 
@@ -113,7 +113,7 @@ def test_install_actions():
 def test_other_step_actions_are_links():
     out = run_node(SETUP + "console.log(JSON.stringify(startRows(%s)));" % json.dumps(status(done=["install"])))
     by_id = {row["id"]: row for row in out}
-    assert by_id["try_mock"]["actions"] == [{"kind": "link", "label": "Probar en Mock", "href": "#new"}]
+    assert by_id["try_mock"]["actions"] == [{"kind": "link", "label": "Hacer una prueba", "href": "#new"}]
     assert by_id["try_mock"]["note"] == "Cuando termine, verás el documento en el hilo"
     assert by_id["connect"]["actions"] == [{"kind": "link", "label": "Conectar una app", "href": "#apps"}]
     assert by_id["activate"]["actions"] == [{"kind": "link", "label": "Activar una app", "href": "#apps"}]
@@ -123,7 +123,7 @@ def test_other_step_actions_are_links():
 @needs_node
 def test_activation_not_applicable_has_no_action_or_pending_entry():
     value = status(times_text="Start: 2026-11-23T09:50:00Z\nActivate it: not applicable")
-    value["steps"][3]["applicable"] = False
+    value["steps"][STEP_IDS.index("activate")]["applicable"] = False
     value["pending"].remove("activate")
     out = run_node(SETUP + """
       Object.defineProperty(globalThis, "navigator", {value: {language: "es-MX"}, configurable: true});
@@ -132,7 +132,7 @@ def test_activation_not_applicable_has_no_action_or_pending_entry():
       console.log(JSON.stringify({ row, pending: value.pending, copied: timesText(value) }));
     """ % json.dumps(value))
     assert out["row"]["actions"] == []
-    assert out["row"]["note"] == "No aplica: no se detectó ninguna app en este equipo."
+    assert out["row"]["note"] == "No aplica: no se detectó ninguna app que haga trabajos en este equipo."
     assert "activate" not in out["pending"]
     assert out["copied"] == value["times_text"]
 
@@ -145,9 +145,36 @@ def test_try_mock_opens_the_example_office_when_installed():
       console.log(JSON.stringify({ ordinary, example }));
     """ % (json.dumps(status()), json.dumps(status(example_installed=True))))
     assert out == {
-        "ordinary": {"kind": "link", "label": "Probar en Mock", "href": "#new"},
-        "example": {"kind": "link", "label": "Probar en Mock", "href": "#new/office/cafe/menu"},
+        "ordinary": {"kind": "link", "label": "Hacer una prueba", "href": "#new"},
+        "example": {"kind": "link", "label": "Hacer una prueba", "href": "#new/office/cafe/menu"},
     }
+
+
+@needs_node
+def test_simple_mode_says_test_mode_and_advanced_mode_keeps_mock():
+    """UX-T38: the same steps and actions; only the words change with the mode, also while the page is open."""
+    out = run_node(SETUP + """
+      import { setCurrentMode } from %s;
+      import * as model from %s;
+      const value = %s;
+      const words = () => ({ rows: startRows(value).filter((row) => ["try_mock", "real_run"].includes(row.id))
+          .map((row) => [row.title, row.actions[0].label, row.actions[0].note || ""]),
+        note: model.REAL_MODELS_NOTE, back: backToMockAction({ models: "real" }) });
+      const simple = words();
+      setCurrentMode("advanced");
+      const advanced = words();
+      setCurrentMode("simple");
+      console.log(JSON.stringify({ simple, advanced, again: words() }));
+    """ % (uri("gui-mode.js"), uri("start-model.js"), json.dumps(status(offer_real=True))))
+    simple, advanced = out["simple"], out["advanced"]
+    assert out["again"] == simple and "mock" not in json.dumps({**simple, "back": simple["back"]["label"]}).lower()
+    assert simple["rows"] == [["Haz un trabajo en modo de prueba y mira el documento", "Hacer una prueba", ""],
+                              ["Ejecuta con tus datos y guarda el documento", "Pasar a modelos reales", simple["note"]]]
+    assert simple["back"]["label"] == "Volver al modo de prueba"
+    assert advanced["rows"] == [["Prueba Mock y mira el documento", "Probar en Mock", ""],
+                                ["Ejecuta con tus datos y guarda el documento", "Pasar a modelos reales", advanced["note"]]]
+    assert advanced["note"] == "Los modelos reales pueden costar dinero o usar tu cuota. Puedes volver a Mock aquí mismo"
+    assert advanced["back"] == {**simple["back"], "label": "Volver a Mock"}
 
 
 @needs_node
@@ -157,7 +184,8 @@ def test_real_models_offer_and_note():
       const real = (value) => startRows(value).find((row) => row.id === "real_run").actions;
       console.log(JSON.stringify({ offered: real(%s), plain: real(%s), note: REAL_MODELS_NOTE, back: [backToMockAction(%s), backToMockAction(%s)] }));
     """ % (json.dumps(offered), json.dumps(plain), json.dumps(status(models="real")), json.dumps(plain)))
-    assert out["note"] == "Los modelos reales pueden costar dinero o usar tu cuota. Puedes volver a Mock aquí mismo"
+    assert out["note"] == ("Los modelos reales pueden costar dinero o usar tu cuota. Puedes volver al modo de prueba después, "
+                           "en «Primeros pasos».")
     first = out["offered"][0]
     assert first["label"] == "Pasar a modelos reales" and first["kind"] == "post" and first["confirm"] is True
     assert first["note"] == out["note"] and first["path"] == "/gui/api/settings/models" and first["body"] == {"models": "real"}
