@@ -32,7 +32,9 @@ In ``read`` that sentence is followed by another one: open the file with the fil
   ``Claude and GPT models``) in both windows and the model's own weekly line; with no model, or one this adapter
   cannot place, every line applies. Without an explicit one-time acceptance, under ``PAUSE_FLOOR_PERCENT`` (10 %)
   the result is ``quota_exhausted`` and under ``LAUNCH_FLOOR_PERCENT`` (15 %) the launch is refused. With acceptance,
-  either floor can be crossed while plan quota remains. At 0 % the plan limit always stops the run. A ``/usage``
+  either floor can be crossed while plan quota remains. At 0 % the plan limit always stops the run. When the week of a
+  group ran out, agy writes no figure in its five-hour line (``disabled``): if the other group has quota the launch is
+  refused (``quota_group_spent``) and the app is not paused, so the models of that other group still run. A ``/usage``
   that fails or cannot be read refuses the launch (``usage_unavailable``).
 * **AI credits are never spent by the framework**: no flag, setting or file of agy is changed (the account option that
   lets agy use AI credits after the quota stays the person's; the notice says so). ``GEMINI_API_KEY`` and
@@ -95,7 +97,7 @@ from .contract import (
 )
 from .limits import LimitContext
 from .privacy import decide_privacy
-from .questions import QUESTION_INSTRUCTION, is_gui_chat_task
+from .questions import is_gui_chat_task, question_instruction
 
 _logger = logging.getLogger(__name__)
 
@@ -131,6 +133,7 @@ KILL_SWITCH_ON = "kill_switch_on"
 RUN_IN_PROGRESS = "run_in_progress"
 USAGE_UNAVAILABLE = "usage_unavailable"
 QUOTA_BELOW_LAUNCH_FLOOR = "quota_below_launch_floor"
+QUOTA_GROUP_SPENT = "quota_group_spent"
 RESUME_NOT_SUPPORTED = "resume_not_supported"
 
 _MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -318,7 +321,7 @@ def _render(request: ExecutorLaunchRequest) -> str:
         "letters, digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the "
         "working folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. "
         "segment). The whole task result object must fit in 16384 bytes.",
-        QUESTION_INSTRUCTION if is_gui_chat_task(request.task_id) else None,
+        question_instruction(request.task_id),
         fallback,
         "",
     ) if part is not None)
@@ -546,7 +549,8 @@ _WINDOW_LABELS = {"five_hour": "five-hour", "weekly": "weekly", "model_weekly": 
 
 @dataclass(frozen=True)
 class QuotaCheck:
-    """The decision of the floors for one launch: ``launch``, ``refuse`` or ``pause``, and the line that decided it."""
+    """The decision of the floors for one launch and the line that decided it: ``launch``, ``refuse``, ``pause`` or
+    ``spent`` (the group of the model has nothing left and another group has)."""
     decision: str
     binding: Any = None
     rows: tuple[Any, ...] = ()
@@ -559,17 +563,35 @@ class QuotaCheck:
                 f"{row.remaining_percent:g}% remaining")
 
 
+def _another_group_has_quota(rows: Sequence[Any], spent: set[str | None]) -> bool:
+    """Whether a group out of ``spent`` has something left in every window that agy gives for it. A window that it does not give
+    is not counted as empty: that would pause the whole app for a reading nobody has."""
+    others: dict[str, list[float]] = {}
+    for row in rows:
+        family = _family(row.name)
+        if family and family not in spent and row.window != "model_weekly":
+            others.setdefault(family, []).append(row.remaining_percent)
+    return any(min(left) > 0 for left in others.values())
+
+
 def check_quota(rows: Sequence[Any], model: str | None, *, warning_accepted: bool = False) -> QuotaCheck:
-    """Apply the floors only when both group windows can be checked; zero remaining is always a limit."""
+    """Apply the floors only when both group windows can be checked; zero remaining is always a limit.
+
+    A group whose week is at zero needs no five-hour figure: agy gives none then, and nothing of that group can run."""
     chosen = applicable_limits(rows, model)
     family = _family(model.split("-", 1)[0]) if model else None
     families = (family,) if family else ("gemini", "claude_gpt")
+    spent = []
     for item in families:
-        windows = {row.window for row in chosen if _family(row.name) == item and row.window != "model_weekly"}
-        if not {"five_hour", "weekly"}.issubset(windows):
+        mine = {row.window: row for row in chosen if _family(row.name) == item and row.window != "model_weekly"}
+        if "five_hour" not in mine and "weekly" in mine and mine["weekly"].remaining_percent <= 0:
+            spent.append(mine["weekly"])
+        elif not {"five_hour", "weekly"}.issubset(mine):
             raise AntigravityAdapterError(
                 USAGE_UNAVAILABLE, "agy /usage is missing a window for a model group of this run: "
                 "the quota floor cannot be checked, so nothing is launched")
+    if spent and _another_group_has_quota(rows, {_family(row.name) for row in spent}):
+        return QuotaCheck("spent", spent[0], tuple(chosen))
     binding = min(chosen, key=lambda row: row.remaining_percent)
     if binding.remaining_percent <= 0:
         return QuotaCheck("pause", binding, tuple(chosen))
@@ -990,6 +1012,9 @@ class AntigravityAdapter:
         if check.decision == "refuse":
             raise AntigravityAdapterError(
                 QUOTA_BELOW_LAUNCH_FLOOR, f"{check.evidence()}: under the {LAUNCH_FLOOR_PERCENT:g}% launch floor")
+        if check.decision == "spent":
+            raise AntigravityAdapterError(
+                QUOTA_GROUP_SPENT, f"{check.evidence()}: a model of another group can still run")
         if check.decision == "pause":
             row = check.binding
             limit = limits.make_limit(

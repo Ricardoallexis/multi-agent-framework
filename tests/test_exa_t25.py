@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from multiagent.executors.contract import ExecutorLaunchRequest
-from multiagent.executors.questions import QUESTION_INSTRUCTION, normalize_questions
+from multiagent.executors.questions import OFFICE_QUESTION_INSTRUCTION, QUESTION_INSTRUCTION, normalize_questions
 from multiagent.tasks.envelopes import MAX_RESULT_BYTES, build_task_envelope, canonical_json, validate_task_result
 from test_executor_services import RESULT, codex_out, copilot_out
 from test_gui_executor_launch import EXECUTOR_IDS, GuiWorld
@@ -209,6 +209,9 @@ def test_question_instruction_and_non_chat_prompt_parity(adapters_world, executo
     assert "language of the request" in lower
     assert "omit" in lower and "no questions" in lower
     assert "never ask for passwords" in lower
+    # An office text also asks for what it left in brackets; a chat is told nothing about that.
+    assert OFFICE_QUESTION_INSTRUCTION not in chat_prompt
+    assert f"{QUESTION_INSTRUCTION} {OFFICE_QUESTION_INSTRUCTION}" in render("office-app-" + "a" * 32)
 
     for non_chat in ("ordinary-task", "gui-executor-123", f"{CHAT_TASK}-review-1", f"{CHAT_TASK}-analysis-1"):
         prompt = render(non_chat)

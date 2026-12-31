@@ -572,6 +572,37 @@ def test_the_floors_read_the_model_group_and_the_model_line_only():
     refused_with(agy.USAGE_UNAVAILABLE, lambda: agy.check_quota(mixed, None))
 
 
+def week_over(gemini_week=45, other_week=0) -> str:
+    """What agy printed on 2026-12-31: with the week of a group at 0 %, its five-hour line has no figure."""
+    text = usage_text(gemini_week=gemini_week, other_week=other_week)
+    for name, left in (("Gemini Models", gemini_week), ("Claude and GPT models", other_week)):
+        if left == 0:
+            text = "".join(f"{name}\tFive Hour Limit Remaining\tdisabled\n" if line.startswith(name + "\tFive") else line
+                           for line in text.splitlines(keepends=True))
+    return text
+
+
+def test_a_group_whose_week_ran_out_stops_only_its_models():
+    rows, _ = parse_agy_usage(week_over())
+    assert len(rows) == 4                                                                # the line without a figure is not a limit
+    for model in ("claude-opus-5-5-high", "gpt-oss-120b-medium", None):
+        check = agy.check_quota(rows, model)
+        assert (check.decision, check.binding.name) == ("spent", "Claude and GPT models")
+        assert agy.check_quota(rows, model, warning_accepted=True).decision == "spent"    # no acceptance crosses a zero
+    assert agy.check_quota(rows, "gemini-3.8-flash-low").decision == "launch"
+    none_left, _ = parse_agy_usage(week_over(gemini_week=0))
+    for model in ("claude-opus-5-5-high", "gemini-3.8-flash-low", None):
+        assert agy.check_quota(none_left, model).decision == "pause"                      # the whole app is out: it waits for its reset
+    no_figure, _ = parse_agy_usage(week_over(other_week=0).replace("Models\tFive Hour Limit Remaining\t75%", "Models\tFive Hour Limit Remaining\tdisabled"))
+    refused_with(agy.USAGE_UNAVAILABLE, lambda: agy.check_quota(no_figure, "gemini-3.8-flash-low"))
+
+
+def test_a_launch_in_a_spent_group_starts_nothing_and_names_it(fake, adapter, workdir):
+    fake.set(usage={"stdout": week_over()})
+    refused = refused_with(agy.QUOTA_GROUP_SPENT, lambda: adapter.launch(make_request(workdir, model="claude-opus-5-5-high")))
+    assert "Claude and GPT models, weekly limit, 0% remaining" in str(refused) and fake.runs() == []
+
+
 @pytest.mark.parametrize("usage", [{"stdout": "", "exit_code": 1}, {"stdout": "Sign in to continue."},
                                    {"stdout": usage_text(), "stderr": "RESOURCE_EXHAUSTED: quota reached\n"},
                                    {"stdout": usage_text(), "sleep": 30}])

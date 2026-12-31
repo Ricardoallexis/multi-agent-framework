@@ -12,7 +12,7 @@ import pytest
 from multiagent.gui import STATIC_DIR
 from multiagent.services.app_draft import AppDraftServices
 from multiagent.services.quota_groups import models_quota
-from test_executor_antigravity import MODEL, service_run
+from test_executor_antigravity import MODEL, service_run, week_over
 from test_ofa_t17 import needs_node, node
 from test_ofa_t19 import ROWS
 from test_orq_t71b import world  # noqa: F401 - the shared world of the fixture below
@@ -47,6 +47,30 @@ def test_the_reason_is_true_and_only_the_person_starts_it_with_little_quota(agy,
     assert clicks[0].get("accept_quota_warning", False) is accepted           # the click covers it, and only then says it
     if left == 12:
         assert pause_of(agy) is None                                        # with 10 to 15 % left nothing is paused
+
+
+def test_a_model_of_a_spent_group_says_so_and_the_other_group_still_works(agy):
+    agy.fake_agy.set(usage={"stdout": week_over()}, run=service_run(result()))
+    runner, before = AppDraftServices(agy.services), len(agy.fake_agy.runs())
+
+    def ask(model):
+        return runner._one("antigravity_cli", model, "PERSON_INPUTS: hi", "Write", "Office area draft", "OfficeStep-", 30, None, None)
+
+    for model in ("claude-opus-5-5-high", None):
+        answer = ask(model)
+        assert (answer["reason"], answer["limit"]["reason"]) == ("limit_reached", "quota_group_spent"), model
+    assert len(agy.fake_agy.runs()) == before and pause_of(agy) is None          # nothing started and nothing is paused
+    assert ask(MODEL)["reason"] == "" and len(agy.fake_agy.runs()) == before + 1
+
+
+@needs_node
+def test_the_office_offers_another_model_when_only_one_group_is_spent():
+    out = node(ROWS + """
+      const step = await import(MODEL_JS), limit = { code: "limit_reached", resets_at: null, reason: "quota_group_spent" }, said = {};
+      for (const lang of ["en", "es"]) { i.setLanguage(lang); said[lang] = step.reasonView("limit_reached", { app: "Antigravity", area: "", officeId: "o", limit }).text; }
+      console.log(JSON.stringify(said));
+    """.replace("MODEL_JS", json.dumps((STATIC_DIR / "js" / "office-step-model.js").as_uri())))
+    assert "Choose a model with usage left" in out["en"] and "Elige un modelo que tenga cuota" in out["es"] and "Antigravity" in out["es"]
 
 
 # --- USO-T20 (screens): in an office, the quota is the one of the model that will do the work -------------------------

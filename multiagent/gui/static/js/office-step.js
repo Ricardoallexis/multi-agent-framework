@@ -639,8 +639,8 @@ function OfficeNow({ office }) {
         onClick=${() => document.getElementById("thread-inbox-text")?.focus()}>${t("thread.office.change")}</button>
       <${Help} topic="thread.office_change" compact=${true} />`;
     return html`<div class="office-step-now" ref=${panel} tabindex="-1">
-      ${office.needsInfo && html`<p class="office-step-needs"><strong>${t("thread.office.needs", { app })}</strong>
-        ${cards ? t("thread.office.needs_cards") : t("thread.office.needs_how")}</p>`}
+      ${office.needsInfo && html`<p class="office-step-needs"><strong>${t("thread.office.needs", { app })}</strong>${
+        " " + t(cards ? "thread.office.needs_cards" : "thread.office.needs_how")}</p>`}
       ${problem}
       ${asked === "discard" ? html`<${Confirm} title=${t("thread.office.discard_title")} confirmLabel=${t("thread.office.discard_yes")} keepLabel=${t("thread.office.keep")}
           danger=${true} busy=${office.busy} onConfirm=${() => press(office.discard)} onKeep=${keepIt}><p>${t("thread.office.discard_text")}</p><//>`

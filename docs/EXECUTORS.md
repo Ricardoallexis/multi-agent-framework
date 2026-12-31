@@ -439,7 +439,13 @@ write permission; `workspace-write` or `workspace_write` for an area with it). I
 conversation falls back to the existing framework permission checks, and read-only areas carry `mode_warning` so the GUI
 warns the person. An explicit mode refusal (`AcpModeRejected`) prevents the conversation from starting. Mode notices
 (`current_mode_update` and `config_option_update`) are monitored after selection succeeds, and a switch to more
-permissions stops the turn. `session/cancel` waits briefly for
+permissions stops the turn. A notification that the client does not know (codex-acp tells who is signed in) is ignored.
+On Windows the framework starts `codex-acp` with `CODEX_CONFIG={"windows": {"sandbox": "unelevated"}}`, the sandbox that
+`codex exec` also gets: without it Codex asks for permission to run any command, even one that only reads, and those
+requests are always denied. When the framework denies a permission request, Codex ends its turn as `cancelled`. This sandbox
+is the only part of the isolation of `codex exec` that a live conversation has: codex-acp still reads the personal config,
+rules and account connectors of the installed Codex.
+`session/cancel` waits briefly for
 the pending prompt to return `stopReason: "cancelled"`, keeping the session available for another turn; an unresponsive
 agent's process tree is stopped. The client announces `fs.readTextFile` only with a verified scope, and
 `fs.writeTextFile` only when that scope also permits writing and the launch has write permission; the request methods
@@ -516,7 +522,10 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   every line applies. Without a person's acceptance, under 15% left the launch is
   refused (`quota_below_launch_floor`) and under 10% nothing starts and the attempt ends `quota_exhausted` with a
   `plan_limit` at the reset `/usage` gave, so the executor pauses until then. A `/usage` that fails or cannot be read
-  refuses the launch (`usage_unavailable`): the floors are never skipped.
+  refuses the launch (`usage_unavailable`): the floors are never skipped. When the week of a group is at 0%, agy writes
+  `disabled` in its five-hour line. A launch of a model of that group, or with no model, is then refused
+  (`quota_group_spent`) and the executor is not paused, because a model of the other group still runs; with both groups
+  at 0% it pauses until the reset, as above.
 - **The floors are a warning a person can accept.** Between 15% and 0% left, the connection row stays eligible and
   carries `warning: {reason, remaining_percent, resets_at}` (`reason` is `quota_below_launch_floor` or
   `quota_below_pause_floor`). One person's confirmation for one launch crosses either floor: `accept_quota_warning: true`

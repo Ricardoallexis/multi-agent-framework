@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import threading
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -55,6 +56,19 @@ class AcpConsent:
     allow_always: bool = False
 
 
+# As in ``codex exec`` (``codex.WINDOWS_SANDBOX``): without it Codex on Windows asks for permission even to read, and an area
+# that only reads refuses. codex-acp merges this JSON into the configuration of its session.
+WINDOWS = os.name == "nt"
+CODEX_WINDOWS_CONFIG = json.dumps({"windows": {"sandbox": "unelevated"}})
+
+
+def _environment(executable: str, folder: Path) -> dict[str, str]:
+    extra = _clean_env_extra(folder)
+    if WINDOWS and Path(executable).stem.lower() == CODEX_ACP_EXECUTABLE:
+        extra["CODEX_CONFIG"] = CODEX_WINDOWS_CONFIG
+    return extra
+
+
 class AcpTransport:
     kind = TransportKind.ACP
 
@@ -71,7 +85,7 @@ class AcpTransport:
             folder = process.validate_cwd(request.workdir).resolve(strict=True)
             handle = process.start([self.executable, *self.args], cwd=folder, stdin_text=None,
                                    timeout_seconds=request.timeout_seconds, output_cap_bytes=LINE_CAP,
-                                   env_extra=_clean_env_extra(folder), duplex=True)
+                                   env_extra=_environment(self.executable, folder), duplex=True)
         except (process.ProcessLaunchError, OSError, ValueError) as exc:
             raise AcpTransportError("ACP transport could not start") from exc
         session = AcpSession(handle, request, sink, folder)
@@ -251,7 +265,9 @@ class AcpSession:
                 tool_status = status if status in ("pending", "in_progress", "completed", "failed") else None
                 self._sink.on_event(AgentEvent(kind, tool_status=tool_status, data=data))
             return
-        inbound_id = message.get("id")
+        if "id" not in message:
+            return      # a notification that this client does not know (codex-acp says who is signed in): JSON-RPC gives it no answer
+        inbound_id = message["id"]
         if type(inbound_id) is not int and (not isinstance(inbound_id, str) or not inbound_id):
             raise AcpTransportError("ACP request id is invalid")
         if self.session_id is None:

@@ -72,7 +72,7 @@ from .contract import (
 )
 from .limits import LimitContext
 from .process import INVALID_ARGV, ProcessLaunchError
-from .questions import QUESTION_INSTRUCTION, is_gui_chat_task
+from .questions import question_instruction
 
 ADAPTER_ID = "claude_cli"
 ADAPTER_VERSION = "1"
@@ -591,9 +591,10 @@ class ClaudeAdapter:
             "tests_not_run": ["<a test you did not run>"],
             "requests": [{"to": "<agent or role>", "what": "<what you need, at most 200 characters>"}],
         }
+        questions = question_instruction(request.task_id)
         return (PROMPT_HEADER + canonical_json(envelope).decode("utf-8") + PROMPT_FOOTER
                 + canonical_json(example).decode("utf-8") + "\n"
-                + (QUESTION_INSTRUCTION + "\n" if is_gui_chat_task(request.task_id) else ""))
+                + (questions + "\n" if questions else ""))
 
     def parse_output(self, stdout: str) -> tuple[str | None, Mapping[str, Any] | None, Mapping[str, Any] | None]:
         parsed = parse(stdout)

@@ -33,6 +33,21 @@ QUESTION_INSTRUCTION = (
     "If you cannot continue for any other reason, say why in the summary."
 )
 
+# An office text has a place for what is missing, so an app left it there and asked nothing (seen with two real apps).
+OFFICE_QUESTION_INSTRUCTION = (
+    "In this task the questions are how the person gives you what is missing. If the text needs a fact that only the person "
+    "knows (a day, an hour, a price, a name), leave its [placeholder] in the text and also ask for it in questions, not in risks. "
+    "Ask for one fact in each question. Every option must be a possible answer that can go into the text as it is, never "
+    "\"I will write it\" or \"leave it out\": the card already has a box to write and a button to skip."
+)
+
+
+def question_instruction(task_id: str) -> str | None:
+    """What an app is told about questions in this task, or ``None`` when the task may not ask."""
+    if not is_gui_chat_task(task_id):
+        return None
+    return f"{QUESTION_INSTRUCTION} {OFFICE_QUESTION_INSTRUCTION}" if _OFFICE_TASK.fullmatch(task_id) else QUESTION_INSTRUCTION
+
 
 def is_gui_chat_task(task_id: str) -> bool:
     """Only a chat launch or an explicitly enabled office step may return questions."""

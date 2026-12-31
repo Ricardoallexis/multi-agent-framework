@@ -192,8 +192,10 @@ export function reasonView(reason, { app, area, officeId = "", limit = null, cau
   const data = { app, area: area || t("thread.office.this_area") };
   const reset = reason === "limit_reached" ? resetText(limit?.resets_at) : "";
   const least = reason === "low_quota" && limit?.reason === "quota_below_pause_floor";
+  const group = reason === "limit_reached" && limit?.reason === "quota_group_spent";      // the other models of the app still have quota
   const text = reason === "user_click_required" && NO_SESSION.includes(cause) ? t("thread.office.reason.no_session", data)
     : least ? t("thread.office.reason.low_quota_least", data)
+    : group ? t("thread.office.reason.limit_reached_group", data)
     : texts && reason === "request_too_long" ? t("thread.office.reason.request_too_long_texts", data)
     : reset ? t("thread.office.reason.limit_reached_at", { ...data, reset }) : t("thread.office.reason." + (known ? reason : "other"), data);
   const place = known ? LINKS[reason] : "";

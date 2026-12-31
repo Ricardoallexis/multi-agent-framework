@@ -74,14 +74,18 @@ def test_each_kind_reads_into_its_own_fields_and_usage_is_session_usage_not_quot
         diff: view({json.dumps(event(2, "diff", content=[{"type": "diff", "path": "/w/a.txt", "oldText": "x", "newText": "y"}]))}),
         plan: view({json.dumps(event(3, "plan", entries=[{"content": "One", "status": "pending"}, {"content": ""}]))}),
         usage: view({json.dumps(event(4, "usage", used=5, size=10, cost={"amount": 0.5, "currency": "USD"}))}),
-        end: view({json.dumps(event(5, "end_turn", stop_reason="cancelled"))}),
+        ends: {json.dumps([event(5, "end_turn", stop_reason=reason) for reason in ("cancelled", "end_turn", "mode_changed", "max_tokens")])}
+          .map((item) => view(item).stop),
         error: view({json.dumps({"cursor": 6, "kind": "error", "tool_status": None, "data": {"status": "failed"}})}) }}));
     """)
     assert result["tool"]["status"] == "failed" and result["tool"]["paths"] == ["/w/a.txt"] and result["tool"]["title"] == "Run"
     assert result["diff"]["diffs"] == [{"path": "/w/a.txt", "oldText": "x", "newText": "y"}]
     assert [row["text"] for row in result["plan"]["rows"]] == ["One"]
     assert result["usage"]["used"] == 5 and result["usage"]["size"] == 10 and result["usage"]["cost"] == {"amount": 0.5, "currency": "USD"}
-    assert result["end"]["stop"] == "cancelled" and result["error"]["text"] == "failed"
+    # A turn that just ends gives no reason; the known ones say it in plain words, never with the code of the protocol.
+    assert [text.split(",")[0] for text in result["ends"]] == [
+        "the turn was cut before it finished. It happens", "", "The app switched to a mode with more permissions", "max_tokens"]
+    assert result["error"]["text"] == "failed"
     cards = raw("thread-cards.js")
     assert "thread.acp.usage" in cards and "quota" not in cards[cards.index("export function AcpCard"):].lower()   # session usage, not a quota
     assert "stop_reason" not in cards and "view.stop" in cards                                                    # end_turn shows its reason

@@ -20,6 +20,9 @@ FAKE = r'''
 import json, os, sys, time
 mode = os.environ["FAKE_MODE"]
 log = os.environ["FAKE_LOG"]
+if os.environ.get("FAKE_ENV_LOG"):
+    with open(os.environ["FAKE_ENV_LOG"], "w", encoding="utf-8") as stream:
+        json.dump(os.environ.get("CODEX_CONFIG"), stream)
 prompts = 0
 def send(value):
     print(json.dumps(value, separators=(",", ":")), flush=True)
@@ -35,6 +38,10 @@ while True:
         break
     method = req.get("method")
     if method == "initialize":
+        if mode == "signed_in_notice":
+            send({"jsonrpc":"2.0","method":"_auth/status_update","params":{"status":"synthetic"}})
+        if mode == "null_id":
+            send({"jsonrpc":"2.0","id":None,"method":"_auth/status_update","params":{}})
         send({"jsonrpc":"2.0","id":req["id"],"result":{
             "protocolVersion":2 if mode == "version" else 1,"agentCapabilities":{}}})
     elif method == "session/new":
@@ -241,6 +248,36 @@ def test_offered_mode_is_set_before_first_prompt(peer, permission, expected):
     calls = messages(log)
     assert [call["method"] for call in calls[:4]] == ["initialize", "session/new", "session/set_mode", "session/prompt"]
     assert calls[2]["params"]["modeId"] == expected
+
+
+def test_a_notification_this_client_does_not_know_is_ignored_without_an_answer(peer):
+    # codex-acp 2.12 tells who is signed in before it answers ``initialize``: the conversation could not start.
+    transport, request, log, _ = peer("signed_in_notice")
+    session = transport.open_session(request, Sink())
+    session.prompt("hello")
+    session.close()
+    assert [call["method"] for call in messages(log)] == ["initialize", "session/new", "session/prompt"]
+
+
+def test_a_request_with_a_null_id_is_still_a_transport_failure(peer):
+    transport, request, _, _ = peer("null_id")
+    with pytest.raises(acp.AcpTransportError):
+        transport.open_session(request, Sink())
+
+
+@pytest.mark.parametrize("platform,program,expected", [
+    ("nt", "codex-acp", True), ("nt", "C:/tools/Codex-ACP.cmd", True), ("posix", "codex-acp", False),
+    ("nt", "C:/tools/other-agent.exe", False)])
+def test_only_codex_on_windows_gets_its_own_sandbox(peer, tmp_path, monkeypatch, platform, program, expected):
+    seen, clean = tmp_path / "config.json", acp._clean_env_extra
+    _, request, log, _ = peer("ok")
+    monkeypatch.setenv("CODEX_CONFIG", '{"sandbox_mode": "danger-full-access"}')        # what the person has never reaches the program
+    monkeypatch.setattr(acp, "_clean_env_extra", lambda folder: {
+        **clean(folder), "FAKE_MODE": "ok", "FAKE_LOG": str(log), "FAKE_ENV_LOG": str(seen)})
+    monkeypatch.setattr(acp, "WINDOWS", platform == "nt")
+    acp.AcpTransport(program).open_session(request, Sink()).close()
+    value = json.loads(seen.read_text(encoding="utf-8"))
+    assert (json.loads(value) if value else None) == ({"windows": {"sandbox": "unelevated"}} if expected else None)
 
 
 def test_rejected_mode_prevents_first_prompt(peer):

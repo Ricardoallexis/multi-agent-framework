@@ -26,6 +26,7 @@ TIMEOUT_SECONDS = 180
 # What Antigravity says when it does not start because little of its quota is left: some is left, so it is no limit yet.
 LOW_QUOTA_NOTES = {"launch_refused: quota_below_launch_floor": "quota_below_launch_floor",
                    "not_started: quota under the pause floor": "quota_below_pause_floor"}
+GROUP_SPENT = "quota_group_spent"          # the group of the chosen model has nothing left, and another group of the app has
 # SEC-T19: the causes that an adapter names with a fixed note. The service returns the notes, not the kind of the failure.
 FAILURE_NOTES = {note: note.removeprefix("failure: ") for note in (APP_OUTDATED_NOTE, OUTSIDE_FOLDER_NOTE)}
 
@@ -159,6 +160,8 @@ class AppDraftServices:
                 low = next((LOW_QUOTA_NOTES[note] for note in notes if note in LOW_QUOTA_NOTES), None)
                 if low:
                     return {"reason": "low_quota", "limit": {"code": "low_quota", "reason": low}}
+                if f"launch_refused: {GROUP_SPENT}" in notes:
+                    return {"reason": "limit_reached", "limit": {**limit_notice(services, executor_id), "reason": GROUP_SPENT}}
                 if kind == "quota_exhausted" or reason in LIMIT_REASONS:
                     retry_at = ((outcome or {}).get("hold") or {}).get("reset_at")
                     return {"reason": "limit_reached", "limit": limit_notice(services, executor_id,

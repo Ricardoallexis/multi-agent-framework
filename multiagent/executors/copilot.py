@@ -82,7 +82,7 @@ from .contract import (
     Permission, RunStatus,
 )
 from .limits import LimitContext
-from .questions import QUESTION_INSTRUCTION, is_gui_chat_task
+from .questions import is_gui_chat_task, question_instruction
 
 _logger = logging.getLogger(__name__)
 
@@ -314,7 +314,7 @@ def _render(request: ExecutorLaunchRequest) -> str:
         "letters, digits, \".\", \"_\" or \"-\", starting with a letter or digit) or a file path relative to the "
         "working folder with / separators (no backslash, colon, leading or trailing /, or empty, . or .. "
         "segment). The whole task result object must fit in 16384 bytes.",
-        *((QUESTION_INSTRUCTION,) if is_gui_chat_task(request.task_id) else ()),
+        *filter(None, (question_instruction(request.task_id),)),
         "",
     ))
 

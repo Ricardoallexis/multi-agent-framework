@@ -311,8 +311,8 @@ export function acpEventView(event, limit = ACP_TEXT_LIMIT) {
     return { ...base, used: Number.isFinite(data.used) ? data.used : null, size: Number.isFinite(data.size) ? data.size : null,
       cost: Number.isFinite(cost.amount) ? { amount: cost.amount, currency: asText(cost.currency) } : null };
   }
-  if (event.kind === "end_turn") return { ...base, stop: data.stop_reason === "mode_changed"
-    ? t("thread.acp.mode_changed") : asText(data.stop_reason) };
+  if (event.kind === "end_turn") return { ...base, stop: { end_turn: "", cancelled: t("thread.acp.cancelled"),
+    mode_changed: t("thread.acp.mode_changed") }[data.stop_reason] ?? asText(data.stop_reason) };
   return { ...base, text: asText(data.message) || asText(data.status) || asText(data.code) || texts.join("\n") };   // error
 }
 
