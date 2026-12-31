@@ -1037,7 +1037,7 @@ const es = {
   "ext.apps.way.live": "Conversar en vivo",
   "ext.apps.way.live.why": "Ves lo que hace mientras trabaja. Solo dentro de un área de oficina.",
   "ext.apps.way.own_app": "Abrir su propia app",
-  "ext.apps.way.own_app.why": "Sigues tú ahí, fuera de este programa.",
+  "ext.apps.way.own_app.why": "Sigues ahí por tu cuenta, fuera de este programa.",
   "ext.apps.way.key": "Usarla con una clave",
   "ext.apps.way.key.why": "Es otra cuenta y puede costar.",
   "ext.apps.way.other": "Otra forma",

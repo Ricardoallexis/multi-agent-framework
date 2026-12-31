@@ -362,6 +362,14 @@ def test_an_app_the_person_added_for_jobs_is_ready_and_paused_like_the_others(en
     assert env.first_run.status()["who_can_work"] == "paused"
 
 
+def test_the_step_of_activating_is_done_with_an_app_that_the_person_added(env, monkeypatch):
+    set_rows(env, *model_rows(), cli_row("claude_cli"))            # an included app is there, and it is off
+    assert "activate" in env.first_run.status()["pending"]
+    monkeypatch.setattr(env.services.executor_activations, "active_recipe_ids", lambda: ["recipe_mine"])
+    status = env.first_run.status()
+    assert status["who_can_work"] == "ready" and "activate" not in status["pending"]
+
+
 def test_a_live_conversation_is_nobody_for_jobs(env):
     """AGE-T02: active, available or paused, the live way takes no job."""
     set_rows(env, *model_rows(), cli_row("codex_cli"), cli_row("codex_acp", available=True))

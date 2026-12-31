@@ -215,7 +215,7 @@ class AcpSession:
                 if not self._monitor_mode or not isinstance(mode, str) or not mode:
                     return
                 if self._required_mode is None:
-                    more_open = mode in _OPEN_MODES
+                    more_open = mode in _OPEN_MODES or (self._request.permission is Permission.READ and mode in _WRITE_MODES)
                 elif self._request.permission is Permission.READ:
                     more_open = mode not in _READ_MODES
                 else:

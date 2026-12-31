@@ -181,7 +181,10 @@ class FirstRunServices:
         return any(row.get("available") is True and not isinstance(adapters.get(row.get("id")), FakeAdapter) for row in rows)
 
     def _check_activate(self) -> bool:
-        return any(not only_talks_live(executor_id) for executor_id in self._services.executor_activations.active_ids())
+        """An app that does jobs is on: one of the included ones, or one that the person added."""
+        activations = self._services.executor_activations
+        return any(not only_talks_live(executor_id) for executor_id in activations.active_ids()) or bool(
+            activations.active_recipe_ids())
 
     @staticmethod
     def _activate_applicable(rows: Iterable[Mapping[str, Any]] | None) -> bool:
@@ -196,7 +199,7 @@ class FirstRunServices:
         An app is on when its saved activation, or the catalog, says so, and never because of its row: the row keeps the
         ``available`` of its last measurement after a pause. The rows are read for the models, when no app is on."""
         activations = self._services.executor_activations
-        if self._check_activate() or activations.active_recipe_ids():
+        if self._check_activate():
             return READY
         ids = [*(i for i in EXECUTOR_IDS if not only_talks_live(i)), *self._services.cli_recipes.ids()]
         paused = {executor_id for executor_id, entry in activations._read(ids).items() if entry["paused"]}

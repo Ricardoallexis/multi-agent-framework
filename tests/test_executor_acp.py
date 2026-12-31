@@ -311,7 +311,7 @@ def test_only_more_open_mode_cuts_turn(peer, permission, mode, kind, cut):
 @pytest.mark.parametrize("update,cut", [
     (mode_update("agent"), True),
     ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "mode", "currentValue": "agent"}]}, True),
-    (mode_update("workspace-write"), False),
+    (mode_update("workspace-write"), True),                         # the area is read only
     (mode_update("mystery"), False),
     ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "other", "currentValue": "agent"}]}, False),
     ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "mode", "category": "other", "currentValue": "agent"}]}, False),
@@ -324,6 +324,14 @@ def test_unknown_initial_mode_only_cuts_known_open_mode(peer, update, cut):
     session.prompt("hello")
     result = session.close()
     assert (result.status is RunStatus.FAILED) is cut
+
+
+def test_without_a_known_mode_the_one_that_writes_is_right_only_for_who_may_write(peer):
+    transport, request, log, _ = peer("modes_unknown", permission=Permission.WRITE,
+                                      FAKE_MODE_UPDATE=json.dumps(mode_update("workspace-write")))
+    session = transport.open_session(request, Sink())
+    session.prompt("hello")
+    assert session.close().status is RunStatus.COMPLETED
 
 
 @pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])
