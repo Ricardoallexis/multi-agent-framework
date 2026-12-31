@@ -20,7 +20,8 @@ from multiagent.config import Settings
 from multiagent.executors import claude, process
 from multiagent.executors.claude import ClaudeAdapter, extract_envelope, parse
 from multiagent.executors.contract import (
-    ExecutorApplicationAdapter, ExecutorLaunchRequest, FailureKind, OpenTarget, Permission, RunStatus,
+    APP_OUTDATED_NOTE, OUTSIDE_FOLDER_NOTE, ExecutorApplicationAdapter, ExecutorLaunchRequest, FailureKind, OpenTarget,
+    Permission, RunStatus,
 )
 from multiagent.executors.launch_safety import NO_CURRENT_DIR_VARIABLE
 from multiagent.executors.process import ProcessLaunchError
@@ -38,10 +39,9 @@ SID = "11111111-2222-4333-8444-555555555555"
 OTHER_SID = "99999999-8888-4777-8666-555555555555"
 RESULT = {"schema": TASK_RESULT_SCHEMA, "base_commit": "e71df4f", "patch": None, "summary": "Read the module.",
           "decisions": ["kept argv free of text"], "contract_changes": "", "tests_not_run": [], "requests": []}
-READ_TAIL = ["--permission-mode", "plan", "--allowedTools", "Read", "Grep", "Glob",
-             "--disallowedTools", "Bash", "Edit", "Write", "NotebookEdit"]
-WRITE_TAIL = ["--permission-mode", "acceptEdits", "--allowedTools", "Read", "Grep", "Glob", "Edit", "Write",
-              "--disallowedTools", "Bash"]
+READ_TAIL = ["--restricted", "--strict-mcp-config", "--permission-mode", "dontAsk", "--tools", "Read", "Grep", "Glob"]
+WRITE_TAIL = ["--restricted", "--strict-mcp-config", "--permission-mode", "acceptEdits",
+              "--tools", "Read", "Grep", "Glob", "Edit", "Write"]
 HOSTILE_OBJECTIVE = 'Report on x.py"; rm -rf / && echo %PATH% | calc\nSecond line with `ticks` and \'quotes\'.'
 
 FAKE_CLAUDE = r'''
@@ -145,6 +145,19 @@ def test_new_session_argv_for_write_is_exact_and_denies_bash(workdir):
     assert argv == ["claude", "-p", "--output-format", "json", "--model", "claude-sonnet-5-5",
                     "--session-id", SID, *WRITE_TAIL]
     assert "bypassPermissions" not in argv and "--dangerously-skip-permissions" not in argv
+
+
+@pytest.mark.parametrize("permission, tail", [(Permission.READ, READ_TAIL), (Permission.WRITE, WRITE_TAIL)])
+def test_security_flags_and_closed_tools_apply_on_launch_and_resume(workdir, permission, tail):
+    request = make_request(workdir, model="haiku", effort="high", permission=permission)
+    adapter = ClaudeAdapter()
+    for argv in (adapter.build_command(request), adapter.build_resume_command(request, SID)):
+        assert argv[-len(tail):] == tail
+        assert argv[argv.index("--model") + 1] == "haiku"
+        assert argv[argv.index("--effort") + 1] == "high"
+        assert "--allowedTools" not in argv and "--disallowedTools" not in argv
+        assert "--bare" not in argv and "--fallback-model" not in argv
+        assert "--safe-mode" not in argv                                  # it would also drop the CLAUDE.md of the folder
 
 
 def test_model_is_optional_and_limits_are_added_only_when_configured(workdir):
@@ -592,6 +605,135 @@ def test_other_failures_keep_exit_code_and_tails(fake, workdir):
     assert result.status is RunStatus.FAILED and result.command.exit_code == 3
     assert result.stdout_tail == "partial" and result.stderr_tail == "Traceback: boom"
     assert any("failure: other (exit code 3)" in note for note in result.notes)
+
+
+# Every option that an older app may lack: the ones of the guard, whichever they are, and the effort (sent before them).
+SENT_OPTIONS = sorted({word for word in (*claude.READ_FLAGS, *claude.WRITE_FLAGS, "--effort") if word.startswith("--")})
+
+
+@pytest.mark.parametrize("stderr", [
+    *(f"error: unknown option '{flag}'" for flag in SENT_OPTIONS),
+    "error: unknown option '--restricted'\n(Did you mean --resume?)",
+    "error: option '--permission-mode <mode>' argument 'dontAsk' is invalid. "
+    "Allowed choices are acceptEdits, bypassPermissions, default, plan.",
+])
+def test_an_old_app_that_refuses_an_option_of_the_framework_says_so_in_the_first_note(fake, workdir, stderr):
+    fake.configure(stderr=stderr, exit=1)
+    result = fake.adapter().launch(make_request(workdir, effort="high"))
+    assert result.status is RunStatus.FAILED and result.failure_kind is FailureKind.APP_OUTDATED
+    assert result.notes[0] == APP_OUTDATED_NOTE and result.result_envelope is None and result.limit is None
+    assert len(fake.calls()) == 1
+
+
+@pytest.mark.parametrize("quoted", ["error: unknown option '--restricted'",
+                                    "option '--permission-mode <mode>' argument 'dontAsk' is invalid"])
+def test_an_option_error_quoted_by_the_model_is_not_an_old_app(fake, workdir, quoted):
+    for stdout in (success_stdout(quoted, is_error=True), f"The log of the task says: {quoted}"):
+        fake.configure(stdout=stdout, exit=1)
+        result = fake.adapter().launch(make_request(workdir))
+        assert result.status is RunStatus.FAILED and result.failure_kind is None
+        assert result.notes[0] == "failure: other (exit code 1)"
+    fake.configure(stdout=success_stdout(is_error=True), stderr=quoted, exit=1)      # it answered, so it did start
+    assert fake.adapter().launch(make_request(workdir)).notes[0] == "failure: other (exit code 1)"
+
+
+@pytest.mark.parametrize("stderr, note", [
+    ("API Error: 429 rate_limit_error", "failure: quota (exit code 1)"),
+    ("Invalid API key", "failure: authentication (exit code 1)"),
+    ("Traceback: boom", "failure: other (exit code 1)"),
+    ("error: option '--effort <level>' argument 'xhigh' is invalid. Allowed choices are low, medium, high.",
+     "failure: other (exit code 1)"),                                     # a level this app lacks: the effort check reads it
+])
+def test_any_other_failure_keeps_its_note_and_gives_no_kind(fake, workdir, stderr, note):
+    fake.configure(stderr=stderr, exit=1)
+    result = fake.adapter().launch(make_request(workdir))
+    assert result.notes[0] == note and result.failure_kind is None         # the service reads the kind: it is only for two causes
+
+
+OUTSIDE = "private-synthetic"
+
+
+@pytest.mark.parametrize("tool_name, tool_input", [
+    ("Read", {"file_path": "{parent}/private-synthetic.txt"}),
+    ("Read", {"file_path": "../private-synthetic.txt"}),
+    ("Read", {"file_path": "sub/../../private-synthetic.txt"}),
+    ("Read", {"file_path": "~/private-synthetic.txt"}),
+    ("Edit", {"file_path": "{parent}/private-synthetic.txt", "old_string": "a", "new_string": "b"}),
+    ("Write", {"file_path": "../private-synthetic.txt", "content": "text"}),
+    ("Grep", {"pattern": "word", "path": "{parent}/private-synthetic"}),
+    ("Grep", {"pattern": "private-synthetic", "path": "~"}),
+    ("Glob", {"pattern": "*.txt", "path": "{parent}/private-synthetic"}),
+    ("Glob", {"pattern": "{parent}/private-synthetic/**/*.txt"}),
+    ("Glob", {"pattern": "../private-synthetic*"}),
+    ("Glob", {"pattern": "../../private-synthetic/*.txt", "path": "sub"}),
+])
+def test_a_denied_tool_outside_the_work_folder_has_its_own_note_without_retaining_the_path(
+        fake, workdir, tool_name, tool_input):
+    tool_input = {key: value.replace("{parent}", str(workdir.parent)) for key, value in tool_input.items()}
+    fake.configure(stdout=success_stdout(permission_denials=[{"tool_name": tool_name, "tool_input": tool_input}]))
+    result = fake.adapter().launch(make_request(workdir, permission=Permission.WRITE))
+    assert result.status is RunStatus.FAILED and result.failure_kind is FailureKind.PERMISSION_DENIED
+    assert result.notes == (OUTSIDE_FOLDER_NOTE, f"permission_denied: {tool_name}")
+    assert result.result_envelope is None and result.stdout_tail == result.stderr_tail == ""
+    assert OUTSIDE not in repr(result)
+
+
+NETWORK = r"\\server.invalid\share"
+
+
+@pytest.mark.skipif(os.name != "nt", reason="a path that starts with two backslashes is a network path only on Windows")
+@pytest.mark.parametrize("folder, path, outside", [
+    (None, NETWORK + r"\private.txt", True),
+    (None, "//server.invalid/share/private.txt", True),
+    (None, r"\\server.invalid", True),
+    (None, r"\\?\UNC\server.invalid\share\private.txt", True),
+    (None, r"\\.\PhysicalDrive0", True),
+    (NETWORK + r"\work", NETWORK + r"\work\notes.txt", False),               # the work folder itself may be on the network
+    (NETWORK + r"\work", r"SUB\notes.txt", False),
+    (NETWORK + r"\work", NETWORK + r"\work\..\private.txt", True),
+    (NETWORK + r"\work", r"..\private.txt", True),
+])
+def test_a_network_or_device_path_of_the_model_is_never_looked_up(workdir, monkeypatch, folder, path, outside):
+    folder, looked_up = Path(folder) if folder else workdir, []
+
+    def resolve(self, strict=False):                                       # the real one makes Windows call the server
+        looked_up.append(self)
+        return self
+
+    monkeypatch.setattr(claude.Path, "resolve", resolve)
+    for tool_name, tool_input in (("Read", {"file_path": path}), ("Glob", {"pattern": "*", "path": path})):
+        parsed = parse(success_stdout(permission_denials=[{"tool_name": tool_name, "tool_input": tool_input}]),
+                       workdir=folder)
+        assert parsed.outside_folder_denied is outside
+    assert set(looked_up) <= {folder}
+
+
+def test_relative_parent_path_in_a_later_denial_is_still_reported_as_outside(fake, workdir):
+    denials = [{"tool_name": "Bash", "tool_input": {"command": "noop"}} for _ in range(10)]
+    denials.append({"tool_name": "Read", "tool_input": {"file_path": "../private-synthetic.txt"}})
+    fake.configure(stdout=success_stdout(permission_denials=denials))
+    result = fake.adapter().launch(make_request(workdir))
+    assert result.status is RunStatus.FAILED and result.notes[0] == OUTSIDE_FOLDER_NOTE
+
+
+@pytest.mark.parametrize("tool_name, tool_input", [
+    ("Read", {"file_path": "inside.txt"}),
+    ("Read", {"file_path": "~$draft.docx"}),                               # a name that starts like the home folder
+    ("Edit", {"file_path": "sub/../.git/config"}),
+    ("Glob", {"pattern": "**/*.py"}),
+    ("Glob", {"pattern": "../*.py", "path": "sub"}),
+    ("Grep", {"pattern": "../private-synthetic"}),                         # a text to look for, not a path
+    ("Bash", {"command": "cat ../private-synthetic.txt"}),
+    ("Read", {"file_path": 42}),
+    ("Read", {"file_path": "bad\0name"}),
+    ("Read", "../private-synthetic.txt"),
+])
+def test_other_denials_keep_the_generic_permission_note(fake, workdir, tool_name, tool_input):
+    fake.configure(stdout=success_stdout(permission_denials=[
+        {"tool_name": tool_name, "tool_input": tool_input}]))
+    result = fake.adapter().launch(make_request(workdir))
+    assert result.status is RunStatus.FAILED and result.failure_kind is FailureKind.PERMISSION_DENIED
+    assert result.notes == (f"permission_denied: {tool_name}",)
 
 
 def test_an_envelope_in_a_failed_run_is_not_returned(fake, workdir):

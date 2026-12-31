@@ -12,12 +12,16 @@ only way a program is started here. Rules of the adapter (contract ORQ-6 section
 - **The framework fixes the session id** (``--session-id <uuid>``) so it can be stored before the run ends; a resume
   uses ``--resume <uuid>``. Which sessions may be resumed (only ones the framework created, never one the GUI opened in
   the last 12 hours) is decided by the service that calls ``resume`` (ORQ-T51), not here.
-- **Permissions** (``Permission``): ``read`` is ``--permission-mode plan`` with only Read, Grep and Glob allowed and
-  Bash, Edit, Write and NotebookEdit denied (a deny wins over any allow rule inherited from the user's settings);
-  ``write`` is ``--permission-mode acceptEdits`` (edits are accepted inside the working folder only, which is the
-  worktree the framework created for the task) with Read, Grep, Glob, Edit and Write allowed and Bash denied: the gate
-  runs tests, the agent does not. Nobody answers a prompt in ``-p`` mode, so anything else is denied. The tables are
-  constants (``READ_FLAGS``, ``WRITE_FLAGS``) to be confirmed by the real battery (ORQ-T52); no real run was done here.
+- **Permissions** (``Permission``): ``--tools`` leaves only Read, Grep and Glob to ``read``, plus Edit and Write to
+  ``write``: the gate runs tests, the agent does not. ``--restricted`` (Claude Code 2.1.248) keeps those tools inside the
+  working folder and ignores the person's settings files, with the hooks and allow rules in them; ``--strict-mcp-config``
+  leaves out the person's connectors. No tool is allowed by its bare name, which would open the whole disk to it. ``read``
+  is ``--permission-mode dontAsk`` and not ``plan``, which runs Haiku as Sonnet; ``write`` is ``acceptEdits``. Nobody
+  answers a prompt in ``-p`` mode, so anything else is denied. ``--safe-mode`` is not used: it also drops the CLAUDE.md of
+  the working folder.
+- **Two causes are told apart** (SEC-T18): an app that stops before answering because it does not know one of those options
+  is ``app_outdated``; a denied file tool that asked for a path outside the working folder adds a fixed note. The path is
+  compared and never kept, and a network or device path is compared as text: looking it up makes Windows call that server.
 - **Effort** (EXA-T27) is ``--effort <level>`` with one of ``EFFORT_LEVELS``, in a new session and in a resume; without one
   the app uses its own. Each level answered a real run (2.1.346, 2026-12-29). A model that lacks a level takes the closest
   one below by itself.
@@ -44,12 +48,14 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import re
 import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import islice
+from pathlib import Path
 from typing import Any
 
 from ..routing.executor_capabilities import (
@@ -61,8 +67,8 @@ from ..tasks.envelopes import (
 )
 from . import limits, process
 from .contract import (
-    UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
-    Permission, RunStatus,
+    APP_OUTDATED_NOTE, OUTSIDE_FOLDER_NOTE, UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult,
+    FailureKind, LimitInfo, LimitWindow, OpenTarget, Permission, RunStatus,
 )
 from .limits import LimitContext
 from .process import INVALID_ARGV, ProcessLaunchError
@@ -84,11 +90,14 @@ DIAGNOSTIC_STDOUT_CHARS = 2000                                 # stdout read for
 
 READ_TOOLS = ("Read", "Grep", "Glob")
 WRITE_TOOLS = ("Read", "Grep", "Glob", "Edit", "Write")
-READ_DENIED_TOOLS = ("Bash", "Edit", "Write", "NotebookEdit")
-WRITE_DENIED_TOOLS = ("Bash",)
-READ_FLAGS = ("--permission-mode", "plan", "--allowedTools", *READ_TOOLS, "--disallowedTools", *READ_DENIED_TOOLS)
-WRITE_FLAGS = ("--permission-mode", "acceptEdits", "--allowedTools", *WRITE_TOOLS,
-               "--disallowedTools", *WRITE_DENIED_TOOLS)
+GUARD_FLAGS = ("--restricted", "--strict-mcp-config")
+READ_FLAGS = (*GUARD_FLAGS, "--permission-mode", "dontAsk", "--tools", *READ_TOOLS)
+WRITE_FLAGS = (*GUARD_FLAGS, "--permission-mode", "acceptEdits", "--tools", *WRITE_TOOLS)
+# What an older app writes on stderr, before any answer, about an option it lacks. It names only the first one, and --effort goes
+# before the others. A refused level of --effort is not here: it depends on the model and the service reads it (EXA-T20b).
+_OLD_APP = re.compile(
+    r"\bunknown option\W{0,3}--(?:restricted|strict-mcp-config|permission-mode|tools|effort)(?![\w-])"
+    r"|\boption\W{0,3}--permission-mode\b[^\n]{0,40}\bargument\W{1,3}\w+\W{1,3}is invalid\b", re.IGNORECASE)
 
 EFFORT_LEVELS = ("low", "medium", "high", "xhigh", "max")       # what --effort takes (claude --help 2.1.346)
 
@@ -225,20 +234,61 @@ class ParsedOutput:
     problem: str | None = None
     quota_limits: Mapping[str, Any] | None = None       # ``quotaLimits`` / ``rate_limit_info`` of the answer, if it has one
     permission_denials: tuple[str, ...] = ()             # tool names only; never retain denied input or paths
+    outside_folder_denied: bool = False                  # a file tool asked for a path outside the work folder
 
 
-def _permission_denials(data: Mapping[str, Any]) -> tuple[str, ...]:
+_PATH_FIELDS = {"Read": "file_path", "Edit": "file_path", "Write": "file_path", "Grep": "path", "Glob": "path"}
+_WILDCARD = re.compile(r"[*?\[{]")
+
+
+def _asked_path(tool: str, tool_input: object) -> str:
+    """What a denied file tool wanted to open, as the model wrote it; empty when it says none. Glob may also name a folder
+    in its pattern: the part before the first wildcard counts."""
+    if tool not in _PATH_FIELDS or not isinstance(tool_input, Mapping):
+        return ""
+    path = tool_input.get(_PATH_FIELDS[tool])
+    path = path if isinstance(path, str) else ""
+    pattern = tool_input.get("pattern")
+    if tool == "Glob" and isinstance(pattern, str):
+        if wildcard := _WILDCARD.search(pattern):
+            pattern = pattern[:wildcard.start()]
+            pattern = pattern[:max(pattern.rfind("/"), pattern.rfind("\\")) + 1]
+        path = os.path.join(path, pattern)
+    return path
+
+
+def _is_outside(path: str, workdir: Path) -> bool:
+    """Whether ``path`` is outside the work folder; False when it cannot be told, so the note stays the general one."""
+    if not path or "\0" in path:
+        return False
+    try:
+        home = path == "~" or path.startswith(("~/", "~\\"))
+        target = Path(workdir, os.path.expanduser(path) if home else path)
+        if target.drive.startswith("\\\\"):         # only text: Windows would send the person's credentials to that server
+            target = Path(os.path.normpath(target))
+            return not (target.is_relative_to(os.path.normpath(workdir)) or target.is_relative_to(workdir.resolve()))
+        return not target.resolve().is_relative_to(workdir.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _permission_denials(data: Mapping[str, Any], workdir: Path | None = None) -> tuple[tuple[str, ...], bool]:
+    """The names of the denied tools (ten at most) and whether one of them asked for a path outside ``workdir``."""
     raw = data.get("permission_denials")
     if not isinstance(raw, list) or not raw:
-        return ()
+        return (), False
     names: list[str] = []
-    for item in raw[:10]:
+    outside = False
+    for item in raw:
         if not isinstance(item, Mapping):
             continue
         name = item.get("tool_name")
         if isinstance(name, str) and re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]{0,63}", name):
-            names.append(name)
-    return tuple(names or ("unspecified",))
+            if len(names) < 10:
+                names.append(name)
+            if workdir is not None and not outside:
+                outside = _is_outside(_asked_path(name, item.get("tool_input")), workdir)
+    return tuple(names or ("unspecified",)), outside
 
 
 def _result_object(stdout: str) -> Mapping[str, Any] | None:
@@ -315,7 +365,7 @@ def _usage(data: Mapping[str, Any]) -> dict[str, Any] | None:
     return usage or None
 
 
-def parse(stdout: str) -> ParsedOutput:
+def parse(stdout: str, *, workdir: Path | None = None) -> ParsedOutput:
     """Read the structured output. Never raises: what is missing is None and ``problem`` says why."""
     data = _result_object(stdout)
     if data is None:
@@ -326,17 +376,19 @@ def parse(stdout: str) -> ParsedOutput:
     result = data.get("result") if isinstance(data.get("result"), str) else None
     session_id = data.get("session_id") if is_uuid(data.get("session_id")) else None
     usage = _usage(data)
-    denials = _permission_denials(data)
+    denials, outside = _permission_denials(data, workdir)
     if is_error:
         return ParsedOutput(session_id=session_id, usage=usage, is_error=True, error_text=result, subtype=subtype,
                             json_ok=True, problem=f"Claude reported an error ({subtype or 'is_error'})",
-                            quota_limits=_quota_limits_of(data), permission_denials=denials)
+                            quota_limits=_quota_limits_of(data), permission_denials=denials,
+                            outside_folder_denied=outside)
     envelope = extract_envelope(result) if result else None
     problem = None
     if envelope is None:
         problem = "the result text is empty" if not result else "no task result envelope found in the result text"
     return ParsedOutput(session_id=session_id, envelope=envelope, usage=usage, subtype=subtype, json_ok=True,
-                        problem=problem, quota_limits=_quota_limits_of(data), permission_denials=denials)
+                        problem=problem, quota_limits=_quota_limits_of(data), permission_denials=denials,
+                        outside_folder_denied=outside)
 
 
 # --------------------------------------------------------------------------- classifying a limit (CNT-T02)
@@ -581,10 +633,8 @@ class ClaudeAdapter:
     def _execute(self, request: ExecutorLaunchRequest, argv: list[str], session_id: str) -> ExecutorRunResult:
         prompt = self.render_prompt(request)
         outcome = process.run(argv, cwd=request.workdir, stdin_text=prompt, timeout_seconds=request.timeout_seconds)
-        parsed = parse(outcome.stdout_tail)
+        parsed = parse(outcome.stdout_tail, workdir=request.workdir)
         notes: list[str] = []
-        if outcome.stdout_truncated:
-            notes.append("stdout was truncated at the output cap; the JSON may be incomplete")
         envelope: Mapping[str, Any] | None = None
         limit: LimitInfo | None = None
         failure_kind: FailureKind | None = None
@@ -596,7 +646,13 @@ class ClaudeAdapter:
         elif parsed.permission_denials:
             status = RunStatus.FAILED
             failure_kind = FailureKind.PERMISSION_DENIED
+            if parsed.outside_folder_denied:
+                notes.append(OUTSIDE_FOLDER_NOTE)
             notes.append("permission_denied: " + ", ".join(parsed.permission_denials))
+        elif outcome.exit_code != 0 and not parsed.json_ok and _OLD_APP.search(outcome.stderr_tail):
+            # Only stderr and only without an answer: the model may quote such an error in its own text.
+            status, failure_kind = RunStatus.FAILED, FailureKind.APP_OUTDATED
+            notes.append(APP_OUTDATED_NOTE)
         elif outcome.exit_code != 0 or parsed.is_error:
             diagnostic = "\n".join(part for part in (
                 outcome.stderr_tail, parsed.error_text,
@@ -612,6 +668,8 @@ class ClaudeAdapter:
             notes.append(f"no result envelope: {parsed.problem}")
         else:
             status, envelope = RunStatus.COMPLETED, parsed.envelope
+        if outcome.stdout_truncated:
+            notes.append("stdout was truncated at the output cap; the JSON may be incomplete")
         return ExecutorRunResult(
             status=status, session_id=parsed.session_id or session_id, result_envelope=envelope, usage=parsed.usage,
             command=outcome.command,

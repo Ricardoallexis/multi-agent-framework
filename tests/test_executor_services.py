@@ -31,7 +31,7 @@ from multiagent.executors import process
 from multiagent.executors.antigravity import AntigravityAdapter
 from multiagent.executors.claude import ClaudeAdapter
 from multiagent.executors.codex import CodexExecutorAdapter
-from multiagent.executors.contract import ExecutorLaunchRequest
+from multiagent.executors.contract import APP_OUTDATED_NOTE, OUTSIDE_FOLDER_NOTE, ExecutorLaunchRequest
 from multiagent.executors.copilot import CopilotAdapter, CopilotAdapterError
 from multiagent.executors.defaults import default_adapters
 from multiagent.executors.registry import ExecutorRegistry
@@ -243,7 +243,7 @@ def test_a_run_submits_the_parsed_result_through_submit_result_and_the_gate_deci
     (call,) = fake.calls("claude")
     assert '"task_id":"T1"' in call["stdin"] and '"attempt":1' in call["stdin"] and '"status":"running"' in call["stdin"]
     assert '"assignee":"executor:claude_cli"' in call["stdin"]
-    assert call["argv"][call["argv"].index("--permission-mode") + 1] == "plan"
+    assert call["argv"][call["argv"].index("--permission-mode") + 1] == "dontAsk"
     assert call["argv"][call["argv"].index("--session-id") + 1] == out["session_id"]
     assert Path(call["cwd"]).resolve() == (services.settings.executor_workdir_root / "task-T1").resolve()
     assert call["scrubbed"] == []
@@ -1058,6 +1058,36 @@ def test_structured_claude_permission_denial_pauses_only_the_task(world):
     events = [event for event in world.services.tasks.events(task_id="T1") if event["type"] == "executor.attention"]
     assert len(events) == 1 and events[0]["payload"]["kind"] == "permission_blocked"
     assert events[0]["payload"]["cleared"] is False
+
+
+def test_claude_denial_outside_the_folder_reaches_the_job_without_exposing_the_path(world):
+    outside = str(world.services.settings.executor_workdir_root.parent / "private-synthetic.txt")
+    world.fake.set("claude", stdout=claude_out(permission_denials=[
+        {"tool_name": "Read", "tool_input": {"file_path": outside}},
+    ]))
+
+    out = world.services.executors.run_task("T1", "claude_cli")
+
+    assert out["outcome"] == "permission_blocked" and out["run_status"] == "failed"
+    assert out["notes"][0] == OUTSIDE_FOLDER_NOTE
+    assert outside not in repr(out)
+
+
+def test_claude_old_app_note_reaches_the_job(world):
+    world.fake.set("claude", stderr="error: unknown option '--restricted'", exit=2)
+
+    out = world.services.executors.run_task("T1", "claude_cli")
+
+    assert out["outcome"] == "failed" and out["run_status"] == "failed"
+    assert out["notes"][0] == APP_OUTDATED_NOTE
+    assert attempt_events(world.services, "T1")[-1]["failure_kind"] == "app_outdated"
+
+
+@pytest.mark.parametrize("stderr", ["Traceback: boom", "Invalid API key", "API Error: 429 rate_limit_error"])
+def test_the_other_claude_failures_are_recorded_without_a_kind_as_before(world, stderr):
+    world.fake.set("claude", stderr=stderr, exit=1)
+    world.services.executors.run_task("T1", "claude_cli")
+    assert attempt_events(world.services, "T1")[-1]["failure_kind"] is None
 
 
 def test_attention_updates_are_idempotent_and_clear_corrupt_legacy_value(world):
