@@ -23,7 +23,7 @@ import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";
 import {
   CORRECTION_MAX, EDIT_FIELDS, EDIT_LABELS, MODEL_CHOICE, TEXT_MAX, chosen, cloudView, createOfficeDraft, draftView, editError, errorText, hasAdvice, lostView,
-  mainAction, noticeView, privateAsked, reviewerView, tooLongText, turnView, whoView,
+  mainAction, noticeView, privateAsked, privateReasons, reviewerView, tooLongText, turnView, whoView,
 } from "./create-model.js";
 import { ImportOffice } from "./import.js";
 import { joinNames } from "./model.js";
@@ -272,12 +272,14 @@ function AreaCard({ area, index, editing, locked }) {
   </li>`;
 }
 
-// The short question about the areas marked as private. Either answer takes the focus to what is next: using the draft.
-function PrivateQuestion({ areas, locked, onAnswered }) {
+// The short question about the areas marked as private and, after a correction, why it is asked. Either answer takes the focus to what
+// is next: using the draft.
+function PrivateQuestion({ areas, reasons, locked, onAnswered }) {
   const answer = (keep) => { officeDraft.answerPrivate(keep); onAnswered(); };
   return html`<div class="offices-create-notice offices-create-private-ask" role="group" aria-label=${t("ext.offices.create.private_ask.title")}>
     <p><strong>${t("ext.offices.create.private_ask.title")}</strong></p>
     <p>${t("ext.offices.create.private_ask.text", { areas })}</p>
+    ${reasons.map((line) => html`<p key=${line}>${line}</p>`)}
     <div class="offices-create-actions">
       <button type="button" class="btn secondary" disabled=${locked} ...${helpFor("offices.create_private", { scope: "ask" })} onClick=${() => answer(true)}>${t("ext.offices.create.private_ask.keep")}</button>
       <button type="button" class="btn secondary" disabled=${locked} ...${helpFor("offices.create_private", { scope: "ask" })} onClick=${() => answer(false)}>${t("ext.offices.create.private_ask.none")}</button>
@@ -465,7 +467,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
     <${Coordinator} areas=${draft.areaNames} />
     <ul class="offices-create-areas" aria-label=${t("ext.offices.create.areas")}>${draft.areas.map((area, index) => html`<${AreaCard} key=${index} area=${area} index=${index}
       editing=${state.editing} locked=${locked} />`)}</ul>
-    ${asksPrivate ? html`<${PrivateQuestion} areas=${asksPrivate} locked=${locked} onAnswered=${() => next.current?.focus()} />`
+    ${asksPrivate ? html`<${PrivateQuestion} areas=${asksPrivate} reasons=${privateReasons(state)} locked=${locked} onAnswered=${() => next.current?.focus()} />`
       : draft.hasPrivate && html`<p class="muted small">${t("ext.offices.create.private_note")}</p>`}
     <div class="offices-create-actions">
       <button ref=${next} type="button" class=${button(main === "use")} disabled=${locked} ...${helpFor("offices.create_use")}

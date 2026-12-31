@@ -11,6 +11,7 @@
 // OFA-T18: the conversation is kept turn by turn, with what each answer changed as the server compared it, and the texts of an area
 // can be edited by hand. A request that ends without a draft adds nothing: the draft, the words and the conversation stay as they were.
 // OFA-T24: the person decides which areas are private before installing. Only their press takes the mark off; an answer never does.
+// OFA-T28: what they said counts for the next corrections while the area keeps its name and what it is asked for; see withSaid().
 import { appName } from "../../js/app-names.js";
 import { limitReachedText } from "../../js/new-session-model.js";
 import { pickerGroups } from "../../js/model-picker-model.js";
@@ -369,18 +370,72 @@ function withEdit(answer, index, values) {
   const next = { ...area, name, rules: ruleLines(values.rules) };
   for (const field of ["purpose", "asks", "delivers"]) next[field] = text(values[field]).trim();
   if (JSON.stringify(next) === JSON.stringify({ ...area, rules: list(area.rules) })) return null;
+  const said = answer.not_private || {};
   return { ...answer, by_hand: [...new Set([...list(answer.by_hand), index])],
+    not_private: said[index] === asksOf(area) ? { ...said, [index]: asksOf(next) } : said,      // the answer goes with what the person wrote
     draft: { ...answer.draft, areas: answer.draft.areas.map((item, at) => (at === index ? next : item)) } };
 }
 
-// The answer with the private mark of some areas as the person says: one more edit by hand.
-const withPrivate = (answer, indexes, on) => ({ ...answer, by_hand: [...new Set([...list(answer.by_hand), ...indexes])],
-  draft: { ...answer.draft, areas: answer.draft.areas.map((area, at) => (indexes.includes(at) ? { ...area, sensitive: on } : area)) } });
+// --- what the person said about private data ---
+
+const asksOf = (area) => text(area && area.asks).trim();
+const nameKey = (area) => text(area && area.name).trim().toLowerCase();      // areas pair by name, as the server pairs them
+
+// The answer with the private mark of some areas as the person says: one more edit by hand. `not_private` keeps, by position, what each
+// area was asked for when the person said it has no private data: the button of an area and the question say it here.
+function withPrivate(answer, indexes, on) {
+  const said = { ...answer.not_private };
+  for (const index of indexes) { if (on) delete said[index]; else said[index] = asksOf(answer.draft.areas[index]); }
+  return { ...answer, by_hand: [...new Set([...list(answer.by_hand), ...indexes])], not_private: said,
+    draft: { ...answer.draft, areas: answer.draft.areas.map((area, at) => (indexes.includes(at) ? { ...area, sensitive: on } : area)) } };
+}
+
+// The answer to a correction with what the person had said. Whoever corrects writes the whole draft again and may mark an area that the
+// person declared without private data: while it keeps its name and what it is asked for, the mark goes off and is not told as a change.
+// In any doubt (a new or repeated name, another request, an area nobody spoke about) the mark stays. `asked_why` keeps, by position,
+// the reason to ask. Both go with their own draft, so going back brings them back, and never leave this page.
+function withSaid(reply, previous) {
+  const before = list(previous.draft.areas), after = reply.draft.areas, said = previous.not_private || {}, reasons = previous.asked_why || {};
+  const times = (areas, name) => areas.filter((area) => nameKey(area) === name).length;
+  const notPrivate = {}, why = {}, off = [];
+  after.forEach((area, index) => {
+    const name = nameKey(area), at = before.findIndex((item) => nameKey(item) === name);
+    if (times(after, name) > 1 || times(before, name) > 1) { why[index] = "repeated"; return; }
+    if (at < 0) { why[index] = "new"; return; }
+    const spoken = Object.hasOwn(said, at), asks = asksOf(area);
+    if (spoken) notPrivate[index] = said[at];
+    if (asks !== asksOf(before[at]) || (spoken && asks !== said[at])) why[index] = "changed";
+    else if (before[at].sensitive) { if (reasons[at]) why[index] = reasons[at]; }                // still without an answer: the same reason
+    else if (spoken && area.sensitive) off.push(index);
+  });
+  const answer = { ...reply, not_private: notPrivate, asked_why: why };
+  if (!off.length) return answer;
+  const quiet = off.map((index) => nameKey(after[index]));
+  const told = (row) => {
+    if (!row || !quiet.includes(text(row.area).trim().toLowerCase())) return [row];
+    const fields = list(row.fields).filter((field) => field !== "sensitive");
+    return fields.length ? [{ ...row, fields }] : [];
+  };
+  const changes = reply.changes && { ...reply.changes, modified: list(reply.changes.modified).flatMap(told) };
+  return { ...answer, ...(changes ? { changes } : {}),
+    draft: { ...reply.draft, areas: after.map((area, index) => (off.includes(index) ? { ...area, sensitive: false } : area)) } };
+}
 
 // The areas marked as private that the person has not decided on, by their position: the question before using the draft is about
 // them. It blocks nothing: without an answer they stay private.
 export const privateAsked = (state) => list(state.answer && state.answer.draft.areas)
   .map((area, index) => (area && area.sensitive && !state.leftPrivate.includes(text(area.name)) ? index : -1)).filter((index) => index >= 0);
+
+const WHY = { new: "ext.offices.create.private_ask.new", changed: "ext.offices.create.private_ask.changed", repeated: "ext.offices.create.private_ask.repeated" };
+
+// Why the question is there after a correction, one line for each reason with its areas. A first draft has nothing to explain.
+export function privateReasons(state) {
+  const why = (state.answer && state.answer.asked_why) || {}, asked = privateAsked(state);
+  return Object.entries(WHY).map(([reason, key]) => {
+    const areas = new Set(asked.filter((index) => why[index] === reason).map((index) => text(state.answer.draft.areas[index].name)));
+    return areas.size ? t(key, { areas: joinNames([...areas]) }) : "";
+  }).filter(Boolean);
+}
 
 // The one main button of each moment. What is written comes first, the fields of an area or a correction: using the draft then would
 // leave it out.
@@ -474,6 +529,7 @@ export function createOfficeDraft({ now = () => Date.now() } = {}) {
     if (app) reply = { ...reply, executor_id: who.id };      // the app the person pressed for, also when the answer does not name it
     const kind = answerKind(reply);
     if (kind === "draft") {
+      if (correct) reply = withSaid(reply, state.answer);
       approval = { id: "", key: "" };
       const other = state.answer ? { answer: state.answer, basis: state.basis, correction: correct ? state.correction : "", newer: false } : null;
       const turns = [...state.turns, { kind: "person", text: (correct ? state.correction : request).trim() },

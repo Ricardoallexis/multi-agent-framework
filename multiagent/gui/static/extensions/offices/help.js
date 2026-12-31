@@ -156,7 +156,8 @@ export const HELP = {
     "more": [
       "Private data is, for example, the names, addresses, health or accounts of real people.",
       "Apps such as Codex or Claude and remote models do not work on a private area; a model on this computer does.",
-      "Only you remove the mark: a correction from the AI never does. You can put it back here or, after installing, in Privacy."
+      "Only you remove the mark: a correction from the AI never does. You can put it back here or, after installing, in Privacy.",
+      "If you said there is no private data, your answer is kept when you correct the draft, as long as the area has the same name and you ask it for the same thing. If not, it may be marked again and you are asked."
     ]
   },
   "offices.create_tabs": {

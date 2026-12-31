@@ -56,7 +56,7 @@ def test_the_two_answers_and_what_is_asked_again():
       await correct("Add two", reply({ areas: [...draft.areas, { ...draft.areas[2], name: "Clients" }] }, { changes: none })); step.added = asked();
       office.answerPrivate(false); step.none = [marks(), asked()];
       office.setPrivate([0, 2], false);
-      await correct("Mark them", reply({}, { changes: none })); step.back = [marks(), asked()];       // the answer may mark an area again: it is asked again
+      await correct("Mark them", reply({}, { changes: none })); step.back = [marks(), asked()];       // OFA-T28: marked again as they were, the «no» of the person counts
       office.answerPrivate(true); office.setText("Another job"); office.ask(send); sent.at(-1).resolve(reply()); await tick();
       step.another = asked();
       console.log(JSON.stringify(step));
@@ -65,7 +65,7 @@ def test_the_two_answers_and_what_is_asked_again():
     assert out["same"] == [[True, False, True], []] and out["renamed"] == []
     # the answer brought «Menu» back under its old name and one more area: only what was not decided is asked
     assert out["added"] == [0, 3] and out["none"] == [[False, False, True, False], []]
-    assert out["back"] == [[True, False, True], [0, 2]] and out["another"] == [0, 2]
+    assert out["back"] == [[False, False, False], []] and out["another"] == [0, 2]      # and a new draft asks about both
 
 
 @needs_node
@@ -283,8 +283,8 @@ def test_the_texts_say_the_same_in_both_languages_and_no_longer_send_to_privacy_
     en, es = re.split(r"\nconst es = ", (EXT / "i18n.js").read_text(encoding="utf-8"), maxsplit=1)
     keys = lambda block: {key: value for key, value in re.findall(r'^  "ext\.offices\.create\.((?:private|talk\.(?:un)?marked)[a-z_.]*)": "(.*)",?$', block, re.M)}  # noqa: E731
     english, spanish = keys(en), keys(es)
-    assert sorted(english) == sorted(spanish) == ["private", "private_ask.keep", "private_ask.none", "private_ask.text", "private_ask.title", "private_note",
-                                                  "private_off", "private_on", "talk.marked", "talk.unmarked"]
+    assert sorted(english) == sorted(spanish) == ["private", "private_ask.changed", "private_ask.keep", "private_ask.new", "private_ask.none", "private_ask.repeated",
+                                                  "private_ask.text", "private_ask.title", "private_note", "private_off", "private_on", "talk.marked", "talk.unmarked"]
     assert "in the card of the area or, after installing, in Privacy" in english["private_note"]
     assert "en la tarjeta del área o, después de instalar, en Privacidad" in spanish["private_note"]
     assert "the mark stays" in english["private_ask.text"] and "la marca se queda" in spanish["private_ask.text"]

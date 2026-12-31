@@ -6,7 +6,7 @@ import { registerTranslations } from "../../js/i18n.js";
 const en = {
   "ext.offices.title": "Offices",
   "ext.offices.more_actions": "More actions",
-  "ext.offices.loading": "Loading offices...",
+  "ext.offices.loading": "Loading your offices…",
   "ext.offices.empty": "You do not have any offices yet",
   "ext.offices.empty_what": "An office brings together areas, each with its own team, that do the jobs you ask for. Create one by saying what you do, or import one you already have.",
   "ext.offices.offline": "Offline; trying again in 4 sec",
@@ -199,6 +199,9 @@ const en = {
   "ext.offices.create.private_off": "Remove the private mark",
   "ext.offices.create.private_ask.title": "Is there private data here?",
   "ext.offices.create.private_ask.text": "Areas marked as private: {areas}. Apps such as Codex or Claude will not be able to work there, only a model on this computer. If you do not answer, the mark stays.",
+  "ext.offices.create.private_ask.new": "You are asked because this is new in the draft: {areas}.",
+  "ext.offices.create.private_ask.changed": "You are asked because what you ask for changed in: {areas}.",
+  "ext.offices.create.private_ask.repeated": "You are asked because more than one area has or had this name: {areas}.",
   "ext.offices.create.private_ask.keep": "Yes, keep it private",
   "ext.offices.create.private_ask.none": "No, there is no private data",
   "ext.offices.create.area_more": "See what it does in detail",
@@ -547,7 +550,7 @@ const en = {
 const es = {
   "ext.offices.title": "Oficinas",
   "ext.offices.more_actions": "Más acciones",
-  "ext.offices.loading": "Leyendo oficinas…",
+  "ext.offices.loading": "Cargando tus oficinas…",
   "ext.offices.empty": "Todavía no tienes oficinas",
   "ext.offices.empty_what": "Una oficina reúne áreas, cada una con su equipo, que hacen los trabajos que les pides. Crea una contando a qué te dedicas, o importa una que ya tengas.",
   "ext.offices.offline": "Sin conexión; reintento en 4 s",
@@ -740,6 +743,9 @@ const es = {
   "ext.offices.create.private_off": "Quitar la marca de privada",
   "ext.offices.create.private_ask.title": "¿Hay datos privados aquí?",
   "ext.offices.create.private_ask.text": "Áreas marcadas como privadas: {areas}. Las apps como Codex o Claude no podrán trabajar ahí, solo un modelo de este equipo. Si no respondes, la marca se queda.",
+  "ext.offices.create.private_ask.new": "Se pregunta por lo que es nuevo en el borrador: {areas}.",
+  "ext.offices.create.private_ask.changed": "Se pregunta porque cambió lo que se pide en: {areas}.",
+  "ext.offices.create.private_ask.repeated": "Se pregunta porque hay o había más de un área con este nombre: {areas}.",
   "ext.offices.create.private_ask.keep": "Sí, dejarlo en privado",
   "ext.offices.create.private_ask.none": "No, no hay datos privados",
   "ext.offices.create.area_more": "Ver qué hace en detalle",
@@ -1236,7 +1242,8 @@ const es = {
     "more": [
       "Son datos privados, por ejemplo, los nombres, las direcciones, la salud o las cuentas de personas reales.",
       "Las apps como Codex o Claude y los modelos remotos no trabajan en un área privada; un modelo de este equipo sí.",
-      "Solo tú quitas la marca: una corrección de la IA nunca la quita. Puedes volver a ponerla aquí o, después de instalar, en Privacidad."
+      "Solo tú quitas la marca: una corrección de la IA nunca la quita. Puedes volver a ponerla aquí o, después de instalar, en Privacidad.",
+      "Si dijiste que no hay datos privados, tu respuesta se conserva al corregir el borrador mientras el área tenga el mismo nombre y se le pida lo mismo. Si no, puede volver a quedar marcada y se te pregunta otra vez."
     ]
   },
   "help.offices.create_tabs": {
