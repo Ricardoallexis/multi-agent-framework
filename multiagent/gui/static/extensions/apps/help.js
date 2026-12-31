@@ -60,6 +60,14 @@ export const HELP = {
       "Here you also check an app again, choose its program file or turn it off."
     ]
   },
+  "apps.box_lift_pause": {
+    "title": "Lift the pause",
+    "hint": "Let this app work again before its pause ends.",
+    "more": [
+      "The pause ends now, even if its end time has not come yet or is not known.",
+      "The jobs that waited for this app will be ready to continue. If the usage limit still applies, the app will be paused again."
+    ]
+  },
   "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, and file choices.", "Open this group to check the app again."]},
   "apps.draft_model": {
     "title": "Who prepares the drafts",

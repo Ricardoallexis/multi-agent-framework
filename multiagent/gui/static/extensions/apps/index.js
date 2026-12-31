@@ -23,7 +23,7 @@ import { AgentsSection } from "./add-agent.js";   // EXA-T06
 import { RecipeSection } from "./recipe.js";
 import { DISCOVERY_PATH, isUnanswered } from "./discovery-model.js";
 import { AgentBox } from "./agent-box.js";   // AGE-T01
-import { afterReading, agentModels, boxItem } from "./agent-box-model.js";
+import { afterReading, agentModels, boxItem, withBoxPause } from "./agent-box-model.js";
 import { RENEW_AGAIN_MS, RENEW_TRIES } from "../../js/renewing-read.js";   // MOD-T12
 
 registerHelp(HELP, "apps");
@@ -866,12 +866,30 @@ function ToolCard(props) {
   </li>`;
 }
 
+// USO-T21: what the box says when its pause was lifted: how many jobs waited for the app, never which ones.
+function pauseLiftedText({ held_tasks: count }) {
+  if (!count) return t("ext.apps.box.pause_lifted_none");
+  return count === 1 ? t("ext.apps.box.pause_lifted_one") : t("ext.apps.box.pause_lifted_many", { count });
+}
+
 // AGE-T01: one app in one box. Each row of the box keeps its own state, permission and button; the box shares only the technical fold
 // and the main button, which goes to the last open question. The rows of a box never change while it is mounted (`box.key`).
 function AgentCard({ box, startOpen, onService, ...shared }) {
   const [tech, setTech] = useState(false);
   const [openingApp, setOpeningApp] = useState(false);
   const [openNote, setOpenNote] = useState(null);   // {ok, text} of the last "Open app"
+  const [pauseNote, setPauseNote] = useState(null);   // {ok, text} of the last "Lift pause"
+  async function onLiftPause(id) {
+    setPauseNote(null);
+    try {
+      const answer = await apiPost(`/gui/api/connections/${encodeURIComponent(id)}/lift-pause`, shared.token, {});
+      if (answer.connection) shared.onRowUpdated(answer.connection);
+      else await shared.onActivationChanged(id);   // lifted, but the server could not read the app: the page reads it again
+      setPauseNote({ ok: true, text: pauseLiftedText(answer) });
+    } catch (_) {
+      setPauseNote({ ok: false, text: t("ext.apps.box.pause_error") });   // the cause of the server is never shown
+    }
+  }
   async function onOpenApp(agentId) {
     if (openingApp) return;
     setOpeningApp(true);
@@ -922,7 +940,8 @@ function AgentCard({ box, startOpen, onService, ...shared }) {
   return html`<${AgentBox} box=${box} mode=${shared.mode} models=${agentModels(box, shared.composerOptions)} reader=${reader} modelsNote=${modelsNote}
     defaults=${box.items.map((item) => defaultModelEffort(item, shared.composerOptions)).find(Boolean) || ""}
     rows=${rows} startOpen=${startOpen} tech=${tech} setTech=${setTech} onService=${onService}
-    canOpenApp=${Boolean(shared.setupStatus) && shared.allowLaunch && shared.consoleSupported} openingApp=${openingApp} openNote=${openNote} onOpenApp=${onOpenApp} />`;
+    canOpenApp=${Boolean(shared.setupStatus) && shared.allowLaunch && shared.consoleSupported} openingApp=${openingApp} openNote=${openNote} onOpenApp=${onOpenApp}
+    pauseNote=${pauseNote} onLiftPause=${onLiftPause} onPauseAsking=${box.pause ? askingOf(box.pause.id) : null} question=${question} />`;
 }
 
 // EXA-T17: «Choose file…» and «Remove chosen path» of one CLI card. The server opens the native file dialog the person answers
@@ -1362,15 +1381,16 @@ export function AppsView({ token }) {
   const searchFirst = Boolean(discovery) && isUnanswered(discovery);
   const searchCard = discovery && (searchFirst || !loading || connections) && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} titleRef=${searchTitle} />`;
   // AGE-T01: one box per app. Nothing asks for a step: the first box starts open and shows what a box holds.
-  const calm = !busy && activationsLoaded && view.agents.every((box) => box.settled && !box.asks);
-  const firstOpen = view.agents.findIndex((box) => !box.quiet);
+  const boxesView = view.agents.map((box) => withBoxPause(box, connections?.connections));
+  const calm = !busy && activationsLoaded && boxesView.every((box) => box.settled && !box.asks);
+  const firstOpen = boxesView.findIndex((box) => !box.quiet);
   function goToService(id) {
     if (mode !== "simple") setTab(modelGroups.localModels.some((item) => item.id === id) ? "local" : "cloud");
     setGoTo({ id });
   }
   const handleModelsRead = (id, entry) => setConnections((current) => ({ ...current, app_models: { ...current.app_models, [id]: entry } }));
   const boxes = html`<p class="muted apps-app-and-model">${t("ext.apps.app_and_model")}</p>
-    ${view.agents.length > 0 && html`<ul class="apps-boxes">${view.agents.map((box, index) => html`<${AgentCard} key=${box.key} box=${box} mode=${mode}
+    ${boxesView.length > 0 && html`<ul class="apps-boxes">${boxesView.map((box, index) => html`<${AgentCard} key=${box.key} box=${box} mode=${mode}
       startOpen=${calm && index === firstOpen} onService=${goToService} composerOptions=${composerOptions} onEffortChecked=${readOptions}
       appModels=${connections?.app_models} onModelsRead=${handleModelsRead}
       allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}

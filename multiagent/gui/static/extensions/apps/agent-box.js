@@ -3,7 +3,7 @@
 // The box of one app in «Apps» (AGE-T01): its state, its quota, its models, its ways of use and one fold with the technical part.
 // It only draws. index.js gives it the step and the details of each row, with the state they already had in their own card.
 import "./i18n.js";
-import { html, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
+import { html, useEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
@@ -67,12 +67,81 @@ function WayLine({ box, way, step, onService, canOpenApp, openingApp, openNote, 
   </li>`;
 }
 
+// USO-T21: the saved pause of the app and the button of the person who lifts it. The question opens here, in the same place, and
+// `note` ({ok, text}) says what came of it. An app that is paused again says only that.
+function PausePanel({ box, note, onLift, onAsking, question, titleRef }) {
+  const { pause } = box;
+  const canLift = Boolean(pause?.canLift && onLift);
+  const [phase, setPhase] = useState("idle");   // idle | confirm | working
+  const liftRef = useRef(null), confirmRef = useRef(null);
+  const sending = useRef(false);                // a double click sends one request
+  const closed = useRef(false);                 // the question just closed: the focus goes to its button, or to the title without one
+  const asking = canLift && phase !== "idle";
+
+  useEffect(() => {
+    if (!asking || !onAsking) return undefined;
+    onAsking((list) => [...list, "lift-pause"]);
+    return () => onAsking((list) => list.filter((item) => item !== "lift-pause"));
+  }, [asking]);
+
+  useEffect(() => {
+    if (phase === "confirm") confirmRef.current?.focus();
+    if (phase !== "idle" || !closed.current) return;
+    closed.current = false;
+    (liftRef.current || titleRef.current)?.focus();
+  }, [phase]);
+
+  // The pause ended somewhere else while the question was open.
+  useEffect(() => {
+    if (phase === "confirm" && !canLift) close();
+  }, [phase, canLift]);
+
+  function close() {
+    closed.current = true;
+    setPhase("idle");
+  }
+
+  async function confirm() {
+    if (sending.current) return;
+    sending.current = true;
+    setPhase("working");
+    await onLift(pause.id);
+    sending.current = false;
+    close();
+  }
+
+  const said = note && !(note.ok && pause) ? note : null;
+  if (!pause && !said) return null;
+  const ask = t("ext.apps.box.lift_pause.question", { name: box.name });
+  const last = !question || question.row === pause?.id && question.name === "lift-pause";
+  return html`<div class="apps-step apps-box-pause">
+    ${pause && html`<p class="apps-notice" role="status">${pause.text}</p>`}
+    ${canLift && !asking && html`<div class="apps-actions">
+      <button type="button" ref=${liftRef} class=${!box.primaryId && !question ? "btn" : "btn secondary"}
+        ...${helpFor("apps.box_lift_pause", { scope: box.id })} onClick=${() => setPhase("confirm")}>${t("ext.apps.box.lift_pause")}</button>
+      <${Help} topic="apps.box_lift_pause" compact=${true} scope=${box.id} />
+    </div>`}
+    ${asking && html`<div class="apps-confirm" role="group" aria-label=${ask}>
+      <p class="apps-step-title">${ask}</p>
+      <p>${t("ext.apps.box.lift_pause.confirm_text")}</p>
+      <div class="apps-actions">
+        <button type="button" ref=${confirmRef} class=${last ? "btn" : "btn secondary"} data-help-exempt="confirm" disabled=${phase === "working"}
+          onClick=${confirm}>${phase === "working" ? t("ext.apps.box.lift_pause.working") : t("ext.apps.box.lift_pause.confirm")}</button>
+        <button type="button" class="btn secondary" data-help-exempt="confirm" disabled=${phase === "working"} onClick=${close}>${t("ext.apps.cancel")}</button>
+      </div>
+    </div>`}
+    ${said && html`<p class=${"message apps-status-line " + (said.ok ? "ok" : "error")} role=${said.ok ? "status" : "alert"}>${said.text}</p>`}
+  </div>`;
+}
+
 // `rows` is a Map of row id -> { step(), details() }; `tech` and `setTech` are the one fold of the technical part, which a step may open.
 // `reader` and `modelsNote`: see modelsView and Models (MOD-T12).
 export function AgentBox({ box, mode, models, defaults, reader = null, modelsNote = "", rows, startOpen, tech, setTech, onService,
-                           canOpenApp = false, openingApp = false, openNote = null, onOpenApp = null }) {
+                           canOpenApp = false, openingApp = false, openNote = null, onOpenApp = null,
+                           pauseNote = null, onLiftPause = null, onPauseAsking = null, question = null }) {
   const [moved, setMoved] = useState(null);   // what the person did with the fold; null until they touch it
   const opened = useRef(false);               // a box that asked for something stays open when that is done: it never folds by itself
+  const titleRef = useRef(null);
   if (box.asks || startOpen) opened.current = true;
   const open = moved === null ? opened.current : moved;
   const bodyId = `apps-box-body-${box.id}`;
@@ -80,7 +149,7 @@ export function AgentBox({ box, mode, models, defaults, reader = null, modelsNot
   const view = modelsView({ name: box.name, models, reader });
   return html`<li class="apps-card apps-box" data-agent=${box.id}>
     <div class="apps-box-head">
-      <button type="button" class="apps-box-toggle" aria-expanded=${open ? "true" : "false"} aria-controls=${bodyId}
+      <button type="button" class="apps-box-toggle" ref=${titleRef} aria-expanded=${open ? "true" : "false"} aria-controls=${bodyId}
         ...${helpFor("apps.box", { scope: box.id })} onClick=${() => setMoved(!open)}>
         <strong class="apps-card-name">${box.name}</strong>
         ${!open && html`<span class="apps-box-line">${boxLine(box, view.items)}</span>`}
@@ -90,6 +159,7 @@ export function AgentBox({ box, mode, models, defaults, reader = null, modelsNot
     </div>
     <div class="apps-box-body" id=${bodyId} hidden=${!open}>
       ${box.quota.length > 0 && html`<div class="apps-box-quota">${box.quota.map((line) => html`<p key=${line} class="apps-box-muted">${line}</p>`)}</div>`}
+      <${PausePanel} box=${box} note=${pauseNote} onLift=${onLiftPause} onAsking=${onPauseAsking} question=${question} titleRef=${titleRef} />
       ${box.warning && html`<p class="apps-notice" role="status">${box.warning}</p>`}
       ${box.notice && html`<p class="apps-notice apps-box-notice" role="status">${box.notice}</p>`}
       <${Models} box=${box} view=${view} note=${modelsNote} defaults=${defaults} onRefresh=${reader?.onRefresh} />

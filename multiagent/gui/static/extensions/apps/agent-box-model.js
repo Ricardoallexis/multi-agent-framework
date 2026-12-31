@@ -9,6 +9,7 @@
 import "./i18n.js";
 import { currentLanguage, t } from "../../js/i18n.js";
 import { groupAgyModels } from "../../js/model-picker-model.js";
+import { pauseText } from "../../js/new-session-model.js";
 
 const KINDS = ["tasks", "live", "own_app", "key"];
 const kindOf = (kind) => (KINDS.includes(kind) ? kind : "other");
@@ -124,6 +125,19 @@ export function agentBoxes(agents, entries) {
   const jobsReady = valid.some((agent) => agent.ways.some((way) => way.kind === "tasks"
     && byId.get(way.connection_id)?.way.kind === "ready" && byId.get(way.connection_id)?.activation?.state === "active"));
   return valid.map((agent) => makeBox(agent, byId, jobsReady));
+}
+
+// USO-T21: the box with the saved pause of its app, from `pause` ({until}) of the rows of the server. A quota that ran out by itself has
+// none. The person lifts it here only when the app is installed and active: otherwise that comes first.
+export function withBoxPause(box, connections) {
+  const rowOf = (item) => (Array.isArray(connections) ? connections : []).find((row) => row?.id === item.id);
+  const item = box.items.find((item) => rowOf(item)?.pause && rowOf(item).available !== true);
+  if (!item) return { ...box, pause: null };
+  const { pause, installed, enabled, notice_accepted: accepted } = rowOf(item);
+  const text = pauseText(pause);
+  const canLift = installed === true && enabled !== false && accepted !== false && item.activation?.state === "active";
+  return { ...box, asks: box.asks || canLift, pause: { id: item.id, text, canLift },
+    chip: chip("quota_paused", text, "warning", "diamond", t("ext.apps.chip.quota_paused")) };
 }
 
 // A person-added ACP app or CLI recipe has one way. Its existing controls stay in that way.

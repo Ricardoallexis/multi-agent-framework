@@ -235,6 +235,7 @@ const en = {
   "ext.apps.chip.activation_ready": "Installed and signed in; you need to activate it.",
   "ext.apps.chip.active": "You activated it, so the framework can start it.",
   "ext.apps.chip.paused": "Paused; review it and activate it again.",
+  "ext.apps.chip.quota_paused": "Paused by a usage limit.",
   "ext.apps.console.already_open": "Another setup console is open. Close it before opening another.",
   "ext.apps.console.launch_disabled": "Opening a console is disabled (gui_allow_launch). Copy the command and run it yourself.",
   "ext.apps.console.launch_unsupported": "A visible console is only available on Windows. Copy the command and run it yourself.",
@@ -423,6 +424,15 @@ const en = {
   "ext.apps.box.state.on": "Activated",
   "ext.apps.box.state.paused": "Paused · Review",
   "ext.apps.box.state.recheck": "Live: check again",
+  "ext.apps.box.lift_pause": "Lift pause",
+  "ext.apps.box.lift_pause.question": "Lift the pause of {name}?",
+  "ext.apps.box.lift_pause.confirm_text": "The jobs that waited for this app will be ready to continue. If the usage limit still applies, the app will be paused again.",
+  "ext.apps.box.lift_pause.confirm": "Yes, lift the pause",
+  "ext.apps.box.lift_pause.working": "Lifting the pause…",
+  "ext.apps.box.pause_lifted_none": "Pause lifted. No jobs were waiting.",
+  "ext.apps.box.pause_lifted_one": "Pause lifted. 1 waiting job is now ready to continue.",
+  "ext.apps.box.pause_lifted_many": "Pause lifted. {count} waiting jobs are now ready to continue.",
+  "ext.apps.box.pause_error": "The pause could not be lifted, so the app is still paused.",
   "ext.apps.box.count_models.one": "1 model",
   "ext.apps.box.count_models.many": "{count} models",
   "ext.apps.box.count_ways.one": "1 way to use it",
@@ -923,6 +933,7 @@ const es = {
   "ext.apps.chip.activation_ready": "Instalado y con sesión; falta que lo actives tú.",
   "ext.apps.chip.active": "Lo activaste tú y el framework puede lanzarlo.",
   "ext.apps.chip.paused": "Quedó en pausa; hay que revisar y activarlo otra vez.",
+  "ext.apps.chip.quota_paused": "En pausa por un límite de uso.",
   "ext.apps.console.already_open": "Ya hay otra consola de configuración abierta. Ciérrala antes de abrir otra.",
   "ext.apps.console.launch_disabled": "Abrir consola está desactivado (gui_allow_launch). Copia el comando y ejecútalo tú.",
   "ext.apps.console.launch_unsupported": "Abrir consola visible solo está disponible en Windows. Copia el comando y ejecútalo tú.",
@@ -1111,6 +1122,15 @@ const es = {
   "ext.apps.box.state.on": "Activada",
   "ext.apps.box.state.paused": "En pausa · Revisar",
   "ext.apps.box.state.recheck": "En vivo: comprobar otra vez",
+  "ext.apps.box.lift_pause": "Quitar pausa",
+  "ext.apps.box.lift_pause.question": "¿Quitar la pausa de {name}?",
+  "ext.apps.box.lift_pause.confirm_text": "Los trabajos que esperaban a esta app quedan listos para seguir. Si el límite sigue, la app volverá a quedar en pausa.",
+  "ext.apps.box.lift_pause.confirm": "Sí, quitar la pausa",
+  "ext.apps.box.lift_pause.working": "Quitando la pausa…",
+  "ext.apps.box.pause_lifted_none": "Pausa quitada. No había trabajos en espera.",
+  "ext.apps.box.pause_lifted_one": "Pausa quitada. 1 trabajo en espera queda listo para seguir.",
+  "ext.apps.box.pause_lifted_many": "Pausa quitada. {count} trabajos en espera quedan listos para seguir.",
+  "ext.apps.box.pause_error": "No se pudo quitar la pausa; la app sigue en pausa.",
   "ext.apps.box.count_models.one": "1 modelo",
   "ext.apps.box.count_models.many": "{count} modelos",
   "ext.apps.box.count_ways.one": "1 forma de usarlo",
@@ -1173,6 +1193,14 @@ const es = {
     "more": [
       "Cada forma tiene su propia parte: apagar una no cambia las demás.",
       "Aquí también vuelves a comprobar una app, eliges su archivo de programa o la apagas."
+    ]
+  },
+  "help.apps.box_lift_pause": {
+    "title": "Quitar la pausa",
+    "hint": "Deja que esta app vuelva a trabajar antes de que acabe su pausa.",
+    "more": [
+      "La pausa termina ahora, aunque su hora de fin no haya llegado o no se conozca.",
+      "Los trabajos que esperaban a esta app quedan listos para seguir. Si el límite de uso sigue, la app volverá a quedar en pausa."
     ]
   },
   "help.apps.details": {

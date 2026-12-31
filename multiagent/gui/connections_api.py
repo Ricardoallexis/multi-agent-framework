@@ -13,8 +13,8 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr, ValidationError, model_validator
 from starlette.exceptions import HTTPException
 
-from ..services.connections import ConnectionServices
-from ..services.errors import ServiceError
+from ..services.connections import APPS, ConnectionServices
+from ..services.errors import NOT_FOUND, ServiceError
 from ..services.provider_credentials import save_key
 from ..setup.detect import detect
 
@@ -110,6 +110,12 @@ class EmptyAgentBody(BaseModel):
 class EmptyExecutableBody(BaseModel):
     """EXA-T17: nothing. The program file comes only from the native dialog the person answers, never from a request."""
     model_config = ConfigDict(extra="forbid")
+
+
+class LiftPauseBody(BaseModel):
+    """USO-T21: a short note of the person who lifts the pause; who it is never comes from the browser."""
+    model_config = ConfigDict(extra="forbid")
+    reason: StrictStr = Field(default="", max_length=200)
 
 
 def add_connection_routes(api: APIRouter, services) -> None:
@@ -238,3 +244,15 @@ def add_connection_routes(api: APIRouter, services) -> None:
     @api.post("/connections/{connection_id}/tls-trust")
     def set_tls_trust(connection_id: str, body: TlsTrustBody):
         return connections.set_tls_trust(connection_id, body.trust)
+
+    # USO-T21: the person lifts the saved pause of one of the four apps. Browser only: no new /api/v1, CLI or MCP route.
+    @api.post("/connections/{connection_id}/lift-pause")
+    def lift_pause(connection_id: str, body: LiftPauseBody):
+        if connection_id not in APPS:
+            raise ServiceError(NOT_FOUND, "App not found", status=404)
+        outcome = services.executors.lift_pause(connection_id, actor="user:gui", reason=body.reason)
+        try:
+            connection = connections.check(connection_id, retry=True)      # what «Check again» does: no model runs
+        except Exception:  # noqa: BLE001
+            connection = None              # the pause is already lifted: a failed reading is not a failed lift
+        return {**outcome, "held_tasks": len(outcome["held_tasks"]), "connection": connection}      # how many, never which

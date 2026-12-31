@@ -510,6 +510,28 @@ def test_the_box_names_no_app_and_writes_no_key():
         assert "innerHTML" not in source and "style=" not in source and "<input" not in source and "apiPut" not in source, name
 
 
+@needs_node
+@MODES
+def test_a_saved_pause_offers_lift_pause_while_limit_reached_does_not(mode):
+    out = page(f"""
+      const data = everything();
+      data.rows = data.rows.map((r) =>
+        r.id === "codex_cli" ? {{ ...r, available: false, reason: "quota_paused", pause: {{ until: null }} }}
+        : r.id === "copilot_cli" ? {{ ...r, available: false, reason: "quota_paused", limit: {{ resets_at: "2030-01-05T07:00:00Z" }} }}
+        : r.id === "claude_cli" ? {{ ...r, installed: false, available: false, reason: "quota_paused", pause: {{ until: null }} }}
+        : r);
+      data.states.claude_cli = "not_installed";
+      await load(data, {json.dumps(mode)}, "en");
+      const codexBefore = {{ open: unfolded("Codex"), btn: Boolean(button(box("Codex"), "Lift pause")) }};
+      const copilotBtn = Boolean(button(box("Copilot"), "Lift pause"));
+      const claudeBtn = Boolean(button(box("Claude"), "Lift pause"));
+      button(box("Codex"), "Lift pause").emit("click"); await settle();
+      const confirmGroup = parts(box("Codex"), "apps-confirm").find((n) => n.textContent.includes("ready to continue"));
+      console.log(JSON.stringify({{ codexBefore, copilotBtn, claudeBtn, hasConfirm: Boolean(confirmGroup) }}));
+    """)
+    assert out == {"codexBefore": {"open": True, "btn": True}, "copilotBtn": False, "claudeBtn": False, "hasConfirm": True}
+
+
 EDGE_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>age-t01</title>
 <link rel="icon" href="data:,"><link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/extensions/apps/style.css"><div id="root"></div>
 <script type="module">
@@ -674,7 +696,7 @@ try {
 """.replace("__STYLES__", STYLES_IN_JS.replace('"', '\\"'))
 
 
-def run_edge(profile: Path, shots: str = ""):
+def run_edge(profile: Path, shots: str = "", page: str = EDGE_PAGE, walk: str = EDGE_RUN):
     class Handler(http.server.SimpleHTTPRequestHandler):
         protocol_version = "HTTP/1.1"   # one connection for many files (CI-T16)
 
@@ -684,7 +706,7 @@ def run_edge(profile: Path, shots: str = ""):
         def do_GET(self):
             if self.path != "/age-t01.html":
                 return super().do_GET()
-            body = EDGE_PAGE.encode("utf-8")
+            body = page.encode("utf-8")
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", str(len(body)))
@@ -697,7 +719,7 @@ def run_edge(profile: Path, shots: str = ""):
     server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
-        done = subprocess.run([NODE, "--input-type=module", "-e", EDGE_RUN, f"http://127.0.0.1:{server.server_address[1]}/age-t01.html",
+        done = subprocess.run([NODE, "--input-type=module", "-e", walk, f"http://127.0.0.1:{server.server_address[1]}/age-t01.html",
                                str(EDGE), str(profile), shots], capture_output=True, text=True, encoding="utf-8", timeout=200)
     finally:
         server.shutdown()
