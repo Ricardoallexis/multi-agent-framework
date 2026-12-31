@@ -89,7 +89,7 @@ def test_simple_mode_has_a_line_and_a_link_but_no_form():
                                   "Abrir Ajustes")):
         out = node("console.log(JSON.stringify(render(component.AgentsSection({ mode: 'simple', token: 't' }))));", language)
         assert line in out["text"] and link in out["text"] and out["hrefs"] == ["#customize"]
-        assert "AdvancedAgents" not in out["types"] and not {"form", "input", "textarea", "button"} & set(out["types"])
+        assert "AdvancedAgents" in out["types"] and not {"form", "input", "textarea", "button"} & set(out["types"])
 
 
 @needs_node
@@ -97,10 +97,29 @@ def test_advanced_mode_mounts_the_form_and_the_list():
     out = node("console.log(JSON.stringify(render(component.AgentsSection({ mode: 'advanced', token: 't' }))));")
     assert "AdvancedAgents" in out["types"] and out["hrefs"] == []
     source_text = source(APPS / "add-agent.js")
-    advanced = source_text[source_text.index("function AdvancedAgents"):source_text.index("// In simple mode there is no form")]
+    advanced = source_text[source_text.index("function AdvancedAgents"):source_text.index("// In simple mode the existing agents")]
     assert "<${AddAgentForm}" in advanced and "useAgents(token)" in advanced
     assert "const advanced = mode !== \"simple\";" in source_text   # the criterion every other view of Apps uses (index.js reads currentMode())
     assert "<${AgentsSection} mode=${mode} token=${token} />" in source(APPS / "index.js")
+
+
+@needs_node
+def test_own_agent_uses_one_live_way_without_grouping_similar_names():
+    out = node("""
+      const rows = model.agentRows({ agents: [
+        { id: 'example-one', name: 'Example', state: 'active', valid: true, installed: true, probed: true },
+        { id: 'example-two', name: 'Example CLI', state: 'disabled', valid: true, installed: true, probed: false }
+      ] });
+      console.log(JSON.stringify(rows.map((row) => model.ownAgentBox(row))));
+    """)
+    assert [item["id"] for item in out] == ["example-one", "example-two"]
+    assert all([way["kind"] for way in item["ways"]] == ["live"] for item in out)
+    assert all(item["ways"][0]["recommended"] for item in out)
+    component_source = source(APPS / "add-agent.js")
+    assert "<${AgentBox} box=${box}" in component_source
+    assert 'mode !== "simple" && can("edit")' in component_source
+    assert 'mode !== "simple" && can("remove")' in component_source
+    assert 'mode !== "simple" && html`<${AddAgentForm}' in component_source
 
 
 @needs_node
@@ -179,6 +198,11 @@ def test_an_invalid_entry_says_why_and_offers_no_check_activate_or_start():
         assert [line["text"] for line in card["lines"]] == [expected] and card["state"] == "invalid" and card["facts"] == []
     unknown = view(valid=False, reason="a_new_reason")
     assert "a_new_reason" in unknown["lines"][0]["text"] and unknown["actions"] == ["edit", "remove"]
+    # Simple mode has no «Edit» and no «Remove»: the line says where they are, without the code of the server.
+    for language, where in (("en", "Turn on advanced mode in Settings"), ("es", "Activa el modo avanzado en Ajustes")):
+        simple = view(language, valid=False, reason="a_new_reason")["lines"][0]["simpleText"]
+        assert where in simple and "a_new_reason" not in simple
+    assert '(mode === "simple" && line.simpleText) || line.text' in source(APPS / "add-agent.js")
 
 
 @needs_node

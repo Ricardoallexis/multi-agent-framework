@@ -135,7 +135,8 @@ def test_what_a_way_is_for_depends_on_its_kind_and_a_new_entry_of_the_table_need
     assert [(item["kind"], item["state"], item["buttons"]) for item in out["ways"]] == [
         ("tasks", say["on"], []), ("telepathy", say["not_yet"], []), ("own_app", say["by_hand"], [])]
     assert out["ways"][1]["name"] and out["ways"][1]["name"] != "telepathy"        # a kind this page does not know has plain words too
-    assert set(out["same"]) == {"You send the job and it gives you the result. It works for chats, projects and offices."}
+    assert set(out["same"]) == {"You send the job and it gives you the result. It works for chats, projects and offices.",
+                                "You send the job and it gives you the result. It works for chats, projects and offices. Does not use your app's personal connectors."}
     assert set(out["live"]) == {"You see what it does while it works. Only inside an area of an office."}
 
 
@@ -249,11 +250,11 @@ def test_each_state_is_said_once_and_only_on_its_way(mode):
     assert out["timed_out"]["chip"] == "Did not respond in time" and out["timed_out"]["tasksDo"] == ["Retry"]
     assert out["unsearched"]["chip"] == "Not searched yet" and out["unsearched"]["tasksDo"] == [] and out["unsearched"]["tasks"] == "Not searched yet"
     # what asks for something is open; an optional way that is simply not active asks for nothing
-    asks = {"none", "tasks_paused", "live_paused", "only_live", "restart", "signed_out", "timed_out", "only_live_absent", "only_live_timed_out"}
+    asks = {"tasks_paused", "live_paused", "only_live", "restart", "signed_out", "timed_out", "only_live_absent", "only_live_timed_out"}
     assert {key for key, item in out.items() if item["open"]} == asks, {key: item["open"] for key, item in out.items()}
     for key, item in out.items():
         assert len(item["main"]) <= 1, (key, item["main"])
-    assert out["only_live"]["main"] == ["Activate"] and out["none"]["main"] == ["Do it for me"] and out["live_off"]["main"] == []
+    assert out["only_live"]["main"] == ["Activate"] and out["none"]["main"] == [] and out["live_off"]["main"] == []
 
 
 @needs_node
@@ -419,6 +420,47 @@ def test_a_box_folds_and_opens_only_when_the_person_says_so():
     assert out["moved"] == [True, False, False, False]
     assert out["lines"] == [None, "3 ways to use it", "4 ways to use it, one with a key"]
     assert out["help"] is True
+
+
+@needs_node
+def test_uninstalled_apps_are_quiet_when_another_app_can_do_jobs():
+    out = page(r"""
+      const data = everything();
+      data.rows = data.rows.map((row) => ["codex_cli", "codex_acp", "copilot_cli", "antigravity_cli"].includes(row.id) ? absent(row.id) : row);
+      await load(data);
+      const read = () => ["Codex", "Copilot", "Antigravity"].map((name) => ({ open: unfolded(name), main: main(box(name)), chip: chip(name) }));
+      const withClaude = read();
+      toggle("Copilot").emit("click"); await settle();
+      const afterOpen = { open: unfolded("Copilot"), state: state("Copilot", "tasks"), buttons: labels(line("Copilot", "tasks")) };
+      data.states.claude_cli = "ready";
+      await load(data); const noActive = read();
+      data.rows = data.rows.map((row) => row.id === "claude_cli" ? absent(row.id) : row);
+      await load(data); const noneReady = read();
+      console.log(JSON.stringify({ withClaude, afterOpen, noActive, noneReady }));
+    """)
+    assert all(not item["open"] and item["main"] == [] and item["chip"] == "Not installed" for item in out["withClaude"])
+    assert out["afterOpen"]["open"] is True and out["afterOpen"]["state"] == "Install needed"
+    assert all(item["open"] for item in out["noActive"])
+    assert all(item["open"] for item in out["noneReady"])
+
+
+@needs_node
+def test_only_isolated_task_ways_show_the_personal_connector_notice():
+    out = page(r"""
+      const data = everything();
+      data.agents = data.agents.map((agent) => ({ ...agent, ways: agent.ways.map((way) => ({ ...way,
+        personal_connectors_isolated: way.kind === "tasks" && agent.id !== "copilot" })) }));
+      for (const language of ["en", "es"]) {
+        await load(data, "simple", language);
+        globalThis.result ??= {};
+        result[language] = ["Claude", "Codex", "Copilot", "Antigravity"].map((name) => words(line(name, "tasks")));
+      }
+      console.log(JSON.stringify(result));
+    """)
+    for language, phrase in (("en", "Does not use your app's personal connectors"),
+                             ("es", "No usa los conectores personales de tu app")):
+        assert phrase in out[language][0] and phrase in out[language][1] and phrase in out[language][3]
+        assert phrase not in out[language][2]
 
 
 @needs_node

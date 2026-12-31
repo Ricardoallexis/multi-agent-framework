@@ -14,6 +14,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from ..executors.contract import Permission
+from ..executors.claude import ClaudeAdapter
+from ..executors.codex import CodexExecutorAdapter
+from ..executors.copilot import CopilotAdapter
+from ..executors.antigravity import AntigravityAdapter
+
 # The kinds of way, in the order a person reads them.
 TASKS = "tasks"          # give it work: chats, projects and offices
 LIVE = "live"            # talk live: only inside an area of an office
@@ -52,11 +58,21 @@ AGENTS: tuple[Agent, ...] = (
                                          Way(OWN_APP, status=BY_HAND), Way(KEY, "gemini"))),
 )
 
+# Read the adapter declaration, never its explanatory English text. A recipe has no such declaration.
+TASK_ADAPTERS = {"claude_cli": ClaudeAdapter, "codex_cli": CodexExecutorAdapter,
+                 "copilot_cli": CopilotAdapter, "antigravity_cli": AntigravityAdapter}
+
+
+def _isolates_personal_connectors(connection_id: str | None) -> bool:
+    isolation = getattr(TASK_ADAPTERS.get(connection_id), "isolation", None)
+    return isinstance(isolation, dict) and all(isolation.get(permission) for permission in (Permission.READ, Permission.WRITE))
+
 
 def agents_view() -> list[dict[str, Any]]:
     """The table as the ``agents`` field of the connections answers. A new copy each time."""
     return [{"id": agent.id, "name": agent.name,
-             "ways": [{"kind": way.kind, "connection_id": way.connection_id, "recommended": index == 0, "status": way.status}
+             "ways": [{"kind": way.kind, "connection_id": way.connection_id, "recommended": index == 0, "status": way.status,
+                       **({"personal_connectors_isolated": _isolates_personal_connectors(way.connection_id)} if way.kind == TASKS else {})}
                       for index, way in enumerate(agent.ways)]}
             for agent in AGENTS]
 

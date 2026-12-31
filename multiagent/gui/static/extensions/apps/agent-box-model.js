@@ -58,13 +58,14 @@ function chipOf({ items, main, noneInstalled, onlyLive }) {
   return chip("missing_step", t("ext.apps.status.missing_step"), "warning", "diamond", t("ext.apps.chip.missing_step"));
 }
 
-function makeBox(agent, byId) {
+function makeBox(agent, byId, jobsReady) {
   const given = agent.ways.filter(isWay);
   const rowOf = (way) => (way.status === "connected" && way.kind !== "key" && byId.get(way.connection_id)) || null;
   const items = [...new Set(given.map(rowOf).filter(Boolean))];
   const first = given.find((way) => way.recommended === true) || given[0];
   const main = (first && rowOf(first)) || items[0] || null;
   const noneInstalled = items.length > 0 && items.every((item) => !item.way.waiting && item.way.kind === "install");
+  const quietBox = noneInstalled && jobsReady;
   const talksLive = given.some((way) => way.kind === "live" && rowOf(way) && rowOf(way) !== main && rowOf(way).activation?.state === "active");
   // Whatever step the recommended way needs, it was never turned on; a pause is not that, and its line says it.
   const neverOn = Boolean(main?.activation) && !["active", "paused"].includes(main.activation.state);
@@ -72,7 +73,7 @@ function makeBox(agent, byId) {
     ? t("ext.apps.box.only_live", { way: wayName(first.kind) }) : "";
   // Without the app itself there is one step: the one of the recommended way. The others wait for it without a button.
   const quiet = (item) => noneInstalled && item !== main;
-  const asking = items.filter((item) => !quiet(item) && asks(item, item === main));
+  const asking = items.filter((item) => !quietBox && !quiet(item) && asks(item, item === main));
   const withQuota = items.find((item) => item.quotaDetail.length > 0);
   return {
     id: agent.id,
@@ -86,7 +87,8 @@ function makeBox(agent, byId) {
         id: `${index}-${way.kind}`,
         kind: way.kind,
         name: wayName(way.kind),
-        why: wayWhy(way.kind),
+        why: wayWhy(way.kind) + (way.kind === "tasks" && way.personal_connectors_isolated === true
+          ? ` ${t("ext.apps.way.tasks.isolated")}` : ""),
         recommended: way.recommended === true,
         item,
         quiet: Boolean(item) && quiet(item),
@@ -102,6 +104,7 @@ function makeBox(agent, byId) {
     quotaShort: withQuota ? withQuota.simpleQuota : "",
     warning: items.map((item) => item.warning).find(Boolean) || null,
     asks: asking.length > 0,
+    quiet: quietBox,
     primaryId: asking.length > 0 ? asking[0].id : null,
     settled: items.every((item) => !item.way.waiting),
   };
@@ -114,7 +117,22 @@ export const namesOfRows = (agents) => new Map((Array.isArray(agents) ? agents :
 // `agents` is the field of the server; anything that is not an app with ways is left out, and its rows stay as cards of their own.
 export function agentBoxes(agents, entries) {
   const byId = new Map(entries.map((item) => [item.id, item]));
-  return (Array.isArray(agents) ? agents : []).filter(isAgent).map((agent) => makeBox(agent, byId));
+  const valid = (Array.isArray(agents) ? agents : []).filter(isAgent);
+  const jobsReady = valid.some((agent) => agent.ways.some((way) => way.kind === "tasks"
+    && byId.get(way.connection_id)?.way.kind === "ready" && byId.get(way.connection_id)?.activation?.state === "active"));
+  return valid.map((agent) => makeBox(agent, byId, jobsReady));
+}
+
+// A person-added ACP app or CLI recipe has one way. Its existing controls stay in that way.
+export function singleWayBox({ id, name, kind, state, chip, asks = false }) {
+  const item = { id, label: name };
+  return {
+    id, name, key: id, items: [],
+    ways: [{ id: `0-${kind}`, kind, name: wayName(kind), why: wayWhy(kind), recommended: true,
+      item, quiet: false, state: { on: state === "active", text: state === "active" ? t("ext.apps.box.state.on") : chip.text }, service: null }],
+    chip: { status: state, ...chip }, notice: "", quota: [], quotaShort: "", warning: null,
+    asks, primaryId: null, settled: true,
+  };
 }
 
 // One row as its box draws it: without what the head already says, and with the main button only when it is its turn.

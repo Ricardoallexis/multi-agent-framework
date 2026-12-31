@@ -6,6 +6,7 @@
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
 import { changesText } from "./activation-model.js";
+import { singleWayBox } from "./agent-box-model.js";
 
 export const AGENTS_PATH = "/gui/api/acp-agents";
 export const agentPath = (id, action = "") => `${AGENTS_PATH}/${encodeURIComponent(id)}${action ? "/" + action : ""}`;
@@ -148,7 +149,8 @@ export function agentView(row) {
   const lines = [];
   if (!valid) {
     const why = reasonText(text(source.reason)) || (text(source.reason) ? t("ext.apps.agents.reason.unknown", { code: text(source.reason) }) : t("ext.apps.agents.failed"));
-    lines.push({ id: "invalid", tone: "error", text: t("ext.apps.agents.invalid", { reason: why.replace(/\.$/, "") }) });
+    lines.push({ id: "invalid", tone: "error", text: t("ext.apps.agents.invalid", { reason: why.replace(/\.$/, "") }),
+      simpleText: t("ext.apps.agents.invalid_simple") });
   }
   if (missingProgram) lines.push({ id: "missing", tone: "error", text: t("ext.apps.agents.missing") });
   if (valid && state === "paused") {
@@ -189,6 +191,14 @@ export function agentRows(payload) {
 export function replaceAgent(views, row) {
   if (!row || typeof row.id !== "string") return views;
   return views.map((view) => (view.id === row.id ? agentView(row) : view));
+}
+
+export function ownAgentBox(agent) {
+  const style = { active: ["success", "disc"], paused: ["warning", "diamond"],
+    invalid: ["danger", "square"], disabled: ["neutral", "ring"] }[agent.state] || ["neutral", "ring"];
+  return singleWayBox({ id: agent.id, name: agent.name, kind: "live", state: agent.state,
+    chip: { text: agent.stateLabel, tone: style[0], shape: style[1],
+      explanation: t("ext.apps.agents.chip." + agent.state) }, asks: agent.state !== "active" });
 }
 
 // --- the fixed texts ----------------------------------------------------------------------------------------------------------

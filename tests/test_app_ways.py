@@ -40,6 +40,16 @@ def test_the_ways_each_app_has_today():
     assert [agent["name"] for agent in app_ways.agents_view()] == ["Claude", "Codex", "Copilot", "Antigravity"]
 
 
+def test_task_ways_report_adapter_isolation_as_a_boolean(monkeypatch):
+    from multiagent.executors.claude import ClaudeAdapter
+
+    ways = app_ways.agents_view()
+    assert all(agent["ways"][0]["personal_connectors_isolated"] is True for agent in ways)
+    assert all("personal_connectors_isolated" not in way for agent in ways for way in agent["ways"][1:])
+    monkeypatch.setattr(ClaudeAdapter, "isolation", {})
+    assert app_ways.agents_view()[0]["ways"][0]["personal_connectors_isolated"] is False
+
+
 def test_every_app_row_is_in_the_table_exactly_once():
     used = [way.connection_id for agent in AGENTS for way in agent.ways if way.connection_id is not None]
     assert len(used) == len(set(used))                                  # no row belongs to two apps or two ways
@@ -100,14 +110,17 @@ def test_list_and_snapshot_carry_the_agents_and_leave_the_rows_alone():
     # the state, the quota and the activation stay in their row: the two can never disagree
     for agent in listed["agents"]:
         assert set(agent) == {"id", "name", "ways"}
-        assert all(set(way) == {"kind", "connection_id", "recommended", "status"} for way in agent["ways"])
+        assert all(set(way) == ({"kind", "connection_id", "recommended", "status", "personal_connectors_isolated"}
+                                if way["kind"] == "tasks" else {"kind", "connection_id", "recommended", "status"})
+                   for way in agent["ways"])
 
 
 def test_an_entry_added_to_the_table_comes_out_in_every_answer(monkeypatch):
     service = fixture()
     monkeypatch.setattr(app_ways, "AGENTS", (*AGENTS, Agent("example", "Example", (Way(app_ways.TASKS, "example_cli"),))))
     expected = {"id": "example", "name": "Example",
-                "ways": [{"kind": "tasks", "connection_id": "example_cli", "recommended": True, "status": "connected"}]}
+                "ways": [{"kind": "tasks", "connection_id": "example_cli", "recommended": True, "status": "connected",
+                          "personal_connectors_isolated": False}]}
     for answer in (service.snapshot(), service.list()):
         assert answer["agents"][-1] == expected and len(answer["agents"]) == len(AGENTS) + 1
         assert [row["id"] for row in answer["connections"]] == list(IDS)            # no row is made up for it

@@ -1275,13 +1275,14 @@ export function AppsView({ token }) {
   const searchCard = discovery && (searchFirst || !loading || connections) && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} titleRef=${searchTitle} />`;
   // AGE-T01: one box per app. Nothing asks for a step: the first box starts open and shows what a box holds.
   const calm = !busy && activationsLoaded && view.agents.every((box) => box.settled && !box.asks);
+  const firstOpen = view.agents.findIndex((box) => !box.quiet);
   function goToService(id) {
     if (mode !== "simple") setTab(modelGroups.localModels.some((item) => item.id === id) ? "local" : "cloud");
     setGoTo({ id });
   }
   const boxes = html`<p class="muted apps-app-and-model">${t("ext.apps.app_and_model")}</p>
     ${view.agents.length > 0 && html`<ul class="apps-boxes">${view.agents.map((box, index) => html`<${AgentCard} key=${box.key} box=${box} mode=${mode}
-      startOpen=${calm && index === 0} onService=${goToService} composerOptions=${composerOptions} onEffortChecked=${readOptions}
+      startOpen=${calm && index === firstOpen} onService=${goToService} composerOptions=${composerOptions} onEffortChecked=${readOptions}
       allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
       onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
       busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>`}`;

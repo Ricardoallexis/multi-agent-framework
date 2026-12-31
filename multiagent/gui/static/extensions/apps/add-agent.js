@@ -9,22 +9,15 @@ import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { Help, helpFor } from "../../js/help.js";
 import { acpStartHref } from "../../js/route.js";
 import { t } from "../../js/i18n.js";
-import { StatusChip } from "../../js/ui/status-chip.js";
+import { AgentBox } from "./agent-box.js";
 import { activationNote, rememberExecutorName } from "./activation-model.js";
 import { activateExecutor, deactivateExecutor, requestActivation } from "./activation.js";
 import { useAreas, useProbe } from "./acp.js";
 import { AGENTS_PATH, CUSTOMIZE_HREF, addBody, advancedOnlyText, agentPath, agentRows, canSave, editBody, editNotice, emptyForm, failureText,
-  fixedNote, formOf, isAgentGone, removeConfirmText, replaceAgent } from "./add-agent-model.js";
+  fixedNote, formOf, isAgentGone, ownAgentBox, removeConfirmText, replaceAgent } from "./add-agent-model.js";
 
 const asError = (failure) => (failure instanceof ApiError ? failure : new ApiError({ message: String(failure) }));
 const postWith = (token) => (path, body) => apiPost(path, token, body);
-
-const stateLabels = () => ({
-  disabled: { text: t("ext.apps.agents.state.disabled"), tone: "neutral", shape: "ring", explanation: t("ext.apps.agents.chip.disabled") },
-  active: { text: t("ext.apps.agents.state.active"), tone: "success", shape: "disc", explanation: t("ext.apps.agents.chip.active") },
-  paused: { text: t("ext.apps.agents.state.paused"), tone: "warning", shape: "diamond", explanation: t("ext.apps.agents.chip.paused") },
-  invalid: { text: t("ext.apps.agents.state.invalid"), tone: "danger", shape: "square", explanation: t("ext.apps.agents.chip.invalid") },
-});
 
 // The list is read when the section mounts and after each action, never on a timer.
 function useAgents(token) {
@@ -114,7 +107,7 @@ function StartPicker({ agentId, token }) {
   </div>`;
 }
 
-function AgentCard({ agent, token, onChanged, onRowUpdated }) {
+function AgentCard({ agent, mode, token, onChanged, onRowUpdated }) {
   const [panel, setPanel] = useState("idle");   // idle | edit | remove | note | start
   const [busy, setBusy] = useState("");          // requesting | activating | deactivating | saving | removing
   const [message, setMessage] = useState(null);  // {ok, text}
@@ -221,13 +214,8 @@ function AgentCard({ agent, token, onChanged, onRowUpdated }) {
   }
 
   const scope = agent.id;
-  return html`<li class="apps-card apps-agent-card">
-    <div class="apps-card-body">
-      <p class="apps-agent-head">
-        <strong class="apps-card-name apps-agent-name">${agent.name}</strong>
-        <${StatusChip} status=${agent.state} labels=${stateLabels()} variant="inline" />
-      </p>
-      <details class="apps-tech-details">
+  const content = html`<div class="apps-agent-card apps-agent-content">
+      ${mode !== "simple" && html`<details class="apps-tech-details">
         <summary>${t("ext.apps.details")}</summary>
         <dl class="apps-facts">
         <dt>${t("ext.apps.agents.fact.program")}</dt><dd class="apps-agent-program"><code>${agent.executable}</code></dd>
@@ -236,13 +224,13 @@ function AgentCard({ agent, token, onChanged, onRowUpdated }) {
           ${agent.args.map((arg, index) => html`<li key=${index}><code>${arg}</code></li>`)}
         </ol>`}</dd>
         </dl>
-      </details>
-      <dl class="apps-facts">
+      </details>`}
+      ${mode !== "simple" && html`<dl class="apps-facts">
         ${agent.facts.map((fact) => html`<dt key=${"t" + fact.id}>${fact.label}</dt><dd key=${"d" + fact.id}>${fact.value}</dd>`)}
-      </dl>
-      <p class="apps-step-text muted apps-agent-scope">${agent.scopeLine}</p>
+      </dl>`}
+      ${mode !== "simple" && html`<p class="apps-step-text muted apps-agent-scope">${agent.scopeLine}</p>`}
       ${agent.lines.map((line) => html`<p key=${line.id} class=${"apps-agent-line " + (line.tone === "error" ? "message error apps-status-line" : "apps-notice")}
-        role=${line.tone === "error" ? "alert" : "status"}>${line.text}</p>`)}
+        role=${line.tone === "error" ? "alert" : "status"}>${(mode === "simple" && line.simpleText) || line.text}</p>`)}
       ${panel === "idle" && html`<div class="apps-actions apps-agent-actions">
         ${can("check") && html`<button type="button" class="btn secondary" disabled=${working} ...${helpFor("apps.agent_check", { scope })}
           onClick=${probe.probe}>${probe.busy ? t("ext.apps.acp.probing") : t("ext.apps.acp.probe.button")}</button>
@@ -257,10 +245,10 @@ function AgentCard({ agent, token, onChanged, onRowUpdated }) {
         ${agent.canStart && html`<button type="button" class="btn" disabled=${working} ...${helpFor("apps.agent_start", { scope })}
           onClick=${() => setPanel("start")}>${t("ext.apps.agents.start.button")}</button>
         <${Help} topic="apps.agent_start" compact=${true} scope=${scope} />`}
-        ${can("edit") && html`<button type="button" class="btn secondary" disabled=${working} ...${helpFor("apps.agent_edit", { scope })}
+        ${mode !== "simple" && can("edit") && html`<button type="button" class="btn secondary" disabled=${working} ...${helpFor("apps.agent_edit", { scope })}
           onClick=${openEdit}>${t("ext.apps.agents.edit")}</button>
         <${Help} topic="apps.agent_edit" compact=${true} scope=${scope} />`}
-        ${can("remove") && html`<button type="button" class="btn secondary" disabled=${working} ...${helpFor("apps.agent_remove", { scope })}
+        ${mode !== "simple" && can("remove") && html`<button type="button" class="btn secondary" disabled=${working} ...${helpFor("apps.agent_remove", { scope })}
           onClick=${() => { setProblem(null); setMessage(null); setPanel("remove"); }}>${t("ext.apps.agents.remove")}</button>
         <${Help} topic="apps.agent_remove" compact=${true} scope=${scope} />`}
       </div>`}
@@ -292,7 +280,11 @@ function AgentCard({ agent, token, onChanged, onRowUpdated }) {
       ${probe.error && html`<p class="message error apps-status-line" role="alert">${failureText(probe.error)}</p>`}
       ${problem && panel !== "edit" && html`<p class="message error apps-status-line" role="alert">${failureText(problem)}</p>`}
     </div>
-  </li>`;
+  </div>`;
+  const box = ownAgentBox(agent);
+  const rows = new Map([[agent.id, { step: () => content }]]);
+  return html`<${AgentBox} box=${box} mode=${mode} models=${[]} defaults="" rows=${rows}
+    startOpen=${false} tech=${false} setTech=${() => {}} onService=${() => {}} />`;
 }
 
 function AddAgentForm({ token, onAdded }) {
@@ -322,26 +314,27 @@ function AddAgentForm({ token, onAdded }) {
   </div>`;
 }
 
-function AdvancedAgents({ token }) {
+function AdvancedAgents({ mode, token }) {
   const agents = useAgents(token);
   return html`<div class="apps-agents-body">
-    <${AddAgentForm} token=${token} onAdded=${agents.reload} />
+    ${mode !== "simple" && html`<${AddAgentForm} token=${token} onAdded=${agents.reload} />`}
     ${agents.loading && html`<p class="muted" role="status" aria-busy="true">${t("ext.apps.agents.loading")}</p>`}
     ${agents.error && html`<p class="message error apps-status-line" role="alert">${t("ext.apps.agents.list_failed", { message: failureText(agents.error) })}</p>`}
     ${!agents.loading && !agents.error && agents.agents.length === 0 && html`<p class="muted">${t("ext.apps.agents.none")}</p>`}
-    ${agents.agents.length > 0 && html`<ul class="apps-grid apps-agent-list" aria-label=${t("ext.apps.agents.list_label")}>
-      ${agents.agents.map((agent) => html`<${AgentCard} key=${agent.id} agent=${agent} token=${token} onChanged=${agents.reload}
+    ${agents.agents.length > 0 && html`<ul class="apps-boxes apps-agent-list" aria-label=${t("ext.apps.agents.list_label")}>
+      ${agents.agents.map((agent) => html`<${AgentCard} key=${agent.id} agent=${agent} mode=${mode} token=${token} onChanged=${agents.reload}
         onRowUpdated=${agents.replace} />`)}
     </ul>`}
   </div>`;
 }
 
-// In simple mode there is no form: one line says it is an advanced option and links to «Personalizar».
+// In simple mode the existing agents remain visible; the form stays in advanced mode.
 export function AgentsSection({ mode, token }) {
   const advanced = mode !== "simple";
   return html`<section class="apps-agents" aria-labelledby="apps-agents-title">
-    <h4 id="apps-agents-title" class="apps-agents-title">${t("ext.apps.agents.title")}<${Help} topic="apps.agents" compact=${true} /></h4>
-    ${advanced ? html`<${AdvancedAgents} token=${token} />` : html`<p class="apps-step-text apps-agents-simple">${advancedOnlyText()}${" "}
+    <h4 id="apps-agents-title" class="apps-agents-title">${advanced ? t("ext.apps.agents.title") : t("ext.apps.agents.list_label")}<${Help} topic="apps.agents" compact=${true} /></h4>
+    ${!advanced && html`<p class="apps-step-text apps-agents-simple">${advancedOnlyText()}${" "}
       <a class="apps-agents-link" href=${CUSTOMIZE_HREF}>${t("ext.apps.agents.customize_link")}</a></p>`}
+    <${AdvancedAgents} mode=${mode} token=${token} />
   </section>`;
 }

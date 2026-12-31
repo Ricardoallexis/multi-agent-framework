@@ -589,6 +589,16 @@ def test_the_search_card_names_the_five_clis_and_never_promises_the_whole_disk()
     assert "${view.scope}" in card
 
 
+@needs_node
+def test_search_permission_says_it_reads_models_without_using_quota_in_both_languages():
+    for language, phrase in (("en-US", "which models they offer, without using quota"),
+                             ("es-ES", "qué modelos ofrecen, sin gastar cuota")):
+        for mode in ("simple", "advanced"):
+            view = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery())}, {json.dumps(mode)})));",
+                        language=language)
+            assert phrase in view["scope"]
+
+
 def component_module(tmp_path):
     """index.js with its imports replaced by small doubles, so its components render in Node without a DOM."""
     source = (APPS / "index.js").read_text(encoding="utf-8")

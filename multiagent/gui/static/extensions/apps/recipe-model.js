@@ -3,6 +3,7 @@
 // Pure form and review helpers for CLI recipes.
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
+import { singleWayBox } from "./agent-box-model.js";
 
 export const PATH = "/gui/api/cli-recipes";
 export const recipePath = (id, action = "") => PATH + "/" + encodeURIComponent(id) + (action ? "/" + action : "");
@@ -48,6 +49,13 @@ export const reviews = (row) => (row.flag_reviews || []).map((item) => ({
   ...item, warning: item.may_skip_confirmations ? t("ext.apps.recipe.review_warning") : "",
 }));
 export const stateText = (row) => t("ext.apps.recipe.state." + (row.state || "disabled"));
+export function recipeBox(row) {
+  const state = row.state === "active" ? "active" : row.state === "paused" ? "paused" : "disabled";
+  const tone = state === "active" ? "success" : state === "paused" ? "warning" : "neutral";
+  const shape = state === "active" ? "disc" : state === "paused" ? "diamond" : "ring";
+  return singleWayBox({ id: row.id, name: row.name, kind: "tasks", state,
+    chip: { text: stateText(row), tone, shape, explanation: stateText(row) }, asks: state !== "active" });
+}
 export function proposedEfforts(help, argv) {
   try {
     const items = lines(argv).map((item) => item.startsWith("{") ? JSON.parse(item) : item);

@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from tests.test_gui11_add_agent import node, needs_node
+
 from fastapi.testclient import TestClient
 
 from multiagent.api import create_app
@@ -17,9 +19,32 @@ APPS = ROOT / "multiagent/gui/static/extensions/apps"
 
 def test_recipe_section_is_advanced_only():
     source = (APPS / "recipe.js").read_text(encoding="utf-8")
-    assert "mode !== \"advanced\"" in source
+    assert 'mode !== "simple" && html`<h3>' in source
+    assert "apiGet(PATH, token)" in source and "recipeBox(row)" in source
     index = (APPS / "index.js").read_text(encoding="utf-8")
     assert "RecipeSection" in index
+
+
+@needs_node
+def test_recipe_box_is_one_task_way_with_no_isolation_claim():
+    out = node(f"""
+      const recipe = await import({(APPS / 'recipe-model.js').as_uri()!r});
+      console.log(JSON.stringify(recipe.recipeBox({{ id: 'recipe_example', name: 'Example', state: 'active' }})));
+    """)
+    assert [way["kind"] for way in out["ways"]] == ["tasks"]
+    assert "personal connectors" not in out["ways"][0]["why"]
+    source = (APPS / "recipe.js").read_text(encoding="utf-8")
+    assert "<${AgentBox} box=${box}" in source
+    assert 'mode !== "simple" && html`' in source
+    assert 'mode !== "simple" && html`<button type="button" class="btn secondary"' in source
+
+
+def test_a_recipe_that_is_not_finished_says_in_simple_mode_where_to_finish_it():
+    source = (APPS / "recipe.js").read_text(encoding="utf-8")
+    line = 'mode === "simple" && !row.valid && html`<p class="apps-notice" role="status">${t("ext.apps.recipe.finish_in_advanced")}</p>`'
+    assert line in source and source.index(line) < source.index('row.valid && row.state !== "active"')
+    texts = (APPS / "i18n.js").read_text(encoding="utf-8")
+    assert "Turn on advanced mode in Settings to finish it." in texts and "Activa el modo avanzado en Ajustes para terminarla." in texts
 
 
 def test_every_gate_reason_and_advisory_warning_are_translated_twice():
