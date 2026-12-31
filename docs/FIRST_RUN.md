@@ -17,7 +17,8 @@ spending).
    the teams it lists.
 4. **Try in test mode.** Press «Hacer una prueba» («Probar en Mock» in advanced mode). With the example office
    installed, it opens the «Menú» area; otherwise it opens «Nuevo chat», where you can choose an area to try. Wait
-   until it finishes («Cuando termine, verás el documento en el hilo»), then review and approve the document in its
+   until it finishes («Cuando termine, verás el documento en la conversación», or «en el hilo» in advanced
+   mode), then review and approve the document in its
    conversation.
 5. **Run with your own data.** Once the trial finishes, press «Pasar a modelos reales», confirm the notice, and reopen
    the launcher to apply the change (you can switch back with «Volver al modo de prueba» in simple mode or «Volver a

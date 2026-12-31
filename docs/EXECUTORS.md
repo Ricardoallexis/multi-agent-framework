@@ -532,8 +532,8 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   in `POST /api/v1/executors/run` and in the GUI launch route (the **Aprobar y lanzar** click on a row with a warning),
   or `--accept-quota-warning` in `multiagent executors run`. It is not stored: a resume, an automatic launch and the
   next launch never inherit it, and it only applies to agy. The acceptance is a bool (`StrictBool`); anything else is
-  `422 invalid_request`. At 0% the plan limit always stops the run: the result is `quota_exhausted` with the plan limit
-  and the reset, shown as «límite alcanzado», and the framework never spends agy's AI credits.
+  `422 invalid_request`. At 0% the plan limit always stops the run: except for a
+  `quota_group_spent` refusal (above), the result is `quota_exhausted` with the plan limit and the reset, shown as «límite alcanzado», and the framework never spends agy's AI credits.
 - **Inside a review chain (ORQ-T73a).** A step of a confirmed review chain that agy refuses at a floor does not fail the
   chain. With the GUI setting `chain_quota_warning` at `ask` (the default; see [GUI.md](GUI.md)) the chain stops with
   `quota_warning`, keeps its plan and waits; `POST /gui/api/executors/launch/{task_id}/chain/continue`, with the person's
@@ -545,7 +545,8 @@ ANTIGRAVITY_NOTICE_ACCEPTED=agy-third-party-notice/1
   `resume_task`, `resume_due`, the hand-off and any other `run_task` still get `executor_paused` (409, with `pause_seq` in
   the details). `quota_pause_seq` without `accept_quota_warning: true`, or not a positive integer, is a 422. With
   `accept_on_confirm` the plan freezes that choice when the chain is confirmed and its steps are launched with
-  `accept_quota_warning: true`. Either way 0% stops the chain with `quota`, and so does a pause already in force when an
+  `accept_quota_warning: true`. Either way 0% stops the chain with `quota` (a
+  `quota_group_spent` refusal stops it as a failed step instead), and so does a pause already in force when an
   automatic step starts. Only agy reads the acceptance: the limits of the other apps always stop the chain with `quota`.
 - **A click that cannot start, and a step with no free place (ORQ-T75).** If the app cannot start when the person accepts
   the warning (a newer pause, off, not activated), `chain/continue` answers 409 with that cause, before a click is asked

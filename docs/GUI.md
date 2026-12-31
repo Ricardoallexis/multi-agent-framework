@@ -725,9 +725,9 @@ rows wait for each other. It spends no model and opens nothing.
 **Search for apps on this computer.** Until the person answers **Search once** in the card
 at the top, the screen starts nothing when it opens: every app row says "Not searched yet"
 and no process runs; **Not now** keeps it that way. The answer (`accepted` or `declined`,
-with its hour and who gave it) is saved in `gui-settings.json`; the result of a search is
-not, except the names of the models, so the next start measures again without asking, and
-**Withdraw consent** stops it and deletes those names.
+with its hour and who gave it) is saved in `gui-settings.json`; the last result of a search
+and the names of the models are saved apart, in the local folder; the next start measures again without asking, and
+**Withdraw consent** stops it and deletes both.
 The consent lets the product run only fixed read-only commands (the version, the
 session status and the models of each app) and releases nothing else: no install, no sign-in, no
 activation, no credentials, no quota. Once the answer is **Search once**, **Actualizar**
@@ -1868,13 +1868,13 @@ In simple mode the texts say «modo de prueba» («Hacer una prueba», «Volver 
 | `connect` | «Conectar una app» (link to «Apps y modelos») |
 | `activate` | «Activar una app» (link to «Apps y modelos»; the activation itself is there, never here), only when the step applies |
 | `install` | «Instalar la oficina de ejemplo» (`POST /gui/api/offices/example`, only when the offices answer says `example_available`) and «Crear o importar una oficina» (link to `#offices`) |
-| `try_mock` | «Hacer una prueba» in simple mode / «Probar en Mock» in advanced mode (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en el hilo» |
+| `try_mock` | «Hacer una prueba» in simple mode / «Probar en Mock» in advanced mode (opens the example office's «Menú» area when it is installed, otherwise links to `#new`), with the line «Cuando termine, verás el documento en la conversación» («… en el hilo» in advanced mode) |
 | `real_run` | «Pasar a modelos reales», only with `offer_real`; then «Correr con tus datos» (link to `#new`) |
 
 - **«Pasar a modelos reales»** first shows the fixed note «Los modelos reales pueden costar dinero o usar tu cuota.
   Puedes volver al modo de prueba después, en «Primeros pasos».» in simple mode («Puedes volver a Mock aquí mismo» in
-  advanced mode) and waits for a second click. It then posts `{"models": "real"}` and shows the
-  server's text («Close this window and reopen the Iniciar launcher»). «Volver al modo de prueba» («Volver a Mock» in
+  advanced mode) and waits for a second click. It then posts `{"models": "real"}` and shows
+  «Cierra esta ventana y vuelve a abrir el iniciador para aplicar el ajuste de modelos». «Volver al modo de prueba» («Volver a Mock» in
   advanced mode) posts `{"models": "mock"}`.
 - **Tiempos** (advanced mode only, UX-T06) shows `times_text` as plain text, and «Copiar» writes exactly that text to the clipboard. It is the only
   «Copiar» of the screen, and it copies the hours, never a setting.
