@@ -7,7 +7,8 @@
 // The state, the permission and the button of a way stay in its own row; what belongs to the whole app (its quota, its limit and
 // its models) is said once, in the head of the box.
 import "./i18n.js";
-import { t } from "../../js/i18n.js";
+import { currentLanguage, t } from "../../js/i18n.js";
+import { groupAgyModels } from "../../js/model-picker-model.js";
 
 const KINDS = ["tasks", "live", "own_app", "key"];
 const kindOf = (kind) => (KINDS.includes(kind) ? kind : "other");
@@ -172,4 +173,67 @@ export function boxLine(box, models) {
   const count = (name, value) => t(`ext.apps.box.${name}.${value === 1 ? "one" : "many"}`, { count: value });
   return [models.length > 0 && count("count_models", models.length), box.quotaShort,
     total > 0 && (keys === 1 && total > 1 ? t("ext.apps.box.count_ways.with_key", { count: total }) : count("count_ways", total))].filter(Boolean).join(" · ");
+}
+
+// MOD-T12: when a list was read. Today it is the time; any other day, the day too.
+const CLOCK = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" };
+function readWhen(readAt, now) {
+  const date = new Date(readAt || "");
+  if (Number.isNaN(date.getTime())) return null;
+  const today = date.toDateString() === now.toDateString();
+  return { today, text: date.toLocaleString(currentLanguage(), today ? CLOCK : { day: "numeric", month: "short", ...CLOCK }) };
+}
+
+// A reading that failed always begins with the same words; after them, only what the person can do about it.
+function failureText(reason, when) {
+  const kept = !when ? "" : when.today ? t("ext.apps.box.models_keeping_today", { time: when.text }) : t("ext.apps.box.models_keeping_date", { when: when.text });
+  const next = reason === "consent_required" ? t("ext.apps.box.models_allow", { name: t("ext.apps.discovery.title") })
+    : reason === "mock_mode" ? t("ext.apps.box.models_test_mode")
+    : reason === "no_session" ? t("ext.apps.box.models_sign_in") : "";
+  return [t("ext.apps.box.models_failed"), kept, next].filter(Boolean).join(" ");
+}
+
+// One row per model. When the app puts the level in the name (`grouped`), its names count as one model: it is new when none of them is
+// older, and it left when none of them stays.
+function modelRows(entry, grouped) {
+  const names = (list) => (Array.isArray(list) ? list : []).filter((name) => typeof name === "string" && name);
+  const modelOf = (name) => (grouped ? groupAgyModels([name])[0].base : name);
+  const models = names(entry.models), fresh = names(entry.new);
+  const shown = [...new Set(models.map(modelOf))];
+  const older = models.filter((name) => !fresh.includes(name)).map(modelOf);
+  return { items: shown.map((name) => ({ name, isNew: !older.includes(name) })),
+    retired: [...new Set(names(entry.retired).map(modelOf))].filter((name) => !shown.includes(name)) };
+}
+
+// What the box says of the models of its app. `reader` is there when the server can read them: `entry` (services/app_models.py: when,
+// which, what is new, what left and why there is no newer list), `grouped`, and what came of the last «Refresh»: it `waits`, it `failed`
+// or the list was `updated`. Without it there are only the names of the menus.
+export function modelsView({ name, models, reader = null, now = new Date() }) {
+  if (!reader) {
+    return { title: models.length > 0 ? t("ext.apps.box.models", { count: models.length }) : "", read: "", retired: [], waits: false, error: "", updated: false,
+      items: models.map((model) => ({ name: model, isNew: false })) };
+  }
+  const { entry } = reader;
+  const rows = modelRows(entry, reader.grouped);
+  const when = readWhen(entry.read_at, now);
+  const waits = Boolean(reader.waits || entry.reading);
+  const failed = !waits && Boolean(reader.failed || entry.reason);
+  return {
+    ...rows,
+    title: when || rows.items.length > 0 ? t("ext.apps.box.models", { count: rows.items.length }) : t("ext.apps.box.models_none"),
+    read: !when ? "" : when.today ? t("ext.apps.box.models_read_today", { app: name, time: when.text }) : t("ext.apps.box.models_read_date", { app: name, when: when.text }),
+    waits,
+    error: failed ? failureText(reader.failed ? "" : entry.reason, when) : "",   // without an answer, the cause of an older one says nothing
+    updated: Boolean(reader.updated) && !waits && !failed,
+  };
+}
+
+// The page asked again while the server read the models of some apps: only those apps change. After the `last` try none of them waits,
+// whatever the server says, so their button comes back.
+export function afterReading(entries, answer, last) {
+  return Object.fromEntries(Object.entries(entries).map(([id, entry]) => {
+    if (!entry?.reading) return [id, entry];
+    const newer = answer?.[id] || entry;
+    return [id, last ? { ...newer, reading: false } : newer];
+  }));
 }

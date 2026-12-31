@@ -293,7 +293,11 @@ def test_quota_limit_and_models_are_said_once_per_app(mode):
       out.limit = { chip: chip("Codex"), times: count(text().toLowerCase(), "limit reached"), ways: [state("Codex", "tasks"), state("Codex", "live")], open: unfolded("Codex"), main: main(box("Codex")) };
       const single = everything(); single.models = { codex_cli: names(2) };
       await load(single, mode); out.two = { first: models(), more: labels(box("Codex")).filter((label) => label.startsWith("and ")) };
-      out.claude = parts(box("Claude"), "apps-box-models").length;
+      out.claude = {
+        sections: parts(box("Claude"), "apps-box-models").length,
+        text: words(parts(box("Claude"), "apps-box-models")[0]),
+        refresh: parts(box("Claude"), "apps-box-refresh").length,
+      };
       console.log(JSON.stringify(out));
     """)
     assert "69.4 % used" in out["quota"] and "30.6 % left" in out["quota"]
@@ -302,7 +306,10 @@ def test_quota_limit_and_models_are_said_once_per_app(mode):
     assert out["closed"] == "false" and out["less"] is True
     assert out["limit"]["chip"].startswith("Usage limit reached · resets at ") and out["limit"]["times"] == 1
     assert out["limit"]["ways"] == ["✓ Activated", "✓ Activated"] and out["limit"]["open"] is False and out["limit"]["main"] == []
-    assert out["two"] == {"first": ["model-1", "model-2"], "more": []} and out["claude"] == 0
+    assert out["two"] == {"first": ["model-1", "model-2"], "more": []}
+    assert out["claude"]["sections"] == 1 and out["claude"]["refresh"] == 0
+    assert "Claude always uses the current version of each family." in out["claude"]["text"]
+    assert "Read from" not in out["claude"]["text"]
 
 
 @needs_node
@@ -523,10 +530,27 @@ EDGE_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" conten
     asks: { rows: [row("claude_cli", out), row("codex_cli", off), row("codex_acp", { compatible: true, activated: true }), row("copilot_cli", { ...off, quota: quota(69.4) }), row("antigravity_cli", { available: false, reason: "limit_reached", limit: { resets_at: "2027-01-04T15:00:00Z" } })],
       states: ["not_installed", "ready", "active", "paused", "active"] },
   };
-  let current = cases.calm;
-  window.fetch = async (path) => {
+  const list = (models, extra = {}) => ({ read_at: now, models, new: [], retired: [], reason: null, reading: false, ...extra });
+  const long = Array.from({ length: 13 }, (_, index) => "engine-with-a-long-name-" + index);
+  const firstModels = () => ({
+    codex_cli: list(["gpt-6-luna", "gpt-6-codex", "one-name-that-is-much-longer-than-the-rest-of-them-and-has-no-spaces", ...long],
+      { read_at: new Date(Date.now() - 86400_000).toISOString(), new: ["gpt-6-codex"], retired: ["gpt-5-old", "retired-engine-with-a-long-name-too"] }),
+    copilot_cli: list([], { read_at: null }),
+    antigravity_cli: list(["gemini-4-hydrogen-low", "gemini-4-hydrogen-high", "gemini-4-neon-low", "gemini-4-neon-high", "gemini-pro-orchestrator", "gemini-3.9-flash-low"],
+      { new: ["gemini-4-neon-low", "gemini-4-neon-high"], retired: ["gemini-3.5-old-low"] }),
+  });
+  let current = cases.calm, appModels = firstModels();
+  window.refreshCalls = [];
+  window.fetch = async (path, options = {}) => {
     const url = String(path);
-    if (url.includes("cached=1")) return reply({ agents, connections: [...current.rows, model("gemini"), model("openai"), { ...model("ollama"), available: true, installed: true, reachable: true, reason: null, missing_step: null }] });
+    if (url.includes("/connections/models/refresh")) {   // Codex says why it cannot; the others give a list. Each answer takes a moment
+      const { app } = JSON.parse(options.body);
+      window.refreshCalls.push(app);
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      appModels[app] = app === "codex_cli" ? { ...appModels[app], reason: "consent_required" } : list(["read-just-now", ...long], { read_at: new Date().toISOString() });
+      return reply({ apps: { [app]: appModels[app] } });
+    }
+    if (url.includes("cached=1")) return reply({ agents, app_models: appModels, connections: [...current.rows, model("gemini"), model("openai"), { ...model("ollama"), available: true, installed: true, reachable: true, reason: null, missing_step: null }] });
     if (url.includes("/executors/activations")) return reply({ executors: current.rows.map((item, index) => ({ id: item.id, state: current.states[index] })) });
     if (url.endsWith("/activation")) return reply({ approval_id: "a1", text: "The framework will be able to start this program on this computer.\\nIt never sends anything without your click." });
     if (url.includes("/discovery")) return reply({ answer: "accepted", at: now, presets: [], reads: {} });
@@ -535,7 +559,7 @@ EDGE_PAGE = """<!doctype html><meta charset="utf-8"><meta name="viewport" conten
       models: ["example-model-luna", "another-engine-hydrogen", "third-engine-5.6", ...Array.from({ length: 13 }, (_, index) => "engine-with-a-long-name-" + index)] }] });
     return reply({ agents: [] });
   };
-  window.show = (which, mode, language) => { render(null, root); current = cases[which]; setCurrentMode(mode); setLanguage(language); render(html`<${AppsView} token="fake" />`, root); };
+  window.show = (which, mode, language) => { render(null, root); current = cases[which]; appModels = firstModels(); window.refreshCalls = []; setCurrentMode(mode); setLanguage(language); render(html`<${AppsView} token="fake" />`, root); };
 </script>""".replace("__AGENTS__", json.dumps(app_ways.agents_view()))
 
 EDGE_RUN = EDGE_CLOSE_JS + r"""
@@ -598,6 +622,44 @@ try {
     await new Promise((resolve) => setTimeout(resolve, 200));
     cases.push({ which, mode, language, ...(await evaluate(measure)) });
   }
+  // MOD-T12, by keyboard: the whole list, a reading that ends well and one that fails. The focus never leaves the button that was pressed.
+  const press = async (key, code) => { for (const type of ["keyDown", "keyUp"]) await send("Input.dispatchKeyEvent", { type, key, code: key,
+    windowsVirtualKeyCode: code, nativeVirtualKeyCode: code, ...(type === "keyDown" && key === "Enter" ? { text: "\r" } : {}) }); };
+  const inBox = (app, name) => `document.querySelector('.apps-box[data-agent="${app}"] ${name}')`;
+  const tabTo = async (app, name) => { for (let i = 0; i < 12; i++) { if (await evaluate(`document.activeElement === ${inBox(app, name)}`)) return true; await press("Tab", 9); } return false; };
+  const button = (app) => evaluate(`(() => { const el = ${inBox(app, ".apps-box-refresh")}; return { text: el.textContent, focus: document.activeElement === el, waits: el.getAttribute("aria-disabled") === "true" }; })()`);
+  const refreshBy = async (app) => {
+    await evaluate(`${inBox(app, ".apps-box-toggle")}.focus()`);
+    const reached = await tabTo(app, ".apps-box-refresh");
+    await press("Enter", 13); await until(`${inBox(app, ".apps-box-refresh")}.getAttribute("aria-disabled") === "true"`, "the reading of " + app);
+    const during = await button(app);
+    await until(`${inBox(app, ".apps-box-refresh")}.getAttribute("aria-disabled") !== "true"`, "the end of the reading of " + app);
+    return { reached, during, after: await button(app), said: await evaluate(`${inBox(app, ".apps-box-models [role=status]")}.textContent.trim()`) };
+  };
+  const keyboard = [];
+  for (const language of ["es", "en"]) {
+    await size(390, 844);
+    await evaluate(`window.show("calm", "simple", ${JSON.stringify(language)})`);
+    await until(`document.querySelectorAll(".apps-box").length === 4 && !document.querySelector(".apps-wait")`, "boxes before keyboard");
+    await evaluate(`document.querySelectorAll(".apps-box-toggle[aria-expanded=false]").forEach((el) => el.click())`);
+    const row = { language, copilot: await refreshBy("copilot"), codex: await refreshBy("codex"), calls: await evaluate("window.refreshCalls") };
+    for (const app of ["codex", "copilot"]) {
+      await tabTo(app, ".apps-box-more"); await press("Enter", 13);
+      await until(`${inBox(app, ".apps-box-more")}.getAttribute("aria-expanded") === "true"`, "the whole list of " + app);
+    }
+    row.count = await evaluate(`["codex", "copilot"].map((app) => document.querySelectorAll('.apps-box[data-agent="' + app + '"] .apps-box-model').length)`);
+    row.error = await evaluate(`${inBox("codex", ".apps-box-models-error")}.textContent`);
+    row.retired = await evaluate(`${inBox("codex", ".apps-box-retired")}.textContent`);
+    row.fits = await evaluate(measure);
+    row.dots = await evaluate(`[...document.querySelectorAll(".apps-box-models-ask > .apps-box-muted")].filter((el) => el.offsetWidth > 0).length`);
+    if (shots) for (const scheme of ["light", "dark"]) {
+      await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
+      const height = await evaluate("document.documentElement.scrollHeight"); await size(390, Math.min(height, 4000));
+      const shot = await send("Page.captureScreenshot", { format: "png" });
+      writeFileSync(`${shots}/models-${language}-390-${scheme}.png`, Buffer.from(shot.data, "base64")); await size(390, 844);
+    }
+    keyboard.push(row);
+  }
   // the key button, for real: the services open and the focus is on the card of that service
   const focus = [];
   for (const mode of ["simple", "advanced"]) {
@@ -607,7 +669,7 @@ try {
     await until(`document.activeElement?.id === "apps-card-gemini"`, "the focus on the service");
     focus.push(await evaluate(`(() => { const r = document.activeElement.getBoundingClientRect(); return r.height > 0 && r.top >= 0 && r.bottom <= innerHeight; })()`));
   }
-  console.log(JSON.stringify({ problems, cases, focus }));
+  console.log(JSON.stringify({ problems, cases, keyboard, focus }));
 } finally { ws?.close(); await closeEdge(browser, port); }
 """.replace("__STYLES__", STYLES_IN_JS.replace('"', '\\"'))
 
@@ -652,3 +714,15 @@ def test_in_edge_the_boxes_fit_at_390_px_and_the_key_button_leads_to_its_card(tm
     for case in out["cases"]:
         assert case["overflow"] <= 0 and case["wide"] == 0 and case["small"] == [] and case["boxes"] == 4 and case["controls"] > 10, case
         assert case["openButtons"] == 3, case  # at 390 px, each supported app keeps its own touch-sized button
+    say = {"es": ("Leyendo…", "Actualizar", "Lista actualizada.", "No se pudieron leer. Sigue la lista del ", "Retirados: gpt-5-old, "),
+           "en": ("Reading…", "Refresh", "List updated.", "Could not read. Keeping the list from ", "Retired: gpt-5-old, ")}
+    assert [row["language"] for row in out["keyboard"]] == ["es", "en"]
+    for row in out["keyboard"]:
+        reading, refresh, updated, failed, retired = say[row["language"]]
+        for app in ("copilot", "codex"):
+            assert row[app]["reached"] is True and row[app]["during"] == {"text": reading, "focus": True, "waits": True}, row
+            assert row[app]["after"] == {"text": refresh, "focus": True, "waits": False}, row
+        assert row["copilot"]["said"] == updated and row["codex"]["said"] == "" and row["calls"] == ["copilot_cli", "codex_cli"], row
+        assert row["dots"] == 0, row   # the button is on its own line here: no separator is left alone before it
+        assert row["count"] == [16, 14] and row["error"].startswith(failed) and row["retired"].startswith(retired), row
+        assert row["fits"]["overflow"] <= 0 and row["fits"]["wide"] == 0 and row["fits"]["small"] == [], row

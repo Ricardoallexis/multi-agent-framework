@@ -692,12 +692,40 @@
   list-style: none;
 }
 
+.apps-box-models-head,
+.apps-box-models-ask {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  min-width: 0;
+}
+
+.apps-box-refresh {
+  min-width: var(--target);
+  font-size: var(--fs-sm);
+}
+
+/* It keeps the focus while its reading runs, so it waits without being disabled. */
+.apps-box-refresh[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .apps-box-model {
   min-width: 0;
   padding: 4px 10px;
   border: 1px solid var(--line-strong);
   border-radius: 8px;
   font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.apps-box-model-badge {
+  margin-left: 4px;
+}
+
+.apps-box-retired {
   overflow-wrap: anywhere;
 }
 
@@ -844,6 +872,11 @@
     padding-inline: 16px;
   }
 
+  /* «Refresh» goes to its own line here: no separator is left alone before it. */
+  .apps-box-models-ask > .apps-box-muted {
+    display: none;
+  }
+
   .apps-way,
   .apps-way-text {
     flex-basis: 100%;
@@ -874,6 +907,7 @@
 
 @media (forced-colors: active) {
   .apps-box-model,
+  .apps-box-model-badge,
   .apps-way-recommended {
     border: 1px solid CanvasText;
   }

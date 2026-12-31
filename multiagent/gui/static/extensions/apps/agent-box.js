@@ -7,23 +7,37 @@ import { html, useRef, useState } from "../../vendor/htm-preact-standalone.modul
 import { Help, helpFor } from "../../js/help.js";
 import { t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
-import { boxLine } from "./agent-box-model.js";
+import { boxLine, modelsView } from "./agent-box-model.js";
 
 const FIRST_MODELS = 3;
 
-function Models({ box, models, defaults }) {
+// `onRefresh` is there when the server can read the models of the app; `note` is the sentence of an app whose models are not read.
+function Models({ box, view, note, defaults, onRefresh }) {
   const [all, setAll] = useState(false);
-  if (!models.length && !defaults) return null;
+  const { items, retired, waits } = view;
+  const title = view.title || (note && t("ext.apps.box.models_title"));
+  if (!title && !defaults) return null;
   const listId = `apps-box-models-${box.id}`;
-  const rest = models.length - FIRST_MODELS;
-  return html`<section class="apps-box-section apps-box-models" aria-label=${models.length > 0 ? t("ext.apps.box.models", { count: models.length }) : defaults}>
-    ${models.length > 0 && html`<h5 class="apps-box-title">${t("ext.apps.box.models", { count: models.length })}</h5>
-    <div class="apps-box-model-row">
-      <ul class="apps-box-model-list" id=${listId}>${(all ? models : models.slice(0, FIRST_MODELS)).map((name) => html`<li key=${name} class="apps-box-model">${name}</li>`)}</ul>
+  const rest = items.length - FIRST_MODELS;
+  return html`<section class="apps-box-section apps-box-models" aria-label=${title || defaults}>
+    ${title && html`<div class="apps-box-models-head">
+      <h5 class="apps-box-title">${title}</h5>
+      ${view.read && html`<span key="read" class="apps-box-muted">${" · " + view.read}</span>`}
+      ${onRefresh && html`<span key="refresh" class="apps-box-models-ask"><span class="apps-box-muted">${" · "}</span>
+        <button type="button" class="btn text apps-box-refresh secondary" aria-disabled=${waits ? "true" : undefined}
+          ...${helpFor("apps.box_models_refresh", { scope: box.id })} onClick=${() => { if (!waits) onRefresh(); }}>${waits ? t("ext.apps.box.models_reading") : t("ext.apps.box.models_refresh")}</button>
+        <${Help} topic="apps.box_models_refresh" compact=${true} scope=${box.id} />
+        <span class="apps-status-line muted" role="status" aria-live="polite">${view.updated ? t("ext.apps.box.models_updated") : ""}</span></span>`}
+    </div>`}
+    ${view.error && html`<p class="message error apps-status-line apps-box-models-error" role="alert">${view.error}</p>`}
+    ${items.length > 0 && html`<div class="apps-box-model-row">
+      <ul class="apps-box-model-list" id=${listId}>${(all ? items : items.slice(0, FIRST_MODELS)).map((item) => html`<li key=${item.name} class="apps-box-model">${item.name}${item.isNew && html` <span class="badge tone-attention apps-box-model-badge">${t("ext.apps.box.models_new")}</span>`}</li>`)}</ul>
       ${rest > 0 && html`<button type="button" class="btn text apps-box-more secondary" aria-expanded=${all ? "true" : "false"} aria-controls=${listId}
         ...${helpFor("apps.box_models", { scope: box.id })} onClick=${() => setAll(!all)}>${all ? t("ext.apps.box.models_less") : t("ext.apps.box.models_more", { count: rest })}</button>
       <${Help} topic="apps.box_models" compact=${true} scope=${box.id} />`}
     </div>`}
+    ${retired.length > 0 && html`<p class="apps-box-muted apps-box-retired">${t("ext.apps.box.models_retired", { names: retired.join(", ") })}</p>`}
+    ${note && html`<p class="apps-box-muted">${note}</p>`}
     ${defaults && html`<p class="apps-box-muted">${defaults}</p>`}
   </section>`;
 }
@@ -54,7 +68,8 @@ function WayLine({ box, way, step, onService, canOpenApp, openingApp, openNote, 
 }
 
 // `rows` is a Map of row id -> { step(), details() }; `tech` and `setTech` are the one fold of the technical part, which a step may open.
-export function AgentBox({ box, mode, models, defaults, rows, startOpen, tech, setTech, onService,
+// `reader` and `modelsNote`: see modelsView and Models (MOD-T12).
+export function AgentBox({ box, mode, models, defaults, reader = null, modelsNote = "", rows, startOpen, tech, setTech, onService,
                            canOpenApp = false, openingApp = false, openNote = null, onOpenApp = null }) {
   const [moved, setMoved] = useState(null);   // what the person did with the fold; null until they touch it
   const opened = useRef(false);               // a box that asked for something stays open when that is done: it never folds by itself
@@ -62,12 +77,13 @@ export function AgentBox({ box, mode, models, defaults, rows, startOpen, tech, s
   const open = moved === null ? opened.current : moved;
   const bodyId = `apps-box-body-${box.id}`;
   const labels = { [box.chip.status]: box.chip };
+  const view = modelsView({ name: box.name, models, reader });
   return html`<li class="apps-card apps-box" data-agent=${box.id}>
     <div class="apps-box-head">
       <button type="button" class="apps-box-toggle" aria-expanded=${open ? "true" : "false"} aria-controls=${bodyId}
         ...${helpFor("apps.box", { scope: box.id })} onClick=${() => setMoved(!open)}>
         <strong class="apps-card-name">${box.name}</strong>
-        ${!open && html`<span class="apps-box-line">${boxLine(box, models)}</span>`}
+        ${!open && html`<span class="apps-box-line">${boxLine(box, view.items)}</span>`}
       </button>
       <${StatusChip} status=${box.chip.status} labels=${labels} />
       <${Help} topic="apps.box" compact=${true} scope=${box.id} />
@@ -76,7 +92,7 @@ export function AgentBox({ box, mode, models, defaults, rows, startOpen, tech, s
       ${box.quota.length > 0 && html`<div class="apps-box-quota">${box.quota.map((line) => html`<p key=${line} class="apps-box-muted">${line}</p>`)}</div>`}
       ${box.warning && html`<p class="apps-notice" role="status">${box.warning}</p>`}
       ${box.notice && html`<p class="apps-notice apps-box-notice" role="status">${box.notice}</p>`}
-      <${Models} box=${box} models=${models} defaults=${defaults} />
+      <${Models} box=${box} view=${view} note=${modelsNote} defaults=${defaults} onRefresh=${reader?.onRefresh} />
       <section class="apps-box-section" aria-label=${t("ext.apps.box.ways")}>
         <h5 class="apps-box-title">${t("ext.apps.box.ways")}</h5>
         <ul class="apps-box-ways">${box.ways.map((way) => html`<${WayLine} key=${way.id} box=${box} way=${way} onService=${onService}

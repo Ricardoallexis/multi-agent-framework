@@ -22,7 +22,8 @@ import { AgentsSection } from "./add-agent.js";   // EXA-T06
 import { RecipeSection } from "./recipe.js";
 import { DISCOVERY_PATH, isUnanswered } from "./discovery-model.js";
 import { AgentBox } from "./agent-box.js";   // AGE-T01
-import { agentModels, boxItem } from "./agent-box-model.js";
+import { afterReading, agentModels, boxItem } from "./agent-box-model.js";
+import { RENEW_AGAIN_MS, RENEW_TRIES } from "../../js/renewing-read.js";   // MOD-T12
 
 registerHelp(HELP, "apps");
 
@@ -888,6 +889,27 @@ function AgentCard({ box, startOpen, onService, ...shared }) {
   }
   const [questions, setQuestions] = useState([]);   // {row, name} of each open question, in the order they were opened
   const question = questions[questions.length - 1] || null;
+  // MOD-T12: `appModels` has a row for each app the server can ask for its models. An app that is not installed has nothing to read.
+  const { appModels, onModelsRead } = shared;
+  const here = box.items.filter((item) => item.way.kind !== "install");
+  const source = here.find((item) => Object.hasOwn(appModels || {}, item.id))?.id;
+  const entry = source && appModels[source];
+  const [asked, setAsked] = useState(null);   // the last «Refresh»: its `state`, and `readAt` of the list there was
+  async function onRefresh() {
+    const say = (state) => setAsked({ state, readAt: entry.read_at });
+    say("reading");
+    try {
+      const { apps } = await apiPost("/gui/api/connections/models/refresh", shared.token, { app: source });
+      onModelsRead(source, apps[source]);
+      say("answered");
+    } catch (_) {
+      say("failed");
+    }
+  }
+  const newer = asked?.readAt !== entry?.read_at;   // the answer may come before its reading ends
+  const reader = entry && { entry, grouped: source === "antigravity_cli", onRefresh, waits: asked?.state === "reading",
+    failed: asked?.state === "failed" && !newer, updated: asked?.state === "answered" && newer };
+  const modelsNote = !entry && here.some((item) => item.id === "claude_cli") ? t("ext.apps.box.models_families", { app: box.name }) : "";
   const askingOf = (row) => (update) => setQuestions((list) => {
     const mine = list.filter((entry) => entry.row === row).map((entry) => entry.name);
     const next = update(mine);
@@ -896,7 +918,7 @@ function AgentCard({ box, startOpen, onService, ...shared }) {
   });
   const rows = new Map(box.items.map((item) => [item.id, useToolRow({ ...shared, item: boxItem(box, item, question),
     box: { open: tech, setOpen: setTech, onAsking: askingOf(item.id) } })]));
-  return html`<${AgentBox} box=${box} mode=${shared.mode} models=${agentModels(box, shared.composerOptions)}
+  return html`<${AgentBox} box=${box} mode=${shared.mode} models=${agentModels(box, shared.composerOptions)} reader=${reader} modelsNote=${modelsNote}
     defaults=${box.items.map((item) => defaultModelEffort(item, shared.composerOptions)).find(Boolean) || ""}
     rows=${rows} startOpen=${startOpen} tech=${tech} setTech=${setTech} onService=${onService}
     canOpenApp=${Boolean(shared.setupStatus) && shared.allowLaunch && shared.consoleSupported} openingApp=${openingApp} openNote=${openNote} onOpenApp=${onOpenApp} />`;
@@ -1181,6 +1203,24 @@ export function AppsView({ token }) {
   useEffect(() => { loadAll(); }, [token]);
   useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 60000); return () => clearInterval(timer); }, []);
 
+  // MOD-T12: the server may still be reading the models of some app. The page asks again as js/renewing-read.js does, a few times and only
+  // for what is known, and takes nothing but those models. An answer that is lost counts as one more time.
+  const readingModels = Object.values(connections?.app_models || {}).some((entry) => entry?.reading);
+  useEffect(() => {
+    if (!readingModels) return undefined;
+    let on = true, timer = null, left = RENEW_TRIES;
+    const wait = () => { timer = setTimeout(again, RENEW_AGAIN_MS); };
+    async function again() {
+      const answer = await apiGet("/gui/api/connections?cached=1", token).catch(() => null);
+      if (!on) return;
+      left -= 1;
+      setConnections((current) => ({ ...current, app_models: afterReading(current.app_models, answer?.app_models, left === 0) }));
+      if (left > 0) wait();
+    }
+    wait();
+    return () => { on = false; clearTimeout(timer); };
+  }, [token, readingModels]);
+
   // UX-T23: an answer moves the search card and takes its button away. A focus that was lost with it goes to the title of the card.
   useEffect(() => {
     if (answers > 0 && (!document.activeElement || document.activeElement === document.body)) searchTitle.current?.focus();
@@ -1205,7 +1245,12 @@ export function AppsView({ token }) {
     if (saved && Array.isArray(saved.connections)) {
       generation.current += 1;   // UX-T23: these rows are newer than the ones a load may still be waiting for
       // AGE-T01: this answer may come without the table of the apps: the one of the page stays.
-      setConnections((current) => ({ ...current, ...(Array.isArray(saved.agents) ? { agents: saved.agents } : {}), connections: saved.connections }));
+      setConnections((current) => ({
+        ...current,
+        ...(Array.isArray(saved.agents) ? { agents: saved.agents } : {}),
+        ...(saved.app_models ? { app_models: saved.app_models } : {}),
+        connections: saved.connections,
+      }));
       setLoading(false);
       setChecks(null);
     }
@@ -1299,9 +1344,11 @@ export function AppsView({ token }) {
     if (mode !== "simple") setTab(modelGroups.localModels.some((item) => item.id === id) ? "local" : "cloud");
     setGoTo({ id });
   }
+  const handleModelsRead = (id, entry) => setConnections((current) => ({ ...current, app_models: { ...current.app_models, [id]: entry } }));
   const boxes = html`<p class="muted apps-app-and-model">${t("ext.apps.app_and_model")}</p>
     ${view.agents.length > 0 && html`<ul class="apps-boxes">${view.agents.map((box, index) => html`<${AgentCard} key=${box.key} box=${box} mode=${mode}
       startOpen=${calm && index === firstOpen} onService=${goToService} composerOptions=${composerOptions} onEffortChecked=${readOptions}
+      appModels=${connections?.app_models} onModelsRead=${handleModelsRead}
       allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
       onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
       busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>`}`;

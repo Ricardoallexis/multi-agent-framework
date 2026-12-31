@@ -28,6 +28,14 @@ export const HELP = {
       "You choose the model in each chat or office. Nothing changes here."
     ]
   },
+  "apps.box_models_refresh": {
+    "title": "Refresh app models",
+    "hint": "Read again which models this app offers right now.",
+    "more": [
+      "Reads only this app without touching the rest.",
+      "If the reading fails, the saved list stays until another reading succeeds."
+    ]
+  },
   "apps.box_key": {
     "title": "Use it with a key",
     "hint": "Go to the card of this service, where its key is saved.",
