@@ -14,6 +14,7 @@
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPatch } from "./api.js";
 import { registeredViews } from "./extensions.js";
+import { modeKey } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { NEW_SECTION, navigate, routeHref } from "./route.js";
@@ -154,7 +155,7 @@ export function ProjectPage({ token, folderId }) {
           title=${t("shell.folder_more")} aria-haspopup="true" aria-expanded=${menu.open ? "true" : "false"}
           onClick=${() => setMenu((previous) => ({ open: !previous.open, picking: false }))}><span aria-hidden="true">⋯</span></button>
         ${menu.open && html`<div class="project-page-menu" role="group" aria-label=${t("shell.folder_more")}>
-          <p class="muted small">${t("shell.folder_more_note")}</p>
+          <p class="muted small">${t(modeKey("shell.folder_more_note"))}</p>
           <button type="button" class="btn secondary small project-page-link" ...${helpFor("shell.folder_link_board")} disabled=${busy}
             aria-expanded=${menu.picking ? "true" : "false"} onClick=${() => setMenu((previous) => ({ ...previous, picking: !previous.picking }))}>${t("shell.link_board")}</button>
           <${Help} topic="shell.folder_link_board" compact=${true} />

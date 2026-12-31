@@ -226,6 +226,16 @@ export const HELP = {
       "In simple mode, outside Single session, “What this office can do” opens or closes the list of its options."
     ]
   },
+  "chat.office_simple": {
+    "title": "Office",
+    "hint": "Choose an office, one of its areas or who does the work.",
+    "more": [
+      "The picker shows installed offices only. In Single session, options are grouped by area, and I ask for the inputs of the one you choose.",
+      "Who does it is a model, an installed app or you. An option that cannot do it is off and says why.",
+      "When you ask an office to do something, it may prepare a plan.",
+      "In simple mode, outside Single session, “What this office can do” opens or closes the list of its options."
+    ]
+  },
   "chat.office_texts": {
     "title": "Your own texts",
     "hint": "Adds texts of yours to the request, for an app to review.",
@@ -339,6 +349,15 @@ export const HELP = {
       "Opening a thread does not change the run."
     ]
   },
+  "chat.runs_simple": {
+    "title": "Runs to continue",
+    "hint": "Select one to open its conversation and pick up where it stopped.",
+    "more": [
+      "Runs waiting for your action or interrupted runs appear first.",
+      "If there are none, the most recent runs appear.",
+      "Opening a conversation does not change the run."
+    ]
+  },
   "chat.question": {
     "title": "Chat question",
     "hint": "Each question is one workflow input.",
@@ -402,9 +421,26 @@ export const HELP = {
       "Launch creates the run and opens its thread."
     ]
   },
+  "chat.single_task_simple": {
+    "title": "Single-session task",
+    "hint": "Write a task in your own words and review it before launch.",
+    "more": [
+      "The task becomes the only step in the ask_once workflow.",
+      "Review shows the prompt and checks the model without running anything.",
+      "Launch creates the run and opens its conversation."
+    ]
+  },
   "chat.model_picker": {
     "title": "Connected models and apps",
     "hint": "Choose a checked model or app; it applies in Coordinator and in Single session.",
+    "more": [
+      "The list shows when each connection was checked and each app's quota.",
+      "This choice does not launch anything or change the current workflow routing."
+    ]
+  },
+  "chat.model_picker_simple": {
+    "title": "Connected models and apps",
+    "hint": "Choose a checked model or app; it applies to the whole office and to Single session.",
     "more": [
       "The list shows when each connection was checked and each app's quota.",
       "This choice does not launch anything or change the current workflow routing."
@@ -626,9 +662,29 @@ export const HELP = {
       "Remove only takes a folder off this list and never touches its files."
     ]
   },
+  "chat.folder_simple": {
+    "title": "Project folder",
+    "hint": "An app works here, read only until you allow edits; an office and Single session just group the chat.",
+    "more": [
+      "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
+      "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
+      "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
+      "Remove only takes a folder off this list and never touches its files."
+    ]
+  },
   "chat.folder_sessions": {
     "title": "Work in this folder",
     "hint": "Select one to open it: the session of an app opens in Sessions, a run opens its thread.",
+    "more": [
+      "It lists the app sessions that ran in this folder and the framework runs linked to it.",
+      "Only the most recent ones appear here.",
+      "Opening one does not resume or change it.",
+      "“View folder tasks” opens the task groups launched in this folder, to approve their tasks or ask for changes."
+    ]
+  },
+  "chat.folder_sessions_simple": {
+    "title": "Work in this folder",
+    "hint": "Select one to open it: the session of an app opens in Sessions, a run opens its conversation.",
     "more": [
       "It lists the app sessions that ran in this folder and the framework runs linked to it.",
       "Only the most recent ones appear here.",
@@ -729,6 +785,11 @@ export const HELP = {
     "title": "Save plan",
     "hint": "“Save plan” stores it for review. “Cancel” discards it.",
     "more": ["Saving does not approve anything. It opens the plan thread, where you can select “Approve” or “Reject”.", "Missing teams are proposed, not approved, when you save. The thread warns you if you try to approve the plan before the team.", "“Cancel” only closes the draft. It does not save it or remove anything else."]
+  },
+  "chat.plan_save_simple": {
+    "title": "Save plan",
+    "hint": "“Save plan” stores it for review. “Cancel” discards it.",
+    "more": ["Saving does not approve anything. It opens the plan's conversation, where you can select “Approve” or “Reject”.", "Missing teams are proposed, not approved, when you save. The conversation warns you if you try to approve the plan before the team.", "“Cancel” only closes the draft. It does not save it or remove anything else."]
   },
 
   "shell.instance_label": {

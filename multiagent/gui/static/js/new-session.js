@@ -25,7 +25,7 @@ import { isRegisteredView } from "./extensions.js";
 import { Help, helpFor } from "./help.js";
 import { ComposerSendButton } from "./composer-send.js";
 import { ChatQuestions, useChatQuestions } from "./chat-questions.js";
-import { currentMode } from "./gui-mode.js";   // SIM-T03
+import { currentMode, modeKey } from "./gui-mode.js";   // SIM-T03
 import { modeHelpEntry } from "./help-text.js";
 import { ModelPicker } from "./model-picker.js";
 import { EffortControl } from "./effort-control.js";   // UX-T33
@@ -163,7 +163,7 @@ const mergeRoutingPreferences = (automatic, overrides) => {
   return merged;
 };
 
-// UX-T07: in simple mode the chip says «No office», and an office without an area says «<office> · Coordinator»: the office
+// UX-T07: in simple mode the chip says «No office», and an office without an area says «<office> · The whole office»: the office
 // decides the mode, so there is no mode select.
 function OfficeSelector({ offices, officeId, officeArea = null, onSelect }) {
   if (!Array.isArray(offices) || offices.length === 0) return null;
@@ -454,7 +454,7 @@ function RunsList({ runs, inOffice = false }) {
   return html`<div class="ns-suggest">
     <p class="muted">${runs.runs.length === 0
       ? t(inOffice ? "new_session.office_chat_no_runs" : "new_session.no_runs_to_continue")
-      : runs.resumable ? t("new_session.open_run_to_continue") : t("new_session.no_resumable_runs")}</p>
+      : runs.resumable ? t(modeKey("new_session.open_run_to_continue")) : t("new_session.no_resumable_runs")}</p>
     <ul class="ns-run-list">
       ${runs.runs.map((run) => {
         const info = statusInfo(run);
@@ -1044,7 +1044,7 @@ function SessionBox({ task, onTask, onSubmit: submitTask, disabled, label, place
     setMenuOpen(false);
   }, [resetKey]);
   const modeSelect = !simpleBox && html`<div class="ns-box-select ns-mode-select"><label class="sr-only" for="ns-mode-select">${t("new_session.mode")}</label><select id="ns-mode-select" aria-label=${t("new_session.session_mode")} value=${mode} ...${helpFor("chat.session_mode")}
-        onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t("new_session.coordinator_mode")}</option>
+        onChange=${(event) => onMode(event.target.value)}><option value="orchestrator">${t(modeKey("new_session.coordinator_mode"))}</option>
         <option value="single">${t("new_session.single_session")}</option></select><${Help} topic="chat.session_mode" compact=${true} /></div>`;
   return html`<div class="ns-composer-shell" hidden=${hidden}>
     ${folderControl}

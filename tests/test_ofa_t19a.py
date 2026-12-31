@@ -236,7 +236,7 @@ def test_the_app_works_a_reload_still_says_so_and_the_text_comes_once():
     """)
     working = before["working"]
     assert working["bubbles"][0] == "Tú Explica en dos frases qué es un punto de acceso Wi-Fi"
-    assert working["bubbles"][1] == "Coordinación Se lo paso a Redacción clara."
+    assert working["bubbles"][1] == "La oficina Se lo paso a Redacción clara."
     assert working["bubbles"][2].startswith("Redacción clara · Codex Codex está preparando tu texto. Lleva 4")
     assert "Puedes salir y volver" in working["bubbles"][2] and working["buttons"] == ["Cancelar"]
     assert working["placeholder"] == "Responde o pide otra cosa"

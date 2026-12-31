@@ -8,6 +8,7 @@ export default {
   "subagents.waiting_human": "Waiting for a person",
   "subagents.subagent": "Subagent",
   "subagents.thread": "Thread",
+  "subagents.thread_simple": "Conversation",
   "subagents.step": "Step",
   "subagents.agent": "Agent",
   "subagents.unknown_tokens": "tokens: unknown",

@@ -119,7 +119,7 @@ def test_rows_say_the_team_is_missing_and_never_that_the_area_is_free():
           console.log(JSON.stringify(rows.map((row) => [row.title, row.label])));
         """, LANG=language, SCENE=scene(area("menu_area", "menu_area", TEAM, members=[{"id": "menu_writer", "name": "menu_writer"}]),
                                          area("shop", "Compras")))
-    assert out["es"] == [["Coordinación", "Sin trabajo ahora"], ["Menu area", "Falta aprobar su equipo"],
+    assert out["es"] == [["La oficina", "Sin trabajo ahora"], ["Menu area", "Falta aprobar su equipo"],
                          ["Menu writer", "Sin trabajo ahora"], ["Compras", "Sin trabajo ahora"]]
     assert [label for _, label in out["en"]] == ["Not working now", "Its team needs your approval", "Not working now", "Not working now"]
 

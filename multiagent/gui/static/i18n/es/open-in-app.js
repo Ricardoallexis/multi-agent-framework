@@ -18,6 +18,7 @@ export default {
   "open.link.button": "Abrir en {app}",
   "open.link.confirm": "{app} pedirá confirmación antes de abrir la sesión.",
   "open.codex.read_only": "Codex bloquea las escrituras mientras la app tiene el hilo abierto; este visor solo lee, así que no le afecta.",
+  "open.codex.read_only_simple": "Codex bloquea las escrituras mientras la app tiene la conversación abierta; este visor solo lee, así que no le afecta.",
   "open.claude.disabled": "Abrir la app desde el visor está desactivado o no es posible aquí (opción gui_allow_launch, solo Windows).",
   "open.claude.button": "Abrir en Claude",
   "open.claude.confirm_label": "Confirmar la apertura en Claude",
@@ -47,6 +48,15 @@ export default {
       "El botón es un enlace que abre la app de Codex ya instalada; no lanza ningún programa desde aquí.",
       "Si hace falta, Codex pide confirmación antes de abrir la sesión.",
       "Mientras la app tiene el hilo abierto bloquea las escrituras, pero este visor solo lee y no le afecta."
+    ]
+  },
+  "help.open.codex_simple": {
+    "title": "Abrir en Codex",
+    "hint": "Abre esta conversación en la app de Codex mediante un enlace.",
+    "more": [
+      "El botón es un enlace que abre la app de Codex ya instalada; no lanza ningún programa desde aquí.",
+      "Si hace falta, Codex pide confirmación antes de abrir la sesión.",
+      "Mientras la app tiene la conversación abierta bloquea las escrituras, pero este visor solo lee y no le afecta."
     ]
   },
   "help.open.copilot": {

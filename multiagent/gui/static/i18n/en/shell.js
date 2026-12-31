@@ -89,6 +89,7 @@ export default {
   "shell.unlink_board": "Remove the link",
   "shell.folder_more": "More about this folder",
   "shell.folder_more_note": "A linked board shows as «Progress» on this page. The link is saved as this folder's project name, so a Coordinator chat started here uses it as the project name too.",
+  "shell.folder_more_note_simple": "A linked board shows as «Progress» on this page. The link is saved as this folder's project name, so a chat with a whole office started here uses it as the project name too.",
   "shell.folder_pick_board": "Choose a board",
   "shell.folder_no_boards": "There are no boards to link yet.",
   "shell.folder_no_chats": "No chats in this folder yet.",

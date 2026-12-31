@@ -197,7 +197,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
         return ids.length > 0 && ids.every((id) => allElements(root).some((node) => node.id === id));
       }};
       const disabledHelpFound = describedHere(disabledSend);
-      const disabledRecipientShown = disabledComposer.textContent.includes("Para: Coordinador");
+      const disabledRecipientShown = disabledComposer.textContent.includes("Para: la oficina");
       render(null, root);
 
       // 2. Active run with availability policy on posts inbox message as before.
@@ -220,7 +220,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       const activeKind = allElements(root).find((node) => node.id === "thread-inbox-kind");
       const readyKind = Boolean(activeKind) && activeKind.value === "note";
       const activeHelpFound = describedHere(activeSend);
-      const activeRecipientShown = allElements(root).find((node) => hasClass(node, "thread-composer")).textContent.includes("Para: Coordinador");
+      const activeRecipientShown = allElements(root).find((node) => hasClass(node, "thread-composer")).textContent.includes("Para: la oficina");
       activeSend.emit("click", {{ target: activeSend, currentTarget: activeSend }});
       await waitUntil(() => calls.some((c) => c.method === "POST" && c.path === "/gui/api/runs/run-1/messages"), 5000, "inbox post");
       await waitUntil(() => allElements(root).find((node) => node.id === "thread-inbox-text")?.value === "", 5000, "note cleared");
@@ -351,7 +351,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
         waitingVisible,
         rawReasonShown,
         runLaunches: calls.filter((c) => c.method === "POST" && c.path === "/gui/api/runs").length,
-        terminalHasCoordinator: terminalText.includes("To: Coordinator"),
+        terminalHasCoordinator: terminalText.includes("To: the office"),
         terminalHidesIds: !terminalText.includes("run-1") && !terminalText.includes("weekly_menu"),
         prefilled,
         remountedDraft,
@@ -373,7 +373,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
     assert data["labels"] == ["Enviar", "Enviar", "Continue in a new session"]
     assert data["hasHelp"] is True
     assert data["readyKind"] is True
-    assert all("Coordinador" in label for label in data["recipients"])
+    assert all("Para: la oficina" in label for label in data["recipients"])
     assert data["recipientShown"] is False   # the recipient left the top of the box...
     # ...and, like the follow-up and next-boundary sentences, it stays in the box's accessible name.
     assert "Se leerá en la siguiente frontera de trabajo." in data["recipients"][1]

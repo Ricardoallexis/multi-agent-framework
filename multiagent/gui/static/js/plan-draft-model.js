@@ -3,6 +3,7 @@
 // ARR3-T02: pure helpers of the plan draft that «Nueva sesión» shows when a request needs more than one workflow
 // (interpret answers reason "plan_suggested" with a plan_draft, ARR3-T01). No DOM and no network: every text returned is
 // plain text, and the card draws it as text nodes. In simple mode the rows carry descriptions and texts, never workflow ids.
+import { modeKey } from "./gui-mode.js";
 import { t } from "./i18n.js";
 
 export const planSaveLabel = () => t("new_session.save_plan");
@@ -10,7 +11,7 @@ export const planCancelLabel = () => t("new_session.cancel");
 export const PLAN_SAVE_PATH = "/gui/api/new-session/plan/save";
 export const PLAN_SUGGESTED_REASON = "plan_suggested";
 export const planNotice = () => t("new_session.plan_notice");
-export const planSavedNote = () => t("new_session.plan_saved_note");
+export const planSavedNote = () => t(modeKey("new_session.plan_saved_note"));
 export const FALLBACK_TEXT = {
   office_not_normal: "new_session.plan_fallback_office",
   mock: "new_session.plan_fallback_mock",

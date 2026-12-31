@@ -14,6 +14,7 @@
 import { html, useEffect, useLayoutEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "../../js/api.js";
 import { EffortControl } from "../../js/effort-control.js";
+import { modeKey } from "../../js/gui-mode.js";
 import { Help, helpFor } from "../../js/help.js";
 import { currentLanguage, t } from "../../js/i18n.js";
 import { launchWithClick } from "../../js/launch-click.js";
@@ -181,7 +182,7 @@ function Turn({ turn, last, lost = null, turnIndex, locked, onApplied }) {
 
 function Coordinator({ areas }) {
   return html`<div class="offices-create-coordinator">
-    <h5>${t("ext.offices.create.coordinator")}</h5>
+    <h5>${t(modeKey("ext.offices.create.coordinator"))}</h5>
     <p>${t("ext.offices.create.coordinator.does")}</p>
     <dl>
       <dt>${t("ext.offices.create.coordinator.areas")}</dt><dd>${areas}</dd>

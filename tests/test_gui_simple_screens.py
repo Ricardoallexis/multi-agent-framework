@@ -487,7 +487,7 @@ def test_simple_thread_uses_people_and_safe_text_for_unknown_reasons():
     simple = " ".join(card["text"] for card in result["simple"])
     for secret in ("run-secret", "weekly_menu", "draft_menu", "auto", "secret_reason", "Run started", "Step"):
         assert secret not in simple
-    assert "Kitchen" in simple and "Coordinador" in simple
+    assert "Kitchen" in simple and "La oficina" in simple
     advanced = " ".join(card["text"] for card in result["advanced"])
     assert "weekly_menu" in advanced and "draft_menu" in advanced and "secret_reason" in advanced
 

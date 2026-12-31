@@ -267,8 +267,8 @@ def page(body, language="en", options=(OLLAMA_OFF, CLAUDE, CODEX), draft=OFFICE,
 
 @needs_node
 @pytest.mark.parametrize("language,words", [
-    ("es", ["Coordinación", "Recibe tu pedido", "Áreas", "Menu, Shop y News", "No cambió nada.", "Lo que Claude dice que no hizo", "Nueva", "Preparó un borrador"]),
-    ("en", ["Coordination", "Takes your request", "Areas", "Menu, Shop, and News", "Nothing changed.", "What Claude says it did not do", "New", "Prepared a draft"])])
+    ("es", ["La oficina", "Recibe tu pedido", "Áreas", "Menu, Shop y News", "No cambió nada.", "Lo que Claude dice que no hizo", "Nueva", "Preparó un borrador"]),
+    ("en", ["The office", "Takes your request", "Areas", "Menu, Shop, and News", "Nothing changed.", "What Claude says it did not do", "New", "Prepared a draft"])])
 def test_the_conversation_is_first_and_the_live_card_has_the_coordinator_on_top(language, words):
     out = page(r"""
       await drafted18(reply({}, { notes: ["<img src=x onerror=alert(1)>"], limits: ["Menu"] }));
@@ -372,8 +372,8 @@ CARD_READ = r"""
 
 @needs_node
 @pytest.mark.parametrize("language,sentence,labels", [
-    ("es", "4 áreas y un coordinador. Solo contiene instrucciones, sin programas.", ["Instalar oficina", "Probar con datos de ejemplo", "Volver al borrador"]),
-    ("en", "4 areas and a coordinator. It only has instructions, no programs.", ["Install office", "Try with example data", "Back to the draft"])])
+    ("es", "4 áreas, y la oficina reparte tus pedidos. Solo contiene instrucciones, sin programas.", ["Instalar oficina", "Probar con datos de ejemplo", "Volver al borrador"]),
+    ("en", "4 areas, and the office shares out your requests. It only has instructions, no programs.", ["Install office", "Try with example data", "Back to the draft"])])
 def test_a_draft_installs_from_one_sentence_and_one_row(language, sentence, labels):
     out = page(CARD_READ + r"""
       await drafted18(); press(text("create.use")); await settle(); await answer(cfg.card);

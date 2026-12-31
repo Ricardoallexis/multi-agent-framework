@@ -5,6 +5,7 @@
 // do not report prices, so its cost reads «desconocido». A framework run: the workflow engine uses no model and every
 // step is a worker; cost and evidence come from the run telemetry. A number nobody reported is never shown as 0.
 import { html } from "../vendor/htm-preact-standalone.module.js";
+import { modeKey } from "./gui-mode.js";
 import { Help } from "./help.js";
 import { t } from "./i18n.js";
 import { usePanelData } from "./panel-data.js";
@@ -22,7 +23,7 @@ function workersDetail(workers, kind) {
     return parts.join(" · ");
   }
   if (workers.count === 0) return t("panel.no_workers");
-  return workers.count === 1 ? t("panel.one_worker") : workers.count + t("panel.many_workers");
+  return workers.count === 1 ? t(modeKey("panel.one_worker")) : workers.count + t(modeKey("panel.many_workers"));
 }
 
 function Part({ name, detail, value, note }) {
@@ -35,7 +36,7 @@ function Part({ name, detail, value, note }) {
 }
 
 function ModelRow({ entry, run }) {
-  const unit = run ? [t("panel.call_unit"), t("panel.calls_unit")] : [t("panel.worker_unit"), t("panel.workers_unit")];
+  const unit = run ? [t("panel.call_unit"), t("panel.calls_unit")] : [t(modeKey("panel.worker_unit")), t(modeKey("panel.workers_unit"))];
   const detail = [entry.level && t("panel.level") + entry.level, entry.count + " " + unit[entry.count === 1 ? 0 : 1]].filter(Boolean).join(" · ");
   return html`<li class="ctx-row">
     <strong class="ctx-name">${entry.model}</strong><span class="ctx-meta muted small">${detail}</span>

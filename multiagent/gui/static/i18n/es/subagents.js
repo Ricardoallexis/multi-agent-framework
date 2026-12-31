@@ -8,6 +8,7 @@ export default {
   "subagents.waiting_human": "Esperando a una persona",
   "subagents.subagent": "Subagente",
   "subagents.thread": "Hilo",
+  "subagents.thread_simple": "Conversación",
   "subagents.step": "Paso",
   "subagents.agent": "Agente",
   "subagents.unknown_tokens": "tokens: desconocido",
@@ -37,6 +38,7 @@ export default {
   "subagents.open_session": "Abre una sesión para ver sus subagentes.",
 
   "help.subagents.panel": {"title":"Subagentes de la sesión","hint":"Los agentes auxiliares que trabajan o trabajaron para esta sesión.","more":["Reúne los subagentes de Claude, los hilos hijos de Codex, los subagentes de Copilot y los pasos de una ejecución del framework.","De cada uno ves su nombre o descripción, el modelo, el estado, cuándo tuvo actividad y los tokens que usó.","La lista se actualiza sola; si se pierde la conexión en vivo, se vuelve a leer cada diez segundos."]},
+  "help.subagents.panel_simple": {"title":"Subagentes de la sesión","hint":"Los agentes auxiliares que trabajan o trabajaron para esta sesión.","more":["Reúne los subagentes de Claude, las conversaciones que abrió Codex, los subagentes de Copilot y los pasos de una ejecución del framework.","De cada uno ves su nombre o descripción, el modelo, el estado, cuándo tuvo actividad y los tokens que usó.","La lista se actualiza sola; si se pierde la conexión en vivo, se vuelve a leer cada diez segundos."]},
   "help.subagents.refresh": {"title":"Actualizar subagentes","hint":"Vuelve a leer la lista de subagentes ahora mismo.","more":["La lista ya se actualiza sola; el botón sirve para forzar la lectura sin esperar.","No cambia nada en las apps: solo lee sus archivos."]},
   "help.subagents.retry": {"title":"Reintentar la lectura de subagentes","hint":"Vuelve a pedir la lista cuando falló.","more":["Este botón solo aparece si no se pudo leer la lista de subagentes.","Si el fallo continúa, comprueba que el servidor local sigue en marcha y que la sesión está en una carpeta permitida."]},
   "help.subagents.back": {"title":"Volver a la sesión principal","hint":"Regresa a la conversación de la sesión que lanzó este subagente.","more":["Mientras ves la conversación de un subagente, la lista sigue mostrando a sus hermanos.","Este enlace te devuelve a la conversación principal."]},

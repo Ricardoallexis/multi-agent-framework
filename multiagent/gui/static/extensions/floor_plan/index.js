@@ -7,7 +7,7 @@ import { html, useEffect, useMemo, useRef, useState } from "../../vendor/htm-pre
 import { ApiError, apiGet } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
 import { Help, helpFor } from "../../js/help.js";
-import { currentMode, onModeChange } from "../../js/gui-mode.js";
+import { currentMode, modeKey, onModeChange } from "../../js/gui-mode.js";
 import { displayName, duplicateDisplayNames } from "../../js/readable-name.js";
 import { onLanguageChange, t } from "../../js/i18n.js";
 import { officeHref, routeHref } from "../../js/route.js";
@@ -310,14 +310,14 @@ function Plan({ token, officeId }) {
   })}
           ${layout.relations.filter((relation) => layers[relation.layer]).map((relation) => html`<path key=${relation.key}
             class=${"floor-plan-relation is-" + relation.layer} d=${relation.d} marker-end=${ARROW}>
-            <title>${layerLabel(relation.layer)}: ${relation.from === "__coordinator" ? t("ext.floor_plan.coordinator") : names.get(relation.from)} → ${names.get(relation.to)}</title>
+            <title>${layerLabel(relation.layer)}: ${relation.from === "__coordinator" ? t(modeKey("ext.floor_plan.coordinator")) : names.get(relation.from)} → ${names.get(relation.to)}</title>
           </path>`)}
           ${layout.coordinator && html`<g class=${"floor-plan-node is-coordinator is-" + coordinatorState.tone + (selectedKey === "coordinator" ? " is-selected" : "")}
             tabindex="0" role="button" aria-pressed=${selectedKey === "coordinator" ? "true" : "false"}
-            aria-label=${t("ext.floor_plan.selected_coordinator", { state: coordinatorState.text })} ...${helpFor("floor_plan.node")}
+            aria-label=${t(modeKey("ext.floor_plan.selected_coordinator"), { state: coordinatorState.text })} ...${helpFor("floor_plan.node")}
             onClick=${() => choose("coordinator")} onKeyDown=${nodeKeys("coordinator")}>
             <rect class="floor-plan-node-shape" x=${layout.coordinator.x} y=${layout.coordinator.y} width=${layout.coordinator.w} height=${layout.coordinator.h} rx="18" />
-            <text class="floor-plan-node-title" x=${layout.coordinator.x + layout.coordinator.w / 2} y=${layout.coordinator.y + 29} text-anchor="middle">${t("ext.floor_plan.coordinator")}</text>
+            <text class="floor-plan-node-title" x=${layout.coordinator.x + layout.coordinator.w / 2} y=${layout.coordinator.y + 29} text-anchor="middle">${t(modeKey("ext.floor_plan.coordinator"))}</text>
             <text class="floor-plan-node-state" x=${layout.coordinator.x + layout.coordinator.w / 2} y=${layout.coordinator.y + 49} text-anchor="middle">${clip(progress ? coordinatorState.text + " · " + progress : coordinatorState.text, charsFor(layout.coordinator.w - 12))}</text>
           </g>`}
           ${layout.zones.map((zone) => zone.nodes.map((node) => {

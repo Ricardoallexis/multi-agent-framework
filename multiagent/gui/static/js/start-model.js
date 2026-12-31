@@ -10,12 +10,15 @@ import { t, currentLanguage, onLanguageChange } from "./i18n.js";
 
 export const POLL_MS = 4000;   // the same pace as the threads
 export let REAL_MODELS_NOTE = t(modeKey("start.real_models_note"));
-export let TRY_MOCK_NOTE = t("start.try_mock_note");
+export let TRY_MOCK_NOTE = t(modeKey("start.try_mock_note"));
 export let CHECKING_TEXT = t("start.checking");
-onModeChange(() => { REAL_MODELS_NOTE = t(modeKey("start.real_models_note")); });
+onModeChange(() => {
+  REAL_MODELS_NOTE = t(modeKey("start.real_models_note"));
+  TRY_MOCK_NOTE = t(modeKey("start.try_mock_note"));
+});
 onLanguageChange(() => {
   REAL_MODELS_NOTE = t(modeKey("start.real_models_note"));
-  TRY_MOCK_NOTE = t("start.try_mock_note");
+  TRY_MOCK_NOTE = t(modeKey("start.try_mock_note"));
   CHECKING_TEXT = t("start.checking");
 });
 export const START_PATH = "/gui/api/start";

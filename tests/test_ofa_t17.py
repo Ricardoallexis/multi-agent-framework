@@ -269,7 +269,7 @@ def test_writing_and_sending_once_reaches_the_summary_on_a_real_server(real):
     text = "Simplificar un texto para dueños de casas"
     assert out["said"][0] == "> " + text and out["asked"] is False and out["box"] == ""
     assert out["said"][1] == "Se lo paso a Redacción clara, porque se encarga de esto: Simplificar un texto."
-    assert out["said"][2:] == ["Listo para iniciar: Redacción clara."] and out["speaker"] == ["Coordinación"]
+    assert out["said"][2:] == ["Listo para iniciar: Redacción clara."] and out["speaker"] == ["La oficina"]
     assert out["preview"]["inputs"] == {"request": text} and out["preview"]["bundle"] == f"{OFFICE}__redaccion-clara"
     assert "Verás un texto de ejemplo, no una respuesta real." in out["summary"] and "Encargo" not in out["summary"]      # OFA-T19: the request is above, said once
     assert "Redacción clara" in out["title"] and "draft" not in out["title"].lower()

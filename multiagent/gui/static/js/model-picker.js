@@ -3,7 +3,7 @@
 // The selector reads only connection facts. Launching belongs to the session flow.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { helpFor } from "./help.js";
-import { currentMode } from "./gui-mode.js";
+import { currentMode, modeKey } from "./gui-mode.js";
 import { AUTO_EFFORTS, buildModelPicker, orderedPickerGroups, pickerGroups, pickerListKeys } from "./model-picker-model.js";
 import { errorText, fmtDate } from "./text.js";
 import { t } from "./i18n.js";
@@ -106,13 +106,13 @@ export function ModelPicker({ connections, selectedId, onSelect, loading, error,
       }}>
       <div class="ns-picker-menu"><div class="ns-picker-list-col" onKeyDown=${pickerListKeys}>
       ${hasAutoCallbacks && !noConnected && html`<div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong>
-        <small>${t("model_picker.auto_description")}</small></div>
+        <small>${t(modeKey("model_picker.auto_description"))}</small></div>
         ${typeof onAutoChange === "function" && html`<button type="button" class=${"switch" + (auto ? " on" : "")} role="switch"
           aria-checked=${auto ? "true" : "false"} aria-label=${t("model_picker.auto")} ...${helpFor("chat.model_picker")}
           onClick=${() => { setAuto(!auto); onAutoChange(!auto); }}></button>`}</div>`}
       ${auto && hasAutoCallbacks && !noConnected ? html`<div class="ns-auto-on">
         ${typeof onEffortChange === "function" && html`<div><p>${t("model_picker.effort")}</p>
-        <p class="ns-effort-help">${t("new_session.effort_help")}</p>
+        <p class="ns-effort-help">${t(modeKey("new_session.effort_help"))}</p>
         <div class="ns-auto-efforts" role="group" aria-label=${t("model_picker.effort")}>
           ${AUTO_EFFORTS.map((value) => html`<button type="button" key=${value} class=${effort === value ? "active" : ""}
             aria-pressed=${effort === value ? "true" : "false"} onClick=${() => { setEffort(value); onEffortChange(value); }}

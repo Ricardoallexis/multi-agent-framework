@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure helpers of the floor plan (GUI4-T07): texts of states and privacy, the list equivalent of the drawing, and the
 // arithmetic of the view (fit, zoom, pan). No DOM and no network; every text comes through t().
+import { modeKey } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { JOB_LABELS } from "../../js/job-state.js";
 import { displayName, duplicateDisplayNames, isCodeLike } from "../../js/readable-name.js";
@@ -117,8 +118,8 @@ export function describeScene(scene, relations = []) {
     const state = stateInfo(orchestrator.state, orchestrator.job_state).text;
     const progress = planProgress(scene);
     items.push(progress
-      ? t("ext.floor_plan.list.coordinator_plan", { state, progress })
-      : t("ext.floor_plan.list.coordinator", { state }));
+      ? t(modeKey("ext.floor_plan.list.coordinator_plan"), { state, progress })
+      : t(modeKey("ext.floor_plan.list.coordinator"), { state }));
   }
   const { areaLabels, duplicateAreas, memberLabels, duplicateMembers } = sceneLabels(scene);
   const names = new Map();
@@ -158,7 +159,7 @@ export function nodeLabel(member, area) {
 
 export function selectedLine(entry) {
   if (!entry) return "";
-  if (entry.kind === "coordinator") return t("ext.floor_plan.selected_coordinator", { state: entry.state });
+  if (entry.kind === "coordinator") return t(modeKey("ext.floor_plan.selected_coordinator"), { state: entry.state });
   return t("ext.floor_plan.selected", { name: entry.name, area: entry.area, state: entry.state });
 }
 

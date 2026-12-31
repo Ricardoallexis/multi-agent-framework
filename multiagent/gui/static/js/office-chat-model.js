@@ -3,6 +3,7 @@
 // OFA-T17: the chat of an office, without a page: which areas it offers, who takes a request and what the coordinator says.
 // The names come from the office itself, so an office installed long ago reads as well as a new one; the ids stay inside.
 import { appName } from "./app-names.js";
+import { modeKey } from "./gui-mode.js";
 import { t } from "./i18n.js";
 import { groupAgyModels, modelLabel, orderedPickerGroups, pickerGroups, quotaLines, spentChoiceText } from "./model-picker-model.js";
 import { DEFAULT_EFFORT, SOURCE_MODEL, countedWindows, effortLabel, entryKey, executorPanel, matchWorkflows, modelQuota, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, rowForModel, settleChoice, workflowTitle } from "./new-session-model.js";
@@ -389,5 +390,5 @@ export async function allowApps({ officeId, areaId, whole = true, token, post, g
 // The first answer after each message of the person carries who speaks, as in the chat of an app.
 export function officeMessages(messages) {
   return messages.map((message, index) => (message.role === "assistant" && (index === 0 || messages[index - 1].role === "user")
-    ? { ...message, showName: true, appName: t("new_session.office_chat_coordinator") } : message));
+    ? { ...message, showName: true, appName: t(modeKey("new_session.office_chat_coordinator")) } : message));
 }

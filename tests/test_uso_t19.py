@@ -391,7 +391,7 @@ def test_the_control_says_what_the_model_and_the_effort_are():
         # The line of the control, and the help behind its «?»: a phone hides the first one.
         for line in (texts[lang]["new_session.effort_help"], texts[lang]["help.chat.executor_launch"]["more"][1]):
             assert all(word in line for word in words), line
-    assert 't("new_session.effort_help")' in (JS / "effort-control.js").read_text(encoding="utf-8")
+    assert 't(modeKey("new_session.effort_help"))' in (JS / "effort-control.js").read_text(encoding="utf-8")
 
 
 # Every explanation of the effort in `scope`, and whether the first one is above the levels of «Auto».
@@ -408,7 +408,7 @@ def test_the_effort_of_auto_is_explained_once_in_the_menu_of_the_coordinator(mod
       const on = explained(root); click(sw()); await settle();
       console.log(JSON.stringify({ on, off: explained(root).said }));
     """, mode=mode)
-    assert out == {"on": {"said": [catalogs()["en"]["new_session.effort_help"]], "above": True}, "off": []}
+    assert out == {"on": {"said": [catalogs()["en"]["new_session.effort_help" + ("_simple" if mode == "simple" else "")]], "above": True}, "off": []}
 
 
 @needs_node

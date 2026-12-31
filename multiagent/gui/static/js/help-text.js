@@ -7,6 +7,7 @@
 // it without running the browser: double quotes, no trailing commas, no comments, one sentence per line.
 // Each entry is { title, hint, more }: title names the control for screen readers, hint is the visible line and
 // more is the list of sentences that opens with the "?" button. The key is what the view passes to <Help topic=...>.
+// A topic that ends in _simple is the plain twin of another: help.js shows it in simple mode (UX-T42) and no view names it.
 // tests/test_gui_help.py checks that every control of the views has an entry and that the texts stay short.
 import { t } from "./i18n.js";
 import { HELP as SHELL_HELP } from "./help-text-shell.js";

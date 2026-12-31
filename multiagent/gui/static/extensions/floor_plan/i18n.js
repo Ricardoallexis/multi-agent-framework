@@ -27,6 +27,7 @@ const en = {
   "ext.floor_plan.svg_label": "{office} floor plan. Areas: {count}.",
   "ext.floor_plan.list_label": "Floor plan as a list",
   "ext.floor_plan.coordinator": "Coordinator",
+  "ext.floor_plan.coordinator_simple": "The office",
   "ext.floor_plan.coordinator_plan": "{done} of {tasks} tasks",
   "ext.floor_plan.member": "Position",
   "ext.floor_plan.area": "Area",
@@ -50,8 +51,11 @@ const en = {
   "ext.floor_plan.node_label": "{name}, {area}: {state}",
   "ext.floor_plan.selected": "{name} in {area}: {state}",
   "ext.floor_plan.selected_coordinator": "Coordinator: {state}",
+  "ext.floor_plan.selected_coordinator_simple": "The office: {state}",
   "ext.floor_plan.list.coordinator": "Coordinator: {state}.",
+  "ext.floor_plan.list.coordinator_simple": "The office: {state}.",
   "ext.floor_plan.list.coordinator_plan": "Coordinator: {state}, {progress}.",
+  "ext.floor_plan.list.coordinator_plan_simple": "The office: {state}, {progress}.",
   "ext.floor_plan.list.area": "{area}. Privacy: {level}. Status: {state}. {members}",
   "ext.floor_plan.list.positions": "Positions: {list}.",
   "ext.floor_plan.list.no_positions": "No positions.",
@@ -88,6 +92,7 @@ const es = {
   "ext.floor_plan.svg_label": "Plano de {office}. Áreas: {count}.",
   "ext.floor_plan.list_label": "El plano en forma de lista",
   "ext.floor_plan.coordinator": "Coordinador",
+  "ext.floor_plan.coordinator_simple": "La oficina",
   "ext.floor_plan.coordinator_plan": "{done} de {tasks} tareas",
   "ext.floor_plan.member": "Puesto",
   "ext.floor_plan.area": "Área",
@@ -111,8 +116,11 @@ const es = {
   "ext.floor_plan.node_label": "{name}, {area}: {state}",
   "ext.floor_plan.selected": "{name} en {area}: {state}",
   "ext.floor_plan.selected_coordinator": "Coordinador: {state}",
+  "ext.floor_plan.selected_coordinator_simple": "La oficina: {state}",
   "ext.floor_plan.list.coordinator": "Coordinador: {state}.",
+  "ext.floor_plan.list.coordinator_simple": "La oficina: {state}.",
   "ext.floor_plan.list.coordinator_plan": "Coordinador: {state}, {progress}.",
+  "ext.floor_plan.list.coordinator_plan_simple": "La oficina: {state}, {progress}.",
   "ext.floor_plan.list.area": "{area}. Privacidad: {level}. Estado: {state}. {members}",
   "ext.floor_plan.list.positions": "Puestos: {list}.",
   "ext.floor_plan.list.no_positions": "Sin puestos.",
@@ -128,6 +136,15 @@ const es = {
     "hint": "Mira toda la oficina de un vistazo: sus áreas, quién está en cada una y qué hace.",
     "more": [
       "El coordinador está en el centro y cada área es una caja con sus puestos.",
+      "El plano lee la oficina cada pocos segundos y solo la muestra; desde aquí no se cambia nada.",
+      "La misma información está también en una lista para lectores de pantalla."
+    ]
+  },
+  "help.floor_plan.view_simple": {
+    "title": "Plano",
+    "hint": "Mira toda la oficina de un vistazo: sus áreas, quién está en cada una y qué hace.",
+    "more": [
+      "En el centro está «La oficina», que reparte el trabajo, y cada área es una caja con sus puestos.",
       "El plano lee la oficina cada pocos segundos y solo la muestra; desde aquí no se cambia nada.",
       "La misma información está también en una lista para lectores de pantalla."
     ]
@@ -148,6 +165,14 @@ const es = {
       "No se envía nada hasta que pulses enviar."
     ]
   },
+  "help.floor_plan.ask_simple": {
+    "title": "Pedirle un trabajo",
+    "hint": "Abre una conversación con esta oficina.",
+    "more": [
+      "Escribes lo que necesitas y la oficina lo reparte entre sus áreas.",
+      "No se envía nada hasta que pulses enviar."
+    ]
+  },
   "help.floor_plan.zoom": {
     "title": "Zoom",
     "hint": "Acércate, aléjate o vuelve a ver todo.",
@@ -162,6 +187,15 @@ const es = {
     "hint": "Muestra u oculta cada tipo de línea entre áreas.",
     "more": [
       "Las líneas de encargo van del coordinador a cada área.",
+      "Las de traspaso, revisión y pregunta van entre áreas.",
+      "Cada tipo tiene su propio trazo, así no dependes del color."
+    ]
+  },
+  "help.floor_plan.layers_simple": {
+    "title": "Capas",
+    "hint": "Muestra u oculta cada tipo de línea entre áreas.",
+    "more": [
+      "Las líneas de encargo van de la oficina a cada área.",
       "Las de traspaso, revisión y pregunta van entre áreas.",
       "Cada tipo tiene su propio trazo, así no dependes del color."
     ]

@@ -688,7 +688,7 @@ def test_the_chat_of_the_job_names_the_texts_next_to_the_request():
     out = run_chat(WITH_TEXTS + r"""await show(); await has("Punto de acceso"); done({ bubbles: bubbles() });""",
                    server={"texts": [TEXT], "reason": "review"})
     assert out["bubbles"][0].startswith("Tú Explica") and out["bubbles"][1] == "Tú Con tu pedido van: carta.txt, precios.csv"
-    assert out["bubbles"][2] == "Coordinación Se lo paso a Redacción clara."
+    assert out["bubbles"][2] == "La oficina Se lo paso a Redacción clara."
     out = run_chat(r"""await show(); await has("Punto de acceso"); done({ text: read() });""", server={"texts": [TEXT], "reason": "review"})
     assert "Con tu pedido van" not in out["text"]
 

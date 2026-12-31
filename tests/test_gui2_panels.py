@@ -542,7 +542,7 @@ def test_new_code_has_no_html_injection_eval_inline_handlers_or_remote_code(name
 
 
 def test_the_new_code_depends_only_on_shared_helpers_never_on_the_views():
-    allowed = {"api.js", "help.js", "text.js", *NEW_JS}
+    allowed = {"api.js", "gui-mode.js", "help.js", "text.js", *NEW_JS}     # gui-mode.js: UX-T42, the plain words of simple mode
     for name in NEW_JS:
         imported = set(re.findall(r'from "\./([a-z-]+\.js)"', read(name)))
         assert imported <= allowed, (name, imported - allowed)

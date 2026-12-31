@@ -1,6 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Texts and formatters of the subagents panel. The server sends codes and facts; the wording lives here.
+import { modeKey } from "./gui-mode.js";
 import { relativeTime, sourceLabel, warningText } from "./session-text.js";
 import { t, currentLanguage, onLanguageChange } from "./i18n.js";
 import { labelEntry, labelSet, legacyInfo } from "./ui/labels.js";
@@ -31,7 +32,7 @@ export function childLabels(child) {
   return { [child.status]: { ...entry, text: t(NOTES[child.note]), explanation: entry.explanation } };
 }
 
-const KIND_NAME = { subagent: "subagents.subagent", thread: "subagents.thread", step: "subagents.step" };
+const KIND_NAME = { subagent: () => t("subagents.subagent"), thread: () => t(modeKey("subagents.thread")), step: () => t("subagents.step") };
 
 function shortId(child) {
   const tail = String(child.id).split(/[:#]/).pop() || "";
@@ -42,7 +43,7 @@ function shortId(child) {
 export function childTitle(child) {
   if (child.label) return child.label;
   if (child.name) return child.name;
-  return (KIND_NAME[child.kind] ? t(KIND_NAME[child.kind]) : t("subagents.agent")) + " " + shortId(child);
+  return (KIND_NAME[child.kind] ? KIND_NAME[child.kind]() : t("subagents.agent")) + " " + shortId(child);
 }
 
 // Two letters for the avatar: the initials of the title, or the app's own when there is nothing to take them from.

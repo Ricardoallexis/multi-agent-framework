@@ -89,6 +89,7 @@ export default {
   "shell.unlink_board": "Quitar el vínculo",
   "shell.folder_more": "Más sobre esta carpeta",
   "shell.folder_more_note": "Un tablero vinculado sale como «Avance» en esta página. El vínculo se guarda como el nombre de proyecto de esta carpeta, así que un chat del Coordinador que empieces aquí también lo usa como nombre del proyecto.",
+  "shell.folder_more_note_simple": "Un tablero vinculado sale como «Avance» en esta página. El vínculo se guarda como el nombre de proyecto de esta carpeta, así que un chat con toda una oficina que empieces aquí también lo usa como nombre del proyecto.",
   "shell.folder_pick_board": "Elige un tablero",
   "shell.folder_no_boards": "Todavía no hay tableros que vincular.",
   "shell.folder_no_chats": "Todavía no hay chats en esta carpeta.",
@@ -340,6 +341,16 @@ export default {
       "En modo simple, fuera de Sesión única, «Lo que sabe hacer la oficina» abre o cierra la lista de sus opciones."
     ]
   },
+  "help.chat.office_simple": {
+    "title": "Oficina",
+    "hint": "Elige la oficina, una de sus áreas o quién hace el trabajo.",
+    "more": [
+      "El selector muestra solo las oficinas instaladas. En Sesión única, las opciones salen agrupadas por área, y te pregunto los datos de la que elijas.",
+      "Lo hace un modelo, una app instalada o tú. Una opción que no puede hacerlo sale apagada y dice por qué.",
+      "Cuando le pides algo a la oficina, puede preparar un plan.",
+      "En modo simple, fuera de Sesión única, «Lo que sabe hacer la oficina» abre o cierra la lista de sus opciones."
+    ]
+  },
   "help.chat.office_texts": {
     "title": "Tus propios textos",
     "hint": "Agrega textos tuyos al pedido, para que una app los revise.",
@@ -453,6 +464,15 @@ export default {
       "Abrir el hilo no modifica la ejecución."
     ]
   },
+  "help.chat.runs_simple": {
+    "title": "Ejecuciones para continuar",
+    "hint": "Pulsa una para abrir su conversación y seguir donde quedó.",
+    "more": [
+      "Primero aparecen las que esperan una acción tuya o se interrumpieron.",
+      "Si no hay ninguna, se muestran las más recientes.",
+      "Abrir la conversación no modifica la ejecución."
+    ]
+  },
   "help.chat.question": {
     "title": "Pregunta del chat",
     "hint": "Cada pregunta corresponde a una entrada del workflow.",
@@ -516,9 +536,26 @@ export default {
       "Lanzar crea la ejecución y abre su hilo."
     ]
   },
+  "help.chat.single_task_simple": {
+    "title": "Tarea de sesión única",
+    "hint": "Escribe una tarea de texto libre y revísala antes de lanzar.",
+    "more": [
+      "La tarea pasa al único paso del workflow ask_once.",
+      "Revisar muestra el prompt y comprueba el modelo sin ejecutar nada.",
+      "Lanzar crea la ejecución y abre su conversación."
+    ]
+  },
   "help.chat.model_picker": {
     "title": "Modelos y apps conectados",
     "hint": "Elige un modelo o una app ya comprobados; vale para Coordinador y para Sesión única.",
+    "more": [
+      "La lista muestra cuándo se comprobó cada conexión y la cuota de cada app.",
+      "Esta elección no lanza nada ni cambia el enrutamiento del workflow actual."
+    ]
+  },
+  "help.chat.model_picker_simple": {
+    "title": "Modelos y apps conectados",
+    "hint": "Elige un modelo o una app ya comprobados; vale para toda la oficina y para Sesión única.",
     "more": [
       "La lista muestra cuándo se comprobó cada conexión y la cuota de cada app.",
       "Esta elección no lanza nada ni cambia el enrutamiento del workflow actual."
@@ -767,9 +804,29 @@ export default {
       "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
     ]
   },
+  "help.chat.folder_simple": {
+    "title": "Carpeta del proyecto",
+    "hint": "Aquí trabaja una app (solo lee si no permites editar); una oficina y Sesión única solo agrupan la charla.",
+    "more": [
+      "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
+      "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
+      "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
+      "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
+    ]
+  },
   "help.chat.folder_sessions": {
     "title": "Lo hecho en esta carpeta",
     "hint": "Pulsa una para abrirla: la sesión de una app se abre en Sesiones y una ejecución, en su hilo.",
+    "more": [
+      "Muestra las sesiones de apps que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
+      "Aquí solo aparecen las más recientes.",
+      "Abrirla no la retoma ni la cambia.",
+      "«Ver tareas de la carpeta» abre los grupos de tareas lanzados en esta carpeta, para aprobar sus tareas o pedir cambios."
+    ]
+  },
+  "help.chat.folder_sessions_simple": {
+    "title": "Lo hecho en esta carpeta",
+    "hint": "Pulsa una para abrirla: la sesión de una app se abre en Sesiones y una ejecución, en su conversación.",
     "more": [
       "Muestra las sesiones de apps que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
       "Aquí solo aparecen las más recientes.",
@@ -893,6 +950,15 @@ export default {
     "more": [
       "Guardar no aprueba nada: abre el hilo del plan, donde están «Aprobar» y «Rechazar».",
       "Cuando guardas, los equipos que faltan quedan propuestos, no aprobados. Aprobar el plan antes que el equipo da un aviso en el hilo.",
+      "«Cancelar» solo cierra el borrador: no se guarda ni se pierde nada más."
+    ]
+  },
+  "help.chat.plan_save_simple": {
+    "title": "Guardar el plan",
+    "hint": "«Guardar el plan» lo guarda para que lo revises. «Cancelar» lo descarta.",
+    "more": [
+      "Guardar no aprueba nada: abre la conversación del plan, donde están «Aprobar» y «Rechazar».",
+      "Cuando guardas, los equipos que faltan quedan propuestos, no aprobados. Aprobar el plan antes que el equipo da un aviso en la conversación.",
       "«Cancelar» solo cierra el borrador: no se guarda ni se pierde nada más."
     ]
   },

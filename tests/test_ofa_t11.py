@@ -520,7 +520,8 @@ def test_the_texts_exist_in_both_languages_and_use_the_words_of_the_glossary():
     shared = [STATIC_DIR / "js" / name for name in ("who-prepares.js", "who-prepares-model.js")]           # PRY-T17: the chooser moved there
     code = "".join(path.read_text(encoding="utf-8") for path in [*(EXT / name for name in ("create.js", "create-model.js", "import.js", "index.js")), *shared])
     used = set(re.findall(r'"(ext\.offices\.[a-z0-9_.]*[a-z0-9])"', code))
-    assert {key for key in used if key.startswith("ext.offices.create.")} == set(english)
+    twins = {"ext.offices.create.coordinator_simple"}                   # UX-T42: `modeKey` chooses it from the key without «_simple»
+    assert {key for key in used if key.startswith("ext.offices.create.")} | twins == set(english)
     assert not [key for key in used if f'"{key}":' not in en]
 
 

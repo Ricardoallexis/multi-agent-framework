@@ -18,6 +18,7 @@ export default {
   "open.link.button": "Open in {app}",
   "open.link.confirm": "{app} will ask before opening the session.",
   "open.codex.read_only": "Codex blocks writes while the app has the thread open. This viewer only reads, so it is not affected.",
+  "open.codex.read_only_simple": "Codex blocks writes while the app has the conversation open. This viewer only reads, so it is not affected.",
   "open.claude.disabled": "Opening the app from this viewer is disabled or unavailable here (gui_allow_launch option, Windows only).",
   "open.claude.button": "Open in Claude",
   "open.claude.confirm_label": "Confirm opening in Claude",

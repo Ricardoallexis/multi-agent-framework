@@ -294,6 +294,14 @@ export default {
       "Conserva la ejecución actual sin crear otra nueva."
     ]
   },
+  "help.run.open_chat_simple": {
+    "title": "Abrir en el chat",
+    "hint": "Abre esta ejecución como conversación en la vista de chat.",
+    "more": [
+      "Muestra los pasos y las decisiones pendientes en orden.",
+      "Conserva la ejecución actual sin crear otra nueva."
+    ]
+  },
   "help.human.bar_focus": {
     "title": "Ir a las acciones",
     "hint": "Desplaza la vista hasta la tarjeta de acciones humanas.",
@@ -619,8 +627,18 @@ export default {
     "hint": "Muestra los pasos y las decisiones de esta ejecución.",
     "more": ["El hilo se actualiza cada pocos segundos mientras esta vista está abierta.", "Las decisiones aparecen en la parada actual."]
   },
+  "help.thread.section_simple": {
+    "title": "Conversación de la ejecución",
+    "hint": "Muestra los pasos y las decisiones de esta ejecución.",
+    "more": ["La conversación se actualiza cada pocos segundos mientras esta vista está abierta.", "Las decisiones aparecen en la parada actual."]
+  },
   "help.thread.refresh": {
     "title": "Actualizar hilo",
+    "hint": "Vuelve a leer todos los mensajes de esta ejecución.",
+    "more": ["Úsalo si quieres comprobar el estado ahora.", "No cambia la ejecución."]
+  },
+  "help.thread.refresh_simple": {
+    "title": "Actualizar conversación",
     "hint": "Vuelve a leer todos los mensajes de esta ejecución.",
     "more": ["Úsalo si quieres comprobar el estado ahora.", "No cambia la ejecución."]
   },
@@ -628,6 +646,11 @@ export default {
     "title": "Ver detalle de la ejecución",
     "hint": "Abre el detalle completo en Ejecuciones.",
     "more": ["Allí puedes revisar resultados y acciones que este hilo no muestra.", "El enlace conserva la ejecución elegida."]
+  },
+  "help.thread.detail_simple": {
+    "title": "Ver detalle de la ejecución",
+    "hint": "Abre el detalle completo en Ejecuciones.",
+    "more": ["Allí puedes revisar resultados y acciones que esta conversación no muestra.", "El enlace conserva la ejecución elegida."]
   },
   "help.thread.related": {
     "title": "Abrir elemento relacionado",
@@ -668,6 +691,11 @@ export default {
     "title": "Confirmar decisión",
     "hint": "Envía la decisión o vuelve sin cambiar la ejecución.",
     "more": ["Comprueba el resultado y las indicaciones antes de enviar.", "El hilo se vuelve a leer tras la acción."]
+  },
+  "help.thread.confirm_simple": {
+    "title": "Confirmar decisión",
+    "hint": "Envía la decisión o vuelve sin cambiar la ejecución.",
+    "more": ["Comprueba el resultado y las indicaciones antes de enviar.", "La conversación se vuelve a leer tras la acción."]
   },
   "help.thread.output": {
     "title": "Salida para revisar",
@@ -820,6 +848,14 @@ export default {
       "Abrir Apps y modelos sale de este hilo sin modificar la ejecución."
     ]
   },
+  "help.inbox.apps_simple": {
+    "title": "Abrir Apps y modelos",
+    "hint": "Abre Apps y modelos para revisar conexiones y disponibilidad.",
+    "more": [
+      "Las ejecuciones activas no reciben mensajes mientras están apagados los mensajes para ejecuciones activas.",
+      "Abrir Apps y modelos sale de esta conversación sin modificar la ejecución."
+    ]
+  },
   "help.inbox.follow_up": {
     "title": "Mensaje de seguimiento",
     "hint": "Escribe lo que quieres hacer después en una sesión nueva.",
@@ -833,6 +869,14 @@ export default {
     "hint": "Lleva este texto y el proyecto a Nuevo chat sin lanzar nada todavía.",
     "more": [
       "Nada empieza de forma automática al salir de este hilo.",
+      "Revisas los datos y confirmas antes de lanzar la nueva ejecución."
+    ]
+  },
+  "help.inbox.follow_up_send_simple": {
+    "title": "Seguir en nueva sesión",
+    "hint": "Lleva este texto y el proyecto a Nuevo chat sin lanzar nada todavía.",
+    "more": [
+      "Nada empieza de forma automática al salir de esta conversación.",
       "Revisas los datos y confirmas antes de lanzar la nueva ejecución."
     ]
   },

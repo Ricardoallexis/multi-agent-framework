@@ -114,7 +114,7 @@ def test_other_step_actions_are_links():
     out = run_node(SETUP + "console.log(JSON.stringify(startRows(%s)));" % json.dumps(status(done=["install"])))
     by_id = {row["id"]: row for row in out}
     assert by_id["try_mock"]["actions"] == [{"kind": "link", "label": "Hacer una prueba", "href": "#new"}]
-    assert by_id["try_mock"]["note"] == "Cuando termine, verás el documento en el hilo"
+    assert by_id["try_mock"]["note"] == "Cuando termine, verás el documento en la conversación"
     assert by_id["connect"]["actions"] == [{"kind": "link", "label": "Conectar una app", "href": "#apps"}]
     assert by_id["activate"]["actions"] == [{"kind": "link", "label": "Activar una app", "href": "#apps"}]
     assert [a["kind"] for a in by_id["real_run"]["actions"]] == ["link"]     # no offer_real: only the link

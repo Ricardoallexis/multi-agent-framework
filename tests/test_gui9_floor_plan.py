@@ -321,11 +321,11 @@ def test_the_list_equivalent_names_every_area_position_and_relation_in_both_lang
     for name in ("Sales", "Stock", "Support", "Shipping", "Agent One", "Person Two", "Agent Three", "Agent Four", "Agent Five",
                  "Agent Six", "Person Seven"):
         assert name in joined, name
-    assert en["list"][0] == "Coordinator: In progress, 2 of 3 tasks."
+    assert en["list"][0] == "The office: In progress, 2 of 3 tasks."
     assert "Handoff: Sales to Stock." in joined and "Question: Support to Sales." in joined
     assert en["node"] == "Agent One, Sales: Waiting for your review" and en["label"] == "Example Office floor plan. Areas: 4."
     assert en["privacy"] == ["Privacy: Normal", "Privacy: Local only", "Privacy: Normal", "Privacy: Sensitive"]
-    assert es["list"][0] == "Coordinador: En curso, 2 de 3 tareas."
+    assert es["list"][0] == "La oficina: En curso, 2 de 3 tareas."
     assert "Traspaso: de Sales a Stock." in "\n".join(es["list"])
     assert es["node"] == "Agent One, Sales: Espera tu revisión"
     assert es["privacy"][1] == "Privacidad: Solo en este equipo" and es["label"] == "Plano de Example Office. Áreas: 4."

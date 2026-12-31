@@ -6,6 +6,7 @@
 // rejecting use the plan-proposal routes with the revision the page shows as expected_revision.
 import { html, useEffect, useRef, useState } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost } from "./api.js";
+import { modeKey } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { Confirm } from "./human-actions.js";
 import { errorText } from "./text.js";
@@ -195,7 +196,7 @@ export function PlanThread({ token, proposalId }) {
     return () => { ticket.current += 1; clearInterval(timer); };
   }, [proposalId, token]);
   const bar = planBar(state.entries);   // AVZ-T04: from the thread the 4 s read already brings
-  return html`<section class="ns thread-view" aria-label=${t("plans.thread.threadLabel")}>
+  return html`<section class="ns thread-view" aria-label=${t(modeKey("plans.thread.threadLabel"))}>
     <div class="thread-head"><h3>${t("plans.thread.proposal")}</h3><span class="muted">${proposalId}</span>
       <button type="button" class="btn secondary" ...${helpFor("plan_card.refresh")} onClick=${load}>${t("plans.thread.refresh")}</button>
       <${Help} topic="plan_card.refresh" compact=${true} /></div>

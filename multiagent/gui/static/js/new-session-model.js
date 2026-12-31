@@ -1234,18 +1234,28 @@ export function executorOutcomeText(outcome) {
 // GUI5-T27: «New session» as the start screen to resume a folder. The modes a folder remembers; anything else is not a mode.
 export const FOLDER_MODES = ["orchestrator", "single", "single-executor"];
 const FOLDER_MODE_KEYS = {
-  orchestrator: "new_session.coordinator_mode",
   single: "new_session.single_session",
   "single-executor": "new_session.single_executor_session",
 };
+
+// UX-T42: simple mode has no «Coordinator»: with an office it is the whole office, and without one the page goes on as the chat with an app.
+// An office that is not in the list (not read yet, or no longer installed) says nothing: which of the two it will be is not known.
+// A folder last used with one area says only the name of the office: that chat was not with the whole office.
+function folderModeText(folder, simple, office) {
+  if (folder?.mode === "orchestrator") {
+    if (!simple || (office && !folder.area_id)) return t(simple ? "new_session.coordinator_mode_simple" : "new_session.coordinator_mode");
+    return folder.office_id ? "" : t("new_session.single_executor_session");
+  }
+  const key = FOLDER_MODE_KEYS[folder?.mode];
+  return key ? t(key) : "";
+}
 
 // The line under a recent folder: its last office (by name; an id only in advanced mode, never in simple) and its last mode.
 export function folderContextText(folder, offices = [], simple = true) {
   const office = (Array.isArray(offices) ? offices : []).find((item) => item?.id === folder?.office_id);
   const officeText = office ? office.name || (simple ? t("new_session.unnamed_office") : office.id)
     : folder?.office_id && !simple ? folder.office_id : "";
-  const modeKey = FOLDER_MODE_KEYS[folder?.mode];
-  return [officeText, modeKey ? t(modeKey) : ""].filter(Boolean).join(" · ");
+  return [officeText, folderModeText(folder, simple, office)].filter(Boolean).join(" · ");
 }
 
 // What one click on a recent folder brings back. An office that is no longer installed is dropped (offices === null: the list

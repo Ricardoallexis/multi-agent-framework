@@ -4,7 +4,7 @@
 // navigates and explains: entries are screens, offices, areas, projects, sessions, runs, actions, or help text. Nothing approves,
 // allows, launches, or talks to the server.
 import { matches as itemMatches } from "./sidebar-model.js";
-import { visibleIn } from "./gui-mode.js";
+import { currentMode, visibleIn } from "./gui-mode.js";
 import { t } from "./i18n.js";
 
 export const MAX_RESULTS = 30;
@@ -183,10 +183,14 @@ export function groupPaletteResults(results) {
   return groups;
 }
 
-// The help texts: a title, a hint and an explanation, shown as text.
-export function helpEntries(help) {
-  return Object.entries(help || {})
-    .map(([key, entry]) => [key, t("help." + key) === "help." + key ? entry : t("help." + key)])
+// The help texts: a title, a hint and an explanation, shown as text. UX-T42: in simple mode a topic says what its plain twin says
+// (`<topic>_simple`, as in help.js); the twin is never an entry of its own.
+export function helpEntries(help, mode = currentMode()) {
+  const topics = help || {};
+  const textOf = (key) => (t("help." + key) === "help." + key ? topics[key] : t("help." + key));
+  return Object.keys(topics)
+    .filter((key) => !key.endsWith("_simple"))
+    .map((key) => [key, (mode === "simple" && textOf(key + "_simple")) || textOf(key)])
     .filter(([, entry]) => entry && typeof entry.title === "string")
     .map(([key, entry]) => ({
       key: "help:" + key, kind: "help", label: entry.title, route: null, hint: entry.hint || "",

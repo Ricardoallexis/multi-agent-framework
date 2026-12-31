@@ -1,6 +1,7 @@
 // Copyright 2026 Ricardoallexis and contributors
 // SPDX-License-Identifier: Apache-2.0
 // Pure view data helpers for importing and exporting Offices; no DOM or network.
+import { modeKey } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { coverageText, declarationName, displayName, joinNames } from "./model.js";
 
@@ -164,7 +165,7 @@ export function plainCard(view, { draft = false } = {}) {
   const unset = view.areas.filter((area) => area.level === t("ext.offices.level.none"));
   const special = view.areas.filter((area) => area.level !== t("ext.offices.level.normal") && !unset.includes(area));
   return {
-    text: t(draft ? "ext.offices.import.plain.with_coordinator" : "ext.offices.import.plain.without_coordinator", { areas }),
+    text: draft ? t(modeKey("ext.offices.import.plain.with_coordinator"), { areas }) : t("ext.offices.import.plain.without_coordinator", { areas }),
     areas: view.areas.map((area) => area.name).join(" · "),
     touches: special.length ? t("ext.offices.import.summary.data") + ": " + joinNames(special.map((area) => withDetail(area.name, [area.level]))) : "",
     noLevel: unset.length ? t("ext.offices.import.plain.no_level", { areas: joinNames(unset.map((area) => area.name)) }) : "",

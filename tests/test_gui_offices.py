@@ -200,7 +200,7 @@ def test_office_rows_from_a_scene():
     """)
     assert out == {
         "rows": [
-            ["orchestrator", "Coordinación", "Sin trabajo ahora", "", ""],
+            ["orchestrator", "La oficina", "Sin trabajo ahora", "", ""],
             ["area", "Área uno", "Sin trabajo ahora", "", "Lo puedes cubrir con A o con B"],
             ["member", "local_default", "Sin trabajo ahora", "Modelo: local_default", ""],
             ["area", "Área dos", "Sin trabajo ahora", "", "Te falta un agente que pueda trabajar con archivos"],

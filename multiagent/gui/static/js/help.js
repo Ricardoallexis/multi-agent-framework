@@ -7,6 +7,7 @@
 // A control that deliberately has no help says why with data-help-exempt (see tests/test_gui_help.py).
 import { html, useState } from "../vendor/htm-preact-standalone.module.js";
 import { registeredHelp } from "./extensions.js";
+import { currentMode } from "./gui-mode.js";
 import { localizedHelp } from "./help-text.js";
 import { t } from "./i18n.js";
 import { readHelpMode } from "./shell-state.js";
@@ -22,13 +23,18 @@ export function helpFor(topic, { also = "", scope = "" } = {}) {
   return { "aria-describedby": [helpHintId(topic, scope), also].filter(Boolean).join(" ") };
 }
 
+// UX-T42: a topic may have a plain twin for simple mode, `<topic>_simple`. It is chosen here and nowhere else: who draws a control names its
+// topic, and the ids are the ones of the topic in both modes.
+const helpOf = (topic) => localizedHelp(topic) || registeredHelp(topic);
+const helpOfMode = (topic) => (currentMode() === "simple" && helpOf(topic + "_simple")) || helpOf(topic);
+
 // topic: key of HELP; entry: a full { title, hint, more } for helps built from data (workflow inputs, execution mode);
 // hint: replaces the visible line; compact: only the "?" shows until it is opened (small buttons);
 // scope: makes the ids unique when the same topic appears more than once on the page;
 // always: the block stays visible when help mode is off (GUI3-T02), for the help of a screen title that does not follow the <h2>.
 export function Help({ topic, entry = null, hint = null, compact = false, scope = "", always = false }) {
   const [open, setOpen] = useState(false);
-  const data = entry || localizedHelp(topic) || registeredHelp(topic);
+  const data = entry || helpOfMode(topic);
   if (!data) return null;
   const id = baseId(topic, scope);
   const sentences = Array.isArray(data.more) ? data.more : [data.more];

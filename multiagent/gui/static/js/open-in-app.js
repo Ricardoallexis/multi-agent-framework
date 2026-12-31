@@ -6,6 +6,7 @@
 // of its own source (the identifier is a UUID); titles, folders and every other field never build a link.
 import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { apiGet, apiPost } from "./api.js";
+import { modeKey } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import { errorText } from "./text.js";
@@ -83,7 +84,7 @@ function LinkOpen({ summary, url }) {
     <ul class="open-notes note small">
       ${asks && html`<li>${t("open.link.confirm", { app: app.label })}</li>`}
       ${summary.source === "copilot" && html`<li>${NOTE_REOPEN(app.label)}</li>`}
-      ${summary.source === "codex" && html`<li>${t("open.codex.read_only")}</li>`}
+      ${summary.source === "codex" && html`<li>${t(modeKey("open.codex.read_only"))}</li>`}
     </ul>
   </div>`;
 }

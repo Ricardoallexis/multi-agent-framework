@@ -5,6 +5,7 @@
 // OFA-T19: the menu of who does the work (in the row of the box where the model goes) and what the summary asks before it starts.
 import { html } from "../vendor/htm-preact-standalone.module.js";
 import { EffortControl } from "./effort-control.js";
+import { modeKey } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { AUTO_EFFORTS, modelLabel, pickerListKeys } from "./model-picker-model.js";
 import { folderErrorText } from "./new-session-model.js";
@@ -30,7 +31,7 @@ export function OfficeHeader({ name, where = "", mock = false, children = null }
 export function OfficeAreas({ choices, chosen = "", welcome = false, disabled = false, onPick }) {
   return html`<section id=${AREAS_ID} class=${"ns-office-areas" + (welcome ? " ns-office-welcome" : "")} aria-label=${t("new_session.office_workflows_aria")}>
     ${welcome && html`<h2 class="ns-need-title">${t("new_session.office_chat_need")}</h2>
-      ${new Set(choices.map((choice) => choice.area)).size > 1 && html`<p class="ns-need-hint">${t("new_session.office_chat_need_hint")}</p>`}`}
+      ${new Set(choices.map((choice) => choice.area)).size > 1 && html`<p class="ns-need-hint">${t(modeKey("new_session.office_chat_need_hint"))}</p>`}`}
     <div class="ns-area-grid">
       ${choices.map((choice) => html`<button key=${choice.key} type="button" class="ns-area" disabled=${disabled}
         aria-pressed=${choice.key === chosen ? "true" : "false"} ...${helpFor("chat.office", { scope: "office-areas" })}
@@ -92,10 +93,10 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
     ${app && chosen.usable && !app.panel.gone && html`<${EffortControl} id="ns-who-effort" efforts=${app.panel.efforts} note=${app.panel.note} disabled=${disabled}
       help=${helpFor("chat.office", { scope: "office-who" })} onChoose=${onEffort} />`}
     ${auto && who?.id === MODEL_ROW && html`<div class="ns-who-auto">
-      <div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong><small>${t("model_picker.auto_description")}</small></div>
+      <div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong><small>${t(modeKey("model_picker.auto_description"))}</small></div>
         <button type="button" class=${"switch" + (auto.on ? " on" : "")} role="switch" aria-checked=${auto.on ? "true" : "false"} disabled=${disabled}
           aria-label=${t("model_picker.auto")} ...${helpFor("chat.office", { scope: "office-who" })} onClick=${() => auto.onAuto(!auto.on)}></button></div>
-      ${auto.on && html`<p class="ns-effort-help">${t("new_session.effort_help")}</p>
+      ${auto.on && html`<p class="ns-effort-help">${t(modeKey("new_session.effort_help"))}</p>
       <div class="ns-auto-efforts" role="group" aria-label=${t("model_picker.effort")}>
         ${AUTO_EFFORTS.map((value) => html`<button key=${value} type="button" class=${auto.effort === value ? "active" : ""} disabled=${disabled}
           aria-pressed=${auto.effort === value ? "true" : "false"} ...${helpFor("chat.office", { scope: "office-who" })}

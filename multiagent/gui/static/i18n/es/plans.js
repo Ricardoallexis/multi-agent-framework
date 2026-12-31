@@ -172,6 +172,7 @@ export default {
   "plans.thread.advanceExplanation": "Las tareas terminadas pasan a revisión y las que están listas arrancan en tu nombre.",
   "plans.thread.teamMissing": "Falta el equipo",
   "plans.thread.threadLabel": "Hilo de una propuesta de plan",
+  "plans.thread.threadLabel_simple": "Conversación sobre una propuesta de plan",
   "plans.thread.proposal": "Propuesta de plan",
   "plans.thread.refresh": "Actualizar",
   "plans.thread.readProposalError": "No se pudo leer la propuesta",

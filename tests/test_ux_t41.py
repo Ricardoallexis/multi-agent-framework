@@ -122,7 +122,7 @@ ENDED = r"""
         render(null, root);
         return seen;
       };
-      const out = { ended: await read("run-1"), gone: await read("run-gone"), retry: t("thread.refresh.error_simple"), refresh: t("thread.refresh") };
+      const out = { ended: await read("run-1"), gone: await read("run-gone"), retry: t("thread.refresh.error_simple"), refresh: t("thread.refresh_simple") };
       process.stdout.write(JSON.stringify(out) + "\n", () => process.exit(0));
 """
 

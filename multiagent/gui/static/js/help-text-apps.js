@@ -53,6 +53,15 @@ export const HELP = {
       "Codex blocks writes while the app has the thread open, but this viewer only reads, so it is not affected."
     ]
   },
+  "open.codex_simple": {
+    "title": "Open in Codex",
+    "hint": "Open this conversation in the Codex app with a link.",
+    "more": [
+      "The button is a link to the installed Codex app; this page does not start a program.",
+      "Codex may ask before opening the session.",
+      "Codex blocks writes while the app has the conversation open, but this viewer only reads, so it is not affected."
+    ]
+  },
 
   "open.copilot": {
     "title": "Open in Copilot",

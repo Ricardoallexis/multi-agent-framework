@@ -360,6 +360,7 @@ def test_every_topic_exists_and_has_a_hint_on_the_page():
             for key in keys or ():
                 assert key in HELP, f"{name}: no help text for {key}"
             used |= keys or set()
+    used |= {f"{key}_simple" for key in used}     # UX-T42: <Help> draws the twin of a topic in simple mode (help.js)
     assert not set(HELP) - used, f"help texts nobody uses: {sorted(set(HELP) - used)}"
 
 
@@ -566,6 +567,7 @@ def check_extensions(static_dir=STATIC_DIR) -> dict:
                 assert topic and topic[1] in known and not re.search(r"<(?:button|input|select|textarea|h[34])\b", after[:topic.start()]), \
                     f"{label}: heading {ident} is not followed by its help"
                 used.add(topic[1])
+        used |= {f"{key}_simple" for key in used}     # UX-T42: the twin of a topic in simple mode (help.js)
         assert not set(own) - used, f"{folder.name}: help texts nobody uses: {sorted(set(own) - used)}"
     return seen
 

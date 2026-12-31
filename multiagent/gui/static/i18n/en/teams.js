@@ -123,6 +123,7 @@ export default {
   "teams.card.model": "Model",
   "teams.card.no_model": "No model resolved",
   "teams.thread.aria": "Thread for a team version",
+  "teams.thread.aria_simple": "Conversation about a team version",
   "teams.thread.title": "Team version",
   "teams.thread.read_error": "Could not read the version",
   "teams.mode.supervised": "Supervised",

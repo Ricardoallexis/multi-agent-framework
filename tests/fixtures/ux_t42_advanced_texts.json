@@ -1,0 +1,538 @@
+{
+ "texts": {
+  "en": {
+   "agent_tree.kind.thread": "Thread",
+   "ext.floor_plan.coordinator": "Coordinator",
+   "ext.floor_plan.list.coordinator": "Coordinator: {state}.",
+   "ext.floor_plan.list.coordinator_plan": "Coordinator: {state}, {progress}.",
+   "ext.floor_plan.selected_coordinator": "Coordinator: {state}",
+   "ext.offices.coordination": "Coordination",
+   "ext.offices.create.coordinator": "Coordination",
+   "ext.offices.import.plain.with_coordinator": "{areas} and a coordinator. It only has instructions, no programs.",
+   "model_picker.auto_description": "The coordinator chooses only from allowed, connected options.",
+   "new_session.coordinator_mode": "Coordinator",
+   "new_session.effort_help": "The model is who answers; the effort is how much it thinks first. More effort is slower and uses more of your limit.",
+   "new_session.office_chat_coordinator": "Coordinator",
+   "new_session.office_chat_need_hint": "The coordinator picks the area, or start with one.",
+   "new_session.open_run_to_continue": "Choose a run to open its thread and pick up where it left off.",
+   "new_session.plan_saved_note": "Saving does not approve the plan. You decide whether to approve or reject it later in the plan thread.",
+   "open.codex.read_only": "Codex blocks writes while the app has the thread open. This viewer only reads, so it is not affected.",
+   "panel.many_workers": " subagents or threads",
+   "panel.one_worker": "1 subagent or thread",
+   "panel.worker_unit": "subagent or thread",
+   "panel.workers_unit": "subagents or threads",
+   "plans.thread.threadLabel": "Plan proposal thread",
+   "shell.folder_more_note": "A linked board shows as «Progress» on this page. The link is saved as this folder's project name, so a Coordinator chat started here uses it as the project name too.",
+   "start.try_mock_note": "When it finishes, the document will appear in the thread.",
+   "subagents.thread": "Thread",
+   "teams.thread.aria": "Thread for a team version",
+   "thread.inbox.to_coordinator": "To: Coordinator",
+   "thread.loading": "Loading thread…",
+   "thread.refresh": "Refresh thread",
+   "thread.refresh.error": "Could not refresh the thread: {message}",
+   "thread.title": "Run chat"
+  },
+  "es": {
+   "agent_tree.kind.thread": "Hilo",
+   "ext.floor_plan.coordinator": "Coordinador",
+   "ext.floor_plan.list.coordinator": "Coordinador: {state}.",
+   "ext.floor_plan.list.coordinator_plan": "Coordinador: {state}, {progress}.",
+   "ext.floor_plan.selected_coordinator": "Coordinador: {state}",
+   "ext.offices.coordination": "Coordinación",
+   "ext.offices.create.coordinator": "Coordinación",
+   "ext.offices.import.plain.with_coordinator": "{areas} y un coordinador. Solo contiene instrucciones, sin programas.",
+   "model_picker.auto_description": "El coordinador elige solo entre opciones permitidas y conectadas.",
+   "new_session.coordinator_mode": "Coordinador",
+   "new_session.effort_help": "El modelo es quién responde; el esfuerzo, cuánto piensa antes. Más esfuerzo es más lento y gasta más de tu límite.",
+   "new_session.office_chat_coordinator": "Coordinación",
+   "new_session.office_chat_need_hint": "El coordinador elige el área, o empieza con una.",
+   "new_session.open_run_to_continue": "Pulsa una para abrir su hilo y seguir donde quedó.",
+   "new_session.plan_saved_note": "Guardar no aprueba el plan: la decisión de aprobarlo o rechazarlo la tomas después, en el hilo del plan.",
+   "open.codex.read_only": "Codex bloquea las escrituras mientras la app tiene el hilo abierto; este visor solo lee, así que no le afecta.",
+   "panel.many_workers": " subagentes o hilos",
+   "panel.one_worker": "1 subagente o hilo",
+   "panel.worker_unit": "subagente o hilo",
+   "panel.workers_unit": "subagentes o hilos",
+   "plans.thread.threadLabel": "Hilo de una propuesta de plan",
+   "shell.folder_more_note": "Un tablero vinculado sale como «Avance» en esta página. El vínculo se guarda como el nombre de proyecto de esta carpeta, así que un chat del Coordinador que empieces aquí también lo usa como nombre del proyecto.",
+   "start.try_mock_note": "Cuando termine, verás el documento en el hilo",
+   "subagents.thread": "Hilo",
+   "teams.thread.aria": "Hilo de una versión de equipo",
+   "thread.inbox.to_coordinator": "Para: Coordinador",
+   "thread.loading": "Cargando el hilo…",
+   "thread.refresh": "Actualizar",
+   "thread.refresh.error": "No se pudo actualizar el hilo o su revisión: {message}",
+   "thread.title": "Hilo de la ejecución"
+  }
+ },
+ "help": {
+  "en": {
+   "chat.folder": {
+    "title": "Project folder",
+    "hint": "An app works here, read only until you allow edits; Coordinator and Single session just group the chat.",
+    "more": [
+     "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
+     "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
+     "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
+     "Remove only takes a folder off this list and never touches its files."
+    ]
+   },
+   "chat.folder_sessions": {
+    "title": "Work in this folder",
+    "hint": "Select one to open it: the session of an app opens in Sessions, a run opens its thread.",
+    "more": [
+     "It lists the app sessions that ran in this folder and the framework runs linked to it.",
+     "Only the most recent ones appear here.",
+     "Opening one does not resume or change it.",
+     "“View folder tasks” opens the task groups launched in this folder, to approve their tasks or ask for changes."
+    ]
+   },
+   "chat.model_picker": {
+    "title": "Connected models and apps",
+    "hint": "Choose a checked model or app; it applies in Coordinator and in Single session.",
+    "more": [
+     "The list shows when each connection was checked and each app's quota.",
+     "This choice does not launch anything or change the current workflow routing."
+    ]
+   },
+   "chat.office": {
+    "title": "Office",
+    "hint": "Choose an office, one of its areas or who does the work.",
+    "more": [
+     "The picker shows installed offices only. In Single session, options are grouped by area, and I ask for the inputs of the one you choose.",
+     "Who does it is a model, an installed app or you. An option that cannot do it is off and says why.",
+     "When you ask an office to do something, its coordinator may prepare a plan.",
+     "In simple mode, outside Single session, “What this office can do” opens or closes the list of its options."
+    ]
+   },
+   "chat.plan_save": {
+    "title": "Save plan",
+    "hint": "“Save plan” stores it for review. “Cancel” discards it.",
+    "more": [
+     "Saving does not approve anything. It opens the plan thread, where you can select “Approve” or “Reject”.",
+     "Missing teams are proposed, not approved, when you save. The thread warns you if you try to approve the plan before the team.",
+     "“Cancel” only closes the draft. It does not save it or remove anything else."
+    ]
+   },
+   "chat.runs": {
+    "title": "Runs to continue",
+    "hint": "Select one to open its thread and pick up where it stopped.",
+    "more": [
+     "Runs waiting for your action or interrupted runs appear first.",
+     "If there are none, the most recent runs appear.",
+     "Opening a thread does not change the run."
+    ]
+   },
+   "chat.single_task": {
+    "title": "Single-session task",
+    "hint": "Write a task in your own words and review it before launch.",
+    "more": [
+     "The task becomes the only step in the ask_once workflow.",
+     "Review shows the prompt and checks the model without running anything.",
+     "Launch creates the run and opens its thread."
+    ]
+   },
+   "floor_plan.ask": {
+    "title": "Ask for a job",
+    "hint": "Open a conversation with this office.",
+    "more": [
+     "You write what you need and the coordinator shares it among the areas.",
+     "Nothing is sent until you press send."
+    ]
+   },
+   "floor_plan.layers": {
+    "title": "Layers",
+    "hint": "Show or hide each kind of line between areas.",
+    "more": [
+     "Assignment lines go from the coordinator to each area.",
+     "Handoff, review and question lines go between areas.",
+     "Each kind has its own dash pattern, so you do not depend on colour."
+    ]
+   },
+   "floor_plan.view": {
+    "title": "Floor plan",
+    "hint": "See the whole office at once: its areas, who is in each and what each one is doing.",
+    "more": [
+     "The coordinator is in the middle and each area is a box around its positions.",
+     "The plan reads the office every few seconds and only shows it; nothing changes from here.",
+     "The same information is also available as a list for screen readers."
+    ]
+   },
+   "inbox.apps": {
+    "title": "Open Apps and models",
+    "hint": "Open Apps and models to review connections and availability settings.",
+    "more": [
+     "Active runs cannot receive messages while messages to active runs are turned off.",
+     "Opening Apps and models leaves this thread without changing the run."
+    ]
+   },
+   "inbox.follow_up_send": {
+    "title": "Continue in new session",
+    "hint": "Carry this text and project to New chat without starting a run yet.",
+    "more": [
+     "Nothing starts automatically when you leave this thread.",
+     "You review the details and confirm before launching the new run."
+    ]
+   },
+   "offices.ask": {
+    "title": "Ask for a job",
+    "hint": "Open New chat with this office selected.",
+    "more": [
+     "Ask for a job lets the coordinator prepare a draft plan.",
+     "Ask this area opens its options in Single session.",
+     "Opening this screen does not save or run anything."
+    ]
+   },
+   "offices.create_tabs": {
+    "title": "Conversation and office",
+    "hint": "Switch between what you say and the office it makes.",
+    "more": [
+     "Conversation has your messages and what each answer changed.",
+     "Office has the coordinator and the areas of the draft. The number says how many areas there are."
+    ]
+   },
+   "offices.plan": {
+    "title": "Office plan",
+    "hint": "Open the plan the coordinator shared with the areas.",
+    "more": [
+     "See each task, the area responsible for it, and its status.",
+     "Opening the plan here does not change anything."
+    ]
+   },
+   "offices.view": {
+    "title": "Offices",
+    "hint": "See your offices, their areas, and the status of each role.",
+    "more": [
+     "The coordinator, teams, and their areas show the status reported by the app.",
+     "One notice for each office shows what is missing and how to fix it. The list updates every four seconds.",
+     "Team permissions are declarations, not guarantees of what a team can do."
+    ]
+   },
+   "open.codex": {
+    "title": "Open in Codex",
+    "hint": "Open this thread in the Codex app with a link.",
+    "more": [
+     "The button is a link to the installed Codex app; this page does not start a program.",
+     "Codex may ask before opening the session.",
+     "Codex blocks writes while the app has the thread open, but this viewer only reads, so it is not affected."
+    ]
+   },
+   "pending.background": {
+    "title": "In the background",
+    "hint": "Show active and queued runs.",
+    "more": [
+     "The list updates with Pending.",
+     "Each link opens that run's thread."
+    ]
+   },
+   "pending.cancel_back": {
+    "title": "Back to background",
+    "hint": "Close confirmation without sending.",
+    "more": [
+     "The run stays in its current state.",
+     "You can open its thread from the link."
+    ]
+   },
+   "plan_card.run": {
+    "title": "Task run",
+    "hint": "Open the run thread created for this task by the plan.",
+    "more": [
+     "See the steps, pauses, and result there.",
+     "Opening it makes no changes."
+    ]
+   },
+   "run.open_chat": {
+    "title": "Open in chat",
+    "hint": "Open this run as a thread in the chat view.",
+    "more": [
+     "It shows the steps and pending decisions as a conversation.",
+     "The current run is kept; no new run is created."
+    ]
+   },
+   "start.real_models": {
+    "title": "Switch to real models",
+    "hint": "Change the model setting to real. It applies when you open Start again.",
+    "more": [
+     "Real models may cost money or use your quota. This screen asks you to confirm first.",
+     "This appears after you try Mock and see the document in the thread.",
+     "You can return to Mock here at any time."
+    ]
+   },
+   "subagents.panel": {
+    "title": "Session subagents",
+    "hint": "Helpers that work or worked for this session.",
+    "more": [
+     "This includes Claude subagents, Codex child threads, Copilot subagents, and steps of a framework run.",
+     "Each shows its name or description, model, status, last activity, and tokens used.",
+     "The list updates automatically. If live connection fails, it reloads every ten seconds."
+    ]
+   },
+   "thread.confirm": {
+    "title": "Confirm decision",
+    "hint": "Submit the decision or go back without changing the run.",
+    "more": [
+     "Check the result and guidance before submitting.",
+     "The thread refreshes after the action."
+    ]
+   },
+   "thread.detail": {
+    "title": "View run details",
+    "hint": "Open the full details in Runs.",
+    "more": [
+     "There you can review results and actions that are not shown in this thread.",
+     "The link keeps the selected run."
+    ]
+   },
+   "thread.refresh": {
+    "title": "Refresh thread",
+    "hint": "Read all messages for this run again.",
+    "more": [
+     "Use this to check the status now.",
+     "It does not change the run."
+    ]
+   },
+   "thread.section": {
+    "title": "Run thread",
+    "hint": "Shows the steps and decisions for this run.",
+    "more": [
+     "The thread refreshes every few seconds while this view is open.",
+     "Decision controls appear at the current pause."
+    ]
+   }
+  },
+  "es": {
+   "chat.folder": {
+    "title": "Carpeta del proyecto",
+    "hint": "Aquí trabaja una app (solo lee si no permites editar); Coordinador y Sesión única solo agrupan la charla.",
+    "more": [
+     "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
+     "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
+     "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
+     "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
+    ]
+   },
+   "chat.folder_sessions": {
+    "title": "Lo hecho en esta carpeta",
+    "hint": "Pulsa una para abrirla: la sesión de una app se abre en Sesiones y una ejecución, en su hilo.",
+    "more": [
+     "Muestra las sesiones de apps que corrieron en esta carpeta y las ejecuciones del framework ligadas a ella.",
+     "Aquí solo aparecen las más recientes.",
+     "Abrirla no la retoma ni la cambia.",
+     "«Ver tareas de la carpeta» abre los grupos de tareas lanzados en esta carpeta, para aprobar sus tareas o pedir cambios."
+    ]
+   },
+   "chat.model_picker": {
+    "title": "Modelos y apps conectados",
+    "hint": "Elige un modelo o una app ya comprobados; vale para Coordinador y para Sesión única.",
+    "more": [
+     "La lista muestra cuándo se comprobó cada conexión y la cuota de cada app.",
+     "Esta elección no lanza nada ni cambia el enrutamiento del workflow actual."
+    ]
+   },
+   "chat.office": {
+    "title": "Oficina",
+    "hint": "Elige la oficina, una de sus áreas o quién hace el trabajo.",
+    "more": [
+     "El selector muestra solo las oficinas instaladas. En Sesión única, las opciones salen agrupadas por área, y te pregunto los datos de la que elijas.",
+     "Lo hace un modelo, una app instalada o tú. Una opción que no puede hacerlo sale apagada y dice por qué.",
+     "Al pedir algo a la oficina, el coordinador puede preparar un plan.",
+     "En modo simple, fuera de Sesión única, «Lo que sabe hacer la oficina» abre o cierra la lista de sus opciones."
+    ]
+   },
+   "chat.plan_save": {
+    "title": "Guardar el plan",
+    "hint": "«Guardar el plan» lo guarda para que lo revises. «Cancelar» lo descarta.",
+    "more": [
+     "Guardar no aprueba nada: abre el hilo del plan, donde están «Aprobar» y «Rechazar».",
+     "Cuando guardas, los equipos que faltan quedan propuestos, no aprobados. Aprobar el plan antes que el equipo da un aviso en el hilo.",
+     "«Cancelar» solo cierra el borrador: no se guarda ni se pierde nada más."
+    ]
+   },
+   "chat.runs": {
+    "title": "Ejecuciones para continuar",
+    "hint": "Pulsa una para abrir su hilo y seguir donde quedó.",
+    "more": [
+     "Primero aparecen las que esperan una acción tuya o se interrumpieron.",
+     "Si no hay ninguna, se muestran las más recientes.",
+     "Abrir el hilo no modifica la ejecución."
+    ]
+   },
+   "chat.single_task": {
+    "title": "Tarea de sesión única",
+    "hint": "Escribe una tarea de texto libre y revísala antes de lanzar.",
+    "more": [
+     "La tarea pasa al único paso del workflow ask_once.",
+     "Revisar muestra el prompt y comprueba el modelo sin ejecutar nada.",
+     "Lanzar crea la ejecución y abre su hilo."
+    ]
+   },
+   "floor_plan.ask": {
+    "title": "Pedirle un trabajo",
+    "hint": "Abre una conversación con esta oficina.",
+    "more": [
+     "Escribes lo que necesitas y el coordinador lo reparte entre las áreas.",
+     "No se envía nada hasta que pulses enviar."
+    ]
+   },
+   "floor_plan.layers": {
+    "title": "Capas",
+    "hint": "Muestra u oculta cada tipo de línea entre áreas.",
+    "more": [
+     "Las líneas de encargo van del coordinador a cada área.",
+     "Las de traspaso, revisión y pregunta van entre áreas.",
+     "Cada tipo tiene su propio trazo, así no dependes del color."
+    ]
+   },
+   "floor_plan.view": {
+    "title": "Plano",
+    "hint": "Mira toda la oficina de un vistazo: sus áreas, quién está en cada una y qué hace.",
+    "more": [
+     "El coordinador está en el centro y cada área es una caja con sus puestos.",
+     "El plano lee la oficina cada pocos segundos y solo la muestra; desde aquí no se cambia nada.",
+     "La misma información está también en una lista para lectores de pantalla."
+    ]
+   },
+   "inbox.apps": {
+    "title": "Abrir Apps y modelos",
+    "hint": "Abre Apps y modelos para revisar conexiones y disponibilidad.",
+    "more": [
+     "Las ejecuciones activas no reciben mensajes mientras están apagados los mensajes para ejecuciones activas.",
+     "Abrir Apps y modelos sale de este hilo sin modificar la ejecución."
+    ]
+   },
+   "inbox.follow_up_send": {
+    "title": "Seguir en nueva sesión",
+    "hint": "Lleva este texto y el proyecto a Nuevo chat sin lanzar nada todavía.",
+    "more": [
+     "Nada empieza de forma automática al salir de este hilo.",
+     "Revisas los datos y confirmas antes de lanzar la nueva ejecución."
+    ]
+   },
+   "offices.ask": {
+    "title": "Pedir a la oficina",
+    "hint": "Abre «Nuevo chat» con esta oficina elegida.",
+    "more": [
+     "«Pedirle un trabajo» deja que el coordinador prepare un borrador del plan.",
+     "«Pedir a esta área» abre sus opciones en Sesión única.",
+     "Abrir esta pantalla no guarda ni ejecuta nada."
+    ]
+   },
+   "offices.create_tabs": {
+    "title": "Conversación y oficina",
+    "hint": "Cambia entre lo que dices y la oficina que resulta.",
+    "more": [
+     "Conversación tiene tus mensajes y lo que cambió cada respuesta.",
+     "Oficina tiene el coordinador y las áreas del borrador. El número dice cuántas áreas hay."
+    ]
+   },
+   "offices.plan": {
+    "title": "Plan de la oficina",
+    "hint": "Abre el plan que el coordinador repartió entre las áreas.",
+    "more": [
+     "Ahí ves cada tarea, el área que la hace y su estado.",
+     "Desde esta vista solo lo abres; no cambia nada."
+    ]
+   },
+   "offices.view": {
+    "title": "Oficinas",
+    "hint": "Reúne tus oficinas, sus áreas y el estado de cada puesto.",
+    "more": [
+     "El coordinador, los equipos y sus áreas muestran el estado que informa el programa.",
+     "Un solo aviso por oficina señala qué falta y cómo corregirlo; la lista se actualiza cada cuatro segundos.",
+     "Los permisos del equipo son declaraciones, no garantías de lo que puede hacer."
+    ]
+   },
+   "open.codex": {
+    "title": "Abrir en Codex",
+    "hint": "Abre este hilo en la app de Codex mediante un enlace.",
+    "more": [
+     "El botón es un enlace que abre la app de Codex ya instalada; no lanza ningún programa desde aquí.",
+     "Si hace falta, Codex pide confirmación antes de abrir la sesión.",
+     "Mientras la app tiene el hilo abierto bloquea las escrituras, pero este visor solo lee y no le afecta."
+    ]
+   },
+   "pending.background": {
+    "title": "En segundo plano",
+    "hint": "Muestra ejecuciones activas y en cola.",
+    "more": [
+     "La lista se actualiza junto con Pendientes.",
+     "Cada enlace abre el hilo de la ejecución correspondiente."
+    ]
+   },
+   "pending.cancel_back": {
+    "title": "Volver a En segundo plano",
+    "hint": "Cierra la confirmación sin enviar.",
+    "more": [
+     "La ejecución sigue en su estado actual.",
+     "Puedes abrirla desde su enlace para ver el hilo."
+    ]
+   },
+   "plan_card.run": {
+    "title": "Run de la tarea",
+    "hint": "Abre el hilo del run que creó el plan para esta tarea.",
+    "more": [
+     "Ahí ves los pasos, las paradas y el resultado.",
+     "No cambia nada por sí solo."
+    ]
+   },
+   "run.open_chat": {
+    "title": "Abrir en el chat",
+    "hint": "Abre esta ejecución como hilo en la vista de chat.",
+    "more": [
+     "Muestra los pasos y las decisiones pendientes en forma de conversación.",
+     "Conserva la ejecución actual sin crear otra nueva."
+    ]
+   },
+   "start.real_models": {
+    "title": "Pasar a modelos reales",
+    "hint": "Cambia el ajuste de modelos a reales. Se aplica al abrir Iniciar de nuevo.",
+    "more": [
+     "Los modelos reales pueden costar dinero o usar tu cuota. Antes de cambiar, esta pantalla te pide confirmar.",
+     "Se ofrece cuando ya probaste en Mock y ves el documento en el hilo.",
+     "Puedes volver a Mock aquí mismo cuando quieras."
+    ]
+   },
+   "subagents.panel": {
+    "title": "Subagentes de la sesión",
+    "hint": "Los agentes auxiliares que trabajan o trabajaron para esta sesión.",
+    "more": [
+     "Reúne los subagentes de Claude, los hilos hijos de Codex, los subagentes de Copilot y los pasos de una ejecución del framework.",
+     "De cada uno ves su nombre o descripción, el modelo, el estado, cuándo tuvo actividad y los tokens que usó.",
+     "La lista se actualiza sola; si se pierde la conexión en vivo, se vuelve a leer cada diez segundos."
+    ]
+   },
+   "thread.confirm": {
+    "title": "Confirmar decisión",
+    "hint": "Envía la decisión o vuelve sin cambiar la ejecución.",
+    "more": [
+     "Comprueba el resultado y las indicaciones antes de enviar.",
+     "El hilo se vuelve a leer tras la acción."
+    ]
+   },
+   "thread.detail": {
+    "title": "Ver detalle de la ejecución",
+    "hint": "Abre el detalle completo en Ejecuciones.",
+    "more": [
+     "Allí puedes revisar resultados y acciones que este hilo no muestra.",
+     "El enlace conserva la ejecución elegida."
+    ]
+   },
+   "thread.refresh": {
+    "title": "Actualizar hilo",
+    "hint": "Vuelve a leer todos los mensajes de esta ejecución.",
+    "more": [
+     "Úsalo si quieres comprobar el estado ahora.",
+     "No cambia la ejecución."
+    ]
+   },
+   "thread.section": {
+    "title": "Hilo de la ejecución",
+    "hint": "Muestra los pasos y las decisiones de esta ejecución.",
+    "more": [
+     "El hilo se actualiza cada pocos segundos mientras esta vista está abierta.",
+     "Las decisiones aparecen en la parada actual."
+    ]
+   }
+  }
+ }
+}

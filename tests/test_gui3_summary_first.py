@@ -122,8 +122,9 @@ def test_run_detail_uses_tabs_without_new_routes_or_conversation_tab():
     assert 'topic="run.tabs"' in detail
     assert "DEFAULT_RUN_TAB" in detail
     # The Spanish runs dictionary also holds the help of the ACP thread (ACP-T04), titled «Conversación en vivo con el
-    # agente» since USO-T19; run detail never shows it. Any other «Conversación» is still a conversation tab coming back.
-    assert "Conversación" not in detail.replace("Conversación en vivo con el agente", "")
+    # agente» since USO-T19, and the one of the thread in simple mode, «Conversación de la ejecución» (UX-T42); run detail
+    # never shows them. Any other «Conversación» is still a conversation tab coming back.
+    assert "Conversación" not in detail.replace("Conversación en vivo con el agente", "").replace("Conversación de la ejecución", "")
     assert 'threadHref(view.id)' in detail and "Abrir en el chat" in detail
     # Limit notice and HumanActions when waiting sit above Tabs; non-waiting HumanActions sit below Tabs.
     assert detail.index("Límite alcanzado") < detail.index("<${Tabs}")

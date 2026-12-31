@@ -449,7 +449,8 @@ def test_mouse_the_chosen_app_is_first_with_a_mark_and_another_model_costs_two_c
     assert out["afterModel"] == {
         "pill": {"text": "gemini-x · Normal", "title": "Copilot · gemini-x · Normal"}, "open": True, "chosen": ["copilot_cli"],
         "effortGroup": "fieldset", "legend": "Effort", "beside": True, "stored": "medium", "note": "",
-        "help": "The model is who answers; the effort is how much it thinks first. More effort is slower and uses more of your limit.",
+        "help": "The app is the program; the model is the engine it uses to answer. If in doubt, keep the one already chosen. "
+                "More effort uses more of your limit.",
         "levels": [["low", False, "Low"], ["medium", True, "Normal"], ["high", False, "High"]]}
     assert out["afterEffort"] == {"pill": {"text": "gemini-x · High", "title": "Copilot · gemini-x · High"},
                                   "focus": "ns-executor-trigger", "stored": "high"}

@@ -52,6 +52,8 @@ const en = {
   "ext.offices.fix.open_review": "Open the review",
   "ext.offices.fix.open_pending": "Open Pending",
   "ext.offices.coordination": "Coordination",
+  "ext.offices.coordination_simple": "The office",
+  "ext.offices.the_office": "the office",
   "ext.offices.area.default": "Area",
   "ext.offices.area.needs_approval": "Its team needs your approval",
   "ext.offices.coverage": "Can work with: {apps}",
@@ -186,6 +188,7 @@ const en = {
   "ext.offices.create.newer": "Go to the newer draft",
   "ext.offices.create.office_tab": "Office",
   "ext.offices.create.coordinator": "Coordination",
+  "ext.offices.create.coordinator_simple": "The office",
   "ext.offices.create.coordinator.does": "Takes your request, shares it out and gives you the result.",
   "ext.offices.create.coordinator.areas": "Areas",
   "ext.offices.create.coordinator.when": "Asks you",
@@ -312,6 +315,7 @@ const en = {
   "ext.offices.import.plain.one_area": "1 area",
   "ext.offices.import.plain.areas": "{count} areas",
   "ext.offices.import.plain.with_coordinator": "{areas} and a coordinator. It only has instructions, no programs.",
+  "ext.offices.import.plain.with_coordinator_simple": "{areas}, and the office shares out your requests. It only has instructions, no programs.",
   "ext.offices.import.plain.without_coordinator": "{areas}. It only has instructions, no programs.",
   "ext.offices.import.plain.no_level": "No privacy level: {areas}. You will need to choose it in Privacy before using an app.",
   "ext.offices.import.scan_result": "Scan result",
@@ -616,6 +620,8 @@ const es = {
   "ext.offices.fix.open_review": "Abrir la revisión",
   "ext.offices.fix.open_pending": "Abrir Pendientes",
   "ext.offices.coordination": "Coordinación",
+  "ext.offices.coordination_simple": "La oficina",
+  "ext.offices.the_office": "la oficina",
   "ext.offices.area.default": "Área",
   "ext.offices.area.needs_approval": "Falta aprobar su equipo",
   "ext.offices.coverage": "Puede trabajar con: {apps}",
@@ -750,6 +756,7 @@ const es = {
   "ext.offices.create.newer": "Ir al borrador más nuevo",
   "ext.offices.create.office_tab": "Oficina",
   "ext.offices.create.coordinator": "Coordinación",
+  "ext.offices.create.coordinator_simple": "La oficina",
   "ext.offices.create.coordinator.does": "Recibe tu pedido, lo reparte y te entrega el resultado.",
   "ext.offices.create.coordinator.areas": "Áreas",
   "ext.offices.create.coordinator.when": "Te pregunta",
@@ -876,6 +883,7 @@ const es = {
   "ext.offices.import.plain.one_area": "1 área",
   "ext.offices.import.plain.areas": "{count} áreas",
   "ext.offices.import.plain.with_coordinator": "{areas} y un coordinador. Solo contiene instrucciones, sin programas.",
+  "ext.offices.import.plain.with_coordinator_simple": "{areas}, y la oficina reparte tus pedidos. Solo contiene instrucciones, sin programas.",
   "ext.offices.import.plain.without_coordinator": "{areas}. Solo contiene instrucciones, sin programas.",
   "ext.offices.import.plain.no_level": "Sin nivel de privacidad: {areas}. Tendrás que elegirlo en Privacidad antes de usar una app.",
   "ext.offices.import.scan_result": "Resultado de la revisión",
@@ -1138,9 +1146,26 @@ const es = {
       "Los permisos del equipo son declaraciones, no garantías de lo que puede hacer."
     ]
   },
+  "help.offices.view_simple": {
+    "title": "Oficinas",
+    "hint": "Reúne tus oficinas, sus áreas y el estado de cada puesto.",
+    "more": [
+      "La oficina, los equipos y sus áreas muestran el estado que informa el programa.",
+      "Un solo aviso por oficina señala qué falta y cómo corregirlo; la lista se actualiza cada cuatro segundos.",
+      "Los permisos del equipo son declaraciones, no garantías de lo que puede hacer."
+    ]
+  },
   "help.offices.plan": {
     "title": "Plan de la oficina",
     "hint": "Abre el plan que el coordinador repartió entre las áreas.",
+    "more": [
+      "Ahí ves cada tarea, el área que la hace y su estado.",
+      "Desde esta vista solo lo abres; no cambia nada."
+    ]
+  },
+  "help.offices.plan_simple": {
+    "title": "Plan de la oficina",
+    "hint": "Abre el plan que la oficina repartió entre sus áreas.",
     "more": [
       "Ahí ves cada tarea, el área que la hace y su estado.",
       "Desde esta vista solo lo abres; no cambia nada."
@@ -1294,6 +1319,14 @@ const es = {
       "Oficina tiene el coordinador y las áreas del borrador. El número dice cuántas áreas hay."
     ]
   },
+  "help.offices.create_tabs_simple": {
+    "title": "Conversación y oficina",
+    "hint": "Cambia entre lo que dices y la oficina que resulta.",
+    "more": [
+      "Conversación tiene tus mensajes y lo que cambió cada respuesta.",
+      "Oficina muestra quién recibe tu pedido y las áreas del borrador. El número dice cuántas áreas hay."
+    ]
+  },
   "help.offices.create_open": {
     "title": "Abrir la oficina",
     "hint": "Ve a tu nueva oficina, lista para escribirle.",
@@ -1433,6 +1466,15 @@ const es = {
     "hint": "Abre «Nuevo chat» con esta oficina elegida.",
     "more": [
       "«Pedirle un trabajo» deja que el coordinador prepare un borrador del plan.",
+      "«Pedir a esta área» abre sus opciones en Sesión única.",
+      "Abrir esta pantalla no guarda ni ejecuta nada."
+    ]
+  },
+  "help.offices.ask_simple": {
+    "title": "Pedir a la oficina",
+    "hint": "Abre «Nuevo chat» con esta oficina elegida.",
+    "more": [
+      "«Pedirle un trabajo» deja que la oficina prepare un borrador del plan.",
       "«Pedir a esta área» abre sus opciones en Sesión única.",
       "Abrir esta pantalla no guarda ni ejecuta nada."
     ]

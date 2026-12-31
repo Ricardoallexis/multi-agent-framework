@@ -42,6 +42,7 @@ export default {
   "model_picker.empty": "No connected models or apps to choose from.",
   "model_picker.auto": "Auto",
   "model_picker.auto_description": "The coordinator chooses only from allowed, connected options.",
+  "model_picker.auto_description_simple": "Chooses only from the connected options you allowed.",
   "model_picker.effort": "Effort",
   "model_picker.effort_medium": "Normal",
   "model_picker.effort_low": "Low",

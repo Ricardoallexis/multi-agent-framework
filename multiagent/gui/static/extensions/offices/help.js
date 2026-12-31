@@ -12,9 +12,26 @@ export const HELP = {
       "Team permissions are declarations, not guarantees of what a team can do."
     ]
   },
+  "offices.view_simple": {
+    "title": "Offices",
+    "hint": "See your offices, their areas, and the status of each role.",
+    "more": [
+      "The office, the teams, and their areas show the status reported by the app.",
+      "One notice for each office shows what is missing and how to fix it. The list updates every four seconds.",
+      "Team permissions are declarations, not guarantees of what a team can do."
+    ]
+  },
   "offices.plan": {
     "title": "Office plan",
     "hint": "Open the plan the coordinator shared with the areas.",
+    "more": [
+      "See each task, the area responsible for it, and its status.",
+      "Opening the plan here does not change anything."
+    ]
+  },
+  "offices.plan_simple": {
+    "title": "Office plan",
+    "hint": "Open the plan the office shared with its areas.",
     "more": [
       "See each task, the area responsible for it, and its status.",
       "Opening the plan here does not change anything."
@@ -168,6 +185,14 @@ export const HELP = {
       "Office has the coordinator and the areas of the draft. The number says how many areas there are."
     ]
   },
+  "offices.create_tabs_simple": {
+    "title": "Conversation and office",
+    "hint": "Switch between what you say and the office it makes.",
+    "more": [
+      "Conversation has your messages and what each answer changed.",
+      "Office shows who takes your request and the areas of the draft. The number says how many areas there are."
+    ]
+  },
   "offices.create_open": {
     "title": "Open the office",
     "hint": "Go to your new office, ready to write to it.",
@@ -307,6 +332,15 @@ export const HELP = {
     "hint": "Open New chat with this office selected.",
     "more": [
       "Ask for a job lets the coordinator prepare a draft plan.",
+      "Ask this area opens its options in Single session.",
+      "Opening this screen does not save or run anything."
+    ]
+  },
+  "offices.ask_simple": {
+    "title": "Ask for a job",
+    "hint": "Open New chat with this office selected.",
+    "more": [
+      "Ask for a job lets the office prepare a draft plan.",
       "Ask this area opens its options in Single session.",
       "Opening this screen does not save or run anything."
     ]

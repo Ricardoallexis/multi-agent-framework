@@ -4,6 +4,7 @@ export default {
   "start.real_models_note": "Real models may cost money or use your quota. You can return to Mock here.",
   "start.real_models_note_simple": "Real models may cost money or use your quota. You can return to test mode later, in “First steps”.",
   "start.try_mock_note": "When it finishes, the document will appear in the thread.",
+  "start.try_mock_note_simple": "When it finishes, the document will appear in the conversation.",
   "start.checking": "Checking…",
   "start.step.install": "Install an office",
   "start.step.try_mock": "Try Mock and view the document",

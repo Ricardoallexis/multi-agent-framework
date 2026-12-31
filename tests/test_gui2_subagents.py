@@ -842,7 +842,7 @@ def test_text_helpers_under_node(tmp_path):
                              "Estado desconocido", "weird"]
     assert out["tone"] == ["success", "warning", "muted", "muted"] and out["note"] == "Esperando a una persona"   # tones of ui/labels.js
     assert out["groups"] == ["active", "active", "active", "done", "done", "done"]
-    assert out["titles"] == ["Revisar el lector", "Explore", "Subagente abcdef12", "Hilo 4444", "Paso s1"]
+    assert out["titles"] == ["Revisar el lector", "Explore", "Subagente abcdef12", "Conversación 4444", "Paso s1"]
     assert out["initials"] == ["R", "RE", "Co"]
     assert out["detail"] == ["Explore · claude-sonnet-5-5 · nivel T2", "modelo sin indicar", "Explore · claude-sonnet-5-5"]
     assert out["labels"] == ["subagent", ["idle"], "Esperando a una persona"]

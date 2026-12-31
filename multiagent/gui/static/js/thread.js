@@ -79,7 +79,7 @@ export function Shortcuts({ mode, sessionId, workers = null, project = null, sco
     </div>
     <div ref=${menu} id=${listId} role="menu" class=${"shortcuts-list" + (open ? " open" : "")}>
       ${onRefresh && html`<button type="button" role="menuitem" class="btn secondary small" disabled=${busy}
-        ...${helpFor("thread.refresh")} onClick=${() => { close(); toggle.current?.focus(); onRefresh(); }}>${t("thread.refresh")}</button>
+        ...${helpFor("thread.refresh")} onClick=${() => { close(); toggle.current?.focus(); onRefresh(); }}>${t(modeKey("thread.refresh"))}</button>
         <${Help} topic="thread.refresh" compact=${true} />`}
       ${tree && html`<a role="menuitem" class="btn secondary small" href=${tree.href} onClick=${close} ...${helpFor("agent_tree.open")}>${label(tree)}</a>
         <${Help} topic="agent_tree.open" compact=${true} />`}
@@ -264,11 +264,11 @@ export function RunThread({ token, runId }) {
     mode=${currentMode()} showDocument=${entry === currentFinal} example=${example && showsText(entry)}
     coordinator=${office.on ? t("thread.office.coordinator") : ""} />`;
   const entries = office.checking ? thread.entries.filter((entry) => !entry.decision) : thread.entries;
-  if (simple && !thread.loaded) return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
+  if (simple && !thread.loaded) return html`<section class="ns thread-view" aria-label=${t(modeKey("thread.title"))}>
     ${error ? html`<p class="message error" role="alert">${simpleReadError(error, thread.status)}</p>`
       : html`<p class="muted" aria-busy="true">${t("thread.loading_simple")}</p>`}
   </section>`;
-  return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
+  return html`<section class="ns thread-view" aria-label=${t(modeKey("thread.title"))}>
     <div class="thread-head"><h3>${currentMode() === "simple" ? conversationTitle(launched) : t("thread.title")}</h3>
       ${currentMode() === "advanced" && html`<span class="muted">${runId}</span>`}
       <${Shortcuts} mode=${currentMode()} sessionId=${"framework:" + runId} project=${projectOf(reviewView) || projectOf(launched)}
@@ -278,7 +278,7 @@ export function RunThread({ token, runId }) {
       <${SegmentBar} segments=${bar.segments} summary=${bar.summary} className="thread-segbar" />
       <p class="thread-progress-line muted small">${bar.line}</p></div>`}
     ${error && html`<p class="message error" role="alert">${simple ? simpleReadError(error, thread.status) : t("thread.refresh.error", { message: errorText(error) })}</p>`}
-    ${!thread.loaded && !error && html`<p class="muted" aria-busy="true">${t("thread.loading")}</p>`}
+    ${!thread.loaded && !error && html`<p class="muted" aria-busy="true">${t(modeKey("thread.loading"))}</p>`}
     ${office.on ? html`<${OfficeChat} office=${office} drawEntry=${card} />` : html`<ol class="thread-list" role="log" aria-label=${t("thread.messages.aria")}>
       ${groupThread(entries, thread.status).map((item) => item.type === "entry"
         ? card(item.entry)
@@ -412,7 +412,7 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
   </div>`;
   if (shown === "disabled") return html`<div class="thread-composer">
     <section class="thread-inbox ns-composer thread-inbox-disabled"
-      aria-label=${t("thread.inbox.title") + " · " + t("thread.inbox.to_coordinator")}>
+      aria-label=${t("thread.inbox.title") + " · " + t(modeKey("thread.inbox.to_coordinator"))}>
       <${Help} topic="inbox.section" compact=${true} />
       <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
       <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${true}
@@ -429,7 +429,7 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
   </div>`;
   return html`<div class="thread-composer">
     <section class="thread-inbox ns-composer" aria-label=${t("thread.inbox.title") + " · " +
-      t("thread.inbox.to_coordinator") + " · " + t("thread.inbox.next_boundary")}>
+      t(modeKey("thread.inbox.to_coordinator")) + " · " + t("thread.inbox.next_boundary")}>
       <${Help} topic="inbox.section" compact=${true} />
       <label class="sr-only" for="thread-inbox-text">${t("thread.inbox.message")}</label>
       <textarea id="thread-inbox-text" rows="2" value=${body} disabled=${busy}
@@ -606,11 +606,11 @@ export function AcpThread({ token, threadId, agent = "" }) {
       <p><a class="acp-consent-link" href=${bundle ? acpStartHref(bundle, agent) : "#apps"}>${bundle ? t("thread.acp.saved.new") : t("thread.acp.consent_link")}</a></p>
     </div>`}
     ${acpHistoryWarningKey(thread) && state !== "lost" && html`<p class="message acp-history-note" role="status">${t(acpHistoryWarningKey(thread))}</p>`}
-    ${error && html`<p class="message error" role="alert">${t("thread.refresh.error", { message: errorText(error) })}</p>`}
+    ${error && html`<p class="message error" role="alert">${currentMode() === "simple" ? t("thread.acp.refresh_error", { message: errorText(error) }) : t("thread.refresh.error", { message: errorText(error) })}</p>`}
     ${acpNeedsConsentNotice(thread) && state !== "lost" && html`<p class="message acp-consent-note" role="status">${t("thread.acp.consent_missing")}
       <a class="acp-consent-link" href="#apps">${t("thread.acp.consent_link")}</a></p>`}
     ${thread.modeWarning && state !== "lost" && html`<p class="message acp-consent-note" role="status">${t("thread.acp.mode_warning")}</p>`}
-    ${state === "loading" && !error && html`<p class="muted" aria-busy="true">${t("thread.loading")}</p>`}
+    ${state === "loading" && !error && html`<p class="muted" aria-busy="true">${currentMode() === "simple" ? t("thread.acp.loading") : t("thread.loading")}</p>`}
     <ol class="thread-list" role="log" aria-label=${acpText("thread.acp.messages.aria", who)}>
       ${groups.map((item) => html`<${AcpCard} key=${item.key} item=${item} agentLabel=${agentLabel} />`)}
     </ol>

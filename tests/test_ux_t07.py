@@ -246,7 +246,7 @@ def test_an_office_without_an_area_is_its_coordinator_and_no_office_brings_the_a
       console.log(JSON.stringify(seen));
     """, offices=BAKERY)
     assert out["start"][0] == "No office" and out["pill"] == "claude-m" and out["title"] == "Claude · claude-m"
-    assert "Bakery · Coordinator" in out["office"] and out["office"][0] == "No office"
+    assert "Bakery · The whole office" in out["office"] and out["office"][0] == "No office"
     assert "Bakery" in out["where"] and out["mode"] is False
     assert out["hash"] == "#new/office/bakery" or out["hash"].startswith("#new/office/bakery")
     assert out["pillAgain"] == "claude-m" and out["titleAgain"] == "Claude · claude-m"
@@ -261,7 +261,7 @@ def test_spanish_chip_texts():
         model: t("new_session.use_model_instead"), app: t("new_session.use_app_instead"), form: t("new_session.fill_form"),
         board: t("new_session.board_project"), activate: t("new_session.activate_an_app") }));
     """, offices=BAKERY)
-    assert out == {"none": "Sin oficina", "coordinator": "Panadería · Coordinador", "model": "Usar un modelo en vez de una app",
+    assert out == {"none": "Sin oficina", "coordinator": "Panadería · Toda la oficina", "model": "Usar un modelo en vez de una app",
                    "app": "Usar una app", "form": "Rellenar con un formulario", "board": "Proyecto del tablero",
                    "activate": "Activa una app en Apps y modelos"}
 
@@ -438,7 +438,7 @@ def test_chips_and_the_box_bar_fit_in_one_row_each_at_390_in_edge(tmp_path):
         for (const [width, height] of [[375,812],[390,844]]) {
           await resize(width, height);
           for (const lang of ["en", "es"]) {
-            const office = lang === "es" ? "Panadería del barrio · Coordinador" : "Neighborhood bakery · Coordinator";
+            const office = lang === "es" ? "Panadería del barrio · Toda la oficina" : "Neighborhood bakery · The whole office";
             const model = lang === "es" ? "gemini-4-argon-thinking-preview-12 · Máximo" : "gemini-4-argon-thinking-preview-12 · Max";
             const chip = `<div class="ns-box-select ns-office-select"><label class="sr-only" for="ns-office-select">Office</label><select id="ns-office-select"><option>${office}</option></select>${help}</div>`;
             const plus = `<div class="ns-control-slot ns-plus-slot"><div class="ns-plus-wrap"><button type="button" class="ns-plus">＋</button></div></div>`;

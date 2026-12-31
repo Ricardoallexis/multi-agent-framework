@@ -425,6 +425,15 @@ export const HELP = {
       "The list updates automatically. If live connection fails, it reloads every ten seconds."
     ]
   },
+  "subagents.panel_simple": {
+    "title": "Session subagents",
+    "hint": "Helpers that work or worked for this session.",
+    "more": [
+      "This includes Claude subagents, conversations started by Codex, Copilot subagents, and steps of a framework run.",
+      "Each shows its name or description, model, status, last activity, and tokens used.",
+      "The list updates automatically. If live connection fails, it reloads every ten seconds."
+    ]
+  },
   "subagents.refresh": {
     "title": "Refresh subagents",
     "hint": "Read the subagent list now.",
@@ -601,6 +610,14 @@ export const HELP = {
       "Each link opens that run's thread."
     ]
   },
+  "pending.background_simple": {
+    "title": "In the background",
+    "hint": "Show active and queued runs.",
+    "more": [
+      "The list updates with Pending.",
+      "Each link opens that run's conversation."
+    ]
+  },
   "pending.cancel": {
     "title": "Request cancellation",
     "hint": "Prepare a message to cancel this run.",
@@ -623,6 +640,14 @@ export const HELP = {
     "more": [
       "The run stays in its current state.",
       "You can open its thread from the link."
+    ]
+  },
+  "pending.cancel_back_simple": {
+    "title": "Back to background",
+    "hint": "Close confirmation without sending.",
+    "more": [
+      "The run stays in its current state.",
+      "You can open its conversation from the link."
     ]
   },
   "packages.install_zip": {
@@ -692,6 +717,15 @@ export const HELP = {
       "Real models may cost money or use your quota. This screen asks you to confirm first.",
       "This appears after you try Mock and see the document in the thread.",
       "You can return to Mock here at any time."
+    ]
+  },
+  "start.real_models_simple": {
+    "title": "Switch to real models",
+    "hint": "Change the model setting to real. It applies when you open Start again.",
+    "more": [
+      "Real models may cost money or use your quota. This screen asks you to confirm first.",
+      "This appears after you try test mode and see the document in the conversation.",
+      "You can return to test mode here at any time."
     ]
   },
   "start.office_example": {

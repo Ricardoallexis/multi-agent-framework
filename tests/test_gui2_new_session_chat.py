@@ -231,7 +231,8 @@ def test_every_chat_control_is_covered_by_the_help_rules_and_its_topics_exist():
     assert "office-texts.js" in VIEW_FILES                              # OFA-T26: and the texts that a person adds in an office
     chat_topics = chat + source("plan-draft.js") + source("chat-switch.js") + source("chat-questions.js") + source("office-texts.js")
     used = set(re.findall(r'topic="(chat\.[a-z_]+)"', chat_topics)) | set(re.findall(r'helpFor\("(chat\.[a-z_]+)"', chat_topics))
-    assert used == {key for key in HELP if key.startswith("chat.")}, used ^ {k for k in HELP if k.startswith("chat.")}
+    topics = {key for key in HELP if key.startswith("chat.") and not key.endswith("_simple")}     # UX-T42: help.js chooses the twin of simple mode
+    assert used == topics, used ^ topics
     assert {"create.mode", "create.sensitive", "create.confirm_real"} <= set(re.findall(r'"(create\.[a-z_]+)"', chat))
     for key in sorted(used):
         assert re.search(rf'topic="{re.escape(key)}"', chat_topics), key        # every topic that guides a control also draws its hint

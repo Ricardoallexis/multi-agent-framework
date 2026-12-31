@@ -42,6 +42,7 @@ export default {
   "model_picker.empty": "No hay modelos ni apps conectados para elegir.",
   "model_picker.auto": "Automático",
   "model_picker.auto_description": "El coordinador elige solo entre opciones permitidas y conectadas.",
+  "model_picker.auto_description_simple": "Elige solo entre las opciones que permitiste y que están conectadas.",
   "model_picker.effort": "Esfuerzo",
   "model_picker.effort_medium": "Normal",
   "model_picker.effort_low": "Bajo",

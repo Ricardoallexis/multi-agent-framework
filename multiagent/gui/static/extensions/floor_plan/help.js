@@ -12,6 +12,15 @@ export const HELP = {
       "The same information is also available as a list for screen readers."
     ]
   },
+  "floor_plan.view_simple": {
+    "title": "Floor plan",
+    "hint": "See the whole office at once: its areas, who is in each and what each one is doing.",
+    "more": [
+      "In the middle is “The office”, which shares out the work, and each area is a box around its positions.",
+      "The plan reads the office every few seconds and only shows it; nothing changes from here.",
+      "The same information is also available as a list for screen readers."
+    ]
+  },
   "floor_plan.tabs": {
     "title": "Plan and list",
     "hint": "Switch between the floor plan and the list of offices.",
@@ -25,6 +34,14 @@ export const HELP = {
     "hint": "Open a conversation with this office.",
     "more": [
       "You write what you need and the coordinator shares it among the areas.",
+      "Nothing is sent until you press send."
+    ]
+  },
+  "floor_plan.ask_simple": {
+    "title": "Ask for a job",
+    "hint": "Open a conversation with this office.",
+    "more": [
+      "You write what you need and the office shares it among its areas.",
       "Nothing is sent until you press send."
     ]
   },
@@ -42,6 +59,15 @@ export const HELP = {
     "hint": "Show or hide each kind of line between areas.",
     "more": [
       "Assignment lines go from the coordinator to each area.",
+      "Handoff, review and question lines go between areas.",
+      "Each kind has its own dash pattern, so you do not depend on colour."
+    ]
+  },
+  "floor_plan.layers_simple": {
+    "title": "Layers",
+    "hint": "Show or hide each kind of line between areas.",
+    "more": [
+      "Assignment lines go from the office to each area.",
       "Handoff, review and question lines go between areas.",
       "Each kind has its own dash pattern, so you do not depend on colour."
     ]

@@ -735,8 +735,8 @@ OFFICE_WORDS = [
     (("idle", None), ("Sin trabajo ahora", "Not working now"), ("Sin trabajo ahora", "Not working now"), "idle"),
     (("done", "a_state_of_tomorrow"), ("Terminada", "Done"), ("Terminado", "Done"), "ok"),
 ]
-STEPS = {"es": {"review": ("Espera tu revisión: Menú y Coordinación", "Abrir la revisión"), "decision": ("Espera tu decisión: Compras", "Abrir Pendientes")},
-         "en": {"review": ("Waiting for your review: Menú and Coordination", "Open the review"), "decision": ("Waiting for your decision: Compras", "Open Pending")}}
+STEPS = {"es": {"review": ("Espera tu revisión: Menú y la oficina", "Abrir la revisión"), "decision": ("Espera tu decisión: Compras", "Abrir Pendientes")},
+         "en": {"review": ("Waiting for your review: Menú and the office", "Open the review"), "decision": ("Waiting for your decision: Compras", "Open Pending")}}
 LINES = [
     # who wrote the last text and the state of the position; the line under its name, in Spanish and in English
     (("human:app:claude_cli:unspecified", "review"), "Trabaja con Claude", "Works with Claude"),
@@ -808,7 +808,7 @@ def test_an_office_whose_plan_waits_for_the_person_does_not_say_that_it_works():
     """)
     assert [status["kind"] for status, _ in out] == [kind for _, kind in PLAN_WAITS]
     for (areas, kind), (status, lines) in zip(PLAN_WAITS, out):
-        assert lines[0] == "Coordinador: En curso."
+        assert lines[0] == "La oficina: En curso."
         said = json.dumps([status["label"], lines], ensure_ascii=False)
         assert ("Trabajando" in said) is (kind == "working"), (areas, said)
 

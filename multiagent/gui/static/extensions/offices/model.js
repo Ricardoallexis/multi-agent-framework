@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pure view data helpers for Offices; no DOM, storage, or network access.
 import { currentLanguage, t } from "../../js/i18n.js";
+import { currentMode, modeKey } from "../../js/gui-mode.js";
 import { knownAppName } from "../../js/app-names.js";
 import { JOB_LABELS } from "../../js/job-state.js";
 import { teamThreadHref } from "../../js/route.js";
@@ -216,7 +217,7 @@ function otherSteps(areas, scene, office) {
     add(code, waits[code], name);
   };
   for (const area of areas) wait(area, displayName(area?.name, area?.id, ""));
-  wait(scene.orchestrator, t("ext.offices.coordination"));
+  wait(scene.orchestrator, currentMode() === "simple" ? t("ext.offices.the_office") : t("ext.offices.coordination"));
   return [...steps.values()].map(({ names, ...step }) => ({
     ...step, text: withNames(t(Object.hasOwn(STEP_TEXT, step.code) ? STEP_TEXT[step.code] : "ext.offices.step.other"), names),
   }));
@@ -259,8 +260,8 @@ export function officeRows(scene, requirements, mode = "advanced") {
   const rows = [{
     key: "coordinator",
     kind: "orchestrator",
-    name: t("ext.offices.coordination"),
-    title: t("ext.offices.coordination"),
+    name: t(modeKey("ext.offices.coordination")),
+    title: t(modeKey("ext.offices.coordination")),
     label: stateText(orchestrator.state || "idle", orchestrator.label),
     state: orchestrator.state || "idle",
     plan: orchestrator.plan || null,

@@ -123,6 +123,7 @@ export default {
   "teams.card.model": "Modelo",
   "teams.card.no_model": "Sin modelo resuelto",
   "teams.thread.aria": "Hilo de una versión de equipo",
+  "teams.thread.aria_simple": "Conversación sobre una versión de equipo",
   "teams.thread.title": "Versión de equipo",
   "teams.thread.read_error": "No se pudo leer la versión",
   "teams.mode.supervised": "Supervisado",
@@ -560,6 +561,11 @@ export default {
   "help.plan_card.run": {
     "title": "Run de la tarea",
     "hint": "Abre el hilo del run que creó el plan para esta tarea.",
+    "more": ["Ahí ves los pasos, las paradas y el resultado.", "No cambia nada por sí solo."]
+  },
+  "help.plan_card.run_simple": {
+    "title": "Run de la tarea",
+    "hint": "Abre la conversación del run que creó el plan para esta tarea.",
     "more": ["Ahí ves los pasos, las paradas y el resultado.", "No cambia nada por sí solo."]
   },
   "help.plan_card.open": {

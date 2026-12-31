@@ -172,6 +172,7 @@ export default {
   "plans.thread.advanceExplanation": "Completed tasks move to review, and ready tasks start under your name.",
   "plans.thread.teamMissing": "Team missing",
   "plans.thread.threadLabel": "Plan proposal thread",
+  "plans.thread.threadLabel_simple": "Conversation about a plan proposal",
   "plans.thread.proposal": "Plan proposal",
   "plans.thread.refresh": "Refresh",
   "plans.thread.readProposalError": "Could not read the proposal",

@@ -422,6 +422,11 @@ export const HELP = {
     "hint": "Open the run thread created for this task by the plan.",
     "more": ["See the steps, pauses, and result there.", "Opening it makes no changes."]
   },
+  "plan_card.run_simple": {
+    "title": "Task run",
+    "hint": "Open the conversation of the run that the plan created for this task.",
+    "more": ["See the steps, pauses, and result there.", "Opening it makes no changes."]
+  },
   "plan_card.open": {
     "title": "View in Plans",
     "hint": "Open the plan in Plans to see its history and edits.",

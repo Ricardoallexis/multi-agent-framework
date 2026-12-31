@@ -6,7 +6,7 @@
 // server. Every text is shown as a text node, never as markup.
 import { html, useEffect, useState } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiPost } from "./api.js";
-import { currentMode, onModeChange } from "./gui-mode.js";
+import { currentMode, modeKey, onModeChange } from "./gui-mode.js";
 import { Help, helpFor } from "./help.js";
 import { t } from "./i18n.js";
 import {
@@ -56,7 +56,7 @@ export function PlanDraftCard({ token, draft, catalog = [], onSaved, onCancel })
   return html`<section class="ns-msg ns-bot plan-draft" role="group" aria-label=${t("new_session.plan_draft")}>
     <h4>${t("new_session.plan_draft")}</h4><${Help} topic="chat.plan_draft" compact=${true} />
     <${PlanDraftBody} draft=${draft} mode=${mode} catalog=${catalog} />
-    <p class="muted small">${t("new_session.plan_saved_note")}</p>
+    <p class="muted small">${t(modeKey("new_session.plan_saved_note"))}</p>
     ${error && html`<p class="message error" role="alert">${error}</p>`}
     <div class="actions">
       <button type="button" class="btn" disabled=${busy} ...${helpFor("chat.plan_save")} onClick=${save}>${t("new_session.save_plan")}</button>

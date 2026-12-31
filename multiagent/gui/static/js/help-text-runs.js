@@ -47,6 +47,14 @@ export const HELP = {
       "The current run is kept; no new run is created."
     ]
   },
+  "run.open_chat_simple": {
+    "title": "Open in chat",
+    "hint": "Open this run as a conversation in the chat view.",
+    "more": [
+      "It shows the steps and pending decisions in order.",
+      "The current run is kept; no new run is created."
+    ]
+  },
   "human.bar_focus": {
     "title": "Go to actions",
     "hint": "Move the view to the human actions card.",
@@ -375,8 +383,18 @@ export const HELP = {
     "hint": "Shows the steps and decisions for this run.",
     "more": ["The thread refreshes every few seconds while this view is open.", "Decision controls appear at the current pause."]
   },
+  "thread.section_simple": {
+    "title": "Run conversation",
+    "hint": "Shows the steps and decisions for this run.",
+    "more": ["The conversation refreshes every few seconds while this view is open.", "Decision controls appear at the current pause."]
+  },
   "thread.refresh": {
     "title": "Refresh thread",
+    "hint": "Read all messages for this run again.",
+    "more": ["Use this to check the status now.", "It does not change the run."]
+  },
+  "thread.refresh_simple": {
+    "title": "Refresh conversation",
     "hint": "Read all messages for this run again.",
     "more": ["Use this to check the status now.", "It does not change the run."]
   },
@@ -384,6 +402,11 @@ export const HELP = {
     "title": "View run details",
     "hint": "Open the full details in Runs.",
     "more": ["There you can review results and actions that are not shown in this thread.", "The link keeps the selected run."]
+  },
+  "thread.detail_simple": {
+    "title": "View run details",
+    "hint": "Open the full details in Runs.",
+    "more": ["There you can review results and actions that are not shown in this conversation.", "The link keeps the selected run."]
   },
   "thread.related": {
     "title": "Open related item",
@@ -424,6 +447,11 @@ export const HELP = {
     "title": "Confirm decision",
     "hint": "Submit the decision or go back without changing the run.",
     "more": ["Check the result and guidance before submitting.", "The thread refreshes after the action."]
+  },
+  "thread.confirm_simple": {
+    "title": "Confirm decision",
+    "hint": "Submit the decision or go back without changing the run.",
+    "more": ["Check the result and guidance before submitting.", "The conversation refreshes after the action."]
   },
   "thread.output": {
     "title": "Output to review",
@@ -564,6 +592,10 @@ export const HELP = {
     "title": "Open Apps and models", "hint": "Open Apps and models to review connections and availability settings.",
     "more": ["Active runs cannot receive messages while messages to active runs are turned off.", "Opening Apps and models leaves this thread without changing the run."]
   },
+  "inbox.apps_simple": {
+    "title": "Open Apps and models", "hint": "Open Apps and models to review connections and availability settings.",
+    "more": ["Active runs cannot receive messages while messages to active runs are turned off.", "Opening Apps and models leaves this conversation without changing the run."]
+  },
   "inbox.follow_up": {
     "title": "Follow-up message", "hint": "Write what you want to do next in a new session.",
     "more": ["Ended runs stay closed and cannot receive inbox messages.", "Your text and project move to New chat so you can review and send them there."]
@@ -571,6 +603,10 @@ export const HELP = {
   "inbox.follow_up_send": {
     "title": "Continue in new session", "hint": "Carry this text and project to New chat without starting a run yet.",
     "more": ["Nothing starts automatically when you leave this thread.", "You review the details and confirm before launching the new run."]
+  },
+  "inbox.follow_up_send_simple": {
+    "title": "Continue in new session", "hint": "Carry this text and project to New chat without starting a run yet.",
+    "more": ["Nothing starts automatically when you leave this conversation.", "You review the details and confirm before launching the new run."]
   },
 
   "human.tool_preview": {
