@@ -89,7 +89,9 @@ class _LabeledSecrets:
             word = self._plain(bullet[1])
             return (word if _has_letters_and_digits(word) else None), bullet.end()
         inside = self._letters(blank["square"] or blank["angle"] or "")
-        words = [] if self._COVERED.fullmatch(inside) else inside.split()
+        if self._COVERED.fullmatch(inside):                  # the value is covered already: the next word is not its value
+            return None, max(match.end(), blank.end())
+        words = inside.split()
         real = [word for word in words if _has_mixed_case_digits(word) or (len(words) == 1 and _has_letters_and_digits(word))]
         if not real and (after := self._AFTER.match(text, blank.end())) and _has_mixed_case_digits(word := self._plain(after[1])):
             return word, after.end()
