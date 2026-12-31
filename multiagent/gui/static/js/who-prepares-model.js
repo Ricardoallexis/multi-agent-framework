@@ -72,10 +72,12 @@ export function appPart(row, picked, wanted) {
     choice: missing || spent ? null : { model, ...(effort ? { effort } : {}) } };
 }
 
-// The model that prepares drafts when it is ready (a remote one still asks before it receives the text); without it, the only ready
-// app; with several, nobody: the person says.
-export function firstChoice(options, inUse = null) {
+// UX-T37: the app the person left marked in «Apps and models» (`app`), also when it cannot be used now: nobody takes its place.
+// Without a mark, the model that prepares drafts when it is ready (a remote one still asks before it receives the text); without it,
+// the only ready app; with several, nobody: the person says.
+export function firstChoice(options, inUse = null, app = "") {
   if (!Array.isArray(options)) return "";
+  if (app) return app;
   if (inUse ? choiceRows(options, inUse)[0].usable : options.some((row) => row && row.id === "ollama" && row.selectable === true)) return MODEL_CHOICE;
   const ready = choiceRows(options, inUse).filter((row) => row.id !== MODEL_CHOICE && row.usable);
   return ready.length === 1 ? ready[0].id : "";
@@ -100,6 +102,8 @@ export function whoView(state) {
   const needsModel = Boolean(isApp && row.usable && row.id === NEEDS_MODEL);
   const reading = !state.options && !state.optionsFailed;
   const part = isApp && row.usable ? appPart(row, state.models[row.id], state.effort) : null;
+  // UX-T37: the chosen app cannot be used now. The button says why, and the person chooses another one.
+  const off = isApp && !row.usable && row.note ? `${row.label}: ${row.note.replace(/[.\s]+$/, "")}. ` : "";
   return {
     reading, failed: state.optionsFailed, rows, none,
     someOff: rows.some((item) => !item.usable),
@@ -108,7 +112,7 @@ export function whoView(state) {
     models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", spent: part ? part.spent : {},
     effort: part && !part.missing ? { efforts: part.efforts, note: part.note } : null,
     needsModel,
-    hint: reading || none || chosen(state) ? "" : part && part.why ? part.why : needsModel ? t("ext.offices.create.who.model_needed", { app: row.label }) : t("ext.offices.create.who.choose"),
+    hint: reading || none || chosen(state) ? "" : part && part.why ? part.why : needsModel ? t("ext.offices.create.who.model_needed", { app: row.label }) : off + t("ext.offices.create.who.choose"),
   };
 }
 
@@ -128,16 +132,31 @@ export const blankWho = () => ({
 // and `changed` gives what else falls when somebody else is chosen.
 export function whoActions({ get, set, busy = () => false, changed = () => ({}) }) {
   let reading = 0;
-  // Reads who can prepare the draft. The first time it proposes one; after that only the person changes it, even if it is gone.
+  let marked = null;    // UX-T37: the app marked in «Apps and models» at the last reading, "" for none; null until it was read
+  let proposed = "";    // the last choice that was proposed here, so one the person pressed is told apart
+  let presses = 0;
+  // Reads who can prepare the draft. The first time it proposes one; after that only the person changes it, even if it is gone: here, or
+  // with another mark in «Apps and models», which is read each time the screen opens.
+  // The mark is a saved setting and comes at once, while who is ready may take seconds to measure. So a new mark moves the choice as the
+  // screen opens and never later: a press, a request or a question that is open by then keeps whom it was for.
   async function loadOptions(read) {
-    const mine = ++reading;
-    let change;
-    try {
-      const [answer, current] = await Promise.all([read(OPTIONS_PATH), Promise.resolve(read(DRAFT_MODEL_PATH)).catch(() => null)]);
-      if (!answer || !Array.isArray(answer.options)) throw new Error("no options");
-      change = { options: answer.options.filter((row) => row && typeof row === "object"), inUse: modelInUse(current), optionsFailed: false };
-    } catch { change = { optionsFailed: true }; }
-    if (mine === reading) set({ ...change, effort: readEffort(), choice: get().choice || firstChoice(change.options, change.inUse) });
+    const mine = ++reading, before = presses;
+    const measured = Promise.resolve(read(OPTIONS_PATH)).catch(() => null);
+    const current = await Promise.resolve(read(DRAFT_MODEL_PATH)).catch(() => null);
+    if (mine !== reading) return;
+    const app = current ? text(current.app) : null, inUse = modelInUse(current), { options: known, choice } = get();
+    if (app !== null && !busy()) {
+      if ((known || choice) && app !== (marked || "") && (marked !== null || choice === proposed) && presses === before) {
+        proposed = firstChoice(known, inUse, app);
+        if (proposed !== choice) set({ choice: proposed, ...changed() });
+      }
+      marked = app;
+    }
+    const answer = await measured;
+    if (mine !== reading) return;
+    const options = answer && Array.isArray(answer.options) ? answer.options.filter((row) => row && typeof row === "object") : null;
+    if (options && !get().choice) proposed = firstChoice(options, inUse, app || "");
+    set({ ...(options ? { options, inUse, optionsFailed: false } : { optionsFailed: true }), effort: readEffort(), choice: get().choice || (options ? proposed : "") });
   }
   return {
     loadOptions,
@@ -146,6 +165,7 @@ export function whoActions({ get, set, busy = () => false, changed = () => ({}) 
     choose(id) {
       const state = get();
       if (busy() || !choiceRows(state.options, state.inUse).some((row) => row.id === id && row.usable)) return;
+      presses += 1;
       set({ choice: id, ...(id === state.choice ? {} : changed()) });
     },
     chooseModel(name) { const state = get(); if (!busy() && state.choice) set({ models: { ...state.models, [state.choice]: text(name) } }); },

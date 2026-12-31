@@ -198,9 +198,10 @@ def test_home_and_the_apps_screen_start_nothing_and_only_a_press_writes_the_answ
     assert card.count("apiPut(") == 1 and "useEffect" not in card          # nothing writes it on its own
     assert 'apiGet(DISCOVERY_PATH' in index
     writes = index.replace("apiPut } from", "")
-    assert writes.count("apiPut(") == 2                                    # the key form and, since UX-T28, the model that prepares drafts
+    assert writes.count("apiPut(") == 2                                    # the key form and, since UX-T28, who prepares the drafts
     assert 'apiPut(`/gui/api/connections/${item.id}/key`, token, body)' in writes
-    assert "apiPut(DRAFT_MODEL_PATH, token, { model })" in writes
+    assert "apiPut(DRAFT_MODEL_PATH, token, change)" in writes             # UX-T37: the model, the app left marked or both, in one write
+    assert index.split("function DraftModelSection(")[1].split("\nexport function ")[0].count("onClick=${() => choose(") == 3     # only a press writes
     assert "apiPost(\"/gui/api/connections" not in index.split("function ToolCard")[0]     # no probe runs on opening the screen
 
 

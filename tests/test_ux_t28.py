@@ -446,16 +446,18 @@ BLOCK = r"""
 
 @needs_node
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
-@pytest.mark.parametrize("language,title,first,second,third", [
-    ("en", "Model that prepares drafts", "On this computer · no charge per use", "In the cloud · may cost money", "No API key is configured."),
-    ("es", "Modelo para preparar borradores", "En este equipo · sin cobro por uso", "En la nube · puede costar dinero", "Falta configurar la clave."),
+@pytest.mark.parametrize("language,title,first,second,third,folded", [
+    ("en", "Who prepares the drafts", "On this computer · no charge per use", "In the cloud · may cost money", "No API key is configured.", "Not set up (1)"),
+    ("es", "Quién prepara los borradores", "En este equipo · sin cobro por uso", "En la nube · puede costar dinero", "Falta configurar la clave.", "Sin configurar (1)"),
 ])
-def test_the_block_lists_each_model_with_its_place_cost_and_reason(mode, language, title, first, second, third):
+def test_the_block_lists_each_model_with_its_place_cost_and_reason(mode, language, title, first, second, third, folded):
     out = run_node(PAGE + BLOCK + f"""
       server[DRAFT] = {json.dumps(PAYLOAD)};
       open({json.dumps(mode)}, {json.dumps(language)});
       await waitUntil(() => block() && rows().length === 3, 5000, "the block");
-      console.log(JSON.stringify({{ text: words(block()), choices: choices(), buttons: buttons(block()).filter((node) => !hasClass(node, "apps-draft-choice")).map((node) => node.textContent.trim()) }}));
+      const fold = allElements(block()).find((node) => hasClass(node, "apps-draft-off"));
+      console.log(JSON.stringify({{ text: words(block()), choices: choices(), buttons: buttons(block()).filter((node) => !hasClass(node, "apps-draft-choice")).map((node) => node.textContent.trim()),
+        fold: [words(allElements(fold).find((node) => node.localName === "summary")), rows().map((node) => allElements(fold).includes(node))] }}));
       render(null, root);
     """)
     assert title in out["text"]
@@ -464,6 +466,7 @@ def test_the_block_lists_each_model_with_its_place_cost_and_reason(mode, languag
     assert "qwen3:8b" in out["choices"][0]["text"] and "Ollama" in out["choices"][0]["text"] and first in out["choices"][0]["text"]
     assert "gemini-example" in out["choices"][1]["text"] and REMOTE in out["choices"][1]["text"] and second in out["choices"][1]["text"]
     assert third in out["choices"][2]["text"]
+    assert out["fold"] == [folded, [False, False, True]]                      # UX-T37: only what cannot be used is folded, and counted
     assert not any("config" in label.lower() for label in out["buttons"])     # nothing chosen: nothing to clear
 
 
@@ -474,7 +477,8 @@ def test_one_model_with_several_entries_in_the_catalog_is_one_row():
              row(OTHER_REMOTE, "configure-me", "openai", reason="key_missing")]
     out = run_node(f"""
       const m = await import({json.dumps((APPS / 'model.js').as_uri())});
-      const rows = (change) => m.draftModelView({{ ...{json.dumps({**PAYLOAD, "models": twins})}, ...change }}).rows.map((item) => [item.id, item.name, item.checked]);
+      const rows = (change) => {{ const view = m.draftModelView({{ ...{json.dumps({**PAYLOAD, "models": twins})}, ...change }});
+        return [...view.models, ...view.off].map((item) => [item.id, item.name, item.checked]); }};
       console.log(JSON.stringify({{ first: rows({{}}), other: rows({{ model: "local_reasoning" }}) }}));
     """)
     assert out["first"] == [[LOCAL, "qwen3:8b", True], ["gemini_fast", "gemini-example", False], [OTHER_REMOTE, "OpenAI", False]]
@@ -497,7 +501,7 @@ def test_choosing_saves_at_once_and_the_configured_one_comes_back():
       console.log(JSON.stringify({{ bodies, chosen, after: Boolean(button(block(), "Use the configured model")) }}));
       render(null, root);
     """)
-    assert out["bodies"] == [[ROUTE, {"model": REMOTE}], [ROUTE, {"model": None}]]
+    assert out["bodies"] == [[ROUTE, {"model": REMOTE, "app": None}], [ROUTE, {"model": None, "app": None}]]      # UX-T37: a model takes the mark off an app
     assert "Saved" in out["chosen"] and out["after"] is False
 
 
@@ -543,11 +547,12 @@ def test_the_block_reads_again_when_a_provider_answers():
       hold.add("check:ollama");
       open("simple");
       await waitUntil(() => block() && rows().length === 3, 5000, "the block");
-      const before = choices()[0];
+      const local = () => choices().find((item) => item.text.startsWith("qwen3:8b"));      // UX-T37: it is folded until it answers
+      const before = local();
       server[DRAFT] = {json.dumps(PAYLOAD)};
       (await take("check:ollama")).answer({{ id: "ollama", kind: "model", measured: true, available: true, reachable: true, reason: null, checked_at: now }});
-      await waitUntil(() => !choices()[0].disabled, 5000, "Ollama ready");
-      console.log(JSON.stringify({{ before, after: choices()[0] }}));
+      await waitUntil(() => !local().disabled, 5000, "Ollama ready");
+      console.log(JSON.stringify({{ before, after: local() }}));
       render(null, root);
     """)
     assert out["before"]["disabled"] is True and "Not responding." in out["before"]["text"]
@@ -584,25 +589,37 @@ EDGE_PAGE = """<!doctype html><html lang="es"><head><meta charset="utf-8"><meta 
 <link rel="stylesheet" href="/app.css"><link rel="stylesheet" href="/extensions/apps/style.css"></head>
 <body><div id="app"></div><script type="module">
 const draft = __PAYLOAD__;
+// UX-T37: two active apps, one of them without quota, and one that is off; the app of `draft` is marked.
+const ids = ["claude_cli", "codex_cli", "copilot_cli"], day = new Date(Date.now() + 86400000).toISOString();
+const app = (id) => ({ id, kind: "executor", measured: true, installed: true, session: "signed_in", checked_at: new Date().toISOString(),
+  ...(id === "claude_cli" ? { available: true } : id === "codex_cli" ? { available: false, reason: "limit_reached", limit: { resets_at: day } } : { available: false, reason: "disabled", missing_step: "enable" }) });
 globalThis.fetch = async (path) => ({ ok: true, status: 200, json: async () => String(path).includes("draft-model") ? draft
+  : String(path).includes("/executors/activations") ? { executors: ids.map((id) => ({ id, state: id === "copilot_cli" ? "ready" : "active" })) }
   : String(path).includes("cached=1") ? { connections: [{ id: "ollama", kind: "model", measured: true, available: true, reachable: true,
-      checked_at: new Date().toISOString() }] } : {} });
+      checked_at: new Date().toISOString() }, ...ids.map(app)] } : {} });
 const { setLanguage } = await import("/js/i18n.js");
 const { setCurrentMode } = await import("/js/gui-mode.js");
 const { AppsView } = await import("/extensions/apps/index.js");
 const { render, html } = await import("/vendor/htm-preact-standalone.module.js");
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-window.measure = async (mode, language) => {
+window.measure = async (mode, language, marked) => {
+  draft.app = marked;
   render(null, document.getElementById("app"));
   setLanguage(language); setCurrentMode(mode);
   render(html`<${AppsView} token="fake" />`, document.getElementById("app"));
-  for (let i = 0; i < 100 && document.querySelectorAll(".apps-draft-choice").length !== 3; i += 1) await pause(50);
+  for (let i = 0; i < 100 && document.querySelectorAll(".apps-draft-choice").length !== 5; i += 1) await pause(50);
   await pause(200);
-  const block = document.querySelector(".apps-draft-model");
-  const low = [...block.querySelectorAll(".apps-draft-choice, button.btn")].map((node) => node.getBoundingClientRect())
+  const block = document.querySelector(".apps-draft-model"), fold = block.querySelector(".apps-draft-off");
+  const shut = !fold.open && !fold.querySelector(".apps-draft-choice").checkVisibility();
+  fold.open = true;
+  await pause(100);
+  const tops = [...block.querySelectorAll(".apps-draft-choice")].map((node) => node.getBoundingClientRect().top);
+  const low = [...block.querySelectorAll(".apps-draft-choice, button.btn, summary")].map((node) => node.getBoundingClientRect())
     .filter((box) => box.height < 44 || box.width < 44).length;
   const edge = block.getBoundingClientRect().right;
-  return { mode, language, choices: block.querySelectorAll(".apps-draft-choice").length, low,
+  return { mode, language, choices: tops.length, low, shut, sorted: tops.every((top, at) => !at || top > tops[at - 1]),
+    first: [...block.querySelectorAll(".apps-draft-choice strong")].map((node) => node.textContent),
+    on: [...block.querySelectorAll('.apps-draft-choice[aria-pressed="true"] strong')].map((node) => node.textContent),
     overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     out: [...block.querySelectorAll("*")].filter((node) => node.getBoundingClientRect().right > edge + 1).length,
     clear: Boolean(block.querySelector("button.btn")) };
@@ -642,8 +659,8 @@ try {
     await pause(100);
   }
   const cases = [];
-  for (const [mode, language] of [["simple", "es"], ["simple", "en"], ["advanced", "es"]]) {
-    cases.push(await evaluate(`window.measure("${mode}", "${language}")`));
+  for (const [mode, language, marked] of [["simple", "es", "codex_cli"], ["simple", "en", "codex_cli"], ["advanced", "es", ""]]) {
+    cases.push(await evaluate(`window.measure("${mode}", "${language}", "${marked}")`));
   }
   console.log(JSON.stringify(cases));
   socket.close();
@@ -684,5 +701,8 @@ def test_in_edge_the_block_fits_at_390_px_with_44_px_targets(tmp_path):
     assert done.returncode == 0, done.stderr
     cases = json.loads(done.stdout)
     assert len(cases) == 3
+    long = "gemini-example-with-a-very-long-model-name-that-never-ends-preview"
     for case in cases:
-        assert case["choices"] == 3 and case["clear"] and case["low"] == 0 and case["overflow"] <= 0 and case["out"] == 0, case
+        assert case["choices"] == 5 and case["clear"] and case["low"] == 0 and case["overflow"] <= 0 and case["out"] == 0, case
+        assert case["shut"] and case["sorted"] and case["first"] == ["Claude", "Codex", "qwen3:8b", long, "gpt-example"], case      # UX-T37
+    assert [case["on"] for case in cases] == [["Codex"], ["Codex"], [long]]

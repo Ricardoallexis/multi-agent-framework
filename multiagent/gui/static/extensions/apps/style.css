@@ -89,7 +89,7 @@
   gap: 8px;
 }
 
-/* UX-T28: the model that prepares drafts. Each row is one button; the filled mark is the model in use. */
+/* UX-T28: who prepares the drafts. Each row is one button; the filled mark is the app or the model in use. */
 .apps-draft-choices {
   display: flex;
   flex-direction: column;
@@ -152,6 +152,28 @@
 
 .apps-draft-model .btn {
   min-height: 44px;
+}
+
+/* UX-T37: the name of each group with its fixed sentence, and the folded models that cannot be used now. */
+.apps-draft-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.apps-draft-off {
+  min-width: 0;
+}
+
+.apps-draft-off > summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+}
+
+.apps-draft-off .apps-draft-choices {
+  margin-top: 8px;
 }
 
 .apps-other-services {

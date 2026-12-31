@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from fastapi import APIRouter
-from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, StrictBool, StrictInt, StrictStr, model_validator
 
 
 class ModeBody(BaseModel):
@@ -61,9 +61,17 @@ class ChainQuotaAcceptScopeBody(BaseModel):
 
 
 class DraftModelBody(BaseModel):
-    """UX-T28: the catalog model that prepares drafts; ``null`` goes back to the configured one."""
+    """UX-T28: the catalog model that prepares drafts; ``null`` goes back to the configured one. UX-T37: ``app`` leaves one of the
+    person's apps marked for offices and projects; ``null`` takes the mark off. What is not sent stays as it was."""
     model_config = ConfigDict(extra="forbid")
-    model: StrictStr | None
+    model: StrictStr | None = None
+    app: StrictStr | None = None
+
+    @model_validator(mode="after")
+    def _says_something(self):
+        if not self.model_fields_set:
+            raise ValueError("Send a model, an app or both")
+        return self
 
 
 def add_settings_routes(api: APIRouter, services: Any) -> None:
@@ -122,7 +130,7 @@ def add_settings_routes(api: APIRouter, services: Any) -> None:
 
     @api.put("/settings/draft-model")
     def set_draft_model(body: DraftModelBody):
-        return services.gui_settings.set_draft_model(body.model)
+        return services.gui_settings.set_draft_choice(body.model_dump(exclude_unset=True))
 
     @api.get("/settings/concurrency")
     def read_concurrency():

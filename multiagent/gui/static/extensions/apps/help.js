@@ -62,12 +62,29 @@ export const HELP = {
   },
   "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, and file choices.", "Open this group to check the app again."]},
   "apps.draft_model": {
-    "title": "Model that prepares drafts",
-    "hint": "Choose the model that writes the drafts of the whole app.",
+    "title": "Who prepares the drafts",
+    "hint": "Choose the app or the model that writes your drafts.",
     "more": [
-      "The change is saved at once and applies from the next draft on, without a restart. A draft that is running ends with the model it started with.",
-      "A cloud model may cost money and asks in each chat before your text is sent. Choosing it here is not that permission.",
-      "A model without a key, turned off or not responding is shown disabled with its reason."
+      "An app is left marked in advance for offices and projects. You can choose another one there, and nothing is sent until you press the button.",
+      "If that app cannot be used, it is not changed for another one: you see the reason and you choose.",
+      "The model you had stays saved and prepares what an app does not. A draft that is running ends with the model it started with.",
+      "A cloud model may cost money and asks in each chat before your text is sent. Choosing it here is not that permission."
+    ]
+  },
+  "apps.draft_app_clear": {
+    "title": "Do not mark any app",
+    "hint": "Take the mark off: offices and projects propose as they did before.",
+    "more": [
+      "The app stays active and signed in.",
+      "The model you had saved does not change."
+    ]
+  },
+  "apps.draft_off": {
+    "title": "Not set up",
+    "hint": "Show the models that cannot be used now, each with its reason.",
+    "more": [
+      "They leave this group when they respond or when you add what they need.",
+      "The key and the check of each one are in its card, on this same page."
     ]
   },
   "apps.draft_model_clear": {

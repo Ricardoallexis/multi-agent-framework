@@ -5,7 +5,8 @@ import "./i18n.js";
 import { html, useEffect, useRef, useState } from "../../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
-import { currentMode } from "../../js/gui-mode.js";   // SIM-T03
+import { appName } from "../../js/app-names.js";   // UX-T37
+import { currentMode, modeKey } from "../../js/gui-mode.js";   // SIM-T03
 import { Help, helpFor } from "../../js/help.js";
 import { errorParts, errorText, fmtDate } from "../../js/text.js";
 import { currentLanguage, t } from "../../js/i18n.js";
@@ -1008,10 +1009,12 @@ function InstallCatalogSection({ items, allowLaunch, consoleSupported, token, se
   </section>`;
 }
 
-// UX-T28: the person chooses the model that prepares drafts. The choice is saved at once; the server says what is in use.
+// UX-T28: the person chooses who prepares the drafts. The choice is saved at once; the server says what is in use.
+// UX-T37: an app is only left marked for offices and projects: a press here writes that preference and nothing else. The section waits
+// for the state of the apps (`ready`), so they do not push the models down when they arrive.
 const DRAFT_MODEL_PATH = "/gui/api/settings/draft-model";
 
-function DraftModelSection({ token, connections, busy }) {
+function DraftModelSection({ token, connections, busy, executors, ready, mode }) {
   const measured = busy ? "" : draftModelKey(connections);   // read once at the start and again when the checks end
   const [payload, setPayload] = useState(null);
   const [saving, setSaving] = useState(false);
@@ -1030,15 +1033,16 @@ function DraftModelSection({ token, connections, busy }) {
     return () => { turn.current += 1; };
   }, [token, measured]);
 
-  async function choose(model) {
+  // `change` has the parts that change: { app }, { model } or both. Marking an app keeps the model that was saved.
+  async function choose(change) {
     if (saving) return;
     setSaving(true);
     setMessage(null);
     try {
-      const value = await apiPut(DRAFT_MODEL_PATH, token, { model });
+      const value = await apiPut(DRAFT_MODEL_PATH, token, change);
       turn.current += 1;           // a reading that is still on its way may be from before this change
       setPayload(value);
-      setMessage({ ok: true, text: t("ext.apps.draft_model.saved") });
+      setMessage({ ok: true, text: change.app ? t("ext.apps.draft_model.saved_app", { app: appName(change.app) }) : t("ext.apps.draft_model.saved") });
     } catch (failure) {
       const error = asError(failure);
       setMessage({ ok: false, text: `${t("ext.apps.draft_model.save_failed")} ${error.details?.reason ? draftReasonText(error.details.reason) : errorText(error)}` });
@@ -1047,30 +1051,50 @@ function DraftModelSection({ token, connections, busy }) {
     }
   }
 
-  const view = draftModelView(payload);
+  const view = ready ? draftModelView(payload, executors) : null;
   if (!view && !message) return null;
+  const choices = (rows, label, part) => rows.length > 0 && html`<div class="apps-draft-choices" role="group" aria-label=${label}>
+    ${rows.map((row) => html`<button key=${row.id} type="button" class="apps-draft-choice" aria-pressed=${row.checked ? "true" : "false"}
+        disabled=${!row.usable} ...${helpFor("apps.draft_model")} onClick=${() => choose(part(row.id))}>
+      <span class="apps-draft-mark" aria-hidden="true"></span>
+      <span class="apps-draft-text">
+        <strong>${row.name}</strong>
+        <span class="muted">${row.origin}</span>
+        ${row.place && html`<span>${row.place}</span>`}
+        ${row.reasonText && html`<span class="apps-draft-reason">${row.reasonText}</span>`}
+      </span>
+    </button>`)}
+  </div>`;
+  const useModel = (model) => ({ model, app: null });
   return html`<section class="apps-section apps-draft-model" aria-label=${t("ext.apps.draft_model.title")}>
     <div class="apps-section-head">
       <h4>${t("ext.apps.draft_model.title")}</h4>
       <${Help} topic="apps.draft_model" compact=${true} />
     </div>
-    <p class="muted apps-step-text">${t("ext.apps.draft_model.lead")}</p>
+    <p class="apps-step-text">${t("ext.apps.draft_model.lead")}</p>
+    <p class="muted apps-step-text">${t(modeKey("ext.apps.draft_model.where", mode))}</p>
     ${view && view.ignoredText && html`<p class="apps-notice" role="status">${view.ignoredText}</p>`}
-    ${view && html`<div class="apps-draft-choices" role="group" aria-label=${t("ext.apps.draft_model.title")}>
-      ${view.rows.map((row) => html`<button key=${row.id} type="button" class="apps-draft-choice" aria-pressed=${row.checked ? "true" : "false"}
-          disabled=${!row.available} ...${helpFor("apps.draft_model")} onClick=${() => choose(row.id)}>
-        <span class="apps-draft-mark" aria-hidden="true"></span>
-        <span class="apps-draft-text">
-          <strong>${row.name}</strong>
-          <span class="muted">${row.origin}${row.configured ? ` · ${t("ext.apps.draft_model.configured")}` : ""}</span>
-          <span>${row.place}</span>
-          ${row.reasonText && html`<span class="apps-draft-reason">${row.reasonText}</span>`}
-        </span>
-      </button>`)}
+    ${view && html`<p class="apps-step-text apps-draft-group"><strong>${t("ext.apps.draft_model.apps")}</strong>
+        <span class="muted">${t("ext.apps.draft_model.mark_note")}</span></p>
+      ${choices(view.apps, t("ext.apps.draft_model.apps"), (app) => ({ app }))}
+      ${view.apps.length === 0 && connections && !busy && html`<p class="apps-step-text">${t("ext.apps.draft_model.no_apps")}</p>`}
+      <p class="apps-step-text apps-draft-group"><strong>${t("ext.apps.draft_model.models")}</strong>
+        <span class="muted">${t("ext.apps.draft_model.cloud_note")}</span></p>
+      ${view.restText && html`<p class="apps-step-text">${view.restText}</p>`}
+      ${choices(view.models, t("ext.apps.draft_model.models"), useModel)}
+      ${view.off.length > 0 && html`<details class="apps-draft-off">
+        <summary ...${helpFor("apps.draft_off")}>${view.offLabel}</summary>
+        <${Help} topic="apps.draft_off" compact=${true} />
+        ${choices(view.off, view.offLabel, useModel)}
+      </details>`}`}
+    ${view && view.clear === "app" && html`<div key="clear-app" class="apps-actions">
+      <button type="button" class="btn secondary" disabled=${saving} ...${helpFor("apps.draft_app_clear")}
+        onClick=${() => choose({ app: null })}>${t("ext.apps.draft_model.clear_app")}</button>
+      <${Help} topic="apps.draft_app_clear" compact=${true} />
     </div>`}
-    ${view && view.chosen && html`<div class="apps-actions">
+    ${view && view.clear === "model" && html`<div key="clear-model" class="apps-actions">
       <button type="button" class="btn secondary" disabled=${saving} ...${helpFor("apps.draft_model_clear")}
-        onClick=${() => choose(null)}>${t("ext.apps.draft_model.clear")}</button>
+        onClick=${() => choose(useModel(null))}>${t("ext.apps.draft_model.clear")}</button>
       <${Help} topic="apps.draft_model_clear" compact=${true} />
     </div>`}
     ${saving && html`<p class="apps-status-line muted" role="status">${t("ext.apps.draft_model.saving")}</p>`}
@@ -1352,7 +1376,8 @@ export function AppsView({ token }) {
       allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
       onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
       busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>`}`;
-  const draftModel = html`<${DraftModelSection} token=${token} connections=${connections} busy=${busy} />`;   // UX-T28
+  const draftModel = html`<${DraftModelSection} token=${token} connections=${connections} busy=${busy} mode=${mode}
+    executors=${view.executors} ready=${activationsLoaded && (Boolean(connections) || !loading)} />`;   // UX-T28
   const afterCards = html`
     ${!searchFirst && searchCard}
     ${!error && view.installCatalog.length > 0 && html`<${InstallCatalogSection} items=${view.installCatalog}

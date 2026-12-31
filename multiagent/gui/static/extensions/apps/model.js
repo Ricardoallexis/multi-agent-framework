@@ -6,7 +6,8 @@ import { modeKey } from "../../js/gui-mode.js";
 import { t } from "../../js/i18n.js";
 import { fmtDate } from "../../js/text.js";
 import { formatQuotaLines, percentText } from "../../js/quota-text.js";
-import { APP_NAMES } from "../../js/app-names.js";   // GUI5-T31c
+import { APP_NAMES, appName } from "../../js/app-names.js";   // GUI5-T31c
+import { EXECUTOR_IDS as DRAFT_APP_IDS } from "../../js/model-picker-model.js";   // UX-T37: the apps of «Who prepares it?»
 import { limitReachedText, quotaWarningText } from "../../js/new-session-model.js";
 import { EXECUTOR_NAMES, activationView, executorName, manualEnableText } from "./activation-model.js";   // EJE-T02
 import { ACP_ID, acpView } from "./acp-model.js";   // ACP-T04
@@ -496,7 +497,7 @@ export function canShowAllReady(item) {
   return item.available === true && !item.action && (!item.activation || item.activation.state === "active");
 }
 
-// UX-T28: «Model that prepares drafts». The server says which models there are, which one is in use and why one cannot be chosen.
+// UX-T28: «Who prepares the drafts». The server says which models there are, which one is in use and why one cannot be chosen.
 export function draftReasonText(reason) {
   if (reason === "model_not_set") return t("ext.apps.draft_model.model_not_set");
   return Object.hasOwn(REASONS, reason) ? t(REASONS[reason]) : t("ext.apps.reason.unavailable");
@@ -516,25 +517,49 @@ function draftModels(payload) {
   return [...best.values()];
 }
 
-export function draftModelView(payload) {
-  const models = draftModels(payload);
-  if (models.length === 0) return null;
-  const current = models.find((row) => row.id === payload.model);
+// UX-T37: the active apps, in the order of the chooser. One without quota stays: a limit ends by itself. The app that is marked is always
+// in view, also when it is off or gone, with what it needs; the other ones that are off have their own box above. `executors` are the
+// rows of buildAppsView().
+function draftApps(executors, marked) {
+  return DRAFT_APP_IDS.map((id) => {
+    const item = executors.find((row) => row.id === id);
+    const usable = (item?.activation || item?.serverActivation)?.state === "active";
+    return { id, usable, checked: id === marked, name: appName(id), origin: t(usable ? "ext.apps.draft_model.app" : "ext.apps.draft_model.app_off"), place: "",
+      reasonText: !item ? t("ext.apps.reason.unavailable") : usable ? item.limitText || item.reasonText || "" : item.simpleState };
+  }).filter((row) => row.usable || row.checked);
+}
+
+// UX-T37: the section in the order of what can be used: { apps, models, off }, with one mark in all of them. `off` is folded: the models
+// that cannot be used now, except the one the person chose. `restText` names the model that keeps the rest while an app is marked, or
+// that is in use and cannot answer; `clear` says what can be taken off: "app", "model" or "".
+export function draftModelView(payload, executors = []) {
+  const found = draftModels(payload);
+  const marked = DRAFT_APP_IDS.includes(payload?.app) ? payload.app : "";
+  const apps = draftApps(executors, marked);
+  if (!payload || found.length + apps.length === 0) return null;
+  const chosen = payload.source === "gui";
+  const rows = found.map((row) => ({
+    id: row.id,
+    name: row.name && row.name !== NO_NAME ? row.name : APP_NAMES[row.provider] || row.id,
+    // the id is the name the question of a cloud model uses
+    origin: [APP_NAMES[row.provider] || row.provider, row.id, row.id === payload.configured && t("ext.apps.draft_model.configured")].filter(Boolean).join(" · "),
+    place: [t(row.tier === "local" ? "ext.apps.draft_model.local" : "ext.apps.draft_model.cloud"),
+      t(row.may_cost ? "ext.apps.draft_model.may_cost" : "ext.apps.draft_model.no_cost")].join(" · "),
+    checked: !marked && row.id === payload.model,
+    usable: row.available === true,
+    reasonText: row.available === true ? "" : draftReasonText(row.reason),
+  }));
+  const current = rows.find((row) => row.id === payload.model);
+  const inView = (row) => row.usable || (chosen && row === current);
+  const off = rows.filter((row) => !inView(row));
+  const rest = !current ? "" : marked ? (current.usable ? "rest" : "rest_off") : inView(current) ? "" : "in_use_off";
   return {
-    chosen: payload.source === "gui",
+    apps, models: rows.filter(inView), off,
+    offLabel: t("ext.apps.draft_model.off", { count: off.length }),
+    restText: rest && t("ext.apps.draft_model." + rest, { model: current.name, reason: current.reasonText }),
+    clear: marked ? "app" : chosen ? "model" : "",
     ignoredText: payload.ignored
       ? t("ext.apps.draft_model.ignored", { model: payload.ignored, current: current ? current.name : payload.model }) : "",
-    rows: models.map((row) => ({
-      id: row.id,
-      name: row.name && row.name !== NO_NAME ? row.name : APP_NAMES[row.provider] || row.id,
-      origin: [APP_NAMES[row.provider] || row.provider, row.id].join(" · "),   // the id is the name the question of a cloud model uses
-      place: [t(row.tier === "local" ? "ext.apps.draft_model.local" : "ext.apps.draft_model.cloud"),
-        t(row.may_cost ? "ext.apps.draft_model.may_cost" : "ext.apps.draft_model.no_cost")].join(" · "),
-      checked: row.id === payload.model,
-      configured: row.id === payload.configured,
-      available: row.available === true,
-      reasonText: row.available === true ? "" : draftReasonText(row.reason),
-    })),
   };
 }
 

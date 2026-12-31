@@ -66,11 +66,15 @@ CHAIN_QUOTA_WARNING_MODES = ("ask", "accept_on_confirm")
 CHAIN_QUOTA_ACCEPT_SCOPE_KEY = "chain_quota_accept_scope"
 CHAIN_QUOTA_ACCEPT_SCOPES = ("one_step", "whole_chain")
 # UX-T28: the catalog model the person chose to prepare drafts. The same rule: a key of its own, written only by
-# ``set_draft_model`` and only for the GUI person. Without it ``gui_new_session_model`` decides.
+# ``set_draft_choice`` and only for the GUI person. Without it ``gui_new_session_model`` decides.
 DRAFT_MODEL_KEY = "draft_model"
 DRAFT_MODEL_PROVIDERS = ("ollama", "gemini", "openai")
 # What the last check of a provider says that makes its models unusable (a limit is not here: it ends by itself).
 DRAFT_MODEL_BLOCKS = frozenset(("unreachable", "tls_certificate", "key_invalid", "no_access"))
+# UX-T37: the app the person left marked for the drafts of offices and projects. It has a key of its own so the model above stays
+# saved and keeps preparing the rest. It is what the screens propose and nothing else: no service reads it to run or to permit an app.
+DRAFT_APP_KEY = "draft_app"
+DRAFT_APPS = ("claude_cli", "codex_cli", "copilot_cli", "antigravity_cli")
 
 
 def load_file(local_dir: Path) -> dict[str, Any]:
@@ -123,6 +127,10 @@ def _written(local_dir: Path) -> dict[str, Any]:
     if (isinstance(chosen_model, dict) and chosen_model.get("model")
             and all(isinstance(chosen_model.get(field), str) for field in ("model", "at", "by"))):
         kept[DRAFT_MODEL_KEY] = {field: chosen_model[field] for field in ("model", "at", "by")}
+    marked_app = raw.get(DRAFT_APP_KEY)
+    if (isinstance(marked_app, dict) and marked_app.get("app") in DRAFT_APPS
+            and all(isinstance(marked_app.get(field), str) for field in ("at", "by"))):
+        kept[DRAFT_APP_KEY] = {field: marked_app[field] for field in ("app", "at", "by")}
     if isinstance(raw.get("acp_consents"), dict):
         kept["acp_consents"] = {scope: {"allow_write": entry["allow_write"],
                                         **({"keep_history": entry["keep_history"]}
@@ -426,19 +434,29 @@ class GuiSettingsServices:
         return rows
 
     def draft_model_view(self) -> dict[str, Any]:
-        """UX-T28: ``{model, source, configured, ignored, models}``. ``source`` is ``gui`` or ``config``; ``ignored`` is a
-        saved model the catalog no longer has. Never writes, and never asks a provider."""
+        """UX-T28: ``{model, source, configured, ignored, models, app}``. ``source`` is ``gui`` or ``config``; ``ignored`` is a
+        saved model the catalog no longer has; ``app`` is the app left marked (UX-T37) or ``None``, and whether it can be used now
+        is what the connections say. Never writes, and never asks a provider."""
         chosen = _chosen_draft_model(self.services)
         kept = chosen in _draft_models(self.services)
         configured = self.services.settings.gui_new_session_model
         return {"model": chosen if kept else configured, "source": "gui" if kept else "config", "configured": configured,
-                "ignored": chosen if chosen and not kept else None, "models": self._draft_model_rows()}
+                "ignored": chosen if chosen and not kept else None, "models": self._draft_model_rows(),
+                "app": _written(self._dir).get(DRAFT_APP_KEY, {}).get("app")}
 
     def set_draft_model(self, model: str | None, *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
-        """UX-T28: choose the model that prepares drafts; ``None`` goes back to the configured one. Only the GUI person.
-        It is never a yes to send a text: a remote model still asks in each chat."""
+        """UX-T28: choose the model that prepares drafts; ``None`` goes back to the configured one."""
+        return self.set_draft_choice({"model": model}, actor=actor, channel=channel)
+
+    def set_draft_choice(self, choice: dict[str, str | None], *, actor: str = "user:gui", channel: str = "gui") -> dict[str, Any]:
+        """Who prepares the drafts: ``model`` (UX-T28), ``app`` (UX-T37) or both, in one write. A part that is not given stays as
+        it was, and ``None`` clears it. Only the GUI person. It is never a yes to send a text: a remote model still asks in each
+        chat, and an app still needs its own click each time."""
         if actor != "user:gui" or channel != "gui":
-            raise _invalid("actor", "Only a GUI user may choose the model that prepares drafts")
+            raise _invalid("actor", "Only a GUI user may choose who prepares the drafts")
+        model, app = choice.get("model"), choice.get("app")
+        if app is not None and app not in DRAFT_APPS:
+            raise _invalid("app", "Unknown app")
         if model is not None:
             row = next((item for item in self._draft_model_rows() if item["id"] == model), None)
             if not isinstance(model, str) or row is None:
@@ -448,10 +466,13 @@ class GuiSettingsServices:
                                    details={"reason": row["reason"], "model": model})
         with self._lock:
             content = {"schema": GUI_SETTINGS_SCHEMA, **_written(self._dir)}
-            content.pop(DRAFT_MODEL_KEY, None)
-            if model is not None:
-                content[DRAFT_MODEL_KEY] = {"model": model, "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                            "by": f"{actor}@{channel}"}
+            for key, part in ((DRAFT_MODEL_KEY, "model"), (DRAFT_APP_KEY, "app")):
+                if part not in choice:
+                    continue
+                content.pop(key, None)
+                if choice[part] is not None:
+                    content[key] = {part: choice[part], "at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                    "by": f"{actor}@{channel}"}
             self._write(content)
         return self.draft_model_view()
 

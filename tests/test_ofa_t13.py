@@ -76,11 +76,17 @@ def test_the_first_choice_is_the_local_model_or_the_only_ready_app_and_never_a_g
       await visit.loadOptions(async () => { throw new Error("down"); });                 // an unread list keeps the one from before
       const down = [visit.state.options.length, m.whoView(visit.state).failed];
       visit.choose("agy_unknown"); visit.choose("codex_cli");                            // what cannot be used cannot be chosen
-      console.log(JSON.stringify({ rows, kept, gone, down, last: visit.state.choice, sent: sent.length }));
+      // UX-T37: the app left marked in «Apps and models» goes before the model, and stays when it cannot be used: nobody takes its place.
+      const marked = async (app, ...options) => { const made = m.createOfficeDraft({ now: () => 5 }); made.setText("I sell cakes");
+        await made.loadOptions(async (path) => (path === m.DRAFT_MODEL_PATH ? { app } : { options })); return [made.state.choice, made.ready()]; };
+      const app = { on: await marked("claude_cli", pick.ollama, pick.claude, pick.codex), off: await marked("antigravity_cli", pick.ollama, pick.claude, pick.agyOff),
+        none: await marked(null, pick.ollama, pick.claude) };
+      console.log(JSON.stringify({ rows, kept, gone, down, app, last: visit.state.choice, sent: sent.length }));
     """)
     assert out["rows"] == {"local": "model", "only": "claude_cli", "several": "", "none": ""}
     assert out["kept"] == "codex_cli" and out["gone"] == ["codex_cli", False] and out["down"] == [2, True]
     assert out["last"] == "codex_cli" and out["sent"] == 0
+    assert out["app"] == {"on": ["claude_cli", True], "off": ["antigravity_cli", False], "none": ["model", True]}
 
 
 @needs_node
