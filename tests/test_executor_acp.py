@@ -38,9 +38,35 @@ while True:
         send({"jsonrpc":"2.0","id":req["id"],"result":{
             "protocolVersion":2 if mode == "version" else 1,"agentCapabilities":{}}})
     elif method == "session/new":
-        send({"jsonrpc":"2.0","id":req["id"],"result":{"sessionId":"fake-session"}})
+        created = {"sessionId":"fake-session"}
+        if mode.startswith("modes_"):
+            created["modes"] = {"availableModes":[{"id":value} for value in
+                (("mystery",) if mode == "modes_unknown" else
+                 ("default", "acceptEdits", "plan", "bypassPermissions") if mode == "modes_unsafe_write" else
+                 ("read-only", "workspace-write", "agent", "agent-full-access"))], "currentModeId":"agent"}
+        send({"jsonrpc":"2.0","id":req["id"],"result":created})
+    elif method == "session/set_mode":
+        if mode == "modes_bad_set_mode_response":
+            print("not JSON", flush=True)
+            continue
+        if mode == "modes_opening_notice":
+            for current in ("agent", req["params"]["modeId"]):
+                send({"jsonrpc":"2.0","method":"session/update","params":{
+                    "sessionId":"fake-session","update":{"sessionUpdate":"config_option_update",
+                    "configOptions":[{"id":"mode","category":"mode","type":"select",
+                                      "currentValue":current}]}}})
+                send({"jsonrpc":"2.0","method":"session/update","params":{
+                    "sessionId":"fake-session","update":{"sessionUpdate":"current_mode_update",
+                    "currentModeId":current}}})
+        if mode == "modes_reject":
+            send({"jsonrpc":"2.0","id":req["id"],"error":{"code":-32000,"message":"rejected"}})
+        else:
+            send({"jsonrpc":"2.0","id":req["id"],"result":{}})
     elif method == "session/prompt":
         prompts += 1
+        if mode.startswith("modes_") and os.environ.get("FAKE_MODE_UPDATE"):
+            send({"jsonrpc":"2.0","method":"session/update","params":{
+                "sessionId":"fake-session","update":json.loads(os.environ["FAKE_MODE_UPDATE"])}})
         if mode == "exit":
             sys.exit(2)
         if mode == "wait":
@@ -203,6 +229,110 @@ def peer(tmp_path, monkeypatch):
 
 def messages(log):
     return [json.loads(line) for line in log.read_text().splitlines()]
+
+
+@pytest.mark.parametrize("permission,expected", [(Permission.READ, "read-only"),
+                                                  (Permission.WRITE, "workspace-write")])
+def test_offered_mode_is_set_before_first_prompt(peer, permission, expected):
+    transport, request, log, _ = peer("modes_ok", permission=permission)
+    session = transport.open_session(request, Sink())
+    session.prompt("hello")
+    session.close()
+    calls = messages(log)
+    assert [call["method"] for call in calls[:4]] == ["initialize", "session/new", "session/set_mode", "session/prompt"]
+    assert calls[2]["params"]["modeId"] == expected
+
+
+def test_rejected_mode_prevents_first_prompt(peer):
+    transport, request, log, _ = peer("modes_reject")
+    with pytest.raises(acp.AcpTransportError):
+        transport.open_session(request, Sink())
+    assert "session/prompt" not in [call["method"] for call in messages(log)]
+
+
+def test_invalid_set_mode_response_is_a_transport_failure_not_a_refusal(peer):
+    transport, request, log, _ = peer("modes_bad_set_mode_response")
+    with pytest.raises(acp.AcpTransportError) as caught:
+        transport.open_session(request, Sink())
+    assert not isinstance(caught.value, acp.AcpModeRejected)
+    assert "session/prompt" not in [call["method"] for call in messages(log)]
+
+
+@pytest.mark.parametrize("mode", ["ok", "modes_unknown"])
+def test_missing_or_unknown_modes_keep_the_session_with_a_warning(peer, mode):
+    transport, request, log, _ = peer(mode)
+    session = transport.open_session(request, Sink())
+    assert session.mode_guaranteed is False
+    session.prompt("hello")
+    session.close()
+    assert "session/set_mode" not in [call["method"] for call in messages(log)]
+
+
+def test_unknown_write_modes_keep_the_conversation(peer):
+    transport, request, log, _ = peer("modes_unsafe_write", permission=Permission.WRITE)
+    session = transport.open_session(request, Sink())
+    session.prompt("hello")
+    session.close()
+    assert "session/set_mode" not in [call["method"] for call in messages(log)]
+    assert "session/prompt" in [call["method"] for call in messages(log)]
+
+
+def mode_update(mode, kind="config"):
+    if kind == "current":
+        return {"sessionUpdate": "current_mode_update", "currentModeId": mode}
+    return {"sessionUpdate": "config_option_update", "configOptions": [
+        {"id": "mode", "category": "mode", "type": "select", "currentValue": mode}]}
+
+
+@pytest.mark.parametrize("permission,mode,kind,cut", [
+    (Permission.READ, "agent", "config", True),
+    (Permission.READ, "agent-full-access", "current", True),
+    (Permission.READ, "workspace-write", "config", True),
+    (Permission.READ, "mystery", "config", True),
+    (Permission.READ, "read-only", "config", False),
+    (Permission.WRITE, "agent", "config", True),
+    (Permission.WRITE, "agent-full-access", "current", True),
+    (Permission.WRITE, "mystery", "config", True),
+    (Permission.WRITE, "read-only", "config", False),
+    (Permission.WRITE, "workspace-write", "current", False),
+])
+def test_only_more_open_mode_cuts_turn(peer, permission, mode, kind, cut):
+    transport, request, log, _ = peer("modes_ok", permission=permission,
+        FAKE_MODE_UPDATE=json.dumps(mode_update(mode, kind)))
+    sink = Sink()
+    session = transport.open_session(request, sink)
+    session.prompt("hello")
+    result = session.close()
+    assert (result.status is RunStatus.FAILED) is cut
+    assert any(event.kind == "end_turn" and event.data.get("stop_reason") == "mode_changed"
+               for event in sink.events) is cut
+
+
+@pytest.mark.parametrize("update,cut", [
+    (mode_update("agent"), True),
+    ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "mode", "currentValue": "agent"}]}, True),
+    (mode_update("workspace-write"), False),
+    (mode_update("mystery"), False),
+    ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "other", "currentValue": "agent"}]}, False),
+    ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "mode", "category": "other", "currentValue": "agent"}]}, False),
+    ({"sessionUpdate": "config_option_update", "configOptions": "bad"}, False),
+    ({"sessionUpdate": "config_option_update", "configOptions": [{"id": "mode", "currentValue": None}]}, False),
+])
+def test_unknown_initial_mode_only_cuts_known_open_mode(peer, update, cut):
+    transport, request, log, _ = peer("modes_unknown", FAKE_MODE_UPDATE=json.dumps(update))
+    session = transport.open_session(request, Sink())
+    session.prompt("hello")
+    result = session.close()
+    assert (result.status is RunStatus.FAILED) is cut
+
+
+@pytest.mark.parametrize("permission", [Permission.READ, Permission.WRITE])
+def test_mode_notices_during_set_mode_are_not_changes(peer, permission):
+    transport, request, log, _ = peer("modes_opening_notice", permission=permission)
+    session = transport.open_session(request, Sink())
+    assert session.mode_guaranteed is True
+    session.prompt("hello")
+    assert session.close().status is RunStatus.COMPLETED
 
 
 def test_negotiates_v1_and_prompt_updates_and_result(peer):

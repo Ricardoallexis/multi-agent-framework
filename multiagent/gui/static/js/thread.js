@@ -599,6 +599,7 @@ export function AcpThread({ token, threadId, agent = "" }) {
     ${error && html`<p class="message error" role="alert">${t("thread.refresh.error", { message: errorText(error) })}</p>`}
     ${acpNeedsConsentNotice(thread) && state !== "lost" && html`<p class="message acp-consent-note" role="status">${t("thread.acp.consent_missing")}
       <a class="acp-consent-link" href="#apps">${t("thread.acp.consent_link")}</a></p>`}
+    ${thread.modeWarning && state !== "lost" && html`<p class="message acp-consent-note" role="status">${t("thread.acp.mode_warning")}</p>`}
     ${state === "loading" && !error && html`<p class="muted" aria-busy="true">${t("thread.loading")}</p>`}
     <ol class="thread-list" role="log" aria-label=${acpText("thread.acp.messages.aria", who)}>
       ${groups.map((item) => html`<${AcpCard} key=${item.key} item=${item} agentLabel=${agentLabel} />`)}

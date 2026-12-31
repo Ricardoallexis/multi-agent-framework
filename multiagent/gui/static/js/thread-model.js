@@ -212,7 +212,7 @@ export const ACP_TEXT_LIMIT = 8000;
 // ACP-T05: a conversation is `saved` when the server read it from its file (read only, no agent session behind it). `reload` is
 // set for one read, when a conversation that was followed live turned out to be a saved file whose events number from 1 again.
 export const createAcpThread = () => ({ events: [], cursor: 0, active: false, consentConfigured: null, loaded: false, lost: false,
-  saved: false, redacted: false, incomplete: false, historyWarning: null, reload: false });
+  saved: false, redacted: false, incomplete: false, historyWarning: null, modeWarning: false, reload: false });
 export const acpPath = (id, rest = "") => "/gui/api/threads/acp/" + encodeURIComponent(id) + rest;
 export const acpStreamPath = (id, cursor) => acpPath(id, "/stream?after=" + Math.max(0, Number(cursor) || 0));
 
@@ -242,6 +242,7 @@ export function mergeAcpPage(state, page) {
   return { ...merged, cursor: next, loaded: true, reload: false, saved,
     active: typeof (page && page.active) === "boolean" ? page.active : merged.active,
     consentConfigured: typeof (page && page.consent_configured) === "boolean" ? page.consent_configured : merged.consentConfigured,
+    modeWarning: !saved && page && page.mode_warning === true,
     redacted: saved && page.redacted === true, incomplete: saved && page.incomplete === true,
     historyWarning: !saved && page && ACP_HISTORY_WARNINGS.includes(page.history_warning) ? page.history_warning : null };
 }
@@ -310,7 +311,8 @@ export function acpEventView(event, limit = ACP_TEXT_LIMIT) {
     return { ...base, used: Number.isFinite(data.used) ? data.used : null, size: Number.isFinite(data.size) ? data.size : null,
       cost: Number.isFinite(cost.amount) ? { amount: cost.amount, currency: asText(cost.currency) } : null };
   }
-  if (event.kind === "end_turn") return { ...base, stop: asText(data.stop_reason) };
+  if (event.kind === "end_turn") return { ...base, stop: data.stop_reason === "mode_changed"
+    ? t("thread.acp.mode_changed") : asText(data.stop_reason) };
   return { ...base, text: asText(data.message) || asText(data.status) || asText(data.code) || texts.join("\n") };   // error
 }
 
@@ -378,7 +380,7 @@ export function acpText(key, who) {
 }
 
 const ACP_UNAVAILABLE = ["acp_unavailable", "acp_activation_required", "acp_probe_required", "acp_area_required", "acp_session_limit",
-  "executor_paused_changed", "executor_stopped_by_person"];
+  "executor_paused_changed", "executor_stopped_by_person", "acp_mode_rejected_read", "acp_mode_rejected_write"];
 const ACP_REASONS_THAT_NAME_CODEX = ["acp_activation_required", "executor_paused_changed", "executor_stopped_by_person"];
 // A 409 reads «ACP no disponible» with its reason and keeps CLI as an option. Nothing starts CLI by itself. Keys, not texts.
 // EXA-T06: for an own agent (`ownAgent`) the three reasons that name Codex ACP have their own keys, which name nobody (USO-T19: simple mode

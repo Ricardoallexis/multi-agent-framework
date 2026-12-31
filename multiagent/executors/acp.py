@@ -22,12 +22,28 @@ CANCEL_GRACE_SECONDS = 1.0
 _KINDS = {"agent_message_chunk": "message", "agent_thought_chunk": "thought",
           "tool_call": "tool", "tool_call_update": "tool", "plan": "plan",
           "usage_update": "usage"}
+_READ_MODES = ("read-only", "read_only", "readOnly")
+_WRITE_MODES = ("workspace-write", "workspace_write")
+_OPEN_MODES = {"auto", "full-access", "full_access", "agent", "agent-full-access",
+               "bypassPermissions", "acceptEdits"}
 
 
 class AcpTransportError(RuntimeError):
     """An ACP failure that must be shown to the caller without CLI fallback."""
 
     failure_kind = FailureKind.TRANSPORT_UNAVAILABLE
+
+
+class AcpModeRejected(AcpTransportError):
+    """The agent refused the mode selected from its own advertised modes."""
+
+
+class AcpModeChanged(AcpTransportError):
+    """The agent changed the active permission mode during a turn."""
+
+
+class _AcpRequestFailed(AcpTransportError):
+    """The agent returned a valid JSON-RPC error to a client request."""
 
 
 @dataclass(frozen=True)
@@ -77,6 +93,8 @@ class AcpTransport:
             if not isinstance(identifier, str) or not identifier or len(identifier) > 256:
                 raise AcpTransportError("ACP session id is invalid")
             session.session_id = identifier
+            session._choose_mode(created.get("modes"))
+            session._monitor_mode = True
             return session
         except Exception:
             handle.cancel()
@@ -104,6 +122,26 @@ class AcpSession:
         self._usage: Mapping[str, Any] | None = None
         self._last_message = ""
         self.session_id: str | None = None
+        self.mode_guaranteed = False
+        self._required_mode: str | None = None
+        self._monitor_mode = False
+
+    def _choose_mode(self, modes: Any) -> None:
+        """Only choose known, bounded modes advertised by this agent."""
+        if not isinstance(modes, dict) or not isinstance(modes.get("availableModes"), list):
+            return
+        offered = {entry.get("id") for entry in modes["availableModes"]
+                   if isinstance(entry, dict) and isinstance(entry.get("id"), str)}
+        known = _READ_MODES if self._request.permission is Permission.READ else _WRITE_MODES
+        selected = next((mode for mode in known if mode in offered), None)
+        if selected is None:
+            return
+        self._required_mode = selected
+        try:
+            self._call("session/set_mode", {"sessionId": self.session_id, "modeId": selected})
+        except _AcpRequestFailed as exc:
+            raise AcpModeRejected("ACP agent rejected the requested permission mode") from exc
+        self.mode_guaranteed = True
 
     def _send(self, payload: Mapping[str, Any]) -> None:
         try:
@@ -145,7 +183,7 @@ class AcpSession:
                 error = message["error"]
                 if not isinstance(error, dict) or type(error.get("code")) is not int or not isinstance(error.get("message"), str):
                     raise AcpTransportError("ACP error object is invalid")
-                raise AcpTransportError("ACP request failed")
+                raise _AcpRequestFailed("ACP request failed")
             result = message.get("result")
             if not isinstance(result, dict):
                 raise AcpTransportError("ACP result is invalid")
@@ -162,6 +200,29 @@ class AcpSession:
             update = params.get("update")
             if not isinstance(update, dict):
                 raise AcpTransportError("ACP update is invalid")
+            update_kind = update.get("sessionUpdate")
+            if update_kind in ("current_mode_update", "config_option_update"):
+                mode = update.get("currentModeId") if update_kind == "current_mode_update" else None
+                if update_kind == "config_option_update":
+                    options = update.get("configOptions")
+                    if isinstance(options, list):
+                        for option in options:
+                            if (isinstance(option, dict) and
+                                    (option.get("category") == "mode" or
+                                     ("category" not in option and option.get("id") == "mode"))):
+                                mode = option.get("currentValue")
+                                break
+                if not self._monitor_mode or not isinstance(mode, str) or not mode:
+                    return
+                if self._required_mode is None:
+                    more_open = mode in _OPEN_MODES
+                elif self._request.permission is Permission.READ:
+                    more_open = mode not in _READ_MODES
+                else:
+                    more_open = mode not in _READ_MODES and mode not in _WRITE_MODES
+                if more_open:
+                    raise AcpModeChanged("ACP agent changed its permission mode")
+                return
             kind = _KINDS.get(update.get("sessionUpdate"))
             if kind:
                 data = {key: value for key, value in update.items() if key in
@@ -351,6 +412,13 @@ class AcpSession:
             event = AgentEvent("end_turn", data={"stop_reason": reason})
             self._sink.on_event(event)
             self._finish(RunStatus.CANCELLED if reason == "cancelled" else RunStatus.COMPLETED)
+            return event
+        except AcpModeChanged:
+            self._dead = True
+            self._handle.cancel()
+            event = AgentEvent("end_turn", data={"stop_reason": "mode_changed"})
+            self._sink.on_event(event)
+            self._finish(RunStatus.FAILED, FailureKind.PERMISSION_DENIED)
             return event
         except AcpTransportError:
             try:

@@ -52,7 +52,7 @@ from ..worker import LocalWorker, SharedSlots, concurrency_limit_source
 from .plan_autoadvance import notify_run_finished
 from ..workflow_engine import WorkflowEngine
 from .errors import HUMAN_STEP_UNAVAILABLE, HUMAN_SUBMISSION_INVALID, INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError, service_errors
-from ..executors.acp import AcpConsent, AcpTransport
+from ..executors.acp import AcpConsent, AcpModeRejected, AcpTransport
 from ..executors.contract import ExecutorLaunchRequest, Permission
 from ..executors.transport import AgentEvent, PermissionAsk
 from .acp_history import AcpHistory, should_keep_history, valid_id
@@ -1110,6 +1110,12 @@ class AcpInteractiveSessions:
             except Exception as exc:
                 with self._lock:
                     self._opening -= 1
+                if isinstance(exc, AcpModeRejected):
+                    if agent_id is None:
+                        connections._acp_authenticated = True
+                    raise ServiceError(INVALID_STATE, "ACP permission mode rejected", status=409,
+                                       details={"reason": "acp_mode_rejected_write" if request.permission is Permission.WRITE
+                                                else "acp_mode_rejected_read"}) from exc
                 if agent_id is None:
                     connections._acp_authenticated = None
                 raise ServiceError(INVALID_STATE, "ACP unavailable", status=409,
@@ -1141,6 +1147,7 @@ class AcpInteractiveSessions:
                         sink.history_warning = "history_not_saved"
             item = {"session": session, "sink": sink, "bundle": bundle, "scope": scope,
                     "consent_configured": setting is not None, "active": False,
+                    "mode_warning": request.permission is Permission.READ and not getattr(session, "mode_guaranteed", False),
                     "cancel_early": False, "agent": agent_id}
             with self._lock:
                 self._opening -= 1
@@ -1268,6 +1275,7 @@ class AcpInteractiveSessions:
         entries = item["sink"].page(after)
         return {"id": identifier, "events": entries, "next_cursor": entries[-1]["cursor"] if entries else after,
                 "active": item["active"], "saved": False,
+                "mode_warning": item.get("mode_warning", False),
                 "history_warning": item["sink"].history_warning,
                 "consent_configured": item["consent_configured"]}
 

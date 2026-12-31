@@ -373,3 +373,39 @@ def test_the_start_texts_and_help_exist_in_both_languages():
     for topic in ("acp_thread.start_text", "acp_thread.start", "acp_thread.cli"):
         assert f'"{topic}": {{' in runs_en and f'"help.{topic}": {{' in runs_es, topic
         assert f'helpFor("{topic}")' in raw("thread.js") and f'topic="{topic}"' in raw("thread.js")
+
+
+@needs_node
+def test_mode_warning_rejection_and_changed_turn_have_words_in_the_conversation():
+    result = node("""
+      const state = model.mergeAcpPage(model.createAcpThread(), { events: [], next_cursor: 0,
+        active: true, mode_warning: true });
+      const failure = model.acpStartFailure({ status: 409, details: { reason: "acp_mode_rejected_read" } });
+      const ended = model.acpEventView({ kind: "end_turn", cursor: 1, data: { stop_reason: "mode_changed" } });
+      const saved = model.mergeAcpPage(model.createAcpThread(), { saved: true, events: [
+        { kind: "end_turn", cursor: 1, data: { stop_reason: "mode_changed" } }], next_cursor: 1, active: false });
+      console.log(JSON.stringify({ warning: state.modeWarning, reason: failure.reason, textKey: failure.textKey,
+        stop: ended.stop, savedStop: model.acpEventView(saved.events[0]).stop }));
+    """)
+    assert result["warning"] is True
+    assert result["reason"] == "acp_mode_rejected_read"
+    assert result["textKey"] == "thread.acp.reason.acp_mode_rejected_read"
+    assert result["stop"] == result["savedStop"]
+    assert result["stop"] == "The app switched to a mode with more permissions, so this turn was stopped. Start another conversation to go on."
+    assert 'thread.modeWarning && state !== "lost"' in raw("thread.js")
+    assert 'location.replace(acpThreadHref(id, agent))' in raw("thread.js")
+    assert 'onClick=${start}' in raw("thread.js")
+    for lang in ("en", "es"):
+        text = (STATIC_DIR / "i18n" / lang / "thread.js").read_text(encoding="utf-8")
+        for key in ("thread.acp.mode_warning", "thread.acp.mode_changed", "thread.acp.reason.acp_mode_rejected_read",
+                    "thread.acp.reason.acp_mode_rejected_write"):
+            assert f'"{key}":' in text
+
+
+@needs_node
+def test_both_mode_refusals_have_explanations():
+    result = node("""
+      console.log(JSON.stringify(['acp_mode_rejected_read', 'acp_mode_rejected_write'].map((reason) =>
+        model.acpStartFailure({ status: 409, details: { reason } }).textKey)));
+    """)
+    assert result == ["thread.acp.reason.acp_mode_rejected_read", "thread.acp.reason.acp_mode_rejected_write"]
