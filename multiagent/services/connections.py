@@ -13,6 +13,9 @@ page can draw it at once, with its age, while the new measurement runs.
 
 USO-T18: while the server stays open ``list()`` reads the quota of the measured apps again (it detects nothing): in the background
 when it is old, and before it answers when a limit it shows has already ended, so that app can be chosen again.
+
+AGE-T01: ``list()`` and ``snapshot()`` also say which rows are ways to use the same app (``agents``, from ``app_ways.py``). The rows
+do not change, and ``agents`` repeats nothing of them.
 """
 from __future__ import annotations
 
@@ -39,6 +42,7 @@ from ..sessions.usage_sources import parse_instant
 from ..setup import detect as detect_module
 from ..setup import guided
 from ..setup.detect import COMMANDS, CONTRACT_DATE, detect
+from . import app_ways
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 from .acp_agents import USER_ACTOR
 from .acp_history import should_keep_history
@@ -431,7 +435,8 @@ class ConnectionServices:
                 rows.append({"id": identifier, "kind": kind, "label": LABELS[identifier], "measured": False})
             else:
                 rows.append({**row, "measured": True})
-        return {"connections": rows, "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
+        return {"connections": rows, "agents": app_ways.agents_view(),
+                "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def fresh_snapshot(self, max_age: float = SNAPSHOT_MAX_AGE_SECONDS) -> dict[str, Any] | None:
         """The snapshot when every row is measured (the apps as the consent says), none is older than ``max_age`` seconds and
@@ -1006,7 +1011,8 @@ class ConnectionServices:
                 row["limit"] = limit_notice(self._services, identifier, rows=rows.values())
                 if identifier in originals:
                     originals[identifier]["limit"] = row["limit"]
-        return {"connections": [rows[identifier] for identifier in IDS], "quota_renewing": renewing,
+        return {"connections": [rows[identifier] for identifier in IDS], "agents": app_ways.agents_view(),
+                "quota_renewing": renewing,
                 "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def check(self, identifier: str, *, batch: dict[str, Any] | None = None,

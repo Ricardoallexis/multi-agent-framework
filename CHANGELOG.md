@@ -5,6 +5,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 ## [Unreleased]
 
 ### Added
+- The connection answers (`multiagent connections`, `GET /api/v1/connections` and `GET /gui/api/connections`) also list each app once, with its ways of use in order: give it work, talk live, open its own app, or use it with a key. Each way says whether it is connected, not available from here yet, or opened by you. No screen shows this yet (AGE-T01).
 - OFA-T24: Before installing a drafted office you decide which areas are private. A short question above «Use this draft» names the marked areas and says that apps such as Codex or Claude cannot work there, and each area has its own button; only your press removes a mark. In the Privacy of an installed office, each confirmation opens beside the control you used and takes the focus.
 - Claude takes an effort level (low, medium, high, xhigh, max), and Codex shows the models and levels that the installed Codex lists itself, read in the same visit that reads its quota (EXA-T27).
 - EXA-T26: Claude shows its models in every menu (new chat, office work, who prepares or reviews an office, review of a result): Opus, Sonnet, Haiku and Fable, after "App's default", which stays the one a new chat starts with. They are the short names Claude Code takes for the newest model of each family, so the list does not go out of date when one comes out.
