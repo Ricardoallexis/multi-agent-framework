@@ -80,6 +80,12 @@ class DiscoveryBody(BaseModel):
         return self
 
 
+class RefreshModelsBody(BaseModel):
+    """MOD-T10: the app to ask for its models, or nothing for every app that can say them."""
+    model_config = ConfigDict(extra="forbid")
+    app: StrictStr | None = Field(default=None, max_length=64)
+
+
 class AcpAgentBody(BaseModel):
     """EXA-T06: the declaration of one of the person's own ACP agents. Every rule is checked on the server."""
     model_config = ConfigDict(extra="forbid")
@@ -108,6 +114,7 @@ class EmptyExecutableBody(BaseModel):
 
 def add_connection_routes(api: APIRouter, services) -> None:
     connections = getattr(services, "connections", None) or ConnectionServices(services)
+    connections.renews_models = True             # MOD-T10: opening the page also reads the models of the apps
 
     # GUI5-T54b: at server start the apps are measured once in the background (it does not delay the start), so the page finds
     # them measured or half way. FastAPI joins the lifespan of this router with the one of the app; it runs only when the
@@ -167,6 +174,10 @@ def add_connection_routes(api: APIRouter, services) -> None:
         if body.help_read is not None:
             return connections.set_help_read(body.help_read)
         return connections.set_discovery(body.answer, measure=body.measure)
+
+    @api.post("/connections/models/refresh")
+    def refresh_app_models(body: RefreshModelsBody):    # MOD-T10: the person pressed «Update»; it spends no quota
+        return connections.refresh_models(body.app)
 
     @api.post("/connections/{connection_id}/check")
     def check_connection(connection_id: str, retry: bool = Query(False)):

@@ -316,14 +316,11 @@ def test_a_model_that_is_not_a_plain_id_is_refused(adapter, workdir, model):
 
 
 @pytest.mark.parametrize("model", ["claude-sonnet-5.5", "Claude-Opus-4", "CLAUDE", "anthropic-claude-x", "x-claude"])
-def test_a_claude_model_is_never_run_through_copilot(adapter, workdir, model, monkeypatch):
-    monkeypatch.setattr(process, "run", lambda *a, **k: pytest.fail("nothing may start"))
-    request = make_request(workdir, model=model)
-    for call in (lambda: adapter.build_command(request), lambda: adapter.launch(request),
-                 lambda: CopilotAdapter(session_guard=lambda s: True).build_resume_command(request, SID)):
-        with pytest.raises(CopilotAdapterError, match="Claude model") as caught:
-            call()
-        assert caught.value.code == "claude_model_rejected" and isinstance(caught.value, MultiAgentError)
+def test_a_claude_model_runs_through_copilot_when_a_person_picks_it_and_no_automatic_choice_takes_it(adapter, workdir, model):
+    request = make_request(workdir, model=model)                                    # MOD-T10
+    for argv in (adapter.build_command(request), CopilotAdapter(session_guard=lambda s: True).build_resume_command(request, SID)):
+        assert argv[argv.index("--model") + 1] == model
+    assert adapter.refuses_model(model) == "claude_model_rejected"
     assert list(workdir.iterdir()) == []
 
 
@@ -932,8 +929,9 @@ def test_nothing_is_written_or_started_when_a_rule_is_broken(fake, workdir, tmp_
     with pytest.raises(ProcessLaunchError) as caught:
         adapter.launch(make_request(tmp_path / "missing"))
     assert caught.value.code == process.INVALID_CWD
-    with pytest.raises(CopilotAdapterError):
-        adapter.launch(make_request(workdir, model="claude-opus"))
+    with pytest.raises(CopilotAdapterError) as refused:
+        adapter.launch(make_request(workdir, model="not a model"))
+    assert isinstance(refused.value, MultiAgentError)
     with pytest.raises(EnvelopeError):
         adapter.launch(make_request(workdir, {**make_envelope(), "status": "bogus"}))
     with pytest.raises(ProcessLaunchError) as caught:

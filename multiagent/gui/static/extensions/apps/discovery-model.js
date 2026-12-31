@@ -19,7 +19,6 @@ const PRESET_LABELS = {
 };
 // USO-T19: advanced names the program that is installed; simple, the app.
 const presetName = (app, advanced) => (advanced ? PRESET_LABELS[app] : knownAppName(app)) || app;
-const APP_ORDER = ["claude", "codex", "copilot", "agy"];
 // EXA-T20a: the apps whose help may be read (their adapter passes the effort), in the order of their lines.
 const HELP_APPS = ["codex", "copilot"];
 
@@ -34,9 +33,10 @@ export const helpReadBody = (answer) => ({ help_read: answer === "accepted" ? "a
 
 const text = (value) => (typeof value === "string" ? value.trim() : "");
 
+// MOD-T10: every command the server names, in its order. The page has no list of its own, so none is left out.
 function readLines(reads) {
   const source = reads && typeof reads === "object" ? reads : {};
-  return APP_ORDER.filter((app) => Array.isArray(source[app]) && source[app].length > 0)
+  return Object.keys(source).filter((app) => Array.isArray(source[app]))
     .flatMap((app) => source[app].filter(Array.isArray).map((args) => `${app} ${args.map(String).join(" ")}`));
 }
 

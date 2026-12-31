@@ -64,7 +64,7 @@ import threading
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
@@ -80,6 +80,7 @@ from ..sessions import usage_sources as sources
 from ..sessions import live_quota
 from ..sessions.live_quota import CLAUDE_MODEL_ANSWER_NOTE
 from ..sessions.usage_sources import PlanObservation, RateWindow, TokenEvent
+from .app_models import AppModels, Reader
 from .errors import INVALID_REQUEST, ServiceError, service_errors
 
 if TYPE_CHECKING:
@@ -134,6 +135,7 @@ AGY_TIMEOUT_SECONDS = 15.0
 AGY_CACHE_SECONDS = 60.0   # plans() is polled; program answers, including failures, are reused this long
 CLAUDE_CACHE_SECONDS = 180.0  # Claude starts a heavier CLI for /usage, so its live answers are cached longer
 _LIVE_TTL = {"claude": CLAUDE_CACHE_SECONDS, "codex": AGY_CACHE_SECONDS, "copilot": AGY_CACHE_SECONDS}
+NOT_IN_PATH, LOOKUP_FAILED = "not found in PATH", "executable lookup failed"      # why the program of an app is not run
 _FORGET_ALIASES = {"claude": "claude", "claude_cli": "claude", "copilot": "copilot", "copilot_cli": "copilot"}
 AgyRunner = Callable[[Sequence[str], float], tuple[int, str]]
 
@@ -311,8 +313,8 @@ class UsageServices:
         self._agy_cache: tuple[float, datetime | None, tuple[sources.AgyLimit, ...], tuple[str, ...]] | None = None
         self._agy_lock = threading.RLock()
         self.claude_runner = live_quota.read_claude_live
-        # EXA-T27: ``{model: levels}`` as the installed Codex lists them, kept from the last visit that got the list ({} before).
-        self.codex_models: dict[str, tuple[str, ...]] = {}
+        # MOD-T10: the models each installed app said it offers, also from the last time this program ran.
+        self.app_models = AppModels(getattr(getattr(services, "settings", None), "local_dir", None))
         self.codex_runner = partial(live_quota.read_codex_live, on_models=self._keep_codex_models)
         self.copilot_runner = live_quota.read_copilot_live
         self._claude_live_lock = threading.Lock()
@@ -323,8 +325,38 @@ class UsageServices:
         self._copilot_live_cache = None
         self._announced: set[str] = set()   # budget alerts already written as events (a cache: the events are the truth)
 
+    @property
+    def codex_models(self) -> Mapping[str, tuple[str, ...]]:
+        """EXA-T27: ``{model: levels}`` as the installed Codex lists them, kept from the last visit that got the list ({} before)."""
+        return self.app_models.models("codex_cli")
+
+    @codex_models.setter
+    def codex_models(self, models: dict[str, tuple[str, ...]]) -> None:
+        self.app_models.hold("codex_cli", models)
+
     def _keep_codex_models(self, models: dict[str, tuple[str, ...]]) -> None:
-        self.codex_models = dict(models)
+        """The visit that read the quota of Codex also got its list. It is saved only with the person's yes to search for apps."""
+        connections = getattr(self._services, "connections", None)
+        self.app_models.keep("codex_cli", models, now=self.clock(),
+                             version=connections.app_version("codex_cli") if connections is not None else None)
+        if connections is not None and connections.discovery_allowed():
+            self.app_models.save("codex_cli")
+
+    def read_app_models(self, reader: Reader, executable: str | None = None) -> tuple[Mapping[str, tuple[str, ...]], str | None]:
+        """MOD-T10: ask one app for its models with its read-only command: ``(models, None)`` or ``({}, why)``.
+
+        ``executable`` is the program file the person chose; without one, the program found in PATH is asked. The caller checks
+        the permission and the session; in mock mode nothing is run here either."""
+        if not self._live_allowed():
+            return {}, "mock_mode"
+        if executable is None:
+            executable, missing = self._program(reader.program)
+            if executable is None:
+                return {}, "failed" if missing == LOOKUP_FAILED else "not_found"
+        try:
+            return getattr(live_quota, reader.read)(executable, self.clock())
+        except Exception:
+            return {}, "failed"
 
     # --- the engine (USO-T04) -------------------------------------------------------
 
@@ -666,6 +698,24 @@ class UsageServices:
             "copilot": (self._copilot_live_lock, "_copilot_live_cache", self.copilot_runner),
         }
 
+    @staticmethod
+    def _program(app: str) -> tuple[str | None, str | None]:
+        """The program of an app as PATH finds it, or ``None`` and why. A working checkout can contain an untrusted executable
+        with the right name, so none from this checkout or from the current folder is taken."""
+        try:
+            exe = shutil.which(app)
+            if exe is None:
+                return None, NOT_IN_PATH
+            path = Path(exe).resolve()
+            project = Path(__file__).resolve().parents[2]
+            checkout = project.parents[2] if project.parent.name == "worktrees" and project.parent.parent.name == ".local" else project
+            current = Path.cwd().resolve()
+            if path.is_relative_to(checkout) or path.is_relative_to(current):
+                return None, NOT_IN_PATH
+            return str(path), None
+        except Exception:
+            return None, LOOKUP_FAILED
+
     def _live_plan(self, app: str, now: datetime) -> tuple[Any, str | None]:
         """One bounded live reading per app inside its cache window, including failures, across concurrent callers."""
         if not self._live_allowed():
@@ -682,25 +732,12 @@ class UsageServices:
                 or time.monotonic() - cached[0] < ttl
             ):
                 return cached[1], cached[2]
-            lookup_failed = False
-            try:
-                exe = shutil.which(app)
-                # A working checkout can contain an untrusted executable with the right name.
-                if exe is not None:
-                    path = Path(exe).resolve()
-                    project = Path(__file__).resolve().parents[2]
-                    checkout = project.parents[2] if project.parent.name == "worktrees" and project.parent.parent.name == ".local" else project
-                    current = Path.cwd().resolve()
-                    if path.is_relative_to(checkout) or path.is_relative_to(current):
-                        exe = None
-            except Exception:
-                exe, lookup_failed = None, True
+            exe, missing = self._program(app)
             if exe is None:
-                reason = "executable lookup failed" if lookup_failed else "not found in PATH"
-                result = (None, f"source_unavailable: {app} {reason}")
+                result = (None, f"source_unavailable: {app} {missing}")
             else:
                 try:
-                    result = runner(str(Path(exe).resolve()), now)
+                    result = runner(exe, now)
                 except Exception:
                     result = (None, f"source_unavailable: {app} live quota failed")
             setattr(self, cache_name, (time.monotonic(), *result))

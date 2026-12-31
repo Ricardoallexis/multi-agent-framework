@@ -28,9 +28,10 @@ conditional::
   The names go as separate arguments: a comma list would be refused before the start, because on Windows the program
   is an npm ``.cmd`` shim and those only take plain tokens (``process.check_launch``).
   ``--allow-all``, ``--allow-all-tools``, ``--allow-all-paths``, ``--allow-all-urls`` and ``--yolo`` are never used.
-* **Models.** A Claude model is never run through Copilot (the Claude CLI is the executor for those): any model
-  id that contains ``claude`` is rejected with ``CopilotAdapterError(code="claude_model_rejected")``. A missing
-  model is rejected with ``CopilotAdapterError(code="model_required")``.
+* **Models.** A Claude model runs through Copilot only when a person picks it (MOD-T10): no automatic choice takes it
+  (``refuses_model`` answers ``claude_model_rejected`` and the declared ``model_support`` leaves those ids out). The checks of
+  every launch apply to it as to any other model. A missing model is rejected with
+  ``CopilotAdapterError(code="model_required")``.
 * **Effort** is passed as ``--effort`` (the flag of the real run of 2026-10-11; Copilot 1.0.95 documents the same
   option as ``--reasoning-effort``). Documented levels: none, minimal, low, medium, high, xhigh, max.
 * **Sessions.** The id comes from the final ``result`` event (``sessionId``); ``session.start`` is a fallback for a
@@ -171,7 +172,7 @@ class CopilotAdapterError(MultiAgentError):
 
 # --------------------------------------------------------------------------- request validation (pure)
 
-def _is_claude(model: str) -> bool:
+def is_claude_model(model: str) -> bool:
     return "claude" in model.lower()
 
 
@@ -180,10 +181,6 @@ def _check_model(model: object) -> str:
         raise CopilotAdapterError("model_required", "a model must be selected for Copilot CLI")
     if not isinstance(model, str) or not model.strip():
         raise CopilotAdapterError("invalid_model", "model must be a non-empty model id")
-    if _is_claude(model):
-        raise CopilotAdapterError(
-            "claude_model_rejected", f"model {model!r} is a Claude model: Claude models are not run through Copilot "
-            "(use the Claude CLI executor)")
     if not _MODEL.fullmatch(model):
         raise CopilotAdapterError("invalid_model", f"model {model!r} is not a plain model id (letters, digits, . _ -)")
     return model
@@ -199,7 +196,7 @@ def _check_privacy(request: ExecutorLaunchRequest) -> None:
     """
     if request.data_class is None and request.privacy is None:
         return
-    _check_model(request.model)          # a Claude model keeps its own code, ``claude_model_rejected``, ahead of this check
+    _check_model(request.model)
     decision = decide_privacy(request.data_class, request.privacy)
     if not decision.allowed:
         raise CopilotAdapterError(str(decision.reason), "the privacy check refused this model for this task")
@@ -560,11 +557,13 @@ class CopilotAdapter:
     # -- pure operations
 
     def refuses_model(self, model: str) -> str | None:
-        """The reason code when this adapter would refuse ``model`` (``claude_model_rejected``), else None.
+        """The reason code when no automatic choice may give ``model`` to this adapter, else None.
 
         The model selection of ECO-T08 asks it before it offers a model, so Copilot never receives a Claude model
-        from a routing profile; ``build_command`` still refuses one given by hand.
+        from a routing profile or a handoff (``claude_model_rejected``); ``build_command`` runs one that a person picked.
         """
+        if isinstance(model, str) and is_claude_model(model):
+            return "claude_model_rejected"
         try:
             _check_model(model)
         except CopilotAdapterError as exc:
@@ -712,10 +711,10 @@ class CopilotAdapter:
 
 
 def _without_claude(evidence: CapabilityEvidence) -> CapabilityEvidence:
-    """``model_support`` minus the Claude ids (they are refused by this adapter); unknown if none are left."""
+    """``model_support`` minus the Claude ids (only a person picks them); unknown if none are left."""
     if evidence.status is not SupportState.SUPPORTED or not evidence.values:
         return evidence
-    kept = frozenset(model for model in evidence.values if not _is_claude(model))
+    kept = frozenset(model for model in evidence.values if not is_claude_model(model))
     if kept == evidence.values:
         return evidence
     return replace(evidence, values=kept) if kept else CapabilityEvidence()

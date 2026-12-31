@@ -431,8 +431,9 @@ def test_other_three_apps_keep_their_behavior_and_runs_uses_common_helper(tmp_pa
 
         for app_id in ("codex_cli", "copilot_cli", "antigravity_cli"):
             assert options[app_id]["selectable"] is True
-            assert options[app_id]["models"] == raw[app_id]["models"] and len(options[app_id]["models"]) > 0
-            assert executors[app_id] == raw[app_id]
+            # MOD-T10: the same models, with the one a chat starts with first; none is retired while the app gave no list.
+            assert sorted(options[app_id]["models"]) == sorted(raw[app_id]["models"]) and len(options[app_id]["models"]) > 0
+            assert executors[app_id] == {**raw[app_id], "models": options[app_id]["models"], "model_retired": []}
 
         # Common helper in composer_options_api directly drives the result.
         direct = {row["executor_id"]: row for row in composer_options_api.composer_executor_options(

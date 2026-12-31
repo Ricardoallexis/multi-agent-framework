@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import APIRouter, Query
 
 from ..executors import effort_levels
+from ..services.app_models import ModelList, order_models
 from ..services.connections import ConnectionServices
 from ..services.quota_groups import models_quota
 
@@ -65,10 +66,11 @@ def known_connection_rows(services) -> list[Mapping[str, Any]]:
     return list(snapshot().get("connections", [])) if callable(snapshot) else []
 
 
-def live_app_models(services) -> dict[str, Mapping[str, tuple[str, ...]]]:
-    """EXA-T27: ``{executor: {model: levels}}`` the installed apps gave in their last quota visit. Nothing is asked here."""
-    models = getattr(getattr(services, "usage", None), "codex_models", None)
-    return {"codex_cli": models} if isinstance(models, Mapping) and models else {}
+def live_app_models(services) -> dict[str, ModelList]:
+    """EXA-T27, MOD-T10: ``{executor: {model: levels}}`` the installed apps gave the last time they were asked, each list with the
+    models that left it (``retired``). Nothing is asked here."""
+    store = getattr(getattr(services, "usage", None), "app_models", None)
+    return store.listed() if store is not None else {}
 
 
 def _declared(executors, executor_id: Any, field: str) -> frozenset[str]:
@@ -81,23 +83,27 @@ def _declared(executors, executor_id: Any, field: str) -> frozenset[str]:
 def _with_live_models(executors, item: dict[str, Any], listed: Mapping[str, tuple[str, ...]]) -> None:
     """Show the models and levels the app itself lists, in its order, instead of the ones the catalog remembers.
 
-    * A model the app refused in this version is not offered; a model of the catalog that the app no longer lists, neither.
+    * A model the app refused in this version is not offered; a model of the catalog that the app does not list, or one that left
+      its list, neither (``model_retired``), also when a person already used it.
     * A name a person typed stays after them, with the state it had.
-    * ``model_efforts`` is ``{model: [levels]}``: only levels the catalog lets through and the model did not refuse."""
+    * ``model_efforts`` is ``{model: [levels]}``: only levels the catalog lets through, or that were offered already, and the model
+      did not refuse."""
     executor_id = item.get("executor_id")
     refused_models, refused = set(item.get("model_refused") or ()), item.get("effort_refused") or {}
     names = [name for name in listed if name not in refused_models]
     if not listed:
         return
     catalog = _declared(executors, executor_id, "model_support")
-    accepted = _declared(executors, executor_id, "effort_support")
+    accepted = _declared(executors, executor_id, "effort_support") | set(item.get("efforts") or ())
+    retired = (catalog | set(getattr(listed, "retired", ()))) - set(listed)
     states = dict(item.get("model_states") or {})
-    typed = [name for name in item.get("models") or () if name not in listed and name not in catalog]
+    typed = [name for name in item.get("models") or () if name not in listed and name not in retired]
     efforts = {name: [level for level in listed[name] if level in accepted and level not in refused.get(name, ())]
                for name in names}
     offered = {level for levels in efforts.values() for level in levels}
     level_states = item.get("effort_states") or {}
     item["models"] = [*names, *typed]
+    item["model_retired"] = sorted(retired)
     item["model_states"] = {**{name: LISTED for name in names}, **{name: states[name] for name in typed if name in states}}
     item["model_efforts"] = efforts
     item["efforts"] = sorted(offered | set(item.get("efforts") or ()))
@@ -120,6 +126,8 @@ def composer_executor_options(
     Without them the choice says nothing about the connection: the page that asks reads ``/gui/api/connections`` too.
     ``own_model`` says that the app also works with the model set in the app itself, and a new chat starts with that one.
     ``live_models`` are the ones the apps gave (``live_app_models``); an app without an entry shows what the catalog declares.
+    ``models`` begins with the one a new chat starts with (``app_models.order_models``); ``model_retired`` are the ones the app no
+    longer has.
     ``quota_rows`` (by default ``connection_rows``) only give the quota of each app: ``model_quota`` is what it leaves to each model
     (``quota_groups.models_quota``) and is there when the app tells its models apart; it never changes whether the app is available.
     ``pause`` is there while one is saved.
@@ -142,11 +150,18 @@ def composer_executor_options(
             status_row=statuses.get(executor_id) if statuses is not None and executor_id else None,
             connection_row=None if connected is None else connected.get(executor_id, {}),
         )
+        listed = (live_models or {}).get(executor_id)
         if item["available"] and not item.get("models"):
-            item["models"] = _suggested_models(executors, executor_id)
-            item["own_model"] = bool(item["models"])
-        if (live_models or {}).get(executor_id):
-            _with_live_models(executors, item, live_models[executor_id])
+            suggested = _suggested_models(executors, executor_id)
+            item["models"] = [] if listed else suggested      # (the short names stand in for a list that the app does not give)
+            item["own_model"] = bool(suggested)
+        item["model_retired"] = []
+        tried = [name for name, state in (item.get("model_states") or {}).items() if state == effort_levels.CHECKED]
+        if listed:
+            _with_live_models(executors, item, listed)
+        item["models"] = order_models(executor_id, item.get("models") or (), tried)
+        if executor_id in _MODEL_REQUIRED_EXECUTOR_IDS and not item["models"]:
+            item["available"] = False            # nothing to start with
         quota = models_quota((measured or {}).get(executor_id), item.get("models") or ())
         pause = saved_pause((statuses or {}).get(executor_id))
         item.update({**({"model_quota": quota} if quota else {}), **({"pause": pause} if pause else {})})
@@ -227,6 +242,8 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
             # EXA-T20d: ``{model: checked|unverified|listed}`` and ``[models the app refused in its current version]``.
             "model_states": evidence.get("model_states", {}),
             "model_refused": evidence.get("model_refused", []),
+            # MOD-T10: ``[models that the app no longer has]``: they are not in ``models``.
+            "model_retired": evidence.get("model_retired", []),
             # USO-T20: ``{model: {state, remaining_percent, resets_at, windows}}`` and ``{until}`` while the app has a saved pause.
             "model_quota": evidence.get("model_quota", {}),
             "pause": evidence.get("pause") or (row.get("pause") if reason == "quota_paused" else None),

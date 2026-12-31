@@ -258,7 +258,11 @@ def test_the_discovery_route_gives_the_fixed_presets_and_what_is_read(world):
         assert presets[app]["install"] == {"command": plan["command"], "source": plan["source"],
                                            "source_date": plan["source_date"]}
     assert presets["agy"]["install"] is None and presets["agy"]["id"] == "antigravity_cli"
-    assert body["reads"]["codex"] == [["--version"], ["login", "status"]] and body["reads"]["copilot"] == [["--version"]]
+    # MOD-T10: the commands that ask each app for its models are told before the yes too.
+    copilot_models = ["--headless", "--stdio", "--no-auto-update", "--log-level", "error"]
+    assert body["reads"] == {"claude": [["--version"], ["auth", "status"]], "codex": [["--version"], ["login", "status"], ["app-server"]],
+                             "copilot": [["--version"], copilot_models], "agy": [["--version"], ["models"]]}
+    assert body["releases"] == ["version", "session_state", "models"]
     assert world.detector.calls == 0
 
 
@@ -363,7 +367,7 @@ def test_an_old_search_yes_does_not_cover_the_help(world):
     assert body["answer"] == "accepted"
     assert body["help_read"]["answer"] is None and body["help_read"]["allowed"] is False
     assert body["help_read"]["reads"] == {"codex": [["--help"]], "copilot": [["--help"]]}
-    assert body["reads"]["codex"] == [["--version"], ["login", "status"]] and body["reads"]["copilot"] == [["--version"]]
+    assert not any("--help" in step for steps in body["reads"].values() for step in steps)
     world.services.connections.list()
     assert detector.calls >= 1 and all("read_effort_help" not in kwargs for kwargs in detector.kwargs)
     assert records(world) == []

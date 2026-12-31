@@ -1,6 +1,7 @@
 # Copyright 2026 Ricardoallexis and contributors
 # SPDX-License-Identifier: Apache-2.0
-"""Bounded, quota-free live plan readings from the installed Claude, Codex and Copilot CLIs."""
+"""Bounded, quota-free live plan readings from the installed Claude, Codex and Copilot CLIs, and the models that Codex, Copilot
+and Antigravity say they offer (MOD-T10)."""
 from __future__ import annotations
 
 import json
@@ -24,6 +25,9 @@ MAX_MESSAGES = 64
 CODEX_OUTPUT_BYTES = 256 * 1024      # the list of models is one line of about 1 KB per model
 CODEX_MODELS_WAIT_SECONDS = 2.0      # once the quota is known, how much longer the list of models may take
 MAX_CODEX_MODELS = 40
+MODELS_OUTPUT_BYTES = 2 * 1024 * 1024      # a list of models is larger than a quota: some KB per model
+MAX_APP_MODELS = 200
+AppModelList = dict[str, tuple[str, ...]]      # {model: effort levels}, in the order the app gives them
 _PLAN = re.compile(r"[A-Za-z0-9_-]{1,32}\Z")
 CLAUDE_USAGE_MIN_VERSION = (2, 1, 346)  # checked against Claude Code 2.1.346 (verified to run /usage locally)
 CLAUDE_TOTAL_SECONDS = 11.0  # both calls together: the apps' screen waits 12 s for every quota (connections.APP_TIME_LIMIT_SECONDS)
@@ -92,7 +96,7 @@ def parse_codex_response(message: object, now: datetime) -> tuple[PlanObservatio
     return PlanObservation("codex", "codex_app_server", now, plan=plan, windows=tuple(windows), credits=credits), None
 
 
-def _framed_message(raw: bytes) -> tuple[dict[str, Any] | None, str | None]:
+def _framed_message(raw: bytes, limit: int = MAX_OUTPUT_BYTES) -> tuple[dict[str, Any] | None, str | None]:
     position = 0
     for _ in range(MAX_MESSAGES):
         end = raw.find(b"\r\n\r\n", position)
@@ -104,7 +108,7 @@ def _framed_message(raw: bytes) -> tuple[dict[str, Any] | None, str | None]:
             break
         size = int(lengths[0])
         start = end + 4
-        if size > MAX_OUTPUT_BYTES or start + size > len(raw):
+        if size > limit or start + size > len(raw):
             break
         position = start + size
         try:
@@ -162,10 +166,12 @@ def _stopped_at_the_end() -> Iterator[list[process.ProcessHandle]]:
 def parse_codex_models(message: object) -> dict[str, tuple[str, ...]]:
     """EXA-T27: ``{model: (effort levels,)}`` from the app server's ``model/list``, in the app's order; ``{}`` when unreadable.
 
-    Only names that have the shape of a model and of a level are kept: no description, no message, no account data."""
+    MOD-T10: the model that Codex marks as its own (``isDefault``) comes first. Only names that have the shape of a model and of a
+    level are kept: no description, no message, no account data."""
     result = message.get("result") if isinstance(message, Mapping) else None
     rows = result.get("data") if isinstance(result, Mapping) else None
     models: dict[str, tuple[str, ...]] = {}
+    own: str | None = None
     for row in rows if isinstance(rows, list) else ():
         name = row.get("model") if isinstance(row, Mapping) else None
         if not effort_levels.valid_model_shape(name) or row.get("hidden") is True or name in models:
@@ -173,9 +179,11 @@ def parse_codex_models(message: object) -> dict[str, tuple[str, ...]]:
         efforts = row.get("supportedReasoningEfforts")
         levels = [item.get("reasoningEffort") for item in efforts if isinstance(item, Mapping)] if isinstance(efforts, list) else []
         models[name] = effort_levels.valid_levels(levels) or ()
+        if own is None and row.get("isDefault") is True:
+            own = name
         if len(models) == MAX_CODEX_MODELS:
             break
-    return models
+    return models if own is None else {own: models[own], **models}
 
 
 def read_codex_live(executable: str, now: datetime,
@@ -227,15 +235,19 @@ def read_codex_live(executable: str, now: datetime,
         return found or (None, _note("codex", "failed"))
 
 
+def _ask_copilot(executable: str, method: str, cap: int) -> process.ProcessOutcome:
+    """One request to the headless Copilot protocol, in an empty folder. It calls no model."""
+    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method, "params": {}}, separators=(",", ":"))
+    wire = f"Content-Length: {len(request.encode('utf-8'))}\r\n\r\n{request}"
+    with _empty_folder() as folder:
+        return process.run([executable, "--headless", "--stdio", "--no-auto-update", "--log-level", "error"],
+                           cwd=Path(folder), stdin_text=wire, timeout_seconds=TIMEOUT_SECONDS, output_cap_bytes=cap)
+
+
 def read_copilot_live(executable: str, now: datetime) -> tuple[CopilotQuota | None, str | None]:
     """Ask the headless Copilot protocol for account quota without a model call."""
-    request = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "account.getQuota", "params": {}}, separators=(",", ":"))
-    wire = f"Content-Length: {len(request.encode('utf-8'))}\r\n\r\n{request}"
     try:
-        with _empty_folder() as folder:
-            outcome = process.run([executable, "--headless", "--stdio", "--no-auto-update", "--log-level", "error"],
-                                  cwd=Path(folder), stdin_text=wire, timeout_seconds=TIMEOUT_SECONDS,
-                                  output_cap_bytes=MAX_OUTPUT_BYTES)
+        outcome = _ask_copilot(executable, "account.getQuota", MAX_OUTPUT_BYTES)
         if outcome.exit_code != 0 or outcome.timed_out or outcome.stdout_truncated:
             return None, _note("copilot", "failed")
         return parse_copilot_output(outcome.stdout_tail.encode("utf-8"), now)
@@ -337,3 +349,89 @@ def read_claude_live(executable: str, now: datetime) -> tuple[PlanObservation | 
         return parse_claude_usage(outcome.stdout_tail, now)
     except Exception:  # protocol and launch failures must not expose their raw text
         return None, _note("claude", "failed")
+
+
+# --- MOD-T10: the models an app offers. Each reader gives ``(models, None)`` or ``({}, why)``; no text of the app gets out -------------
+
+def read_codex_models(executable: str, now: datetime) -> tuple[AppModelList, str | None]:
+    """The visit that reads the quota of Codex, for its list of models."""
+    found: list[AppModelList] = []
+    _quota, note = read_codex_live(executable, now, on_models=found.append)
+    if found:
+        return found[0], None
+    return {}, "failed" if note == _note("codex", "failed") else "unreadable"
+
+
+def _not_answered(outcome: process.ProcessOutcome) -> str | None:
+    if outcome.timed_out:
+        return "timed_out"
+    if outcome.stdout_truncated:
+        return "oversized"
+    return "failed" if outcome.exit_code != 0 else None
+
+
+def parse_copilot_models(raw: bytes) -> tuple[AppModelList, str | None]:
+    """The reply to ``models.list``: the names and the effort levels of the models this account can use.
+
+    Left out: ``auto`` (it is a choice among them, not a model) and the ones the account has disabled."""
+    if len(raw) > MODELS_OUTPUT_BYTES:
+        return {}, "oversized"
+    message, _why = _framed_message(raw, MODELS_OUTPUT_BYTES)
+    result = message.get("result") if message else None
+    rows = result.get("models") if isinstance(result, Mapping) else None
+    if not isinstance(rows, list):
+        return {}, "unreadable"
+    models: AppModelList = {}
+    for row in rows:
+        name = row.get("id") if isinstance(row, Mapping) else None
+        if name == "auto" or name in models or not effort_levels.valid_model_shape(name):
+            continue
+        policy = row.get("policy")
+        if isinstance(policy, Mapping) and policy.get("state") == "disabled":
+            continue
+        models[name] = effort_levels.valid_levels(row.get("supportedReasoningEfforts")) or ()
+        if len(models) == MAX_APP_MODELS:
+            break
+    return models, None if models else "empty"
+
+
+def read_copilot_models(executable: str, now: datetime) -> tuple[AppModelList, str | None]:
+    """Ask the headless Copilot protocol which models this account has, without a model call."""
+    try:
+        outcome = _ask_copilot(executable, "models.list", MODELS_OUTPUT_BYTES)
+        why = _not_answered(outcome)
+        return ({}, why) if why else parse_copilot_models(outcome.stdout_tail.encode("utf-8"))
+    except Exception:  # protocol and launch failures must not expose their raw text
+        return {}, "failed"
+
+
+def parse_agy_models(text: str) -> tuple[AppModelList, str | None]:
+    """``agy models``: one ``id<TAB>name`` per line. The level is part of the id, so no model has levels of its own.
+
+    A line whose id is not a model name, or an id alone in its line, means that the text changed or was cut: then nothing is taken,
+    and no model looks retired. Other lines without a tab are notices."""
+    if len(text) > MODELS_OUTPUT_BYTES:
+        return {}, "oversized"
+    if not text.strip():
+        return {}, "empty"
+    models: AppModelList = {}
+    for line in text.splitlines():
+        name, tab, _label = line.partition("\t")
+        name = name.strip()
+        if bool(tab) != effort_levels.valid_model_shape(name):
+            return {}, "unreadable"
+        if tab and len(models) < MAX_APP_MODELS:
+            models[name] = ()
+    return models, None if models else "unreadable"
+
+
+def read_agy_models(executable: str, now: datetime) -> tuple[AppModelList, str | None]:
+    """``agy models``: a read-only command that calls no model."""
+    try:
+        with _empty_folder() as folder:
+            outcome = process.run([executable, "models"], cwd=Path(folder), stdin_text=None, timeout_seconds=TIMEOUT_SECONDS,
+                                  output_cap_bytes=MODELS_OUTPUT_BYTES)
+        why = _not_answered(outcome)
+        return ({}, why) if why else parse_agy_models(outcome.stdout_tail)
+    except Exception:  # launch failures must not expose their raw text
+        return {}, "failed"

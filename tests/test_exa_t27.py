@@ -155,7 +155,7 @@ def test_a_refused_model_or_level_stays_out_and_a_typed_name_stays_in(world, mon
     monkeypatch.setattr(composer_options_api, "_declared", lambda _executors, _id, field: frozenset(declared[field]))
     executors = SimpleNamespace(_composer_options=lambda: {"executors": [raw]}, registry=None)
     (row,) = composer_executor_options(executors, live_models={"codex_cli": LISTED})["executors"]
-    assert row["models"] == ["gpt-7-small", "gpt-6.1-sol", "my-own"]
+    assert row["models"] == ["gpt-7-small", "gpt-6.1-sol", "my-own"] and row["model_retired"] == ["old-one"]      # MOD-T10
     assert row["model_states"] == {"gpt-7-small": "listed", "gpt-6.1-sol": "listed", "my-own": "unverified"}
     assert row["model_efforts"] == {"gpt-7-small": ["low", "medium", "high", "xhigh"], "gpt-6.1-sol": ["low", "medium", "high", "xhigh", "max"]}
     assert row["effort_states"] == {"high": "checked", "low": "listed", "max": "listed", "medium": "listed", "xhigh": "listed"}

@@ -5,11 +5,11 @@ import { registerTranslations } from "../../js/i18n.js";
 
 const en = {
   "ext.apps.discovery.title": "Search for apps on this computer",
-  "ext.apps.discovery.summary": "To show which apps you have, this app can look once on this computer: only which apps are installed, their version and whether they are signed in.",
+  "ext.apps.discovery.summary": "To show which apps you have, this app can look once on this computer: which apps are installed, their version, whether they are signed in and which models they offer.",
   "ext.apps.discovery.summary_declined": "Nothing is searched. Search once to see which apps are installed.",
   "ext.apps.discovery.summary_accepted": "Searching is on. “Refresh” and “Check again” measure again without asking.",
   "ext.apps.discovery.reads_intro": "Read-only commands that will run:",
-  "ext.apps.discovery.stored": "Your answer is saved in {file} on this computer. The result of the search stays in memory and is measured again after a restart.",
+  "ext.apps.discovery.stored": "Your answer is saved in {file} on this computer. The result of the search stays in memory and is measured again after a restart. The names of the models each app offers are saved on this computer until you withdraw the permission.",
   "ext.apps.discovery.note": "This does not install apps, sign in, activate any app, read credentials or spend quota.",
   "ext.apps.discovery.accept": "Search once",
   "ext.apps.discovery.decline": "Not now",
@@ -579,11 +579,11 @@ const en = {
 };
 const es = {
   "ext.apps.discovery.title": "Buscar apps en este equipo",
-  "ext.apps.discovery.summary": "Para mostrar qué apps tienes, esta aplicación puede mirar una vez en este equipo: solo qué apps están instaladas, su versión y si tienen sesión.",
+  "ext.apps.discovery.summary": "Para mostrar qué apps tienes, esta aplicación puede mirar una vez en este equipo: qué apps están instaladas, su versión, si tienen sesión y qué modelos ofrecen.",
   "ext.apps.discovery.summary_declined": "No se busca nada. Busca una vez para ver qué apps están instaladas.",
   "ext.apps.discovery.summary_accepted": "La búsqueda está activada. «Actualizar» y «Volver a comprobar» vuelven a medir sin preguntar.",
   "ext.apps.discovery.reads_intro": "Comandos de solo lectura que se ejecutarán:",
-  "ext.apps.discovery.stored": "Tu respuesta se guarda en {file} en este equipo. El resultado de la búsqueda queda en memoria y se vuelve a medir tras reiniciar.",
+  "ext.apps.discovery.stored": "Tu respuesta se guarda en {file} en este equipo. El resultado de la búsqueda queda en memoria y se vuelve a medir tras reiniciar. Los nombres de los modelos que ofrece cada app se guardan en este equipo hasta que retires el permiso.",
   "ext.apps.discovery.note": "Esto no instala apps, no inicia sesión, no activa ninguna app, no lee credenciales y no gasta cuota.",
   "ext.apps.discovery.accept": "Buscar una vez",
   "ext.apps.discovery.decline": "Ahora no",
@@ -661,11 +661,11 @@ const es = {
   "ext.apps.install.sign_in_yourself": "Inicia sesión tú mismo en la app o en su terminal oficial.",
   "help.apps.discovery": {
     "title": "Buscar apps en este equipo",
-    "hint": "Permite una mirada a las apps que tienes, su versión y si tienen sesión.",
+    "hint": "Permite una mirada a las apps que tienes, su versión, si tienen sesión y los modelos que ofrecen.",
     "more": [
       "Mientras no respondas, esta pantalla no mide nada y cada app dice «Sin buscar aún».",
-      "Solo ejecuta los comandos de solo lectura de la versión y la sesión. Nunca instala, inicia sesión, activa una app, lee credenciales ni gasta cuota.",
-      "Tu respuesta se guarda en este equipo. Puedes retirarla aquí cuando quieras y la búsqueda se detiene."
+      "Solo ejecuta los comandos de solo lectura de la versión, la sesión y los modelos que ofrece cada app. Nunca instala, inicia sesión, activa una app, lee credenciales ni gasta cuota.",
+      "Tu respuesta y los modelos que ofrece cada app se guardan en este equipo. Puedes retirarla aquí cuando quieras: la búsqueda se detiene y los modelos guardados se borran."
     ]
   },
   "help.apps.discovery_accept": {

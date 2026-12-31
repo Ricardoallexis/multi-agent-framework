@@ -54,7 +54,8 @@ PRESETS = [
     {"app": "copilot", "id": "copilot_cli", "install": {"command": ["winget", "install", "GitHub.Copilot"], "source": "https://example.test/copilot", "source_date": "2026-11-19"}},
     {"app": "agy", "id": "antigravity_cli", "install": None},
 ]
-READS = {"claude": [["--version"], ["auth", "status"]], "codex": [["--version"], ["login", "status"]], "copilot": [["--version"]], "agy": [["--version"]]}
+READS = {"claude": [["--version"], ["auth", "status"]], "codex": [["--version"], ["login", "status"], ["app-server"]],
+         "copilot": [["--version"], ["--headless", "--stdio"]], "agy": [["--version"], ["models"]]}      # MOD-T10: also the models
 
 
 def discovery(**fields):
@@ -78,7 +79,8 @@ def test_before_the_answer_the_card_offers_search_once_and_not_now():
     assert view["state"] == "unanswered" and view["title"] == "Search for apps on this computer"
     assert [button["label"] for button in view["buttons"]] == ["Search once", "Not now"]
     assert [button["answer"] for button in view["buttons"]] == ["accepted", "declined"]
-    assert "only which apps are installed, their version and whether they are signed in" in view["summary"]
+    assert "which apps are installed, their version, whether they are signed in and which models they offer" in view["summary"]      # MOD-T10
+    assert "only" not in view["summary"]
 
 
 @needs_node
@@ -93,7 +95,8 @@ def test_simple_mode_says_it_in_one_sentence_and_shows_no_command():
 def test_advanced_mode_adds_the_read_commands_and_where_the_answer_is_saved():
     view = node(f"console.log(JSON.stringify(discovery.discoveryView({json.dumps(discovery())}, 'advanced')));")
     reads = next(line for line in view["lines"] if line["kind"] == "reads")["commands"]
-    assert reads == ["claude --version", "claude auth status", "codex --version", "codex login status", "copilot --version", "agy --version"]
+    assert reads == ["claude --version", "claude auth status", "codex --version", "codex login status", "codex app-server",
+                     "copilot --version", "copilot --headless --stdio", "agy --version", "agy models"]
     stored = next(line for line in view["lines"] if line["kind"] == "stored")["text"]
     assert "gui-settings.json" in stored and "measured again after a restart" in stored
 

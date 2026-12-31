@@ -207,11 +207,11 @@ export const HELP = {
   },
   "apps.discovery": {
     "title": "Search for apps on this computer",
-    "hint": "Allow one look for the apps you have, their version and whether they have a session.",
+    "hint": "Allow one look for the apps you have, their version, whether they have a session and the models they offer.",
     "more": [
       "Until you answer, this screen measures nothing and every app says “Not searched yet”.",
-      "It only runs the read-only commands for the version and the session. It never installs, signs in, activates an app, reads credentials or spends quota.",
-      "Your answer is saved on this computer. You can withdraw it here at any time and the searching stops."
+      "It only runs the read-only commands for the version, the session and the models each app offers. It never installs, signs in, activates an app, reads credentials or spends quota.",
+      "Your answer and the models each app offers are saved on this computer. You can withdraw it here at any time: the searching stops and the saved models are deleted."
     ]
   },
   "apps.discovery_accept": {

@@ -16,6 +16,10 @@ when it is old, and before it answers when a limit it shows has already ended, s
 
 AGE-T01: ``list()`` and ``snapshot()`` also say which rows are ways to use the same app (``agents``, from ``app_ways.py``). The rows
 do not change, and ``agents`` repeats nothing of them.
+
+MOD-T10: in the GUI, ``list()`` also asks, in the background and at most once a day, which models each installed app offers
+(``app_models.py`` has the table of the apps that can say it). ``app_models`` in both answers is when each list was read, the models
+and what changed.
 """
 from __future__ import annotations
 
@@ -43,6 +47,7 @@ from ..setup import detect as detect_module
 from ..setup import guided
 from ..setup.detect import COMMANDS, CONTRACT_DATE, detect
 from . import app_ways, quota_groups
+from .app_models import READERS, AppModels
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 from .acp_agents import USER_ACTOR
 from .acp_history import should_keep_history
@@ -94,7 +99,7 @@ TLS_REVERT_LABEL = "Volver a los certificados de siempre"
 # EXA-T05: until the person answers "Search for apps on this computer" with ``accepted``, no app is measured.
 CONSENT_REQUIRED = "consent_required"
 # What the consent releases, and what it does not (the GUI draws the fixed note from these ids).
-DISCOVERY_RELEASES = ("version", "session_state")
+DISCOVERY_RELEASES = ("version", "session_state", "models")
 DISCOVERY_NOT_RELEASED = ("install", "sign_in", "activate", "credentials", "quota")
 DISCOVERY_PRESETS = ("claude", "codex", "copilot")
 # EXA-T17: the program file the person chose for each of the five CLIs, saved per installation (``LOCAL_DIR``).
@@ -228,6 +233,10 @@ class ConnectionServices:
         self._quota_reads: dict[str, threading.Event] = {}
         self._quota_asked: dict[str, datetime] = {}
         self._quota_ended_asked: dict[str, datetime] = {}
+        # MOD-T10: the readings of models that run now (executor -> its end): one per app at a time.
+        self._models_reads: dict[str, threading.Event] = {}
+        # Only a program that stays asks by itself (the routes of the GUI turn it on): a console command ends before the answer.
+        self.renews_models = False
 
     # -------- EXA-T05: the consent to search for apps --------
     def discovery_guarded(self, detector: Callable[..., dict] | None = None) -> bool:
@@ -357,6 +366,8 @@ class ConnectionServices:
         """What the card needs before and after the answer: the saved answer, what is read and the fixed presets."""
         answer = self.discovery_answer()
         reads = {app: [list(step) for step in steps if step] for app, steps in COMMANDS.items()}
+        for reader in READERS.values():            # MOD-T10: the person sees every command before the yes that lets it run
+            reads.setdefault(reader.program, []).append(list(reader.command))
         presets = []
         for app in (*DISCOVERY_PRESETS, "agy"):
             plan = guided.step_plan(app, "install") if app in DISCOVERY_PRESETS else None
@@ -398,6 +409,9 @@ class ConnectionServices:
                     self._last.pop(identifier, None)
             self._forget_saved_apps()              # GUI5-T54b: a saved row of an app is never shown without the person's yes
         self._save_last()                          # (the file is written outside the lock)
+        store = self._model_store
+        if store is not None and not allowed:      # MOD-T10: without the yes nothing that an app said about its models stays
+            store.forget()
         return {"discovery": self.discovery(), **(self.list() if measure else self.snapshot())}
 
     def _app_unmeasured(self, identifier: str, allowed: bool | None = None) -> bool:
@@ -437,7 +451,7 @@ class ConnectionServices:
                 rows.append({"id": identifier, "kind": kind, "label": LABELS[identifier], "measured": False})
             else:
                 rows.append({**row, "measured": True})
-        return {"connections": rows, "agents": app_ways.agents_view(),
+        return {"connections": rows, "agents": app_ways.agents_view(), "app_models": self._models_view(),
                 "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def fresh_snapshot(self, max_age: float = SNAPSHOT_MAX_AGE_SECONDS) -> dict[str, Any] | None:
@@ -669,6 +683,8 @@ class ConnectionServices:
             flight = self._flight
         with self._commit_lock:                    # barrier: a write that already checked finishes; none starts after this
             pass
+        if self._model_store is not None:
+            self._model_store.close()
         if flight is not None and not flight.finished.is_set():
             flight.finished.wait(max(0.0, timeout))
 
@@ -1017,6 +1033,121 @@ class ConnectionServices:
                     del self._quota_reads[identifier]
             done.set()
 
+    # -------- MOD-T10: which models each app offers --------
+    @property
+    def _model_store(self) -> AppModels | None:
+        return getattr(getattr(self._services, "usage", None), "app_models", None)
+
+    def app_version(self, identifier: str) -> str | None:
+        """The version of an app as it was last measured, or ``None``."""
+        with self._state_lock:
+            return (self._last.get(identifier) or {}).get("version")
+
+    def _models_view(self, identifiers: Iterable[str] = READERS, blocked: Mapping[str, str] | None = None) -> dict[str, Any]:
+        """``{executor: {read_at, models, new, retired, reason, reading}}`` as it is known now. Nothing is asked here.
+        ``blocked``: why the app was not asked just now, which goes before the reason of its last reading."""
+        store = self._model_store
+        if store is None:
+            return {}
+        now = self.clock()
+        with self._state_lock:
+            reading = set(self._models_reads)
+        return {identifier: {**store.view(identifier, now), "reading": identifier in reading,
+                             **({"reason": blocked[identifier]} if blocked and identifier in blocked else {})}
+                for identifier in identifiers}
+
+    def _models_blocked(self, identifier: str) -> str | None:
+        """Why this app cannot be asked for its models now, or ``None``: the same conditions as its other read-only commands, and a
+        session. Called with ``_state_lock`` held."""
+        if self._closing:
+            return "closing"
+        if not self.discovery_allowed():
+            return CONSENT_REQUIRED
+        if not self._services.usage._live_allowed():
+            return "mock_mode"
+        if self._app_unmeasured(identifier, True):
+            return "not_measured"
+        row = self._last[identifier]
+        if not row.get("installed"):
+            return "not_installed"
+        return None if row.get("session") == "signed_in" else "no_session"
+
+    def _start_models_read(self, identifier: str) -> threading.Event:
+        """Ask one app in a thread of its own. Called with ``_state_lock`` held and no reading of this app running."""
+        running = threading.Event()
+        self._models_reads[identifier] = running
+        threading.Thread(target=self._read_models, args=(identifier, self._last[identifier].get("version"), self._generation, running),
+                         name="connections-models", daemon=True).start()
+        return running
+
+    def _read_models(self, identifier: str, version: str | None, generation: int, done: threading.Event) -> None:
+        store = self._model_store
+        try:
+            try:
+                models, reason = self._services.usage.read_app_models(
+                    READERS[identifier], self.chosen_executables().get(identifier))
+            except Exception:  # noqa: BLE001 - whatever happens, it is a reading that failed: it is not repeated at once
+                models, reason = {}, "failed"
+            with self._state_lock:
+                if self._closing or generation != self._generation:
+                    return                         # the answer or the program file changed meanwhile, or the server ended
+                if models and reason is None:
+                    store.keep(identifier, models, now=self.clock(), version=version)
+                else:
+                    store.failed(identifier, reason or "empty", now=self.clock())
+            store.save(identifier)                 # (the file is written outside the lock)
+        finally:
+            with self._state_lock:
+                if self._models_reads.get(identifier) is done:
+                    del self._models_reads[identifier]
+            done.set()
+
+    def _renew_models(self) -> bool:
+        """Ask the apps whose list is a day old, or was given by another version, without waiting for any. ``True`` while some
+        reading still runs, so the page asks again in a moment."""
+        store = self._model_store
+        if store is None:
+            return False
+        with self._state_lock:
+            now = self.clock()
+            for identifier in READERS if self.renews_models else ():
+                if identifier not in self._models_reads and self._models_blocked(identifier) is None and store.due(
+                        identifier, self._last[identifier].get("version"), now):
+                    self._start_models_read(identifier)
+            return bool(self._models_reads)
+
+    def refresh_models(self, app: str | None = None) -> dict[str, Any]:
+        """The person pressed «Update»: ask one app, or every app that can say its models, whatever the age of its list.
+
+        It waits for the answers, and takes the reading that already runs instead of starting another. An app that cannot be asked
+        keeps the list it had and says why (``reason``)."""
+        if app is not None and app not in IDS:
+            raise ServiceError(NOT_FOUND, "Connection not found", status=404, details={"id": app})
+        if app is not None and app not in READERS:
+            raise _reject("no_reader", "This app does not say which models it offers", id=app)
+        wanted = tuple(READERS) if app is None else (app,)
+        if self._model_store is None:
+            return {"apps": {}}
+        self._join_whole_flight()
+        for identifier in wanted:                  # an app nobody measured since the start is measured first, as «Check again» does
+            with self._state_lock:
+                measure = self._models_blocked(identifier) == "not_measured"
+            if measure:
+                self.check(identifier)
+        blocked: dict[str, str] = {}
+        waits: list[threading.Event] = []
+        with self._state_lock:
+            for identifier in wanted:
+                why = self._models_blocked(identifier)
+                if why is not None:
+                    blocked[identifier] = why
+                else:
+                    waits.append(self._models_reads.get(identifier) or self._start_models_read(identifier))
+        deadline = time.monotonic() + APP_TIME_LIMIT_SECONDS
+        for running in waits:
+            running.wait(max(0.0, deadline - time.monotonic()))
+        return {"apps": self._models_view(wanted, blocked)}
+
     def list(self) -> dict[str, Any]:
         self._join_whole_flight()           # GUI5-T54b: the apps are being measured already: wait for that, do not measure again
         # Nothing below holds a lock while it waits or measures; ``_state_lock`` is taken only to decide and to publish.
@@ -1050,6 +1181,7 @@ class ConnectionServices:
                     identifier in APPS and self._app_unmeasured(identifier)):
                 self.check(identifier)
         renewing = self._renew_quotas()
+        renewing = self._renew_models() or renewing      # the page asks again in a moment for both, and then reads the menus
         with self._state_lock:
             originals = dict(self._last)
         rows = {identifier: dict(row) for identifier, row in originals.items()}
@@ -1064,7 +1196,7 @@ class ConnectionServices:
                 if identifier in originals:
                     originals[identifier]["limit"] = row["limit"]
         return {"connections": [rows[identifier] for identifier in IDS], "agents": app_ways.agents_view(),
-                "quota_renewing": renewing,
+                "app_models": self._models_view(), "quota_renewing": renewing,
                 "detection_cache": {"scope": "service_memory", "observed_at": self._detection_observed_at()}}
 
     def check(self, identifier: str, *, batch: dict[str, Any] | None = None,

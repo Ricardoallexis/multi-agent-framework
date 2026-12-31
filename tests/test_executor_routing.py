@@ -395,11 +395,9 @@ def test_copilot_never_receives_a_claude_model_from_a_profile(tmp_path):
     assert {"model": "claude_cat", "reason": reason} in out["selection"]["skipped"]
     assert {"model": "claude_cat", "reason": reason} in routing_event(world)["skipped"]
     assert out["selection"]["routing"]["selected_model"] == "luna" and out["selection"]["routing"]["level"] == "T2"
-    # A Claude model named by hand is still refused by the adapter before the task changes.
-    with pytest.raises(ServiceError) as caught:
-        world.services.executors.run_task("T2", "copilot_cli", "claude-sonnet-5.5")
-    assert caught.value.code == "invalid_request" and "claude" in caught.value.message.lower()
-    assert world.services.tasks.get_task("T2")["state"] == "open"
+    # MOD-T10: a Claude model that a person names by hand is run, exactly that one.
+    by_hand = world.services.executors.run_task("T2", "copilot_cli", "claude-sonnet-5.5")
+    assert by_hand["outcome"] == "submitted" and copilot.requests[-1].model == "claude-sonnet-5.5"
 
 
 def test_the_adapter_hook_and_the_declaration_exclude_models_for_an_executor():

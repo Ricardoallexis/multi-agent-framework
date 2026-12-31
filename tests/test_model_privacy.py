@@ -399,16 +399,15 @@ def test_copilot_rejects_provider_or_class_before_prompt_or_process(tmp_path, co
     assert not list((tmp_path / "work").iterdir())
 
 
-def test_copilot_keeps_the_claude_rejection_ahead_of_the_privacy_check(tmp_path, copilot):
-    request = copilot_request(tmp_path, model="claude-sonnet-5.5", data_class="non_sensitive",
-                              privacy=privacy("local", "none"))
-    with pytest.raises(CopilotAdapterError) as caught:
-        copilot.launch(request)
-    assert caught.value.code == "claude_model_rejected" and copilot.reached == []
-    legacy = copilot_request(tmp_path, model="claude-sonnet-5.5")            # a legacy request: the old guard still stands
-    with pytest.raises(CopilotAdapterError) as caught:
-        copilot.launch(legacy)
-    assert caught.value.code == "claude_model_rejected" and copilot.reached == []
+def test_copilot_checks_the_privacy_of_a_claude_model_as_of_any_other(tmp_path, copilot):
+    # MOD-T10: a person may pick one, and that choice never replaces the privacy check.
+    for data_class, described, reason in (("restricted", privacy("provider_hosted", "none"), DATA_CLASS_NOT_ALLOWED),
+                                          ("restricted", None, PRIVACY_CLASS_UNKNOWN),
+                                          ("non_sensitive", privacy("local", "none", rejected=True), PROVIDER_REJECTED)):
+        request = copilot_request(tmp_path, model="claude-sonnet-5.5", data_class=data_class, privacy=described)
+        with pytest.raises(CopilotAdapterError) as caught:
+            copilot.launch(request)
+        assert caught.value.code == reason and copilot.reached == []
 
 
 def test_copilot_lets_an_allowed_request_through_to_the_prompt_stage(tmp_path, copilot):
