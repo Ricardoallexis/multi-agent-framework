@@ -1690,7 +1690,7 @@ for these steps.
 
 **Apps and models loads fast; Usage limits shows bars (GUI5-T46).** Apps and models paints the cached connection snapshot immediately. Rows being checked show Checking until each check finishes. Recent checks less than 60 seconds old are reused when the page opens; Refresh and Check again always check again. Executor cards wait for activation status before offering Activate. If activation status cannot be loaded, the page says so and shows the connection based fallback. The Usage limits popover shows each app's usage bars, with five hours above weekly and grouped bars for agy. Bar names and reset times are available to assistive technology and on hover. View all shows the details.
 
-**One ring per app (UX-T35).** The footer chip has a small ring for each app that says how much of its limit it has used. The ring has the colour of that app (the same one as in the app picker) and fills up; there is no percentage on screen, because one figure for all the apps read as if every app were at its limit. The name of each app is seen beside its ring, two per line, and is never cut (USO-T19). The figure («86 % usado (queda 14 %)») is the name of the ring for screen readers and on hover, and Usage shows it. In the open list each bar shows its own figure («73 % usado»). A ring is the most-used window of its app; Antigravity has groups of models with a limit each, so its ring is the group with the most room. At the limit the ring is red with «!». The list names each bar («5 horas», «Semana», «Mes») in the colour of its app, and only the window that is used up is red and says when it comes back («Vuelve a las 16:25», with the day when it is not today). A page left open reads again at that time, so the ring does not stay red.
+**One ring per app (UX-T35).** The footer chip has a small ring for each app that says how much of its limit it has used. The ring has the colour of that app (the same one as in the app picker) and fills up; there is no percentage on screen, because one figure for all the apps read as if every app were at its limit. The name of each app is seen beside its ring, two per line, and is never cut (USO-T19). The figure («86 % usado (queda 14 %)») is the name of the ring for screen readers and on hover, and Usage shows it. In the open list each bar shows its own figure («73 % usado»). A ring is the most-used window of its app; when an app has groups of models with a limit each, as Antigravity does, its ring is the group with the most room; the week of one model is not a group. At the limit the ring is red with «!». The list names each bar («5 horas», «Semana», «Mes») in the colour of its app, and only the window that is used up is red and says when it comes back («Vuelve a las 16:25», with the day when it is not today). A page left open reads again at that time, so the ring does not stay red.
 
 **Apps and models also loads fast the first time (GUI5-T54b).** When the server starts and the person already said yes to searching for apps, it measures the apps once in the background (it never delays the start). Each app gets its row as soon as its own measurement ends; the slowest app no longer holds the others back. A request for an app that is being measured (the page's own check, the composer options, the activation status, and the check or answer that comes right after the person gives the search permission) waits for that measurement instead of starting another one, so the apps are measured once. Every app has a time limit (12 seconds): an app that does not answer in time reads **Did not respond in time** with **Retry**, and it keeps what the activation knew of it (a slow app never changes a fingerprint, so it never pauses or resumes an activation, and the activation never measures the apps again for it). An app is never probed twice at once (a probe cut off by the time limit that still runs, a running measurement or another check of that app holds the next one back, and a Retry keeps showing **Checking…** until it ends). A measurement that was running when the person withdrew the search permission is dropped: nothing of it is stored, saved or shown, and the server's end cancels it. The last result is saved in the local folder (`apps-last-result.json`: only the rows the GUI already shows, never the raw facts of the detector). After a restart, the snapshot draws those rows at once with their own age (**Checked 2 h ago · checking…**) and the page measures them again. A saved app row is never shown while the search permission is withdrawn.
 
@@ -2040,7 +2040,7 @@ A run that exhausts its fallbacks fails as before. Its detail shows «Límite al
 and **Reintentar**, which opens «Nuevo chat» and relaunches nothing.
 
 **agy's floors are a warning.** When the plan has less than 15 % left in a window that
-applies, the connection row stays selectable and carries `warning`
+applies to the chosen model, the connection row stays selectable and carries `warning`
 (`reason`, `remaining_percent`, `resets_at`); the picker shows «Quedan X %; bajo el
 piso del 15 %». **Aprobar y lanzar** is the person's confirmation (with no reason to confirm, the
 send itself is the confirmation): it sends
@@ -2048,6 +2048,19 @@ send itself is the confirmation): it sends
 an automatic one). At 0 % the plan limit always stops the launch as «límite alcanzado»,
 and the framework never spends agy's AI credits. See
 [`EXECUTORS.md`](EXECUTORS.md#controls-and-launch).
+
+**Each group of models has its own limit (USO-T20).** Some apps have one quota for each group of
+models, and a week of its own for some model. The server says which windows count for each model
+(`services/quota_groups.py`): a window without a group counts for all of them, the week of one model
+counts only for that model, and a model that cannot be placed counts with every window.
+`GET /gui/api/composer/options` and `GET /gui/api/composer/executors` give it as `model_quota`, by
+model: `state` (`ok`, `low`, `least` or `spent`), `remaining_percent`, `resets_at` and `windows`; only
+for the apps that tell their models apart. A model without quota stays in the menu, off, with «sin
+cuota» and the time it comes back. If it is the one in use nothing is changed for the person: the
+button is off and a line names the models that do have quota. The warning under 15 % and
+`accept_quota_warning` are about the chosen model. The app as a whole stops only when none of its models
+has quota, when a window of all of them ran out, or when a job paused it; that pause comes as `pause`
+(`until`, empty when no time is known) and the menus say «En pausa por un límite de uso».
 
 A generic run that selects a cloud model needs the person's cloud confirmation
 (`confirm_cloud` in `POST /gui/api/runs`, `--confirm-cloud` in `multiagent run`); the
