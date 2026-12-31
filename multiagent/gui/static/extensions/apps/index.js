@@ -7,7 +7,7 @@ import { ApiError, apiGet, apiPost, apiPut } from "../../js/api.js";
 import { registerHelp, registerView } from "../../js/extensions.js";
 import { currentMode } from "../../js/gui-mode.js";   // SIM-T03
 import { Help, helpFor } from "../../js/help.js";
-import { errorText, fmtDate } from "../../js/text.js";
+import { errorParts, errorText, fmtDate } from "../../js/text.js";
 import { currentLanguage, t } from "../../js/i18n.js";
 import { StatusChip } from "../../js/ui/status-chip.js";
 import { Tabs } from "../../js/ui/tabs.js";
@@ -868,6 +868,24 @@ function ToolCard(props) {
 // and the main button, which goes to the last open question. The rows of a box never change while it is mounted (`box.key`).
 function AgentCard({ box, startOpen, onService, ...shared }) {
   const [tech, setTech] = useState(false);
+  const [openingApp, setOpeningApp] = useState(false);
+  const [openNote, setOpenNote] = useState(null);   // {ok, text} of the last "Open app"
+  async function onOpenApp(agentId) {
+    if (openingApp) return;
+    setOpeningApp(true);
+    setOpenNote(null);
+    try {
+      await apiPost(`/gui/api/apps/${encodeURIComponent(agentId)}/open`, shared.token, {});
+      setOpenNote({ ok: true, text: t("ext.apps.box.open_asked") });
+    } catch (failure) {
+      const error = asError(failure);
+      const known = ["too_many_launches", "launch_disabled", "launch_unsupported", "app_not_found", "launch_failed", "effect_not_authorized"];
+      setOpenNote({ ok: false, text: known.includes(error.code) ? t(`ext.apps.box.open_error.${error.code}`)
+        : errorParts(error, { refused: "ext.apps.box.open_error.launch_failed" }).text });
+    } finally {
+      setOpeningApp(false);
+    }
+  }
   const [questions, setQuestions] = useState([]);   // {row, name} of each open question, in the order they were opened
   const question = questions[questions.length - 1] || null;
   const askingOf = (row) => (update) => setQuestions((list) => {
@@ -880,7 +898,8 @@ function AgentCard({ box, startOpen, onService, ...shared }) {
     box: { open: tech, setOpen: setTech, onAsking: askingOf(item.id) } })]));
   return html`<${AgentBox} box=${box} mode=${shared.mode} models=${agentModels(box, shared.composerOptions)}
     defaults=${box.items.map((item) => defaultModelEffort(item, shared.composerOptions)).find(Boolean) || ""}
-    rows=${rows} startOpen=${startOpen} tech=${tech} setTech=${setTech} onService=${onService} />`;
+    rows=${rows} startOpen=${startOpen} tech=${tech} setTech=${setTech} onService=${onService}
+    canOpenApp=${Boolean(shared.setupStatus) && shared.allowLaunch && shared.consoleSupported} openingApp=${openingApp} openNote=${openNote} onOpenApp=${onOpenApp} />`;
 }
 
 // EXA-T17: «Choose file…» and «Remove chosen path» of one CLI card. The server opens the native file dialog the person answers

@@ -28,16 +28,23 @@ function Models({ box, models, defaults }) {
   </section>`;
 }
 
-function WayLine({ box, way, step, onService }) {
+function WayLine({ box, way, step, onService, canOpenApp, openingApp, openNote, onOpenApp }) {
   return html`<li class="apps-way" data-way=${way.kind}>
     <div class="apps-way-text">
       <span class="apps-way-head"><strong class="apps-way-name">${way.name}</strong>
         ${way.recommended && html`<span class="badge apps-way-recommended">${t("ext.apps.box.recommended")}</span>`}</span>
       <span class="apps-way-why">${way.why}</span>
+      ${way.openable && canOpenApp && way.mayOpenInstaller && html`<span class="apps-way-why">${t("ext.apps.box.open_installer")}</span>`}
     </div>
     <div class="apps-way-side">
-      ${way.state && html`<span class=${"apps-way-state" + (way.state.on ? " apps-way-on" : "")}>${way.state.on && html`<span aria-hidden="true">✓ </span>`}${way.state.text}</span>`}
+      ${way.state && !(way.openable && canOpenApp) && html`<span class=${"apps-way-state" + (way.state.on ? " apps-way-on" : "")}>${way.state.on && html`<span aria-hidden="true">✓ </span>`}${way.state.text}</span>`}
       ${step}
+      ${way.openable && canOpenApp && html`<div class="apps-actions">
+        <button type="button" class="btn secondary" disabled=${openingApp} ...${helpFor("apps.box_open_app", { scope: box.id })}
+          onClick=${() => onOpenApp(box.id)}>${openingApp ? t("ext.apps.box.opening") : t("ext.apps.box.open_app")}</button>
+        <${Help} topic="apps.box_open_app" compact=${true} scope=${box.id} />
+        ${openNote && html`<p class=${"apps-status-line" + (openNote.ok ? " muted" : " message error")} role=${openNote.ok ? "status" : "alert"}>${openNote.text}</p>`}
+      </div>`}
       ${way.service && html`<div class="apps-actions">
         <button type="button" class="btn secondary" ...${helpFor("apps.box_key", { scope: box.id })} onClick=${() => onService(way.service.id)}>${t("ext.apps.box.key_go", { name: way.service.label })}</button>
         <${Help} topic="apps.box_key" compact=${true} scope=${box.id} />
@@ -47,7 +54,8 @@ function WayLine({ box, way, step, onService }) {
 }
 
 // `rows` is a Map of row id -> { step(), details() }; `tech` and `setTech` are the one fold of the technical part, which a step may open.
-export function AgentBox({ box, mode, models, defaults, rows, startOpen, tech, setTech, onService }) {
+export function AgentBox({ box, mode, models, defaults, rows, startOpen, tech, setTech, onService,
+                           canOpenApp = false, openingApp = false, openNote = null, onOpenApp = null }) {
   const [moved, setMoved] = useState(null);   // what the person did with the fold; null until they touch it
   const opened = useRef(false);               // a box that asked for something stays open when that is done: it never folds by itself
   if (box.asks || startOpen) opened.current = true;
@@ -72,6 +80,7 @@ export function AgentBox({ box, mode, models, defaults, rows, startOpen, tech, s
       <section class="apps-box-section" aria-label=${t("ext.apps.box.ways")}>
         <h5 class="apps-box-title">${t("ext.apps.box.ways")}</h5>
         <ul class="apps-box-ways">${box.ways.map((way) => html`<${WayLine} key=${way.id} box=${box} way=${way} onService=${onService}
+          canOpenApp=${canOpenApp} openingApp=${openingApp} openNote=${openNote} onOpenApp=${onOpenApp}
           step=${way.item && !way.quiet ? rows.get(way.item.id)?.step() : null} />`)}</ul>
       </section>
       ${box.items.length > 0 && html`<div class="apps-box-tech">

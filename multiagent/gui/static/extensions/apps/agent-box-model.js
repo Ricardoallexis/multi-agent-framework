@@ -92,6 +92,8 @@ function makeBox(agent, byId, jobsReady) {
         recommended: way.recommended === true,
         item,
         quiet: Boolean(item) && quiet(item),
+        openable: way.kind === "own_app" && way.openable === true,
+        mayOpenInstaller: way.kind === "own_app" && way.may_open_installer === true,
         // A key has no state here: its card, in the other services, says it.
         state: way.kind === "key" ? null : item ? stateOf(item)
           : { on: false, text: t(way.status === "by_hand" ? "ext.apps.box.by_hand" : way.status === "connected" ? "ext.apps.unknown" : "ext.apps.box.not_yet") },

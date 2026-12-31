@@ -73,11 +73,11 @@ def page(body: str):
 TEXTS = {
     "en": {"tasks": "Give it work", "live": "Talk live", "own_app": "Open its own app", "key": "Use it with a key",
            "recommended": "Recommended", "on": "✓ Activated", "not_yet": "Not from here yet", "by_hand": "Open it yourself on your computer",
-           "go": "Go to {name}", "ready": "Ready to use",
+           "go": "Go to {name}", "open": "Open app", "ready": "Ready to use",
            "sentence": "The app is the program; the model is the engine it uses to answer."},
     "es": {"tasks": "Pedirle trabajos", "live": "Conversar en vivo", "own_app": "Abrir su propia app", "key": "Usarla con una clave",
            "recommended": "Recomendada", "on": "✓ Activada", "not_yet": "Todavía no desde aquí", "by_hand": "Ábrela tú desde tu equipo",
-           "go": "Ir a {name}", "ready": "Listo para usar",
+           "go": "Ir a {name}", "open": "Abrir app", "ready": "Listo para usar",
            "sentence": "La app es el programa; el modelo es el motor que usa para responder."},
 }
 
@@ -99,11 +99,12 @@ def test_each_app_is_one_box_with_the_lines_of_today(mode, language):
                 "state": say[state] if state else None, "buttons": list(buttons)}
 
     tasks, by_hand, not_yet = way("tasks", recommended=True), way("own_app", "by_hand"), way("live", "not_yet")
+    opened = way("own_app", None, buttons=[say["open"]])
     assert out["order"] == ["Claude", "Codex", "Copilot", "Antigravity"] and out["cards"] == 4
     assert {name: item["ways"] for name, item in out["boxes"].items()} == {
-        "Claude": [tasks, by_hand],
-        "Codex": [tasks, way("live"), by_hand, way("key", None, buttons=[say["go"].format(name="OpenAI")])],
-        "Copilot": [tasks, not_yet, by_hand],
+        "Claude": [tasks, opened],
+        "Codex": [tasks, way("live"), opened, way("key", None, buttons=[say["go"].format(name="OpenAI")])],
+        "Copilot": [tasks, not_yet, opened],
         "Antigravity": [tasks, not_yet, by_hand, way("key", None, buttons=[say["go"].format(name="Gemini")])],
     }
     assert {item["chip"] for item in out["boxes"].values()} == {say["ready"]}
@@ -558,7 +559,9 @@ try {
     const controls = [...document.querySelectorAll(".apps-boxes .btn, .apps-boxes summary, .apps-boxes .apps-box-toggle")].filter(seen);
     const small = controls.map((el) => ({ text: el.textContent.trim().slice(0, 40), h: el.getBoundingClientRect().height, w: el.getBoundingClientRect().width })).filter((r) => r.h < 43.9 || r.w < 43.9);
     const wide = [...document.querySelectorAll(".apps-boxes *")].filter(seen).filter((el) => el.getBoundingClientRect().right > innerWidth + 0.5 && !el.closest(".help-block")).length;
-    return { overflow: document.documentElement.scrollWidth - innerWidth, small, wide, controls: controls.length, boxes: document.querySelectorAll(".apps-box").length }; })()`;
+    return { overflow: document.documentElement.scrollWidth - innerWidth, small, wide, controls: controls.length,
+      openButtons: controls.filter((el) => el.textContent.trim() === "Abrir app" || el.textContent.trim() === "Open app").length,
+      boxes: document.querySelectorAll(".apps-box").length }; })()`;
   const cases = [];
   for (const which of ["calm", "asks"]) for (const mode of ["simple", "advanced"]) for (const language of ["es", "en"]) {
     await size(390, 844);
@@ -631,3 +634,4 @@ def test_in_edge_the_boxes_fit_at_390_px_and_the_key_button_leads_to_its_card(tm
     assert out["problems"] == [] and len(out["cases"]) == 8 and out["focus"] == [True, True]
     for case in out["cases"]:
         assert case["overflow"] <= 0 and case["wide"] == 0 and case["small"] == [] and case["boxes"] == 4 and case["controls"] > 10, case
+        assert case["openButtons"] == 3, case  # at 390 px, each supported app keeps its own touch-sized button

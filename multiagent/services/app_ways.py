@@ -58,6 +58,13 @@ AGENTS: tuple[Agent, ...] = (
                                          Way(OWN_APP, status=BY_HAND), Way(KEY, "gemini"))),
 )
 
+# These are the only apps this page can open. Keep the argv on the server: the browser sends only an agent id.
+APP_OPEN_COMMANDS: dict[str, tuple[str, ...]] = {
+    "claude": ("claude", "--desktop"),
+    "codex": ("codex", "app"),
+    "copilot": ("copilot", "app"),
+}
+
 # Read the adapter declaration, never its explanatory English text. A recipe has no such declaration.
 TASK_ADAPTERS = {"claude_cli": ClaudeAdapter, "codex_cli": CodexExecutorAdapter,
                  "copilot_cli": CopilotAdapter, "antigravity_cli": AntigravityAdapter}
@@ -72,6 +79,8 @@ def agents_view() -> list[dict[str, Any]]:
     """The table as the ``agents`` field of the connections answers. A new copy each time."""
     return [{"id": agent.id, "name": agent.name,
              "ways": [{"kind": way.kind, "connection_id": way.connection_id, "recommended": index == 0, "status": way.status,
+                       **({"openable": agent.id in APP_OPEN_COMMANDS,
+                           "may_open_installer": agent.id == "codex"} if way.kind == OWN_APP else {}),
                        **({"personal_connectors_isolated": _isolates_personal_connectors(way.connection_id)} if way.kind == TASKS else {})}
                       for index, way in enumerate(agent.ways)]}
             for agent in AGENTS]

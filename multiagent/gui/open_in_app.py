@@ -55,6 +55,7 @@ from ..document_actions import Action, ActionKind, Approval
 from ..document_trust import Provenance, SourceKind
 from ..executors import launch_safety
 from ..services.errors import ServiceError
+from ..services.app_ways import APP_OPEN_COMMANDS
 from ..services.sessions import SessionServices
 from ..sessions import is_uuid
 
@@ -195,6 +196,53 @@ def record_open(services: Any, summary: dict[str, Any]) -> None:
         _logger.warning("could not record the app open of a Claude session", exc_info=True)
 
 
+def confirmed_app_open_approval(agent_id: str) -> tuple[Approval, ...]:
+    """The click on this app's own button approves opening this app only."""
+    if agent_id not in APP_OPEN_COMMANDS:
+        return ()
+    provenance = Provenance(SourceKind.USER.value, ref=f"gui:open-app:{agent_id}")
+    return (Approval(provenance, frozenset({ActionKind.OPEN_APPLICATION}), frozenset({agent_id})),)
+
+
+def launch_own_app(agent_id: str, *, allow: bool, policy: Any = None, evidence: Any = None) -> dict[str, Any]:
+    """Launch a fixed app command without a session, job, folder argument or browser-provided argv."""
+    command = APP_OPEN_COMMANDS.get(agent_id)
+    if command is None:
+        raise ServiceError("not_found", "This app cannot be opened from here", status=404)
+    if not allow:
+        raise ServiceError(LAUNCH_DISABLED, "Launching is turned off (gui_allow_launch)", status=403)
+    try:
+        launch_safety.require_effect(Action(ActionKind.OPEN_APPLICATION, agent_id), evidence, policy=policy)
+    except launch_safety.EffectNotAuthorized as exc:
+        raise ServiceError(launch_safety.EFFECT_NOT_AUTHORIZED, f"Opening the app is not authorized: "
+                           f"{exc.result.reason}", status=403) from None
+    if not launch_supported():
+        raise ServiceError(LAUNCH_UNSUPPORTED, "Opening an app here is only available on Windows", status=409)
+    executable = launch_safety.find_executable(command[0], which=shutil.which)
+    if not executable:
+        raise ServiceError("app_not_found", "The app command was not found on PATH", status=409)
+    folder, _ = working_folder()
+    reserve_launch()
+    try:
+        subprocess.Popen([executable, *command[1:]], cwd=folder, env=launch_environment(),
+                         creationflags=CREATE_NEW_CONSOLE, shell=False)
+    except (OSError, ValueError) as exc:
+        raise ServiceError(LAUNCH_FAILED, "The app could not be started", status=409) from exc
+    return {"launched": True, "agent_id": agent_id}
+
+
+def record_app_open(services: Any, agent_id: str) -> None:
+    """Record the open without a session or command; a log failure does not undo the launch."""
+    store = getattr(getattr(services, "tasks", None), "store", None)
+    if store is None:
+        return
+    try:
+        with store.transaction() as conn:
+            store.append_event(conn, "app.opened", actor="user:gui", ref=agent_id, payload={})
+    except Exception:  # noqa: BLE001 - the app is already open
+        _logger.warning("could not record an app open", exc_info=True)
+
+
 def add_open_routes(api: APIRouter, sessions: SessionServices) -> None:
     def allow_launch(request: Request) -> bool:
         return bool(request.app.state.services.system.settings.gui_allow_launch)
@@ -213,4 +261,14 @@ def add_open_routes(api: APIRouter, sessions: SessionServices) -> None:
         launched = launch_claude_desktop(summary, allow=allow_launch(request), policy=policy,
                                          evidence=confirmed_open_approval(summary))
         record_open(services, summary)
+        return launched
+
+    @api.post("/apps/{agent_id}/open")
+    def open_app(agent_id: str, request: Request):
+        """Open the person's app. The path id is the only input; the body is ignored."""
+        services = request.app.state.services
+        policy = getattr(getattr(services, "executors", None), "document_policy", None)
+        launched = launch_own_app(agent_id, allow=allow_launch(request), policy=policy,
+                                  evidence=confirmed_app_open_approval(agent_id))
+        record_app_open(services, agent_id)
         return launched

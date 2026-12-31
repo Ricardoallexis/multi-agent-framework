@@ -38,6 +38,8 @@ def test_the_ways_each_app_has_today():
                         ("own_app", None, "by_hand"), ("key", "gemini", "connected")],
     }
     assert [agent["name"] for agent in app_ways.agents_view()] == ["Claude", "Codex", "Copilot", "Antigravity"]
+    assert {agent["id"] for agent in app_ways.agents_view() for way in agent["ways"]
+            if way["kind"] == "own_app" and way["openable"]} == {"claude", "codex", "copilot"}
 
 
 def test_task_ways_report_adapter_isolation_as_a_boolean(monkeypatch):
@@ -111,7 +113,8 @@ def test_list_and_snapshot_carry_the_agents_and_leave_the_rows_alone():
     for agent in listed["agents"]:
         assert set(agent) == {"id", "name", "ways"}
         assert all(set(way) == ({"kind", "connection_id", "recommended", "status", "personal_connectors_isolated"}
-                                if way["kind"] == "tasks" else {"kind", "connection_id", "recommended", "status"})
+                                if way["kind"] == "tasks" else {"kind", "connection_id", "recommended", "status", "openable", "may_open_installer"}
+                                if way["kind"] == "own_app" else {"kind", "connection_id", "recommended", "status"})
                    for way in agent["ways"])
 
 

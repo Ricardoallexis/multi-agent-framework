@@ -378,6 +378,16 @@ const en = {
   "ext.apps.box.recommended": "Recommended",
   "ext.apps.box.not_yet": "Not from here yet",
   "ext.apps.box.by_hand": "Open it yourself on your computer",
+  "ext.apps.box.open_app": "Open app",
+  "ext.apps.box.opening": "Opening…",
+  "ext.apps.box.open_asked": "It is opening on your computer. It may take a few seconds.",
+  "ext.apps.box.open_installer": "If you do not have it installed, its installer may open.",
+  "ext.apps.box.open_error.too_many_launches": "Another app was just opened. Wait a moment and try again.",
+  "ext.apps.box.open_error.launch_disabled": "Opening apps is disabled here.",
+  "ext.apps.box.open_error.launch_unsupported": "Opening apps here is only available on Windows.",
+  "ext.apps.box.open_error.app_not_found": "The app command was not found on this computer.",
+  "ext.apps.box.open_error.launch_failed": "The app could not be opened. Try again.",
+  "ext.apps.box.open_error.effect_not_authorized": "The active policy did not allow opening this app.",
   "ext.apps.box.key_go": "Go to {name}",
   "ext.apps.box.state.on": "Activated",
   "ext.apps.box.state.paused": "Paused · Review",
@@ -1025,6 +1035,16 @@ const es = {
   "ext.apps.box.recommended": "Recomendada",
   "ext.apps.box.not_yet": "Todavía no desde aquí",
   "ext.apps.box.by_hand": "Ábrela tú desde tu equipo",
+  "ext.apps.box.open_app": "Abrir app",
+  "ext.apps.box.opening": "Abriendo…",
+  "ext.apps.box.open_asked": "Se está abriendo en tu equipo. Puede tardar unos segundos.",
+  "ext.apps.box.open_installer": "Si no la tienes instalada, puede abrirse su instalador.",
+  "ext.apps.box.open_error.too_many_launches": "Acabas de abrir otra app. Espera un momento e inténtalo de nuevo.",
+  "ext.apps.box.open_error.launch_disabled": "Abrir apps está desactivado aquí.",
+  "ext.apps.box.open_error.launch_unsupported": "Abrir apps desde aquí solo está disponible en Windows.",
+  "ext.apps.box.open_error.app_not_found": "No se encontró la orden de la app en este equipo.",
+  "ext.apps.box.open_error.launch_failed": "No se pudo abrir la app. Inténtalo de nuevo.",
+  "ext.apps.box.open_error.effect_not_authorized": "La política activa no permitió abrir esta app.",
   "ext.apps.box.key_go": "Ir a {name}",
   "ext.apps.box.state.on": "Activada",
   "ext.apps.box.state.paused": "En pausa · Revisar",
@@ -1067,6 +1087,14 @@ const es = {
     "more": [
       "Es el mismo proveedor con otra cuenta: no usa el plan de la app y puede costar.",
       "La clave se escribe solo en esa tarjeta, nunca en este recuadro."
+    ]
+  },
+  "help.apps.box_open_app": {
+    "title": "Abrir su propia app",
+    "hint": "Abre esta app en tu equipo cuando pulsas el botón.",
+    "more": [
+      "La app se abre para ti. No recibe un trabajo, una conversación ni una carpeta.",
+      "Si no está instalada, puede abrirse su instalador."
     ]
   },
   "help.apps.box_details": {

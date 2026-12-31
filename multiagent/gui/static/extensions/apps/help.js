@@ -36,6 +36,14 @@ export const HELP = {
       "The key is written only in that card, never in this box."
     ]
   },
+  "apps.box_open_app": {
+    "title": "Open its own app",
+    "hint": "Open this app on your computer with your click.",
+    "more": [
+      "The app opens for you. No job, conversation or folder is sent to it.",
+      "If it is not installed, its installer may open."
+    ]
+  },
   "apps.box_details": {
     "title": "Technical details",
     "hint": "Show the version, permissions, checks and other actions of each way.",
