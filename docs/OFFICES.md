@@ -104,6 +104,8 @@ A name can appear in only one of `contracts.py` and `contracts.yaml`, and `contr
 
 A `catalog/` folder may hold only one of `agents.yaml` and `models.yaml`: the missing file is read from the app catalog.
 
+**What an installed app may add to its text (OFA-T29).** When an app does the work of an area, the program asks it for the text alone and for everything else (doubts, advice, warnings, other versions) in a separate list. The text reaches the contract of the area without cuts, except that a title is at most 120 characters: a longer one that is not in the text goes whole to the notes. The notes are saved with that attempt, in the same field as the notes of a person: the first line is "Notes from the app:", with one "- " line for each note, and Runs shows them as they are saved. They are never part of the result, so the next steps and the requests for a change do not receive them. A note over the limit of an entry is cut at a mark or between two words and shown whole again, so a long note does not make the program refuse the text.
+
 ## Install, remove and reimport
 
 An office of **level 1** has data only: every file has a suffix of `.yaml`, `.yml`, `.md`, `.txt`, `.json` or `.csv`. It installs from a folder or a `.zip` through the services (`services.offices`), the API (`/api/v1/offices`, see [Offices](API.md#offices)) or the CLI:
