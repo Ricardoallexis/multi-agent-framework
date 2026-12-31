@@ -1489,6 +1489,11 @@ The view can also import an office from a `.zip` and shows its single review car
 with three lines: what it is, which areas it brings and which data it touches. Warnings about code, the scan and data
 stay in sight; members, coverage, declarations, functions and contracts are under **Ver detalles técnicos**. When required,
 the person can allow one OSV query and then install the office; installation approves the teams listed on the card.
+In simple mode the card, its details, its help and «Explain this office to me» (UX-T40) use plain words: jobs, and what
+each result must bring, without file names, formats or settings. The warnings are the same and as strong: the office
+brings its own code, what could not be verified, and that no scan was done. When the work folder is not set, the card
+says which jobs will not work; no page sets that folder, and in advanced mode the technical details name the setting.
+What the author of the office wrote and what a model answers are shown as they are.
 Reimport shows only added, changed or removed areas, and an individual area can be added to an installed office. Offices
 and individual areas can be exported as `.zip` files or removed from the list; removal keeps their data. Code export is
 available only in advanced mode.
