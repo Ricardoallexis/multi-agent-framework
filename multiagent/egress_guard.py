@@ -67,6 +67,8 @@ class _LabeledSecrets:
     _BLANK = re.compile(r"[*_`\"'«“(]*+(?:\[(?P<square>[^\[\]\r\n]{0,120}+)\]|<(?!/)(?P<angle>[^<>\r\n]{1,120}+)>)?+"
                         r"[-_*.…•–—`\"'»”)\]}|]*+(?=[\s,;:!?]|\Z)")
     _BULLET = re.compile(r"[-*•–—]{1,2}\s++([^\s,;]++)")
+    # The word that follows a blank in its line. A line break is two spaces or more in the text without its escapes.
+    _AFTER = re.compile(r"(?:[ \t]?[:=,;|])?[ \t]?([^\s,;]++)")
     _COVERED = re.compile(r"REDACTED:\w+:\d+")
     _WORD = re.compile(r"[\"'`*(\[<«“]*+([^<>|&\"'`«»“”]*+)")          # the value without quotes, tags or the next cell
     _LETTER = re.compile(r"\\+u([0-9a-f]{4})", re.I)
@@ -89,6 +91,8 @@ class _LabeledSecrets:
         inside = self._letters(blank["square"] or blank["angle"] or "")
         words = [] if self._COVERED.fullmatch(inside) else inside.split()
         real = [word for word in words if _has_mixed_case_digits(word) or (len(words) == 1 and _has_letters_and_digits(word))]
+        if not real and (after := self._AFTER.match(text, blank.end())) and _has_mixed_case_digits(word := self._plain(after[1])):
+            return word, after.end()
         return (real[0] if real else None), max(match.end(), blank.end())
 
     def _named(self, pattern: re.Pattern[str], text: str, accepts: Callable[[str, bool], bool]) -> Iterator[tuple[int, int]]:
@@ -108,10 +112,13 @@ class _LabeledSecrets:
 
 
 _LABELED = _LabeledSecrets()
+# An assignment stops whatever its value is, except a blank that waits to be filled in.
+_ASSIGNMENT = re.compile(r"\b(?:aws_secret_access_key|password|passwd|api_key|client_secret|access_token)"
+                         r"\s*[:=]\s*(?P<value>[^\s,;]+)", re.I)
 _PATTERNS = (
     ("private_key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|\Z)", re.I)),
     ("secret_key", re.compile(r"\b(?:sk-[A-Za-z0-9_-]{24,}|sk_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})\b")),
-    ("secret_key", re.compile(r"\b(?:aws_secret_access_key|password|passwd|api_key|client_secret|access_token)\s*[:=]\s*[^\s,;]+", re.I)),
+    ("secret_key", _ASSIGNMENT),
     ("bearer", re.compile(r"\bBearer\s+[A-Za-z0-9._~+/-]{20,}={0,2}\b", re.I)),
     ("bearer", re.compile(r"\bAuthorization\s*:\s*Basic\s+[A-Za-z0-9+/]{12,}={0,2}\b", re.I)),
     ("bearer", re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b")),
@@ -177,7 +184,9 @@ def _with_labeled(found: list[tuple[int, int, str]], view: str) -> list[tuple[in
 
 
 def _by_shape(text: str, include_entropy: bool) -> list[tuple[int, int, str]]:
-    matches = [(m.start(), m.end(), kind) for kind, pattern in _PATTERNS for m in pattern.finditer(text)]
+    assignment_view = without_escapes(text)
+    matches = [(m.start(), m.end(), kind) for kind, pattern in _PATTERNS for m in pattern.finditer(text)
+               if pattern is not _ASSIGNMENT or _LABELED._judged(assignment_view, m)[0] is not None]
     if include_entropy:
         uuid_spans = [m.span() for m in _UUID.finditer(text)]
         uuid_spans.extend(m.span() for m in _HEX_RUN.finditer(text))
@@ -275,7 +284,8 @@ def outbound_findings(text: str, *, include_entropy: bool = False,
     if view != text:
         wanted = {kind for kind, _ in _PATTERNS if kinds is None or kind in kinds}
         found.extend((m.start(), m.end(), kind) for kind, pattern in _PATTERNS if kind in wanted - _NUMBERS
-                     for m in pattern.finditer(view))
+                     for m in pattern.finditer(view)
+                     if pattern is not _ASSIGNMENT or _LABELED._judged(view, m)[0] is not None)
         if wanted & _NUMBERS:
             found.extend(_numbers_after_escapes(text, view, wanted & _NUMBERS))
         if include_entropy and (kinds is None or "long_token" in kinds):

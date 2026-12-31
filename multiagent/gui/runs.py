@@ -21,6 +21,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..call_guards import cut_by_run_limits
 from ..contracts import ExecutionMode, HumanStepSubmission, RevisionComment
+from ..secret_gate import scan_text
 from ..run_request import FunctionStepRequestError, RunRequest, RoutingPreference
 from ..routing_preferences import preference_request, validate_run_preferences
 from ..routing_policy import EFFORT_LEVELS, RoutingRequest
@@ -738,6 +739,14 @@ def build_router(services) -> APIRouter:
         if not body.feedback.strip() and not body.comments:
             raise ServiceError(INVALID_REQUEST, "Feedback or comments are required to request changes", status=422,
                                details={"field": "feedback"})
+        run = services.runs.get(run_id)
+        writer = next((event.get("payload", {}).get("provider") or ""
+                       for event in reversed(run.get("events") or [])
+                       if event.get("event_type") == "human_step_submitted"), "")
+        if writer.startswith("app:") and any(scan_text(value) for value in (
+                body.feedback, *(comment.model_dump_json() for comment in body.comments))):
+            raise ServiceError(INVALID_REQUEST, "The change looks like it holds a secret", status=422,
+                               details={"reason": "secret_in_change"})
         services.runs.request_changes(run_id, body.feedback, comments=body.comments,
                                       by=EXTERNAL_ACTOR, channel="gui")
         return run_view(services, services.runs.get(run_id))

@@ -198,6 +198,7 @@ function describeError(error, refused) {
   if (typeof click === "string" && Object.prototype.hasOwnProperty.call(CLICK_TEXT, click)) {
     return plain(t("runs.click." + CLICK_TEXT[click]));
   }
+  if (details.reason === "secret_in_change") return plain(t("thread.office.reason.secret_in_change"));
   switch (error?.code) {
     case "unauthorized":
       return plain(t("common.error.unauthorized"));

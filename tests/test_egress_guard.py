@@ -424,9 +424,30 @@ def test_ordinary_phrases_and_blanks_are_not_stopped(phrase):
         assert not isinstance(EgressGuard({"action": "block"}).check(call(text), {"events": []}), Stop)
 
 
-@pytest.mark.parametrize("phrase", ["password: [your password]", "password: ________", "api_key=<key>", "password: ***"])
-def test_a_blank_after_the_names_that_already_stopped_still_stops(phrase):
+@pytest.mark.parametrize("phrase", [
+    "Wi-Fi password: [your password]", "password: [your password]", "password: ________",
+    "api_key=<key>", "password: ***", "contraseña: [tu contraseña]", "clave: <clave>",
+])
+def test_sec_t21_blanks_are_not_secrets_even_after_strong_labels(phrase):
+    assert kinds(phrase) == kinds(in_a_form(phrase)) == []
+
+
+@pytest.mark.parametrize("phrase", [
+    f"password: {EASY}", f"password: [{EASY}]", f"api_key=<{KEY}>",
+    f"contraseña: [{KEY}]", f"clave: [{KEY}]",
+    # The blank is still there and the value is after it, in the same line.
+    f"password: [your password] {KEY}", f"password: ____ {KEY}", f"api_key=<key>: {KEY}", f"contraseña: [tu contraseña], {KEY}",
+])
+def test_sec_t21_real_values_are_still_secrets(phrase):
     assert kinds(phrase) == kinds(in_a_form(phrase)) == ["secret_key"]
+
+
+@pytest.mark.parametrize("phrase", [
+    "password: [your password] (at least 8 characters)", "Password: ________ Date: ________", "contraseña: [tu contraseña], 2.º piso",
+    "password: [your password]\nRoom5A is open until ten", "password: ____\n\nWorkshop2026Room is free",
+])
+def test_sec_t21_what_follows_a_blank_is_not_a_secret_by_itself(phrase):
+    assert kinds(phrase) == kinds(in_a_form(phrase)) == []
 
 
 @pytest.mark.parametrize("text,kind", [
@@ -459,7 +480,8 @@ def test_everything_that_was_stopped_stays_stopped_with_its_kind(monkeypatch):
     read = lambda: [(findings(text, include_entropy=True), egress_guard.outbound_findings(text, include_entropy=True))  # noqa: E731
                     for text in texts]
     now = read()
-    monkeypatch.setattr(egress_guard, "_LABELED", types.SimpleNamespace(spans=lambda text: ()))
+    names = types.SimpleNamespace(spans=lambda text: (), _judged=egress_guard._LABELED._judged)
+    monkeypatch.setattr(egress_guard, "_LABELED", names)
     before = read()
     assert before != now
     for text, olds, news in zip(texts, before, now):

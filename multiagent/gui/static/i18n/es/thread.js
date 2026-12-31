@@ -317,6 +317,7 @@ export default {
   "thread.office.reason.area_too_long": "Las instrucciones de {area} son demasiado largas para {app}. No se envió nada. Puedes hacerlo a mano.",
   "thread.office.reason.request_too_long": "Lo que pediste es demasiado largo para {app}. No se envió nada. Pídelo de nuevo con menos palabras.",
   "thread.office.reason.secret_in_text": "Tu pedido parece llevar una contraseña o una clave, así que no se envió a {app}. Quítala y pídelo de nuevo.",
+  "thread.office.reason.secret_in_change": "Tu cambio parece llevar una contraseña o una clave. No se guardó ni se envió. Corrige el texto en la caja y prueba otra vez.",
   "thread.office.reason.app_running": "{app} ya está trabajando en este texto. Espera a que termine.",
   "thread.office.reason.app_unavailable": "{app} no pudo hacerlo ahora. Revísala en Apps y modelos y prueba otra vez.",
   "thread.office.reason.app_outdated": "Actualiza la app: tu versión de {app} es antigua y le falta una opción que este programa necesita, así que no empezó. Cuando la actualices, prueba otra vez, o hazlo a mano.",
