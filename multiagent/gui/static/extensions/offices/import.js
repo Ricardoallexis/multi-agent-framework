@@ -279,7 +279,7 @@ export function ImportOffice({
     } catch (failure) {
       if (stageNow.current !== stage) return;
       if (goneToDraft(failure)) return;
-      const failed = failureView(failure);
+      const failed = failureView(failure, { advanced: mode === "advanced" });
       if (failed.stale) setTrial(null);
       setError(failed.text);
     } finally {
@@ -360,8 +360,10 @@ export function ImportOffice({
       <p class="offices-import-notice">${view.notice}</p>
       ${reviewChanges && html`<p><strong>${t("ext.offices.import.review_changes")}</strong></p>`}
       <p class="offices-import-teams">${t("ext.offices.teams_note")}</p>
-      <${Help} topic="offices.card" compact=${true} scope=${helpScope} />
-      ${importNeeds(view).map((need) => html`<p key=${need} class="offices-import-meta">${need}</p>`)}
+      ${advanced
+        ? html`<${Help} topic="offices.card" compact=${true} scope=${helpScope} />`
+        : html`<${Help} topic="offices.import_card_simple" compact=${true} scope=${helpScope} />`}
+      ${importNeeds(view, { advanced }).map((need) => html`<p key=${need} class="offices-import-meta">${need}</p>`)}
       ${plain && html`<div class="offices-import-row-main">
         <div class="offices-import-choice">${installButton}<${Help} topic="offices.install" compact=${true} scope=${helpScope + "-install"} /></div>
         <div class="offices-import-choice">
@@ -374,8 +376,8 @@ export function ImportOffice({
       ${trying && html`<p class="muted small" role="status">${t("ext.offices.ia.rehearse_running")}</p>`}`}
       ${!plain && html`<div class="offices-import-code">
         <p>${view.code.present ? t("ext.offices.import.code_present") : t("ext.offices.import.code_absent")}</p>
-        ${view.code.functionsUnverified && html`<p>${t("ext.offices.import.functions_unverified")}</p>`}
-        ${view.code.pythonContractsUnverified && html`<p>${t("ext.offices.import.contracts_not_run")}</p>`}
+        ${view.code.functionsUnverified && html`<p>${advanced ? t("ext.offices.import.functions_unverified") : t("ext.offices.import.functions_unverified_simple")}</p>`}
+        ${view.code.pythonContractsUnverified && html`<p>${advanced ? t("ext.offices.import.contracts_not_run") : t("ext.offices.import.contracts_not_run_simple")}</p>`}
         ${view.code.scanUnavailable && !view.textOnly && html`<p role="status">${t("ext.offices.import.scanner_unavailable")}</p>`}
         ${view.code.verdict && html`<p>${t("ext.offices.import.scan_result")}: ${view.code.verdict}</p>`}
         ${view.code.areas.map((item) => html`<p key=${item.id}>${item.name}: ${item.verdict}</p>`)}
@@ -397,18 +399,22 @@ export function ImportOffice({
               : t("ext.offices.import.no_members")}</p>
             ${(advanced ? area.requirement : area.coverage) && html`<p>${advanced ? area.requirement : area.coverage}</p>`}
             <p>${t("ext.offices.level.label")}: ${area.level}</p>
-            <p>${t("ext.offices.import.workflows")}: ${declarationList(area.declares.workflows, advanced) || t("ext.offices.import.none_declared")}</p>
-            <p>${t("ext.offices.import.contracts")}: ${declarationList(area.declares.contracts, advanced) || t("ext.offices.import.none_declared")}</p>
+            <p>${advanced ? t("ext.offices.import.workflows") : t("ext.offices.import.workflows_simple")}: ${declarationList(area.declares.workflows, advanced) || t("ext.offices.import.none_declared")}</p>
+            <p>${advanced ? t("ext.offices.import.contracts") : t("ext.offices.import.contracts_simple")}: ${declarationList(area.declares.contracts, advanced) || t("ext.offices.import.none_declared")}</p>
             <p>${t("ext.offices.import.team_roles")}: ${declarationList(area.declares.roles, advanced) || t("ext.offices.import.none_declared")}</p>
             ${area.workflowDeclarations.map((workflow) => html`<div key=${workflow.id}>
               ${workflow.roles.length
-                ? html`<p>${t("ext.offices.import.workflow_requires_roles", {
+                ? html`<p>${advanced ? t("ext.offices.import.workflow_requires_roles", {
+                  workflow: declarationList([workflow.id], advanced), roles: declarationList(workflow.roles, advanced),
+                }) : t("ext.offices.import.workflow_requires_roles_simple", {
                   workflow: declarationList([workflow.id], advanced), roles: declarationList(workflow.roles, advanced),
                 })}</p>`
-                : html`<p>${t("ext.offices.import.workflow_no_roles", { workflow: declarationList([workflow.id], advanced) })}</p>`}
+                : html`<p>${advanced
+                  ? t("ext.offices.import.workflow_no_roles", { workflow: declarationList([workflow.id], advanced) })
+                  : t("ext.offices.import.workflow_no_roles_simple", { workflow: declarationList([workflow.id], advanced) })}</p>`}
               ${workflow.fileTools.length > 0 && html`<p>${view.fileToolsConfigured
-                ? t("ext.offices.import.workflow_uses_file_tools")
-                : t("ext.offices.import.workflow_needs_file_tools")}</p>
+                ? (advanced ? t("ext.offices.import.workflow_uses_file_tools") : t("ext.offices.import.workflow_uses_file_tools_simple"))
+                : (advanced ? t("ext.offices.import.workflow_needs_file_tools") : t("ext.offices.import.workflow_needs_file_tools_simple"))}</p>
                 ${advanced && html`<p>${t("ext.offices.import.required_tools")}: ${workflow.fileTools.join(", ")}</p>`}`}
             </div>`)}
           </li>`)}
@@ -434,9 +440,12 @@ export function ImportOffice({
       <${Help} topic="offices.install" compact=${true} scope=${helpScope + "-risk"} />`}
       ${!plain && html`<div class="offices-import-actions">
         ${installButton}
-        ${scanRunning && html`<button type="button" class="btn secondary" disabled=${busy}
-          ...${helpFor("offices.card", { scope: helpScope + "-refresh" })} onClick=${() => refreshCard(card.stage_id)}>${t("ext.offices.import.refresh_card")}</button>
-          <${Help} topic="offices.card" compact=${true} scope=${helpScope + "-refresh"} />`}
+        ${scanRunning && (advanced ? html`<button type="button" class="btn secondary" disabled=${busy}
+            ...${helpFor("offices.card", { scope: helpScope + "-refresh" })} onClick=${() => refreshCard(card.stage_id)}>${t("ext.offices.import.refresh_card")}</button>
+            <${Help} topic="offices.card" compact=${true} scope=${helpScope + "-refresh"} />`
+          : html`<button type="button" class="btn secondary" disabled=${busy}
+            ...${helpFor("offices.import_card_simple", { scope: helpScope + "-refresh" })} onClick=${() => refreshCard(card.stage_id)}>${t("ext.offices.import.refresh_card")}</button>
+            <${Help} topic="offices.import_card_simple" compact=${true} scope=${helpScope + "-refresh"} />`)}
         <${Help} topic="offices.install" compact=${true} scope=${helpScope + "-install"} />
       </div>`}
       ${warnings}

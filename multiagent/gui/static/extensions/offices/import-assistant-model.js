@@ -7,6 +7,7 @@
 // it never changes a finding, the risk box or the one approval. The pauses of the guards (a remote model, a secret, the budget,
 // a limit) are read by the same rules as the export assistant (export-assistant-model.js).
 import { t } from "../../js/i18n.js";
+import { errorParts } from "../../js/text.js";
 import { TEXT_MAX, pauseView as exportPauseView, safePath } from "./export-assistant-model.js";
 import { errorText } from "./import-model.js";
 
@@ -104,6 +105,11 @@ const UNVERIFIED_FLOW_KEYS = {
   prompt_not_in_package: "ext.offices.ia.unverified.prompt_not_in_package",
   workflow_unreadable: "ext.offices.ia.unverified.workflow_unreadable",
 };
+const UNVERIFIED_FLOW_SIMPLE_KEYS = {
+  ...UNVERIFIED_FLOW_KEYS,
+  prompt_not_in_package: "ext.offices.ia.unverified.prompt_not_in_package_simple",
+  workflow_unreadable: "ext.offices.ia.unverified.workflow_unreadable_simple",
+};
 
 // What the conversation shows for the read of a package (the answer of /explain, or the plain report of /checks). The model's
 // words (`explanation`) go next to the facts and never replace them. The simple mode shows what the person decides on; the
@@ -120,7 +126,9 @@ export function reportView(report, { advanced = false } = {}) {
       id: text(area.id), name: text(area.name) || text(area.id),
       text: model ? byArea.get(text(area.id)) || "" : "",
       workflows: list(area.workflows).map((flow) => ({ id: text(flow && flow.id), description: text(flow && flow.description) })),
-      workflowsText: names.length > 0 ? t("ext.offices.ia.workflows", { names: names.join(", ") }) : t("ext.offices.ia.no_workflows"),
+      workflowsText: names.length > 0
+        ? t(advanced ? "ext.offices.ia.workflows" : "ext.offices.ia.workflows_simple", { names: names.join(", ") })
+        : t(advanced ? "ext.offices.ia.no_workflows" : "ext.offices.ia.no_workflows_simple"),
     };
   });
   const tools = list(report.tools).map((row) => {
@@ -142,8 +150,9 @@ export function reportView(report, { advanced = false } = {}) {
     .map((row) => ({ where: where(row), inputs: strings(row.inputs) }));
   const findings = list(report.findings).filter((item) => item && safePath(item.path)).map(findingView);
   const unverifiedFiles = strings(report.unverified).filter(safePath);
+  const unverifiedKeys = advanced ? UNVERIFIED_FLOW_KEYS : UNVERIFIED_FLOW_SIMPLE_KEYS;
   const flowsUnverified = list(report.inputs).filter((row) => row && row.unverified === true)
-    .map((row) => t(UNVERIFIED_FLOW_KEYS[row.reason] || "ext.offices.ia.unverified.default", { where: where(row) }));
+    .map((row) => t(unverifiedKeys[row.reason] || "ext.offices.ia.unverified.default", { where: where(row) }));
   const codeFiles = strings(object(report.code).files);
   const needsRoot = list(report.needs_file_tools_root).map(where).filter(Boolean);
   return {
@@ -185,6 +194,10 @@ const FLOW_REASON_KEYS = {
   time_limit: "ext.offices.ia.reason.time_limit",
   run_failed: "ext.offices.ia.reason.run_failed",
 };
+const FLOW_REASON_SIMPLE_KEYS = {
+  ...FLOW_REASON_KEYS,
+  workflow_unreadable: "ext.offices.ia.reason.workflow_unreadable_simple",
+};
 const STEP_KEYS = {
   ran: "ext.offices.ia.step.ran",
   skipped: "ext.offices.ia.step.skipped",
@@ -194,8 +207,9 @@ const STEP_KEYS = {
 
 // What the card shows for the answer of /rehearse: which steps ran, which were not tried and why, which inputs were missing and
 // what files it would have written. The server's `notice` is English prose; the fixed sentences here are the ones shown.
-export function rehearsalView(result) {
+export function rehearsalView(result, { advanced = false } = {}) {
   if (!result || typeof result !== "object" || !["finished", "failed"].includes(result.state)) return null;
+  const reasonKeys = advanced ? FLOW_REASON_KEYS : FLOW_REASON_SIMPLE_KEYS;
   const files = (rows) => list(rows).filter((file) => file && safePath(file.path)).map((file) => ({
     path: text(file.path), text: t("ext.offices.ia.file_line", { path: text(file.path), size: Number.isInteger(file.size) ? file.size : 0 }),
   }));
@@ -205,7 +219,7 @@ export function rehearsalView(result) {
     return {
       key: where(flow) || text(flow && flow.workflow),
       title: t("ext.offices.ia.flow_line", { where: where(flow), status: t(STATUS_KEYS[flow && flow.status] || "ext.offices.ia.status.failed") }),
-      reasonText: reason ? t(FLOW_REASON_KEYS[reason] || "ext.offices.ia.reason.run_failed") : "",
+      reasonText: reason ? t(reasonKeys[reason] || "ext.offices.ia.reason.run_failed") : "",
       steps: list(flow && flow.steps).map((step) => t("ext.offices.ia.step_line", {
         id: text(step && step.id), state: t(STEP_KEYS[step && step.state] || "ext.offices.ia.step.not_run") })),
       syntheticText: strings(inputs.synthetic).length > 0
@@ -263,17 +277,26 @@ const REHEARSE_REASONS = {
   office_rehearsal_no_workflows: "ext.offices.ia.error.no_workflows",
   office_rehearsal_unknown_flow: "ext.offices.ia.error.unknown_flow",
 };
+const REHEARSE_SIMPLE_REASONS = {
+  ...REHEARSE_REASONS,
+  office_rehearsal_no_workflows: "ext.offices.ia.error.no_workflows_simple",
+  office_rehearsal_unknown_flow: "ext.offices.ia.error.unknown_flow_simple",
+};
 
-// The sentence for a failed call, by its reason first. `stale` tells the view to forget what it showed: the package is gone.
-export function failureView(error) {
+// These two have a sentence of the page itself, which says more than «try again».
+const OWN_SENTENCE = ["network_error", "unauthorized"];
+
+// The sentence for a failed call, by its reason first. Simple mode never shows the message of the server. `stale` tells the view to forget what it showed: the package is gone.
+export function failureView(error, { advanced = true } = {}) {
   const details = object(error && error.details);
   const reason = text(details.reason);
+  const rehearseReasons = advanced ? REHEARSE_REASONS : REHEARSE_SIMPLE_REASONS;
   const view = { text: "", stale: false };
   if (reason === "office_stage_expired" || reason === "office_changed_since_card" || reason === "office_source_changed") {
     view.text = t("ext.offices.ia.error.expired");
     view.stale = true;
-  } else if (REHEARSE_REASONS[reason]) {
-    view.text = t(REHEARSE_REASONS[reason]);
+  } else if (rehearseReasons[reason]) {
+    view.text = t(rehearseReasons[reason]);
   } else if (reason === "office_import_invalid_explanation") {
     view.text = t("ext.offices.xa.error.invalid_proposal");
   } else if (reason === "advanced_mode_required") {
@@ -281,7 +304,8 @@ export function failureView(error) {
   } else if (details.field === "question" || list(details.errors).some((item) => item && list(item.loc).includes("question"))) {
     view.text = t("ext.offices.ia.error.question");
   } else {
-    view.text = text(error && error.message) || t("ext.offices.ia.error.default");
+    const said = advanced ? text(error && error.message) : OWN_SENTENCE.includes(error && error.code) ? errorParts(error).text : "";
+    view.text = said || t("ext.offices.ia.error.default");
   }
   return view;
 }

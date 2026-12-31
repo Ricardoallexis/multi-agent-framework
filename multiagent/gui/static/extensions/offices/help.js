@@ -195,6 +195,16 @@ export const HELP = {
       "SkillSpector checks only a limited scope. If no scanner is installed, no scan was done; that does not mean there are no findings."
     ]
   },
+  "offices.import_card_simple": {
+    "title": "Office review card",
+    "hint": "Review each area's jobs, what their results must bring, roles, and requirements.",
+    "more": [
+      "Installing also approves the teams shown on this card.",
+      "A job without a declared role can run even if its team is only proposed; jobs with roles need an approved team.",
+      "The card reads custom code files without running them, so it cannot confirm what they do before you approve.",
+      "The automatic scan of the code checks only a limited scope. If no scanner is installed, no scan was done; that does not mean there are no findings."
+    ]
+  },
   "offices.install": {
     "title": "Install office",
     "hint": "The office is installed after you review this card.",

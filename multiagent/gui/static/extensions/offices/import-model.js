@@ -91,12 +91,12 @@ export function importSummary(view) {
 }
 
 // What the office will still need after the install, in plain words; how to solve each one is in the technical details.
-export function importNeeds(view) {
+export function importNeeds(view, { advanced = false } = {}) {
   const uncovered = view.areas.filter((area) => area.uncovered).map((area) => area.name);
   return [
     uncovered.length ? t("ext.offices.notice.named", { text: t("ext.offices.step.connect_app"), areas: joinNames(uncovered) }) : "",
     !view.fileToolsConfigured && view.areas.some((area) => area.workflowDeclarations.some((flow) => flow.fileTools.length))
-      ? t("ext.offices.import.needs_folder") : "",
+      ? t(advanced ? "ext.offices.import.needs_folder" : "ext.offices.import.needs_folder_simple") : "",
   ].filter(Boolean);
 }
 

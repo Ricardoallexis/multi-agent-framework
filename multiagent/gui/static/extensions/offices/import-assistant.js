@@ -68,10 +68,10 @@ function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, s
   const [error, setError] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
-  const gate = rehearsalGate(checks, trial, { forced });
-  const view = rehearsalView(plainTrial(trial));
   const [advanced, setAdvanced] = useState(() => currentMode() === "advanced");
   useEffect(() => onModeChange((mode) => setAdvanced(mode === "advanced")), []);
+  const gate = rehearsalGate(checks, trial, { forced });
+  const view = rehearsalView(plainTrial(trial), { advanced });
 
   async function run() {
     if (trying || disabled) return;
@@ -81,7 +81,7 @@ function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, s
       if (alive.current) onTrial(result);
     } catch (failure) {
       if (!alive.current) return;
-      const failed = failureView(asApiError(failure));
+      const failed = failureView(asApiError(failure), { advanced });
       if (failed.stale) onTrial(null);                // the package is gone: the result of an earlier trial no longer holds
       setError(failed.text);
     } finally {
@@ -99,7 +99,7 @@ function TryInMock({ token, stageId, checks, trial, forced, onTrial, disabled, s
     </div>`}
     ${trying && html`<p class="muted small" role="status">${t("ext.offices.ia.rehearse_running")}</p>`}
     ${error && html`<p class="message error small" role="alert">${error}</p>`}
-    ${view && html`<${RehearsalResult} view=${view} full=${advanced ? rehearsalView(trial) : view} />`}
+    ${view && html`<${RehearsalResult} view=${view} full=${advanced ? rehearsalView(trial, { advanced: true }) : view} />`}
   </div>`;
 }
 
@@ -126,7 +126,7 @@ function Conversation({ token, stageId, onClose, scope }) {
       .then((report) => { if (current) setChecks(report); })
       .catch((failure) => {
         if (!current) return;
-        const failed = failureView(asApiError(failure));
+        const failed = failureView(asApiError(failure), { advanced });
         if (failed.stale) { setAnswer(null); setChecks(null); }
         setError(failed.text);
       });
@@ -168,7 +168,7 @@ function Conversation({ token, stageId, onClose, scope }) {
       // The server no longer accepts that approval: forget it so the next question asks for a new one.
       if (approval.current && failed.status >= 400 && failed.status < 500) { approval.current = ""; held.clear(stageId); }
       if (!alive.current) return;
-      const view = failureView(failed);
+      const view = failureView(failed, { advanced });
       if (view.stale) { setAnswer(null); setChecks(null); }
       setError(view.text);
     } finally {
@@ -255,10 +255,11 @@ function Conversation({ token, stageId, onClose, scope }) {
             <p class="small">${tool.permissionText}</p>
           </li>`)}</ul>
         </div>`}
-        <${Lines} title=${t("ext.offices.ia.needs_root")} rows=${full.needsRoot} why=${t("ext.offices.ia.needs_root_why")} />
+        <${Lines} title=${t("ext.offices.ia.needs_root")} rows=${full.needsRoot}
+          why=${advanced ? t("ext.offices.ia.needs_root_why") : t("ext.offices.ia.needs_root_why_simple")} />
         <${Lines} title=${t("ext.offices.ia.unasked")} why=${t("ext.offices.ia.unasked_why")}
           rows=${full.unasked.map((row) => row.where + ": " + row.inputs.join(", "))} />
-        <${Lines} title=${t("ext.offices.ia.missing")} why=${t("ext.offices.ia.missing_why")}
+        <${Lines} title=${t("ext.offices.ia.missing")} why=${advanced ? t("ext.offices.ia.missing_why") : t("ext.offices.ia.missing_why_simple")}
           rows=${full.missing.map((row) => row.where + ": " + row.inputs.join(", "))} />
         ${unverified && html`<div class="offices-ia-block">
           <strong>${t("ext.offices.ia.unverified")}</strong>

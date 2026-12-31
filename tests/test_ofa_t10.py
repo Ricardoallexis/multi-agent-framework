@@ -326,14 +326,19 @@ def test_the_import_card_starts_with_three_lines_and_has_one_main_button(mode):
     assert out["primary"] == ["Install office"]
     assert out["fold"] == ["details", False]
     # what changes the decision stays in sight, in both modes
-    for warning in ("This office includes custom code.", "the file was not run", "contracts.py was not run", "No office scanner is available",
+    contracts_warning = "contracts.py was not run" if mode == "advanced" else "have not been verified before approval"
+    for warning in ("This office includes custom code.", "the file was not run", contracts_warning, "No office scanner is available",
                     "I accept the risks", "Installing also approves the teams in these areas", "Someone else wrote the instructions in this office",
                     "needs a folder", "An app is not connected: Shopping"):
         assert warning in out["seen"], warning
     assert out["risk"] == 1
     assert not [code for code in [*CODES, "file.write", "functions.py ("] if code in out["seen"]], out["seen"]
     # the rest is one press away, and the raw names only in advanced mode
-    assert "Workflow" in out["technical"] and "FILE_TOOLS_ROOT" in out["technical"]
+    if mode == "advanced":
+        assert "Workflow" in out["technical"] and "FILE_TOOLS_ROOT" in out["technical"]
+    else:
+        assert "Workflow" not in out["technical"] and "FILE_TOOLS_ROOT" not in out["technical"]
+        assert "advanced mode" in out["technical"]
     raw = [code for code in ("cafe__menu", "menu_writer", "codex_cli", "file.write") if code in out["technical"]]
     assert raw == (["cafe__menu", "menu_writer", "codex_cli", "file.write"] if mode == "advanced" else [])
 
