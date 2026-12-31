@@ -935,6 +935,7 @@ def test_the_jobs_of_an_office_are_listed_by_name(mode):
 def test_a_failure_is_a_sentence_and_its_code_waits_in_closed_details():
     out = kit("""
       await wants("Sopa y pan"); await canStart();
+      const before = words(byClass("ns-office-start"));
       W.fail["/gui/api/runs"] = { status: 422, code: "invalid_request", method: "POST" };
       click(startButton());
       await waitUntil(() => Boolean(byClass("ns-launch-error")), 5000, "the failure");
@@ -944,11 +945,12 @@ def test_a_failure_is_a_sentence_and_its_code_waits_in_closed_details():
       const { errorText, errorParts } = await import(__TEXT__);
       const { ApiError } = await import(__API__);
       const same = ["invalid_request", "invalid_state", "strange", "network_error"].map((code) => { const error = new ApiError({ status: 400, code, message: "raw" }); return [errorText(error), errorParts(error, {})]; });
-      console.log(JSON.stringify({ alert: words(alert), folded: words(folded), open: Boolean(folded.open) || folded.getAttribute("open") !== null, start: !startButton().disabled, order: order(), same }));
+      console.log(JSON.stringify({ alert: words(alert), folded: words(folded), open: Boolean(folded.open) || folded.getAttribute("open") !== null, start: !startButton().disabled, before, after: words(byClass("ns-office-start")), order: order(), same }));
     """.replace("__TEXT__", json.dumps((JS / "text.js").as_uri())).replace("__API__", json.dumps((JS / "api.js").as_uri())), options=[CODEX])
     assert out["alert"] == "No se pudo empezar. Revisa los datos o elige otra app." and out["open"] is False
     assert "invalid_request" in out["folded"] and "raw server text" in out["folded"] and out["folded"].startswith("Detalles")
     assert out["start"] is True                                # it can be tried again
+    assert "Todo listo" in out["before"] and "Todo listo" not in out["after"]      # UX-T39: never «Ready» beside an error
     for joined, parts in out["same"]:                          # the places with one line say the same as before
         assert parts["text"] and (parts["detail"] in joined if parts["detail"] else parts["text"] == joined)
 

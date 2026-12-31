@@ -145,7 +145,7 @@ export function OfficeStart({ office, busy, onLaunch, onEdit }) {
       <${Help} topic="create.confirm_real" compact=${true} /></div>`}
     ${start.ask && html`<${AppPermission} app=${app} area=${area} whole=${whole} busy=${office.allowing} said=${office.allowSaid}
       onAllow=${office.onAllow} onRefuse=${office.onRefuse} />`}
-    ${(start.ready || start.reason) && html`<p id="ns-blockers" class="hint" role="status">${start.ready ? start.low || t("new_session.office_start_ready")
+    ${(start.reason || (start.ready && (start.low || !office.failed))) && html`<p id="ns-blockers" class="hint" role="status">${start.ready ? start.low || t("new_session.office_start_ready")
       : start.checking ? start.reason : t("new_session.office_start_not_yet", { reason: start.reason })}</p>`}
     <div class="actions">
       ${!office.chosen && !start.checking && start.who

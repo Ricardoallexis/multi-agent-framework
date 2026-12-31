@@ -316,7 +316,7 @@ export default {
     "more": [
       "«En vivo» significa que el servidor avisa en cuanto la ejecución cambia.",
       "Con «Sin conexión en vivo» la pantalla se actualiza sola cada 10 segundos hasta que vuelva la conexión.",
-      "Las ejecuciones de un paquete también se consultan cada 10 segundos."
+      "Las ejecuciones de un paquete también se consultan cada 10 segundos, y cada 5 mientras una app trabaja en ellas."
     ]
   },
   "help.run.steps": {

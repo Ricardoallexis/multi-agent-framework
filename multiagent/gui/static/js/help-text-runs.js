@@ -70,7 +70,7 @@ export const HELP = {
     "more": [
       "“Live” means the server notifies the screen as soon as the run changes.",
       "When live updates are disconnected, the screen refreshes every 10 seconds until the connection returns.",
-      "Runs from a package are also checked every 10 seconds."
+      "Runs from a package are also checked every 10 seconds, and every 5 while an app is working on them."
     ]
   },
   "run.steps": {

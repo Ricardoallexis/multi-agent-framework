@@ -6001,7 +6001,7 @@ export function NewSession({ token, mock }) {
   // OFA-T19: the end of the summary of an office (OfficeStart draws it). The sentence of what will happen is not said of who cannot do it.
   const officeStart = start && { start, byOther, app: byApp && whoRow && !start.who ? whoRow.label : "", area: whoAreaName, mock, whole: allowWhole,
     line: start.who ? "" : startLine({ row: whoRow, area: whoAreaName }), asksReal: whoRow?.id === MODEL_ROW && whoRow.usable && !mock, confirmReal, setConfirmReal,
-    chosen: Boolean(whoRow), starting: busy && starting.current, allowing, allowSaid, officeId, refused: startRefusal,
+    chosen: Boolean(whoRow), starting: busy && starting.current, allowing, allowSaid, officeId, refused: startRefusal, failed: Boolean(launchError),
     onAllow: allowApp, onRefuse: () => setAllowSaid(t("new_session.office_allow_refused", { app: whoRow.label })),
     onWho: () => setWhoAsked(true), onCheck: () => { checkWho(); summaryFocus(); }, onUntick: () => { setSensitive(false); summaryFocus(); }, onLeave: keepOfficeText };
   const steps = html`
