@@ -1599,12 +1599,12 @@ def test_a_question_of_an_office_is_announced_and_gives_the_focus_back():
         await open();
         await send("Hola, buenos días");
         await waitUntil(() => Boolean(named(button)), 5000, "the question " + button);
-        await pause(60);
-        const card = allElements(root).find((node) => hasClass(node, "ns-msg") && allElements(node).includes(named(button)));
-        const role = card.getAttribute("role"), there = document.activeElement === card;
+        const card = () => allElements(root).find((node) => hasClass(node, "ns-msg") && allElements(node).includes(named(button)));
+        await waitUntil(() => document.activeElement === card(), 5000, "the focus is on the question " + button);
+        const role = card().getAttribute("role"), there = document.activeElement === card();
         active = named(button);
         click(named(button));
-        await waitUntil(() => !box().disabled, 5000, "the box is free");
+        await waitUntil(() => !box().disabled && document.activeElement === box(), 5000, "the focus is back on the box after " + button);
         await pause(300);
         return [role, there, document.activeElement === box()];
       };
