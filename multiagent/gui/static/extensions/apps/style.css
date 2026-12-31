@@ -573,6 +573,312 @@
   }
 }
 
+/* AGE-T01: one box per app, one under the other, with the ways to use it as lines. The other rules of a card stay as they were. */
+.apps-boxes {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.apps-app-and-model {
+  margin: 0;
+  font-size: var(--fs-sm);
+}
+
+.apps-box-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  min-width: 0;
+  padding: 6px 20px 6px 8px;
+}
+
+.apps-box-toggle {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 12px;
+  min-width: 0;
+  min-height: var(--target);
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.apps-box-toggle:hover {
+  background: var(--hover);
+}
+
+.apps-box-toggle::before {
+  content: "\25B8";
+  flex: none;
+  width: 1em;
+  color: var(--muted);
+}
+
+.apps-box-toggle[aria-expanded="true"]::before {
+  content: "\25BE";
+}
+
+.apps-box-line {
+  flex: 0 1 auto;
+  min-width: 0;
+  margin-inline-start: auto;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.apps-box-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  padding: 0 20px 12px;
+}
+
+.apps-box-body[hidden] {
+  display: none;
+}
+
+.apps-box-muted {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.apps-box-section,
+.apps-box-tech {
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.apps-box-section {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.apps-box-title,
+.apps-box-part-title {
+  margin: 0;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.apps-box-model-row,
+.apps-box-model-list,
+.apps-box-part-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.apps-box-model-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.apps-box-model {
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
+}
+
+.apps-box-more {
+  font-size: var(--fs-sm);
+}
+
+.apps-box-ways {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* The sentence at the start and the state or the button at the end; a long step (a question, a guide) takes a line of its own. */
+.apps-way {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  min-width: 0;
+  font-size: var(--fs-sm);
+}
+
+.apps-way-text {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.apps-way-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.apps-way-name {
+  font-weight: 600;
+}
+
+.apps-way-recommended {
+  min-height: 22px;
+  background: var(--accent-soft);
+  color: var(--text);
+  font-size: var(--fs-xs);
+}
+
+.apps-way-why,
+.apps-way-state {
+  color: var(--muted);
+}
+
+.apps-way-state.apps-way-on {
+  color: var(--ok);
+}
+
+.apps-way-side {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.apps-way-side .apps-activation {
+  align-items: flex-end;
+  padding: 0;
+  background: none;
+}
+
+.apps-way-side .apps-activation-detail {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: 400;
+}
+
+.apps-way-side .apps-confirm {
+  width: 100%;
+}
+
+/* A pause says its reason over the button: the state goes beside the reason, not between the two. */
+.apps-way-side:has(.apps-activation-detail) {
+  align-items: flex-start;
+}
+
+.apps-box-tech {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+}
+
+.apps-box-tech > .apps-card-details {
+  flex: 1 1 14rem;
+}
+
+.apps-box-tech > .help-block.compact {
+  margin-top: 10px;
+}
+
+.apps-box-tech .apps-card-summary {
+  padding-inline: 0;
+  font-size: var(--fs-sm);
+  color: var(--muted);
+}
+
+.apps-box-tech .apps-card-body {
+  gap: 20px;
+  padding-inline: 0;
+}
+
+.apps-box-part {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* The top bar stays over the page: a card that takes the focus from another place is not left under it. */
+.apps-card-summary {
+  scroll-margin-top: calc(var(--bar-h) + 8px);
+}
+
+@media (max-width: 599.98px) {
+  .apps-box-head {
+    justify-content: flex-end;
+    padding: 6px 10px 6px 4px;
+  }
+
+  .apps-box-line {
+    flex-basis: 100%;
+    margin-inline-start: calc(1em + 12px);
+  }
+
+  .apps-box-body {
+    padding-inline: 16px;
+  }
+
+  .apps-way,
+  .apps-way-text {
+    flex-basis: 100%;
+  }
+
+  .apps-way-side,
+  .apps-way-side .apps-actions,
+  .apps-way-side .apps-activation,
+  .apps-way-side .apps-simple-guided {
+    flex: 1 1 100%;
+  }
+
+  .apps-way-side .apps-activation {
+    align-items: stretch;
+  }
+
+  /* The help stays beside its button: a line of a box has several of them, one under the other. */
+  .apps-way-side .apps-actions {
+    flex-direction: row;
+    align-items: center;
+  }
+
+  .apps-way-side .apps-actions .btn {
+    flex: 1 1 8rem;
+    width: auto;
+  }
+}
+
+@media (forced-colors: active) {
+  .apps-box-model,
+  .apps-way-recommended {
+    border: 1px solid CanvasText;
+  }
+}
+
 /* UX-T23: the box of the wait of this page; the rest of its style is `.wait`, in app.css. */
 .apps-wait {
   padding: 12px;

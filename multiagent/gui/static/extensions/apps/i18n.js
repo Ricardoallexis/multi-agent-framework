@@ -366,6 +366,37 @@ const en = {
   "ext.apps.state.paused": "Paused",
   "ext.apps.state.timed_out": "Did not respond in time · Retry",
   "ext.apps.state.limit": "Limit reached",
+  "ext.apps.app_and_model": "The app is the program; the model is the engine it uses to answer.",
+  "ext.apps.box.ready": "Ready to use",
+  "ext.apps.box.live_only": "Live only",
+  "ext.apps.box.none_installed": "Not installed",
+  "ext.apps.box.only_live": "It is only activated to talk live. For chats, projects and offices, activate “{way}”.",
+  "ext.apps.box.models": "Models: {count}",
+  "ext.apps.box.models_more": "and {count} more",
+  "ext.apps.box.models_less": "Show fewer",
+  "ext.apps.box.ways": "Ways to use it",
+  "ext.apps.box.recommended": "Recommended",
+  "ext.apps.box.not_yet": "Not from here yet",
+  "ext.apps.box.by_hand": "Open it yourself on your computer",
+  "ext.apps.box.key_go": "Go to {name}",
+  "ext.apps.box.state.on": "Activated",
+  "ext.apps.box.state.paused": "Paused · Review",
+  "ext.apps.box.state.recheck": "Live: check again",
+  "ext.apps.box.count_models.one": "1 model",
+  "ext.apps.box.count_models.many": "{count} models",
+  "ext.apps.box.count_ways.one": "1 way to use it",
+  "ext.apps.box.count_ways.many": "{count} ways to use it",
+  "ext.apps.box.count_ways.with_key": "{count} ways to use it, one with a key",
+  "ext.apps.way.tasks": "Give it work",
+  "ext.apps.way.tasks.why": "You send the job and it gives you the result. It works for chats, projects and offices.",
+  "ext.apps.way.live": "Talk live",
+  "ext.apps.way.live.why": "You see what it does while it works. Only inside an area of an office.",
+  "ext.apps.way.own_app": "Open its own app",
+  "ext.apps.way.own_app.why": "You go on there yourself, outside this program.",
+  "ext.apps.way.key": "Use it with a key",
+  "ext.apps.way.key.why": "It is another account and it may cost money.",
+  "ext.apps.way.other": "Another way",
+  "ext.apps.way.other.why": "The app has this way and this page does not know it yet.",
   "ext.apps.acp.no_data_yet": "No data yet",
   "ext.apps.acp.not_checked": "Not checked yet",
   "ext.apps.acp.problem.timeout": "The adapter started but did not answer in time. Nothing was activated. Try again; if it happens again, install the adapter again.",
@@ -980,6 +1011,69 @@ const es = {
   "ext.apps.state.paused": "En pausa",
   "ext.apps.state.timed_out": "No respondió a tiempo · Reintentar",
   "ext.apps.state.limit": "Límite alcanzado",
+  "ext.apps.app_and_model": "La app es el programa; el modelo es el motor que usa para responder.",
+  "ext.apps.box.ready": "Listo para usar",
+  "ext.apps.box.live_only": "Solo en vivo",
+  "ext.apps.box.none_installed": "Sin instalar",
+  "ext.apps.box.only_live": "Solo está activada para conversar en vivo. Para chats, proyectos y oficinas, activa «{way}».",
+  "ext.apps.box.models": "Modelos: {count}",
+  "ext.apps.box.models_more": "y {count} más",
+  "ext.apps.box.models_less": "Ver menos",
+  "ext.apps.box.ways": "Formas de usarlo",
+  "ext.apps.box.recommended": "Recomendada",
+  "ext.apps.box.not_yet": "Todavía no desde aquí",
+  "ext.apps.box.by_hand": "Ábrela tú desde tu equipo",
+  "ext.apps.box.key_go": "Ir a {name}",
+  "ext.apps.box.state.on": "Activada",
+  "ext.apps.box.state.paused": "En pausa · Revisar",
+  "ext.apps.box.state.recheck": "En vivo: comprobar otra vez",
+  "ext.apps.box.count_models.one": "1 modelo",
+  "ext.apps.box.count_models.many": "{count} modelos",
+  "ext.apps.box.count_ways.one": "1 forma de usarlo",
+  "ext.apps.box.count_ways.many": "{count} formas de usarlo",
+  "ext.apps.box.count_ways.with_key": "{count} formas de usarlo, una con clave",
+  "ext.apps.way.tasks": "Pedirle trabajos",
+  "ext.apps.way.tasks.why": "Le mandas el encargo y te entrega el resultado. Sirve para chats, proyectos y oficinas.",
+  "ext.apps.way.live": "Conversar en vivo",
+  "ext.apps.way.live.why": "Ves lo que hace mientras trabaja. Solo dentro de un área de oficina.",
+  "ext.apps.way.own_app": "Abrir su propia app",
+  "ext.apps.way.own_app.why": "Sigues tú ahí, fuera de este programa.",
+  "ext.apps.way.key": "Usarla con una clave",
+  "ext.apps.way.key.why": "Es otra cuenta y puede costar.",
+  "ext.apps.way.other": "Otra forma",
+  "ext.apps.way.other.why": "La app tiene esta forma y esta página todavía no la conoce.",
+  "help.apps.box": {
+    "title": "App",
+    "hint": "Abre o pliega el recuadro de esta app: su estado, su cuota, sus modelos y sus formas de uso.",
+    "more": [
+      "Cada app sale una sola vez, con todas las formas de usarla. La recomendada es la primera.",
+      "Un recuadro se abre solo cuando algo te espera; plegarlo no detiene ni apaga nada."
+    ]
+  },
+  "help.apps.box_models": {
+    "title": "Modelos de esta app",
+    "hint": "Muestra todos los modelos de esta app, o solo los primeros.",
+    "more": [
+      "La app es el programa; el modelo es el motor que usa para responder.",
+      "El modelo se elige en cada chat u oficina. Aquí no cambia nada."
+    ]
+  },
+  "help.apps.box_key": {
+    "title": "Usarla con una clave",
+    "hint": "Te lleva a la tarjeta de ese servicio, donde se guarda su clave.",
+    "more": [
+      "Es el mismo proveedor con otra cuenta: no usa el plan de la app y puede costar.",
+      "La clave se escribe solo en esa tarjeta, nunca en este recuadro."
+    ]
+  },
+  "help.apps.box_details": {
+    "title": "Detalles técnicos",
+    "hint": "Muestra la versión, los permisos, las comprobaciones y otras acciones de cada forma.",
+    "more": [
+      "Cada forma tiene su propia parte: apagar una no cambia las demás.",
+      "Aquí también vuelves a comprobar una app, eliges su archivo de programa o la apagas."
+    ]
+  },
   "help.apps.details": {
     "title": "Detalles",
     "hint": "Muestra los datos técnicos y las acciones adicionales de esta app.",
@@ -1022,7 +1116,7 @@ const es = {
     "hint": "Estado de cada modelo y app, y solo el paso que falta.",
     "more": [
       "Muestra si cada herramienta está instalada, con sesión o clave, habilitada y sus plantillas de permisos.",
-      "En modo simple, cada tarjeta muestra su estado y su paso; abre Detalles para los datos técnicos.",
+      "Cada app sale una vez, con su estado, su cuota, sus modelos y sus formas de uso; los datos técnicos están en «Detalles técnicos».",
       "Puedes guardar aquí una clave de Gemini u OpenAI. Una app solo se activa cuando tú pulsas «Activar»."
     ]
   },

@@ -14,13 +14,15 @@ import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";   // UX-T23
 import { HELP } from "./help.js";
 import { buildAppsView, canShowAllReady, checkAnswered, checkStarted, checksWait, consoleOutcome, defaultModelEffort, doItForMeSummary, draftModelKey, draftModelView, draftReasonText, effortCheckModels, effortCheckQuota, executableErrorText, executableOutcome, groupModelsByType, guideMeView, helpUrlFor, markRows, newChecks, rowsToCheck, runRowChecks, safeHttpsUrl, showSignInAfterConsole } from "./model.js";
-import { activationNote, stopAllConfirmText } from "./activation-model.js";   // EJE-T02
+import { activationNote, stopAllConfirmText, rememberExecutorName } from "./activation-model.js";   // EJE-T02
 import { activateExecutor, deactivateExecutor, requestActivation, stopAllExecutors } from "./activation.js";
 import { AcpPanel, AcpProbeButton } from "./acp.js";   // ACP-T04
 import { DiscoveryCard } from "./discovery.js";   // EXA-T05
 import { AgentsSection } from "./add-agent.js";   // EXA-T06
 import { RecipeSection } from "./recipe.js";
 import { DISCOVERY_PATH, isUnanswered } from "./discovery-model.js";
+import { AgentBox } from "./agent-box.js";   // AGE-T01
+import { agentModels, boxItem } from "./agent-box-model.js";
 
 registerHelp(HELP, "apps");
 
@@ -54,6 +56,18 @@ const CONSOLE_POLL_MS = 4000;
 
 // UX-T23: one main action per card (`item.primary`, model.js); a card that does not say it keeps its buttons as they are.
 const actionClass = (item, action) => (!item.primary || item.primary === action ? "btn" : "btn secondary");
+
+// AGE-T01: the confirmation of a step has the main button, unless another question of the same card or box was opened after it.
+const confirmClass = (item, name) => (item.asking && item.primary !== name ? "btn secondary" : "btn");
+
+// AGE-T01: in the box of an app, an open confirmation tells the box, as the questions of acp.js do: only the last one has the main button.
+function useQuestion(onAsking, name, shown) {
+  useEffect(() => {
+    if (!shown || !onAsking) return undefined;
+    onAsking((list) => [...list, name]);
+    return () => onAsking((list) => list.filter((item) => item !== name));
+  }, [name, shown]);
+}
 
 const asError = (failure) => (failure instanceof ApiError ? failure : new ApiError({ message: String(failure) }));
 
@@ -125,7 +139,7 @@ function ConsoleOutcome({ ranStep, result, label, activation = null }) {
   </div>`;
 }
 
-function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true, onOutcome = null, activation = null }) {
+function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDone, busyAny, onBusyChange, setupStatus = null, compact = false, showTechnical = true, onOutcome = null, activation = null, onAsking = null }) {
   const [phase, setPhase] = useState("idle"); // idle | confirm | running | checking
   const [result, setResult] = useState(null);
   const [ranStep, setRanStep] = useState(null);   // EXA-T05: the step that was launched, whatever the row says afterwards
@@ -211,6 +225,8 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
 
   const canOpen = allowLaunch && consoleSupported;
   const scopeId = item.id + (compact ? "-quick" : "");
+  const confirming = canOpen && (phase === "confirm" || (phase === "running" && !consoleId));
+  useQuestion(onAsking, "confirm-" + scopeId, confirming);
   const tech = technicalPlanFor(item, action, setupStatus);
   const summary = doItForMeSummary(item.id, action.step, item.label);
   const sourceHref = safeHttpsUrl(tech.source);
@@ -226,10 +242,10 @@ function ConsoleStep({ item, action, allowLaunch, consoleSupported, token, onDon
         onClick=${() => { setError(null); setResult(null); setPhase("confirm"); }}>${busyAny ? t("ext.apps.console.other_open_button") : t("ext.apps.do_it_for_me")}</button>
       <${Help} topic="apps.open_console" compact=${true} scope=${scopeId} />
     </div>`}
-    ${canOpen && (phase === "confirm" || (phase === "running" && !consoleId)) && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.console.confirm_label", { name: item.label })}>
+    ${confirming && html`<div class="apps-confirm" role="group" aria-label=${t("ext.apps.console.confirm_label", { name: item.label })}>
       <p class="apps-confirm-summary">${summary}</p>
       <div class="apps-actions">
-        <button type="button" class=${item.asking ? "btn secondary" : "btn"} ref=${confirmRef} data-help-exempt="confirm" disabled=${phase === "running"} onClick=${launch}>
+        <button type="button" class=${confirmClass(item, "confirm-" + scopeId)} ref=${confirmRef} data-help-exempt="confirm" disabled=${phase === "running"} onClick=${launch}>
           ${phase === "running" ? t("ext.apps.do_it.running") : t("ext.apps.do_it.confirm")}
         </button>
         <button type="button" class="btn secondary" data-help-exempt="confirm" disabled=${phase === "running"}
@@ -340,7 +356,7 @@ function GuideMePanel({ item, action = null, token, setupStatus = null, onRechec
   </div>`;
 }
 
-function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, onConsoleDone = null, onConsoleOutcome = null, busyAny, onBusyChange, setupStatus = null }) {
+function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, onConsoleDone = null, onConsoleOutcome = null, busyAny, onBusyChange, setupStatus = null, onAsking = null }) {
   const action = item.action;
   if (!action) {
     if (!canShowAllReady(item)) return null;
@@ -356,7 +372,7 @@ function MissingStep({ item, allowLaunch, consoleSupported, token, onRecheck, on
     const serverActivation = item.serverActivation !== undefined ? item.serverActivation : (item.activation || null);
     return html`<div class="apps-step-group">
       <${ConsoleStep} item=${item} action=${action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
-        token=${token} onDone=${onConsoleDone || onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} onOutcome=${onConsoleOutcome} activation=${serverActivation} />
+        token=${token} onDone=${onConsoleDone || onRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} showTechnical=${true} onOutcome=${onConsoleOutcome} activation=${serverActivation} onAsking=${onAsking} />
       <${GuideMePanel} item=${item} action=${action} token=${token} setupStatus=${setupStatus} onRecheck=${onRecheck} scopePrefix="details-" />
     </div>`;
   }
@@ -450,7 +466,7 @@ export function ProviderKeyForm({ item, token, open }) {
 // EJE-T02: «Activar» / «Desactivar» / «Revisar y activar» of one executor card. The note comes from the server and is drawn as text.
 const postWith = (token) => (path, body) => apiPost(path, token, body);
 
-function ActivationPanel({ item, token, onChanged, simple = false }) {
+function ActivationPanel({ item, token, onChanged, simple = false, onAsking = null }) {
   const view = item.activation;
   const [phase, setPhase] = useState("idle"); // idle | requesting | note | working
   const [note, setNote] = useState(null);
@@ -458,6 +474,7 @@ function ActivationPanel({ item, token, onChanged, simple = false }) {
   const [message, setMessage] = useState(null); // {ok, text}
   const confirmRef = useRef(null);
   const scope = item.id;
+  useQuestion(onAsking, "confirm-activation", phase === "note");
 
   useEffect(() => {
     if (phase === "note" && confirmRef.current) confirmRef.current.focus();
@@ -525,7 +542,7 @@ function ActivationPanel({ item, token, onChanged, simple = false }) {
       <p class="apps-step-title">${note.title}<${Help} topic="apps.activation_note" compact=${true} scope=${scope} /></p>
       ${note.lines.map((line, index) => html`<p key=${index} class="apps-step-text">${line}</p>`)}
       <div class="apps-actions">
-        <button type="button" class=${item.asking ? "btn secondary" : "btn"} ref=${confirmRef} data-help-exempt="confirm" onClick=${accept}>${note.confirmLabel}</button>
+        <button type="button" class=${confirmClass(item, "confirm-activation")} ref=${confirmRef} data-help-exempt="confirm" onClick=${accept}>${note.confirmLabel}</button>
         <button type="button" class="btn secondary" data-help-exempt="confirm" onClick=${cancelNote}>${t("ext.apps.cancel")}</button>
       </div>
     </div>`}
@@ -673,10 +690,13 @@ function EffortCheckPanel({ item, models, token, onChecked }) {
   </div>`;
 }
 
-function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange, mode = "advanced", setupStatus = null }) {
+// AGE-T01: one row of the connections: its checks, the step that is missing and its details. A card draws one row (ToolCard); the box
+// of an app draws one per way (AgentCard). `box` has what the rows of one box share: the technical fold and the open questions.
+function useToolRow({ item: given, composerOptions, onEffortChecked, allowLaunch, consoleSupported, token, onRowUpdated, onActivationChanged, onActivationsChanged, busyAny, onBusyChange, mode = "advanced", setupStatus = null, box = null }) {
   const [checking, setChecking] = useState(false);
   const [checkError, setCheckError] = useState(null);
-  const [open, setOpen] = useState(Boolean(given.defaultOpen));
+  const [ownOpen, setOwnOpen] = useState(Boolean(given.defaultOpen));
+  const { open, setOpen } = box || { open: ownOpen, setOpen: setOwnOpen };
   const [asking, setAsking] = useState([]);   // UX-T23: the questions open in the Codex ACP panel (acp.js); the last one has the main button
   const [consoleDone, setConsoleDone] = useState(null);
   const pendingChecks = useRef(0);
@@ -731,21 +751,18 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
   }
 
   const simple = mode === "simple";
+  const lined = simple || Boolean(box);   // the step is also outside the details: in the closed card, or in the line of its way
+  const onAsking = box ? box.onAsking : null;
   const hasQuickConsole = item.action && item.action.kind === "console";
   const quickGuide = item.action?.kind === "guide" && item.simpleStep === "install";
   const serverActivation = item.serverActivation !== undefined ? item.serverActivation : (item.activation || null);
   // The step that the closed card already shows is repeated in Details with secondary buttons.
-  const detailsItem = simple && (hasQuickConsole || quickGuide) ? { ...item, primary: "summary" } : item;
-  return html`<li class="apps-card">
-    ${simple && html`<div class="apps-simple-summary">
-      <strong class="apps-card-name">${item.label}</strong>
-      <span class="apps-simple-state">${item.simpleState}</span>
-      ${item.simpleQuota && html`<span class="apps-simple-quota">${item.simpleQuota}</span>`}
-      ${defaultModelEffort(item, composerOptions) && html`<span class="apps-simple-default">${defaultModelEffort(item, composerOptions)}</span>`}
+  const detailsItem = lined && (hasQuickConsole || quickGuide) && !given.asking ? { ...item, primary: "summary" } : item;
+  const stepParts = () => html`
       ${hasQuickConsole && html`<div class="apps-simple-guided">
         <${ConsoleStep} item=${item} action=${item.action} allowLaunch=${allowLaunch} consoleSupported=${consoleSupported}
           token=${token} onDone=${consoleRecheck} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus}
-          compact=${true} showTechnical=${false} onOutcome=${setConsoleDone} activation=${serverActivation} />
+          compact=${true} showTechnical=${false} onOutcome=${setConsoleDone} activation=${serverActivation} onAsking=${onAsking} />
         <${GuideMePanel} item=${item} action=${item.action} token=${token} setupStatus=${setupStatus} onRecheck=${recheck} scopePrefix="summary-" />
       </div>`}
       ${consoleDone && !hasQuickConsole && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} activation=${serverActivation} />`}
@@ -763,18 +780,14 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
       ${item.simpleStep === "check" && html`<${Help} topic="apps.details" compact=${true} scope=${item.id + "-step"} />`}
       ${item.simpleStep === "probe" && item.acp && html`<${AcpProbeButton} token=${token} problem=${item.acp.problem} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} />`}
       ${["activate", "resume"].includes(item.simpleStep) && item.activation && html`<${ActivationPanel} item=${item}
-        token=${token} onChanged=${onActivationChanged} simple=${true} />`}
-    </div>`}
-    <details class="apps-card-details" open=${open} onToggle=${(event) => setOpen(event.currentTarget.open)}>
-      <summary class="apps-card-summary" ...${simple ? helpFor("apps.details", { scope: item.id }) : {}}>
-        ${simple && t("ext.apps.details")}
-        ${!simple && html`<span class="apps-card-head">
-          <strong class="apps-card-name">${item.label}</strong>
-          <${StatusChip} status=${item.chip.status} labels=${chipLabels(item.chip)} variant="inline" />
-        </span>`}
-        ${!simple && item.missingLine && html`<span class="apps-card-missing">${item.missingLine}</span>`}
-      </summary>
-      <div class="apps-card-body">
+        token=${token} onChanged=${onActivationChanged} simple=${simple} onAsking=${onAsking} />`}
+      ${box && item.timedOut && html`<div class="apps-actions">
+        <button type="button" class=${actionClass(item, "retry")} disabled=${checking || item.checking} ...${helpFor("apps.recheck", { scope: item.id + "-step" })}
+          onClick=${recheck}>${checking || item.checking ? t("ext.apps.checking") : t("ext.apps.retry")}</button>
+        <${Help} topic="apps.recheck" compact=${true} scope=${item.id + "-step"} />
+      </div>
+      ${checkError && html`<p class="message error apps-status-line" role="alert">${errorText(checkError)}</p>`}`}`;
+  const detailParts = () => html`
         <dl class="apps-facts">
           ${item.acp ? item.acp.facts.map((fact) => html`<dt key=${"t" + fact.id}>${fact.label}</dt><dd key=${"d" + fact.id}>${fact.value}</dd>`) : html`
           <dt>${t("ext.apps.field.installed")}</dt><dd>${item.installed}</dd>
@@ -788,15 +801,15 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
         </dl>
         ${item.warning && html`<p class="apps-notice" role="status">${item.warning}</p>`}
         ${!item.activationPending && !(item.activation && item.activation.state === "active") && html`<${MissingStep} item=${detailsItem} allowLaunch=${allowLaunch}
-          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} onConsoleDone=${consoleRecheck} onConsoleOutcome=${setConsoleDone} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} />`}
-        ${!simple && consoleDone && item.action?.kind !== "console" && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} activation=${serverActivation} />`}
+          consoleSupported=${consoleSupported} token=${token} onRecheck=${recheck} onConsoleDone=${consoleRecheck} onConsoleOutcome=${setConsoleDone} busyAny=${busyAny} onBusyChange=${onBusyChange} setupStatus=${setupStatus} onAsking=${onAsking} />`}
+        ${!lined && consoleDone && item.action?.kind !== "console" && html`<${ConsoleOutcome} ranStep=${consoleDone.ranStep} result=${consoleDone.result} label=${item.label} activation=${serverActivation} />`}
         ${["gemini", "openai"].includes(item.id) && html`<${ProviderKeyForm} item=${item} token=${token} open=${open} />`}
-        ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(simple && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
-          token=${token} onChanged=${onActivationChanged} />`}
+        ${item.activation && ["ready", "active", "paused"].includes(item.activation.state) && !(lined && ["activate", "resume"].includes(item.simpleStep)) && html`<${ActivationPanel} item=${item}
+          token=${token} onChanged=${onActivationChanged} onAsking=${onAsking} />`}
         ${effortCheckModels(item, composerOptions).length > 0 && html`<${EffortCheckPanel} item=${item}
           models=${effortCheckModels(item, composerOptions)} token=${token} onChecked=${onEffortChecked} />`}
-        ${item.acp && html`<${AcpPanel} item=${item} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} onAsking=${setAsking}
-          probeOutside=${simple && item.simpleStep === "probe"} />`}
+        ${item.acp && html`<${AcpPanel} item=${item} token=${token} onRowUpdated=${onRowUpdated} onChanged=${onActivationChanged} onAsking=${onAsking || setAsking}
+          probeOutside=${lined && item.simpleStep === "probe"} />`}
         ${item.executable && html`<${ExecutableChoice} item=${item} token=${token} onRowUpdated=${onRowUpdated}
           onActivationsChanged=${onActivationsChanged || (() => onActivationChanged(item.id))} />`}
         ${(item.tlsFix || item.tlsRevert) && html`<div class="apps-step apps-tls">
@@ -811,7 +824,7 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
             <${Help} topic="apps.tls_fix" compact=${true} scope=${item.id} />
           </div>
         </div>`}
-        ${checkError && html`<p class="message error apps-status-line" role="alert">${errorText(checkError)}</p>`}
+        ${checkError && html`<p class="message error apps-status-line" role=${box && item.timedOut ? null : "alert"}>${errorText(checkError)}</p>`}
         ${item.checkFailed && !checkError && html`<p class="message error apps-status-line" role="alert">${t("ext.apps.check_failed")}</p>`}
         <div class="apps-card-foot">
           <button type="button" class="btn secondary" disabled=${checking || item.checking} ...${helpFor("apps.recheck", { scope: item.id })}
@@ -820,11 +833,54 @@ function ToolCard({ item: given, composerOptions, onEffortChecked, allowLaunch, 
           ${item.canProbe && html`<button type="button" class="btn secondary" disabled=${checking || item.checking} ...${helpFor("apps.probe", { scope: item.id })}
             onClick=${probe}>${checking ? t("ext.apps.probing") : t("ext.apps.probe")}</button>
           <${Help} topic="apps.probe" compact=${true} scope=${item.id} />`}
-        </div>
-      </div>
+        </div>`;
+  const chipPart = () => html`<${StatusChip} status=${item.chip.status} labels=${chipLabels(item.chip)} variant="inline" />`;
+  return { item, open, setOpen, step: stepParts, details: detailParts, chip: chipPart };
+}
+
+function ToolCard(props) {
+  const { item, open, setOpen, step, details, chip } = useToolRow(props);
+  const simple = props.mode === "simple";
+  return html`<li class="apps-card">
+    ${simple && html`<div class="apps-simple-summary">
+      <strong class="apps-card-name">${item.label}</strong>
+      <span class="apps-simple-state">${item.simpleState}</span>
+      ${item.simpleQuota && html`<span class="apps-simple-quota">${item.simpleQuota}</span>`}
+      ${defaultModelEffort(item, props.composerOptions) && html`<span class="apps-simple-default">${defaultModelEffort(item, props.composerOptions)}</span>`}
+      ${step()}
+    </div>`}
+    <details class="apps-card-details" open=${open} onToggle=${(event) => setOpen(event.currentTarget.open)}>
+      <summary class="apps-card-summary" id=${"apps-card-" + item.id} ...${simple ? helpFor("apps.details", { scope: item.id }) : {}}>
+        ${simple && t("ext.apps.details")}
+        ${!simple && html`<span class="apps-card-head">
+          <strong class="apps-card-name">${item.label}</strong>
+          ${chip()}
+        </span>`}
+        ${!simple && item.missingLine && html`<span class="apps-card-missing">${item.missingLine}</span>`}
+      </summary>
+      <div class="apps-card-body">${details()}</div>
     </details>
     ${simple && html`<${Help} topic="apps.details" compact=${true} scope=${item.id} />`}
   </li>`;
+}
+
+// AGE-T01: one app in one box. Each row of the box keeps its own state, permission and button; the box shares only the technical fold
+// and the main button, which goes to the last open question. The rows of a box never change while it is mounted (`box.key`).
+function AgentCard({ box, startOpen, onService, ...shared }) {
+  const [tech, setTech] = useState(false);
+  const [questions, setQuestions] = useState([]);   // {row, name} of each open question, in the order they were opened
+  const question = questions[questions.length - 1] || null;
+  const askingOf = (row) => (update) => setQuestions((list) => {
+    const mine = list.filter((entry) => entry.row === row).map((entry) => entry.name);
+    const next = update(mine);
+    return [...list.filter((entry) => entry.row !== row || next.includes(entry.name)),
+      ...next.filter((name) => !mine.includes(name)).map((name) => ({ row, name }))];
+  });
+  const rows = new Map(box.items.map((item) => [item.id, useToolRow({ ...shared, item: boxItem(box, item, question),
+    box: { open: tech, setOpen: setTech, onAsking: askingOf(item.id) } })]));
+  return html`<${AgentBox} box=${box} mode=${shared.mode} models=${agentModels(box, shared.composerOptions)}
+    defaults=${box.items.map((item) => defaultModelEffort(item, shared.composerOptions)).find(Boolean) || ""}
+    rows=${rows} startOpen=${startOpen} tech=${tech} setTech=${setTech} onService=${onService} />`;
 }
 
 // EXA-T17: «Choose file…» and «Remove chosen path» of one CLI card. The server opens the native file dialog the person answers
@@ -1000,6 +1056,8 @@ export function AppsView({ token }) {
   const [checks, setChecks] = useState(null);   // UX-T23: what the page waits for (newChecks), null when nothing is pending
   const generation = useRef(0);
   const [answers, setAnswers] = useState(0);   // how many times the search card was answered on this page
+  const [goTo, setGoTo] = useState(null);   // AGE-T01: {id} of the service a key button leads to
+  const services = useRef(null);            // «Other services» of simple mode
   const searchTitle = useRef(null);
   const asked = useRef(0);          // UX-T23: the reads of the activations are numbered: an older one never replaces a newer one
   const shown = useRef(0);
@@ -1109,6 +1167,13 @@ export function AppsView({ token }) {
     if (answers > 0 && (!document.activeElement || document.activeElement === document.body)) searchTitle.current?.focus();
   }, [answers]);
 
+  // AGE-T01: the key button of a box: the place of that service opens, and the focus goes to its card.
+  useEffect(() => {
+    if (!goTo) return;
+    if (services.current) services.current.open = true;
+    document.getElementById("apps-card-" + goTo.id)?.focus();
+  }, [goTo]);
+
   // EXA-T05: the PUT already brings the answer and the measured rows, so only what depends on them is read again.
   // UX-T23: after «Search once» the rows come without a measurement; the usual load checks them and shows the progress.
   async function handleAnswered(saved) {
@@ -1120,7 +1185,8 @@ export function AppsView({ token }) {
     }
     if (saved && Array.isArray(saved.connections)) {
       generation.current += 1;   // UX-T23: these rows are newer than the ones a load may still be waiting for
-      setConnections({ connections: saved.connections });
+      // AGE-T01: this answer may come without the table of the apps: the one of the page stays.
+      setConnections((current) => ({ ...current, ...(Array.isArray(saved.agents) ? { agents: saved.agents } : {}), connections: saved.connections }));
       setLoading(false);
       setChecks(null);
     }
@@ -1149,7 +1215,7 @@ export function AppsView({ token }) {
       const prev = Array.isArray(current?.connections) ? current.connections : [];
       const exists = prev.some((row) => row.id === updated.id);
       const next = exists ? prev.map((row) => (row.id === updated.id ? updated : row)) : [...prev, updated];
-      return { connections: next };
+      return { ...current, connections: next };   // AGE-T01: with the table of the apps, or the boxes would fall apart
     });
   }
 
@@ -1192,6 +1258,8 @@ export function AppsView({ token }) {
   }
 
   const view = buildAppsView(connections, setupStatus, currentMode(), activations, activationsLoaded);
+  // AGE-T01: the note and the answers of «Activate» say the name of an app this page does not know, never its id.
+  useEffect(() => { view.executors.forEach((item) => rememberExecutorName(item.id, item.label)); }, [connections]);
   const busy = loading || (Array.isArray(connections?.connections) && connections.connections.some((row) => row.ui_state === "checking"));
   const mode = currentMode();
   const modelGroups = groupModelsByType(view.models, composerOptions);
@@ -1201,10 +1269,22 @@ export function AppsView({ token }) {
       { id: "cloud", label: t("ext.apps.tab.cloud.advanced") },
     ];
   const selectedTab = tabs.find((item) => item.id === tab) || tabs[0];
-  const items = tab === "apps" ? view.executors : tab === "local" ? modelGroups.localModels : modelGroups.cloudModels;
+  const items = tab === "apps" ? view.loose : tab === "local" ? modelGroups.localModels : modelGroups.cloudModels;
   // UX-T23: the wait and the notices, the apps, the search, the catalog and the rest. A search nobody answered yet is the first step.
   const searchFirst = Boolean(discovery) && isUnanswered(discovery);
   const searchCard = discovery && (searchFirst || !loading || connections) && html`<${DiscoveryCard} discovery=${discovery} mode=${mode} token=${token} onAnswered=${handleAnswered} titleRef=${searchTitle} />`;
+  // AGE-T01: one box per app. Nothing asks for a step: the first box starts open and shows what a box holds.
+  const calm = !busy && activationsLoaded && view.agents.every((box) => box.settled && !box.asks);
+  function goToService(id) {
+    if (mode !== "simple") setTab(modelGroups.localModels.some((item) => item.id === id) ? "local" : "cloud");
+    setGoTo({ id });
+  }
+  const boxes = html`<p class="muted apps-app-and-model">${t("ext.apps.app_and_model")}</p>
+    ${view.agents.length > 0 && html`<ul class="apps-boxes">${view.agents.map((box, index) => html`<${AgentCard} key=${box.key} box=${box} mode=${mode}
+      startOpen=${calm && index === 0} onService=${goToService} composerOptions=${composerOptions} onEffortChecked=${readOptions}
+      allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
+      onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
+      busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>`}`;
   const draftModel = html`<${DraftModelSection} token=${token} connections=${connections} busy=${busy} />`;   // UX-T28
   const afterCards = html`
     ${!searchFirst && searchCard}
@@ -1241,17 +1321,18 @@ export function AppsView({ token }) {
       ${mode !== "simple" && view.executors.length > 0 && view.canStopAll && html`<${StopAll} token=${token} onChanged=${() => handleActivationChanged(null)} />`}
       ${mode === "simple" && html`<section class="apps-section" aria-label=${t("ext.apps.tab.apps.simple")}>
         <h4>${t("ext.apps.tab.apps.simple")}</h4>
-        <ul class="apps-grid">${view.executors.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
+        ${boxes}
+        ${view.loose.length > 0 && html`<ul class="apps-grid">${view.loose.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
           composerOptions=${composerOptions} onEffortChecked=${readOptions} allowLaunch=${view.allowLaunch}
           consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus} onRowUpdated=${handleRowUpdated}
           onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
-          busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>
+          busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}</ul>`}
         ${afterCards}
         <${AgentsSection} mode=${mode} token=${token} />
         <${RecipeSectionSlot} mode=${mode} token=${token} />
       </section>
       ${draftModel}
-      <details class="apps-other-services"><summary ...${helpFor("apps.other_services")}>${t("ext.apps.other_services")}</summary>
+      <details class="apps-other-services" ref=${services}><summary ...${helpFor("apps.other_services")}>${t("ext.apps.other_services")}</summary>
         <section class="apps-section" aria-label=${t("ext.apps.other_local")}><h4>${t("ext.apps.other_local")}</h4>
           <ul class="apps-grid">${modelGroups.localModels.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)} mode=${mode}
             composerOptions=${composerOptions} allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported}
@@ -1271,13 +1352,14 @@ export function AppsView({ token }) {
           : html`<${Help} key=${tab === "apps" ? "executors" : "models"} topic="apps.models" compact=${true} />`}
         ...${tab === "apps" ? helpFor("apps.executors") : helpFor("apps.models")}>
         <section class="apps-section" aria-label=${selectedTab.label}>
+          ${tab === "apps" && boxes}
           ${items.length > 0 ? html`<ul class="apps-grid">
             ${items.map((item) => html`<${ToolCard} key=${item.id} item=${foldedCard(item)}
               composerOptions=${composerOptions} onEffortChecked=${readOptions}
               allowLaunch=${view.allowLaunch} consoleSupported=${view.consoleSupported} token=${token} setupStatus=${setupStatus}
               onRowUpdated=${handleRowUpdated} onActivationChanged=${handleActivationChanged} onActivationsChanged=${reloadActivations}
               busyAny=${consoleBusy} onBusyChange=${setConsoleBusy} />`)}
-          </ul>` : html`<p class="muted">${t("ext.apps.empty_group")}</p>`}
+          </ul>` : !(tab === "apps" && view.agents.length > 0) && html`<p class="muted">${t("ext.apps.empty_group")}</p>`}
           ${afterCards}
           ${tab === "apps" && html`<${AgentsSection} mode=${mode} token=${token} />`}
           ${tab === "apps" && html`<${RecipeSectionSlot} mode=${mode} token=${token} />`}

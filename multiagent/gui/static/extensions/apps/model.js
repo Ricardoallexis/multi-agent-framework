@@ -11,6 +11,7 @@ import { limitReachedText, quotaWarningText } from "../../js/new-session-model.j
 import { EXECUTOR_NAMES, activationView, executorName, manualEnableText } from "./activation-model.js";   // EJE-T02
 import { ACP_ID, acpView } from "./acp-model.js";   // ACP-T04
 import { isUnsearched, wasNotMeasured } from "./discovery-model.js";   // EXA-T05
+import { agentBoxes, namesOfRows } from "./agent-box-model.js";   // AGE-T01
 
 export const EXECUTOR_IDS = ["claude_cli", "codex_cli", "codex_acp", "copilot_cli", "antigravity_cli"];
 export const MODEL_IDS = ["gemini", "openai", "ollama"];
@@ -48,7 +49,10 @@ const LABELS = {
   ollama: APP_NAMES.ollama,
 };
 // USO-T19: simple mode calls an app by its short name, as every other screen does; advanced keeps the name of the installed program.
-const appLabel = (id, mode) => (mode === "simple" && EXECUTOR_NAMES[id] ? executorName(id, mode) : LABELS[id] || id);
+// AGE-T01: a row this page does not know yet keeps the name the server gives it.
+const appLabel = (id, mode, row = null) => (mode === "simple" && EXECUTOR_NAMES[id] ? executorName(id, mode)
+  : LABELS[id] || (typeof row?.label === "string" && row.label) || id);
+const isKnown = (id) => EXECUTOR_IDS.includes(id) || MODEL_IDS.includes(id);
 
 const REASONS = {
   not_installed: "ext.apps.reason.not_installed",
@@ -136,7 +140,10 @@ export function simpleState(row, activation, limited, acpProbing = false, server
 }
 
 export function simpleStep(row, activation, limited, acpProbing = false, serverActivation = activation) {
-  const kind = simpleKind(row, activation, limited, acpProbing, serverActivation);
+  return stepOf(simpleKind(row, activation, limited, acpProbing, serverActivation), activation);
+}
+
+function stepOf(kind, activation) {
   if (kind === "paused") return activation.actions?.includes("review") ? "resume" : "";
   if (kind === "activate") return activation.actions?.includes("activate") ? "activate" : "";
   return ["install", "notice", "probe", "signin", "check"].includes(kind) ? kind : "";   // «timed_out»: the card's «Retry» button is the step
@@ -627,12 +634,15 @@ export function ageText(iso, nowMs = Date.now()) {
 export function rowsToCheck(payload, openedAt, force = false) {
   const rows = Array.isArray(payload?.connections) ? payload.connections : [];
   const opened = Date.parse(openedAt);
-  return rows.filter((row) => row && (EXECUTOR_IDS.includes(row.id) || MODEL_IDS.includes(row.id))).filter((row) => {
+  return rows.filter((row) => row && (isKnown(row.id) || isOtherRow(row))).filter((row) => {
     if (row.measured === false || row.saved === true) return true;   // GUI5-T54b: a saved result is drawn at once, then measured again
     const checked = Date.parse(row.checked_at);
     return force || Number.isNaN(checked) || Number.isNaN(opened) || opened - checked >= 60000;
   }).map((row) => row.id);
 }
+
+// AGE-T01: a row with an id this page does not know: it is an app unless it says it is a model, and it is drawn like the others.
+const isOtherRow = (row) => Boolean(row) && typeof row.id === "string" && row.id !== "" && !isKnown(row.id);
 
 // Runs `checkOne(id)` for every id, at most `limit` at a time (the server answers each one on its own thread). Each row leaves the
 // «checking» state by itself: `onDone(row, id)` when it answers, `onFail(id, error)` when it does not, and then `onEnd(id)`. Resolves with the counts.
@@ -752,6 +762,11 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
   const acp = row.id === ACP_ID && !blank ? acpView(row, activationRow) : null;
   const tlsFix = tlsButton(row.tls_fix);
   const plan = action?.kind === "console" ? setupStatus?.plans?.[row.id]?.[action.step] || null : null;
+  // AGE-T01: this row as one way of use in the box of its app. The limit belongs to the whole app, so here the way says its own state.
+  const waiting = activationPending || unsearched || blank || savedWhileChecking || checking && row.detection_timed_out === true;
+  const wayKind = acp?.step === "probe" && view?.state === "active" ? "recheck"   // a restart asks for the check again; the activation stays
+    : view?.state === "conflict" ? "conflict"
+    : simpleKind(limited ? { ...row, available: true } : row, view, false, acpProbing, activationRow);
   const technicalCommand = Array.isArray(plan?.command) && plan.command.length ? plan.command.join(" ") : (action?.commandText || null);
   return {
     unsearched,
@@ -761,7 +776,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     activationPending,
     id: row.id,
     kind,
-    label: appLabel(row.id, mode),
+    label: appLabel(row.id, mode, row),
     available: row.available === true,
     defaultOpen: mode === "simple" ? false : isPendingStep(row),
     // GUI5-T54b: an app nothing is known of yet (no fact, check running) is never «Install needed» or «Sign in needed»:
@@ -773,7 +788,7 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
       : checking && row.detection_timed_out === true ? t("ext.apps.checking")
       : savedWhileChecking ? chip.label
       : simpleState(row, view, limited, acpProbing, activationRow),
-    simpleStep: activationPending || unsearched || blank || savedWhileChecking || checking && row.detection_timed_out === true ? ""
+    simpleStep: waiting ? ""
       : simpleStep(row, view, limited, acpProbing, activationRow) || (heldBack ? "check" : ""),   // Details has «Check again»
     simpleQuota: simpleQuota(row.quota),
     missingLine: activationPending ? null : missingSummaryLine(row, action, chip, reasonText),
@@ -787,6 +802,11 @@ function buildEntry(row, kind, setupStatus, mode, activation = null, activations
     session: blank ? blankText() : notMeasured ? t("ext.apps.discovery.unsearched") : sessionLabel(row, kind, mode),
     enabled: blank ? blankText() : enabledLabel(row),
     permissions: permissionSummary(row.id, perm, kind),
+    limited,
+    limitText: limited ? limitReachedText(row.limit || row.resets_at || row.paused_until) : "",
+    way: { waiting, kind: wayKind, step: waiting ? "" : wayKind === "recheck" ? "probe" : stepOf(wayKind, view) || (heldBack ? "check" : "") },
+    quotaDetail: Array.isArray(row.quota?.windows) && row.quota.windows.length > 0 ? formatQuotaLines(row.quota, { remaining: true }) : [],
+    linePrimary: wayKind === "timed_out" ? "retry" : primaryAction({ action, view, acp, tlsFix, simple: true, setupStatus }),
     quota: row.id === "gemini" ? [t("ext.apps.gemini.no_quota")] : quotaLines(row.quota),
     warning: quotaWarningText(row.warning),
     canProbe: kind === "model",
@@ -916,13 +936,20 @@ export function buildAppsView(connectionsPayload, setupStatus = null, mode = "ad
   const byId = new Map(rows.map((row) => [row.id, row]));
   const activationRows = Array.isArray(activationsPayload?.executors) ? activationsPayload.executors : [];
   const activationById = new Map(activationRows.map((item) => [item.id, item]));
-  const executors = EXECUTOR_IDS.map((id) => byId.get(id)).filter(Boolean)
+  // AGE-T01: the rows this page knows, in their order, and after them any other one the server sends: no app is left out.
+  const names = namesOfRows(connectionsPayload?.agents);
+  const others = rows.filter(isOtherRow).map((row) => (row.label || !names.get(row.id) ? row : { ...row, label: names.get(row.id) }));
+  const executors = [...EXECUTOR_IDS.map((id) => byId.get(id)).filter(Boolean), ...others.filter((row) => row.kind !== "model")]
     .map((row) => buildEntry(row, "executor", setupStatus, mode, activationById.get(row.id) || null, activationsLoaded));
-  const models = MODEL_IDS.map((id) => byId.get(id)).filter(Boolean).map((row) => buildEntry(row, "model", setupStatus, mode));
+  const models = [...MODEL_IDS.map((id) => byId.get(id)).filter(Boolean), ...others.filter((row) => row.kind === "model")].map((row) => buildEntry(row, "model", setupStatus, mode));
   const modelGroups = groupModelsByType(models);
   const installCatalog = installCatalogView(connectionsPayload, setupStatus, mode);
+  const agents = agentBoxes(connectionsPayload?.agents, [...executors, ...models]);
+  const boxed = new Set(agents.flatMap((box) => box.items.map((item) => item.id)));
   return {
     executors,
+    agents,   // AGE-T01: one box per app; without the table of the server there is none and every row keeps its own card
+    loose: executors.filter((item) => !boxed.has(item.id)),
     models,
     ...modelGroups,
     installCatalog,

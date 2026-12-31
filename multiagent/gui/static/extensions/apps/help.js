@@ -8,8 +8,40 @@ export const HELP = {
     "hint": "See each model and app status, and only the step that is missing.",
     "more": [
       "See whether each tool is installed, signed in or configured with a key, enabled, and using its permission template.",
-      "In simple mode, each card shows its status and next step; open Details for technical data.",
+      "Each app appears once, with its status, quota, models and ways to use it; the technical data is in “Technical details”.",
       "You can save a Gemini or OpenAI key here. An app starts only when you activate it."
+    ]
+  },
+  "apps.box": {
+    "title": "App",
+    "hint": "Open or fold the box of this app: its status, quota, models and ways to use it.",
+    "more": [
+      "Each app appears once, with every way it can be used. The recommended way is the first one.",
+      "A box opens by itself when something waits for you; folding it stops nothing and turns nothing off."
+    ]
+  },
+  "apps.box_models": {
+    "title": "Models of this app",
+    "hint": "Show every model of this app, or only the first ones.",
+    "more": [
+      "The app is the program; the model is the engine it uses to answer.",
+      "You choose the model in each chat or office. Nothing changes here."
+    ]
+  },
+  "apps.box_key": {
+    "title": "Use it with a key",
+    "hint": "Go to the card of this service, where its key is saved.",
+    "more": [
+      "It is the same provider with another account: it does not use the plan of the app and it may cost money.",
+      "The key is written only in that card, never in this box."
+    ]
+  },
+  "apps.box_details": {
+    "title": "Technical details",
+    "hint": "Show the version, permissions, checks and other actions of each way.",
+    "more": [
+      "Each way has its own part: turning one off does not change the other ones.",
+      "Here you also check an app again, choose its program file or turn it off."
     ]
   },
   "apps.details": {"title": "Details", "hint": "Show the technical data and additional actions for this app.", "more": ["This includes checks, tests, and file choices.", "Open this group to check the app again."]},
