@@ -770,7 +770,12 @@ export default {
   "help.thread.office_change": {
     "title": "Pedir un cambio",
     "hint": "Te lleva al cuadro de abajo para decir qué cambiar.",
-    "more": ["Si el texto lo hizo una app, ella prepara otra versión cuando lo mandas.", "Las versiones anteriores se quedan en la conversación."]
+    "more": ["Si el texto lo hizo una app, ella prepara otra versión cuando lo mandas y usa su cupo otra vez.", "Las versiones anteriores se quedan en la conversación."]
+  },
+  "help.thread.office_questions": {
+    "title": "Contestar las preguntas de la app",
+    "hint": "Elige una opción, escribe otra respuesta u omite cada pregunta.",
+    "more": ["Enviar pide otra versión y usa el cupo de la app otra vez.", "Las respuestas siguen aquí si el cambio no se puede enviar."]
   },
   "help.thread.office_discard": {
     "title": "Descartar el texto",

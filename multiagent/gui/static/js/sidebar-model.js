@@ -207,10 +207,10 @@ export const isLaunchSession = (session, launchIds) => {
     || (Array.isArray(session.task_ids) && session.task_ids.some((id) => launchIds.has(id)));
 };
 
-// UX-T31: the session of a draft an app prepared (services/app_draft.py). Its task is `app-draft-<hex>`: the id says so, in
+// UX-T31/OFA-T27: an internal draft uses `app-draft-<hex>` or `office-app-<hex>`: the id says so, in
 // `task_ids` or in the work folder named after it before the link. The title and a person's folder with a similar name never do.
-const DRAFT_TASK = /^app-draft-/;
-const DRAFT_WORKDIR = /(?:^|[\\/])task-app-draft-[0-9a-f]{32}[\\/]*$/;
+const DRAFT_TASK = /^(?:app-draft|office-app)-/;
+const DRAFT_WORKDIR = /(?:^|[\\/])task-(?:app-draft|office-app)-[0-9a-f]{32}[\\/]*$/;
 export const isInternalDraft = (session) => DRAFT_WORKDIR.test(String(session?.cwd || ""))
   || (Array.isArray(session?.task_ids) && session.task_ids.some((id) => DRAFT_TASK.test(String(id))));
 

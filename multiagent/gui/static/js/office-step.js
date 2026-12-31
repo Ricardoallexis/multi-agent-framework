@@ -3,7 +3,7 @@
 // OFA-T19A: a job of an office that an app writes, on its own screen. startAppStep() sends the work with the person's click and
 // keeps the request in this module, so it goes on when the page changes; the rest draws the chat of that run in simple mode. When
 // nobody knows which app does it, the same chat asks.
-import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
+import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
 import { loadToken } from "./auth.js";
 import { ComposerSendButton } from "./composer-send.js";
@@ -18,6 +18,8 @@ import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, appOf, awaitsNew
 import { appName } from "./app-names.js";
 import { navigate, officeHref, routeHref } from "./route.js";
 import { approveWithClick } from "./run-click.js";
+import { answersMessage, back, change, choose, chooseOther, isReview, isSingle, missingText, next, reviewRows, skip, skipNote, startQuestions, stepText,
+  write } from "./question-cards-model.js";
 import { readEffort, readOfficeSteps, writeOfficeSteps } from "./shell-state.js";
 import { errorText } from "./text.js";
 import { speakerName } from "./thread-cards.js";
@@ -298,7 +300,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     on, checking: office && !on && phase.name === "checking", phase: unsure ? { ...phase, name: "checking" } : phase, items, text, earlier, view, server, busy, message, byApp, runId, token,
     app: app ? appName(app.executorId) : "", appId: app?.executorId || "", area: launched?.area_title || "", ...place,
     since: Date.parse(server?.started_at),
-    needsInfo: untold || (phase.name === "review" && byApp && Boolean(server?.state === "delivered" ? server.needs_info : answered && record.needsInfo)),
+    needsInfo: untold || (phase.name === "review" && byApp && Boolean(server?.state === "delivered" ? server.needs_info : answered ? record.needsInfo : text?.appQuestions.length)),
     tail: on ? phase.name + "|" + items.length : "",
     refresh: () => setAgain((n) => n + 1), reload: () => reloadRef.current(),
     start: () => launch(app),
@@ -345,19 +347,105 @@ function AppNotes({ item }) {
       ${left("omitted", notes.omitted)}${left("withheld", notes.withheld)}</div>`}`;
 }
 
-function ChatItem({ item }) {
+// What was answered in the cards of a text and was not sent, in the memory of this page only, like what is written in the box.
+const cardDrafts = new Map();
+
+// OFA-T27: the questions of the app while its text waits for the person, as in a chat (js/question-cards.js) but with the room of a change
+// and with what sending them costs. The program forgets them when it starts again: the saved text of each one is still there, and the box.
+function OfficeQuestions({ id, questions, onSend, busy }) {
+  const [state, setState] = useState(() => cardDrafts.get(id) || startQuestions(questions));
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState("");
+  const posting = useRef(false), title = useRef(null), drawn = useRef(false);
+  // Another question or the review: the focus goes to its title. The first time the cards only appear.
+  useLayoutEffect(() => { if (drawn.current) title.current?.focus(); drawn.current = true; }, [state.at]);
+  if (!state.questions.length) return null;
+  const review = isReview(state), single = isSingle(state), sends = review || single, locked = sending || busy;
+  const tooLong = (to) => Array.from(answersMessage(to)).length > CHANGE_LIMIT;
+  const go = (to) => { cardDrafts.set(id, to); setError(""); setState(to); };
+  const send = async (to) => {
+    if (posting.current || busy || tooLong(to)) return;
+    posting.current = true; setSending(true); setError("");
+    let sent = false;
+    try { sent = await onSend(answersMessage(to)); }
+    finally { posting.current = false; setSending(false); }
+    if (sent) cardDrafts.delete(id); else setError(t("question_cards.send_failed"));
+    setTimeout(() => { if (focusLost()) (sent ? document.getElementById("thread-inbox-text") : title.current)?.focus(); }, 0);
+  };
+  const forward = (event) => {
+    event.preventDefault();
+    if (posting.current || busy) return;
+    if (review) { send(state); return; }
+    const missing = missingText(state);
+    if (missing) { setError(missing); return; }
+    go(next(state));
+    if (single) send(state);
+  };
+  const pass = () => { const to = skip(state); go(to); if (single) send(to); };
+  const question = state.questions[state.at], { kind, option, text } = state.answers[state.at] || {};
+  const note = error || (tooLong(state) ? t("thread.office.question_limit", { limit: CHANGE_LIMIT }) : "");
+  return html`<section class="panel question-cards" aria-label=${t("question_cards.label")} aria-busy=${locked ? "true" : null} aria-live="off">
+    <p class="muted small">${t("thread.office.questions_quota")}</p>
+    ${!single && html`<p class="question-cards-step" aria-live="polite" aria-atomic="true">${stepText(state)}</p>`}
+    <form onSubmit=${forward}>
+      ${review ? html`<p ref=${title} class="question-cards-title" tabindex="-1">${t("question_cards.review_title")}</p>
+        <ul class="question-cards-rows">${reviewRows(state).map((row, index) => { const action = row.skipped ? t("question_cards.answer") : t("question_cards.change");
+          return html`<li key=${index} class="question-cards-row"><span class=${row.skipped ? "muted" : ""}><small>${row.question}</small>${row.text}</span>
+            <button type="button" class="btn secondary" disabled=${locked} aria-label=${t("question_cards.row_action", { action, question: row.question })}
+              ...${helpFor("thread.office_questions")} onClick=${() => go(change(state, index))}>${action}</button></li>`; })}</ul>`
+      : html`<fieldset key=${state.at} class="question-cards-options" disabled=${locked}>
+          <legend ref=${title} tabindex="-1">${question.question}</legend>
+          ${question.options.map((item, index) => html`<label key=${index} class="check-inline question-cards-option">
+            <input type="radio" name="office-question" value=${index} checked=${kind === "option" && option === index}
+              ...${helpFor("thread.office_questions", { also: "office-question-note" })} onChange=${() => go(choose(state, index))} />
+            <span>${item.label}${index === question.recommended && html` <span class="badge question-cards-recommended">${t("question_cards.recommended")}</span>`}
+              ${item.description && html`<small>${item.description}</small>`}
+              ${index === question.recommended && question.why && html`<small>${t("question_cards.why", { why: question.why })}</small>`}</span></label>`)}
+          <div class="question-cards-option">
+            <label class="check-inline"><input type="radio" name="office-question" value="other" checked=${kind === "other"}
+              ...${helpFor("thread.office_questions", { also: "office-question-note" })} onChange=${() => go(chooseOther(state))} />
+              <span>${t("question_cards.other")}</span></label>
+            <input type="text" value=${text} autocomplete="off" aria-label=${t("question_cards.other")} placeholder=${t("question_cards.other_placeholder")}
+              ...${helpFor("thread.office_questions", { also: "office-question-note" })} onInput=${(event) => go(write(state, event.target.value))} /></div>
+        </fieldset>`}
+      <p id="office-question-note" class="field-error question-cards-note" role="status">${note}</p>
+      ${!review && skipNote(state) && html`<p class="question-cards-hint muted small">${skipNote(state)}</p>`}
+      <div class="actions question-cards-actions">
+        ${(review || (state.at > 0 && !state.changing)) && html`<button type="button" class="btn secondary" disabled=${locked} ...${helpFor("thread.office_questions")}
+          onClick=${() => go(back(state))}>${t("question_cards.back")}</button>`}
+        <span class="question-cards-forward">
+          ${!review && html`<button type="button" class="btn secondary" disabled=${locked} ...${helpFor("thread.office_questions")}
+            onClick=${pass}>${t("question_cards.skip")}</button>`}
+          <button type="submit" class="btn" disabled=${locked} ...${helpFor("thread.office_questions", { also: "office-question-note" })}>${sending ? t("question_cards.sending")
+            : sends ? t("question_cards.send") : state.changing ? t("question_cards.done")
+            : state.at === state.questions.length - 1 ? t("question_cards.to_review") : t("question_cards.next")}</button>
+        </span>
+        <${Help} topic="thread.office_questions" compact=${true} />
+      </div>
+    </form>
+  </section>`;
+}
+
+function ChatItem({ item, office }) {
   if (item.type === "handover") return html`<li class="thread-card thread-msg thread-msg-agent">
     <div class="thread-card-head"><strong>${t("thread.office.coordinator")}</strong></div>
     <p>${t("thread.office.handover", { area: item.area })}</p></li>`;
   if (["change", "added"].includes(item.type)) return html`<li class="thread-card thread-msg thread-msg-user">
     <div class="thread-card-head"><strong>${t("thread.speaker.you")}</strong></div>
     <p>${item.type === "added" ? t("thread.office.texts_sent", { names: item.names }) : item.text}</p></li>`;
+  const waits = office.phase.name === "review" && office.text?.key === item.key;     // this text, and not one of before
+  const cards = waits && office.server?.questions?.length > 0;
   return html`<li class="thread-card thread-msg thread-msg-agent office-step-text">
     <div class="thread-card-head"><strong>${speakerName(item.entry, t("thread.office.coordinator"))}</strong>
       ${isExample(item.entry.executor) && html`<span class="badge mock office-step-example">${t("thread.office.example")}</span>`}
       ${item.version > 0 && html`<span class="muted small">${t("thread.office.version", { count: item.version })}</span>`}</div>
     ${item.title && html`<p class="office-step-title">${item.title}</p>`}
-    <p class="office-step-content">${item.shown}</p>
+    ${(!cards || !item.questionsOnly) && html`<p class="office-step-content">${item.shown}</p>`}
+    ${cards ? html`<${OfficeQuestions} key=${item.key} id=${office.runId + "|" + item.key} questions=${office.server.questions} busy=${office.busy} onSend=${office.change} />`
+      : item.appQuestions.length > 0 && (waits || !item.questionsOnly) && html`<section aria-label=${t("thread.office.questions")}>
+          ${!item.questionsOnly && html`<strong>${t("thread.office.questions")}</strong>
+            ${item.appQuestions.map((question, index) => html`<p key=${index} class="office-step-content">${question}</p>`)}`}
+          ${waits && html`<p class="muted small">${t("thread.office.questions_box")}</p>`}</section>`}
     <${AppNotes} item=${item} /></li>`;
 }
 
@@ -371,7 +459,7 @@ function statusLine({ phase, app, byApp, needsInfo, text, view }) {
 // Everything between the request and the box. `drawEntry` draws what is not of this chat (another kind of stop, a closing) as usual.
 export function OfficeChat({ office, drawEntry }) {
   return html`<ol class="thread-list" role="log" aria-label=${t("thread.messages.aria")}>
-      ${office.items.map((item) => item.type === "entry" ? drawEntry(item.entry) : html`<${ChatItem} key=${item.key} item=${item} />`)}
+      ${office.items.map((item) => item.type === "entry" ? drawEntry(item.entry) : html`<${ChatItem} key=${item.key} item=${item} office=${office} />`)}
     </ol>
     <${OfficeNow} office=${office} />
     <p class="sr-only office-step-status" role="status">${statusLine(office)}</p>`;
@@ -546,11 +634,13 @@ function OfficeNow({ office }) {
     const use = html`<button type="button" class=${"btn" + (office.needsInfo ? " secondary" : "")} disabled=${office.busy} ...${helpFor("thread.office_use")}
         onClick=${() => press(office.use)}>${t("thread.office.use")}</button>
       <${Help} topic="thread.office_use" compact=${true} />`;
-    const change = html`<button type="button" class=${"btn" + (office.needsInfo ? "" : " secondary")} disabled=${office.busy} ...${helpFor("thread.office_change")}
+    const cards = office.server?.questions?.length > 0;      // then the main button is the one of the cards
+    const change = html`<button type="button" class=${"btn" + (office.needsInfo && !cards ? "" : " secondary")} disabled=${office.busy} ...${helpFor("thread.office_change")}
         onClick=${() => document.getElementById("thread-inbox-text")?.focus()}>${t("thread.office.change")}</button>
       <${Help} topic="thread.office_change" compact=${true} />`;
     return html`<div class="office-step-now" ref=${panel} tabindex="-1">
-      ${office.needsInfo && html`<p class="office-step-needs"><strong>${t("thread.office.needs", { app })}</strong> ${t("thread.office.needs_how")}</p>`}
+      ${office.needsInfo && html`<p class="office-step-needs"><strong>${t("thread.office.needs", { app })}</strong>
+        ${cards ? t("thread.office.needs_cards") : t("thread.office.needs_how")}</p>`}
       ${problem}
       ${asked === "discard" ? html`<${Confirm} title=${t("thread.office.discard_title")} confirmLabel=${t("thread.office.discard_yes")} keepLabel=${t("thread.office.keep")}
           danger=${true} busy=${office.busy} onConfirm=${() => press(office.discard)} onKeep=${keepIt}><p>${t("thread.office.discard_text")}</p><//>`

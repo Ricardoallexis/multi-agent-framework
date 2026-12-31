@@ -18,9 +18,10 @@ import anyio
 from ..contracts import HumanStepSubmission
 from ..document_trust import Provenance, wrap_untrusted
 from ..documents import DOCUMENT_KEY, _resolve_schema
+from ..executors.questions import normalize_questions
 from ..prompts import PromptManager
 from ..secret_gate import scan_text
-from ..tasks.envelopes import JOIN_PREFIX, SPLIT_PREFIX, text_after
+from ..tasks.envelopes import JOIN_PREFIX, SPLIT_PREFIX, _holds_secret, text_after
 from .app_draft import AppDraftServices, Click, folder_reason
 from .attempts import _human_submissions
 from .errors import ServiceError
@@ -195,6 +196,48 @@ def _answer(result: Any, *, titled: bool = True, notes_out: list[str] | None = N
 # for each note. It is plain text because the history of the run shows that field as it is.
 _NOTES_ROOM = 3600         # of the 4000 of the field: under them goes who chose an earlier version again
 _NOTES_HEAD = re.compile(r"Notes from the app(?: \((\d+) did not fit, (\d+) withheld\))?:")
+# OFA-T27: the questions go before the notes, also under a first line that only the program writes: a number, the question and its options.
+_QUESTIONS_HEAD = "Questions from the app:"
+_QUESTION = re.compile(r"\d\. .+(?:\n- .+)+")
+
+
+def _question_lines(questions: list[dict[str, Any]]) -> list[str]:
+    """A compact, plain-text copy that survives restart and is never copied with the document."""
+    return ["\n".join([f"{index}. {item['question']}",
+                       *("- " + option["label"] for option in item["options"])])
+            for index, item in enumerate(questions, 1)]
+
+
+def _questions_text(lines: list[str]) -> str:
+    return _QUESTIONS_HEAD + "\n" + "\n\n".join(lines) if lines else ""
+
+
+def _split_questions(value: str) -> tuple[list[str], str]:
+    """The questions at the start of the notes of a submission, and all that comes after them. What is told under them (who chose
+    this version, in the language of the page) has another shape, so it is never read as a part of the last one."""
+    if not value.startswith(_QUESTIONS_HEAD + "\n"):
+        return [], value
+    questions, rest = [], value[len(_QUESTIONS_HEAD) + 1:]
+    while found := _QUESTION.match(rest):
+        questions.append(found[0])
+        rest = rest[found.end():].removeprefix("\n").removeprefix("\n")
+    return questions, rest
+
+
+def read_app_questions(value: str) -> list[str]:
+    """The saved questions, one text for each. One that looks like it holds a secret is left out, with the rule of the result of
+    an app: a long name of a file is not a secret."""
+    return [question for question in _split_questions(value)[0] if not _holds_secret({"question": question})]
+
+
+def _title_of_questions(summary: str, *, titled: bool, notes_out: list[str]) -> str:
+    """What an app that only asks said in its summary: its first line is the title, and what has no place there is a note."""
+    said = summary.strip()
+    first = said.partition("\n")[0].strip()
+    title = "" if not titled else first if len(first) <= TITLE_MAX else first[:TITLE_MAX].rsplit(" ", 1)[0]
+    if said != title and (titled or said.strip(" '\"`*.:").casefold() != _NO_TITLE):
+        notes_out.append(said)
+    return title
 
 
 def _notes_text(notes: list[str], omitted: int, withheld: int) -> str:
@@ -216,7 +259,7 @@ def _whole_notes(risks: Any) -> list[str]:
     return notes
 
 
-def _app_notes(notes: list[str]) -> str:
+def _app_notes(notes: list[str], *, room: int = _NOTES_ROOM) -> str:
     """The notes to save, always whole. One that looks like a secret or does not fit is left out, and counted: nothing goes
     missing without a word."""
     kept: list[str] = []
@@ -224,7 +267,7 @@ def _app_notes(notes: list[str]) -> str:
     for note in notes:
         if scan_text("\n".join([*kept, note])):          # with the ones before: a name in one and its value in the next
             withheld += 1
-        elif len(_notes_text([*kept, note], len(notes), len(notes))) > _NOTES_ROOM:
+        elif len(_notes_text([*kept, note], len(notes), len(notes))) > room:
             omitted += 1
         else:
             kept.append(note)
@@ -234,7 +277,7 @@ def _app_notes(notes: list[str]) -> str:
 def read_app_notes(value: str) -> tuple[dict[str, Any], str] | None:
     """The notes of the app in the notes of a submission, and the same as they are saved, for a version that is chosen again.
     ``None``: there are none. Who chose a version is told under them and is never one of them. This is the only reader."""
-    head, *lines = value.split("\n")
+    head, *lines = _split_questions(value)[1].split("\n")
     found = _NOTES_HEAD.fullmatch(head)
     if found is None:
         return None
@@ -316,6 +359,9 @@ class OfficeAppStepServices:
             visible["limit"] = record["limit"]
         if record.get("effort"):
             visible["effort"] = record["effort"]
+        if (record.get("questions") and run.get("status") == "waiting_human"
+                and run.get("waiting_reason") in {"review", "approval_pending", ""} and same_wait):
+            visible["questions"] = record["questions"]
         return visible
 
     def cancel(self, run_id: str) -> None:
@@ -417,19 +463,23 @@ class OfficeAppStepServices:
                 found[place] = fields
         return found
 
-    def app_notes(self, run: Mapping[str, Any]) -> dict[tuple[str, int], tuple[dict[str, Any], str]]:
-        """What the apps said apart from their texts, by step and attempt, as ``read_app_notes`` gives it. It comes from the
-        saved submissions, so it is there after the program starts again, and with the runtime that ``result_fields`` uses."""
+    def app_notes(self, run: Mapping[str, Any]) -> dict[tuple[str, int], tuple[dict[str, Any] | None, str, list[str]]]:
+        """What the apps said apart from their texts, by step and attempt: their notes as ``read_app_notes`` gives them, the same as
+        it is saved for a version that is chosen again, and their questions (OFA-T27). It comes from the saved submissions, so it is
+        there after the program starts again, and with the runtime that ``result_fields`` uses."""
         bundle = run.get("bundle")
         if not isinstance(bundle, str) or self._services.offices.office_of(bundle) is None:
             return {}
         runtime = self._services.runs._bundle_runtimes.get(bundle)
-        found: dict[tuple[str, int], tuple[dict[str, Any], str]] = {}
+        found: dict[tuple[str, int], tuple[dict[str, Any] | None, str, list[str]]] = {}
         for step_id in {item["step_id"] for item in run.get("artifacts") or []} if runtime is not None else ():
             for attempt, saved in _human_submissions(runtime.store, run["id"], step_id).items():
-                read = read_app_notes(saved["notes"] or "") if str(saved["provider"]).startswith("app:") else None
-                if read is not None:
-                    found[(step_id, attempt)] = read
+                raw = saved["notes"] or ""
+                if str(saved["provider"]).startswith("app:"):
+                    read, questions = read_app_notes(raw), read_app_questions(raw)
+                    if read is not None or questions:
+                        again = "\n".join(part for part in (_questions_text(questions), read[1] if read else "") if part)
+                        found[(step_id, attempt)] = read[0] if read else None, again, questions
         return found
 
     async def run(self, run_id: str, *, executor_id: str, model: str | None, click: Click,
@@ -478,6 +528,12 @@ class OfficeAppStepServices:
         if raw_previous:
             data.extend(["PREVIOUS_DRAFT:", wrap_untrusted(raw_previous,
                           Provenance(kind="model_output", label="previous office step output"))])
+            saved = _human_submissions(services.runs._bundle_runtime(bundle).store, run_id, step_id).get(previous["attempt"])
+            # What is sent has a stricter rule than what is read here: one with a long name would stop the whole request.
+            prior_questions = [text for text in read_app_questions(saved["notes"] or "") if not scan_text(text)] if saved else []
+            if prior_questions:
+                data.extend(["PREVIOUS_QUESTIONS:", wrap_untrusted("\n\n".join(prior_questions),
+                              Provenance(kind="model_output", label="prior questions"))])
         payload = "\n\n".join(data)
         if not fits(data):
             return refuse("request_too_long")
@@ -514,9 +570,10 @@ class OfficeAppStepServices:
                                            run_id, state="working", executor_id=executor_id, model=selected,
                                            step_id=step_id, attempt=attempt, task_id=task_id, reason="",
                                            needs_info=False, limit=None, stopped=False, effort=chosen_effort,
+                                           questions=[],
                                            started_at=datetime.now(timezone.utc).isoformat()),
                                        is_cancelled=gone, accept_quota_warning=accept_quota_warning,
-                                       effort=chosen_effort)
+                                       effort=chosen_effort, allow_questions=True)
             selected = outcome.get("model") or selected
             if outcome["reason"] == "run_changed" or gone():
                 self._remember(run_id, state="failed", reason="run_changed",
@@ -529,11 +586,18 @@ class OfficeAppStepServices:
                              **({"limit": outcome["limit"]} if "limit" in outcome else {}), **said)
             extra_notes: list[str] = []
             parsed = _answer(outcome["result"], titled=bool(fields["title"]), notes_out=extra_notes)
+            asked = outcome["result"].get("questions") if isinstance(outcome["result"], Mapping) else None
+            questions = [dict(item, required=False) for item in normalize_questions(asked)]        # here every one can be skipped
+            question_lines = _question_lines(questions)
+            if questions and parsed == "invalid_output" and not outcome["result"].get("decisions"):
+                # It only asks. The contract takes no empty text, so the list of its questions is what it delivers.
+                parsed = (_title_of_questions(str(outcome["result"].get("summary") or ""), titled=bool(fields["title"]),
+                                              notes_out=extra_notes), "\n\n".join(question_lines))
             if isinstance(parsed, str):
                 self._remember(run_id, state="failed", reason=parsed, model=selected)
                 return _held(parsed, executor_id, selected, **said)
             title, content = parsed
-            needs_info = outcome["result"].get("verdict") in {"blocked", "failed"}
+            needs_info = bool(questions) or outcome["result"].get("verdict") in {"blocked", "failed"}
             raw = json.dumps({**({fields["title"]: title} if fields["title"] else {}), fields["content"]: content},
                              ensure_ascii=False)
             try:
@@ -550,15 +614,19 @@ class OfficeAppStepServices:
                 self._remember(run_id, state="failed", reason="run_changed")
                 return _held("run_changed", executor_id, selected, **said)
             try:
+                question_text = _questions_text(question_lines)
+                note_text = _app_notes(extra_notes + _whole_notes(outcome["result"].get("risks")),
+                                       room=_NOTES_ROOM - len(question_text) - bool(question_text))
                 services.runs.human_submit(run_id, HumanStepSubmission(
                     raw_response=raw, provider=f"app:{executor_id}", model=selected or "",
                     prompt_used=next_step["prompt"],
-                    notes=_app_notes(extra_notes + _whole_notes(outcome["result"].get("risks")))))
+                    notes="\n".join(part for part in (question_text, note_text) if part)))
             except ServiceError as exc:
                 reason = "run_changed" if exc.code == "invalid_state" else "invalid_output"
                 self._remember(run_id, state="failed", reason=reason)
                 return _held(reason, executor_id, selected, **said)
-            self._remember(run_id, state="delivered", reason="", model=selected, needs_info=needs_info)
+            self._remember(run_id, state="delivered", reason="", model=selected, needs_info=needs_info,
+                           questions=questions)
             return {**_held("", executor_id, selected, **said), "needs_info": needs_info,
                     "run": services.runs.get(run_id)}
         finally:

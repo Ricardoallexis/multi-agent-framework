@@ -148,7 +148,9 @@ export function chatItems(entries, view) {
       const version = (seen.get(entry.step_id) || 0) + 1;
       seen.set(entry.step_id, version);
       items.push({ type: "text", key, entry, title: text.title, content: text.content, shown: shownContent(text.content, text.title),
-        appNotes: entry.app_notes || null, data: text.data, version: many.get(entry.step_id) > 1 ? version : 0 });
+        appNotes: entry.app_notes || null, appQuestions: entry.app_questions || [],
+        questionsOnly: Boolean(entry.app_questions?.length) && text.content === entry.app_questions.join("\n\n"), data: text.data,
+        version: many.get(entry.step_id) > 1 ? version : 0 });
     } else if (entry.kind === "waiting" && (entry.reason === "execute_step" || (TEXT_REVIEWS.includes(entry.reason) && text)
       || (REVIEW_REASONS.includes(entry.reason) && !entry.decision))) continue;   // a review that was decided asks for nothing
     else if (entry.kind === "final" && entry.status === "completed" && (endsInText || !view)) continue;

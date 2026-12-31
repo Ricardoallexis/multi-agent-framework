@@ -105,7 +105,8 @@ class AppDraftServices:
                   timeout_seconds: int = TIMEOUT_SECONDS,
                   on_task_created: Callable[[str], None] | None = None,
                   is_cancelled: Callable[[], bool] | None = None,
-                  accept_quota_warning: bool = False, effort: str | None = None) -> dict[str, Any]:
+                  accept_quota_warning: bool = False, effort: str | None = None,
+                  allow_questions: bool = False) -> dict[str, Any]:
         """Spend the click, then store context, create one task, and retire it in all outcomes.
 
         ``accept_quota_warning``: the person chose to start this once with little quota. It is part of what the click covers."""
@@ -115,16 +116,17 @@ class AppDraftServices:
         async with click(fields):
             return await anyio.to_thread.run_sync(lambda: self._one(
                 executor_id, model, payload, objective, title, group_prefix, timeout_for(effort, timeout_seconds),
-                on_task_created, is_cancelled, accept_quota_warning, effort))
+                on_task_created, is_cancelled, accept_quota_warning, effort, allow_questions))
 
     def _one(self, executor_id: str, model: str | None, payload: str,
              objective: str, title: str, group_prefix: str, timeout_seconds: int,
              on_task_created: Callable[[str], None] | None,
              is_cancelled: Callable[[], bool] | None,
-             accept_quota_warning: bool = False, effort: str | None = None) -> dict[str, Any]:
+             accept_quota_warning: bool = False, effort: str | None = None,
+             allow_questions: bool = False) -> dict[str, Any]:
         services = self._services
         ref = uuid4().hex
-        group_id, task_id = group_prefix + ref, "app-draft-" + ref
+        group_id, task_id = group_prefix + ref, ("office-app-" if allow_questions else "app-draft-") + ref
         encoded = payload.encode("utf-8")
         blob = services.envelopes.put_blob(encoded, actor=ACTOR, media_type="text/plain")
         services.tasks.create_group(group_id, title, actor=ACTOR, authorized=True)

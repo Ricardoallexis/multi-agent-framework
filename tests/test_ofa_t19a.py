@@ -1118,8 +1118,9 @@ def test_the_follow_up_draft_names_the_office_only_when_there_is_one():
 def test_the_help_of_a_change_does_not_promise_an_app_for_a_text_of_the_person():
     english = (JS / "help-text-runs.js").read_text(encoding="utf-8").split('"thread.office_change": {')[1].split("}")[0]
     spanish = (STATIC_DIR / "i18n" / "es" / "runs.js").read_text(encoding="utf-8").split('"help.thread.office_change": {')[1].split("}")[0]
-    assert "If an app wrote the text, it prepares another version when you send it." in english
-    assert "Si el texto lo hizo una app, ella prepara otra versión cuando lo mandas." in spanish
+    assert "If an app wrote the text, it prepares another version when you send it and uses its usage limit again." in english
+    assert "Si el texto lo hizo una app, ella prepara otra versión cuando lo mandas y usa su cupo otra vez." in spanish
+    assert english.count("usage limit") == spanish.count("cupo") == 1          # said only of a text that an app wrote
 
 
 def test_the_new_files_are_text_only_and_loaded_by_the_page():

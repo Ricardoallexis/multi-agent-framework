@@ -262,8 +262,10 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
         if entry is not None:
             entries.append({"seq": seq, "ts": ts, **_clean(entry)})
             if entry["kind"] == "step" and (step_id, payload.get("attempt")) in app_notes:
-                notes, saved = app_notes[(step_id, payload["attempt"])]
+                notes, saved, questions = app_notes[(step_id, payload["attempt"])]
                 entries[-1].update(app_notes=notes, app_notes_raw=saved)     # after _clean, which would cut them
+                if questions:
+                    entries[-1]["app_questions"] = questions
             if entry["kind"] == "waiting":
                 latest_wait = entries[-1]
     if run["status"] == "waiting_human":

@@ -10,6 +10,7 @@ from typing import Any
 
 
 _GUI_TASK = re.compile(r"gui-executor-[0-9a-f]{32}\Z")
+_OFFICE_TASK = re.compile(r"office-app-[0-9a-f]{32}\Z")
 _QUESTION_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{0,63}\Z")
 _MAX_QUESTIONS = 4
 _MAX_OPTIONS = 4
@@ -20,7 +21,7 @@ _LABEL_LIMIT = 60
 _DETAIL_LIMIT = 160
 
 QUESTION_INSTRUCTION = (
-    "For this GUI chat task only, you may add optional result field questions: up to 4 objects with "
+    "For this task only, you may add optional result field questions: up to 4 objects with "
     "id, header (at most 30 characters), question (at most 200 characters), options (2 to 4 objects "
     "with label at most 60 and description at most 160 characters), optional recommended (zero-based "
     "option position), why (at most 160 characters), and optional required (defaults to false). "
@@ -34,8 +35,8 @@ QUESTION_INSTRUCTION = (
 
 
 def is_gui_chat_task(task_id: str) -> bool:
-    """Only a launch from the chat may return question cards."""
-    return bool(_GUI_TASK.fullmatch(task_id))
+    """Only a chat launch or an explicitly enabled office step may return questions."""
+    return bool(_GUI_TASK.fullmatch(task_id) or _OFFICE_TASK.fullmatch(task_id))
 
 
 def _clean(value: Any) -> str:

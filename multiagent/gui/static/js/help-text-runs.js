@@ -526,7 +526,12 @@ export const HELP = {
   "thread.office_change": {
     "title": "Ask for a change",
     "hint": "Go to the box at the bottom to say what to change.",
-    "more": ["If an app wrote the text, it prepares another version when you send it.", "The versions before it stay in the conversation."]
+    "more": ["If an app wrote the text, it prepares another version when you send it and uses its usage limit again.", "The versions before it stay in the conversation."]
+  },
+  "thread.office_questions": {
+    "title": "Answer the app's questions",
+    "hint": "Choose an option, write another answer, or skip each question.",
+    "more": ["Sending asks for another version and uses the app's usage limit again.", "Your answers stay here if the change cannot be sent."]
   },
   "thread.office_discard": {
     "title": "Discard the text",
