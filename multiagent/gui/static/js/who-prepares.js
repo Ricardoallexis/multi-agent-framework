@@ -27,16 +27,17 @@ export function useWhoPrepares(chooser, token) {
 }
 
 // USO-T20: what an option of a list of models says after its name, and whether it is off: a model without quota, until it comes back.
+// MOD-T11: or the chosen one that is no longer in the app, which only the line of the button explains.
 export const spentNote = (view, model) => (view.spent[model] ? " · " + view.spent[model] : "");
-export const isSpent = (view, model) => Boolean(view.spent[model]);
+export const isOff = (view, model) => Boolean(view.spent[model]) || (view.gone && model === view.model);
 
 // `who` is whoView() of the state. `scope` tells apart two choosers of one screen.
 export function WhoPicker({ who, id, scope, disabled = false, help, onChoose, onModel, onEffort, onRetry }) {
   const select = who.models.length > 0 && html`<div class="offices-create-model">
     <label for=${id + "-model-" + scope}>${t("ext.offices.create.who.app_model", { app: who.app })}</label>
     <select id=${id + "-model-" + scope} value=${who.model} ...${help.model} onChange=${(event) => onModel(event.target.value)}>
-      ${(who.own || who.needsModel) && html`<option value="" disabled=${isSpent(who, "")} selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(who, "")}</option>`}
-      ${who.models.map((model) => html`<option key=${model} value=${model} disabled=${isSpent(who, model)} selected=${model === who.model}>${modelLabel(model)}${spentNote(who, model)}</option>`)}
+      ${(who.own || who.needsModel) && html`<option value="" disabled=${isOff(who, "")} selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(who, "")}</option>`}
+      ${who.models.map((model) => html`<option key=${model} value=${model} disabled=${isOff(who, model)} selected=${model === who.model}>${modelLabel(model)}${spentNote(who, model)}</option>`)}
     </select>
     ${help.modelMark}
   </div>`;
@@ -55,7 +56,7 @@ export function WhoPicker({ who, id, scope, disabled = false, help, onChoose, on
       <span><span class="offices-create-choice-name">${row.label}</span>${row.note && html` <small class="muted">· ${row.note}</small>`}</span>
     </label>`)}</div>`}
     ${!who.reading && who.someOff && html`<div><a class="acp-consent-link" href=${APPS_HREF}>${who.none ? t("ext.offices.xa.apps_link") : t("ext.offices.create.who.fix")}</a></div>`}
-    ${select && (who.needsModel ? select : html`<details class="offices-create-more" open=${isSpent(who, who.model) || undefined}>
+    ${select && (who.needsModel ? select : html`<details class="offices-create-more" open=${isOff(who, who.model) || undefined}>
       <summary>${t("ext.offices.create.who.more")}</summary>
       ${select}
     </details>`)}

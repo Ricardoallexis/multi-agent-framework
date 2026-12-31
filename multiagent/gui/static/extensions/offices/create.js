@@ -22,7 +22,7 @@ import { officeHref } from "../../js/route.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";
 import { APP_SLOW_MS } from "../../js/who-prepares-model.js";
-import { WhoPicker, isSpent, spentNote } from "../../js/who-prepares.js";
+import { WhoPicker, isOff, spentNote } from "../../js/who-prepares.js";
 import {
   CORRECTION_MAX, EDIT_FIELDS, EDIT_LABELS, MODEL_CHOICE, TEXT_MAX, chosen, cloudView, createOfficeDraft, draftView, editError, errorText, hasAdvice, lostView,
   mainAction, noticeView, privateAsked, privateReasons, reviewerView, tooLongText, turnView, whoView,
@@ -415,8 +415,8 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
         <label for="offices-create-review-model">${t("ext.offices.create.who.app_model", { app: reviewer.current.label })}</label>
         <select id="offices-create-review-model" value=${reviewer.model} disabled=${waiting} ...${helpFor("offices.create_review", { scope: "model" })}
           onChange=${(event) => officeDraft.chooseReviewerModel(event.target.value)}>
-          ${(reviewer.own || reviewer.current.needsModel) && html`<option value="" disabled=${isSpent(reviewer, "")}>${t(reviewer.current.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(reviewer, "")}</option>`}
-          ${reviewer.models.map((model) => html`<option key=${model} value=${model} disabled=${isSpent(reviewer, model)}>${modelLabel(model)}${spentNote(reviewer, model)}</option>`)}
+          ${(reviewer.own || reviewer.current.needsModel) && html`<option value="" disabled=${isOff(reviewer, "")}>${t(reviewer.current.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(reviewer, "")}</option>`}
+          ${reviewer.models.map((model) => html`<option key=${model} value=${model} disabled=${isOff(reviewer, model)}>${modelLabel(model)}${spentNote(reviewer, model)}</option>`)}
         </select>
         <${Help} topic="offices.create_review" compact=${true} scope="model" />
       </div>`}

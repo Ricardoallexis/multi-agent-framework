@@ -131,6 +131,26 @@ def test_settle_and_pick_follow_the_one_saved_level():
     assert out["typedModel"] == {"model": "custom-v2", "effort": "max", "level": "", "done": False}
 
 
+def test_a_model_that_is_gone_sends_no_level_and_the_next_one_takes_the_saved_level():      # MOD-T11
+    out = model_script(r"""
+      setLanguage("en");
+      const codex = {executorId:"codex_cli", models:["gpt-small"], efforts:["low","medium","high","max"], modelRetired:["gpt-old"],
+        modelStates:{"gpt-small":"checked"}, selected:{executorId:"codex_cli",model:"gpt-old",effort:"max"}, wanted:"high", available:true};
+      const agy = (models) => ({executorId:"antigravity_cli", models, variants:[...new Set(models.map((name) => name.replace(/-(low|high)$/, "")))].map((base) =>
+        ({base, efforts:["low","high"].filter((level) => models.includes(base + "-" + level))})),
+        selected:{executorId:"antigravity_cli",model:"gemini-4-argon-high",effort:""}, wanted:"high", available:true});
+      const panel = m.executorPanel(codex), none = agy(["claude-opus-5-low"]), one = agy(["claude-opus-5-low","gemini-4-argon-low"]);
+      console.log(JSON.stringify({chosen:m.settleChoice(codex), levels:panel.efforts, note:panel.note, level:m.pickExecutorChoice(codex,"effort","high"),
+        next:m.pickExecutorChoice(codex,"model","gpt-small"), agyNone:m.settleChoice(none), agyOne:m.settleChoice(one), gone:[m.executorPanel(none).gone, m.executorPanel(one).gone]}));
+    """)
+    assert out["chosen"] == {"model": "gpt-old", "effort": "", "base": "gpt-old", "level": ""}
+    assert out["levels"] == [] and out["note"] == "" and out["level"] is None
+    assert out["next"] == {"model": "gpt-small", "effort": "high", "level": "", "done": False}
+    assert out["agyNone"] == {"model": "gemini-4-argon-high", "effort": "", "base": "gemini-4-argon", "level": "high"}      # none of its levels is left
+    assert out["agyOne"] == {"model": "gemini-4-argon-low", "effort": "", "base": "gemini-4-argon", "level": "low"}        # only that level is gone
+    assert out["gone"] == ["gemini-4-argon is no longer in Antigravity. Choose another one.", ""]
+
+
 def test_new_chat_menu_saves_launches_fits_and_reads_another_window():
     apps = '[{id:"claude_cli",enabled:true,available:true},{id:"codex_cli",enabled:true,available:true},{id:"copilot_cli",enabled:true,available:true}]'
     options = '[{executor_id:"claude_cli",available:true,models:["opus"],efforts:["low","medium","high"]},' \

@@ -86,10 +86,10 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
       <label for="ns-who-model">${t("new_session.office_who_app_model", { app: chosen.label })}</label>
       <select id="ns-who-model" value=${app.base} disabled=${disabled || !chosen.usable} ...${helpFor("chat.office", { scope: "office-who" })}
         onChange=${(event) => onModel(event.target.value)}>
-        ${app.panel.models.map((item) => html`<option key=${item.value} value=${item.value} disabled=${Boolean(item.spent)}>${item.value ? modelLabel(item.value) : item.label}${item.spent ? " · " + item.spent : ""}</option>`)}
+        ${app.panel.models.map((item) => html`<option key=${item.value} value=${item.value} disabled=${Boolean(item.spent || item.gone)}>${item.value ? modelLabel(item.value) : item.label}${item.spent ? " · " + item.spent : ""}</option>`)}
       </select></div>`}
     ${app?.spent && chosen.usable && html`<p class="ns-auto-note" role="status">${app.spent}</p>`}
-    ${app && chosen.usable && html`<${EffortControl} id="ns-who-effort" efforts=${app.panel.efforts} note=${app.panel.note} disabled=${disabled}
+    ${app && chosen.usable && !app.panel.gone && html`<${EffortControl} id="ns-who-effort" efforts=${app.panel.efforts} note=${app.panel.note} disabled=${disabled}
       help=${helpFor("chat.office", { scope: "office-who" })} onChoose=${onEffort} />`}
     ${auto && who?.id === MODEL_ROW && html`<div class="ns-who-auto">
       <div class="ns-auto-switch-row"><div><strong>${t("model_picker.auto")}</strong><small>${t("model_picker.auto_description")}</small></div>

@@ -21,6 +21,7 @@ export default {
   "new_session.own_model_no_quota": "puede estar sin cuota",
   "new_session.model_spent": "{model}: {state}.",
   "new_session.model_spent_choose": "Elige uno con cuota: {models}.",
+  "new_session.model_retired": "{model} ya no está en {app}. Elige otro.",
   "new_session.secret_review_notice": "Este mensaje lleva algo con forma de secreto: apruébalo en «Aprobaciones».",
   "new_session.no_office": "Ninguna",
   "new_session.privacy_normal": "Normal",

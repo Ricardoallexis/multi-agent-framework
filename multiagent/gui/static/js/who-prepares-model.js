@@ -62,13 +62,14 @@ export function choiceRows(options, inUse = null) {
 // `models` are the names to choose from, `own` whether it can also work with its usual one, `model` the one in view ("" for that one, or
 // while the app waits for a name), and `choice` ({ model, effort }) what is sent, or null while a name is missing.
 // USO-T20: `spent` has the reason of each model without quota ({ model: "no usage left · …" }). When it is the one in view it stays in view,
-// nothing is sent (`choice` is null) and `why` says which ones do have.
+// nothing is sent (`choice` is null) and `why` says which ones do have. MOD-T11: the same for a model that is no longer in the app: it is
+// the last of `models`, `gone` says it is that one and `why` is its sentence.
 export function appPart(row, picked, wanted) {
   const { base, model, effort, panel, spent } = appChoice(row, picked, wanted);
   const named = panel.models.map((item) => item.value).filter(Boolean);
-  const missing = row.needsModel && !row.models.includes(picked);
+  const missing = row.needsModel && !row.models.includes(picked) && !panel.gone;
   return { models: named, own: named.length < panel.models.length, model: missing ? "" : base, missing, efforts: missing ? [] : panel.efforts, note: missing ? "" : panel.note,
-    spent: Object.fromEntries(panel.models.filter((item) => item.spent).map((item) => [item.value, item.spent])), why: missing ? "" : spent,
+    spent: Object.fromEntries(panel.models.filter((item) => item.spent).map((item) => [item.value, item.spent])), why: missing ? "" : spent, gone: Boolean(panel.gone),
     choice: missing || spent ? null : { model, ...(effort ? { effort } : {}) } };
 }
 
@@ -109,8 +110,8 @@ export function whoView(state) {
     someOff: rows.some((item) => !item.usable),
     app: isApp ? row.label : "",
     name: row ? row.label : "",
-    models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", spent: part ? part.spent : {},
-    effort: part && !part.missing ? { efforts: part.efforts, note: part.note } : null,
+    models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", spent: part ? part.spent : {}, gone: Boolean(part && part.gone),
+    effort: part && !part.missing && !part.gone ? { efforts: part.efforts, note: part.note } : null,
     needsModel,
     hint: reading || none || chosen(state) ? "" : part && part.why ? part.why : needsModel ? t("ext.offices.create.who.model_needed", { app: row.label }) : off + t("ext.offices.create.who.choose"),
   };

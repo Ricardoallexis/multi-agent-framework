@@ -46,7 +46,7 @@ export function reviewerView(state) {
   const part = current ? appPart(current, state.reviewerModel, state.effort) : null;
   const needsModel = Boolean(part && part.missing);
   return { rows, current, models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", spent: part ? part.spent : {}, choice: part && part.choice,
-    effort: part && !part.missing ? { efforts: part.efforts, note: part.note } : null,
+    gone: Boolean(part && part.gone), effort: part && !part.missing && !part.gone ? { efforts: part.efforts, note: part.note } : null,
     none: !rows.some((row) => row.usable), ready: Boolean(part && part.choice),
     note: !current ? t("ext.offices.create.review.choose") : part.why ? part.why
       : t(needsModel ? "ext.offices.create.who.model_needed" : "ext.offices.create.review.note", { app: current.label }) };

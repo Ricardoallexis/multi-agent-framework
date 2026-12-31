@@ -143,6 +143,8 @@ def test_the_model_is_pure_and_matching_is_deterministic_with_no_dead_hooks():
         'import { compactTokens } from "./subagents-text.js";',     # GUI5-T39a: text only (checked below)
         'import { currentLanguage, t } from "./i18n.js";',
         'import { readableName } from "./readable-name.js";',        # UX-T25: pure as well (test_ux_t25.py)
+        'import { appName } from "./app-names.js";',                 # MOD-T11: the names of the sentence of a model that is gone, pure as well
+        'import { modelLabel } from "./model-picker-model.js";   // MOD-T11: a cycle that is only used when a function is called',
     ]
     tokens_text = source("subagents-text.js")                       # GUI5-T39a: «18.5 k tokens» touches no page or network
     for forbidden in ("fetch(", "apiPost", "apiGet", "document.", "window.", "localStorage"):

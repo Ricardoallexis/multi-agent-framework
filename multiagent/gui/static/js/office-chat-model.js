@@ -254,13 +254,15 @@ export const whoOf = (row) => ({ id: row.id, model: row.needsModel ? row.models[
 // level the person chose for everything, or the nearest one that model has. `row`: { id, models, needsModel, option }, with `option` its row of
 // GET /composer/options. { model, effort } is what is sent, { base, level } what is shown and `panel` the models and the levels to choose from.
 // USO-T20: `spent` says that the chosen model has no quota and which ones do; "" when it can work. The choice stays as the person left it.
+// MOD-T11: or that it is no longer in the app (`panel.gone`), by the one rule of new-session-model.js. As in the chat, a chosen name that
+// is in no list stays too, when the app takes the names a person types.
 export function appChoice(row, model = "", wanted = DEFAULT_EFFORT) {
   const option = row.option || {};
   const ctx = { executorId: row.id, models: row.models, variants: row.id === "antigravity_cli" ? groupAgyModels(row.models) : [], wanted,
     efforts: option.efforts || [], modelEfforts: option.model_efforts, effortStates: option.effort_states, effortRefused: option.effort_refused,
-    modelQuota: option.model_quota, available: true, ownDefault: !row.needsModel, selected: { executorId: row.id, model, effort: "" } };
+    modelStates: option.model_states, modelQuota: option.model_quota, modelRetired: option.model_retired, modelRefused: option.model_refused, available: true, ownDefault: !row.needsModel, selected: { executorId: row.id, model, effort: "" } };
   const panel = executorPanel(ctx);
-  return { ...settleChoice(ctx), panel, spent: spentChoiceText(panel) };
+  return { ...settleChoice(ctx), panel, spent: panel.gone || spentChoiceText(panel) };
 }
 
 // USO-T20: the quota shown beside an app of the menu: the first window that counts for the model it would work with.

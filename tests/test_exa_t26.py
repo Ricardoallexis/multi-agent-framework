@@ -152,11 +152,12 @@ def test_the_choice_of_an_app_with_a_list_and_its_own_model():
         selected: { executorId: "claude_cli", model, effort: "" }, ...extra });
       console.log(JSON.stringify({
         own: [m.usableModel(ctx(""), ""), m.executorChoiceParts(ctx(""))], one: [m.usableModel(ctx("opus"), "opus"), m.pickExecutorChoice(ctx("opus"), "model", "")],
-        gone: m.executorChoiceParts(ctx("old-model")), closed: m.usableModel(ctx("", { ownDefault: false }), ""),
+        gone: m.executorChoiceParts(ctx("old-model")), retired: m.executorChoiceParts(ctx("old-model", { modelRetired: ["old-model"] })), closed: m.usableModel(ctx("", { ownDefault: false }), ""),
         off: m.usableModel(ctx("", { available: false }), ""),
       }));
     """)
     assert out["own"] == [True, ["App's default"]] and out["one"] == [True, {"model": "", "effort": "", "level": "", "done": True}]
+    assert out["retired"] == ["old-model"]      # MOD-T11: it stays chosen, never changed for the app's own
     assert out["gone"] == ["App's default"] and out["closed"] is False and out["off"] is False
 
 

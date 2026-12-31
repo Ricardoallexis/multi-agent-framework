@@ -50,6 +50,7 @@ import {
   chainConfirmSummary,   // GUI5-T56
   chainReadingText, chainRoundText, connectionPaused, idleReviewer, quotaWindowLines,   // GUI5-T70
   modelSpentText, quotaWarningText, rowForModel, withAppQuota,   // USO-T20
+  goneForRow, goneModelText,   // MOD-T11
   recipeChoices,   // EXA-T21c
   TRACK_FINAL_STATES, TRACK_POLL_MS, TRACK_TICK_MS, elapsedClock, executorTrackLine, launchTaskId, newLaunchRef, trackStart, cutReceipt,   // GUI5-T39a
   chainAttemptState,   // GUI5-T60
@@ -2469,7 +2470,8 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
   const panelRef = useRef(null);
   const effortRef = useRef(null);
   const panelRow = order.find((row) => row.id === panelId && row.openable) || null;
-  const chosenRow = order.find((row) => row.id === selectedId && row.openable) || null;   // UX-T33: the effort is always of this one
+  // UX-T33: the effort is always of this one. MOD-T11: a model that is gone has none.
+  const chosenRow = order.find((row) => row.id === selectedId && row.openable && !row.panel.gone) || null;
   const tabId = panelRow?.id || order[0]?.id;
   const rowNodes = () => elementsIn(listRef.current, (node) => Boolean(node.getAttribute("data-executor")));
 
@@ -2558,9 +2560,9 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
 
   const choice = (item) => html`<label key=${item.value || "app-default"} class="ns-executor-choice">
     <input type="radio" name="ns-executor-model-choice" data-kind="model" data-value=${item.value}
-      checked=${item.checked} disabled=${busy || Boolean(item.spent)} ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => choose("model", item.value)} />
+      checked=${item.checked} disabled=${busy || Boolean(item.spent || item.gone)} ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${() => choose("model", item.value)} />
     <span>${displayKnownModel(item.label)}</span>${!item.value && html`<small>${t("new_session.app_model_help")}</small>`}
-    ${item.spent && html`<small class="ns-model-off">${item.spent}</small>`}
+    ${(item.spent || item.gone) && html`<small class="ns-model-off">${item.spent || item.gone}</small>`}
   </label>`;
   const modelView = panelModels(panelRow?.panel.models);   // EXA-T20d: the models the app confirmed, and the ones it has not
   const refusedLevels = chosenRow?.panel.refused || [];
@@ -2568,7 +2570,7 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
   // the same as a click on a radio: the panel's pick returns null for a bad shape or a model the app refused in this version.
   const [other, setOther] = useState("");
   const otherName = other.trim();
-  const otherRefused = Boolean(panelRow?.panel.other) && otherName !== "" && (panelRow.panel.refusedModels || []).includes(otherName);
+  const otherGone = panelRow?.panel.other && otherName ? panelRow.goneOf(otherName) : "";   // MOD-T11: retired, or refused
   const otherReady = Boolean(panelRow?.panel.other) && !busy && Boolean(panelRow.pick("model", otherName));
   const useOther = () => { if (otherReady) { choose("model", otherName); setOther(""); } };
   const otherKeys = (event) => {
@@ -2597,7 +2599,7 @@ function ExecutorMenu({ rows, selectedId, busy, active, close, onChoose, status,
           onInput=${(event) => setOther(event.currentTarget.value)} onKeyDown=${otherKeys} />
         <button type="button" class="btn secondary ns-executor-other-use" disabled=${!otherReady}
           ...${helpFor("chat.executor_launch", { scope: "picker" })} onClick=${useOther}>${t("new_session.other_model_use")}</button>
-        ${otherRefused && html`<p class="ns-picker-refused-model" role="status">${t("new_session.model_refused_note", { app: panelRow.label, model: otherName })}</p>`}
+        ${otherGone && html`<p class="ns-picker-refused-model" role="status">${otherGone}</p>`}
       </div>`}
       ${panelRow.quotaLines.map((line) => html`<span class="muted small" key=${line}>${line}</span>`)}
       ${panelRow.agyNotice && html`<span class="ns-picker-notice">${panelRow.agyNotice}</span>`}
@@ -3040,6 +3042,11 @@ function SingleExecutorSession({
   // by the rule of the lists; while they do not say where this chat comes from, the page uses what it remembers, or the chat's own title.
   const firstTitle = (incoming ? conversationLinks(links, linkedId)[0]?.old_title : conversationTitleOf(linkedId || reopenId)) || "";
   useEffect(() => { if (incoming) rememberConversationTitle(linkedId, firstTitle); }, [linkedId, incoming === null, firstTitle]);
+  // MOD-T11: an app that did not take the message may not have that model any more: its list is read again, once for each failed try of
+  // this screen. The app's own answer stays where it is.
+  const failedTry = run && launched && (tracking.data?.task?.attempts || [])[attemptCount - 1]?.failure_kind ? attemptCount : 0;
+  useEffect(() => { if (failedTry) readChoices(); }, [failedTry]);
+  const rereadRefused = (failure) => { if (failure.details?.reason === "model_not_supported") readChoices(); };
 
   const drawSwitch = (card) => { switchNow.current = card; setSwitchCard(card); };
   const patchSwitch = (change) => { if (switchNow.current) drawSwitch({ ...switchNow.current, ...change }); };
@@ -3127,8 +3134,10 @@ function SingleExecutorSession({
       || { id: folderId, name: "", path: "", available: false, unknown: !listed, removed: Boolean(listed) };
     if (connectionRead.status === "fulfilled") setSwitchConnections(connectionRead.value);
     const rows = (connectionRead.status === "fulfilled" ? connectionRead.value : appsRead)?.connections || [];
-    drawSwitch(joinSwitchRead(switchNow.current, { context, folder: place, error: failed, appsUnread: connectionRead.status !== "fulfilled",
-      connection: rowForModel(rows.find((item) => item.id === target.id) || null, target.model) }));
+    const app = rowForModel(rows.find((item) => item.id === target.id) || null, target.model);
+    const gone = goneForRow(app, target.model);    // MOD-T11: the card says it and sends nothing; the text stays in it
+    drawSwitch(joinSwitchRead(switchNow.current, { context, folder: place, error: [failed, gone].filter(Boolean).join(" "),
+      appsUnread: connectionRead.status !== "fulfilled", connection: gone ? { ...app, enabled: false } : app }));
   }
 
   // A choice of the menu sends nothing: it opens the card. UX-T33: a model brings the level the person chose, or its nearest one.
@@ -3272,6 +3281,7 @@ function SingleExecutorSession({
       if (nameUsed) switchRetry.current = null;
       else if (error.cut && error !== retry?.error) switchRetry.current = { ref, app, task: body.task, linked: !pending.separate, error };
       if (leftChat.current) return false;
+      rereadRefused(error);
       setCutPending(null);
       if (error.details?.limit) setLimitNotice(buildLimitNotice(error.details.limit, quotaRows));
       const ofChat = error.ofLink || pending.separate;           // what the old chat refuses comes with the link or with the launch
@@ -3322,6 +3332,7 @@ function SingleExecutorSession({
     modelEfforts: option?.model_efforts || {}, wanted: running?.executorId === id ? "" : wantedEffort,
     effortStates: option?.effort_states || {}, effortRefused: option?.effort_refused || {},
     modelStates: option?.model_states || {}, modelRefused: option?.model_refused || [], available: option?.available === true, ownDefault: option?.own_model === true,
+    modelRetired: option?.model_retired || [], label: option?.label || "",   // MOD-T11: only a recipe brings its name
     modelQuota: option?.model_quota || null,   // USO-T20
     variants: id === "antigravity_cli" ? groupAgyModels(option?.models || []) : [], selected: current });
   // UX-T33: the levels of the model of the card. The one it has is the card's own, and what it says is about the one the person chose.
@@ -3340,13 +3351,23 @@ function SingleExecutorSession({
   // models is read a moment after the one of the app, and until then nothing is sent either.
   const selectedConnection = rowForModel(appConnection, launchModel);
   const quotaUnread = (row) => Boolean(row) && !row.model_quota && composer.readFor !== connections && tellsModelsApart({ connections: [row] });
+  // A follow-up the server saved but could not start (a refused resume the page no longer remembers after a reload): the
+  // task waits in «needs_changes» with the person's last turn. The text is in the chat; the person may go on in a new session.
+  const waitingTurns = followUpTurns(tracking.data?.turns);
+  const waitingText = launched && taskState === "needs_changes" && !busy && waitingTurns?.length > 1
+    && waitingTurns[waitingTurns.length - 1].role === "user"
+    && !chainRoundText(waitingTurns[waitingTurns.length - 1].text) ? waitingTurns[waitingTurns.length - 1].text : "";   // GUI5-T71: the request of a round is the review's own, not a message to send again
+  // MOD-T11: a chat opened from its address has no list of apps, so its app is read before that text can be sent again.
+  const waitingKey = waitingText && !connections ? launched.task_id + ":waits" : "";
   const factsAppId = (launched && chatRequest?.executor_id) || executorId;
-  const factsRow = !launched ? appConnection : connections ? pageRow(factsAppId) : followFacts?.key === followKey ? followFacts.connection : undefined;
+  const factsRow = !launched ? appConnection : connections ? pageRow(factsAppId) : followFacts?.key === (waitingKey || followKey) ? followFacts.connection : undefined;
   const factsModel = running ? running.model : launchModel;
-  const factsOption = () => ({ models: Object.keys(factsRow.model_quota || {}).filter(Boolean),      // a chat opened from its address has no list of apps
+  const factsOption = () => ({ models: factsRow.offered_models || Object.keys(factsRow.model_quota || {}).filter(Boolean),      // a chat opened from its address has no list of apps
+    model_retired: factsRow.model_retired, model_refused: factsRow.model_refused,
     ...composer.options.find((item) => item.executor_id === factsAppId), model_quota: factsRow.model_quota });
-  const noQuota = !factsRow || factsRow.available === false ? ""
-    : spentText(launched ? contextOf(factsAppId, factsOption()) : boxContext, rowForModel(factsRow, factsModel));
+  const factsContext = !factsRow || factsRow.available === false ? null : launched ? contextOf(factsAppId, factsOption()) : boxContext;
+  const goneText = factsContext ? executorPanel(factsContext).gone : "";   // MOD-T11: it goes the same way as a model without quota
+  const noQuota = goneText || (factsContext ? spentText(factsContext, rowForModel(factsRow, factsModel)) : "");
   const choiceReady = Boolean(selectedAvailable && (models.includes(model) || usableModel(boxContext, model)) && !folderBlocked)
     && !(noQuota && !launched) && !quotaUnread(appConnection);
   const canReview = Boolean((ready ? sentTask : task).trim() && choiceReady && !busy);   // GUI5-T38: once sent, the bubble's text
@@ -3359,12 +3380,6 @@ function SingleExecutorSession({
   const factsFolder = !launched ? folder : !taskFolderId ? null : folder?.id === taskFolderId ? folder : factsRead ? followFacts.folder : undefined;
   const factsConnection = launched && connections && quotaUnread(factsRow) ? undefined : rowForModel(factsRow, factsModel);
   const confirmReasons = launchConfirmReasons({ folder: factsFolder, connection: factsConnection, choice: launched ? null : selected });
-  // A follow-up the server saved but could not start (a refused resume the page no longer remembers after a reload): the
-  // task waits in «needs_changes» with the person's last turn. The text is in the chat; the person may go on in a new session.
-  const waitingTurns = followUpTurns(tracking.data?.turns);
-  const waitingText = launched && taskState === "needs_changes" && !busy && waitingTurns?.length > 1
-    && waitingTurns[waitingTurns.length - 1].role === "user"
-    && !chainRoundText(waitingTurns[waitingTurns.length - 1].text) ? waitingTurns[waitingTurns.length - 1].text : "";   // GUI5-T71: the request of a round is the review's own, not a message to send again
   const liveIssue = resumeIssue && (!questionBatch.key || questionBatch.key === resumeIssue.answer) ? resumeIssue : null;   // GUI5-T80: another window may have gone on
   const resumeShown = liveIssue || (waitingText ? { reason: "", text: waitingText } : null);
   // GUI5-T72: a review stopped after it gave the work back to its author for a round, and that step did not start: the request
@@ -3375,6 +3390,7 @@ function SingleExecutorSession({
   const canFollow = Boolean(launched) && taskState === "submitted" && !busy && !ready && followDraft === null && !resumeShown
     && Boolean(followKey) && factsFolder !== undefined && factsConnection !== undefined;   // UX-T16b: only a finished chat takes a follow-up
   useEffect(() => { if (canFollow && questionWait.current) settleWait(sendQuestion(questionWait.current.message)); }, [canFollow]);   // GUI5-T80
+  useEffect(() => { if (waitingKey) readFollowFacts(waitingKey, setFollowFacts); }, [waitingKey, token]);   // MOD-T11
 
   const updateTask = (value) => {
     onTaskChange(value);
@@ -3552,6 +3568,7 @@ function SingleExecutorSession({
         if (!unused) retryLaunch.current = null;
       }
       setLaunchError(err);
+      rereadRefused(err);
       if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, quotaRows));
       setRun(null);                                  // GUI5-T39a: a refused launch takes the app's bubble away
       setTracking({ data: null, error: null });
@@ -3650,6 +3667,7 @@ function SingleExecutorSession({
         else if (err.code === "follow_up_not_ready") setFollowNotice("follow_up_not_ready");
         else {
           setLaunchError(err);
+          rereadRefused(err);
           if (err.details?.limit) setLimitNotice(buildLimitNotice(err.details.limit, quotaRows));
         }
         announced.current = { id: taskId, state: beforeData?.task?.state ?? null };
@@ -3715,6 +3733,8 @@ function SingleExecutorSession({
       const joined = app.value ? await joinChoices({ connections: [app.value] }, token) : null;   // USO-T20: the quota of its model
       if (statusReads.current.chat !== chat) return;
       const connection = rowForModel(joined?.connections[0] || null, chatApp.model);
+      const gone = goneForRow(connection, chatApp.model);                  // MOD-T11
+      if (gone) { setApplyIssue({ text: gone, newChat: true }); return; }
       if (connection?.modelSpent) { setApplyIssue(connectionReason(connection)); return; }
       card = { text, folder: place, connection };
       if (launchConfirmReasons(card).length > 0) { setRoundCard(card); card = null; }
@@ -3765,6 +3785,7 @@ function SingleExecutorSession({
       else postFollow(followUp, "resume", false);
       return;
     }
+    if (canGoOn && goneText) return;                            // MOD-T11: the same line says it; the text stays
     if (canGoOn) { if (entered.trim() && entered.trim().length <= LAUNCH_TASK_MAX) goOn(entered.trim()); return; }   // UX-T34
     const text = typeof value === "string" ? value : task;
     if (text.trim() && !choiceReady && readingApps && !launched) setEarly(true);   // GUI5-T70: nothing is sent, and the chat says why
@@ -3909,10 +3930,10 @@ function SingleExecutorSession({
     return { id: item.id, label: item.label, connected: item.selectable || item.limited, openable: selectable && !busy, reason,
       warning: connection?.chosenQuota ? quotaWarningText(connection.warning) : item.warning,
       agyNotice: item.agyNotice, parts: selectable ? executorChoiceParts(context) : [], quota: executorQuotaShort(connection),
-      quotaLines: quotaRemainingLines(connection?.quota), panel,
+      quotaLines: quotaRemainingLines(connection?.quota), panel, goneOf: (name) => goneModelText(context, name),
       // A launched chat opens its card with any choice, so it closes the menu. The model it already has changes nothing.
       pick: (kind, value) => {
-        if (kind === "model" && running?.executorId === item.id && value === panel.model) {
+        if (kind === "model" && running?.executorId === item.id && value === panel.model && !panel.gone) {
           return { model: running.model, effort: running.effort, level: "", done: true };
         }
         const result = pickExecutorChoice(kind === "model" ? { ...context, wanted: wantedEffort } : context, kind, value);
@@ -4103,7 +4124,8 @@ function SingleExecutorSession({
   const freshChat = launched || run ? () => clearChat({ draft: textToKeep(followDraft !== null ? followDraft : unsentText() || task) }) : null;
   const cardWarning = cardConnection?.chosenQuota ? quotaWarningText(cardConnection.warning) : selected?.warning;   // USO-T20
   // Without quota only an answer about the result can be sent; any other message waits in the box, and this line says why.
-  const saysNoQuota = noQuota && !busy && !switchCard && !goingOn && (!launched || canFollow || followDraft !== null || Boolean(resumeShown));
+  const saysNoQuota = noQuota && !busy && !switchCard && !goingOn && (!launched || canFollow || followDraft !== null || Boolean(resumeShown)
+    || (canGoOn && Boolean(goneText)));
   return html`<div class=${"ns ns-single" + (welcome ? " ns-welcome" : "")}>
     <div class=${"ns-intro" + (freshChat ? " ns-intro-chat" : "")}>
       ${chatTitle
@@ -4147,7 +4169,7 @@ function SingleExecutorSession({
     ${followNotice && html`<p class="message error" role="alert">${t("new_session." + followNotice)}</p>`}
     ${resumeShown && html`<div class="ns-msg ns-bot notice ns-follow-resume" role="status">
       <p>${t(resumeReasonKey(resumeShown.reason), { app: followAppName })}</p>
-      <button type="button" class="btn secondary" disabled=${busy || Boolean(noQuota)} ...${helpFor("chat.executor_launch", { scope: "follow-resume" })}
+      <button type="button" class="btn secondary" disabled=${busy || Boolean(noQuota) || Boolean(waitingKey && factsRow === undefined)} ...${helpFor("chat.executor_launch", { scope: "follow-resume" })}
         onClick=${() => postFollow(resumeShown.text, "new_session", Boolean(resumeShown.acceptWarning))}>${t("new_session.follow_up_new_session")}</button>
       <${Help} topic="chat.executor_launch" compact=${true} scope="follow-resume" />
     </div>`}
@@ -4245,7 +4267,7 @@ function SingleExecutorSession({
         ? html`<${StopRun} key=${followId} taskId=${followId} token=${token} round=${true} chain=${chainRunning(chain)}
           onStopped=${() => { boxAfterStop.current = true; setStopped({ id: followId, at: Date.now() }); refreshAfterAccept(); }} />`
         : takesMore
-        ? html`<${ComposerSendButton} type="submit" disabled=${(canFollow && (questionBatch.locked || (noQuota && !offerUi?.text && !offerUi?.menu))) || !followText.trim() || followText.length > (canFollow ? FOLLOW_UP_MAX : LAUNCH_TASK_MAX)}
+        ? html`<${ComposerSendButton} type="submit" disabled=${(canFollow && (questionBatch.locked || (noQuota && !offerUi?.text && !offerUi?.menu))) || (canGoOn && Boolean(goneText)) || !followText.trim() || followText.length > (canFollow ? FOLLOW_UP_MAX : LAUNCH_TASK_MAX)}
           label=${t("new_session.send")} topic="chat.executor_launch" />`
         : html`<${ComposerSendButton} type="submit" disabled=${!canReview || ready || Boolean(launched)}
           label=${t("new_session.send_and_launch")} topic="chat.executor_launch" />`}

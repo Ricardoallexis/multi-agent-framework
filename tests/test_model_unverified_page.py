@@ -165,6 +165,8 @@ def test_the_page_logic_for_typed_models_lives_in_one_place():
         pickBad: m.pickExecutorChoice(base, "model", "a..b"),
         pill: m.executorChoiceParts(withModel("my-new")), pillRefused: m.executorChoiceParts(withModel("gpt-bad")),
         oldPick: m.pickExecutorChoice(old, "model", "my-new"), oldUsable: m.usableModel(old, "my-new"),
+        retired: [m.usableModel({ ...base, modelRetired: ["gpt-was"] }, "gpt-was"), m.pickExecutorChoice({ ...base, modelRetired: ["gpt-was"] }, "model", "gpt-was"),
+          m.executorChoiceParts(withModel("gpt-was", { modelRetired: ["gpt-was"] })), m.usableModel({ ...base, modelRetired: ["gpt-was"] }, "my-new")],
         agyPick: m.pickExecutorChoice({ ...base, variants: [{ base: "gem", efforts: ["low"] }] }, "model", "my-new"),
         split: p.panelModels([{ value: "a" }, { value: "b", unverified: true }]), empty: p.panelModels(undefined),
       }));
@@ -174,7 +176,8 @@ def test_the_page_logic_for_typed_models_lives_in_one_place():
     assert out["panelModels"] == [["gpt-a", False, False], ["gpt-typed", False, True], ["my-new", True, True]]
     assert out["pickTyped"] == {"model": "my-new", "effort": "low", "level": "", "done": False}
     assert out["pickRefused"] is None and out["pickBad"] is None
-    assert out["pill"] == ["my-new", "Low"] and out["pillRefused"] == ["gpt-a", "Low"]
+    assert out["pill"] == ["my-new", "Low"] and out["pillRefused"] == ["gpt-bad"]      # MOD-T11: the chosen one stays, also refused
+    assert out["retired"] == [False, None, ["gpt-was"], True]      # MOD-T11: one the app had and has no more is not one the person typed
     assert out["oldPick"] is None and out["oldUsable"] is False    # an app that sends no model_states keeps today's rule
     assert out["agyPick"] is None                                    # agy's models are its own groups
     assert out["split"] == {"checked": [{"value": "a"}], "unverified": [{"value": "b", "unverified": True}]}

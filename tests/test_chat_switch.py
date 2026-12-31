@@ -131,9 +131,12 @@ def test_card_focus_starts_on_its_title_and_returns_to_the_pill():
     assert out["errors"] == []
 
 
-def test_simple_mode_can_choose_a_different_model_of_the_same_app():
+@pytest.mark.parametrize("retired", [False, True])      # MOD-T11: also when the app does not have the model of the chat any more
+def test_simple_mode_can_choose_a_different_model_of_the_same_app(retired):
     out = scene(r"""
       twoApps();
+      if (__RETIRED__) api.executors = api.executors.map((item) => (item.executor_id === "codex_cli"
+        ? { ...item, models: item.models.filter((name) => name !== "gpt-test"), model_retired: ["gpt-test"] } : item));
       api.routes["GET " + STATUS_PATH + "/context?executor_id=codex_cli&model=gpt-other"] = () => reply({
         task_id: TASK_ID, revision: 7, state: "submitted", executor_id: "codex_cli", model: "gpt-test",
         can_switch: { ok: true }, summary: { text: "Work so far", tokens_estimated: 4, left_out: {} },
@@ -148,8 +151,8 @@ def test_simple_mode_can_choose_a_different_model_of_the_same_app():
       console.log(JSON.stringify({ title: byClass(root, "ns-switch-title")?.textContent,
         body: byClass(root, "ns-switch-card")?.textContent, posts: writes().length, errors: consoleProblems }));
       render(null, root);
-    """)
-    assert "another Codex model" in out["title"]
+    """.replace("__RETIRED__", json.dumps(retired)))
+    assert "another Codex model" in out["title"] and "is no longer in" not in out["body"]      # the card is about the new model
     assert "gpt-other" in out["body"]
     assert out["posts"] == 0 and out["errors"] == []
 
@@ -952,9 +955,11 @@ def test_connections_that_cannot_be_read_are_told_and_read_again_the_next_time()
     assert "Copilot" in out["later"] and out["alerts"] == []
 
 
-def test_the_model_opens_the_card_with_the_nearest_level_and_the_one_picked_there_is_the_one_sent():
+@pytest.mark.parametrize("retired", [False, True])      # MOD-T11: the same when the model of the chat is gone from its app
+def test_the_model_opens_the_card_with_the_nearest_level_and_the_one_picked_there_is_the_one_sent(retired):
     out = switch_scene(r"""
-      api.executors = options("codex_cli", "copilot_cli").map((item) => ({ ...item, efforts: ["low", "high"] }));
+      api.executors = options("codex_cli", "copilot_cli").map((item) => ({ ...item, efforts: ["low", "high"],
+        ...(__RETIRED__ && item.executor_id === "codex_cli" ? { models: item.models.filter((name) => name !== "gpt-test"), model_retired: ["gpt-test"] } : {}) }));
       onContext(() => reply(contextOf()), "copilot_cli", "gpt-6-mini");
       const root = await open({ lang: "en", mode: "advanced" });
       const { readEffort } = await import(new URL("../js/shell-state.js", __PREACT__));
@@ -970,7 +975,7 @@ def test_the_model_opens_the_card_with_the_nearest_level_and_the_one_picked_ther
       const second = now();
       click(sendCard(root));
       await waitUntil(() => launches().length === 1, 5000, "the launch");
-    """ + show("{ first, second, link: linkPosts()[0].body.model, body: launches()[0].body }"))
+    """.replace("__RETIRED__", json.dumps(retired)) + show("{ first, second, link: linkPosts()[0].body.model, body: launches()[0].body }"))
     same = {"message": "Finish the footer", "menu": False, "reads": 1, "posts": 0}          # a level reads and sends nothing
     assert out["first"] == {"levels": [["low", True], ["high", False]], "note": "This model does not have Normal. It uses Low.",
                             "model": "Model gpt-6-mini · Low", "kept": "medium", **same}

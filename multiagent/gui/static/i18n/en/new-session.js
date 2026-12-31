@@ -21,6 +21,7 @@ export default {
   "new_session.own_model_no_quota": "may have no usage left",
   "new_session.model_spent": "{model}: {state}.",
   "new_session.model_spent_choose": "Choose one with usage left: {models}.",
+  "new_session.model_retired": "{model} is no longer in {app}. Choose another one.",
   "new_session.secret_review_notice": "This message looks like it contains a secret. Approve it in “Approvals”.",
   "new_session.no_office": "None",
   "new_session.privacy_normal": "Normal",

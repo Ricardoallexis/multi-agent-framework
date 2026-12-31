@@ -24,6 +24,8 @@ import { NEAR_LIMIT_PERCENT } from "./usage-model.js";
 import { compactTokens } from "./subagents-text.js";
 import { currentLanguage, t } from "./i18n.js";
 import { readableName } from "./readable-name.js";
+import { appName } from "./app-names.js";
+import { modelLabel } from "./model-picker-model.js";   // MOD-T11: a cycle that is only used when a function is called
 
 export const COMMANDS = ["workflow", "continuar", "ayuda"];
 export const MAX_SUGGESTIONS = 4;
@@ -633,15 +635,36 @@ export function countedWindows(row) {
   return Array.isArray(mine) ? windows.filter((item) => quotaOfWindows(mine, item)) : windows;
 }
 
+// MOD-T11: the one place that decides whether the chosen model of an app is gone, and its sentence; "" while it is there. Nobody puts
+// another in its place: it stays chosen, nothing is sent with it, and the sentence leaves if the list has it again. ctx: { executorId,
+// models: the ones the app offers, modelRetired: the ones it does not have any more, modelRefused: the ones it refused in its version,
+// label: the name of a recipe }.
+// A name in none of the three is one the person typed. agy has a model while any of its levels (`base-level`) is offered.
+export function goneModelText(ctx, model) {
+  const { executorId = "", label, models, modelRetired, modelRefused } = ctx || {}, app = label || appName(executorId);
+  const offered = Array.isArray(models) ? models : [], has = (list) => Array.isArray(list) && list.includes(model);
+  if (!model || has(offered)) return "";
+  const agy = executorId === "antigravity_cli", name = agy ? model.replace(VARIANT_LEVEL, "") : model;
+  const retired = agy ? offered.length > 0 && !offered.some((item) => item.replace(VARIANT_LEVEL, "") === name) : has(modelRetired);
+  if (retired) return t("new_session.model_retired", { model: modelLabel(name), app });
+  return !agy && has(modelRefused) ? t("new_session.model_refused_note", { model: modelLabel(name), app }) : "";
+}
+
+// The same for a connection that withAppQuota joined with the list of apps.
+export const goneForRow = (row, model) => goneModelText({ executorId: row?.id, models: row?.offered_models, modelRetired: row?.model_retired,
+  modelRefused: row?.model_refused }, model);
+
 // The connections with what the list of apps (GET /composer/executors) says of each one: what its quota leaves to each model, and the
-// pause that is saved now, which may be newer than the last check of the connection.
+// pause that is saved now, which may be newer than the last check of the connection. MOD-T11: and which of its models are gone.
 export function withAppQuota(payload, choices) {
   if (!Array.isArray(payload?.connections)) return payload;
   const list = Array.isArray(choices) ? choices : choices?.options || choices?.executors;
   const byId = new Map((Array.isArray(list) ? list : []).map((item) => [item?.executor_id || item?.id, item]));
   return { ...payload, connections: payload.connections.map((row) => {
-    const { model_quota: quota, pause } = byId.get(row?.id) || {};
-    return !quota && !pause ? row : { ...row, ...(quota ? { model_quota: quota } : {}),
+    const { model_quota: quota, pause, models: offered, model_retired: retired, model_refused: refused } = byId.get(row?.id) || {};
+    const gone = offered?.length > 0 && (retired?.length > 0 || refused?.length > 0 || row?.id === "antigravity_cli");
+    return !quota && !pause && !gone ? row : { ...row, ...(quota ? { model_quota: quota } : {}),
+      ...(gone ? { offered_models: offered, model_retired: retired || [], model_refused: refused || [] } : {}),
       ...(pause ? { pause, available: false, reason: "quota_paused" } : {}) };
   }) };
 }
@@ -945,12 +968,14 @@ export function orderExecutorChoices(choices, firstId) {
 }
 
 // agy puts the level inside the model id (`base-level`); variants come from groupAgyModels.
+const agyParts = (model) => ({ base: model.replace(VARIANT_LEVEL, ""), level: (VARIANT_LEVEL.exec(model)?.[0] || "").slice(1) });
 function splitVariant(variants, model) {
   for (const item of variants) {
     if (model === item.base) return { base: item.base, level: "" };
     for (const level of item.efforts) if (model === `${item.base}-${level}`) return { base: item.base, level };
   }
-  return null;
+  const parts = agyParts(String(model || ""));      // MOD-T11: only that level is gone; the model is still there
+  return variants.some((item) => item.base === parts.base) ? parts : null;
 }
 
 // EXA-T20d: the shape of a model name a person may type (the server's rule: letters, digits and . _ : @ / + -, 80 at most, no «..»).
@@ -958,7 +983,7 @@ const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:@\/+-]{0,79}$/;
 export const validModelName = (value) => typeof value === "string" && MODEL_NAME.test(value) && !value.includes("..");
 
 // ctx: { executorId, models, efforts, modelEfforts, variants, selected: { executorId, model, effort }, wanted, effortStates, effortRefused,
-// modelStates, modelRefused, available, ownDefault } for one app row. OFA-T17: an active app that gives no list of models uses its
+// modelStates, modelRefused, modelRetired, available, ownDefault } for one app row. OFA-T17: an active app that gives no list of models uses its
 // own: the model is "" (sent as null) and says «App's default». Copilot is the exception: it always needs a model. EXA-T26: with
 // `ownDefault` the app has a list and also its own model, which goes first and is the one a new chat starts with. EXA-T20b: effortStates is {level: "checked" | "unverified"} and effortRefused is
 // {model: [levels the app refused]}. EXA-T20d: modelStates is {model: "checked" | "unverified"} and modelRefused is [models the
@@ -967,6 +992,7 @@ export const validModelName = (value) => typeof value === "string" && MODEL_NAME
 // that already runs) the level is the one in `selected`, as it is.
 // USO-T20: `modelQuota` is what the quota of the app leaves to each model (`model_quota` of its row): a model without quota stays in the
 // list with its reason in `spent`, cannot be chosen, and the one that was chosen is never changed.
+// MOD-T11: the chosen model that is gone (goneModelText) stays the one of the row, and cannot be sent or chosen again.
 function pickerContext(ctx) {
   const { executorId = "", models = [], efforts = [], modelEfforts = {}, variants = [], selected = {}, wanted = "", effortStates = {},
     effortRefused = {}, modelStates = {}, modelRefused = [], modelQuota: quotaByModel = null, available = false, ownDefault = false } = ctx || {};
@@ -980,16 +1006,18 @@ function pickerContext(ctx) {
   const ownModel = Boolean(executorId) && executorId !== "copilot_cli" && available === true && !grouped && (ownDefault === true || list.length === 0);
   const first = ownModel ? "" : list[0] || "";
   // A model the launch may send: one of the app's list, or (a person's typed name) one of a valid shape that was not refused.
-  const usable = (model) => list.includes(model) || (ownModel && model === "") || (allowOther && validModelName(model) && !refusedModels.includes(model));
+  const usable = (model) => (grouped ? Boolean(splitVariant(variants, model)) : list.includes(model) || (ownModel && model === "")
+    || (allowOther && validModelName(model) && !goneModelText(ctx, model)));
+  const gone = mine ? goneModelText(ctx, selected.model) : "";
   const refusedOf = (model) => (Array.isArray(refusedMap[model]) ? refusedMap[model] : []);
   return {
     grouped, mine, selected: selected || {}, wanted, variants: grouped ? variants : [],
-    models: list, levelsOf: (model) => modelLevels({ model, efforts, modelEfforts, refused: refusedOf(model) }),
+    models: list, levelsOf: (model) => (goneModelText(ctx, model) ? [] : modelLevels({ model, efforts, modelEfforts, refused: refusedOf(model) })),
     states: effortStates && typeof effortStates === "object" ? effortStates : {},
-    modelStates: stateMap, refusedModels, allowOther, ownModel, usable, first,
+    modelStates: stateMap, refusedModels, allowOther, ownModel, usable, first, gone,
     refusedOf, spentOf: (model) => modelSpentText({ model_quota: quotaByModel }, model),
     // The model of the row: the chosen one, or the one the app starts with.
-    shown: () => (mine && usable(selected.model) ? selected.model : first),
+    shown: () => (gone || (mine && usable(selected.model)) ? selected.model : first),
     current: grouped && mine ? splitVariant(variants, selected.model) : null,
   };
 }
@@ -1004,8 +1032,8 @@ export function settleChoice(ctx, model) {
   const c = pickerContext(ctx);
   if (c.grouped) {
     const own = model === undefined ? c.current : splitVariant(c.variants, model);
-    const item = c.variants.find((entry) => entry.base === own?.base) || (model === undefined ? c.variants[0] : null);
-    if (!item) return { model: model ?? "", effort: "", base: model ?? "", level: "" };
+    const item = c.variants.find((entry) => entry.base === own?.base) || (model === undefined && !c.gone ? c.variants[0] : null);
+    if (!item) return { model: model ?? c.selected.model, effort: "", ...agyParts(model ?? c.selected.model) };
     const level = c.wanted ? fitEffort(item.efforts, c.wanted) : own?.level || "";
     return { model: level ? `${item.base}-${level}` : item.base, effort: "", base: item.base, level };
   }
@@ -1015,18 +1043,20 @@ export function settleChoice(ctx, model) {
 }
 
 // The models of one app and the levels of its chosen model: { grouped, model, models: [{ value, label, checked }],
-// efforts: [{ value, label, checked }], used, note }. agy shows each base model once.
+// efforts: [{ value, label, checked }], used, note, gone }. agy shows each base model once. MOD-T11: `gone` is the sentence of a chosen
+// model that is gone, or ""; that model is the last one of the list, chosen and with the same sentence.
 export function executorPanel(ctx) {
   const c = pickerContext(ctx);
   const settled = settleChoice(ctx);
   const levels = c.grouped ? orderEfforts(c.variants.find((item) => item.base === settled.base)?.efforts) : c.levelsOf(settled.model);
   const efforts = levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === settled.level,
     unverified: !c.grouped && c.states[value] === "unverified" }));
-  const effort = { efforts, used: settled.level, note: effortNote({ levels, used: settled.level, wanted: c.wanted }) };
+  const effort = { efforts, used: settled.level, note: c.gone ? "" : effortNote({ levels, used: settled.level, wanted: c.wanted }), gone: c.gone };
+  const goneRow = c.gone ? [{ value: settled.base, label: settled.base, checked: true, gone: c.gone }] : [];
   const spent = (model) => (c.spentOf(model) ? { spent: c.spentOf(model) } : {});
   if (c.grouped) {
     return { grouped: true, model: settled.base, refused: [], ...effort,
-      models: c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base, ...spent(item.base) })) };
+      models: [...c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base, ...spent(item.base) })), ...goneRow] };
   }
   // EXA-T20d: a model a person typed stays in the panel, chosen and «not checked», until the app's own list has it. A model the
   // app has not confirmed carries `unverified`; the models it refused in this version are in `refusedModels` (never offered).
@@ -1036,7 +1066,7 @@ export function executorPanel(ctx) {
     grouped: false, model: settled.model, refused: c.refusedOf(settled.model), other: c.allowOther, refusedModels: c.refusedModels, ...effort,
     models: [...(c.ownModel ? [{ value: "", label: t("new_session.app_model"), checked: c.mine && !c.selected.model, ...spent("") }] : []),
       ...[...c.models, ...typed].map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model,
-        ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}), ...spent(value) }))],
+        ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}), ...spent(value) })), ...goneRow],
   };
 }
 
