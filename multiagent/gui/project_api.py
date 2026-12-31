@@ -18,11 +18,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
+import anyio
 from fastapi import APIRouter
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 
+from ..executors.effort_levels import LEVEL_PATTERN
 from ..services.errors import INVALID_REQUEST, NOT_FOUND, ServiceError
 from ..services.project_draft import ProjectDraftServices
+from .launch_click import launch_click
 from .tasks_api import accepting
 
 if TYPE_CHECKING:
@@ -55,6 +58,10 @@ class DraftBody(_Body):
     confirm_cloud: bool = False
     cloud_model: str | None = Field(None, max_length=120)    # the model the person confirmed; another one asks again
     approval_id: str | None = None
+    # PRY-T17: the app the person chose instead of the model, with its model and level. Without it, the configured model drafts.
+    executor_id: str | None = Field(None, min_length=1, max_length=64)
+    model: str | None = Field(None, max_length=200)
+    effort: str | None = Field(None, max_length=20, pattern=LEVEL_PATTERN)
 
 
 class PlanBody(_Body):
@@ -116,17 +123,28 @@ def add_project_routes(api: APIRouter, services: ApplicationServices) -> None:
 
     drafts = ProjectDraftServices(services)
 
+    def app_of(body: DraftBody, operation: str) -> dict[str, Any]:
+        """What both routes give an app: whom the person chose, and the click that belongs to this very request (PRY-T17)."""
+        return {"executor_id": body.executor_id, "model": body.model, "effort": body.effort, "previous": body.previous,
+                "correction": body.correction, "click": lambda fields: launch_click(
+                    services, body.approval_id, operation=operation, task_id="", fields=fields)}
+
     @api.post("/projects/draft")
-    def draft_project(body: DraftBody) -> dict[str, Any]:
+    async def draft_project(body: DraftBody) -> dict[str, Any]:
         """PRY-T06: a model drafts a project from the text of the person; with ``previous`` and ``correction`` it drafts it again.
 
         ``{reason, draft, check, model, tier, visibility, executors_active}``: ``draft`` is ``{title, stages: [{title,
         tasks: [{title, objective}]}]}`` and ``check`` what ``projects.plan`` says about it. Without a draft, ``reason``
         says why (``disabled``, ``cloud_confirmation_required``, ``secret_review_required``, ``budget_cut``,
-        ``refused``, ``limit_reached``, ``invalid_output``, ``model_error``). Nothing is created."""
-        return drafts.draft(body.text, previous=body.previous, correction=body.correction,
-                            confirm_cloud=body.confirm_cloud, approval_id=body.approval_id,
-                            cloud_model=body.cloud_model)
+        ``refused``, ``limit_reached``, ``invalid_output``, ``model_error``). Nothing is created.
+
+        PRY-T17: with ``executor_id`` that app drafts it, once and only after the click of the person (409
+        ``user_click_required`` without it; see ``launch_click``). ``services.project_draft`` has its reasons."""
+        if body.executor_id is not None:
+            return await drafts.app_draft(body.text, **app_of(body, "project_draft"))
+        return await anyio.to_thread.run_sync(lambda: drafts.draft(
+            body.text, previous=body.previous, correction=body.correction, confirm_cloud=body.confirm_cloud,
+            approval_id=body.approval_id, cloud_model=body.cloud_model))
 
     @api.post("/projects/plan")
     def plan_project(body: PlanBody) -> dict[str, Any]:
@@ -140,12 +158,15 @@ def add_project_routes(api: APIRouter, services: ApplicationServices) -> None:
         return drafts.create(body.draft, plan_sha256=body.plan_sha256, actor=REVIEWER)
 
     @api.post("/projects/{project_id}/stages/draft")
-    def draft_stage(project_id: str, body: StageDraftBody) -> dict[str, Any]:
-        """Draft one stage for this project; no write occurs."""
-        return drafts.draft_stage(project_id, body.text, expected_revision=body.expected_revision,
-                                  previous=body.previous, correction=body.correction,
-                                  confirm_cloud=body.confirm_cloud, approval_id=body.approval_id,
-                                  cloud_model=body.cloud_model)
+    async def draft_stage(project_id: str, body: StageDraftBody) -> dict[str, Any]:
+        """Draft one stage for this project, with the model or with an app as in ``/projects/draft``; the project is not changed."""
+        if body.executor_id is not None:
+            return await drafts.app_draft_stage(project_id, body.text, expected_revision=body.expected_revision,
+                                                **app_of(body, "stage_draft"))
+        return await anyio.to_thread.run_sync(lambda: drafts.draft_stage(
+            project_id, body.text, expected_revision=body.expected_revision, previous=body.previous,
+            correction=body.correction, confirm_cloud=body.confirm_cloud, approval_id=body.approval_id,
+            cloud_model=body.cloud_model))
 
     @api.post("/projects/{project_id}/stages/plan")
     def plan_stage(project_id: str, body: StagePlanBody) -> dict[str, Any]:

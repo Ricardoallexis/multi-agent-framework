@@ -250,7 +250,7 @@ export const HELP = {
     "title": "New project",
     "hint": "Open a box where you say what you want to achieve.",
     "more": [
-      "A model drafts the project in stages and tasks. You read it before anything is created.",
+      "Whoever you choose, an app or the AI model set up here, drafts it in stages and tasks. You read it before anything is created.",
       "It offers no ready-made project: the draft comes only from what you write."
     ]
   },
@@ -267,14 +267,39 @@ export const HELP = {
     "hint": "Write the goal in your own words.",
     "more": [
       "Up to 2000 characters. Say what you want, by when and what matters most.",
-      "The text is sent to the model chosen for new conversations. If it is remote, you are asked first."
+      "The text goes to whoever you choose below. If that is a remote model, you are asked first."
+    ]
+  },
+  "project.draft_who": {
+    "title": "Who prepares it",
+    "hint": "Choose the app or the model that prepares the draft.",
+    "more": [
+      "Choosing sends nothing. The button names the app, and each press asks it once.",
+      "An app receives only the texts named below, cannot see or change your files and counts toward your usage limit.",
+      "Nobody is changed by itself. If one reaches its limit, you choose another."
+    ]
+  },
+  "project.draft_model": {
+    "title": "Model of the app",
+    "hint": "Choose which of its models the app uses for this draft.",
+    "more": [
+      "Without a choice, the app uses its usual one. Copilot always needs you to choose.",
+      "Some models use up your limit faster than others."
+    ]
+  },
+  "project.draft_wait": {
+    "title": "Stop waiting",
+    "hint": "Go on without this answer.",
+    "more": [
+      "What you wrote and the current draft stay as they are.",
+      "If the answer still arrives, it is left out. The app does not stop: it may finish the work and use up your limit."
     ]
   },
   "project.draft_send": {
     "title": "Draft the project",
-    "hint": "Ask the model for a project in stages and tasks.",
+    "hint": "Ask whoever you chose for a project in stages and tasks.",
     "more": [
-      "The model is called once. Nothing is created yet.",
+      "Each press asks once. Nothing is created yet.",
       "Every draft is checked by the project rules before you can create it."
     ]
   },
@@ -288,7 +313,7 @@ export const HELP = {
   },
   "project.draft_change": {
     "title": "Change something",
-    "hint": "Tell the model what to change and get a new draft.",
+    "hint": "Say what to change and get a new draft.",
     "more": [
       "You can ask as many times as you want. Each draft is checked again.",
       "Nothing is created by asking for a change."
@@ -298,7 +323,7 @@ export const HELP = {
     "title": "Draft again",
     "hint": "Send your correction with the draft you saw.",
     "more": [
-      "The model returns the whole draft with your correction applied.",
+      "Whoever you chose returns the whole draft with your correction applied.",
       "The card is replaced by the new draft."
     ]
   },
@@ -314,7 +339,7 @@ export const HELP = {
     "title": "Add a stage",
     "hint": "Open a box where you say what the new stage should cover.",
     "more": [
-      "A model drafts one stage with its tasks and the project rules check it. Only Add this stage writes.",
+      "Whoever you choose drafts one stage with its tasks and the project rules check it. Only Add this stage writes.",
       "The stage goes at the end of the project you have open and starts unauthorized."
     ]
   },
@@ -328,9 +353,9 @@ export const HELP = {
   },
   "project.stage_send": {
     "title": "Draft the stage",
-    "hint": "Ask the model for one stage with its tasks.",
+    "hint": "Ask whoever you chose for one stage with its tasks.",
     "more": [
-      "The model is called once. Nothing is added yet.",
+      "Each press asks once. Nothing is added yet.",
       "The project title and its stage titles go with your request, so the new stage does not repeat one that is already there."
     ]
   },

@@ -14,10 +14,11 @@ import { fmtDate } from "../../js/text.js";
 
 export const list = (value) => (Array.isArray(value) ? value : []);
 
-// The groups the framework opens for its own app work (services/app_draft.py); advanced mode still lists them.
+// The groups the framework opens for its own app work (services/app_draft.py); advanced mode still lists them, except the last ones.
 const INTERNAL_GROUPS = ["OfficeStep-", "OfficeDraft-", "OfficeReview-"];
+const HIDDEN_GROUPS = ["ProjectDraft-"];     // PRY-T17: an app's one try at a project or a stage; its answer is in that box, in no list
 export const visibleGroups = (groups, simple) => list(groups).filter((group) =>
-  !simple || !INTERNAL_GROUPS.some((prefix) => String(group?.id || "").startsWith(prefix)));
+  ![...HIDDEN_GROUPS, ...(simple ? INTERNAL_GROUPS : [])].some((prefix) => String(group?.id || "").startsWith(prefix)));
 
 export const MAX_CAUSE = 500;          // ReviewBody.cause in tasks_api.py
 const MAX_FILTER = 128;                // the filters of the routes (services.tasks.MAX_FILTER_CHARS)

@@ -114,6 +114,7 @@ def test_the_box_offers_nothing_ready_made_and_only_the_button_creates():
     box = source("project-draft.js")
     model = source("project-draft-model.js")
     assert "<select" not in box and "<option" not in box and "type=\"radio\"" not in box
+    assert box.count("<${WhoPicker}") == 1                       # PRY-T17: the one choice is who prepares it, in the chooser of the offices
     assert not re.search(r"template|preset|example", box + model, re.I)
     assert not re.search(r"innerHTML|dangerouslySetInnerHTML|insertAdjacentHTML", box + model)
     # The create path is posted from one place, the function that the «Crear proyecto» button runs, and from nowhere else.
@@ -137,7 +138,8 @@ def test_every_new_control_has_help_and_both_languages():
     box, index = source("project-draft.js"), source("index.js")
     topics = {topic for topic in re.findall(r'"(project\.(?:new|draft_[a-z]+))"', box + index)}
     assert topics == {"project.new", "project.draft_back", "project.draft_text", "project.draft_send", "project.draft_cloud",
-                      "project.draft_change", "project.draft_redraft", "project.draft_create"}
+                      "project.draft_change", "project.draft_redraft", "project.draft_create",
+                      "project.draft_who", "project.draft_model", "project.draft_wait"}                    # PRY-T17
     help_text = source("help.js")
     texts = source("i18n.js")
     for topic in topics:
@@ -252,7 +254,7 @@ def test_the_english_texts_exist_too():
         reason: m.reasonText({{ reason: "disabled" }}), fail: m.createFailure(null) }}));
     """)
     assert out == {"cloud": "Your text will be sent to cloud_fast, a remote model.",
-                   "reason": "The model for new conversations is turned off, so no project can be drafted.",
+                   "reason": "The AI model set up here is turned off, so it cannot draft the project. Turn it on or choose an app.",
                    "fail": "Could not create the project."}
 
 

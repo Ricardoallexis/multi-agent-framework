@@ -6,7 +6,12 @@
 // nothing is created unless the person presses «Crear proyecto», with the huella (plan_sha256) of the preview they saw.
 // PRY-T12 «Add a stage»: the same rules for one stage of the project that is open (mode "stage"). The project id travels only in
 // the path of the three /stages routes; nothing the person writes or the model answers chooses it. Only «Add this stage» writes.
+// PRY-T17: the person chooses who prepares both, the configured model or one of their apps (js/who-prepares-model.js). Here is only what
+// speaks of a project or a stage: what the app receives, what it did and why there is no draft.
+import { appName } from "../../js/app-names.js";
 import { t } from "../../js/i18n.js";
+import { modelLabel } from "../../js/model-picker-model.js";
+import { MODEL_CHOICE, appFailure, appNotice, whoBody } from "../../js/who-prepares-model.js";
 
 export const DRAFT_PATH = "/gui/api/projects/draft";
 export const CREATE_PATH = "/gui/api/projects/create";
@@ -25,11 +30,13 @@ const list = (value) => (Array.isArray(value) ? value : []);
 // approval of a secret are what the person did in the chat for this very text.
 // `cloudModel` is the model the person confirmed in this box: the server only honours the confirmation for that very model.
 // `expectedRevision` is the revision of the open project the draft is checked against (stage mode only).
-export function draftBody(request, { previous = null, correction = "", confirmCloud = false, cloudModel = "", approvalId = "", expectedRevision = 0 } = {}) {
+// `who` is whom the person chose (chosen()); a request to an app never carries what belongs to the configured model.
+export function draftBody(request, { previous = null, correction = "", confirmCloud = false, cloudModel = "", approvalId = "", expectedRevision = 0, who = null } = {}) {
   const body = { text: text(request).trim() };
   if (expectedRevision) body.expected_revision = expectedRevision;
   const fix = text(correction).trim();
   if (previous && fix) { body.previous = previous; body.correction = fix; }
+  if (who && who.id !== MODEL_CHOICE) return { ...body, ...whoBody(who) };
   if (confirmCloud) {
     body.confirm_cloud = true;
     if (cloudModel) body.cloud_model = cloudModel;
@@ -75,30 +82,69 @@ const STAGE_REASON_KEYS = {
   invalid_output: "ext.project.stage.reason.invalid_output",
 };
 
+// The reasons of an app that speak of a project, a stage or their sizes; the other ones are the ones of the chooser.
+const APP_REASONS = {
+  low_quota: ["ext.project.draft.reason.app_low_quota", "apps"],
+  invalid_output: ["ext.project.draft.reason.app_invalid", ""],
+  too_many_tasks: ["ext.project.draft.reason.app_too_many", ""],
+  secret_in_answer: ["ext.project.draft.reason.app_secret_answer", ""],
+  draft_too_long: ["ext.project.draft.reason.app_long", ""],
+};
+const STAGE_APP_REASONS = {
+  ...APP_REASONS,
+  invalid_output: ["ext.project.stage.reason.app_invalid", ""],
+  too_many_tasks: ["ext.project.stage.reason.app_too_many", ""],
+  secret_in_text: ["ext.project.stage.reason.app_secret", ""],
+  draft_too_long: ["ext.project.stage.reason.app_long", ""],
+};
+const appReason = (answer, mode) => (answer && answer.executor_id ? appNotice(answerKind(answer, mode), answer, isStage(mode) ? STAGE_APP_REASONS : APP_REASONS) : null);
+
 // The texts of the box that differ between a new project and a new stage of the open project.
 const TEXTS = {
   project: {
     title: "ext.project.draft.title", back: "ext.project.draft.back", intro: "ext.project.draft.intro",
     text_label: "ext.project.draft.text_label", model_note: "ext.project.draft.model_note", send: "ext.project.draft.send",
     card_title: "ext.project.draft.card_title", not_created: "ext.project.draft.not_created", create: "ext.project.draft.create",
-    no_executor: "ext.project.draft.no_executor",
+    no_executor: "ext.project.draft.no_executor", send_app: "ext.project.draft.send_app",
+    app_note: "ext.project.draft.app_note", app_note_correction: "ext.project.draft.app_note_correction",
   },
   stage: {
     title: "ext.project.stage.add", back: "ext.project.stage.back", intro: "ext.project.stage.intro",
     text_label: "ext.project.stage.text_label", model_note: "ext.project.stage.model_note", send: "ext.project.stage.send",
     card_title: "ext.project.stage.card_title", not_created: "ext.project.stage.not_created", create: "ext.project.stage.create",
-    no_executor: "ext.project.stage.no_executor",
+    no_executor: "ext.project.stage.no_executor", send_app: "ext.project.stage.send_app",
+    app_note: "ext.project.stage.app_note", app_note_correction: "ext.project.stage.app_note_correction",
   },
 };
 export const say = (mode, name, data) => t(TEXTS[isStage(mode) ? "stage" : "project"][name], data);
 
+// The button that asks for a draft names the app that gets the text, and the note says what it gets and what that does not allow.
+// `who` is whom the person chose, or null while nobody can be asked.
+const isApp = (who) => Boolean(who && who.id !== MODEL_CHOICE);
+export const sendLabel = (mode, who) => (isApp(who) ? say(mode, "send_app", { app: who.name }) : say(mode, "send"));
+export const redraftLabel = (who) => (isApp(who) ? t("ext.project.draft.redraft_app", { app: who.name }) : t("ext.project.draft.redraft"));
+export const sendNote = (mode, who, correct = false) => (isApp(who) ? say(mode, correct ? "app_note_correction" : "app_note", { app: who.name })
+  : who && !correct ? say(mode, "model_note") : "");
+// The size of a whole project by an app; a stage has the same 12 tasks with anyone.
+export const sizeNote = (mode, who) => (isApp(who) && !isStage(mode) ? t("ext.project.draft.app_limit_note") : "");
+
+// Why a request did not get an answer. The click and the connection of an app have their own words; the rest is the server's message.
+export function askFailure(error, who) {
+  const told = isApp(who) ? appFailure(error, who.name) : null;
+  return told ? t(told.key, told.values) : error.message;
+}
+
 // The sentence for an answer that has no draft; where to go next is a link the view adds (apps, or approvals for a secret).
 export function reasonText(answer, mode = "") {
+  const app = appReason(answer, mode);
+  if (app) return app.text;
   const keys = isStage(mode) ? STAGE_REASON_KEYS : REASON_KEYS;
   return t(keys[answerKind(answer, mode)] || (isStage(mode) ? "ext.project.stage.reason.default" : "ext.project.draft.reason.default"));
 }
 
 export function reasonLink(answer, mode = "") {
+  const app = appReason(answer, mode);
+  if (app) return app.link;
   const kind = answerKind(answer, mode);
   if (kind === "secret_review_required") return { href: APPROVALS_HREF, label: t("ext.project.draft.approvals_link") };
   if (kind === "disabled" || kind === "limit_reached") return { href: APPS_HREF, label: t("ext.project.draft.apps_link") };
@@ -158,9 +204,11 @@ export function cardView(answer, mode = "") {
     planSha256,
     canCreate: Boolean(planSha256) && problems.length === 0 && (!single || revision > 0),
     model: text(answer.model),
-    modelText: t("ext.project.draft.card_model", {
-      model: text(answer.model), where: t(remote ? "ext.project.draft.where_remote" : "ext.project.draft.where_local"),
-    }),
+    modelText: answer.executor_id
+      ? t(answer.model ? "ext.project.draft.card_app_model" : "ext.project.draft.card_app", { app: appName(answer.executor_id), model: modelLabel(text(answer.model)) })
+      : t("ext.project.draft.card_model", {
+        model: text(answer.model), where: t(remote ? "ext.project.draft.where_remote" : "ext.project.draft.where_local"),
+      }),
     noExecutor: answer.executors_active === false,
   };
 }

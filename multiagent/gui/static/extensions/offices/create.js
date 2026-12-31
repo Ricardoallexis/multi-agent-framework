@@ -21,6 +21,8 @@ import { modelLabel } from "../../js/model-picker-model.js";
 import { officeHref } from "../../js/route.js";
 import { Tabs } from "../../js/ui/tabs.js";
 import { Wait } from "../../js/ui/wait.js";
+import { APP_SLOW_MS } from "../../js/who-prepares-model.js";
+import { WhoPicker, isSpent, spentNote } from "../../js/who-prepares.js";
 import {
   CORRECTION_MAX, EDIT_FIELDS, EDIT_LABELS, MODEL_CHOICE, TEXT_MAX, chosen, cloudView, createOfficeDraft, draftView, editError, errorText, hasAdvice, lostView,
   mainAction, noticeView, privateAsked, privateReasons, reviewerView, tooLongText, turnView, whoView,
@@ -63,7 +65,6 @@ function useNarrow() {
 const button = (isMain) => "btn" + (isMain ? "" : " secondary");
 const WAITS = { draft: "ext.offices.create.wait.draft", correct: "ext.offices.create.wait.correct", stage: "ext.offices.create.wait.stage" };
 const APP_WAITS = { draft: "ext.offices.create.wait.app_draft", correct: "ext.offices.create.wait.app_correct", review: "ext.offices.create.wait.app_review" };
-const APP_SLOW_MS = 60000;                // an app takes longer than a model; the server stops it after 3 minutes
 
 // What came of the last request, beside the control it came from: the wait, the question about a remote model, a reason or an error.
 // Each one has its key: Preact does not clear a ref when it draws the next one in the same node, and the focus would go to that node.
@@ -107,43 +108,14 @@ function Outcome({ at, state, send, outcome, onReturn }) {
   </div>`;
 }
 
-// USO-T20: what an option of a list of models says after its name, and whether it is off: a model without quota, until it comes back.
-const spentNote = (view, model) => (view.spent[model] ? " · " + view.spent[model] : "");
-const isSpent = (view, model) => Boolean(view.spent[model]);
-
-// «Who prepares it?»: the configured model and the apps, as radio buttons. What cannot be used stays in view, off and with its reason.
-function WhoPicker({ state, who, scope, onRetry }) {
-  const select = who.models.length > 0 && html`<div class="offices-create-model">
-    <label for=${"offices-create-model-" + scope}>${t("ext.offices.create.who.app_model", { app: who.app })}</label>
-    <select id=${"offices-create-model-" + scope} value=${who.model} ...${helpFor("offices.create_model", { scope })}
-      onChange=${(event) => officeDraft.chooseModel(event.target.value)}>
-      ${(who.own || who.needsModel) && html`<option value="" disabled=${isSpent(who, "")} selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(who, "")}</option>`}
-      ${who.models.map((model) => html`<option key=${model} value=${model} disabled=${isSpent(who, model)} selected=${model === who.model}>${modelLabel(model)}${spentNote(who, model)}</option>`)}
-    </select>
-    <${Help} topic="offices.create_model" compact=${true} scope=${scope} />
-  </div>`;
-  return html`<fieldset class="offices-create-who" disabled=${Boolean(state.phase)}>
-    <legend>${t("ext.offices.create.who.title")}</legend>
-    <${Help} topic="offices.create_who" compact=${true} scope=${scope} />
-    ${who.reading && html`<${Wait} label=${t("ext.offices.create.who.reading")} />`}
-    ${who.failed && html`<div class="offices-create-actions" role="status">
-      <p>${t("ext.offices.create.who.failed")}</p>
-      <button type="button" class="btn secondary" ...${helpFor("offices.create_who", { scope })} onClick=${onRetry}>${t("ext.offices.create.who.retry")}</button>
-    </div>`}
-    ${!who.reading && who.none && html`<p>${t("ext.offices.create.who.none")}</p>`}
-    ${!who.reading && html`<div class="offices-create-choices">${who.rows.map((row) => html`<label key=${row.id} class="check-inline offices-create-choice">
-      <input type="radio" name=${"offices-create-who-" + scope} value=${row.id} checked=${row.on} disabled=${!row.usable} ...${helpFor("offices.create_who", { scope })}
-        onChange=${() => officeDraft.choose(row.id)} />
-      <span><span class="offices-create-choice-name">${row.label}</span>${row.note && html` <small class="muted">· ${row.note}</small>`}</span>
-    </label>`)}</div>`}
-    ${!who.reading && who.someOff && html`<p><a href="#apps">${who.none ? t("ext.offices.xa.apps_link") : t("ext.offices.create.who.fix")}</a></p>`}
-    ${select && (who.needsModel ? select : html`<details class="offices-create-more" open=${isSpent(who, who.model) || undefined}>
-      <summary>${t("ext.offices.create.who.more")}</summary>
-      ${select}
-    </details>`)}
-    ${who.effort && html`<${EffortControl} id=${"offices-create-effort-" + scope} efforts=${who.effort.efforts} note=${who.effort.note}
-      help=${helpFor("offices.create_model", { scope })} onChoose=${(level) => officeDraft.chooseEffort(level)} />`}
-  </fieldset>`;
+// «Who prepares it?» with the help of this screen. `scope` tells apart the one of the first draft and the one of the corrections.
+function Chooser({ state, who, scope, onRetry }) {
+  const help = {
+    who: helpFor("offices.create_who", { scope }), whoMark: html`<${Help} topic="offices.create_who" compact=${true} scope=${scope} />`,
+    model: helpFor("offices.create_model", { scope }), modelMark: html`<${Help} topic="offices.create_model" compact=${true} scope=${scope} />`,
+  };
+  return html`<${WhoPicker} who=${who} id="offices-create" scope=${scope} disabled=${Boolean(state.phase)} help=${help} onRetry=${onRetry}
+    onChoose=${(id) => officeDraft.choose(id)} onModel=${(name) => officeDraft.chooseModel(name)} onEffort=${(level) => officeDraft.chooseEffort(level)} />`;
 }
 
 // Under the button: what is still missing to press it, or who receives the text.
@@ -170,7 +142,7 @@ function TellForm({ state, main, who, send, box, onRetry, children }) {
     <${Help} topic="offices.create_text" compact=${true} />
     <p id="offices-create-example" class="muted small">${t("ext.offices.create.example")}</p>
     ${long && html`<p id="offices-create-long" class="message error small" role="status">${long}</p>`}
-    <${WhoPicker} state=${state} who=${who} scope="tell" onRetry=${onRetry} />
+    <${Chooser} state=${state} who=${who} scope="tell" onRetry=${onRetry} />
     <div class="offices-create-actions">
       <button type="submit" class=${button(main === "prepare")} disabled=${!officeDraft.ready()}
         ...${helpFor("offices.create_text", { also: note ? "offices-create-note" : "" })}>${label}</button>
@@ -423,7 +395,7 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
         <${Help} topic="offices.create_change" compact=${true} />
         <details class="offices-create-who-fold" ref=${whoFold}>
           <summary>${who.name ? t("ext.offices.create.who.now", { name: who.name }) : t("ext.offices.create.who.title")}</summary>
-          <${WhoPicker} state=${state} who=${who} scope="correct" onRetry=${retry} />
+          <${Chooser} state=${state} who=${who} scope="correct" onRetry=${retry} />
         </details>
       </div>
       <p class="muted small"><span id="offices-create-change-hint">${t("ext.offices.create.change_hint")}</span>${note && html` <span id="offices-create-change-note">${note}</span>`}</p>

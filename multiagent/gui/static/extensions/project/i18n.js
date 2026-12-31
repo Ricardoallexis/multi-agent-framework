@@ -220,11 +220,16 @@ const en = {
   "ext.project.draft.new": "New project",
   "ext.project.draft.title": "New project",
   "ext.project.draft.back": "Back to projects",
-  "ext.project.draft.intro": "Say what you want to achieve. A model drafts the project in stages. Nothing is created until you confirm.",
+  "ext.project.draft.intro": "Say what you want to achieve and choose who drafts the project in stages. Nothing is created until you confirm.",
   "ext.project.draft.text_label": "What do you want to achieve?",
-  "ext.project.draft.model_note": "The text goes to the model chosen for new conversations. If it is a remote model, you are asked before anything is sent. The project will be private.",
+  "ext.project.draft.model_note": "The text goes to the AI model set up here. If it is a remote model, you are asked before anything is sent. The project will be private.",
+  "ext.project.draft.app_note": "{app} receives what you wrote and it counts toward your usage limit. That does not let it see your folders, change files, create the project or start any task.",
+  "ext.project.draft.app_note_correction": "{app} receives what you wrote, the draft and your correction, and it counts toward your usage limit. That does not let it see your folders, change files, create the project or start any task.",
+  "ext.project.draft.app_limit_note": "With an app, a project has at most 20 tasks in total. For a bigger one, create it and then add stages, or choose the AI model set up here.",
   "ext.project.draft.send": "Draft the project",
+  "ext.project.draft.send_app": "Draft the project with {app}",
   "ext.project.draft.drafting": "Drafting...",
+  "ext.project.draft.wait_hint": "Keep this box open to see the answer. If you stop waiting, {app} does not stop: it finishes on its own and counts toward your usage limit. What you wrote stays here.",
   "ext.project.draft.cancel": "Cancel",
   "ext.project.draft.cloud_title": "Send the text to a remote model",
   "ext.project.draft.cloud_text": "Your text will be sent to {model}, a remote model.",
@@ -233,17 +238,24 @@ const en = {
   "ext.project.draft.cloud_send": "Send to {model}",
   "ext.project.draft.apps_link": "Apps and models",
   "ext.project.draft.approvals_link": "Approvals",
-  "ext.project.draft.reason.disabled": "The model for new conversations is turned off, so no project can be drafted.",
+  "ext.project.draft.reason.disabled": "The AI model set up here is turned off, so it cannot draft the project. Turn it on or choose an app.",
   "ext.project.draft.reason.secret_review_required": "The text looks like it contains a secret. Approve it in Approvals, then draft again.",
   "ext.project.draft.reason.budget_cut": "The usage budget is reached, so the model was not called.",
   "ext.project.draft.reason.refused": "The egress policy did not let the text out, so the model was not called.",
   "ext.project.draft.reason.limit_reached": "The model reached its usage limit and nothing was drafted. Choose another model or try later.",
   "ext.project.draft.reason.invalid_output": "The model's answer did not have the shape of a project. Try again or say it in other words.",
   "ext.project.draft.reason.model_error": "The model could not be reached.",
+  "ext.project.draft.reason.app_low_quota": "{app} has little usage left, so it did not start. Choose another app or model, or try again later.",
+  "ext.project.draft.reason.app_invalid": "The answer from {app} did not have the shape of a project, so it was left out. Try again, say it in other words or choose another app or model.",
+  "ext.project.draft.reason.app_too_many": "The project from {app} does not fit: with an app it has at most 20 tasks in total and 12 in each stage. Ask for fewer tasks and try again, or choose the AI model set up here.",
+  "ext.project.draft.reason.app_secret_answer": "The answer from {app} looks like it has a password or a key, so it was left out. Try again or choose another app or model.",
+  "ext.project.draft.reason.app_long": "This project cannot be corrected with an app: it takes up to 20 tasks in total, with short texts and without the sign |. Nothing was sent. Choose the AI model set up here or draft a smaller project.",
   "ext.project.draft.reason.default": "The project could not be drafted.",
   "ext.project.draft.card_title": "Proposed project",
   "ext.project.draft.card_counts": "{stages} stages, {tasks} tasks",
   "ext.project.draft.card_model": "Drafted with {model} ({where})",
+  "ext.project.draft.card_app": "Drafted by {app}",
+  "ext.project.draft.card_app_model": "Drafted by {app} with {model}",
   "ext.project.draft.where_local": "on this computer",
   "ext.project.draft.where_remote": "remote model",
   "ext.project.draft.stage_number": "Stage {number}",
@@ -256,14 +268,18 @@ const en = {
   "ext.project.draft.change": "Change something",
   "ext.project.draft.change_label": "What do you want to change?",
   "ext.project.draft.redraft": "Draft again",
+  "ext.project.draft.redraft_app": "Draft again with {app}",
   "ext.project.draft.error.plan_changed": "The draft changed after you saw it. Nothing was created. Draft it again.",
   "ext.project.draft.error.create": "Could not create the project.",
   "ext.project.stage.add": "Add a stage",
   "ext.project.stage.back": "Back to the project",
-  "ext.project.stage.intro": "Say what the new stage should cover. A model drafts one stage with its tasks. Nothing is added until you confirm.",
+  "ext.project.stage.intro": "Say what the new stage should cover and choose who drafts it with its tasks. Nothing is added until you confirm.",
   "ext.project.stage.text_label": "What should the new stage cover?",
-  "ext.project.stage.model_note": "The request, the project title and the titles of its stages go to the model chosen for new conversations. If it is a remote model, you are asked before anything is sent. A local model sends nothing outside this computer.",
+  "ext.project.stage.model_note": "The request, the project title and the titles of its stages go to the AI model set up here. If it is a remote model, you are asked before anything is sent. A local model sends nothing outside this computer.",
+  "ext.project.stage.app_note": "{app} receives what you wrote, the project title and the titles of its stages, and it counts toward your usage limit. That does not let it see your folders, change files, add the stage or start any task.",
+  "ext.project.stage.app_note_correction": "{app} receives what you wrote, the project title, the titles of its stages, the draft and your correction, and it counts toward your usage limit. That does not let it see your folders, change files, add the stage or start any task.",
   "ext.project.stage.send": "Draft the stage",
+  "ext.project.stage.send_app": "Draft the stage with {app}",
   "ext.project.stage.card_title": "Proposed stage",
   "ext.project.stage.card_counts": "Tasks: {tasks}",
   "ext.project.stage.unauthorized": "This stage will start unauthorized. Its tasks remain pending until you authorize it.",
@@ -271,8 +287,12 @@ const en = {
   "ext.project.stage.create": "Add this stage",
   "ext.project.stage.cloud_context": "Before sending, confirm that the request, project title, and existing stage titles may go to the selected cloud model.",
   "ext.project.stage.no_executor": "No app or agent is active to do these tasks.",
-  "ext.project.stage.reason.disabled": "The model for new conversations is turned off, so no stage can be drafted.",
+  "ext.project.stage.reason.disabled": "The AI model set up here is turned off, so it cannot draft the stage. Turn it on or choose an app.",
   "ext.project.stage.reason.invalid_output": "The model's answer did not have the shape of one stage with tasks. Try again or say it in other words.",
+  "ext.project.stage.reason.app_invalid": "The answer from {app} did not have the shape of one stage with tasks, so it was left out. Try again, say it in other words or choose another app or model.",
+  "ext.project.stage.reason.app_too_many": "The stage from {app} does not fit: a stage has at most 12 tasks. Ask for fewer tasks and try again, or choose another app or model.",
+  "ext.project.stage.reason.app_secret": "What you wrote or a title of this project looks like it has a password or a key, so nothing was sent to {app}. Take it out and try again.",
+  "ext.project.stage.reason.app_long": "This stage cannot be corrected with an app: its texts have to be short and without the sign |. Nothing was sent. Choose the AI model set up here or draft a smaller stage.",
   "ext.project.stage.reason.default": "The stage could not be drafted.",
   "ext.project.stage.error.changed": "The project changed since the preview. Nothing was added, and the stage was checked again.",
   "ext.project.stage.error.id_collision": "A stage or task with the same id already exists, so nothing was added. Change something to fix it.",
@@ -500,11 +520,16 @@ const es = {
   "ext.project.draft.new": "Nuevo proyecto",
   "ext.project.draft.title": "Nuevo proyecto",
   "ext.project.draft.back": "Volver a los proyectos",
-  "ext.project.draft.intro": "Cuenta qué quieres lograr. Un modelo redacta el proyecto por etapas. No se crea nada hasta que lo confirmes.",
+  "ext.project.draft.intro": "Cuenta qué quieres lograr y elige quién redacta el proyecto por etapas. No se crea nada hasta que lo confirmes.",
   "ext.project.draft.text_label": "¿Qué quieres lograr?",
-  "ext.project.draft.model_note": "El texto va al modelo elegido para las conversaciones nuevas. Si es un modelo remoto, se te pregunta antes de enviar nada. El proyecto será privado.",
+  "ext.project.draft.model_note": "El texto va al modelo de IA configurado. Si es un modelo remoto, se te pregunta antes de enviar nada. El proyecto será privado.",
+  "ext.project.draft.app_note": "{app} recibe lo que escribiste y usa tu cupo. No le permite ver tus carpetas, cambiar archivos, crear el proyecto ni empezar tareas.",
+  "ext.project.draft.app_note_correction": "{app} recibe lo que escribiste, el borrador y tu corrección, y usa tu cupo. No le permite ver tus carpetas, cambiar archivos, crear el proyecto ni empezar tareas.",
+  "ext.project.draft.app_limit_note": "Con una app, un proyecto tiene como mucho 20 tareas en total. Para uno más grande, créalo y después añade etapas, o elige el modelo de IA configurado.",
   "ext.project.draft.send": "Redactar el proyecto",
+  "ext.project.draft.send_app": "Redactar el proyecto con {app}",
   "ext.project.draft.drafting": "Redactando...",
+  "ext.project.draft.wait_hint": "Deja esta caja abierta para ver la respuesta. Dejar de esperar no detiene a {app}: termina por su cuenta y usa tu cupo. Lo que escribiste se queda aquí.",
   "ext.project.draft.cancel": "Cancelar",
   "ext.project.draft.cloud_title": "Enviar el texto a un modelo remoto",
   "ext.project.draft.cloud_text": "Tu texto se enviará a {model}, un modelo remoto.",
@@ -513,17 +538,24 @@ const es = {
   "ext.project.draft.cloud_send": "Enviar a {model}",
   "ext.project.draft.apps_link": "Apps y modelos",
   "ext.project.draft.approvals_link": "Aprobaciones",
-  "ext.project.draft.reason.disabled": "El modelo de las conversaciones nuevas está apagado, así que no se puede redactar un proyecto.",
+  "ext.project.draft.reason.disabled": "El modelo de IA configurado está apagado, así que no puede redactar el proyecto. Actívalo o elige una app.",
   "ext.project.draft.reason.secret_review_required": "El texto parece llevar un secreto. Apruébalo en «Aprobaciones» y vuelve a redactar.",
   "ext.project.draft.reason.budget_cut": "Se alcanzó el presupuesto de uso, así que no se llamó al modelo.",
   "ext.project.draft.reason.refused": "La política de salida no dejó salir el texto, así que no se llamó al modelo.",
   "ext.project.draft.reason.limit_reached": "El modelo llegó a su límite de uso y no se redactó nada. Elige otro modelo o prueba más tarde.",
   "ext.project.draft.reason.invalid_output": "La respuesta del modelo no tenía forma de proyecto. Inténtalo otra vez o dilo con otras palabras.",
   "ext.project.draft.reason.model_error": "No se pudo llegar al modelo.",
+  "ext.project.draft.reason.app_low_quota": "A {app} le queda poco uso, así que no empezó. Elige otra app o modelo, o prueba más tarde.",
+  "ext.project.draft.reason.app_invalid": "La respuesta de {app} no tenía forma de proyecto, así que se descartó. Prueba otra vez, dilo con otras palabras o elige otra app o modelo.",
+  "ext.project.draft.reason.app_too_many": "El proyecto de {app} no cabe: con una app tiene como mucho 20 tareas en total y 12 en cada etapa. Pide menos tareas y prueba otra vez, o elige el modelo de IA configurado.",
+  "ext.project.draft.reason.app_secret_answer": "La respuesta de {app} parece llevar una contraseña o una clave, así que se descartó. Prueba otra vez o elige otra app o modelo.",
+  "ext.project.draft.reason.app_long": "Este proyecto no se puede corregir con una app: caben hasta 20 tareas en total, con textos cortos y sin el signo |. No se envió nada. Elige el modelo de IA configurado o redacta un proyecto más pequeño.",
   "ext.project.draft.reason.default": "No se pudo redactar el proyecto.",
   "ext.project.draft.card_title": "Proyecto propuesto",
   "ext.project.draft.card_counts": "{stages} etapas, {tasks} tareas",
   "ext.project.draft.card_model": "Redactado con {model} ({where})",
+  "ext.project.draft.card_app": "Lo redactó {app}",
+  "ext.project.draft.card_app_model": "Lo redactó {app} con {model}",
   "ext.project.draft.where_local": "en este equipo",
   "ext.project.draft.where_remote": "modelo remoto",
   "ext.project.draft.stage_number": "Etapa {number}",
@@ -536,14 +568,18 @@ const es = {
   "ext.project.draft.change": "Cambiar algo",
   "ext.project.draft.change_label": "¿Qué quieres cambiar?",
   "ext.project.draft.redraft": "Redactar otra vez",
+  "ext.project.draft.redraft_app": "Redactar otra vez con {app}",
   "ext.project.draft.error.plan_changed": "El borrador cambió después de que lo vieras. No se creó nada. Redáctalo otra vez.",
   "ext.project.draft.error.create": "No se pudo crear el proyecto.",
   "ext.project.stage.add": "Añadir una etapa",
   "ext.project.stage.back": "Volver al proyecto",
-  "ext.project.stage.intro": "Cuenta qué debe cubrir la etapa nueva. Un modelo redacta una etapa con sus tareas. No se añade nada hasta que lo confirmes.",
+  "ext.project.stage.intro": "Cuenta qué debe cubrir la etapa nueva y elige quién la redacta con sus tareas. No se añade nada hasta que lo confirmes.",
   "ext.project.stage.text_label": "¿Qué debe cubrir la etapa nueva?",
-  "ext.project.stage.model_note": "La petición, el título del proyecto y los títulos de sus etapas van al modelo elegido para las conversaciones nuevas. Si es un modelo remoto, se te pregunta antes de enviar nada. Un modelo local no envía nada fuera de este equipo.",
+  "ext.project.stage.model_note": "La petición, el título del proyecto y los títulos de sus etapas van al modelo de IA configurado. Si es un modelo remoto, se te pregunta antes de enviar nada. Un modelo local no envía nada fuera de este equipo.",
+  "ext.project.stage.app_note": "{app} recibe lo que escribiste, el título del proyecto y los títulos de sus etapas, y usa tu cupo. No le permite ver tus carpetas, cambiar archivos, añadir la etapa ni empezar tareas.",
+  "ext.project.stage.app_note_correction": "{app} recibe lo que escribiste, el título del proyecto, los títulos de sus etapas, el borrador y tu corrección, y usa tu cupo. No le permite ver tus carpetas, cambiar archivos, añadir la etapa ni empezar tareas.",
   "ext.project.stage.send": "Redactar la etapa",
+  "ext.project.stage.send_app": "Redactar la etapa con {app}",
   "ext.project.stage.card_title": "Etapa propuesta",
   "ext.project.stage.card_counts": "Tareas: {tasks}",
   "ext.project.stage.unauthorized": "Esta etapa empezará sin autorizar. Sus tareas quedarán pendientes hasta que la autorices.",
@@ -551,8 +587,12 @@ const es = {
   "ext.project.stage.create": "Añadir esta etapa",
   "ext.project.stage.cloud_context": "Antes de enviar, confirma que la petición, el título del proyecto y los títulos de sus etapas actuales pueden ir al modelo de nube seleccionado.",
   "ext.project.stage.no_executor": "No hay ninguna app ni agente activo para hacer estas tareas.",
-  "ext.project.stage.reason.disabled": "El modelo de las conversaciones nuevas está apagado, así que no se puede redactar una etapa.",
+  "ext.project.stage.reason.disabled": "El modelo de IA configurado está apagado, así que no puede redactar la etapa. Actívalo o elige una app.",
   "ext.project.stage.reason.invalid_output": "La respuesta del modelo no tenía forma de una etapa con tareas. Inténtalo otra vez o dilo con otras palabras.",
+  "ext.project.stage.reason.app_invalid": "La respuesta de {app} no tenía forma de una etapa con tareas, así que se descartó. Prueba otra vez, dilo con otras palabras o elige otra app o modelo.",
+  "ext.project.stage.reason.app_too_many": "La etapa de {app} no cabe: una etapa tiene como mucho 12 tareas. Pide menos tareas y prueba otra vez, o elige otra app o modelo.",
+  "ext.project.stage.reason.app_secret": "Lo que escribiste o un título de este proyecto parece llevar una contraseña o una clave, así que no se envió nada a {app}. Quítala y prueba otra vez.",
+  "ext.project.stage.reason.app_long": "Esta etapa no se puede corregir con una app: sus textos tienen que ser cortos y sin el signo |. No se envió nada. Elige el modelo de IA configurado o redacta una etapa más pequeña.",
   "ext.project.stage.reason.default": "No se pudo redactar la etapa.",
   "ext.project.stage.error.changed": "El proyecto cambió desde la vista previa. No se añadió nada y la etapa se comprobó de nuevo.",
   "ext.project.stage.error.id_collision": "Ya existe una etapa o tarea con el mismo identificador, así que no se añadió nada. Cambia algo para corregirlo.",
@@ -808,7 +848,7 @@ const es = {
     "title": "Nuevo proyecto",
     "hint": "Abre un cuadro donde dices qué quieres lograr.",
     "more": [
-      "Un modelo redacta el proyecto en etapas y tareas. Lo lees antes de que se cree nada.",
+      "Lo redacta en etapas y tareas quien tú elijas: una app o el modelo de IA configurado. Lo lees antes de que se cree nada.",
       "No ofrece ningún proyecto ya hecho: el borrador sale solo de lo que escribes."
     ]
   },
@@ -825,14 +865,39 @@ const es = {
     "hint": "Escribe la meta con tus palabras.",
     "more": [
       "Hasta 2000 caracteres. Di qué quieres, para cuándo y qué importa más.",
-      "El texto se envía al modelo elegido para las conversaciones nuevas. Si es remoto, se te pregunta antes."
+      "El texto va a quien elijas abajo. Si es un modelo remoto, se te pregunta antes."
+    ]
+  },
+  "help.project.draft_who": {
+    "title": "Quién lo prepara",
+    "hint": "Elige la app o el modelo que prepara el borrador.",
+    "more": [
+      "Elegir no envía nada. El botón nombra la app y cada pulsación se lo pide una vez.",
+      "Una app recibe solo los textos que se dicen abajo, no puede ver ni cambiar tus archivos y usa tu cupo.",
+      "Nadie se cambia solo. Si una llega a su límite, tú eliges otra."
+    ]
+  },
+  "help.project.draft_model": {
+    "title": "Modelo de la app",
+    "hint": "Elige cuál de sus modelos usa la app para este borrador.",
+    "more": [
+      "Si no eliges, la app usa el habitual. Con Copilot siempre hay que elegir.",
+      "Algunos modelos gastan tu cupo más rápido que otros."
+    ]
+  },
+  "help.project.draft_wait": {
+    "title": "Dejar de esperar",
+    "hint": "Sigue sin esta respuesta.",
+    "more": [
+      "Lo que escribiste y el borrador actual se quedan como están.",
+      "Si la respuesta llega después, se descarta. La app no se detiene: puede terminar el trabajo y usar tu cupo."
     ]
   },
   "help.project.draft_send": {
     "title": "Redactar el proyecto",
-    "hint": "Pide al modelo un proyecto en etapas y tareas.",
+    "hint": "Pide un proyecto en etapas y tareas a quien elegiste.",
     "more": [
-      "Se llama al modelo una vez. Todavía no se crea nada.",
+      "Cada pulsación lo pide una vez. Todavía no se crea nada.",
       "Cada borrador pasa por las reglas de proyectos antes de que puedas crearlo."
     ]
   },
@@ -846,7 +911,7 @@ const es = {
   },
   "help.project.draft_change": {
     "title": "Cambiar algo",
-    "hint": "Dile al modelo qué cambiar y recibe otro borrador.",
+    "hint": "Di qué cambiar y recibe otro borrador.",
     "more": [
       "Puedes pedirlo cuantas veces quieras. Cada borrador se vuelve a verificar.",
       "Pedir un cambio no crea nada."
@@ -856,7 +921,7 @@ const es = {
     "title": "Redactar otra vez",
     "hint": "Envía tu corrección junto con el borrador que viste.",
     "more": [
-      "El modelo devuelve el borrador entero con tu corrección aplicada.",
+      "Quien elegiste devuelve el borrador entero con tu corrección aplicada.",
       "La tarjeta se reemplaza por el borrador nuevo."
     ]
   },
@@ -872,7 +937,7 @@ const es = {
     "title": "Añadir una etapa",
     "hint": "Abre un cuadro donde dices qué debe cubrir la etapa nueva.",
     "more": [
-      "Un modelo redacta una etapa con sus tareas y las reglas del proyecto la comprueban. Solo «Añadir esta etapa» escribe.",
+      "Quien tú elijas redacta una etapa con sus tareas y las reglas del proyecto la comprueban. Solo «Añadir esta etapa» escribe.",
       "La etapa va al final del proyecto que tienes abierto y empieza sin autorizar."
     ]
   },
@@ -886,9 +951,9 @@ const es = {
   },
   "help.project.stage_send": {
     "title": "Redactar la etapa",
-    "hint": "Pide al modelo una etapa con sus tareas.",
+    "hint": "Pide una etapa con sus tareas a quien elegiste.",
     "more": [
-      "Se llama al modelo una vez. Todavía no se añade nada.",
+      "Cada pulsación lo pide una vez. Todavía no se añade nada.",
       "El título del proyecto y los de sus etapas viajan con tu petición, para que la etapa nueva no repita una que ya está."
     ]
   },

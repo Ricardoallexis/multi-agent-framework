@@ -174,6 +174,7 @@ def test_the_entry_is_in_the_open_project_only_and_the_box_has_no_ready_made_cho
     slot = index[index.index("export function ProjectSlot"):]
     assert "stage" not in slot.lower().replace("stages", "")                              # the right-panel card has no entry
     assert "<select" not in box and "<option" not in box and 'type="radio"' not in box
+    assert box.count("<${WhoPicker}") == 1                                                # PRY-T17: the one choice is who prepares it
     assert not re.search(r"template|preset|example", box + model, re.I)
     assert index.count("<${NewProject}") == 2 and index.count("stage=${{ projectId: project.id, revision: project.revision }}") == 1
 
@@ -339,7 +340,7 @@ def test_every_answer_without_a_draft_has_its_sentence_in_both_languages():
         assert out["failures"][0] == out["failures"][1] and out["failures"][0] != out["failures"][2]
         assert out["failures"][3] == "boom" and out["failures"][4] and out["conflicts"] == [True, False, False]
         assert len(set(out["texts"])) == 10 and all(out["texts"])
-    assert en["reasons"][0] == "The model for new conversations is turned off, so no stage can be drafted."
+    assert en["reasons"][0] == "The AI model set up here is turned off, so it cannot draft the stage. Turn it on or choose an app."
     assert en["reasons"][5].startswith("The model's answer did not have the shape of one stage")
     assert en["reasons"][7] == "The stage could not be drafted."
     assert en["reasons"][1:5] == en["projectReasons"][1:5] and en["reasons"][6] == en["projectReasons"][6]   # the shared ones are shared
