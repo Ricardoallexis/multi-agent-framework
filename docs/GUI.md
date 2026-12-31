@@ -50,6 +50,8 @@ missing translations.
 command-line tools are «apps», a bundle is a «package» («paquete»), and a team is something you «review and approve»
 («revisar y aprobar»). The `MOCK` notices, and what a text says about cost, privacy and approvals, stay explicit.
 
+**One word for each thing (UX-T42).** In simple mode a job, a plan or a chat with an app is always a «conversation», and who receives a request and shares it out is always «The office» («The whole office» in the picker of the chat), with the same name in the chat, in Offices, in the floor plan, in the «?» help and in Ctrl+K. Where the effort is chosen, a sentence says that the app is the program and the model is the engine it uses to answer. Advanced mode keeps «thread», «Coordinator» and «Coordination», and this guide goes on saying «coordinator» for that role. In the code, a text or a help topic with other words for simple mode has a twin that ends in `_simple`: the view chooses the text with `modeKey`, and `help.js` chooses the help.
+
 **Readable names.** When something has no name written by a person, the screens show its identifier as words
 (`purchase_orders` reads «Purchase orders», and `__` becomes « · »). The exact identifier stays in the tooltip, in
 advanced mode, in two rows that would read the same, and in every link and request. A title written by a person is
@@ -693,7 +695,7 @@ a run reads on stream events, with polling every 4 s as a fallback; the team and
 read once and reload after a decision. The chat answers nothing by itself: every
 approval is a person's click.
 
-When a job is reopened in simple mode, the conversation first says «Checking how your job is going…» until the server answers. If that read fails, it says so and tries again; for a job that has ended it names «Actualizar» («Refresh thread» under «⋯») to read again, and a job that is gone is said to be no longer available. The message box appears only once the server answer is loaded. Advanced mode keeps its controls and wording.
+When a job is reopened in simple mode, the conversation first says «Checking how your job is going…» until the server answers. If that read fails, it says so and tries again; for a job that has ended it names «Refresh» («Actualizar») under «⋯» to read again, and a job that is gone is said to be no longer available. The message box appears only once the server answer is loaded. Advanced mode keeps its controls and wording.
 
 **Apps y modelos** (`#apps`, the extension `multiagent/gui/static/extensions/apps/`) shows
 the same connection status as the picker, in full, and only the step each tool is
