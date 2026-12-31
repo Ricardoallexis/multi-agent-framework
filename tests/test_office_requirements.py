@@ -228,3 +228,30 @@ def test_service_candidates_in_mock_cover_model_requirements_only(tmp_path):
     finally:
         services.bundle_scans.close()
         services.runs.close()
+
+
+def test_an_app_that_only_talks_live_covers_no_area(tmp_path):
+    """AGE-T02: the areas of an office give jobs, so an app active only for live conversations is not a candidate."""
+    services = _services_without_this_computer(tmp_path)
+    try:
+        activations = services.executor_activations
+        _install_demo(services, tmp_path, overrides={"proposal": {"requires": ["model.text", "executor.code"]}})
+
+        def seen():
+            executors = [c["id"] for c in services.offices.requirements_candidates(rows=[]) if c["kind"] == "executor"]
+            return executors, services.offices.requirements("demo")["areas"][1]
+
+        activations._write({"codex_acp": {"fingerprint": {}}})
+        assert activations.active_ids() == ["codex_acp"]
+        executors, proposal = seen()
+        assert executors == [] and proposal["covered"] is False and proposal["by"] == []
+        assert proposal["missing"] == ["executor.code"] and proposal["action"] == "connect"
+
+        activations._write({"codex_cli": {"fingerprint": {}}, "codex_acp": {"fingerprint": {}}})
+        assert activations.active_ids() == ["codex_cli", "codex_acp"]
+        executors, proposal = seen()
+        assert executors == ["codex_cli"] and proposal["covered"] is True
+        assert [entry["id"] for entry in proposal["by"]] == ["codex_cli"]
+    finally:
+        services.bundle_scans.close()
+        services.runs.close()

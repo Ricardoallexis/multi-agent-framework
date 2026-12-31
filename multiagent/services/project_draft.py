@@ -33,6 +33,7 @@ from pydantic import ValidationError
 
 from ..contracts import ModelTier, ProjectDraftProposal, ProjectDraftStage
 from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
+from .app_ways import only_talks_live
 from .errors import INVALID_REQUEST, INVALID_STATE, ServiceError, service_errors
 from .gui_settings import draft_model_in_use, one_draft_model
 from .new_session import TEXT_MAX, _BudgetCut, _Refused, _SecretReview
@@ -174,8 +175,10 @@ class ProjectDraftServices:
         return sorted(found)[:LOCAL_MODELS_MAX]
 
     def _executors_active(self) -> bool:
+        """Whether an app that can do the tasks is on; one active only to talk live does not count (AGE-T02)."""
         try:
-            return bool(self._services.executor_activations.active_ids())
+            active = self._services.executor_activations.active_ids()
+            return any(not only_talks_live(executor_id) for executor_id in active)
         except Exception:  # noqa: BLE001 - a note for the card; it must not stop a draft
             return False
 

@@ -194,6 +194,47 @@ def test_activate_applies_to_detected_cli_but_not_ollama(env):
     assert activate["applicable"] is True and "activate" in detected["pending"]
 
 
+def turn_on(env, *ids):
+    """The saved activations, so the real ``active_ids`` answers. No program is looked for or started."""
+    env.services.executor_activations._write({executor_id: {"fingerprint": {}} for executor_id in ids})
+    assert env.services.executor_activations.active_ids() == list(ids)
+
+
+def executor_rows(env, **installed):
+    env.services.connections.list = lambda: {"connections": [
+        {"id": executor_id, "kind": "executor", "installed": found, "available": False}
+        for executor_id, found in installed.items()]}
+
+
+def activate_step(status):
+    return next(step for step in status["steps"] if step["id"] == "activate")
+
+
+def test_an_app_that_only_talks_live_is_not_one_activated_for_jobs(env):
+    """AGE-T02: a live conversation does no jobs, so the step waits for an app that does."""
+    executor_rows(env, codex_cli=True, codex_acp=True)
+    turn_on(env, "codex_acp")
+    status = env.first_run.status()
+    assert activate_step(status)["done"] is False and activate_step(status)["applicable"] is True
+    assert "activate" in status["pending"] and status["all_done"] is False
+    saved = json.loads((env.settings.local_dir / FIRST_RUN_FILE).read_text(encoding="utf-8"))
+    assert "activate" not in saved["steps"]                                     # nothing is kept as done by mistake
+    turn_on(env, "codex_cli", "codex_acp")
+    status = env.first_run.status()
+    assert activate_step(status)["done"] is True and "activate" not in status["pending"]
+
+
+@pytest.mark.parametrize("active", [(), ("codex_acp",)])
+def test_only_the_live_way_installed_asks_for_no_activation(env, active):
+    """AGE-T02: this computer has no app for jobs, so "Home" does not ask to activate one."""
+    executor_rows(env, codex_cli=False, codex_acp=True)
+    turn_on(env, *active)
+    status = env.first_run.status()
+    assert activate_step(status)["done"] is False and activate_step(status)["applicable"] is False
+    assert "activate" not in status["pending"]
+    assert "Activate it: not applicable" in env.first_run.times_text(status)
+
+
 def test_completed_mock_without_renderable_document_remains_pending(env, monkeypatch):
     install_example(env)
     complete_run(env)

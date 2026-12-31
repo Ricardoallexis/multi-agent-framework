@@ -44,6 +44,7 @@ from ..offices.schema import (OFFICE_ID_PATTERN, OFFICE_SCHEMA, OfficeDefinition
                               area_bundle_name, load_office)
 from ..tools.files import _is_link_or_junction
 from ..teams.digest import team_sha256
+from .app_ways import only_talks_live
 from .bundle_scans import BundleScanServices
 from .errors import (INVALID_DEFINITION, INVALID_REQUEST, INVALID_STATE, NOT_FOUND as SERVICE_NOT_FOUND, ServiceError,
                      service_errors, translate)
@@ -917,8 +918,9 @@ class OfficeServices:
         """Who could cover an area: catalog models of a connected provider, active executors and, in Mock, ``mock``.
 
         When rows are omitted, ``connections.list()`` checks connections (including CLI detection, quota files and
-        Ollama). Callers can pass saved rows to avoid those checks. It also reads the local activation file. ``local``
-        is explicit: ``True`` for ``mock`` and for a model of ``tier: local``, ``False`` for executors and cloud models.
+        Ollama). Callers can pass saved rows to avoid those checks. It also reads the local activation file. An app that
+        is active only for live conversations does no jobs, so it covers no area (AGE-T02). ``local`` is explicit:
+        ``True`` for ``mock`` and for a model of ``tier: local``, ``False`` for executors and cloud models.
         """
         services = self._services
         rows = rows if rows is not None else services.connections.list()["connections"]
@@ -929,6 +931,8 @@ class OfficeServices:
                 found.append({"id": spec.id, "kind": "model", "label": spec.id, "capabilities": model_capabilities(spec),
                               "local": str(spec.tier).casefold() == "local"})
         for executor_id in services.executor_activations.active_ids():
+            if only_talks_live(executor_id):
+                continue
             found.append({"id": executor_id, "kind": "executor", "label": executor_id,
                           "capabilities": executor_capabilities(), "local": False})
         if getattr(services.settings, "mock_mode", False):

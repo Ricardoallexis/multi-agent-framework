@@ -8,7 +8,8 @@ Every step is computed from the real state, never from a click:
 * ``try_mock``: a ``completed`` run created by this process, in Mock, whose document can be rendered;
 * ``connect``: ``connections.list()`` has an available row that is not a stand-in (rows only; no token is read; the
   list measures no app until the person answers "Search for apps on this computer", EXA-T05);
-* ``activate``: ``executor_activations.active_ids()`` is not empty;
+* ``activate``: ``executor_activations.active_ids()`` has an app that does jobs (AGE-T02: one active only for live
+  conversations does not count);
 * ``real_run``: a ``completed`` run created by this process with real models, with its document.
 
 A step that was done stays done: the first time it is seen done, its hour is written to
@@ -26,6 +27,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
+from .app_ways import only_talks_live
 from .executor_activations import EXECUTOR_IDS
 from .errors import ServiceError
 
@@ -161,12 +163,13 @@ class FirstRunServices:
         return False
 
     def _check_activate(self) -> bool:
-        return bool(self._services.executor_activations.active_ids())
+        return any(not only_talks_live(executor_id) for executor_id in self._services.executor_activations.active_ids())
 
     def _activate_applicable(self) -> bool:
-        """Only a detected CLI executor makes activation a first-run action."""
+        """Only a detected CLI executor that does jobs makes activation a first-run action."""
         rows = self._services.connections.list().get("connections", [])
-        return any(row.get("id") in EXECUTOR_IDS and row.get("installed") is True for row in rows)
+        return any(row.get("id") in EXECUTOR_IDS and not only_talks_live(row["id"]) and row.get("installed") is True
+                   for row in rows)
 
     def _process_is_mock(self) -> bool:
         return bool(self._services.settings.mock_mode)

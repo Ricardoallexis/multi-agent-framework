@@ -413,6 +413,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- An app turned on only to talk live no longer counts as one that can do jobs. Home keeps «Activate the app» pending until an app for jobs is on, and does not ask for it when this computer has none; a project draft still says that no app is on to do the tasks; and an office no longer says that app can cover an area (AGE-T02).
 - CI-T17: An app whose usage limit has just ended no longer stays paused because its quota was already being read when the limit ended: the same answer waits for that reading and makes one more, so you can choose the app at once.
 - UX-T45: The list of offices no longer moves while it loads: the cards appear together once every office has answered or failed (or after 3 seconds), and the previous list stays in view while a new one is read.
 - OFA-T23: The text an app writes for an office is no longer lost over its form. An answer with more entries than the limit is joined without changing a word, a title that the app repeats as the first line is shown once, and what you ask (kind of text, length, languages, your own [fields]) goes before the area's usual deliverables. The app also receives the name and description of the office, and the start card says so; what looks like a secret there, or is too long, stays out. Antigravity opens its task file without the terminal, which used to end every read-only run.

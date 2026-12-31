@@ -539,6 +539,22 @@ def test_the_answer_says_whether_an_executor_is_on_and_never_turns_one_on(servic
     assert services.executor_activations.active_ids() == []
 
 
+def test_an_app_that_only_talks_live_does_not_count_for_the_tasks(services):
+    """AGE-T02: the card of a new project, and of a new stage, still says that no app is on to do the tasks."""
+    project = existing_project(services)
+    service, activations = drafter(services), services.executor_activations
+
+    def said():
+        return [service.draft(REQUEST)["executors_active"],
+                service.draft_stage(project["id"], "add user testing",
+                                    expected_revision=project["revision"])["executors_active"]]
+
+    activations._write({"codex_acp": {"fingerprint": {}}})
+    assert activations.active_ids() == ["codex_acp"] and said() == [False, False]
+    activations._write({"codex_cli": {"fingerprint": {}}, "codex_acp": {"fingerprint": {}}})
+    assert activations.active_ids() == ["codex_cli", "codex_acp"] and said() == [True, True]
+
+
 def test_empty_and_huge_texts_are_rejected(services):
     for text in ("   ", "x" * 2001):
         with pytest.raises(ServiceError) as caught:
