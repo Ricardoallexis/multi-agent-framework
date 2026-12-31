@@ -346,7 +346,8 @@ When the last step of a run names no role, the scene gives it to the one agent m
 | `running` or `paused` | `doing` |
 | `queued` after a request for changes | `changes` |
 | `queued` without a request for changes | `ready` |
-| `waiting_human` | `review` |
+| `waiting_human` while an app writes its text | `doing` |
+| any other `waiting_human` | `review` |
 | `failed` or `interrupted` | `failed` |
 | `completed` in the window | `done` |
 | `cancelled` or `rejected` in the window | `cancelled` |
@@ -357,6 +358,13 @@ state is `idle` and its label is `Libre`. Labels come from the shared task-label
 id of the latest attempt of the winning step, or `—` when there is none.
 An area's state, label and since are the L17 winner across its own candidates and all member candidates; a member's
 worker is not promoted to the area.
+
+An area or a member may also carry an optional `job_state` that says what its job is doing when the state cannot:
+`working` (with `doing`: the program or an app is at work) or `decision` (with `review`: nobody has started the job, its
+app failed or the program was restarted, so there is no result to read). Without the field, `review` means that there is
+something to review. Among jobs with the same state, one that works goes before a task in progress, and a result to read
+goes before a decision. While an app writes, its area is marked and no person is. What the app is doing is read from the
+memory of the server, so after a restart the job says `decision`.
 
 The coordinator follows open office plan proposals and approved plans with unfinished tasks. `proposed` is `review`;
 an approved plan is `doing` until every task is `done` or `cancelled`, then `done`. Rejected proposals do not count.
