@@ -64,6 +64,8 @@ import {
 } from "./new-session-model.js";
 import { AREA_TAG_ID, AREAS_ID, AreaTag, OfficeAreas, OfficeHeader } from "./office-chat.js";   // OFA-T17
 import { LaunchError, OfficeStart, OfficeSummary, WhoMenu } from "./office-chat.js";   // OFA-T19
+import { OfficeTexts, TEXTS_ID, useOfficeTexts } from "./office-texts.js";   // OFA-T26
+import { startProblem } from "./office-texts-model.js";
 import { FreshChat } from "./fresh-chat.js";   // UX-T34
 import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, officeMessages, officeProject, officeTurn,
   writtenSoFar } from "./office-chat-model.js";
@@ -4913,7 +4915,12 @@ export function NewSession({ token, mock }) {
   const byApp = isApp(who?.id);
   const whoApp = byApp && whoRow ? appChoice(whoRow, who.model, whoEffort) : null;   // UX-T33: the model and the level that are sent
   const byOther = byApp || who?.id === HAND_ROW;
-  const refused = byApp && Boolean(appRefusal(currentOfficePrivacy, whoAreaId));
+  const refusal = officeId ? appRefusal(currentOfficePrivacy, whoAreaId) : "";
+  const refused = byApp && Boolean(refusal);
+  // OFA-T26: the texts that the person added to this request. They leave the memory of the page only with the click on «Start».
+  const officeTexts = useOfficeTexts({ officeId, areaId: whoAreaId || null, area: whoAreaName, refusal, token });
+  const textPicker = useRef(null);
+  useLayoutEffect(() => { setLaunchError(null); }, [officeTexts.items]);      // what the server refused was about the texts of before
   const mode = byOther ? "human_guided" : pickedMode;
   const automaticModel = pickedAutomatic && !byOther;
   const routingOverrides = byOther ? NO_ROUTES : pickedRoutes;
@@ -5126,7 +5133,7 @@ export function NewSession({ token, mock }) {
   // OFA-T19: whether the work of an office can start, in one place: what the summary says, its buttons and the click read the same.
   const startWith = (answer) => startState({ row: whoRow, model: whoApp?.model, area: whoAreaName, reading: !whoReady, failed: whoFailed, support: answer, mock, confirmReal,
     nobody: !whoList.some((row) => row.usable && row.id !== HAND_ROW), held: whoList.find((row) => row.ready && !row.usable) || null, unsent: Boolean(draft.trim()), previewing, previewError,
-    routing: preview?.routing || null, fileToolsMissing });
+    routing: preview?.routing || null, fileToolsMissing, texts: { count: officeTexts.items.length, reading: officeTexts.reading, off: Boolean(refusal) } });
   const start = officeId && conv.phase === "confirm" ? startWith(appSupport) : null;
   const allowWhole = !ownRefusal(currentOfficePrivacy, whoAreaId);
 
@@ -5705,6 +5712,7 @@ export function NewSession({ token, mock }) {
       const body = {
         ...withFolder(runBody(state, { mode: byApp ? "auto" : mode, sensitive: sensitiveSelection, stepModes }), runFolder),   // GUI5-T26: linked to the folder
         routing_preferences: mergeRoutingPreferences(activeAutomaticPreferences, routingOverrides),
+        ...(byApp && officeTexts.items.length ? { texts: officeTexts.items.map(({ name, text }) => ({ name, text })) } : {}),
       };
       const fingerprint = JSON.stringify(body);
       if (attempt.current.fingerprint !== fingerprint) attempt.current = { fingerprint, key: newKey() };
@@ -5713,6 +5721,7 @@ export function NewSession({ token, mock }) {
       if (byApp) startAppStep({ runId: run.id, executorId: who.id, model: whoApp?.model || null, effort: whoApp?.effort, token, acceptQuota: Boolean(start.low) });   // this same click; it goes on by itself
       else if (who?.id === HAND_ROW) keepByHand(run.id);
       if (attempt.current.key === key) attempt.current = { fingerprint: "", key: "" };
+      if (officeId) officeTexts.clear();         // the job has them now
       if (!mine()) return;
       dispatch({ type: "launched", runId: run.id });
       if (runFolder) saveFolderContext({   // GUI5-T27
@@ -5723,7 +5732,7 @@ export function NewSession({ token, mock }) {
       if (!mine()) return;
       const error = asError(failure);
       setLaunchError(error);
-      if (officeId && ["area_local_only", "area_protected"].includes(error.details?.reason)) setPrivacyRead((value) => value + 1);   // its level changed
+      if (officeId && ["area_local_only", "area_protected", "level_required"].includes(error.details?.reason)) setPrivacyRead((value) => value + 1);   // its level changed
     } finally { if (mine()) { starting.current = false; setBusy(false); } }
   }
 
@@ -5751,7 +5760,7 @@ export function NewSession({ token, mock }) {
     setLimitNotice(null);
     setPlanDraft(null);
     clearSecret();
-    if (officeId) { setOfficeLevelQuestion(null); setOfficeLevelNotice(null); }
+    if (officeId) { setOfficeLevelQuestion(null); setOfficeLevelNotice(null); officeTexts.clear(); }
     setRoutingOverrides({});
     automaticPreferences.current = { workflowKey: "", effort: "", values: {} };
     automaticRouting.current = { workflowKey: "", routing: null };
@@ -5866,7 +5875,8 @@ export function NewSession({ token, mock }) {
   const followUpLine = followUpNotice ? html`<p class="muted small ns-followup-note" role="status">${t("new_session.follow_up_ready")}</p>`
     : waitingOffice && html`<p class="muted small ns-followup-note" role="status">${t("new_session.office_text_waits", { office: waitingName })}
       ${" "}<a href=${officeHref(waitingOffice)}>${t("new_session.office_text_open")}</a></p>`;
-  const startRefusal = officeId && String(launchError?.code || "").startsWith("bundle_scan_") ? { refused: "new_session.office_start_scan" } : START_REFUSED;
+  const startRefusal = officeId && String(launchError?.code || "").startsWith("bundle_scan_") ? { refused: "new_session.office_start_scan" }
+    : { ...START_REFUSED, said: launchError && officeTexts.items.length ? startProblem(launchError, whoAreaName) : "" };   // OFA-T26
   const singleFollowUp = simpleHome
     ? html`${followUpLine}<${WelcomeAfter} token=${token} disabled=${false} onPick=${(starter) => setDraft(starter.label)}>${welcomeLists}<//>`
     : followUpLine;
@@ -5957,6 +5967,9 @@ export function NewSession({ token, mock }) {
   const areasShown = choices.length > 0 && !["ask", "launched"].includes(conv.phase)
     && (areasOpen ?? (conv.phase === "welcome" || conv.phase === "choose"));
   const officeExtras = [
+    { id: "texts", topic: "chat.office_texts", disabled: Boolean(busy || refusal || conv.phase === "launched"),
+      label: [t("new_session.office_texts_add"), refusal && t("new_session.office_who_" + (refusal === "level_required" ? "level" : "protected"), { area: whoAreaName })].filter(Boolean).join(" · "),
+      run: () => { if (finePointer()) composer.current?.focus?.({ preventScroll: true }); textPicker.current?.click?.(); } },
     ...(simpleMode && conv.phase === "welcome" ? STARTERS.filter((item) => item.id !== "workflow") : [])
       .map((item) => ({ id: item.id, label: item.label, run: () => chooseStarter(item) })),
   ];
@@ -5964,8 +5977,9 @@ export function NewSession({ token, mock }) {
     hidden: false, folderControl: null, folderBlocked: officeReading /* nothing is sent yet */, allowExecutor: false, allowForm: false, officeChosen: true,
     disabled: Boolean(busy || pendingCloud || pendingSecret || officeLevelQuestion || conv.phase === "launched"),
     placeholder: question ? placeholder : t(conv.messages.length ? "new_session.office_chat_reply" : "new_session.office_chat_write"),
-    describedBy: [describedBy, chosenArea && !question ? AREA_TAG_ID : ""].filter(Boolean).join(" "),
-    tag: chosenArea && !question ? html`<${AreaTag} choice=${chosenArea} disabled=${busy} onRemove=${leaveArea} />` : null,
+    describedBy: [describedBy, chosenArea && !question ? AREA_TAG_ID : "", officeTexts.items.length ? TEXTS_ID : ""].filter(Boolean).join(" "),
+    tag: html`${chosenArea && !question && html`<${AreaTag} choice=${chosenArea} disabled=${busy} onRemove=${leaveArea} />`}
+      <${OfficeTexts} texts=${officeTexts} disabled=${busy} pickerRef=${textPicker} onEmpty=${() => composer.current?.focus?.({ preventScroll: true })} />`,
     extraMenu: officeExtras,
     menuTop: (close) => html`${officeControl}
       ${choices.length > 0 && !["ask", "launched"].includes(conv.phase) && html`<button type="button" class="ns-office-workflows-toggle" disabled=${busy}
@@ -6068,6 +6082,7 @@ export function NewSession({ token, mock }) {
   const officeStart = start && { start, byOther, app: byApp && whoRow && !start.who ? whoRow.label : "", area: whoAreaName, mock, whole: allowWhole,
     line: start.who ? "" : startLine({ row: whoRow, area: whoAreaName }), asksReal: whoRow?.id === MODEL_ROW && whoRow.usable && !mock, confirmReal, setConfirmReal,
     chosen: Boolean(whoRow), starting: busy && starting.current, allowing, allowSaid, officeId, refused: startRefusal, failed: Boolean(launchError),
+    texts: officeTexts.items.map((item) => item.name), onDropTexts: () => { officeTexts.clear(); summaryFocus(); },
     onAllow: allowApp, onRefuse: () => setAllowSaid(t("new_session.office_allow_refused", { app: whoRow.label })),
     onWho: () => setWhoAsked(true), onCheck: () => { checkWho(); summaryFocus(); }, onUntick: () => { setSensitive(false); summaryFocus(); }, onLeave: keepOfficeText };
   const steps = html`

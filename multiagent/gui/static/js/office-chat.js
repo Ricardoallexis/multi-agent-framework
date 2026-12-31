@@ -9,6 +9,7 @@ import { Help, helpFor } from "./help.js";
 import { AUTO_EFFORTS, modelLabel, pickerListKeys } from "./model-picker-model.js";
 import { folderErrorText } from "./new-session-model.js";
 import { HAND_ROW, MODEL_ROW, appChoice, isApp, whoOf, whoQuota } from "./office-chat-model.js";
+import { sentText } from "./office-texts-model.js";
 import { routeHref } from "./route.js";
 import { errorParts } from "./text.js";
 import { t } from "./i18n.js";
@@ -107,13 +108,14 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
   </div>`;
 }
 
-// A launch that failed: the sentence is announced, and what the server said waits with its code in closed «Details».
+// A launch that failed: the sentence is announced, and what the server said waits with its code in closed «Details». OFA-T26: `refused.said`
+// is a sentence that already says what to do, so there is nothing else to read.
 export function LaunchError({ error, refused = {} }) {
   const folder = folderErrorText(error);
   const { text, detail } = errorParts(error, refused);
   return html`<div class="ns-launch-error">
-    <p class="message error" role="alert">${folder || text}</p>
-    ${!folder && detail && html`<details><summary>${t("new_session.office_start_detail")}</summary><p class="muted small">${detail}</p></details>`}
+    <p class="message error" role="alert">${refused.said || folder || text}</p>
+    ${!refused.said && !folder && detail && html`<details><summary>${t("new_session.office_start_detail")}</summary><p class="muted small">${detail}</p></details>`}
   </div>`;
 }
 
@@ -141,6 +143,7 @@ export function OfficeStart({ office, busy, onLaunch, onEdit }) {
   return html`<div class="ns-office-start">
     ${office.line && !(start.ask && whole) && html`<p>${office.line}</p>`}
     ${app && html`<p class="hint">${t("new_session.office_start_limits")} ${t("new_session.office_start_quota", { app })}</p>`}
+    ${app && office.texts.length > 0 && html`<p class="hint">${sentText(office.texts, app)}</p>`}
     ${app && mock && html`<p class="hint">${t("new_session.office_start_app_real", { app })}</p>`}
     ${office.asksReal && html`<div class="notice check"><label><input type="checkbox" checked=${office.confirmReal} disabled=${busy} ...${helpFor("create.confirm_real")}
       onChange=${(event) => office.setConfirmReal(event.target.checked)} /> ${t("new_session.office_start_confirm")}</label>
@@ -156,6 +159,8 @@ export function OfficeStart({ office, busy, onLaunch, onEdit }) {
             onClick=${onLaunch}>${t("new_session.office_start_" + (office.starting ? "going" : start.low ? "anyway" : "go"))}</button>`}
       ${start.untick && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.office", { scope })}
         onClick=${office.onUntick}>${t("new_session.office_start_untick", { option: t("privacy.local_only") })}</button>`}
+      ${start.dropTexts && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.office", { scope })}
+        onClick=${office.onDropTexts}>${t("new_session.office_texts_drop")}</button>`}
       ${start.retry && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.office", { scope })}
         onClick=${office.onCheck}>${t("new_session.office_who_retry")}</button>`}
       ${office.chosen && (start.who || (start.ask && office.allowSaid)) && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.office", { scope })}

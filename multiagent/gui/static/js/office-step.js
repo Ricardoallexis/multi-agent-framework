@@ -25,8 +25,8 @@ import { followUpProjectName, isTerminal, saveFollowUpDraft } from "./thread-mod
 import { t } from "./i18n.js";
 
 // --- The store -----------------------------------------------------------------------------------------------------------
-// One record per run: which app, and how its last request went. This browser keeps it too (never the texts), so another tab or
-// another day knows it: the server forgets everything when it restarts.
+// One record per run: which app, and how its last request went. This browser keeps it too, so another tab or another day knows it: the
+// server forgets it when it restarts. Never the texts, neither what the app wrote nor what the person added: the run has those.
 const KEPT = 20;
 const KEPT_MS = 30 * 24 * 60 * 60 * 1000;
 const TURN_WAIT_MS = 60000;   // a new run needs a moment until it reaches the step; so does one that got a change
@@ -349,8 +349,9 @@ function ChatItem({ item }) {
   if (item.type === "handover") return html`<li class="thread-card thread-msg thread-msg-agent">
     <div class="thread-card-head"><strong>${t("thread.office.coordinator")}</strong></div>
     <p>${t("thread.office.handover", { area: item.area })}</p></li>`;
-  if (item.type === "change") return html`<li class="thread-card thread-msg thread-msg-user">
-    <div class="thread-card-head"><strong>${t("thread.speaker.you")}</strong></div><p>${item.text}</p></li>`;
+  if (["change", "added"].includes(item.type)) return html`<li class="thread-card thread-msg thread-msg-user">
+    <div class="thread-card-head"><strong>${t("thread.speaker.you")}</strong></div>
+    <p>${item.type === "added" ? t("thread.office.texts_sent", { names: item.names }) : item.text}</p></li>`;
   return html`<li class="thread-card thread-msg thread-msg-agent office-step-text">
     <div class="thread-card-head"><strong>${speakerName(item.entry, t("thread.office.coordinator"))}</strong>
       ${isExample(item.entry.executor) && html`<span class="badge mock office-step-example">${t("thread.office.example")}</span>`}
@@ -506,7 +507,7 @@ function OfficeNow({ office }) {
     <//></div>`;
   if (phase.name === "failed") {
     const { reason, limit, cause } = phase.failure;
-    const { text, link } = reasonView(reason, { app, area, officeId: office.officeId, limit, cause });
+    const { text, link } = reasonView(reason, { app, area, officeId: office.officeId, limit, cause, texts: Boolean(office.view?.office_texts?.length) });
     const anyway = reason === "low_quota" && limit?.reason === "quota_below_launch_floor";   // with less than that, it asks for another app
     const again = link && office.officeId && link.href === officeHref(office.officeId);
     return html`<div class="thread-list office-step-now" ref=${panel} tabindex="-1">
@@ -584,6 +585,7 @@ export function OfficeBox({ office, projectName }) {
     : mode === "change" ? t(office.byApp ? "thread.office.box.change" : "thread.office.box.change_hand", { app })
     : phase.name === "checking" ? ""
     : mode === "ask" ? t(office.officeId ? "thread.office.box.ask" : "thread.office.box.ask_any")
+      + (office.officeId && office.view?.office_texts?.length ? " " + t("thread.office.texts_again") : "")   // OFA-T26
     : t(["working", "queued"].includes(phase.name) ? "thread.office.box." + phase.name : "thread.office.box.stopped", { app });
   const held = mode === "hold" || !text || long || office.busy;
   const send = async () => {

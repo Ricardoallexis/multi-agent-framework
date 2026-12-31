@@ -55,6 +55,7 @@ from .memory import MemoryServices
 from .new_session import NewSessionServices
 from .offices import OfficeServices
 from .office_app_step import OfficeAppStepServices
+from .office_texts import OfficeTextsServices
 from .office_package_chat import OfficePackageChatServices
 from .office_rehearsal import OfficeRehearsalServices
 from .plans import PlanServices
@@ -137,6 +138,7 @@ class ApplicationServices:
         self.offices = OfficeServices(self)   # OFI-T03: the areas are packages above; this reads offices.json only
         self.offices.load_registry()
         self.office_app_step = OfficeAppStepServices(self)
+        self.office_texts = OfficeTextsServices(self)   # OFA-T26: the texts a person adds to a request
         self.definitions = DefinitionServices(self)
         self.runs = RunServices(self)
         self.tasks = TaskServices(self)

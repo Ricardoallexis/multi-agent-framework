@@ -513,9 +513,9 @@ def test_plus_keeps_the_rest_and_nothing_is_above_the_box():
       await waitUntil(() => said().length === 0 && areas().length === 2, 5000, "a clean start");
       console.log(JSON.stringify(seen));
     """)
-    toggle = "Lo que sabe hacer la oficina"
-    assert out["simple"] == {"above": False, "welcome": {"buttons": [toggle, "Seguir un trabajo", "Ayuda"], "selects": ["ns-office-select"]},
-                             "later": {"buttons": [toggle], "selects": ["ns-office-select"]}}
+    toggle, texts = "Lo que sabe hacer la oficina", "Agregar textos"   # OFA-T26: the texts that a person adds, the only new entry
+    assert out["simple"] == {"above": False, "welcome": {"buttons": [toggle, texts, "Seguir un trabajo", "Ayuda"], "selects": ["ns-office-select"]},
+                             "later": {"buttons": [toggle, texts], "selects": ["ns-office-select"]}}
     assert out["advanced"]["above"] is False and out["advanced"]["welcome"]["selects"] == ["ns-office-select", "ns-mode-select"]
     assert {toggle, "Usar un flujo guiado", "Seguir un trabajo", "Ayuda"} <= set(out["advanced"]["welcome"]["buttons"])
 

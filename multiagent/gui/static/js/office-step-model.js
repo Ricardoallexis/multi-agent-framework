@@ -142,6 +142,7 @@ export function chatItems(entries, view) {
     const key = [entry.seq, entry.kind, entry.message_id || ""].join("|");
     if (entry.kind === "launched") {
       if (!entry.has_request) items.push({ type: "entry", key, entry });
+      if (view?.office_texts?.length) items.push({ type: "added", key: "added", names: view.office_texts.map((text) => text.name).join(", ") });   // OFA-T26
       if (entry.area_title) items.push({ type: "handover", key: "handover", area: entry.area_title });
     } else if (entry.kind === "step" && text) {
       const version = (seen.get(entry.step_id) || 0) + 1;
@@ -177,22 +178,25 @@ export function elapsedText(ms) {
 
 // One sentence with a way out for each reason, and at most one link. A code nobody knows gets the general sentence, never the code.
 const LINKS = { area_protected: "privacy", level_required: "privacy", permission_required: "privacy", app_unavailable: "apps", app_outdated: "apps", bundle_scan_pending: "pending", bundle_scan_blocked: "pending",
-  request_too_long: "office", secret_in_text: "office", answer_too_long: "office", limit_reached: "office", low_quota: "office",
+  request_too_long: "office", texts_lost: "office", secret_in_text: "office", answer_too_long: "office", limit_reached: "office", low_quota: "office",
   app_folder_configured: "office", app_needs_git: "office" };
 const PLAIN = ["step_not_supported", "area_too_long", "app_running", "waiting_turn", "timeout", "invalid_output", "run_changed",
   "user_click_required", "not_ready", "connection_lost", "bundle_scan_running", "outside_folder"];
 const NO_SESSION = ["missing_or_invalid_session", "approval_session_unavailable"];
 
-export function reasonView(reason, { app, area, officeId = "", limit = null, cause = "" }) {
+// OFA-T26: `texts` says that the person added some to this request: there is something to take out, and another request goes without them.
+export function reasonView(reason, { app, area, officeId = "", limit = null, cause = "", texts = false }) {
   const known = Object.hasOwn(LINKS, reason) || PLAIN.includes(reason);
   const data = { app, area: area || t("thread.office.this_area") };
   const reset = reason === "limit_reached" ? resetText(limit?.resets_at) : "";
   const least = reason === "low_quota" && limit?.reason === "quota_below_pause_floor";
   const text = reason === "user_click_required" && NO_SESSION.includes(cause) ? t("thread.office.reason.no_session", data)
     : least ? t("thread.office.reason.low_quota_least", data)
+    : texts && reason === "request_too_long" ? t("thread.office.reason.request_too_long_texts", data)
     : reset ? t("thread.office.reason.limit_reached_at", { ...data, reset }) : t("thread.office.reason." + (known ? reason : "other"), data);
   const place = known ? LINKS[reason] : "";
   const href = ["apps", "pending"].includes(place) ? routeHref(place) : !officeId ? "" : place === "privacy" ? routeHref("offices", officeId)
     : place === "office" ? officeHref(officeId) : "";
-  return { text, link: href ? { href, label: t("thread.office.link." + place) } : null };
+  const again = texts && href && place === "office" && reason !== "texts_lost" ? " " + t("thread.office.texts_again") : "";
+  return { text: text + again, link: href ? { href, label: t("thread.office.link." + place) } : null };
 }

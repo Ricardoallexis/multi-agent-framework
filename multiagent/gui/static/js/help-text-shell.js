@@ -226,6 +226,16 @@ export const HELP = {
       "In simple mode, outside Single session, “What this office can do” opens or closes the list of its options."
     ]
   },
+  "chat.office_texts": {
+    "title": "Your own texts",
+    "hint": "Adds texts of yours to the request, for an app to review.",
+    "more": [
+      "Up to 5 .txt, .md, .csv or Word (.docx) files, with 14,000 characters among all. One that does not fit is not added, and you read why.",
+      "This program reads them on this computer. The app gets their text and their names, never the files or their folder; of Word, only the text.",
+      "Nothing is sent until you select “Start”. A file that seems to have a password or a key is not added.",
+      "A copy stays on this computer with the job. An answer has about 6,000 characters at most, so a long text does not come back whole."
+    ]
+  },
   "chat.starters": {
     "title": "Ways to start",
     "hint": "Shortcuts to get started without typing.",

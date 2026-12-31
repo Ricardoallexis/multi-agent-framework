@@ -119,7 +119,7 @@ def test_plus_never_repeats_the_suggestions_of_the_page_and_keeps_them_in_advanc
       const entries = await plusEntries();
       console.log(JSON.stringify({ entries, drawn: suggestionButtons().length }));
     """, offices=BAKERY, hash_="#new/office/bakery")
-    assert simple == {"entries": ["Resume previous work", "Help"], "drawn": 0}
+    assert simple == {"entries": ["Add texts", "Resume previous work", "Help"], "drawn": 0}       # OFA-T26: «Add texts» is of the office
     advanced = scene(r"""
       await waitUntil(() => Boolean(byClass("ns-plus")), 5000, "the box");
       const entries = await plusEntries();

@@ -574,7 +574,9 @@ def test_single_executor_and_office_area_boxes_keep_context_above_and_only_their
                                     "help-chat-executor-launch-hint"], key
     area = cases["officeArea"]
     # OFA-T17: nothing is above the box of an office; the office is chosen in «＋». UX-T07: simple mode has no mode select.
-    assert area["above"] is False and area["context"] == [] and area["menu"] == ["ns-office-select", "Resume previous work", "Help"]
+    # OFA-T26: and «＋» adds the texts of the person.
+    assert area["above"] is False and area["context"] == []
+    assert area["menu"] == ["ns-office-select", "Add texts", "Resume previous work", "Help"]
     # OFA-T19: the bar of an office says who does the work, with its own help.
     assert area["bar"] == ["ns-plus", "ns-who-trigger", "btn ns-send"]
     assert area["help"] == ["help-chat-composer-hint", "help-chat-box-menu-hint", "help-chat-office-office-who-hint", "help-chat-send-hint"]

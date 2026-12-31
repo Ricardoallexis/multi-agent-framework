@@ -54,6 +54,7 @@ VIEW_FILES += ["packages.js"]      # PAQ-T02: the «Paquetes» view; packages-mo
 VIEW_FILES += ["plan-draft.js"]   # ARR3-T02: the plan draft card of «Nueva sesión»
 VIEW_FILES += ["start.js"]         # INI-T03: «Inicio»; start-model.js draws nothing
 VIEW_FILES += ["office-step.js"]   # OFA-T19A: the run of an office that an app does; office-step-model.js draws nothing
+VIEW_FILES += ["office-texts.js"]   # OFA-T26: the texts that a person adds to a request; office-texts-model.js draws nothing
 
 # The only controls without help, and why. A new exemption must be added here on purpose.
 ALLOWED_EXEMPT = {

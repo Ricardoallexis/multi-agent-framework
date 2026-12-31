@@ -319,15 +319,17 @@ export const lowQuotaText = (low, id) => t("new_session.office_start_low_quota" 
 // the permission is missing, `who` to choose another and `untick` to take back the tick. The first reason that holds is the one shown.
 // `held` is the row of a ready app that this area or the tick keeps out: then that is the reason, not that nothing is ready.
 export function startState({ row = null, model = "", area = "", reading = false, failed = false, nobody = false, held = null, unsent = false, previewing = false, previewError = null, routing = null, support = null,
-  mock = false, confirmReal = false, fileToolsMissing = false }) {
-  const no = (reason, more = {}) => ({ ready: false, checking: false, reason, link: "", retry: false, ask: false, who: false, untick: false, low: "", ...more });
+  mock = false, confirmReal = false, fileToolsMissing = false, texts = null }) {
+  const no = (reason, more = {}) => ({ ready: false, checking: false, reason, link: "", retry: false, ask: false, who: false, untick: false, dropTexts: false, low: "", ...more });
   const app = isApp(row?.id) ? row.label : "";
   if (!row && reading) return no(t("new_session.office_who_reading"), { checking: true });
   if (!row && failed) return no(t("new_session.office_who_failed"), { retry: true });
   if (!row && nobody && held) return no(held.why, { link: held.link, who: true, untick: Boolean(held.ownDevice) });
   if (!row) return no(nobody ? t("new_session.office_who_none") : t("new_session.office_who_choose") + ".", { who: true, link: nobody ? "apps" : "" });
   if (unsent) return no(t("new_session.blocker_unsent_text"));
-  if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), retry: failed });
+  if (texts?.reading) return no(t("new_session.office_texts_reading"), { checking: true });
+  if (texts?.count && !app) return no(t("new_session.office_texts_" + (texts.off ? "area_off" : "only_app"), { area }), { who: !texts.off, dropTexts: true });   // OFA-T26
+  if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), dropTexts: Boolean(texts?.count && texts.off), retry: failed });
   const spent = app ? appChoice(row, model).spent : "";
   if (spent) return no(spent, { who: true, retry: true });
   const low = lowQuota(row, model);

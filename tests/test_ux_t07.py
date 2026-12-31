@@ -398,7 +398,8 @@ def test_simple_coordinator_of_an_office_keeps_the_welcome_starters_in_the_plus_
         mockNotes: allElements(root).filter((node) => hasClass(node, "ns-mock-note")).length }));
     """, offices=BAKERY)
     assert out["noOffice"] == ["Use a model instead of an app"]
-    assert out["entries"] == ["Resume previous work", "Help"] and out["described"] is True and out["mockNotes"] == 0
+    assert out["entries"] == ["Add texts", "Resume previous work", "Help"]                # OFA-T26: «Add texts» is of the office
+    assert out["described"] is True and out["mockNotes"] == 0
     assert out["plusHidden"] is False and out["under"] == 0
 
 

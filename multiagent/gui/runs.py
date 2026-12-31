@@ -102,6 +102,11 @@ class PlanSaveBody(_Body):
     confirmed: bool = False
 
 
+class OfficeText(_Body):
+    name: str = Field(max_length=1000)
+    text: str
+
+
 class CreateBody(PreviewBody):
     project_name: str = Field(min_length=2, max_length=120)
     idempotency_key: str = Field(default="", max_length=120)
@@ -110,6 +115,8 @@ class CreateBody(PreviewBody):
     confirm_cloud: bool = False
     # GUI5-T26: the project folder chosen in «New session»; only a link for listing sessions by folder (CAR-T01).
     folder_id: str | None = Field(default=None, min_length=1, max_length=64)
+    # OFA-T26: the texts the person added, whole. The service checks them again: how many, how long, which area, no keys.
+    texts: list[OfficeText] = Field(default_factory=list, max_length=100)
 
 
 class ChangesBody(_Body):
@@ -363,6 +370,8 @@ def run_view(services, run: dict[str, Any]) -> dict[str, Any]:
     # OFA-T25: which fields of a result are its title and its text, for the page to draw, copy and give back.
     office_step = getattr(services, "office_app_step", None)
     texts = office_step.result_fields(run) if office_step is not None else []
+    added = getattr(services, "office_texts", None)
+    added = added.names(run) if added is not None else []             # OFA-T26: their names, never what they say
     return {
         "id": run["id"],
         "workflow_id": run["workflow_id"],
@@ -385,6 +394,7 @@ def run_view(services, run: dict[str, Any]) -> dict[str, Any]:
         "tool_approval": pending_tool_approval(run),
         "revision_feedback": run.get("revision_feedback") or "",
         "inputs": _inputs_of(request),
+        **({"office_texts": added} if added else {}),
         "definition_available": definition is not None,
         "cursor": {"index": cursor, "total": total, "finished": total > 0 and cursor >= total},
         "steps": steps,
@@ -672,7 +682,13 @@ def build_router(services) -> APIRouter:
         require_cloud_confirmation(request, catalog)
         if body.folder_id is not None:
             services.project_folders.get(body.folder_id)        # an unknown folder is not_found before any run is made
+        kept = services.office_texts.take(
+            body.bundle, [(item.name, item.text) for item in body.texts], inputs=body.inputs, sensitive=body.sensitive,
+            by_hand=ExecutionMode.HUMAN_GUIDED in (body.execution_mode, *body.step_modes.values())) if body.texts else []
         run = services.runs.create(request, bundle=body.bundle)
+        if kept or services.office_texts.names(run):
+            services.office_texts.link(run["id"], kept)
+            run = services.runs.get(run["id"])
         if body.folder_id is not None:
             _link_project_folder(services, run["id"], body.folder_id)
         return run_view(services, run)

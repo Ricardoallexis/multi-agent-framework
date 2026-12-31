@@ -354,8 +354,8 @@ def test_the_checks_of_the_request_stay_as_they_were(sent_with, monkeypatch):
 
 
 @pytest.mark.parametrize("language,words", [
-    ("en", "It works with what you write here and with the name and description of the office; it does not open files or pages."),
-    ("es", "Trabaja con lo que escribas aquí y con el nombre y la descripción de la oficina; no abre archivos ni páginas.")])
+    ("en", "It works with what you write here, the texts you add, and the name and description of the office; it does not open other files or pages."),
+    ("es", "Trabaja con lo que escribas aquí, con los textos que agregues y con el nombre y la descripción de la oficina; no abre otros archivos ni páginas.")])
 def test_the_summary_says_what_the_app_receives(language, words):
     texts = (STATIC_DIR / "i18n" / language / "new-session.js").read_text(encoding="utf-8")
     assert f'"new_session.office_start_limits": "{words}",' in texts

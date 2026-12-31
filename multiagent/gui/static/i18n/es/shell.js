@@ -340,6 +340,16 @@ export default {
       "En modo simple, fuera de Sesión única, «Lo que sabe hacer la oficina» abre o cierra la lista de sus opciones."
     ]
   },
+  "help.chat.office_texts": {
+    "title": "Tus propios textos",
+    "hint": "Agrega textos tuyos al pedido, para que una app los revise.",
+    "more": [
+      "Hasta 5 archivos .txt, .md, .csv o de Word (.docx), con 14 000 caracteres entre todos. El que no cabe no se agrega, y lees por qué.",
+      "Este programa los lee en este equipo. La app recibe su texto y sus nombres, nunca los archivos ni su carpeta; de Word, solo el texto.",
+      "No se envía nada hasta que toques «Empezar». Un archivo que parece tener una contraseña o una clave no se agrega.",
+      "Una copia se queda en este equipo con el trabajo. Una respuesta tiene como máximo unos 6 000 caracteres: un texto largo no vuelve entero."
+    ]
+  },
   "help.chat.starters": {
     "title": "Opciones de inicio",
     "hint": "Atajos para empezar sin escribir.",
