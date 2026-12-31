@@ -21,6 +21,7 @@ import pytest
 from edge_gate import EDGE, needs_edge
 from multiagent.executors import antigravity
 from multiagent.gui import STATIC_DIR
+from multiagent.services.quota_groups import models_quota
 from test_executor_services import RESULT, codex_out, copilot_out
 from test_orq_t71b import GUI_LAUNCH, make_author, world  # noqa: F401  (the fixture is used by name)
 from test_orq_t72b import ask_rounds
@@ -187,17 +188,20 @@ def test_the_end_of_the_read_brings_the_title_back_only_if_the_person_did_not_sc
 
 @needs_node
 def test_each_quota_window_has_its_line_and_the_ones_of_the_chosen_model_are_marked():
+    windows = [{"window": window, "group": group, "used_percent": used} for window, group, used in (
+        ("five_hour", "Gemini Models", 20), ("weekly", "Gemini Models", 30), ("five_hour", "Claude and GPT models", 40),
+        ("weekly", "Claude and GPT models", 50), ("model_weekly", "Gemini 4 Argon", 60))]
+    # USO-T20: which windows count for each model is said by the server, for the models that the list of the app names.
+    by_model = models_quota({"id": "antigravity_cli", "quota": {"windows": windows}},
+                            ["gemini-4-argon-high", "gemini-3-pro", "gpt-oss-120b", "claude-opus-5", "other-1"])
     out = run_model(r"""
       const m = await import(__MODEL__);
       const { setLanguage } = await import(__I18N__);
       const { relativeTime } = await import(__MODEL__.replace("new-session-model.js", "session-text.js"));
       const NOW = Date.parse("2026-12-14T12:00:00Z");
-      const windows = [
-        { window: "five_hour", group: "Gemini Models", used_percent: 20 }, { window: "weekly", group: "Gemini Models", used_percent: 30 },
-        { window: "five_hour", group: "Claude and GPT models", used_percent: 40 }, { window: "weekly", group: "Claude and GPT models", used_percent: 50 },
-        { window: "model_weekly", group: "Gemini 4 Argon", used_percent: 60 }];
+      const windows = __WINDOWS__, model_quota = __BY_MODEL__;
       const rows = { connections: [
-        { id: "antigravity_cli", quota: { observed_at: new Date(NOW - 60000).toISOString(), windows } },
+        { id: "antigravity_cli", quota: { observed_at: new Date(NOW - 60000).toISOString(), windows }, model_quota },
         { id: "codex_cli", quota: { observed_at: null, windows: [{ window: "five_hour", used_percent: 5 }, { window: "weekly", used_percent: 6 }] } },
         { id: "claude_cli" }] };
       const quotas = (author, reviewer) => m.chainConfirmSummary({ author, reviewer, rounds: 0, folder: null, connections: rows,
@@ -211,10 +215,10 @@ def test_each_quota_window_has_its_line_and_the_ones_of_the_chosen_model_are_mar
           both: quotas({ executorId: "antigravity_cli", model: "gemini-3-pro", name: "Antigravity (agy)" },
             { executorId: "antigravity_cli", model: "claude-opus-5", name: "Antigravity (agy)" }),
           missing: quotas({ executorId: "claude_cli", model: "", name: "Claude" }, { executorId: "claude_cli", model: "x", name: "Claude" }),
-          card: m.quotaWindowLines("antigravity_cli", { windows }, ["claude-opus-5"]), empty: m.quotaWindowLines("codex_cli", null, ["gpt-test"]) };
+          card: m.quotaWindowLines({ quota: { windows }, model_quota }, ["claude-opus-5"]), empty: m.quotaWindowLines(null, ["gpt-test"]) };
       }
       console.log(JSON.stringify(result));
-    """)
+    """.replace("__WINDOWS__", json.dumps(windows)).replace("__BY_MODEL__", json.dumps(by_model)))
     for lang, mark in (("en", " · used by the chosen model"), ("es", " · la usa el modelo elegido")):
         found = out[lang]
         marked = {name: [line.endswith(mark) for line in rows[-1]["lines"]] for name, rows in found.items()
@@ -250,11 +254,12 @@ def test_the_marked_windows_are_the_ones_the_agy_adapter_checks_for_that_model()
       const m = await import(__MODEL__);
       const { setLanguage } = await import(__I18N__);
       setLanguage("en");
-      const windows = __WINDOWS__;
+      const row = { quota: { windows: __WINDOWS__ }, model_quota: __BY_MODEL__ };
       const mark = " · used by the chosen model";
       console.log(JSON.stringify(Object.fromEntries(__MODELS__.map((model) => [model,
-        m.quotaWindowLines("antigravity_cli", { windows }, [model]).map((line) => line.endsWith(mark))]))));
-    """.replace("__WINDOWS__", json.dumps(windows)).replace("__MODELS__", json.dumps(models)))
+        m.quotaWindowLines(row, [model]).map((line) => line.endsWith(mark))]))));
+    """.replace("__WINDOWS__", json.dumps(windows)).replace("__MODELS__", json.dumps(models))
+       .replace("__BY_MODEL__", json.dumps(models_quota({"id": "antigravity_cli", "quota": {"windows": windows}}, models))))
     for model in models:
         chosen = antigravity.applicable_limits(rows, model)
         assert out[model] == [any(row is item for item in chosen) for row in rows], model

@@ -364,22 +364,36 @@ export function OfficeChat({ office, drawEntry }) {
 const focusLost = () => { const at = document.activeElement; return !at || at === document.body || at.disabled; };
 
 // UX-T33: what a row of the question «who does it?» sends: its first model, with the level the person chose for everything.
-const pickOf = (row) => { const { model, effort } = appChoice(row, whoOf(row).model, readEffort()); return { model, effort }; };
+// USO-T20: or the model that the button of the row names (`pick`).
+const picked = (row) => row.pick ?? whoOf(row).model;
+const pickOf = (row) => { const { model, effort } = appChoice(row, picked(row), readEffort()); return { model, effort }; };
+
+// Why the model of a row cannot do the work now, or "": it has no quota, or so little that the server does not start it.
+function shortText(row) {
+  const { model, spent } = appChoice(row, picked(row), readEffort());
+  const low = lowQuota(row, model);
+  return spent || (low?.least ? lowQuotaText(low, row.id) : "");
+}
+// The buttons of an app: one with its first model. When that one has no quota, one for each model that does, with its name: the person
+// is the one who changes it.
+function offers(row) {
+  if (!shortText(row)) return [row];
+  return appChoice(row).panel.models.map((item) => ({ ...row, pick: item.value })).filter((item) => !shortText(item));
+}
 
 // Who can do this step, with the rules of the menu of the office: an app that is ready, with quota, in an area that lets the request out, and
 // that the server says can work in this folder. { rows } to choose from, or { text, link } when no app can.
 async function readWho({ token, view, officeId, areaId, area }) {
   const [options, privacy] = await Promise.all([apiGet("/gui/api/composer/options", token), apiGet("/gui/api/offices/" + encodeURIComponent(officeId) + "/privacy", token)]);
   const apps = whoRows({ options, privacy, areaId, areaName: area }).filter((row) => isApp(row.id));
-  const short = (row) => { const low = lowQuota(row, pickOf(row).model); return low?.least ? low : null; };
-  const free = apps.filter((row) => row.usable && !short(row));
+  const free = apps.filter((row) => row.usable && offers(row).length);
   const answers = await Promise.all(free.map((row) => apiGet("/gui/api/app-step/support?"
     + new URLSearchParams({ bundle: view.bundle, workflow_id: view.workflow_id, executor_id: row.id }), token)));
   const rows = free.filter((_, index) => answers[index].supported);
-  if (rows.length) return { rows: rows.map((row) => ({ ...row, label: appName(row.id) })) };
+  if (rows.length) return { rows: rows.flatMap(offers).map((row) => ({ ...row, label: appName(row.id) })) };
   if (free.length) return reasonView(answers[0].reason, { app: appName(free[0].id), area, officeId });
   const spent = apps.find((row) => row.usable);
-  if (spent) return { text: lowQuotaText(short(spent), spent.id), link: { href: routeHref("apps"), label: t("thread.office.link.apps") } };
+  if (spent) return { text: shortText(spent), link: { href: routeHref("apps"), label: t("thread.office.link.apps") } };
   const kept = apps.find((row) => row.ready);   // a ready app that the level of the area keeps out: that is the reason
   return kept ? { text: kept.why, link: { href: routeHref("offices", officeId), label: t("thread.office.link.privacy") } }
     : { text: t("new_session.office_who_none"), link: { href: routeHref("apps"), label: t("thread.office.link.apps") } };
@@ -403,8 +417,8 @@ function ChooseWho({ office, press, onAgain, children }) {
     ${link && html`<p class="office-step-way"><a class="office-step-link" href=${link.href} ...${helpFor("thread.office_link")}>${link.label}</a>
       <${Help} topic="thread.office_link" compact=${true} /></p>`}
     <div class="office-step-actions">
-      ${rows.map((row) => html`<button key=${row.id} type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
-        onClick=${() => press(() => office.choose(row))}>${whoLabel(rows, whoOf(row), readEffort())}</button>`)}
+      ${rows.map((row) => html`<button key=${row.id + "|" + picked(row)} type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
+        onClick=${() => press(() => office.choose(row))}>${whoLabel([row], { id: row.id, model: picked(row) }, readEffort())}</button>`)}
       ${failed && html`<button type="button" class="btn secondary" ...${helpFor("thread.office_choose")}
         onClick=${() => { setAgain((n) => n + 1); onAgain(); }}>${t("new_session.office_who_retry")}</button>`}
       ${(rows.length > 0 || failed) && html`<${Help} topic="thread.office_choose" compact=${true} />`}

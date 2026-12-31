@@ -16,6 +16,7 @@ import pytest
 
 from edge_gate import needs_edge
 from multiagent.gui import STATIC_DIR
+from multiagent.services.quota_groups import models_quota
 from test_ofa_t17 import AREAS, BAKERY, FAKE, JS, KIT, OFFICE, REAL, REQUEST, SCENE, RealOffice, flow, needs_node, node, run_page
 
 START_CODE = "synthetic-start-code"
@@ -24,11 +25,13 @@ CLAUDE = {**CODEX, "id": "claude_cli", "models": []}
 COPILOT = {**CODEX, "id": "copilot_cli", "models": ["gpt-6-luna", "gpt-6"]}
 # Antigravity, with a quota for the Gemini models and another for the others, as the server measured them.
 def agy(gemini: float, others: float = 80) -> dict:
-    left = min(gemini, others)
+    left = max(gemini, others)      # USO-T20: the app warns when no group has more than this; each model has its own
     floor = "quota_below_pause_floor" if left < 10 else "quota_below_launch_floor"
-    return {**CODEX, "id": "antigravity_cli", "models": ["gemini-4-argon", "claude-opus-5-5"], "warning": {"reason": floor, "remaining_percent": left, "resets_at": None} if left < 15 else None,
-            "quota": {"windows": [{"window": window, "group": group, "used_percent": 100 - value, "resets_at": None}
-                                  for group, value in (("Gemini Models", gemini), ("Claude and GPT models", others)) for window in ("five_hour", "weekly")]}}
+    row = {**CODEX, "id": "antigravity_cli", "models": ["gemini-4-argon", "claude-opus-5-5"], "warning": {"reason": floor, "remaining_percent": left, "resets_at": None} if left < 15 else None,
+           "quota": {"launch_floor_remaining_percent": 15, "pause_floor_remaining_percent": 10,
+                     "windows": [{"window": window, "group": group, "used_percent": 100 - value, "resets_at": None}
+                                 for group, value in (("Gemini Models", gemini), ("Claude and GPT models", others)) for window in ("five_hour", "weekly")]}}
+    return {**row, "model_quota": models_quota(row, row["models"])}      # USO-T20: what the server says of each model
 
 
 OLLAMA = {"id": "ollama", "kind": "local", "enabled": True, "available": True, "selectable": True}
@@ -437,7 +440,7 @@ def test_little_quota_is_the_one_of_the_chosen_model():
         return [state.ready, state.low || state.reason, state.who]; };
       const [some, least, plenty] = OPTIONS;
       console.log(JSON.stringify({ some: low(some), gemini: low(some, "gemini-4-argon"), other: low(some, "claude-opus-5-5"), least: low(least), least_other: low(least, "claude-opus-5-5"),
-        plenty: low(plenty), unmeasured: low({ ...some, quota: null }), codex: low(app("codex_cli")) }));
+        plenty: low(plenty), unmeasured: low({ ...some, quota: null, model_quota: null, warning: { remaining_percent: 12 } }), codex: low(app("codex_cli")) }));
     """.replace("OPTIONS", json.dumps([agy(12), agy(8.04), agy(70)])))
     assert out["some"] == out["gemini"] == out["unmeasured"] and out["some"][0] is True and out["some"][2] is False
     assert "Antigravity tiene poca cuota: 88 % usado (queda 12 %)." in out["some"][1] and "«Empezar de todos modos»" in out["some"][1]

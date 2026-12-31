@@ -61,7 +61,7 @@ export function choiceRows(options, inUse = null) {
   const raw = new Map(options.map((row) => [row && row.id, row]));
   const why = (item) => {
     const row = raw.get(item.id) || {};
-    return item.limited ? limitLine(t("ext.offices.create.who.limit"), row.resets_at || row.paused_until || (row.limit && row.limit.resets_at))
+    return row.pause ? text(item.reason) : item.limited ? limitLine(t("ext.offices.create.who.limit"), row.resets_at || row.paused_until || (row.limit && row.limit.resets_at))
       : OWN_REASONS[row.reason] ? t(OWN_REASONS[row.reason]) : text(item.reason);
   };
   const local = groups.local[0];
@@ -82,12 +82,15 @@ export function choiceRows(options, inUse = null) {
 // UX-T33: the app of a row with the model chosen for it and the level the person chose for every app: { models, own, model, level, choice }.
 // `models` are the names to choose from, `own` whether it can also work with its usual one, `model` the one in view ("" for that one, or
 // while the app waits for a name), and `choice` ({ model, effort }) what is sent, or null while a name is missing.
+// USO-T20: `spent` has the reason of each model without quota ({ model: "no usage left · …" }). When it is the one in view it stays in view,
+// nothing is sent (`choice` is null) and `why` says which ones do have.
 function appPart(row, picked, wanted) {
-  const { base, model, effort, panel } = appChoice(row, picked, wanted);
+  const { base, model, effort, panel, spent } = appChoice(row, picked, wanted);
   const named = panel.models.map((item) => item.value).filter(Boolean);
   const missing = row.needsModel && !row.models.includes(picked);
-  return { models: named, own: named.length < panel.models.length, model: missing ? "" : base, efforts: missing ? [] : panel.efforts, note: missing ? "" : panel.note,
-    choice: missing ? null : { model, ...(effort ? { effort } : {}) } };
+  return { models: named, own: named.length < panel.models.length, model: missing ? "" : base, missing, efforts: missing ? [] : panel.efforts, note: missing ? "" : panel.note,
+    spent: Object.fromEntries(panel.models.filter((item) => item.spent).map((item) => [item.value, item.spent])), why: missing ? "" : spent,
+    choice: missing || spent ? null : { model, ...(effort ? { effort } : {}) } };
 }
 
 // The model that prepares drafts when it is ready (a remote one still asks before it receives the text); without it, the only ready
@@ -123,10 +126,10 @@ export function whoView(state) {
     someOff: rows.some((item) => !item.usable),
     app: isApp ? row.label : "",
     name: row ? row.label : "",
-    models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "",
-    effort: part && part.choice ? { efforts: part.efforts, note: part.note } : null,
+    models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", spent: part ? part.spent : {},
+    effort: part && !part.missing ? { efforts: part.efforts, note: part.note } : null,
     needsModel,
-    hint: reading || none || chosen(state) ? "" : needsModel ? t("ext.offices.create.who.model_needed", { app: row.label }) : t("ext.offices.create.who.choose"),
+    hint: reading || none || chosen(state) ? "" : part && part.why ? part.why : needsModel ? t("ext.offices.create.who.model_needed", { app: row.label }) : t("ext.offices.create.who.choose"),
   };
 }
 
@@ -137,11 +140,11 @@ export function reviewerView(state) {
     .map((row) => ({ ...row, on: row.id === state.reviewerChoice }));
   const current = rows.find((row) => row.on && row.usable);
   const part = current ? appPart(current, state.reviewerModel, state.effort) : null;
-  const needsModel = Boolean(part && !part.choice);
-  return { rows, current, models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", choice: part && part.choice,
-    effort: part && part.choice ? { efforts: part.efforts, note: part.note } : null,
-    none: !rows.some((row) => row.usable), ready: Boolean(current && !needsModel),
-    note: !current ? t("ext.offices.create.review.choose")
+  const needsModel = Boolean(part && part.missing);
+  return { rows, current, models: part ? part.models : [], own: Boolean(part && part.own), model: part ? part.model : "", spent: part ? part.spent : {}, choice: part && part.choice,
+    effort: part && !part.missing ? { efforts: part.efforts, note: part.note } : null,
+    none: !rows.some((row) => row.usable), ready: Boolean(part && part.choice),
+    note: !current ? t("ext.offices.create.review.choose") : part.why ? part.why
       : t(needsModel ? "ext.offices.create.who.model_needed" : "ext.offices.create.review.note", { app: current.label }) };
 }
 

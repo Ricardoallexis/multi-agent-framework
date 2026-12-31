@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Connection facts -> the ordered, selectable choices of Nueva sesión. No DOM or network.
 import { formatQuotaLines } from "./quota-text.js";
-import { limitReachedText, quotaWarningText } from "./new-session-model.js";
+import { limitReachedText, pauseText, quotaWarningText } from "./new-session-model.js";
 import { t } from "./i18n.js";
 
 export const MODEL_IDS = ["gemini", "openai", "ollama"];
@@ -38,9 +38,12 @@ function choice(row) {
   const id = row.id;
   const contextWindow = row.context_window;
   const selectable = row.enabled === true && row.available === true;
-  const limited = !selectable && (Boolean(row.limit) || row.reason === "limit_reached" || row.reason === "quota_paused");
+  const limited = !selectable && (Boolean(row.limit) || Boolean(row.pause) || row.reason === "limit_reached" || row.reason === "quota_paused");
   const reason = selectable
     ? null
+    : row.pause ? pauseText(row.pause)          // USO-T20: the app is stopped until then, whatever its models have left
+    : row.modelSpent                            // rowForModel: the app works, and the chosen model has no quota
+      ? t("new_session.model_spent", { model: row.modelSpent.model ? modelLabel(row.modelSpent.model) : t("new_session.app_model"), state: row.modelSpent.state })
     : limited
       ? limitReachedText(row.limit || row.resets_at || row.paused_until)
       : (STEPS[row.missing_step] || REASONS[row.reason] ? t(STEPS[row.missing_step] || REASONS[row.reason]) : t("model_picker.not_connected"));
@@ -116,7 +119,7 @@ export function pickerGroups(payload, composerOptions = null, query = "") {
       : item.reason || (selectable ? null : t("model_picker.not_connected"));
     const contextWindow = option?.context_window ?? item.contextWindow;
     groups[group].push({ ...item, selectable, reason, models, modelVariants: item.id === "antigravity_cli" ? groupAgyModels(models) : [],
-      efforts: option?.efforts || [],
+      efforts: option?.efforts || [], modelQuota: option?.model_quota || null,
       contextWindow: typeof contextWindow === "number" ? contextWindow : contextWindow?.tokens ?? null });
   }
   const needle = String(query || "").trim().toLocaleLowerCase();
@@ -180,6 +183,17 @@ export const modelLabel = (id) => (/^(?:opus|sonnet|haiku|fable)$/.test(id) ? id
 export function panelModels(models) {
   const all = Array.isArray(models) ? models : [];
   return { checked: all.filter((item) => !item.unverified), unverified: all.filter((item) => item.unverified) };
+}
+
+// USO-T20: what is said beside a choice whose model has no quota: which one, until when and the ones that do have, for the person to
+// choose. "" while the chosen model can work. `panel` is the one of executorPanel (new-session-model.js).
+export function spentChoiceText(panel) {
+  const models = panel?.models || [], chosen = models.find((item) => item.value === panel.model);
+  if (!chosen?.spent) return "";
+  const named = (item) => (item.value ? modelLabel(item.label) : item.label);
+  const free = models.filter((item) => !item.spent && item.value).map(named);
+  return [t("new_session.model_spent", { model: named(chosen), state: chosen.spent }),
+    free.length ? t("new_session.model_spent_choose", { models: free.join(", ") }) : ""].filter(Boolean).join(" ");
 }
 
 export function groupAgyModels(models) {

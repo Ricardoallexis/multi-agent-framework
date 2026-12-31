@@ -18,7 +18,7 @@
 // GUI5-T36: the quota row of each app in the executor picker reuses the pure limits-chip model (no DOM either).
 // GUI5-T38: «nearly used up» is the «Uso» screen's threshold (usage-model.js, pure as well).
 // GUI5-T39a: the token count of a finished run reads like the agents panel («18.5 k tokens», subagents-text.js).
-import { formatQuotaLines, percentText } from "./quota-text.js";
+import { formatQuotaLines, percentText, resetText } from "./quota-text.js";
 import { appLimitRows } from "./limits-chip-model.js";
 import { NEAR_LIMIT_PERCENT } from "./usage-model.js";
 import { compactTokens } from "./subagents-text.js";
@@ -589,28 +589,79 @@ const CONTEXT_TASK_STATES = {
 };
 const contextTaskState = (state, fallback) => CONTEXT_TASK_STATES[state] || fallback;
 
-// GUI5-T70: one line per measured quota window; agy keeps a quota for the Gemini models, another for the Claude and GPT ones
-// and a weekly one for some models: the windows the chosen `models` draw from say so (the same rule as antigravity.py). A model
-// that is not known, or an app with one quota for all its models, marks nothing.
-const quotaSlug = (text) => (String(text || "").toLowerCase().match(/[a-z0-9]+/g) || []).join("-");
-const QUOTA_MODEL_ALIASES = { "gemini-pro-orchestrator": "gemini-4-argon" };   // _MODEL_ROW_ALIASES of antigravity.py
-const quotaBag = (text) => (/gemini/i.test(text) ? "gemini" : /claude|gpt/i.test(text) ? "claude_gpt" : "");
-function windowOfModel(item, model) {
-  const group = typeof item?.group === "string" ? item.group : "";
-  if (!group || typeof model !== "string" || !model) return false;
-  if (item.window === "model_weekly") {
-    const own = quotaSlug(group);
-    const asked = quotaSlug(model);
-    const alias = Object.keys(QUOTA_MODEL_ALIASES).find((name) => asked.startsWith(name));
-    const slug = alias ? QUOTA_MODEL_ALIASES[alias] : asked;
-    return Boolean(own) && (slug === own || slug.startsWith(own + "-"));
-  }
-  const bag = quotaBag(model.split("-")[0]);
-  return Boolean(bag) && quotaBag(group) === bag;
+// USO-T20: some apps have a quota for each group of models, and a week of its own for some model. The server says which windows count
+// for each model and what they leave (`model_quota` of an app: quota_groups.py); no page has a list of groups or of models.
+// `row`: a row of GET /composer/options or /composer/executors, or a connection that withAppQuota joined with one.
+// The entry of a model: {state: "ok" | "low" | "least" | "spent", remaining_percent, resets_at, windows}, or null when the app has one
+// quota for all its models. The level that agy carries in the id («gemini-3-flash-high») is not another quota. A model that is not in
+// the list counts with every window, as the app's own model ("") does: its name is not known here.
+const VARIANT_LEVEL = /-(?:low|medium|high|xhigh|max)$/;
+function quotaKey(all, model) {
+  if (Object.hasOwn(all, model)) return model;
+  return Object.keys(all).find((name) => name.replace(VARIANT_LEVEL, "") === model.replace(VARIANT_LEVEL, "")) ?? "";
 }
-export function quotaWindowLines(appId, quota, models = []) {
-  const windows = appId === "antigravity_cli" && Array.isArray(quota?.windows) ? quota.windows : [];
-  return quotaRemainingLines(quota).map((line, index) => (models.some((model) => windowOfModel(windows[index], model))
+export function modelQuota(row, model = "") {
+  const all = row?.model_quota;
+  return (all && typeof all === "object" && all[quotaKey(all, String(model || ""))]) || null;
+}
+
+// Why a model cannot be chosen now, «no usage left · resets 5 Jan, 07:00»; "" when it can. Of a model whose name is not known here one of
+// the windows ran out, and nobody says that it is its own: «may have no usage left».
+export function modelSpentText(row, model = "") {
+  const entry = modelQuota(row, model);
+  if (entry?.state !== "spent") return "";
+  const known = quotaKey(row.model_quota, String(model || "")) !== "";
+  return [t(known ? "new_session.model_no_quota" : "new_session.own_model_no_quota"), resetText(entry.resets_at)].filter(Boolean).join(" · ");
+}
+
+// A connection as the chosen model finds it: its warning, the windows that count for it and, when they ran out, an app that cannot
+// start. Every rule of the page that asks about a connection answers about the model with it.
+export function rowForModel(row, model = "") {
+  const entry = modelQuota(row, model);
+  if (!entry) return row;
+  const mine = { ...row, chosenQuota: entry, warning: ["low", "least"].includes(entry.state)
+    ? { remaining_percent: entry.remaining_percent, resets_at: entry.resets_at } : null };
+  const spent = modelSpentText(row, model);
+  return !spent || row.available === false ? mine : { ...mine, available: false, reason: "quota_paused", modelSpent: { model, state: spent },
+    limit: { code: "limit_reached", target: row.id, resets_at: entry.resets_at, suggestions: [] } };
+}
+const sameWindow = (one, other) => one?.window === other?.window && (one?.group ?? null) === (other?.group ?? null);
+const quotaOfWindows = (list, item) => list.some((other) => sameWindow(item, other));
+export function countedWindows(row) {
+  const windows = Array.isArray(row?.quota?.windows) ? row.quota.windows : [];
+  const mine = row?.chosenQuota?.windows;
+  return Array.isArray(mine) ? windows.filter((item) => quotaOfWindows(mine, item)) : windows;
+}
+
+// The connections with what the list of apps (GET /composer/executors) says of each one: what its quota leaves to each model, and the
+// pause that is saved now, which may be newer than the last check of the connection.
+export function withAppQuota(payload, choices) {
+  if (!Array.isArray(payload?.connections)) return payload;
+  const list = Array.isArray(choices) ? choices : choices?.options || choices?.executors;
+  const byId = new Map((Array.isArray(list) ? list : []).map((item) => [item?.executor_id || item?.id, item]));
+  return { ...payload, connections: payload.connections.map((row) => {
+    const { model_quota: quota, pause } = byId.get(row?.id) || {};
+    return !quota && !pause ? row : { ...row, ...(quota ? { model_quota: quota } : {}),
+      ...(pause ? { pause, available: false, reason: "quota_paused" } : {}) };
+  }) };
+}
+
+// A saved pause is not «limit reached»: another model of the app may have quota, and the app is stopped all the same. The day goes with
+// the time, because it may not be today.
+const PAUSE_TIME_FORMATS = Object.fromEntries(["en", "es"].map((language) => [language, new Intl.DateTimeFormat(language, {
+  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })]));
+export function pauseText(pause) {
+  const until = typeof pause?.until === "string" && pause.until.trim() ? new Date(pause.until) : null;
+  return until && !Number.isNaN(until.getTime())
+    ? t("new_session.paused_by_limit", { time: PAUSE_TIME_FORMATS[currentLanguage()].format(until) }) : t("new_session.paused_by_limit_no_time");
+}
+
+// GUI5-T70: one line per measured quota window; the windows the chosen `models` draw from say so. A model that is not known, or an app
+// with one quota for all its models, marks nothing.
+export function quotaWindowLines(row, models = []) {
+  const windows = Array.isArray(row?.quota?.windows) ? row.quota.windows : [];
+  const counted = models.flatMap((model) => modelQuota(row, model)?.windows || []);
+  return quotaRemainingLines(row?.quota).map((line, index) => (quotaOfWindows(counted, windows[index])
     ? line + " · " + t("new_session.chain_confirm_quota_model") : line));
 }
 
@@ -624,7 +675,7 @@ export function chatContextQuota(connection, now = Date.now(), since = null, mod
   const none = t("new_session.chat_context_quota_none");
   if (!windows.length) return { available: false, text: none, lines: [none], age: "", old: false };
   const text = formatQuotaLines({ windows }, { remaining: true }).join(" · ");
-  const lines = quotaWindowLines(connection.id, { windows }, models);
+  const lines = quotaWindowLines({ ...connection, quota: { windows } }, models);
   const measured = stampOf(quota?.observed_at);
   if (measured === null || typeof since !== "function") return { available: true, text, lines, age: t("new_session.chat_context_age_unknown"), old: true };
   const at = Math.min(measured, now);
@@ -914,9 +965,11 @@ export const validModelName = (value) => typeof value === "string" && MODEL_NAME
 // app refused in its version]; an app that sends modelStates (and has no grouped models) also takes a model the person types.
 // UX-T33: `wanted` is the level the person chose for everything, and the row uses the nearest one its model has; without it (the chat
 // that already runs) the level is the one in `selected`, as it is.
+// USO-T20: `modelQuota` is what the quota of the app leaves to each model (`model_quota` of its row): a model without quota stays in the
+// list with its reason in `spent`, cannot be chosen, and the one that was chosen is never changed.
 function pickerContext(ctx) {
   const { executorId = "", models = [], efforts = [], modelEfforts = {}, variants = [], selected = {}, wanted = "", effortStates = {},
-    effortRefused = {}, modelStates = {}, modelRefused = [], available = false, ownDefault = false } = ctx || {};
+    effortRefused = {}, modelStates = {}, modelRefused = [], modelQuota: quotaByModel = null, available = false, ownDefault = false } = ctx || {};
   const grouped = Array.isArray(variants) && variants.length > 0;
   const mine = Boolean(executorId) && selected?.executorId === executorId;
   const list = Array.isArray(models) ? models : [];
@@ -934,7 +987,7 @@ function pickerContext(ctx) {
     models: list, levelsOf: (model) => modelLevels({ model, efforts, modelEfforts, refused: refusedOf(model) }),
     states: effortStates && typeof effortStates === "object" ? effortStates : {},
     modelStates: stateMap, refusedModels, allowOther, ownModel, usable, first,
-    refusedOf,
+    refusedOf, spentOf: (model) => modelSpentText({ model_quota: quotaByModel }, model),
     // The model of the row: the chosen one, or the one the app starts with.
     shown: () => (mine && usable(selected.model) ? selected.model : first),
     current: grouped && mine ? splitVariant(variants, selected.model) : null,
@@ -970,9 +1023,10 @@ export function executorPanel(ctx) {
   const efforts = levels.map((value) => ({ value, label: effortLabel(value), checked: c.mine && value === settled.level,
     unverified: !c.grouped && c.states[value] === "unverified" }));
   const effort = { efforts, used: settled.level, note: effortNote({ levels, used: settled.level, wanted: c.wanted }) };
+  const spent = (model) => (c.spentOf(model) ? { spent: c.spentOf(model) } : {});
   if (c.grouped) {
     return { grouped: true, model: settled.base, refused: [], ...effort,
-      models: c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base })) };
+      models: c.variants.map((item) => ({ value: item.base, label: item.base, checked: item.base === c.current?.base, ...spent(item.base) })) };
   }
   // EXA-T20d: a model a person typed stays in the panel, chosen and «not checked», until the app's own list has it. A model the
   // app has not confirmed carries `unverified`; the models it refused in this version are in `refusedModels` (never offered).
@@ -980,9 +1034,9 @@ export function executorPanel(ctx) {
     ? [c.selected.model] : [];
   return {
     grouped: false, model: settled.model, refused: c.refusedOf(settled.model), other: c.allowOther, refusedModels: c.refusedModels, ...effort,
-    models: [...(c.ownModel ? [{ value: "", label: t("new_session.app_model"), checked: c.mine && !c.selected.model }] : []),
+    models: [...(c.ownModel ? [{ value: "", label: t("new_session.app_model"), checked: c.mine && !c.selected.model, ...spent("") }] : []),
       ...[...c.models, ...typed].map((value) => ({ value, label: value, checked: c.mine && value === c.selected.model,
-        ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}) }))],
+        ...(c.modelStates[value] === "unverified" || typed.includes(value) ? { unverified: true } : {}), ...spent(value) }))],
   };
 }
 
@@ -993,6 +1047,7 @@ export function pickExecutorChoice(ctx, kind, value) {
   const c = pickerContext(ctx);
   if (kind === "model") {
     if (c.grouped ? !c.variants.some((item) => item.base === value) : !c.usable(value)) return null;   // EXA-T20d: also a valid name a person typed
+    if (c.spentOf(value)) return null;
     const { model, effort } = settleChoice({ ...ctx, wanted: c.wanted || DEFAULT_EFFORT }, value);
     const levels = c.grouped ? c.variants.find((item) => item.base === value).efforts : c.levelsOf(value);
     return { model, effort, level: "", done: !levels.length };
@@ -1014,7 +1069,7 @@ export function executorChoiceParts(ctx) {
 // rule). null only when the app reports no percentage (never an invented «0 %»); a limit still shows its real figure beside the
 // row's own limit text.
 export function executorQuotaShort(connection) {
-  const row = appLimitRows({ connections: connection ? [connection] : [] })[0];
+  const row = appLimitRows({ connections: connection ? [{ ...connection, quota: { windows: countedWindows(connection) } }] : [] })[0];
   if (!row) return null;
   return { used: row.used, text: t("limits.detail_summary", { used: percentText(row.used), left: percentText(row.remaining) }) };
 }
@@ -1023,15 +1078,15 @@ export function executorQuotaShort(connection) {
 // when at least one of these holds, in this order: the task can edit the chosen folder; a quota window of the app is at 90 % or
 // more, or at its limit; the app brings a quota warning (agy's 15 % floor). A fixed app notice (agy's «each launch requires
 // approval») is information, not a risk: the send is that approval. facts: { folder, connection (the row of GET /gui/api/connections), choice (the picker's row) }.
+// USO-T20: with a connection of rowForModel, both reasons are about the chosen model and not about the app.
 const nearlyUsed = (item) => item?.state === "limit_reached"
   || (typeof item?.used_percent === "number" && Number.isFinite(item.used_percent) && item.used_percent >= NEAR_LIMIT_PERCENT);
 
 export function launchConfirmReasons({ folder = null, connection = null, choice = null } = {}) {
   const reasons = [];
   if (folder && folder.available !== false && folder.permission === "write") reasons.push("folder_write");
-  const windows = Array.isArray(connection?.quota?.windows) ? connection.quota.windows : [];
-  if (windows.some(nearlyUsed)) reasons.push("quota_near");
-  if (connection?.warning || choice?.warning) reasons.push("app_warning");
+  if (countedWindows(connection).some(nearlyUsed)) reasons.push("quota_near");
+  if (connection?.warning || (!connection?.chosenQuota && choice?.warning)) reasons.push("app_warning");
   return reasons;
 }
 
@@ -1302,6 +1357,7 @@ export function buildLimitNotice(limit, connectionsPayload = null) {
   if (!limit || typeof limit !== "object") return null;
   const rows = Array.isArray(connectionsPayload?.connections) ? connectionsPayload.connections : [];
   const byId = new Map(rows.map((row) => [row.id, row]));
+  const stopped = byId.get(limit.target);
   const rawSuggestions = Array.isArray(limit.suggestions) ? limit.suggestions : [];
   const suggestions = [];
   for (const id of rawSuggestions) {
@@ -1319,7 +1375,7 @@ export function buildLimitNotice(limit, connectionsPayload = null) {
     code: limit.code || "limit_reached",
     target: limit.target || "",
     resetsAt: limit.resets_at || null,
-    text: limitReachedText(limit),
+    text: stopped?.pause && stopped.available !== true ? pauseText(stopped.pause) : limitReachedText(limit),
     suggestions,
   };
 }

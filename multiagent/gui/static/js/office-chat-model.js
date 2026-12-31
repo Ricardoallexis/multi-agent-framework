@@ -4,8 +4,8 @@
 // The names come from the office itself, so an office installed long ago reads as well as a new one; the ids stay inside.
 import { appName } from "./app-names.js";
 import { t } from "./i18n.js";
-import { groupAgyModels, modelLabel, orderedPickerGroups, pickerGroups } from "./model-picker-model.js";
-import { DEFAULT_EFFORT, SOURCE_MODEL, effortLabel, entryKey, executorPanel, matchWorkflows, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, settleChoice, workflowTitle } from "./new-session-model.js";
+import { groupAgyModels, modelLabel, orderedPickerGroups, pickerGroups, quotaLines, spentChoiceText } from "./model-picker-model.js";
+import { DEFAULT_EFFORT, SOURCE_MODEL, countedWindows, effortLabel, entryKey, executorPanel, matchWorkflows, modelQuota, normalize, officeAreaAllowsCloud, officeAreaPrivacy, requestOf, rowForModel, settleChoice, workflowTitle } from "./new-session-model.js";
 import { leftPercent, percentText } from "./quota-text.js";
 import { readableName } from "./readable-name.js";
 
@@ -253,12 +253,20 @@ export const whoOf = (row) => ({ id: row.id, model: row.needsModel ? row.models[
 // UX-T33: what an app would work with, as in the chat of an app: the model chosen in its row (without one, the one it starts with) and the
 // level the person chose for everything, or the nearest one that model has. `row`: { id, models, needsModel, option }, with `option` its row of
 // GET /composer/options. { model, effort } is what is sent, { base, level } what is shown and `panel` the models and the levels to choose from.
+// USO-T20: `spent` says that the chosen model has no quota and which ones do; "" when it can work. The choice stays as the person left it.
 export function appChoice(row, model = "", wanted = DEFAULT_EFFORT) {
   const option = row.option || {};
   const ctx = { executorId: row.id, models: row.models, variants: row.id === "antigravity_cli" ? groupAgyModels(row.models) : [], wanted,
     efforts: option.efforts || [], modelEfforts: option.model_efforts, effortStates: option.effort_states, effortRefused: option.effort_refused,
-    available: true, ownDefault: !row.needsModel, selected: { executorId: row.id, model, effort: "" } };
-  return { ...settleChoice(ctx), panel: executorPanel(ctx) };
+    modelQuota: option.model_quota, available: true, ownDefault: !row.needsModel, selected: { executorId: row.id, model, effort: "" } };
+  const panel = executorPanel(ctx);
+  return { ...settleChoice(ctx), panel, spent: spentChoiceText(panel) };
+}
+
+// USO-T20: the quota shown beside an app of the menu: the first window that counts for the model it would work with.
+export function whoQuota(row, model = "") {
+  if (!isApp(row.id)) return row.quota?.[0] || "";
+  return quotaLines({ windows: countedWindows(rowForModel(row.option, appChoice(row, model).model)) })[0] || row.quota?.[0] || "";
 }
 
 // Who is chosen before the person says anything: the model of this computer when it answers, else the only app that is ready, else
@@ -293,16 +301,13 @@ const SUPPORT_WHY = { area_protected: ["protected", "privacy"], level_required: 
 
 // The floors of the server for the quota that is left: under the first it asks before starting, under the second it does not start.
 const ASK_FLOOR = 15, LEAST_FLOOR = 10;
-const quotaGroup = (text) => (/gemini/i.test(text) ? "gemini" : /claude|gpt/i.test(text) ? "claude_gpt" : "");
 
-// How little quota the app has for this work: { least, used, left }, or null when it has enough. The app has a quota for each group of
-// models: a chosen model only spends its own, and without one any of them may be the one that counts, as in the server.
+// How little quota the app has for this work: { least, used, left }, or null when it has enough. USO-T20: the server says it of each
+// model (`model_quota`), with the windows that count for it and its own week; an app with one quota for all of them only has its warning.
 export function lowQuota(row, model = "") {
-  if (!row?.low) return null;
-  const group = quotaGroup(String(model || "").split("-")[0]);
-  const mine = (row.low.quota?.windows || []).filter((item) => group && item.window !== "model_weekly" && quotaGroup(item.group || "") === group
-    && Number.isFinite(item.used_percent)).map((item) => 100 - item.used_percent);
-  const left = mine.length ? Math.min(...mine) : row.low.warning.remaining_percent;
+  const entry = modelQuota(row?.option, model);
+  if (entry && !["low", "least"].includes(entry.state)) return null;
+  const left = entry ? entry.remaining_percent : row?.low?.warning?.remaining_percent;
   return Number.isFinite(left) && left < ASK_FLOOR ? { least: left < LEAST_FLOOR, used: percentText(100 - left), left: percentText(leftPercent(100 - left)) } : null;
 }
 
@@ -323,6 +328,8 @@ export function startState({ row = null, model = "", area = "", reading = false,
   if (!row) return no(nobody ? t("new_session.office_who_none") : t("new_session.office_who_choose") + ".", { who: true, link: nobody ? "apps" : "" });
   if (unsent) return no(t("new_session.blocker_unsent_text"));
   if (!row.usable) return no(row.why, { link: row.link, who: true, untick: Boolean(row.ownDevice), retry: failed });
+  const spent = app ? appChoice(row, model).spent : "";
+  if (spent) return no(spent, { who: true, retry: true });
   const low = lowQuota(row, model);
   const lowText = low ? lowQuotaText(low, row.id) : "";
   if (low?.least) return no(lowText, { who: true, retry: true });

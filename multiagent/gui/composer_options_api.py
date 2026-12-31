@@ -10,6 +10,7 @@ from fastapi import APIRouter, Query
 
 from ..executors import effort_levels
 from ..services.connections import ConnectionServices
+from ..services.quota_groups import models_quota
 
 _PICKER_EXECUTOR_IDS = {"claude_cli", "codex_cli", "copilot_cli", "antigravity_cli"}
 _MODEL_REQUIRED_EXECUTOR_IDS = frozenset({"copilot_cli"})
@@ -48,6 +49,20 @@ def _suggested_models(executors, executor_id: Any) -> list[str]:
     resolve = getattr(getattr(executors, "registry", None), "resolve", None)
     names = getattr(resolve(executor_id), "suggested_models", ()) if callable(resolve) and executor_id else ()
     return [name for name in names if isinstance(name, str)] if isinstance(names, (tuple, list)) else []
+
+
+def saved_pause(status_row: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """USO-T20: ``{"until": ...}`` while the app has a saved pause (``until`` is ``None`` when it has no time), else ``None``."""
+    row = status_row or {}
+    if row.get("pause_reason") or row.get("paused_open_ended") or row.get("paused_until"):
+        return {"until": row.get("paused_until")}
+    return None
+
+
+def known_connection_rows(services) -> list[Mapping[str, Any]]:
+    """The connections as they were last measured. Nothing is measured here."""
+    snapshot = getattr(getattr(services, "connections", None), "snapshot", None)
+    return list(snapshot().get("connections", [])) if callable(snapshot) else []
 
 
 def live_app_models(services) -> dict[str, Mapping[str, tuple[str, ...]]]:
@@ -97,6 +112,7 @@ def composer_executor_options(
     connection_rows: Iterable[Mapping[str, Any]] | None = None,
     status_by_id: Mapping[str, Mapping[str, Any]] | None = None,
     live_models: Mapping[str, Mapping[str, tuple[str, ...]]] | None = None,
+    quota_rows: Iterable[Mapping[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Return composer executor choices; an empty model list does not block an app that is on and not paused.
 
@@ -104,6 +120,9 @@ def composer_executor_options(
     Without them the choice says nothing about the connection: the page that asks reads ``/gui/api/connections`` too.
     ``own_model`` says that the app also works with the model set in the app itself, and a new chat starts with that one.
     ``live_models`` are the ones the apps gave (``live_app_models``); an app without an entry shows what the catalog declares.
+    ``quota_rows`` (by default ``connection_rows``) only give the quota of each app: ``model_quota`` is what it leaves to each model
+    (``quota_groups.models_quota``) and is there when the app tells its models apart; it never changes whether the app is available.
+    ``pause`` is there while one is saved.
     """
     if executors is None:
         return {"executors": []}
@@ -112,6 +131,8 @@ def composer_executor_options(
     statuses = _executor_status_by_id(executors) if status_by_id is None else status_by_id
     connected = None if connection_rows is None else {
         row["id"]: row for row in connection_rows if isinstance(row, Mapping) and row.get("id")}
+    measured = connected if quota_rows is None else {
+        row["id"]: row for row in quota_rows if isinstance(row, Mapping) and row.get("id")}
     options = []
     for row in raw_rows:
         item = dict(row)
@@ -126,6 +147,9 @@ def composer_executor_options(
             item["own_model"] = bool(item["models"])
         if (live_models or {}).get(executor_id):
             _with_live_models(executors, item, live_models[executor_id])
+        quota = models_quota((measured or {}).get(executor_id), item.get("models") or ())
+        pause = saved_pause((statuses or {}).get(executor_id))
+        item.update({**({"model_quota": quota} if quota else {}), **({"pause": pause} if pause else {})})
         options.append(item)
     return {"executors": options}
 
@@ -203,6 +227,9 @@ def composer_options(services, *, local_only: bool = False, connections=None) ->
             # EXA-T20d: ``{model: checked|unverified|listed}`` and ``[models the app refused in its current version]``.
             "model_states": evidence.get("model_states", {}),
             "model_refused": evidence.get("model_refused", []),
+            # USO-T20: ``{model: {state, remaining_percent, resets_at, windows}}`` and ``{until}`` while the app has a saved pause.
+            "model_quota": evidence.get("model_quota", {}),
+            "pause": evidence.get("pause") or (row.get("pause") if reason == "quota_paused" else None),
         }
         context_window = evidence.get("context_window", row.get("context_window"))
         if context_window is not None:

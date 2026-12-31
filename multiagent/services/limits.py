@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Iterable
 
+from .quota_groups import app_limit, row_windows
 
 LIMIT_REASONS = frozenset({"limit_reached", "quota_paused", "quota_below_pause_floor",
                            "quota_below_launch_floor"})
@@ -42,15 +43,14 @@ def limit_notice(services: Any, target: str, *, retry_at: Any = None,
     row = by_id.get(target) or by_id.get(provider) or {}
     resets_at = _instant(retry_at) or _instant(row.get("resets_at")) or _instant(row.get("paused_until"))
     if resets_at is None:
-        windows = (row.get("quota") or {}).get("windows") or []
-        binding = [item for item in windows if item.get("state") == "limit_reached"
-                   or isinstance(item.get("used_percent"), (float, int)) and item["used_percent"] >= 100]
-        resets_at = next((_instant(item.get("resets_at")) for item in binding if _instant(item.get("resets_at"))), None)
+        # USO-T20: the time of one group, or of the week of one model, is not the time of the app.
+        ended = app_limit((row.get("quota") or {}).get("windows"))
+        resets_at = _instant(ended["resets_at"]) if ended else None
     if resets_at is None and provider in APP_OF:
         try:
             entry = next((item for item in services.usage.plans()["apps"] if item.get("app") == APP_OF[provider]), {})
-            resets_at = next((_instant(item.get("resets_at")) for item in entry.get("windows", [])
-                              if item.get("state") == "limit_reached" and _instant(item.get("resets_at"))), None)
+            ended = app_limit(row_windows(entry.get("windows")))
+            resets_at = _instant(ended["resets_at"]) if ended else None
         except Exception:
             pass
     kind = row.get("kind") or ("executor" if target in APP_OF else "model")

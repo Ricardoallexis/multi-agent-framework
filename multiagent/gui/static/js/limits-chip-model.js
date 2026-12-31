@@ -21,7 +21,7 @@ function sortedBars(item) {
   const groups = new Map();
   for (const window of windows) {
     if (!finite(window?.used_percent)) continue;
-    const group = item.id === "antigravity_cli" && typeof window.group === "string" ? window.group : "";
+    const group = typeof window.group === "string" ? window.group : "";
     if (!groups.has(group)) groups.set(group, []);
     const used = Math.min(Math.max(window.used_percent, 0), 100);
     groups.get(group).push({ window: window.window || null, group, used,
@@ -63,17 +63,17 @@ export function appLimitRows(payload) {
   return rows;
 }
 
-// UX-T35: the ring of an app is its most-used window. Antigravity has groups of models with a limit each, and one that is used up
-// leaves the others free, so its ring is the group with the most room.
+// UX-T35: the ring of an app is its most-used window. An app may have groups of models with a limit each, and one that is used up leaves
+// the others free, so its ring is the group with the most room. USO-T20: in any app that tells groups apart. A window without a group is
+// of every model, so it counts in all of them; the week of one model is not a group, and the ring only reads it when there is nothing else.
 export function ringOf(row) {
-  const groups = new Map();
-  for (const bar of row.bars) {
-    const seen = groups.get(bar.group);
-    const full = bar.limitReached || Boolean(seen?.limitReached);
-    if (!seen || bar.used > seen.used) groups.set(bar.group, { used: bar.used, limitReached: full });
-    else seen.limitReached = full;
-  }
-  return [...groups.values()].reduce((best, group) => (Number(group.limitReached) < Number(best.limitReached)
+  const own = row.bars.filter((bar) => bar.group && bar.window === "model_weekly");
+  const shared = row.bars.filter((bar) => !own.includes(bar));
+  const bars = shared.length ? shared : own;
+  const names = [...new Set(bars.map((bar) => bar.group).filter(Boolean))];
+  const groups = (names.length ? names : [""]).map((name) => bars.filter((bar) => !bar.group || bar.group === name))
+    .map((mine) => ({ used: Math.max(...mine.map((bar) => bar.used)), limitReached: mine.some((bar) => bar.limitReached) }));
+  return groups.reduce((best, group) => (Number(group.limitReached) < Number(best.limitReached)
     || (group.limitReached === best.limitReached && group.used < best.used) ? group : best));
 }
 

@@ -107,14 +107,18 @@ function Outcome({ at, state, send, outcome, onReturn }) {
   </div>`;
 }
 
+// USO-T20: what an option of a list of models says after its name, and whether it is off: a model without quota, until it comes back.
+const spentNote = (view, model) => (view.spent[model] ? " · " + view.spent[model] : "");
+const isSpent = (view, model) => Boolean(view.spent[model]);
+
 // «Who prepares it?»: the configured model and the apps, as radio buttons. What cannot be used stays in view, off and with its reason.
 function WhoPicker({ state, who, scope, onRetry }) {
   const select = who.models.length > 0 && html`<div class="offices-create-model">
     <label for=${"offices-create-model-" + scope}>${t("ext.offices.create.who.app_model", { app: who.app })}</label>
     <select id=${"offices-create-model-" + scope} value=${who.model} ...${helpFor("offices.create_model", { scope })}
       onChange=${(event) => officeDraft.chooseModel(event.target.value)}>
-      ${(who.own || who.needsModel) && html`<option value="" selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>`}
-      ${who.models.map((model) => html`<option key=${model} value=${model} selected=${model === who.model}>${modelLabel(model)}</option>`)}
+      ${(who.own || who.needsModel) && html`<option value="" disabled=${isSpent(who, "")} selected=${!who.model}>${t(who.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(who, "")}</option>`}
+      ${who.models.map((model) => html`<option key=${model} value=${model} disabled=${isSpent(who, model)} selected=${model === who.model}>${modelLabel(model)}${spentNote(who, model)}</option>`)}
     </select>
     <${Help} topic="offices.create_model" compact=${true} scope=${scope} />
   </div>`;
@@ -133,7 +137,7 @@ function WhoPicker({ state, who, scope, onRetry }) {
       <span><span class="offices-create-choice-name">${row.label}</span>${row.note && html` <small class="muted">· ${row.note}</small>`}</span>
     </label>`)}</div>`}
     ${!who.reading && who.someOff && html`<p><a href="#apps">${who.none ? t("ext.offices.xa.apps_link") : t("ext.offices.create.who.fix")}</a></p>`}
-    ${select && (who.needsModel ? select : html`<details class="offices-create-more">
+    ${select && (who.needsModel ? select : html`<details class="offices-create-more" open=${isSpent(who, who.model) || undefined}>
       <summary>${t("ext.offices.create.who.more")}</summary>
       ${select}
     </details>`)}
@@ -439,8 +443,8 @@ export function CreateOffice({ token, focusFirst = false, onClose, onInstalled }
         <label for="offices-create-review-model">${t("ext.offices.create.who.app_model", { app: reviewer.current.label })}</label>
         <select id="offices-create-review-model" value=${reviewer.model} disabled=${waiting} ...${helpFor("offices.create_review", { scope: "model" })}
           onChange=${(event) => officeDraft.chooseReviewerModel(event.target.value)}>
-          ${(reviewer.own || reviewer.current.needsModel) && html`<option value="">${t(reviewer.current.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}</option>`}
-          ${reviewer.models.map((model) => html`<option key=${model} value=${model}>${modelLabel(model)}</option>`)}
+          ${(reviewer.own || reviewer.current.needsModel) && html`<option value="" disabled=${isSpent(reviewer, "")}>${t(reviewer.current.needsModel ? "ext.offices.create.who.pick_model" : "ext.offices.create.who.app_default")}${spentNote(reviewer, "")}</option>`}
+          ${reviewer.models.map((model) => html`<option key=${model} value=${model} disabled=${isSpent(reviewer, model)}>${modelLabel(model)}${spentNote(reviewer, model)}</option>`)}
         </select>
         <${Help} topic="offices.create_review" compact=${true} scope="model" />
       </div>`}

@@ -340,3 +340,25 @@ def test_duda_10_bar_and_detail_quota_directions_in_en_and_es():
     assert out["es"]["barVal"] == out["es"]["simpleVal"] == "Copilot: 72 % usado (queda 28 %)"
     assert out["en"]["rowVal"] == out["en"]["simpleRowVal"] == "Copilot"
     assert out["es"]["rowVal"] == out["es"]["simpleRowVal"] == "Copilot"
+
+
+# --- USO-T20 (screens): the groups of the ring ---------------------------------------------------------------------------
+
+@needs_node
+@pytest.mark.parametrize("app", ["antigravity_cli", "codex_cli", "copilot_cli", "claude_cli"])
+def test_the_ring_tells_the_groups_of_any_app_apart_and_the_week_of_a_model_is_not_one(app):
+    out = run_node("""
+      const bar = (group, used_percent, window = "weekly") => ({ window, group, used_percent });
+      const ring = (windows, more = {}) => m.ringOf(m.appLimitRows({ connections: [{ id: __APP__, quota: { windows }, ...more }] })[0]);
+      const three = [bar("Alpha models", 100), bar("Beta models", 30), bar("Beta models", 20, "five_hour"), bar("Gamma", 100)];
+      console.log(JSON.stringify({ three: ring(three), full: ring([bar("Alpha models", 100), bar("Beta models", 100), bar("Alpha One", 10, "model_weekly")]),
+        week: ring([bar("Alpha models", 7), bar("Beta models", 40), bar("Alpha One", 100, "model_weekly")]), common: ring([...three, bar(null, 60, "monthly")]),
+        stopped: ring([...three, bar(null, 100, "monthly")]), alone: ring([bar("Alpha One", 10, "model_weekly")]),
+        names: m.appLimitRows({ connections: [{ id: __APP__, quota: { windows: three } }] })[0].bars.map((item) => item.group) }));
+    """.replace("__APP__", json.dumps(app)))
+    assert out["three"] == {"used": 30, "limitReached": False}                  # Beta can still work
+    assert out["full"] == {"used": 100, "limitReached": True}                   # a model at 10 % does not make it calm
+    assert out["week"] == {"used": 7, "limitReached": False}                    # one model without its week does not make it red
+    assert out["common"] == {"used": 60, "limitReached": False} and out["stopped"] == {"used": 100, "limitReached": True}
+    assert out["alone"] == {"used": 10, "limitReached": False}
+    assert out["names"] == ["Alpha models", "Beta models", "Beta models", "Gamma"]

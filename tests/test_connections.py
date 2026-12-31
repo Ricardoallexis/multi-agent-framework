@@ -16,7 +16,7 @@ from multiagent.gui.connections_api import add_connection_routes
 from multiagent.gui.security import require_token
 from multiagent.gui.token import ensure_token
 from multiagent.routing import ExecutorDescriptor
-from multiagent.services import ApplicationServices
+from multiagent.services import ApplicationServices, quota_groups
 from multiagent.services.connections import ConnectionServices, IDS
 
 
@@ -541,3 +541,156 @@ def test_agy_notice_accepted_from_activation_or_settings_never_activates_or_unpa
         assert services.executor_activations.active_ids() == []
     finally:
         services.runs.close()
+
+
+# --- USO-T20: each group of models has its own quota -------------------------------------------------------------------
+
+GEMINI, OTHERS = "Gemini Models", "Claude and GPT models"
+SOON, LATER, LAST = "2026-11-18T05:00:00Z", "2026-11-20T00:00:00Z", "2026-11-25T00:00:00Z"
+AGY_MODELS = ["gemini-4-argon-low", "gemini-4-argon-high", "gemini-3-flash", "claude-opus-5-5-high", "gpt-oss-120b"]
+
+
+def window(used, group=None, name="weekly", resets=LATER, **more):
+    return {"window": name, "group": group, "used_percent": used, "resets_at": resets, **more}
+
+
+def with_windows(app, windows, *, status="ok", source=None, **more):
+    """The connections of a service whose usage reading of ``app`` has these windows; the other apps have none."""
+    service = fixture(**more)
+    service._services.usage = SimpleNamespace(plans=lambda: {"apps": [
+        {"app": app, "status": status, "windows": windows, "source": source}]})
+    return service
+
+
+def states(row, models):
+    return {name: entry["state"] for name, entry in quota_groups.models_quota(row, models).items()}
+
+
+def test_one_group_that_ran_out_turns_off_its_models_and_not_the_app():
+    """Case A: Gemini at 7 %, Claude and GPT at 100 %."""
+    row = with_windows("antigravity", [window(7, GEMINI), window(3, GEMINI, "five_hour"), window(100, OTHERS, resets=LAST),
+                                       window(100, OTHERS, "five_hour", SOON)]).check("antigravity_cli")
+    assert row["available"] is True and row["reason"] is None
+    assert "limit" not in row and "warning" not in row
+    found = quota_groups.models_quota(row, AGY_MODELS)
+    assert states(row, AGY_MODELS) == {"": "spent", "gemini-4-argon-low": "ok", "gemini-4-argon-high": "ok", "gemini-3-flash": "ok",
+                                       "claude-opus-5-5-high": "spent", "gpt-oss-120b": "spent"}
+    assert found["gpt-oss-120b"]["resets_at"] == LAST             # both windows must come back, so the last one counts
+    assert found["gemini-3-flash"]["remaining_percent"] == 93
+    assert found["gemini-3-flash"]["windows"] == [{"window": "weekly", "group": GEMINI}, {"window": "five_hour", "group": GEMINI}]
+    assert found[""]["windows"] is None                             # the app's own model is not known: every window counts
+
+
+def test_the_warning_is_of_the_group_of_the_chosen_model():
+    """Case B: Gemini at 7 %, Claude and GPT at 92 %."""
+    row = with_windows("antigravity", [window(7, GEMINI), window(92, OTHERS)]).check("antigravity_cli")
+    assert row["available"] is True and "warning" not in row        # the app as a whole has room
+    found = quota_groups.models_quota(row, AGY_MODELS)
+    assert states(row, AGY_MODELS) == {"": "least", "gemini-4-argon-low": "ok", "gemini-4-argon-high": "ok", "gemini-3-flash": "ok",
+                                       "claude-opus-5-5-high": "least", "gpt-oss-120b": "least"}
+    assert found["gpt-oss-120b"]["remaining_percent"] == 8 and found["gpt-oss-120b"]["resets_at"] == LATER
+    both = with_windows("antigravity", [window(88, GEMINI), window(92, OTHERS)]).check("antigravity_cli")
+    assert both["warning"] == {"reason": "quota_below_launch_floor", "remaining_percent": 12, "resets_at": LATER}
+    assert states(both, ["gemini-3-flash", "gpt-oss-120b"]) == {"": "least", "gemini-3-flash": "low", "gpt-oss-120b": "least"}
+
+
+def test_the_week_of_one_model_turns_off_that_model_only():
+    """Case C: one model at 100 % with its group free."""
+    row = with_windows("antigravity", [window(7, GEMINI), window(20, OTHERS), window(100, "Gemini 4 Argon", "model_weekly")]
+                       ).check("antigravity_cli")
+    assert row["available"] is True and row["reason"] is None and "limit" not in row
+    assert states(row, AGY_MODELS) == {"": "spent", "gemini-4-argon-low": "spent", "gemini-4-argon-high": "spent",
+                                       "gemini-3-flash": "ok", "claude-opus-5-5-high": "ok", "gpt-oss-120b": "ok"}
+    assert states(row, ["gemini-pro-orchestrator"])["gemini-pro-orchestrator"] == "spent"       # the other name of that model
+
+
+def test_claude_without_a_live_reading_loses_only_the_model_whose_week_ended():
+    """Case D: Claude says that Opus reached its week, with no percentage."""
+    hit = {"window": "model_weekly", "used_percent": None, "state": "limit_reached", "resets_at": LATER, "detail": "seven_day_opus"}
+    service = with_windows("claude", [hit], status="partial")
+    row = service.check("claude_cli")
+    assert row["available"] is True and row["reason"] is None and "limit" not in row
+    assert row["quota"]["windows"] == [{"window": "model_weekly", "group": "Opus", "used_percent": None, "resets_at": LATER,
+                                        "state": "limit_reached"}]
+    found = quota_groups.models_quota(row, ["opus", "sonnet", "claude-opus-5-6"])
+    assert {name: entry["state"] for name, entry in found.items()} == {
+        "": "spent", "opus": "spent", "sonnet": "ok", "claude-opus-5-6": "spent"}
+    assert found["opus"]["resets_at"] == LATER
+    assert {item["id"]: item for item in service.list()["connections"]}["claude_cli"].get("limit") is None
+    week = {**hit, "window": "weekly", "detail": "seven_day"}                  # the week of everything still stops the app
+    whole = with_windows("claude", [week, hit], status="partial").check("claude_cli")
+    assert whole["reason"] == "quota_paused" and whole["limit"]["resets_at"] == LATER
+
+
+def test_the_app_asks_its_own_adapter_the_same_question():
+    """Case E: the check before a launch and the screens agree on every model, whatever windows come."""
+    from multiagent.executors import antigravity
+
+    windows = [window(7, GEMINI), window(100, OTHERS), window(4, "Gemini 4 Argon", "model_weekly"), window(100, GEMINI, "five_hour"),
+               window(9, "Claude Opus 5", "model_weekly")]
+    lines = [SimpleNamespace(window=item["window"], name=item["group"]) for item in windows]
+    for model in [*AGY_MODELS, "gemini-4-argonaut", "claude-opus-5", "claude-opus-55", *antigravity._MODEL_ROW_ALIASES, "other-1", ""]:
+        chosen = antigravity.applicable_limits(lines, model or None)
+        assert quota_groups.windows_of("antigravity_cli", windows, model) == [
+            item for item, line in zip(windows, lines) if any(line is kept for kept in chosen)], model
+
+
+def test_a_model_with_little_left_of_its_own_week_is_low():
+    """Case G: 5 % left of the week of the chosen model, with its group free."""
+    row = with_windows("antigravity", [window(7, GEMINI), window(20, OTHERS), window(95, "Gemini 4 Argon", "model_weekly", LAST)]
+                       ).check("antigravity_cli")
+    assert row["available"] is True and "warning" not in row
+    found = quota_groups.models_quota(row, AGY_MODELS)
+    assert (found["gemini-4-argon-high"]["state"], found["gemini-4-argon-high"]["remaining_percent"],
+            found["gemini-4-argon-high"]["resets_at"]) == ("least", 5, LAST)
+    assert found["gemini-3-flash"]["state"] == "ok"
+
+
+def test_the_app_stops_when_every_group_ran_out_or_a_window_of_all_of_them_did():
+    every = with_windows("antigravity", [window(100, GEMINI, resets=LAST), window(100, GEMINI, "five_hour", SOON), window(100, OTHERS)]
+                         ).check("antigravity_cli")
+    assert every["available"] is False and every["reason"] == "quota_below_pause_floor"
+    assert every["limit"]["resets_at"] == LATER                      # the first group that comes back whole
+    common = with_windows("antigravity", [window(7, GEMINI), window(100, resets=LAST), window(100, OTHERS)]).check("antigravity_cli")
+    assert common["available"] is False and common["limit"]["resets_at"] == LAST
+    free = window(10, "Gemini 4 Argon", "model_weekly")               # the week of a model is not a group with room
+    assert with_windows("antigravity", [window(100, GEMINI), window(100, OTHERS), free]).check("antigravity_cli")["available"] is False
+    unknown = with_windows("antigravity", [window(100, GEMINI, resets=None), window(100, OTHERS, resets=None)]).check("antigravity_cli")
+    assert unknown["limit"]["resets_at"] is None
+
+
+def test_an_app_with_three_groups_nobody_knows_is_told_apart_by_their_names():
+    groups = [window(100, "Alpha models"), window(30, "Beta and Delta models"), window(100, "Gamma", "five_hour", LAST), window(1)]
+    names = ["alpha-1", "beta-2-high", "Delta", "gamma-pro", "other"]
+    expected = {"": "spent", "alpha-1": "spent", "beta-2-high": "ok", "Delta": "ok", "gamma-pro": "spent", "other": "spent"}
+    source = {"kind": "copilot_account_quota", "observed_at": SOON}
+    for app, identifier in (("codex", "codex_cli"), ("claude", "claude_cli"), ("copilot", "copilot_cli")):
+        row = with_windows(app, groups, source=source).check(identifier)
+        assert row["available"] is True and row["reason"] is None and row.get("limit") is None, app
+        assert states(row, names) == expected, app
+        full = with_windows(app, [*groups, window(100, "Beta and Delta models", "five_hour", SOON)], source=source).check(identifier)
+        assert full["available"] is False and full["limit"]["resets_at"] == SOON, app
+    assert quota_groups.models_quota({"id": "codex_cli", "quota": None}, ["gpt-test"]) == {}         # nothing measured, nothing said
+
+
+def test_a_pause_that_was_saved_says_that_it_is_one_and_until_when():
+    windows = [window(7, GEMINI), window(100, OTHERS)]
+    for until, open_ended in ((LAST, False), (None, True)):
+        service = with_windows("antigravity", windows)
+        service._services.executors.status = lambda until=until, open_ended=open_ended: {"executors": [
+            {"executor_id": "antigravity_cli", "enabled": True, "pause_reason": "plan_limit", "paused_until": until,
+             "paused_open_ended": open_ended}]}
+        row = service.check("antigravity_cli")
+        assert row["available"] is False and row["reason"] == "quota_paused"
+        assert row["pause"] == {"until": until}
+        # Without a time of its own, the one of a group is not given as the time of the app: Gemini never ran out.
+        assert row["limit"]["resets_at"] == until
+    spent = with_windows("codex", [window(100)]).check("codex_cli")
+    assert spent["reason"] == "quota_paused" and "pause" not in spent             # its quota ended; nothing is paused
+
+
+def test_a_model_that_comes_back_is_read_again_when_its_time_passes():
+    now = datetime(2026, 11, 21, tzinfo=timezone.utc)
+    hit = {"window": "model_weekly", "used_percent": None, "state": "limit_reached", "resets_at": LATER, "detail": "seven_day_opus"}
+    row = with_windows("claude", [hit], status="partial").check("claude_cli")
+    assert ConnectionServices._limit_ended(row, now) is True

@@ -42,7 +42,7 @@ from ..sessions.usage_sources import parse_instant
 from ..setup import detect as detect_module
 from ..setup import guided
 from ..setup.detect import COMMANDS, CONTRACT_DATE, detect
-from . import app_ways
+from . import app_ways, quota_groups
 from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 from .acp_agents import USER_ACTOR
 from .acp_history import should_keep_history
@@ -892,7 +892,7 @@ class ConnectionServices:
     def _limit_ended_at(row: Mapping[str, Any], now: datetime) -> datetime | None:
         """Latest passed reset instant of a row that still says «limit reached», or ``None``."""
         windows = (row.get("quota") or {}).get("windows") or []
-        times = [window.get("resets_at") for window in windows if (window.get("used_percent") or 0) >= 100]
+        times = [window.get("resets_at") for window in windows if quota_groups.used_up(window)]
         times += [row.get("paused_until"), (row.get("limit") or {}).get("resets_at")]
         ended = [moment for moment in (parse_instant(value) for value in times) if moment is not None and moment <= now]
         return max(ended, default=None)
@@ -1059,10 +1059,7 @@ class ConnectionServices:
         # A complete snapshot gives every limited row the same eligible alternatives.
         for identifier in IDS:
             row = rows[identifier]
-            if row.get("limit") or row.get("reason") in LIMIT_REASONS or any(
-                window.get("used_percent") is not None and window["used_percent"] >= 100
-                for window in (row.get("quota") or {}).get("windows") or []
-            ):
+            if row.get("limit") or row.get("reason") in LIMIT_REASONS or quota_groups.app_limit((row.get("quota") or {}).get("windows")):
                 row["limit"] = limit_notice(self._services, identifier, rows=rows.values())
                 if identifier in originals:
                     originals[identifier]["limit"] = row["limit"]
@@ -1176,10 +1173,7 @@ class ConnectionServices:
             self._model(row)
             self._tls_fields(row)
         row["available"] = row["reason"] is None
-        if row.get("limit") or row.get("reason") in LIMIT_REASONS or any(
-            window.get("used_percent") is not None and window["used_percent"] >= 100
-            for window in (row.get("quota") or {}).get("windows") or []
-        ):
+        if row.get("limit") or row.get("reason") in LIMIT_REASONS or quota_groups.app_limit((row.get("quota") or {}).get("windows")):
             row["limit"] = limit_notice(self._services, identifier, rows=[*self._last.values(), row])
         return row
 
@@ -1519,6 +1513,7 @@ class ConnectionServices:
         if state and state.get("pause_reason"):
             row["reason"] = "quota_paused"
             row["paused_until"] = state.get("paused_until")
+            row["pause"] = {"until": state.get("paused_until")}      # USO-T20: a saved pause, not a quota that ran out by itself
         if row["reason"] is None and row["version_result"] in {"probe_failed", "timed_out", "uninterpretable"}:
             row["reason"] = "version_check_failed"
         self._quota(row, app, plans)
@@ -1555,18 +1550,13 @@ class ConnectionServices:
             entry = None
         if not entry:
             return
-        windows = [{"window": item.get("window"), "group": item.get("group"),
-                    "used_percent": item.get("used_percent"), "resets_at": item.get("resets_at")}
-                   for item in entry.get("windows", [])]
+        windows = quota_groups.row_windows(entry.get("windows"))
+        ended = quota_groups.app_limit(windows)      # USO-T20: only when no model has quota; one group or one model does not stop the app
         # GUI5-T55: the time the usage reading itself was taken (its source), so the chat can say how old the quota is;
         # None when the reading has no time. Never `checked_at`, which is when this row was built.
         row["quota"] = {"status": entry.get("status"), "windows": windows,
                         "observed_at": (entry.get("source") or {}).get("observed_at")}
-        if app in {"claude", "codex"} and row["reason"] is None and any(
-            item.get("state") == "limit_reached" or
-            isinstance(item.get("used_percent"), (float, int)) and item["used_percent"] >= 100
-            for item in entry.get("windows", [])
-        ):
+        if app in {"claude", "codex"} and row["reason"] is None and ended:
             row["reason"] = "quota_paused"
         # CUO-T01 / USO-T16: live account quota or fresh cache proves the Copilot session and hard limit.
         if app == "copilot":
@@ -1583,8 +1573,8 @@ class ConnectionServices:
                 row.pop("session_note", None)
                 if row["reason"] == "session_unverifiable":
                     row["reason"] = None
-                if monthly and monthly.get("state") == "limit_reached":
-                    row["limit"] = {"code": "limit_reached", "resets_at": monthly.get("resets_at"),
+                if ended:
+                    row["limit"] = {"code": "limit_reached", "resets_at": ended["resets_at"],
                                     "target": "copilot_cli", "suggestions": []}
                     if row["reason"] is None:
                         row["reason"] = "limit_reached"
@@ -1595,18 +1585,16 @@ class ConnectionServices:
                 row["reason"] = "usage_unavailable"
             row["quota"]["launch_floor_remaining_percent"] = LAUNCH_FLOOR_PERCENT
             row["quota"]["pause_floor_remaining_percent"] = PAUSE_FLOOR_PERCENT
-            measured = [item for item in windows if isinstance(item["used_percent"], (int, float))]
-            if row["reason"] is None and measured:
-                binding = max(measured, key=lambda item: item["used_percent"])
+            binding = quota_groups.app_binding(windows)
+            if row["reason"] is None and ended:
+                row["reason"] = "quota_below_pause_floor"
+            elif row["reason"] is None and binding is not None:
+                # The app as a whole: what its group with the most room has left. Each model has its own answer (models_quota).
                 remaining = 100 - binding["used_percent"]
                 if remaining < LAUNCH_FLOOR_PERCENT:
-                    reason = ("quota_below_pause_floor" if remaining < PAUSE_FLOOR_PERCENT
-                              else "quota_below_launch_floor")
-                    if remaining <= 0:
-                        row["reason"] = reason
-                    else:
-                        row["warning"] = {"reason": reason, "remaining_percent": remaining,
-                                          "resets_at": binding["resets_at"]}
+                    row["warning"] = {"reason": ("quota_below_pause_floor" if remaining < PAUSE_FLOOR_PERCENT
+                                                 else "quota_below_launch_floor"),
+                                      "remaining_percent": remaining, "resets_at": binding["resets_at"]}
 
     def _model(self, row: dict[str, Any]) -> None:
         identifier = row["id"]

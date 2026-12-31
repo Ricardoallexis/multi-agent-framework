@@ -129,12 +129,16 @@ def test_commands_tokens_quota_and_simple_label():
         { group: "Gemini Models", window: "weekly", used_percent: 35 },
         { group: "Claude and GPT models", window: "weekly", used_percent: null },
         { group: "Claude and GPT models", window: "weekly", used_percent: 60 }] } };
+      // USO-T20: the server says which windows count for each model; `windows` null: all of them.
+      const entry = (group) => ({ state: "ok", windows: group && ["five_hour", "weekly"].map((window) => ({ window, group })) });
+      connection.model_quota = { "": entry(null), "gemini-4-argon": entry("Gemini Models"), "claude-test": entry("Claude and GPT models"),
+        "gpt-oss-120b": entry("Claude and GPT models") };
       const at = Date.parse("2026-01-01T00:01:00Z");
       const line = (model, row = connection) => m.switchQuotaLine(row, at, () => "1 minute ago", model);
       const unmeasured = { ...connection, quota: { ...connection.quota,
         windows: connection.quota.windows.map((item) => ({ ...item, used_percent: null })) } };
       console.log(JSON.stringify({ commands, tokens, quota, gemini: line("gemini-4-argon"), claude: line("claude-test"),
-        gpt: line("gpt-oss-120b"), unknown: line(""), other: line("claude-test", { ...connection, id: "claude_cli" }),
+        gpt: line("gpt-oss-120b"), unknown: line(""), other: line("claude-test", { ...connection, id: "claude_cli", model_quota: {} }),
         unmeasured: line("gemini-4-argon", unmeasured),
         simple: m.switchTargetLabel({ appName: "the private pilot", model: "model-x", simple: true }),
         advanced: m.switchTargetLabel({ appName: "the private pilot", model: "model-x", simple: false }) }));

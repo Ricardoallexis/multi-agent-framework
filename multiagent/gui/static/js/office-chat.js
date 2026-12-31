@@ -8,7 +8,7 @@ import { EffortControl } from "./effort-control.js";
 import { Help, helpFor } from "./help.js";
 import { AUTO_EFFORTS, modelLabel, pickerListKeys } from "./model-picker-model.js";
 import { folderErrorText } from "./new-session-model.js";
-import { HAND_ROW, MODEL_ROW, appChoice, isApp } from "./office-chat-model.js";
+import { HAND_ROW, MODEL_ROW, appChoice, isApp, whoOf, whoQuota } from "./office-chat-model.js";
 import { routeHref } from "./route.js";
 import { errorParts } from "./text.js";
 import { t } from "./i18n.js";
@@ -67,6 +67,7 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
   const links = [...new Set(rows.filter((row) => !row.usable && row.link).map((row) => row.link))];
   const chosen = rows.find((row) => row.id === who?.id);
   const app = isApp(chosen?.id) ? appChoice(chosen, who.model, wanted) : null;
+  const quotaOf = (row) => whoQuota(row, row.id === who?.id ? who.model : whoOf(row).model);
   const none = !reading && !failed && !rows.some((row) => row.ready || (row.usable && row.id !== HAND_ROW));
   return html`<div class="ns-who-menu" onKeyDown=${pickerListKeys}>
     ${reading && html`<p class="ns-auto-note" role="status">${t("new_session.office_who_reading")}</p>`}
@@ -76,7 +77,7 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
       ${rows.map((row) => html`<button key=${row.id} type="button" class="ns-auto-option" disabled=${disabled || !row.usable}
         aria-pressed=${row.id === who?.id ? "true" : "false"} ...${helpFor("chat.office", { scope: "office-who" })} onClick=${() => onChoose(row)}>
         <span><strong>${row.label}</strong>${(row.why || row.note) && html`<small>${row.why || row.note}</small>`}</span>
-        ${row.usable && (row.quota?.[0] || row.id === who?.id) && html`<span class="ns-auto-quota">${row.quota?.[0]}${row.id === who?.id
+        ${row.usable && (quotaOf(row) || row.id === who?.id) && html`<span class="ns-auto-quota">${quotaOf(row)}${row.id === who?.id
           && html`<span aria-hidden="true"> ✓</span>`}</span>`}
       </button>`)}
     </div>
@@ -84,8 +85,9 @@ export function WhoMenu({ rows, who = null, officeId, reading = false, failed = 
       <label for="ns-who-model">${t("new_session.office_who_app_model", { app: chosen.label })}</label>
       <select id="ns-who-model" value=${app.base} disabled=${disabled || !chosen.usable} ...${helpFor("chat.office", { scope: "office-who" })}
         onChange=${(event) => onModel(event.target.value)}>
-        ${app.panel.models.map((item) => html`<option key=${item.value} value=${item.value}>${item.value ? modelLabel(item.value) : item.label}</option>`)}
+        ${app.panel.models.map((item) => html`<option key=${item.value} value=${item.value} disabled=${Boolean(item.spent)}>${item.value ? modelLabel(item.value) : item.label}${item.spent ? " · " + item.spent : ""}</option>`)}
       </select></div>`}
+    ${app?.spent && chosen.usable && html`<p class="ns-auto-note" role="status">${app.spent}</p>`}
     ${app && chosen.usable && html`<${EffortControl} id="ns-who-effort" efforts=${app.panel.efforts} note=${app.panel.note} disabled=${disabled}
       help=${helpFor("chat.office", { scope: "office-who" })} onChoose=${onEffort} />`}
     ${auto && who?.id === MODEL_ROW && html`<div class="ns-who-auto">
