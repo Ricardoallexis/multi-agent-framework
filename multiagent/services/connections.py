@@ -223,9 +223,11 @@ class ConnectionServices:
         self._written_seq = 0
         # The last real fact of each app (never a timed-out one): what an activation compares with when an app does not answer.
         self._known_facts: dict[str, dict[str, Any]] = {}
-        # USO-T18: the quota readings that run now (app row -> its end) and when each row's quota was last asked.
+        # USO-T18: the quota readings that run now (app row -> its end) and when each row's quota was last asked, and last asked
+        # because a limit had ended.
         self._quota_reads: dict[str, threading.Event] = {}
         self._quota_asked: dict[str, datetime] = {}
+        self._quota_ended_asked: dict[str, datetime] = {}
 
     # -------- EXA-T05: the consent to search for apps --------
     def discovery_guarded(self, detector: Callable[..., dict] | None = None) -> bool:
@@ -887,49 +889,102 @@ class ConnectionServices:
 
     # -------- USO-T18: the quota is read again while the server stays open --------
     @staticmethod
-    def _limit_ended(row: Mapping[str, Any], now: datetime) -> bool:
-        """The row still says «limit reached», and the time it gave for the reset has passed."""
+    def _limit_ended_at(row: Mapping[str, Any], now: datetime) -> datetime | None:
+        """Latest passed reset instant of a row that still says «limit reached», or ``None``."""
         windows = (row.get("quota") or {}).get("windows") or []
         times = [window.get("resets_at") for window in windows if (window.get("used_percent") or 0) >= 100]
         times += [row.get("paused_until"), (row.get("limit") or {}).get("resets_at")]
-        for value in times:
-            moment = parse_instant(value)
-            if moment is not None and moment <= now:
-                return True
-        return False
+        ended = [moment for moment in (parse_instant(value) for value in times) if moment is not None and moment <= now]
+        return max(ended, default=None)
+
+    @staticmethod
+    def _limit_ended(row: Mapping[str, Any], now: datetime) -> bool:
+        """The row still says «limit reached», and the time it gave for the reset has passed."""
+        return ConnectionServices._limit_ended_at(row, now) is not None
+
+    def _quota_target(self, identifier: str) -> dict[str, Any] | None:
+        """Current row of an installed, measured app whose quota may be read again; ``None`` otherwise.
+        Called with ``_state_lock`` held."""
+        app = APPS[identifier]
+        row = self._last.get(identifier)
+        if row is None or self._app_unmeasured(identifier, True) or not row.get("installed") or app not in self._detected_facts:
+            return None
+        return row
+
+    def _start_quota_read(self, identifier: str, row: Mapping[str, Any], ended_at: datetime | None,
+                          now: datetime, again: bool = False) -> threading.Event | None:
+        """Start one quota reading for ``identifier`` when its known age has expired; ``None`` if still recent. ``again``: the
+        reading just waited for began before the limit ended, so nothing holds this one back.
+        Called with ``_state_lock`` held."""
+        ended = ended_at is not None
+        asked = self._quota_asked.get(identifier)
+        if ended and asked is not None and asked < ended_at:
+            # An ask before the limit ended says nothing about now. The last one made because a limit had ended still counts: an
+            # app whose reset time keeps moving forward is not read, and waited for, on every visit.
+            asked = None if again else self._quota_ended_asked.get(identifier)
+        measured = None if ended else parse_instant(row.get("checked_at"))   # a limit that ended does not wait for its age
+        known = [moment for moment in (measured, asked) if moment]
+        if known and (now - max(known)).total_seconds() < (QUOTA_ENDED_SECONDS if ended else QUOTA_MAX_AGE_SECONDS):
+            return None
+        running = threading.Event()
+        self._quota_asked[identifier] = now
+        if ended:
+            self._quota_ended_asked[identifier] = now
+        self._quota_reads[identifier] = running
+        threading.Thread(target=self._renew_quota, args=(identifier, row, ended, self._generation, running),
+                         name="connections-quota", daemon=True).start()
+        return running
 
     def _renew_quotas(self) -> bool:
         """Read again the quota of the measured apps that need it, each in a thread of its own. It detects nothing.
 
-        It waits only for the apps whose limit has ended: until their quota is read they cannot be chosen. For the others what
-        is known goes out at once. ``True`` while some reading still runs, so the page asks again in a moment.
+        It waits only for the apps whose limit has ended: until their quota is read they cannot be chosen. If a reading that
+        began before the limit ended was still running, this waits for it and reads once more in the same answer. For the
+        others what is known goes out at once. ``True`` while some reading still runs, so the page asks again in a moment.
         """
-        waits = []
+        waits: list[tuple[str, threading.Event, bool]] = []
         with self._state_lock:
             now = self.clock().astimezone(timezone.utc)
             if self._closing or not self.discovery_allowed():
                 return False
-            for identifier, app in APPS.items():
-                row = self._last.get(identifier)
-                if row is None or self._app_unmeasured(identifier, True) or not row.get("installed") or app not in self._detected_facts:
+            for identifier in APPS:
+                row = self._quota_target(identifier)
+                if row is None:
                     continue
-                ended = self._limit_ended(row, now)
+                ended_at = self._limit_ended_at(row, now)
                 running = self._quota_reads.get(identifier)
+                stale = False
                 if running is None:
-                    measured = None if ended else parse_instant(row.get("checked_at"))   # a limit that ended does not wait for its age
-                    known = [moment for moment in (measured, self._quota_asked.get(identifier)) if moment]
-                    if known and (now - max(known)).total_seconds() < (QUOTA_ENDED_SECONDS if ended else QUOTA_MAX_AGE_SECONDS):
+                    running = self._start_quota_read(identifier, row, ended_at, now)
+                    if running is None:
                         continue
-                    running = threading.Event()
-                    self._quota_asked[identifier] = now
-                    self._quota_reads[identifier] = running
-                    threading.Thread(target=self._renew_quota, args=(identifier, row, ended, self._generation, running),
-                                     name="connections-quota", daemon=True).start()
-                if ended:
-                    waits.append(running)
+                elif ended_at is not None:
+                    asked = self._quota_asked.get(identifier)
+                    stale = asked is None or asked < ended_at
+                if ended_at is not None:
+                    waits.append((identifier, running, stale))
         deadline = time.monotonic() + APP_TIME_LIMIT_SECONDS
-        for running in waits:
+        for _, running, _ in waits:
             running.wait(max(0.0, deadline - time.monotonic()))
+        recheck = [identifier for identifier, running, stale in waits if stale and running.is_set()]
+        if recheck:
+            second_waits: list[threading.Event] = []
+            with self._state_lock:
+                if not self._closing and self.discovery_allowed():
+                    now = self.clock().astimezone(timezone.utc)
+                    for identifier in recheck:
+                        row = self._quota_target(identifier)
+                        if row is None:
+                            continue
+                        ended_at = self._limit_ended_at(row, now)
+                        if ended_at is None:
+                            continue
+                        running = (self._quota_reads.get(identifier)
+                                   or self._start_quota_read(identifier, row, ended_at, now, again=True))
+                        if running is not None:
+                            second_waits.append(running)
+            for running in second_waits:
+                running.wait(max(0.0, deadline - time.monotonic()))
         with self._state_lock:
             return bool(self._quota_reads)
 

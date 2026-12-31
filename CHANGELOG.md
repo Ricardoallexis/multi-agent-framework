@@ -413,6 +413,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- CI-T17: An app whose usage limit has just ended no longer stays paused because its quota was already being read when the limit ended: the same answer waits for that reading and makes one more, so you can choose the app at once.
 - UX-T45: The list of offices no longer moves while it loads: the cards appear together once every office has answered or failed (or after 3 seconds), and the previous list stays in view while a new one is read.
 - OFA-T23: The text an app writes for an office is no longer lost over its form. An answer with more entries than the limit is joined without changing a word, a title that the app repeats as the first line is shown once, and what you ask (kind of text, length, languages, your own [fields]) goes before the area's usual deliverables. The app also receives the name and description of the office, and the start card says so; what looks like a secret there, or is too long, stays out. Antigravity opens its task file without the terminal, which used to end every read-only run.
 - A job of an office now asks who does it when nobody is known, remembers why an app did not start (also in another tab), can go back to the text it had before, keeps your request in «Ask for it again», and says before starting when an app has little quota left or cannot work in this folder (OFA-T19).

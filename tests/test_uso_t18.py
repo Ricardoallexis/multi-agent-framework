@@ -14,6 +14,10 @@ from types import SimpleNamespace
 import pytest
 
 from multiagent.gui import STATIC_DIR
+from multiagent.services import connections as connections_module
+from multiagent.services import usage as usage_module
+from multiagent.sessions.usage_sources import PlanObservation, RateWindow
+from session_fixtures import make_services, make_stores
 from test_connections import fixture
 from tests.test_gui9_launch import DOM_PRELUDE
 from tests.test_gui_executor_send_approves import scene
@@ -68,10 +72,14 @@ def world():
 
     def settled():
         deadline = time.monotonic() + 10
-        while service._quota_reads:
-            assert time.monotonic() < deadline, "a reading never ended"
-            time.sleep(0.005)
-        return rows()
+        while True:
+            while service._quota_reads:
+                assert time.monotonic() < deadline, "a reading never ended"
+                time.sleep(0.005)
+            answer = rows()
+            assert time.monotonic() < deadline, "a reading never settled"
+            if not service._quota_reads:
+                return answer
 
     box.rows, box.settled = rows, settled
     return box
@@ -88,6 +96,7 @@ def test_an_app_whose_limit_ended_can_be_chosen_at_once(world):
 
     world.now = START + timedelta(minutes=89)          # not yet: nothing is asked for it, whatever the age of the others
     world.settled()
+    assert not world.service._quota_reads
     world.asked.clear()
     assert world.rows()["codex_cli"]["available"] is False and "codex" not in world.asked
 
@@ -97,6 +106,232 @@ def test_an_app_whose_limit_ended_can_be_chosen_at_once(world):
     assert (after["available"], after["reason"], after["limit"] if "limit" in after else None) == (True, None, None)
     assert _used(after) == [2] and after["quota"]["observed_at"] == _iso(world.now)
     assert world.detected == 1                         # nothing was looked for again
+
+
+@pytest.mark.parametrize("asked_after,then_after", [
+    (timedelta(minutes=89), timedelta(minutes=91)),
+    (timedelta(minutes=89, seconds=30), timedelta(minutes=90, seconds=10)),
+])
+def test_a_reading_started_before_the_limit_ended_does_not_keep_the_app_paused(world, asked_after, then_after):
+    world.quota["codex"] = {"used": 100, "resets": START + timedelta(minutes=90)}
+    assert world.rows()["codex_cli"]["available"] is False
+
+    entered, release = threading.Event(), threading.Event()
+    real_plan = world.service._services.usage.plan
+
+    def held_plan(app):
+        result = real_plan(app)
+        if app == "codex" and not release.is_set():
+            entered.set()
+            assert release.wait(10)                    # the old quota (100) is already read; the thread only finishes late
+        return result
+
+    world.service._services.usage.plan = held_plan
+    world.now = START + asked_after
+    world.rows()
+    assert entered.wait(10)                            # the old reading started before the reset, holding 100%
+
+    pending = world.service._quota_reads["codex_cli"]
+    wait_pending = pending.wait
+    pending.wait = lambda timeout=None: (release.set(), wait_pending(timeout))[1]
+
+    world.now = START + then_after
+    world.quota["codex"] = {"used": 2, "resets": world.now + timedelta(hours=5)}
+    world.asked.clear()
+    after = world.rows()["codex_cli"]                  # waits for the old reading, then reads once more in this same answer
+    assert (after["available"], after["reason"], after.get("limit")) == (True, None, None)
+    assert _used(after) == [2] and after["quota"]["observed_at"] == _iso(world.now)
+    assert world.asked.count("codex") == 1
+    assert "codex_cli" not in world.service._quota_reads
+    world.settled()
+
+
+def test_a_second_reading_still_running_at_the_deadline_reports_renewing(world, monkeypatch):
+    world.quota["codex"] = {"used": 100, "resets": START + timedelta(minutes=90)}
+    assert world.rows()["codex_cli"]["available"] is False
+
+    entered, release = threading.Event(), threading.Event()
+    real_plan = world.service._services.usage.plan
+
+    def held_plan(app):
+        result = real_plan(app)
+        if app == "codex" and not release.is_set():
+            entered.set()
+            assert release.wait(10)
+        return result
+
+    world.service._services.usage.plan = held_plan
+    world.now = START + timedelta(minutes=89)
+    world.rows()
+    assert entered.wait(10)
+
+    clock_value = [100.0]
+    monkeypatch.setattr(connections_module, "time", SimpleNamespace(monotonic=lambda: clock_value[0], sleep=time.sleep))
+    pending = world.service._quota_reads["codex_cli"]
+    wait_pending = pending.wait
+
+    def finish_old_then_hold_second(timeout=None):
+        release.set()
+        done = wait_pending(timeout)
+        world.hold["codex"] = threading.Event()
+        clock_value[0] = 200.0                         # deadline is over: the second reading is still running
+        return done
+
+    pending.wait = finish_old_then_hold_second
+    world.now = START + timedelta(minutes=91)
+    world.quota["codex"] = {"used": 2, "resets": world.now + timedelta(hours=5)}
+    world.asked.clear()
+    still_paused = world.rows()["codex_cli"]
+    assert still_paused["available"] is False and world.renewing is True
+    assert world.asked.count("codex") == 1
+    world.hold["codex"].set()
+    after = world.settled()["codex_cli"]
+    assert after["available"] is True and world.renewing is False and _used(after) == [2]
+
+
+def test_a_reading_finished_after_the_limit_started_before_it_does_not_block_the_next_visit(world):
+    world.quota["codex"] = {"used": 100, "resets": START + timedelta(minutes=90)}
+    assert world.rows()["codex_cli"]["available"] is False
+
+    entered, release = threading.Event(), threading.Event()
+    real_plan = world.service._services.usage.plan
+
+    def held_plan(app):
+        result = real_plan(app)
+        if app == "codex" and not release.is_set():
+            entered.set()
+            assert release.wait(10)
+        return result
+
+    world.service._services.usage.plan = held_plan
+    world.now = START + timedelta(minutes=89, seconds=30)
+    world.rows()
+    assert entered.wait(10)
+    pending = world.service._quota_reads["codex_cli"]
+    world.now = START + timedelta(minutes=90, seconds=5)
+    release.set()
+    assert pending.wait(10)                            # the old reading ended after the limit, leaving 100%
+
+    world.now = START + timedelta(minutes=90, seconds=10)
+    world.quota["codex"] = {"used": 2, "resets": world.now + timedelta(hours=5)}
+    world.asked.clear()
+    after = world.rows()["codex_cli"]
+    assert after["available"] is True and _used(after) == [2] and world.asked.count("codex") == 1
+    world.settled()
+
+
+@pytest.mark.parametrize("app", ["claude", "codex", "agy"])
+def test_the_answer_the_usage_service_kept_is_enough_for_the_second_reading(world, tmp_path, monkeypatch, app):
+    """With the real usage service: its kept answer (60 s, or 180 s for Claude) still says 100 %, but its reset has passed."""
+    reset, calls, entered, release = START + timedelta(minutes=90), [], threading.Event(), threading.Event()
+
+    def old(now):
+        calls.append(now)
+        if len(calls) == 2:                            # the reading of minute 89:30 ends late
+            entered.set()
+            assert release.wait(10)
+        return PlanObservation(app, "synthetic", now, windows=(RateWindow("five_hour", 100.0, reset, 300, "app_epoch"),))
+
+    def old_agy(argv, timeout):
+        old(world.now)
+        return 0, f"Gemini Models\tFive Hour Limit Remaining\t0%\t{_iso(reset)}\n"
+
+    services = make_services(make_stores(tmp_path), mock_mode=False, usage_copilot_cache_file=tmp_path / "no-cache.json",
+                             gui_session_sources=["claude", "codex", "copilot", "antigravity"])
+    usage = services.usage
+    try:
+        usage.clock = lambda: world.now
+        usage.claude_runner = usage.codex_runner = lambda exe, now: (old(now), None)
+        usage.agy_runner = old_agy
+        monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / f"{name}.exe") if name == app else None)
+        monkeypatch.setattr(usage_module, "time", SimpleNamespace(monotonic=lambda: (world.now - START).total_seconds()))
+        world.service._services.usage = usage
+        row = {"claude": "claude_cli", "codex": "codex_cli", "agy": "antigravity_cli"}[app]
+        before = world.rows()[row]
+        assert before["available"] is False and _used(before) == [100]
+
+        world.now = START + timedelta(minutes=89, seconds=30)
+        world.rows()
+        assert entered.wait(10)
+        pending = world.service._quota_reads[row]
+        wait_pending = pending.wait
+        pending.wait = lambda timeout=None: (release.set(), wait_pending(timeout))[1]
+        world.now = START + timedelta(minutes=90, seconds=10)
+        after = world.rows()[row]
+        assert (after["available"], after["reason"], after.get("limit")) == (True, None, None) and _used(after) == [None]
+        assert len(calls) == 2                         # the app itself was not started a third time
+        world.settled()
+    finally:
+        release.set()
+        services.runs.close()
+
+
+@pytest.mark.parametrize("given_by", ["window", "pause"])
+def test_a_reset_time_that_keeps_moving_is_not_read_on_every_visit(world, given_by):
+    moving = {"until": START + timedelta(minutes=10)}
+    if given_by == "window":
+        world.quota["codex"] = {"used": 100, "resets": moving["until"]}
+    else:
+        world.service._services.executors.status = lambda: {"executors": [
+            {"executor_id": "codex_cli", "enabled": True, "pause_reason": "limit", "paused_until": _iso(moving["until"])}]}
+    assert world.rows()["codex_cli"]["available"] is False
+
+    world.now = START + timedelta(minutes=11)
+    for _ in range(5):                                 # every answer gives a time that has passed by the next visit
+        moving["until"] = world.now + timedelta(seconds=2)
+        world.quota["codex"]["resets"] = moving["until"]
+        assert world.rows()["codex_cli"]["available"] is False
+        world.now += timedelta(seconds=10)
+    assert world.asked.count("codex") == 1
+    world.now += timedelta(seconds=11)
+    world.rows()
+    assert world.asked.count("codex") == 2
+
+
+def test_several_apps_with_an_old_reading_share_one_time_limit(world, monkeypatch):
+    for app in ("claude", "codex"):
+        world.quota[app] = {"used": 100, "resets": START + timedelta(minutes=90)}
+    world.rows()
+    old = {app: (threading.Event(), threading.Event()) for app in ("claude", "codex")}
+    real_plan = world.service._services.usage.plan
+
+    def held_plan(app):
+        result = real_plan(app)
+        if app in old and not old[app][1].is_set():
+            old[app][0].set()
+            assert old[app][1].wait(10)
+        return result
+
+    world.service._services.usage.plan = held_plan
+    clock, waited = [0.0], []
+
+    class Timed(threading.Event):
+        """The old readings take 5 s and 4 s; the ones after them never end inside the answer. No real time passes."""
+
+        def wait(self, timeout=None):
+            waited.append(timeout)
+            if len(waited) > 2:
+                clock[0] += timeout
+                return self.is_set()
+            app, seconds = (("claude", 5.0), ("codex", 4.0))[len(waited) - 1]
+            clock[0] += seconds
+            old[app][1].set()
+            done = super().wait(10)
+            world.hold[app] = threading.Event()
+            return done
+
+    monkeypatch.setattr(connections_module, "threading", SimpleNamespace(Event=Timed, Thread=threading.Thread))
+    monkeypatch.setattr(connections_module, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=time.sleep))
+    world.now = START + timedelta(minutes=89)
+    world.rows()
+    assert waited == [] and all(entered.wait(10) for entered, _ in old.values())
+    world.now = START + timedelta(minutes=91)
+    rows = world.rows()
+    assert waited == [12.0, 7.0, 3.0, 0.0] and clock[0] == connections_module.APP_TIME_LIMIT_SECONDS
+    assert world.renewing is True and not any(rows[name]["available"] for name in ("claude_cli", "codex_cli"))
+    for hold in world.hold.values():
+        hold.set()
+    world.settled()
 
 
 def test_an_old_quota_is_read_again_without_making_anybody_wait(world):

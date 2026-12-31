@@ -290,7 +290,7 @@ def test_retry_forgets_only_failed_live_readings_for_copilot_and_agy(tmp_path, m
             {"app": app, "detection": "detected", "version": "1.2.3",
              "session": {"state": "unknown" if app in {"copilot", "agy"} else "signed_in"}}
             for app in ("claude", "codex", "copilot", "agy")]}}}
-        monkeypatch.setattr(usage_module.shutil, "which", lambda name: f"C:/bin/{name}.exe" if name in {"copilot", "agy"} else None)
+        monkeypatch.setattr(usage_module.shutil, "which", lambda name: str(tmp_path / f"{name}.exe") if name in {"copilot", "agy"} else None)
         monkeypatch.setattr(usage_module.time, "monotonic", lambda: 100.0)  # frozen clock (< 60 s cache window)
 
         copilot_replies = iter([
