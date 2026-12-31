@@ -18,6 +18,9 @@ SCENE_RUNS_MAX = 500
 STATE_PRIORITY = ("review", "changes", "failed", "doing", "blocked", "ready", "todo", "done", "cancelled")
 IDLE = "idle"
 IDLE_LABEL = "Libre"
+# UX-T39: what the job of a state is doing, when the code cannot say it: `doing` is also a task of a plan, and `review` any wait
+# for the person. Areas and members carry it as the optional `job_state`, with these labels; the codes stay as they are.
+JOB_LABELS = {"working": "Trabajando", "decision": "Espera tu decisión"}
 
 _ACTIVE_RUNS = {"queued", "running", "waiting_human", "paused"}
 _RUN_STATES = {
@@ -34,8 +37,11 @@ _RUN_STATES = {
 
 
 def run_state(run: Mapping[str, Any]) -> str:
-    """Map a persisted run status to the corresponding scene state."""
+    """Map a persisted run status to the corresponding scene state. A run may bring its ``job_state``
+    (``services/job_state.py``): one that waits for the text an app is writing is ``doing``."""
     status = run.get("status")
+    if status == "waiting_human" and run.get("job_state") == "working":
+        return "doing"
     if status == "queued" and run.get("revised"):
         return "changes"
     try:
@@ -76,14 +82,19 @@ def _winner(candidates: list[dict[str, Any]], labels: Mapping[str, Any]) -> dict
     if state == IDLE:
         return {"state": IDLE, "label": IDLE_LABEL, "worker": "—", "since": None}
     matching = [item for item in candidates if item["state"] == state]
-    chosen = max(matching, key=lambda item: _as_datetime(item.get("since")) or datetime.min.replace(tzinfo=timezone.utc))
-    return {"state": state, "label": _state_label(state, labels),
-            "worker": chosen.get("worker") or "—", "since": chosen.get("since")}
+    # A job that works says more than a task in progress, and a result to read goes before a decision.
+    found = {item.get("job_state") for item in matching}
+    job = next(value for value in ("working", None, "decision") if value in found)
+    chosen = max((item for item in matching if item.get("job_state") == job),
+                 key=lambda item: _as_datetime(item.get("since")) or datetime.min.replace(tzinfo=timezone.utc))
+    return {"state": state, "label": JOB_LABELS[job] if job else _state_label(state, labels),
+            "worker": chosen.get("worker") or "—", "since": chosen.get("since"), **({"job_state": job} if job else {})}
 
 
-def _candidate(state: str, since: Any, worker: Any = None) -> dict[str, Any]:
+def _candidate(state: str, since: Any, worker: Any = None, job_state: Any = None) -> dict[str, Any]:
     return {"state": state, "since": since if isinstance(since, str) else None,
-            "worker": worker if isinstance(worker, str) and worker else "—"}
+            "worker": worker if isinstance(worker, str) and worker else "—",
+            "job_state": job_state if job_state in JOB_LABELS else None}
 
 
 def _task_key(task: Mapping[str, Any], status: str, *, approved: bool) -> str:
@@ -174,7 +185,7 @@ def build_scene(office: dict, areas: list[dict], proposals: list[dict], *, now: 
             if status not in _ACTIVE_RUNS and (updated is None or updated < cutoff):
                 continue
             run_truncated = run_truncated or bool(area.get("truncated"))
-            candidate = _candidate(run_state(run), run.get("updated_at"), run.get("step_model_id"))
+            candidate = _candidate(run_state(run), run.get("updated_at"), run.get("step_model_id"), run.get("job_state"))
             can_assign = area.get("package_state", "ok") == "ok"
             member_id = run.get("step_member")
             inferred_role = None
@@ -184,7 +195,11 @@ def build_scene(office: dict, areas: list[dict], proposals: list[dict], *, now: 
             if not can_assign:
                 area_candidates[area_id].append(candidate)
                 continue
-            if status != "waiting_human":
+            # While an app writes nobody has to review: its area is marked, and no person, not even the one of the step.
+            app_writes = status == "waiting_human" and candidate["state"] == "doing"
+            if app_writes and member_id in people:
+                member_id = None
+            if status != "waiting_human" or app_writes:
                 if isinstance(member_id, str) and member_id in member_by_id:
                     member_candidates.setdefault((area_id, member_id), []).append(candidate)
                 else:

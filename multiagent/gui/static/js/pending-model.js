@@ -3,6 +3,7 @@
 import { t } from "./i18n.js";
 // Pure helpers for the pending inbox: ordering, counting and notification candidates.
 import { PENDING_TYPES } from "./extensions.js";
+import { JOB_LABELS } from "./job-state.js";
 
 export function sortPending(items) {
   return [...(Array.isArray(items) ? items : [])].sort((a, b) => {
@@ -54,6 +55,12 @@ export function reasonText(item, simple = false) {
   const code = item && typeof item.reason_code === "string" && item.reason_code ? item.reason_code : reason;
   const type = item && item.type;
   const known = type === "approval" ? APPROVAL_REASON_KEYS : type === "run" ? RUN_REASON_KEYS : null;
+  // UX-T39: a run that waits starts with the words that every list has for its state (job-state.js), and then says what it waits
+  // for; «review» would only say the same again.
+  if (type === "run" && Object.hasOwn(JOB_LABELS, item.job_state)) {
+    const state = JOB_LABELS[item.job_state].text;
+    return Object.hasOwn(known, code) && code !== "review" ? `${state} · ${t(known[code])}` : state;
+  }
   if (known && Object.hasOwn(known, code)) return t(known[code]);
   if (Object.hasOwn(REASON_KEYS, code)) return t(REASON_KEYS[code]);
   if (!Object.hasOwn(SIMPLE_FALLBACK_KEYS, type)) return reason;

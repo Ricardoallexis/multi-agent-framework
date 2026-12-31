@@ -202,7 +202,7 @@ function PendingSimple() {
             </time>
           </div>
           <a class="btn secondary small pending-review" href=${itemHref(item.href)}
-            ...${cardLink(item, itemTitle(item, true))} ...${helpFor("pending.open", { scope: item.id })}>${t("pending.review_button")}</a>
+            ...${cardLink(item, itemTitle(item, true))} ...${helpFor("pending.open", { scope: item.id })}>${item.type === "run" && item.job_state === "decision" ? t("pending.decision_button") : t("pending.review_button")}</a>
           <${Help} topic="pending.open" compact=${true} scope=${item.id} />
         </li>`)}
       </ul>` : !loading && !error && html`<p class="pending-empty">${t("pending.no_items")}</p>`}

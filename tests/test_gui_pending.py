@@ -110,10 +110,12 @@ def test_endpoint_lists_each_pending_kind_with_a_local_link_and_does_not_mutate(
     assert items["plan"]["id"] == "plan:" + proposal["id"] and items["plan"]["href"] == "#new/plan/" + proposal["id"]
     assert items["continuity"]["href"] == "#continuity"
     assert items["task"]["href"] == "#task_waiting" and items["task"]["reason"] == "Choose a synthetic option"
+    # UX-T39: a run adds its job_state, the word every list has for it.
     # UX-T03: every item adds reason_code and subject (its readable name, or None), and a team version adds the bundle
     # and version its simple title is built from
     assert all({"id", "type", "title", "reason", "reason_code", "subject", "since", "href"}
-               | ({"bundle", "version"} if item["type"] == "team" else set()) == set(item) for item in body["items"])
+               | {"team": {"bundle", "version"}, "run": {"job_state"}}.get(item["type"], set()) == set(item) for item in body["items"])
+    assert items["run"]["job_state"] == "review"
     assert env.services.runs.get(run_id) == before["run"]
     assert env.services.teams.get(team["id"]) == before["team"]
     assert env.services.plan_proposals.get(proposal["id"]) == before["plan"]

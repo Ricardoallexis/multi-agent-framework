@@ -321,15 +321,15 @@ def test_the_list_equivalent_names_every_area_position_and_relation_in_both_lang
     for name in ("Sales", "Stock", "Support", "Shipping", "Agent One", "Person Two", "Agent Three", "Agent Four", "Agent Five",
                  "Agent Six", "Person Seven"):
         assert name in joined, name
-    assert en["list"][0] == "Coordinator: Working, 2 of 3 tasks."
+    assert en["list"][0] == "Coordinator: In progress, 2 of 3 tasks."
     assert "Handoff: Sales to Stock." in joined and "Question: Support to Sales." in joined
-    assert en["node"] == "Agent One, Sales: Needs your OK" and en["label"] == "Example Office floor plan. Areas: 4."
+    assert en["node"] == "Agent One, Sales: Waiting for your review" and en["label"] == "Example Office floor plan. Areas: 4."
     assert en["privacy"] == ["Privacy: Normal", "Privacy: Local only", "Privacy: Normal", "Privacy: Sensitive"]
-    assert es["list"][0] == "Coordinador: Trabajando, 2 de 3 tareas."
+    assert es["list"][0] == "Coordinador: En curso, 2 de 3 tareas."
     assert "Traspaso: de Sales a Stock." in "\n".join(es["list"])
-    assert es["node"] == "Agent One, Sales: Necesita tu visto bueno"
+    assert es["node"] == "Agent One, Sales: Espera tu revisión"
     assert es["privacy"][1] == "Privacidad: Solo en este equipo" and es["label"] == "Plano de Example Office. Áreas: 4."
-    assert es["selected"] == "Agent One en Sales: Necesita tu visto bueno"
+    assert es["selected"] == "Agent One en Sales: Espera tu revisión"
     assert out["tones"] == ["wait", "wait", "bad", "bad", "busy", "busy", "idle", "ok", "idle", "idle", "idle"]
     assert en["states"][-1]["text"] == "Unknown"
     assert en["clipped"] == ["short", "a very lo…", ""]

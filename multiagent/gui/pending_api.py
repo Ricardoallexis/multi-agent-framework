@@ -9,7 +9,7 @@ from urllib.parse import quote
 from fastapi import APIRouter
 
 from .continuity_api import build_cards
-from .runs import app_step_state, office_run_names
+from .runs import app_step_state, office_run_names, run_job_state
 
 TEAM_FILE = "team.yaml"
 MAX_ITEMS = 500
@@ -112,16 +112,16 @@ def pending_items(services: Any) -> list[dict[str, Any]]:
             continue
         run_id = str(run["id"])
         waiting = run.get("waiting_reason") or ""
-        app_step = app_step_state(services, run)
-        if waiting == "execute_step" and app_step == "working":
+        job = run_job_state(services, run)
+        if job == "working":                    # an app writes its text: it is in the background, and asks for nobody
             continue
         name = names.get(run.get("bundle"))
         items.append(_item("run", run_id, name or run.get("project_name") or run.get("workflow_id") or run_id,
                            waiting or "Human review",
                            run.get("updated_at") or run.get("created_at"),
                            "#new/run/" + quote(run_id, safe=""), code=str(waiting) or "human_review",
-                           subject=name or run.get("project_name"),
-                           **({"attempt": run.get("waiting_attempt")} if app_step == "delivered" else {})))
+                           subject=name or run.get("project_name"), job_state=job,
+                           **({"attempt": run.get("waiting_attempt")} if app_step_state(services, run) == "delivered" else {})))
 
     for bundle in _team_bundles(services):
         for version in services.teams.list(bundle, status="proposed")["versions"]:
@@ -176,8 +176,7 @@ def add_pending_routes(api: APIRouter, services: Any) -> None:
         runs = [*services.runs.list(limit=MAX_ITEMS, status="running"),
                 *services.runs.list(limit=MAX_ITEMS, status="queued"),
                 *(run for run in services.runs.list(limit=MAX_ITEMS, status="waiting_human")
-                  if run.get("waiting_reason") == "execute_step"
-                  and app_step_state(services, run) == "working")]
+                  if run_job_state(services, run) == "working")]
         names = office_run_names(services, runs)
         items = [_item("run", str(run["id"]),
                        names.get(run.get("bundle")) or run.get("project_name") or run.get("workflow_id") or str(run["id"]),

@@ -3,6 +3,7 @@
 // Pure view data helpers for Offices; no DOM, storage, or network access.
 import { currentLanguage, t } from "../../js/i18n.js";
 import { knownAppName } from "../../js/app-names.js";
+import { JOB_LABELS } from "../../js/job-state.js";
 import { teamThreadHref } from "../../js/route.js";
 
 export const POLL_MS = 4000;
@@ -51,7 +52,9 @@ const FIX_TEXT = Object.freeze({
   requirement_missing: "ext.offices.fix.connect_agent",
 });
 
-export function stateText(state, serverLabel) {
+// UX-T39: `jobState` is the optional field that says what the job of that state is doing; its words are those of every list.
+export function stateText(state, serverLabel, jobState) {
+  if (Object.hasOwn(JOB_LABELS, jobState)) return JOB_LABELS[jobState].text;
   const key = Object.hasOwn(STATE_TEXT, state) ? STATE_TEXT[state] : null;
   if (key) return t(key);
   return typeof serverLabel === "string" && serverLabel ? serverLabel : t("ext.offices.member.free");
@@ -83,9 +86,10 @@ export function levelText(value) {
 // read from the family the id starts with ("ollama:llama3" -> Ollama, "gemini-pro" -> Gemini). GUI5-T31c: the names come from the
 // shared map of js/app-names.js.
 // The name of the app that works, or "" when the id is not recognised, so the caller can show a plain label and never the id.
+// The text that an app wrote for a person is signed "human:app:claude_cli:…".
 export function appNameFromModel(modelId) {
-  const family = /^[a-z]+/.exec(String(modelId || "").trim().toLowerCase());
-  return family ? knownAppName(family[0]) : "";
+  const family = /^(?:human:app:)?([a-z]+)/.exec(String(modelId || "").trim().toLowerCase());
+  return family ? knownAppName(family[1]) : "";
 }
 
 // Who can cover an area, by the names people know. The server's sentence carries internal names, so only «Details» shows it.
@@ -102,6 +106,8 @@ export function memberLine(member, mode = "advanced") {
     const hasWorker = typeof member?.worker === "string" && member.worker !== "" && member.worker !== "—";
     if (!hasWorker) return t("ext.offices.member.default_agent");
     const app = appNameFromModel(member.worker);
+    // The worker is of the last step: once its state says something else, the line only says which app it was.
+    if (member.state && member.state !== "doing") return app ? t("ext.offices.member.uses_app", { app }) : t("ext.offices.member.default_agent");
     return app ? t("ext.offices.member.worker_app", { app }) : t("ext.offices.member.working");
   }
   const worker = member?.worker && member.worker !== "—"
@@ -151,6 +157,7 @@ const STEP_TEXT = Object.freeze({
   bundle_not_installed: "ext.offices.step.not_installed",
   office: "ext.offices.step.office",
   review: "ext.offices.state.review",
+  decision: "common.status.job.decision.label",
 });
 
 const isDegraded = (area, code) => Array.isArray(area?.degraded) && area.degraded.some((entry) => entry?.code === code);
@@ -200,16 +207,27 @@ function otherSteps(areas, scene, office) {
   if (!steps.size && !officeWorks({ state: scene.office?.state || office?.state }, null)) {
     add("office", { label: t("ext.offices.fix.reimport"), href: null, action: "reimport" }, null);
   }
-  const review = { label: t("ext.offices.fix.open_review"), href: "#pending", action: null };
-  for (const area of areas) if (area?.state === "review") add("review", review, displayName(area.name, area.id, ""));
-  if (scene.orchestrator?.state === "review") add("review", review, t("ext.offices.coordination"));
+  // What waits for the person: a result to read, or a decision with nothing to read yet.
+  const waits = { review: { label: t("ext.offices.fix.open_review"), href: "#pending", action: null },
+    decision: { label: t("ext.offices.fix.open_pending"), href: "#pending", action: null } };
+  const wait = (place, name) => {
+    if (place?.state !== "review") return;
+    const code = place.job_state === "decision" ? "decision" : "review";
+    add(code, waits[code], name);
+  };
+  for (const area of areas) wait(area, displayName(area?.name, area?.id, ""));
+  wait(scene.orchestrator, t("ext.offices.coordination"));
   return [...steps.values()].map(({ names, ...step }) => ({
     ...step, text: withNames(t(Object.hasOwn(STEP_TEXT, step.code) ? STEP_TEXT[step.code] : "ext.offices.step.other"), names),
   }));
 }
 
-const isWorking = (scene, areas) => scene.orchestrator?.state === "doing" || areas.some((area) => area?.state === "doing"
-  || (Array.isArray(area?.members) && area.members.some((member) => member?.state === "doing")));
+const hasJob = (area) => area.state === "review" || Object.hasOwn(JOB_LABELS, area.job_state);
+
+// A plan is «doing» until its last task ends, so it only counts while none of its areas waits for the person.
+const isWorking = (scene, areas) => areas.some((area) => area?.state === "doing"
+  || (Array.isArray(area?.members) && area.members.some((member) => member?.state === "doing")))
+  || (scene.orchestrator?.state === "doing" && !areas.some((area) => area?.state === "review"));
 
 const teamsLabel = (count) => (count === 1 ? t("ext.offices.status.approve_one") : t("ext.offices.status.approve_many", { count }));
 
@@ -255,8 +273,10 @@ export function officeRows(scene, requirements, mode = "advanced") {
       id: area.id,
       name: area.name || t("ext.offices.area.default"),
       title: displayName(area.name, area.id, t("ext.offices.area.default")),
-      // A team that nobody approved cannot take a job, so its area is never shown as free.
-      label: isDegraded(area, "team_not_approved") ? t("ext.offices.area.needs_approval") : stateText(area.state || "idle", area.label),
+      // A team that nobody approved cannot take a job, so its area is never shown as free. A job it already has is said first:
+      // the notice of the office still asks for the approval.
+      label: isDegraded(area, "team_not_approved") && !hasJob(area) ? t("ext.offices.area.needs_approval")
+        : stateText(area.state || "idle", area.label, area.job_state),
       state: area.state || "idle",
       bundle: typeof area.bundle === "string" ? area.bundle : "",
       coverage: coverageText(requirement),
@@ -274,7 +294,7 @@ export function officeRows(scene, requirements, mode = "advanced") {
         name: member.name || t("ext.offices.member.default"),
         title: displayName(member.name, member.id, t("ext.offices.member.default")),
         line: memberLine(member, mode),
-        label: stateText(member.state || "idle", member.label),
+        label: stateText(member.state || "idle", member.label, member.job_state),
         state: member.state || "idle",
       });
     }

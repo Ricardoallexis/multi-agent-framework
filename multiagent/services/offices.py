@@ -51,6 +51,7 @@ from .errors import (INVALID_DEFINITION, INVALID_REQUEST, INVALID_STATE, NOT_FOU
 from .installed import (CODE_FREE_SUFFIXES, SOURCE_OFFICE, STATE_MISSING, STATE_OK, ZIP_EXTRACT_MAX_BYTES,
                         ZIP_MAX_FILES, ZIP_UPLOAD_MAX_BYTES, _conflict, _invalid, extract_zip_safely)
 from .installed import package_level
+from .job_state import job_state
 
 if TYPE_CHECKING:
     from . import ApplicationServices
@@ -2571,7 +2572,9 @@ class OfficeServices:
                 degraded.append({"code": "requirement_missing",
                                  "fix": {"label": "Connect an agent", "href": "#apps", "action": None}})
 
-            runs = self._services.runs.recent_runs(bundle, since=since, limit=SCENE_RUNS_MAX)
+            # UX-T39: what the app of a job is doing is only in memory, so no run is read again to know it.
+            runs = [{**run, "job_state": job_state(run, self._services.office_app_step.status_of(run)["state"])}
+                    for run in self._services.runs.recent_runs(bundle, since=since, limit=SCENE_RUNS_MAX)]
             try:
                 step_agents = _area_step_agents(self._services.bundle_path(bundle)) if package_state == STATE_OK else {}
             except ServiceError:

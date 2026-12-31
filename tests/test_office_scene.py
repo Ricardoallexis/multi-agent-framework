@@ -58,13 +58,13 @@ def _area(*, runs=None, team=None, **fields):
     }
 
 
-def _run(status, *, member="writer", role="drafting", updated=None, worker="local_default", revised=False):
+def _run(status, *, member="writer", role="drafting", updated=None, worker="local_default", revised=False, **fields):
     return {
         "id": f"run-{status}", "workflow_id": "spec_review", "status": status, "current_step": 0,
         "waiting_step": "review" if status == "waiting_human" else "",
         "waiting_reason": "review" if status == "waiting_human" else "",
         "revised": revised, "step_role": role, "step_member": member, "step_model_id": worker,
-        "updated_at": (updated or NOW).isoformat(),
+        "updated_at": (updated or NOW).isoformat(), **fields,
     }
 
 
@@ -82,6 +82,52 @@ def test_review_wins_over_failed_and_doing():
     area = _area(runs=[_run("waiting_human"), _run("running"), _run("failed")])
     scene = _scene([area])
     assert (_member(scene)["state"], _member(scene)["label"]) == ("review", "Espera tu revisión")
+
+
+# UX-T39: jobs of one area, each as (status, job_state, hours since it changed), and what the area says: its code, the field that
+# says more, its label and the hours of the job it speaks for.
+ONE_AREA = [
+    ([("waiting_human", "decision", 0)], "review", "decision", "Espera tu decisión", 0),
+    ([("waiting_human", "review", 0)], "review", None, "Espera tu revisión", 0),
+    ([("waiting_human", "working", 0)], "doing", "working", "Trabajando", 0),
+    ([("running", "working", 0)], "doing", "working", "Trabajando", 0),
+    # what asks for the person goes before what works, and a result to read before a decision, whatever changed last
+    ([("waiting_human", "working", 0), ("waiting_human", "decision", 1)], "review", "decision", "Espera tu decisión", 1),
+    ([("waiting_human", "decision", 0), ("waiting_human", "review", 2), ("waiting_human", "review", 1)], "review", None, "Espera tu revisión", 1),
+    # a paused job keeps the word it had, and never covers one that works
+    ([("paused", "paused", 0)], "doing", None, "En curso", 0),
+    ([("paused", "paused", 0), ("waiting_human", "working", 1)], "doing", "working", "Trabajando", 1),
+    ([("queued", "queued", 0), ("completed", "done", 0)], "ready", None, "Lista", 0),
+    # a caller that does not say it gets what it always got
+    ([("waiting_human", None, 0)], "review", None, "Espera tu revisión", 0),
+    ([("running", None, 0)], "doing", None, "En curso", 0),
+]
+
+
+@pytest.mark.parametrize("jobs, state, field, label, hours", ONE_AREA)
+def test_the_area_says_whether_its_job_works_waits_for_a_review_or_for_a_decision(jobs, state, field, label, hours):
+    runs = [_run(status, updated=NOW - timedelta(hours=age), **({"job_state": job} if job else {})) for status, job, age in jobs]
+    scene = _scene([_area(runs=runs)])
+    since = (NOW - timedelta(hours=hours)).isoformat()
+    for place in (scene["areas"][0], _member(scene)):
+        assert (place["state"], place.get("job_state"), place["label"], place["since"]) == (state, field, label, since)
+        assert ("job_state" in place) is (field is not None)             # the field is only there when it says something more
+
+
+def test_a_plan_that_waits_is_a_review_beside_a_job_that_waits_for_a_decision():
+    proposal = {"id": "plan-1", "group_id": office_group_id("demo"), "status": "proposed", "created_at": NOW.isoformat(),
+                "proposal": {"tasks": [{"id": "t1", "bundle": "demo__reception"}]}}
+    scene = _scene([_area(runs=[_run("waiting_human", job_state="decision")])], [proposal])
+    assert (scene["orchestrator"]["state"], scene["orchestrator"]["label"]) == ("review", "Espera tu revisión")
+    assert "job_state" not in scene["orchestrator"] and scene["areas"][0]["job_state"] == "decision"
+
+
+@pytest.mark.parametrize("member, marked", [("writer", {"writer"}), ("reviewer", set()), (None, set())])
+def test_while_an_app_writes_the_area_is_marked_and_no_person(member, marked):
+    working = _run("waiting_human", member=member, role=None, job_state="working")
+    area = _scene([_area(runs=[working])])["areas"][0]
+    assert (area["state"], area["job_state"]) == ("doing", "working")
+    assert {item["id"] for item in area["members"] if item["state"] != IDLE} == marked
 
 
 def test_state_priority_is_l17():
@@ -144,6 +190,8 @@ def test_window_is_24_hours():
 
 def test_run_state_table():
     assert run_state({"status": "paused"}) == "doing"
+    assert run_state({"status": "waiting_human"}) == run_state({"status": "waiting_human", "job_state": "decision"}) == "review"
+    assert run_state({"status": "waiting_human", "job_state": "working"}) == "doing"
     assert run_state({"status": "queued"}) == "ready"
     assert run_state({"status": "queued", "revised": True}) == "changes"
     assert run_state({"status": "interrupted"}) == "failed"

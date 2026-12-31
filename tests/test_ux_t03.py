@@ -253,7 +253,7 @@ def test_simple_reasons_word_every_approval_kind_and_run_wait_and_never_show_a_r
     assert en["question"] == es["question"] == "Choose a synthetic option"   # a question is already plain words
     assert (en["alert"], es["alert"]) == ("A document waits for your decision before the run goes on",
                                           "Un documento espera tu decisión para que la ejecución siga")
-    assert en["busy"] == ["Running", "Queued"] and es["busy"] == ["En curso", "En cola"]
+    assert en["busy"] == ["Working", "Queued"] and es["busy"] == ["Trabajando", "En cola"]
 
 
 @needs_node

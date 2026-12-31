@@ -224,8 +224,9 @@ function Plan({ token, officeId }) {
     const areaId = typeof area.id === "string" ? area.id.trim() : "";
     return [String(area.id), labels.duplicateAreas.has(label) && areaId ? `${label} (${areaId})` : label];
   }));
-  const coordinatorState = usable ? stateInfo(scene.orchestrator?.state) : null;
-  const progress = usable ? planProgress(scene) : "";
+  const coordinatorState = usable ? stateInfo(scene.orchestrator?.state, scene.orchestrator?.job_state) : null;
+  // A plan that waits for the person has nothing done yet, and the box has no room for more than its words.
+  const progress = usable && scene.orchestrator?.state !== "review" ? planProgress(scene) : "";
   const officeName = officeLabel(usable ? scene.office : null, officeId, mode);
   const entries = new Map();                            // what the line under the plan says about each position
   if (layout) {
@@ -238,7 +239,7 @@ function Plan({ token, officeId }) {
         const label = labels.memberLabels.get(node.member) || memberName(node.member);
         const exact = memberExactId(node.member);
         const memberText = labels.duplicateMembers.has(label) && exact ? `${label} (${exact})` : label;
-        entries.set(node.key, { kind: "member", name: memberText, area: areaText, state: stateInfo(node.member.state).text });
+        entries.set(node.key, { kind: "member", name: memberText, area: areaText, state: stateInfo(node.member.state, node.member.job_state).text });
       }
     }
   }
@@ -294,7 +295,7 @@ function Plan({ token, officeId }) {
           </defs>
           ${layout.zones.map((zone) => {
     const limit = Math.floor(charsFor(zone.w - 40) * 0.75);
-    const status = stateInfo(zone.area.state).text;
+    const status = stateInfo(zone.area.state, zone.area.job_state).text;
     const zoneLabel = labels.areaLabels.get(zone.area) || areaName(zone.area);
     const areaId = typeof zone.area?.id === "string" ? zone.area.id.trim() : "";
     const showZoneId = Boolean(areaId) && (labels.duplicateAreas.has(zoneLabel) || mode === "advanced");
@@ -320,7 +321,7 @@ function Plan({ token, officeId }) {
             <text class="floor-plan-node-state" x=${layout.coordinator.x + layout.coordinator.w / 2} y=${layout.coordinator.y + 49} text-anchor="middle">${clip(progress ? coordinatorState.text + " · " + progress : coordinatorState.text, charsFor(layout.coordinator.w - 12))}</text>
           </g>`}
           ${layout.zones.map((zone) => zone.nodes.map((node) => {
-    const info = stateInfo(node.member.state);
+    const info = stateInfo(node.member.state, node.member.job_state);
     const picked = selectedKey === node.key;
     const zoneLabel = labels.areaLabels.get(zone.area) || areaName(zone.area);
     const label = labels.memberLabels.get(node.member) || memberName(node.member);

@@ -5,7 +5,8 @@
 While an app writes, every list says «Working»; «Waiting for your review» is only for a result that is there to be read, and a
 job that cannot go on says «Waiting for your decision». The words come from one rule in the server (``services/job_state.py``)
 and one in the page (``js/job-state.js``), each with its table of cases here. Part A: the sidebar, the recent conversations, the
-jobs of an area and «Runs» with its detail."""
+jobs of an area and «Runs» with its detail. Part B: Offices, the floor plan and «Pending», which read the scene of the office and
+the list of what waits."""
 from __future__ import annotations
 
 import base64
@@ -18,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from multiagent.contracts import RunStatus, WaitingReason
+from multiagent.db.database import Database
 from multiagent.gui import STATIC_DIR, runs as runs_api
 from multiagent.run_request import RunRequest
 from multiagent.services.job_state import JOB_STATES, REVIEW_REASONS, job_state
@@ -39,6 +41,10 @@ WORDS = {"en": {"working": "Working", "review": "Waiting for your review", "deci
 
 def uri(name: str) -> str:
     return (JS / name).as_uri()
+
+
+def extension(name: str, file: str) -> str:
+    return (STATIC_DIR / "extensions" / name / file).as_uri()
 
 
 def run_node(script: str) -> dict:
@@ -115,12 +121,16 @@ def app_is(world, run_id: str, state: str, **more) -> None:
                                              attempt=run["waiting_attempt"], **more)
 
 
-def moments(world) -> dict[str, tuple[dict, dict]]:
-    """What the real server answers about one job of an office, at each moment of its life."""
+def job_views(world, run_id: str) -> tuple[dict, dict]:
+    return listed(world, run_id), detail(world, run_id)
+
+
+def moments(world, read=job_views) -> dict:
+    """What the real server answers (`read`) about one job of an office, at each moment of its life."""
     run_id, seen = waiting(world), {}
 
     def look(name: str) -> None:
-        seen[name] = listed(world, run_id), detail(world, run_id)
+        seen[name] = read(world, run_id)
 
     look("not_started")
     app_is(world, run_id, "working")
@@ -654,6 +664,340 @@ def test_the_review_of_a_single_session_asks_for_its_box_before_it_says_ready(la
     assert ready in out["after"] and out["asks"] not in out["after"]
 
 
+# --- part B, the server: the same job in the scene of its office and in «Pending» -------------------------------------------
+
+WAITS = ("review", "decision", "Espera tu decisión", {"drafter", "reviewer"}, "pending")
+OFFICE_OF = {
+    # the moment: the code of the scene and the field that says more; the words for whoever reads only the server; who is marked
+    # in the area (`reviewer` is the person); and the list of «Pending» that has it
+    "not_started": WAITS,
+    "working": ("doing", "working", "Trabajando", {"drafter"}, "background"),
+    "restarted": WAITS,
+    "failed": WAITS,
+    "review": ("review", None, "Espera tu revisión", {"drafter", "reviewer"}, "pending"),
+    "done": ("done", None, "Terminada", {"drafter"}, None),
+}
+
+
+def office_views(world, run_id: str) -> dict:
+    """What Offices, the floor plan and «Pending» read, once, about this job."""
+    def ask(path: str) -> dict:
+        answer = world.client.get("/gui/api" + path, headers=world.headers)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+    return {"scene": ask("/offices/pilot-office/scene"), "pending": ask("/pending"), "background": ask("/pending/background")}
+
+
+def test_the_scene_and_pending_say_the_state_of_the_job_at_every_moment(world):  # noqa: F811
+    seen = moments(world, office_views)
+    for name, (code, field, label, marked, place) in OFFICE_OF.items():
+        scene = seen[name]["scene"]
+        [area] = scene["areas"]
+        assert (scene["schema"], area["state"], area.get("job_state"), area["label"]) == ("maf.office-scene/1", code, field, label), name
+        members = {member["id"]: (member["state"], member.get("job_state"), member["label"]) for member in area["members"]}
+        assert {who for who, (state, *_) in members.items() if state != "idle"} == marked, name
+        assert {members[who] for who in marked} == {(code, field, label)}, name
+        found = {at: [item for item in seen[name][at]["items"] if item["type"] == "run"] for at in ("pending", "background")}
+        assert [at for at, items in found.items() if items] == ([place] if place else []), name
+        assert [item["job_state"] for item in found["pending"]] == ([STATE_OF[name]] if place == "pending" else []), name
+        assert [(item["reason"], item["reason_code"]) for item in found["background"]] == ([("Running", "running")] if place == "background" else [])
+
+
+def test_the_scene_reads_no_more_for_each_job(world, monkeypatch):  # noqa: F811
+    first, second = waiting(world), waiting(world)
+    reads, connect = [], Database.connect
+
+    def look() -> tuple[str | None, int]:
+        with monkeypatch.context() as watched:
+            watched.setattr(Database, "connect", lambda self: reads.append(1) or connect(self))
+            watched.setattr(world.services.runs, "get", lambda *args, **kwargs: pytest.fail("the scene reads one job again"))
+            reads.clear()
+            [area] = world.services.offices.scene("pilot-office")["areas"]
+        return area.get("job_state"), len(reads)
+
+    state, before = look()
+    assert state == "decision"
+    app_is(world, first, "working")
+    app_is(world, second, "working")
+    assert look() == ("working", before)
+    waiting(world)                                              # one more job: the same reads
+    assert look() == ("decision", before)
+
+
+# --- part B, the page: one table for the drawing and the list of an office, one for «Pending» ------------------------------
+
+OFFICE_WORDS = [
+    # what the scene says; in Offices and in the floor plan, in Spanish and in English; the tone of the drawing
+    (("doing", "working"), ("Trabajando", "Working"), ("Trabajando", "Working"), "busy"),
+    (("review", None), ("Espera tu revisión", "Waiting for your review"), ("Espera tu revisión", "Waiting for your review"), "wait"),
+    (("review", "decision"), ("Espera tu decisión", "Waiting for your decision"), ("Espera tu decisión", "Waiting for your decision"), "wait"),
+    (("doing", None), ("En curso", "In progress"), ("En curso", "In progress"), "busy"),               # a plan or its task: it may be waiting
+    (("idle", None), ("Sin trabajo ahora", "Not working now"), ("Sin trabajo ahora", "Not working now"), "idle"),
+    (("done", "a_state_of_tomorrow"), ("Terminada", "Done"), ("Terminado", "Done"), "ok"),
+]
+STEPS = {"es": {"review": ("Espera tu revisión: Menú y Coordinación", "Abrir la revisión"), "decision": ("Espera tu decisión: Compras", "Abrir Pendientes")},
+         "en": {"review": ("Waiting for your review: Menú and Coordination", "Open the review"), "decision": ("Waiting for your decision: Compras", "Open Pending")}}
+LINES = [
+    # who wrote the last text and the state of the position; the line under its name, in Spanish and in English
+    (("human:app:claude_cli:unspecified", "review"), "Trabaja con Claude", "Works with Claude"),
+    (("human:app:codex_cli:gpt-6-luna", "done"), "Trabaja con Codex", "Works with Codex"),
+    (("ollama:llama3", "doing"), "Trabaja con Ollama", "Working with Ollama"),
+    (("acme-model", "doing"), "Trabajando", "Working"),
+    (("acme-model", "review"), "Agente", "Agent"),
+    (("human:manual:unspecified", "done"), "Agente", "Agent"),
+    (("", "doing"), "Agente", "Agent"),
+]
+
+
+@needs_node
+def test_the_words_of_a_job_in_offices_and_in_the_floor_plan():
+    areas = [{"id": "a", "name": "Menú", "state": state, **({"job_state": job} if job else {}), "label": "server text",
+              "members": [{"id": "m", "kind": "agent", "name": "Ana", "state": state, **({"job_state": job} if job else {}), "label": "server text"}]}
+             for (state, job), *_ in OFFICE_WORDS]
+    waits = {"orchestrator": {"state": "review"}, "areas": [{"id": "menu", "name": "Menú", "state": "review", "members": []},
+                                                            {"id": "shop", "name": "Compras", "state": "review", "job_state": "decision", "members": []}]}
+    members = [{"kind": "agent", "name": "Ana", "worker": worker, "state": state} for (worker, state), *_ in LINES]
+    out = run_node(f"""
+      const {{ setLanguage }} = await import({json.dumps(uri("i18n.js"))});
+      await import({json.dumps(extension("offices", "i18n.js"))}); await import({json.dumps(extension("floor_plan", "i18n.js"))});
+      const list = await import({json.dumps(extension("offices", "model.js"))}), plan = await import({json.dumps(extension("floor_plan", "model.js"))});
+      const areas = {json.dumps(areas)}, said = {{}};
+      for (const lang of ["es", "en"]) {{
+        setLanguage(lang);
+        said[lang] = {{
+          rows: areas.map((area) => list.officeRows({{ orchestrator: {{}}, areas: [area] }}, null, "simple").slice(1).map((row) => row.label)),
+          plan: areas.map((area) => ({{ info: plan.stateInfo(area.state, area.job_state), node: plan.nodeLabel(area.members[0], area),
+            lines: plan.describeScene({{ orchestrator: {{ enabled: true, state: area.state, job_state: area.job_state }}, areas: [area] }}) }})),
+          steps: list.officeStatus({{ id: "o" }}, {json.dumps(waits)}, null).steps.map((step) => [step.code, step.text, step.label, step.href]),
+          lines: {json.dumps(members)}.map((member) => list.memberLine(member, "simple")),
+        }};
+      }}
+      console.log(JSON.stringify(said));
+    """)
+    for at, (scene, listed_words, drawn_words, tone) in enumerate(OFFICE_WORDS):
+        for lang, word, drawn in zip(("es", "en"), listed_words, drawn_words):
+            assert out[lang]["rows"][at] == [word, word], (scene, lang)
+            plan = out[lang]["plan"][at]
+            assert plan["info"] == {"tone": tone, "text": drawn}, (scene, lang)
+            assert plan["node"].endswith(drawn) and all(drawn in line for line in plan["lines"]) and plan["lines"][1].count(drawn) == 2, (scene, lang)
+    for lang in LANGS:
+        assert out[lang]["steps"] == [[code, *STEPS[lang][code], "#pending"] for code in ("review", "decision")]
+    assert out["es"]["lines"] == [es for _, es, _ in LINES] and out["en"]["lines"] == [en for _, _, en in LINES]
+
+
+PLAN_WAITS = [
+    # the areas of an office whose plan is in progress, each as (state, job_state); and the one state of the office
+    ([("review", "decision")], "step"), ([("review", None)], "step"), ([("review", "decision"), ("done", None)], "step"),
+    ([("review", "decision"), ("doing", "working")], "working"),        # another area is at work
+    ([("ready", None)], "working"), ([("done", None)], "working"),      # nothing waits for the person: the plan goes on
+]
+
+
+@needs_node
+def test_an_office_whose_plan_waits_for_the_person_does_not_say_that_it_works():
+    """The plan stays in progress until its last task ends, also when its job waits and after a restart."""
+    scenes = [{"orchestrator": {"enabled": True, "state": "doing"},
+               "areas": [{"id": f"a{at}", "name": f"Area {at}", "state": state, **({"job_state": job} if job else {}), "members": []}
+                         for at, (state, job) in enumerate(areas)]} for areas, _ in PLAN_WAITS]
+    out = run_node(f"""
+      const {{ setLanguage }} = await import({json.dumps(uri("i18n.js"))});
+      await import({json.dumps(extension("offices", "i18n.js"))}); await import({json.dumps(extension("floor_plan", "i18n.js"))});
+      const {{ officeStatus }} = await import({json.dumps(extension("offices", "model.js"))}), {{ describeScene }} = await import({json.dumps(extension("floor_plan", "model.js"))});
+      setLanguage("es");
+      console.log(JSON.stringify({json.dumps(scenes)}.map((scene) => [officeStatus({{ id: "o" }}, scene, null), describeScene(scene)])));
+    """)
+    assert [status["kind"] for status, _ in out] == [kind for _, kind in PLAN_WAITS]
+    for (areas, kind), (status, lines) in zip(PLAN_WAITS, out):
+        assert lines[0] == "Coordinador: En curso."
+        said = json.dumps([status["label"], lines], ensure_ascii=False)
+        assert ("Trabajando" in said) is (kind == "working"), (areas, said)
+
+
+@needs_node
+def test_a_team_to_approve_never_hides_a_job_of_its_area():
+    missing = [{"code": "team_not_approved", "fix": {"label": "x", "href": "#new/team/v1", "action": None}}]
+    states = [("doing", "working"), ("review", None), ("review", "decision"), ("idle", None), ("done", None)]
+    areas = [{"id": f"a{at}", "name": "Menu", "state": state, **({"job_state": job} if job else {}), "degraded": missing, "members": []}
+             for at, (state, job) in enumerate(states)]
+    out = run_node(f"""
+      await import({json.dumps(extension("offices", "i18n.js"))});
+      (await import({json.dumps(uri("i18n.js"))})).setLanguage("en");
+      const {{ officeRows }} = await import({json.dumps(extension("offices", "model.js"))});
+      console.log(JSON.stringify(officeRows({{ areas: {json.dumps(areas)} }}, null).slice(1).map((row) => row.label)));
+    """)
+    assert out == ["Working", "Waiting for your review", "Waiting for your decision", "Its team needs your approval", "Its team needs your approval"]
+
+
+def row(code: str, state: str | None) -> dict:
+    return {"type": "run", "reason": code, "reason_code": code, **({"job_state": state} if state else {})}
+
+
+PENDING_WORDS = [
+    # a row of «Pending»; its words, in Spanish and in English
+    (row("review", "review"), "Espera tu revisión", "Waiting for your review"),
+    (row("human_review", "review"), "Espera tu revisión", "Waiting for your review"),
+    (row("approval_pending", "review"), "Espera tu revisión · Un paso espera tu aprobación.", "Waiting for your review · A step waits for your approval."),
+    (row("execute_step", "decision"), "Espera tu decisión · Un paso espera que lo hagas.", "Waiting for your decision · A step waits for you to do it."),
+    # it asks before the function runs, so there is no result to read
+    (row("function_review", "decision"), "Espera tu decisión · Una función espera tu aprobación antes de ejecutarse.",
+     "Waiting for your decision · A function waits for your approval before it runs."),
+    (row("a_reason_of_tomorrow", "decision"), "Espera tu decisión", "Waiting for your decision"),
+    # in the background nothing is asked
+    (row("running", None), "Trabajando", "Working"),
+    (row("queued", None), "En cola", "Queued"),
+    # what is not a job keeps its own words
+    ({"type": "team", "reason_code": "team_proposed", "job_state": "decision"}, "Revisa y aprueba este equipo propuesto", "Review and approve this proposed team"),
+]
+
+
+@needs_node
+def test_the_words_of_a_job_in_pending():
+    out = run_node(f"""
+      const {{ reasonText }} = await import({json.dumps(uri("pending-model.js"))});
+      const {{ setLanguage }} = await import({json.dumps(uri("i18n.js"))});
+      const said = {{}};
+      for (const lang of ["es", "en"]) {{
+        setLanguage(lang);
+        said[lang] = {json.dumps([case[0] for case in PENDING_WORDS])}.map((item) => [reasonText(item, true), reasonText(item)]);
+      }}
+      console.log(JSON.stringify(said));
+    """)
+    for at, (item, es, en) in enumerate(PENDING_WORDS):
+        assert (out["es"][at], out["en"][at]) == ([es, es], [en, en]), item
+
+
+def test_no_reason_to_wait_says_that_a_result_is_there_when_nothing_was_made():
+    """`function_review` waits before the function runs (functions.py): its words cannot speak of a result."""
+    for lang in LANGS:
+        words = (JS.parent / "i18n" / lang / "pending.js").read_text(encoding="utf-8")
+        [line] = [line for line in words.splitlines() if '"pending.reason.run.function_review"' in line]
+        assert "result" not in line.split(":", 1)[1], line
+
+
+# --- part B, the screens, with what the real server answers ---------------------------------------------------------------
+
+OFFICE_SCREENS = f"""
+  const {{ OfficesView }} = await import({json.dumps(extension("offices", "index.js"))});
+  const {{ FloorPlanView }} = await import({json.dumps(extension("floor_plan", "index.js"))});
+  const {{ PendingScreen }} = await import({json.dumps(uri("pending.js"))});
+  // The plan measures its canvas; without a width it draws the wide one.
+  globalThis.ResizeObserver = class {{ constructor(told) {{ this.told = told; }} observe() {{ if (W.canvas) this.told([{{ contentRect: {{ width: W.canvas }} }}]); }} disconnect() {{}} }};
+  let now = W.views.working;
+  W.routes["GET /gui/api/offices"] = () => reply({{ offices: [now.scene.office] }});
+  W.routes["GET /gui/api/offices/pilot-office"] = () => reply({{ ...now.scene.office, areas: [] }});
+  W.routes["GET /gui/api/offices/pilot-office/scene"] = () => reply(now.scene);
+  W.routes["GET /gui/api/pending"] = () => reply(now.pending);
+  W.routes["GET /gui/api/pending/background"] = () => reply(now.background);
+  W.routes["GET /gui/api/inbox/policy"] = () => reply({{ enabled: false, reason: "" }});
+  const flat = (node) => words(node).replace(/\\s+/g, " ").trim();
+  const officesPage = async () => {{ const root = draw(html`<${{OfficesView}} token="fake" route=${{null}} />`);
+    await waitUntil(() => allByClass(root, "offices-area").length > 0, 5000, "Offices"); await settled(); return root; }};
+  const planPage = async () => {{ const root = draw(html`<${{FloorPlanView}} token="fake" route=${{{{ section: "floor_plan", id: "pilot-office" }}}} />`);
+    await waitUntil(() => allByClass(root, "floor-plan-node").length > 0, 5000, "the floor plan"); await settled(); return root; }};
+  const pendingPage = async () => {{ const root = draw(html`<${{PendingScreen}} views=${{[]}} route=${{{{ section: "pending", id: null }}}} token="fake" />`);
+    await waitUntil(() => allByClass(root, "pending-item").length > 0, 5000, "Pending"); await settled(); return root; }};
+  const officeSays = (root) => ({{ office: flat(byClass(root, "offices-office-state")), notice: flat(byClass(root, "offices-degraded")),
+    area: flat(byClass(byClass(root, "offices-area-summary"), "offices-state")),
+    members: allByClass(root, "offices-member").map((node) => [flat(byClass(node, "offices-state")), flat(byClass(node, "offices-meta"))]) }});
+  const planSays = (root) => ({{ list: words(byClass(root, "sr-only")), zone: allByClass(root, "floor-plan-zone-level").map(flat).at(-1), title: flat(byClass(root, "floor-plan-zone-group").childNodes.find((node) => node.localName === "title")),
+    nodes: allByClass(root, "floor-plan-node").filter((node) => !hasClass(node, "is-coordinator")).map((node) => ({{ drawn: flat(byClass(node, "floor-plan-node-state")), said: node.getAttribute("aria-label"),
+      tone: ["wait", "busy", "ok", "idle", "bad"].find((tone) => hasClass(node, "is-" + tone)) }})) }});
+  // Only the rows of this job: the team of the office waits for its approval too.
+  const pendingSays = (root) => allByClass(root, "pending-item").filter((node) => words(node).includes({json.dumps(PLACE)})).map((node) => ({{
+    kind: flat(byClass(node, "pending-type")), why: flat(byClass(node, "pending-reason")), back: hasClass(node, "pending-background-item"),
+    button: flat(byClass(node, "pending-review")) }}));
+"""
+
+
+@needs_node
+@pytest.mark.parametrize("mode", ["simple", "advanced"])
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_office_its_plan_and_pending_say_the_state_of_the_job(world, lang, mode):  # noqa: F811
+    seen = moments(world, office_views)
+    out = screens(OFFICE_SCREENS + """
+      const said = {};
+      for (const [name, view] of Object.entries(W.views)) {
+        now = view;
+        const list = await officesPage(), plan = await planPage(), pending = await pendingPage();
+        said[name] = { list: officeSays(list), plan: planSays(plan), pending: pendingSays(pending) };
+        for (const [at, node] of allByClass(plan, "floor-plan-node").filter((item) => !hasClass(item, "is-coordinator")).entries()) {
+          click(node); await pause();
+          said[name].plan.nodes[at].chosen = flat(byClass(plan, "floor-plan-selected"));
+          click(node); await pause();
+        }
+        [list, plan, pending].forEach(close);
+      }
+      console.log(JSON.stringify(said));
+    """, lang=lang, mode=mode, views=seen)
+    every, idle = WORDS[lang], {"en": "Not working now", "es": "Sin trabajo ahora"}[lang]
+    people = [member["id"] for member in seen["working"]["scene"]["areas"][0]["members"]]
+    for name, state in STATE_OF.items():
+        said, marked = out[name], OFFICE_OF[name][3]
+        plan = {who: node for who, node in zip(people, said["plan"]["nodes"])}
+        rows = {who: text for who, text in zip(people, said["list"]["members"])}
+        texts = [rows[who][0] for who in marked] + [plan[who][key] for who in marked for key in ("drawn", "said", "chosen")]
+        texts += [said["plan"]["zone"], said["plan"]["title"], said["plan"]["list"]]
+        if state != "done":                                                       # a team to approve hides only what has ended
+            texts.append(said["list"]["area"])
+            assert [text for text in texts if every[state] not in text] == [], (name, texts)
+        asks = [other for other in ("review", "decision") if other != state]
+        others = [every[other] for other in (*asks, *(() if state == "working" else ("working",)))]
+        everything = json.dumps([said["list"], said["plan"], [row for row in said["pending"]]], ensure_ascii=False)
+        assert [word for word in others if word in everything] == [], (name, everything)
+        # nobody is marked but the ones the job is with: while an app writes, not the person who will review
+        for who in set(people) - marked:
+            assert rows[who][0] == idle and plan[who]["drawn"].startswith(idle) and plan[who]["tone"] == "idle", (name, who)
+        assert [(row["back"], state == "working" or every[state] in row["why"]) for row in said["pending"]] == {
+            "pending": [(False, True)], "background": [(True, True)], None: []}[OFFICE_OF[name][4]], (name, said["pending"])
+        if mode == "simple":                    # with nothing to read yet, the button of the row does not speak of a review
+            button = {"review": {"en": "Review", "es": "Revisar"}, "decision": {"en": "Open", "es": "Abrir"}}.get(state, {}).get(lang)
+            assert [row["button"] for row in said["pending"] if not row["back"]] == ([button] if OFFICE_OF[name][4] == "pending" else []), name
+    assert out["working"]["list"]["office"] == out["working"]["pending"][0]["kind"] == every["working"]
+    assert set(OFFICE_OF["working"][3]) < set(people)
+
+
+@needs_node
+def test_the_open_office_plan_and_pending_follow_the_job_without_a_reload(world):  # noqa: F811
+    seen = moments(world, office_views)
+    out = screens(OFFICE_SCREENS + """
+      const pages = { list: await officesPage(), plan: await planPage(), pending: await pendingPage() };
+      const read = () => ({ list: officeSays(pages.list).area, plan: planSays(pages.plan).zone, pending: pendingSays(pages.pending)[0] });
+      const paces = [...beats.values()].map((item) => item.ms).filter((ms) => ms <= 5000);
+      const said = { paces, working: read() };
+      now = W.views.review; calls.length = 0;
+      [...beats.values()].filter((item) => item.ms <= 5000).forEach((item) => item.run()); await settled();
+      said.review = read(); said.calls = [...new Set(calls)].sort();
+      Object.values(pages).forEach(close);
+      console.log(JSON.stringify(said));
+    """, lang="en", views={name: seen[name] for name in ("working", "review")})
+    assert len(out["paces"]) == 3                                                 # Offices, the plan and «Pending», each with its own
+    assert (out["working"]["list"], out["working"]["plan"], out["working"]["pending"]["kind"]) == ("Working",) * 3
+    assert out["working"]["pending"]["back"] and not out["review"]["pending"]["back"]
+    assert (out["review"]["list"], out["review"]["plan"], out["review"]["pending"]["why"]) == ("Waiting for your review",) * 3
+    assert not [path for path in out["calls"] if path.startswith("/gui/api/runs")]
+
+
+@needs_node
+@pytest.mark.parametrize("lang", LANGS)
+def test_the_box_of_the_coordinator_says_whole_that_a_plan_waits(world, lang):  # noqa: F811
+    views = {name: office_views(world, "") for name in ("working", "review")}
+    for name, state, done in (("working", "doing", 1), ("review", "review", 0)):
+        views[name]["scene"]["orchestrator"] = {"enabled": True, "name": "Coordinator", "state": state, "label": "x", "since": None,
+                                              "plan": {"proposal_id": "p1", "status": "approved", "tasks": 3, "done": done, "href": "#new/plan/p1"}}
+    out = screens(OFFICE_SCREENS + """
+      const said = {};
+      for (const [name, view] of Object.entries(W.views)) {
+        now = view;
+        const plan = await planPage();
+        said[name] = flat(byClass(byClass(plan, "is-coordinator"), "floor-plan-node-state"));
+        close(plan);
+      }
+      console.log(JSON.stringify(said));
+    """, lang=lang, views=views)
+    assert out["review"] == WORDS[lang]["review"]                           # its tasks are in the list that a screen reader reads
+    assert out["working"].startswith({"en": "In progress · 1 of 3", "es": "En curso · 1 de 3"}[lang])
+
+
 # --- the words fit (Edge) -------------------------------------------------------------------------------------------------
 
 FIT = r"""(() => {
@@ -716,3 +1060,66 @@ def test_the_words_and_the_names_fit_at_390_and_1280_px_in_edge(world, tmp_path)
         assert case["bad"] == [] and case["over"] <= 0, {name: value for name, value in case.items() if name != "shot"}
         least = {"sidebar": 3, "home": 1, "runs": 4}[case["name"].split("-")[-1]]     # how many cards are drawn depends on the width
         assert sum(case["count"].values()) >= least, (case["name"], case["count"])
+
+
+OFFICE_FIT = r"""(() => {
+  document.querySelectorAll("details").forEach((node) => { node.open = true; });
+  const box = (node) => node.getBoundingClientRect(), bad = [], count = {};
+  for (const [row, word] of [[".offices-area-summary", ".offices-state"], [".offices-member", ".offices-state"], [".offices-step", "p"],
+      [".pending-item:has(.pending-reason)", ".pending-reason"], [".pending-background-item", ".pending-type"],
+      [".floor-plan-node", ".floor-plan-node-state"], [".floor-plan-zone-group", ".floor-plan-zone-level:last-of-type"]]) {
+    for (const node of document.querySelectorAll(row)) {
+      const text = node.querySelector(word), frame = node.querySelector(":scope > rect") || node, outer = box(frame), inner = box(text);
+      count[row] = (count[row] || 0) + 1;
+      const inside = inner.width > 0 && inner.left >= outer.left - .5 && inner.right <= outer.right + .5 && inner.top >= outer.top - .5 && inner.bottom <= outer.bottom + .5;
+      const cut = text.scrollWidth > text.clientWidth + 1 && getComputedStyle(text).display !== "inline" && !frame.ownerSVGElement;
+      if (!inside || cut || outer.left < -.5 || outer.right > innerWidth + .5) bad.push([row, text.textContent, inner.left, inner.right, outer.left, outer.right]);
+    }
+  }
+  return { bad, count, over: document.documentElement.scrollWidth - innerWidth, drawn: [...document.querySelectorAll(".floor-plan-node-state")].map((node) => node.textContent) };
+})()"""
+
+
+@needs_node
+@needs_edge
+def test_the_words_of_the_office_its_plan_and_pending_fit_at_390_and_1280_px_in_edge(world, tmp_path):  # noqa: F811
+    shots, pages, seen = os.environ.get("MAF_EDGE_SHOTS", ""), {}, moments(world, office_views)
+    style = "".join((STATIC_DIR / "extensions" / name / "style.css").read_text(encoding="utf-8") for name in ("offices", "floor_plan"))
+    for lang in LANGS:
+        for mode in ("simple", "advanced"):
+            for width in (390, 1280):
+                out = screens(SERIALIZE + OFFICE_SCREENS + """
+                  const said = {};
+                  for (const [name, view] of Object.entries(W.views)) {
+                    now = view;
+                    const parts = { offices: await officesPage(), plan: await planPage(), pending: await pendingPage() };
+                    said[name] = Object.fromEntries(Object.entries(parts).map(([part, root]) => [part, root.childNodes.map(toHtml).join("")]));
+                    Object.values(parts).forEach(close);
+                  }
+                  console.log(JSON.stringify(said));
+                """, lang=lang, mode=mode, canvas=width - 40 if width == 390 else 900,
+                              views={name: seen[name] for name in ("not_started", "working", "review")})
+                for name, parts in out.items():
+                    for part, markup in parts.items():
+                        pages[f"{lang}-{mode}-{width}-{part}-{name}"] = f'<style>{style}</style><main class="content">{markup}</main>'
+    stored = tmp_path / "pages.json"
+    stored.write_text(json.dumps(pages), encoding="utf-8")
+    cases = _run_edge(f"""
+      const pages = JSON.parse(readFileSync({json.dumps(str(stored))}, "utf8"));
+      for (const [name, markup] of Object.entries(pages)) {{
+        const width = Number(name.split("-")[2]);
+        await resize(width, width < 600 ? 844 : 900);
+        await load(markup, ".content");
+        cases.push({{ name, ...(await evaluate({json.dumps(OFFICE_FIT)})),
+          shot: {json.dumps(bool(shots))} ? (await send("Page.captureScreenshot", {{ format: "png" }})).data : "" }});
+      }}
+    """, tmp_path)
+    for case in cases if shots else []:
+        (Path(shots) / f"{case['name']}.png").write_bytes(base64.b64decode(case["shot"]))
+    assert len(cases) == len(pages) == 72
+    for case in cases:
+        assert case["bad"] == [] and case["over"] <= 0, {name: value for name, value in case.items() if name != "shot"}
+        lang, mode, _, part, name = case["name"].split("-")
+        assert sum(case["count"].values()) >= {"offices": 3, "plan": 3, "pending": 1}[part], (case["name"], case["count"])
+        if part == "plan" and mode == "simple":                               # advanced mode adds the id, and that is what is cut
+            assert WORDS[lang][STATE_OF[name]] in case["drawn"], (case["name"], case["drawn"])

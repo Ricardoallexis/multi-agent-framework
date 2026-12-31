@@ -346,7 +346,7 @@ class Store:
         limit = max(1, min(int(limit), 500))
         with self.db.connect() as conn:
             rows = conn.execute(
-                """SELECT r.id,r.workflow_id,r.status,r.current_step,r.waiting_step,r.waiting_reason,
+                """SELECT r.id,r.workflow_id,r.status,r.current_step,r.waiting_step,r.waiting_attempt,r.waiting_reason,
                           CASE WHEN r.revision_feedback<>'' THEN 1 ELSE 0 END AS revised,r.updated_at,
                           json_extract(e.payload_json,'$.role') AS step_role,
                           json_extract(e.payload_json,'$.member') AS step_member,

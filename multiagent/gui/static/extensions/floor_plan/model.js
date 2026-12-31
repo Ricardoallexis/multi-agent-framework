@@ -3,6 +3,7 @@
 // Pure helpers of the floor plan (GUI4-T07): texts of states and privacy, the list equivalent of the drawing, and the
 // arithmetic of the view (fit, zoom, pan). No DOM and no network; every text comes through t().
 import { t } from "../../js/i18n.js";
+import { JOB_LABELS } from "../../js/job-state.js";
 import { displayName, duplicateDisplayNames, isCodeLike } from "../../js/readable-name.js";
 
 export const SCENE_SCHEMA = "maf.office-scene/1";
@@ -38,9 +39,11 @@ const STATES = {
   idle: { tone: "idle", key: "ext.floor_plan.state.idle" },
 };
 
-export function stateInfo(state) {
+// UX-T39: `jobState` is the optional field of the scene that says what the job of that state is doing (it works, or it waits for
+// a decision); its words are those of every list.
+export function stateInfo(state, jobState) {
   const entry = STATES[state] || { tone: "idle", key: "ext.floor_plan.state.unknown" };
-  return { tone: entry.tone, text: t(entry.key) };
+  return { tone: entry.tone, text: Object.hasOwn(JOB_LABELS, jobState) ? JOB_LABELS[jobState].text : t(entry.key) };
 }
 
 export function privacyLevel(dataClass) {
@@ -111,7 +114,7 @@ export function describeScene(scene, relations = []) {
   const items = [];
   const orchestrator = scene?.orchestrator;
   if (orchestrator?.enabled) {
-    const state = stateInfo(orchestrator.state).text;
+    const state = stateInfo(orchestrator.state, orchestrator.job_state).text;
     const progress = planProgress(scene);
     items.push(progress
       ? t("ext.floor_plan.list.coordinator_plan", { state, progress })
@@ -128,10 +131,10 @@ export function describeScene(scene, relations = []) {
       const mLabel = memberLabels.get(member) || memberName(member);
       const exactId = memberExactId(member);
       const mText = duplicateMembers.has(mLabel) && exactId ? `${mLabel} (${exactId})` : mLabel;
-      return t("ext.floor_plan.list.member", { name: mText, state: stateInfo(member.state).text });
+      return t("ext.floor_plan.list.member", { name: mText, state: stateInfo(member.state, member.job_state).text });
     });
     items.push(t("ext.floor_plan.list.area", {
-      area: areaText, level: privacyLevel(area.data_class), state: stateInfo(area.state).text,
+      area: areaText, level: privacyLevel(area.data_class), state: stateInfo(area.state, area.job_state).text,
       members: members.length ? t("ext.floor_plan.list.positions", { list: members.join("; ") }) : t("ext.floor_plan.list.no_positions"),
     }));
   }
@@ -150,7 +153,7 @@ export function planLabel(scene, layout) {
 }
 
 export function nodeLabel(member, area) {
-  return t("ext.floor_plan.node_label", { name: memberName(member), area: areaName(area), state: stateInfo(member?.state).text });
+  return t("ext.floor_plan.node_label", { name: memberName(member), area: areaName(area), state: stateInfo(member?.state, member?.job_state).text });
 }
 
 export function selectedLine(entry) {
