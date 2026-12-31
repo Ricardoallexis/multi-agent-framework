@@ -49,6 +49,7 @@ export default {
   "create_run.sensitive_content": "Contenido sensible (no se enviará a la nube)",
   "create_run.confirm_real_text": "Entiendo que el servidor no está en modo Mock y esta ejecución puede usar modelos reales.",
   "create_run.blockers_summary": "No se puede crear todavía. {blockers}",
+  "create_run.checking": "Comprobando los datos…",
   "create_run.ready": "Todo listo para crear la ejecución.",
   "create_run.creating": "Creando…",
   "create_run.create": "Crear ejecución",

@@ -216,9 +216,12 @@ class OfficeAppStepServices:
         return _held(reason, executor_id, model, **({"effort": effort} if effort else {}), **more)
 
     def status(self, run_id: str) -> dict[str, Any]:
-        run = self._services.runs.get(run_id)
+        return self.status_of(self._services.runs.get(run_id))
+
+    def status_of(self, run: Mapping[str, Any]) -> dict[str, Any]:
+        """The same for a run that is already read: a list asks it for each of its rows and reads none of them again."""
         with self._status_lock:
-            record = dict(self._statuses.get(run_id, {}))
+            record = dict(self._statuses.get(str(run["id"]), {}))
         base = {"state": "idle", "executor_id": None, "model": None, "step_id": None,
                 "attempt": None, "started_at": None, "reason": "", "needs_info": False}
         if not record:

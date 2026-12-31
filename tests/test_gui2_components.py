@@ -142,9 +142,9 @@ def test_the_views_draw_statuses_with_statuschip_and_not_by_hand():
         text = read(name)
         for stale in ('"badge tone-"', '"badge step-"', "sub-dot", "sub-status", '"dot dot-"'):
             assert stale not in text, f"{name}: {stale}"
-    assert '<${StatusChip} status=${run.status} labels="run" />' in read("runs.js")
+    assert '<${StatusChip} ...${jobChip(run)} />' in read("runs.js")                 # UX-T39: the word of the job, from job-state.js
     detail = read("run-detail.js")
-    assert '<${StatusChip} status=${view.status} labels="run" />' in detail
+    assert '<${StatusChip} ...${jobChip(view)} />' in detail
     assert '<${StatusChip} status=${step.state} labels="step" />' in detail
     assert '<${StatusChip} status=${session.status} labels="session" />' in read("sessions.js")
     assert '<${StatusChip} status=${summary.status} labels="session" />' in read("session-detail.js")

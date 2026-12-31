@@ -7,7 +7,9 @@ import { html, useState, useEffect, useRef } from "../vendor/htm-preact-standalo
 import { ApiError, apiGet, runPath } from "./api.js";
 import { debounce, subscribe } from "./bus.js";
 import { Help, helpFor } from "./help.js";
+import { currentMode } from "./gui-mode.js";
 import { HumanActions } from "./human-actions.js";
+import { JOBS_POLL_MS, announceJob, jobChip, jobInfo, jobTitle, whileWorking } from "./job-state.js";
 import { routeHref, threadHref } from "./route.js";
 import { connectionLabel, limitReachedText } from "./new-session-model.js";
 import {
@@ -488,6 +490,7 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
     latest.current += 1; // answers requested before this action are older than it
     setView(updated);
     setError(null);
+    announceJob(updated.id);   // UX-T39: the sidebar reads the jobs again
     if (onChanged) onChanged();
   }
 
@@ -504,11 +507,14 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
 
   const live = status === "connected";
   const polling = view && !view.terminal && (!live || Boolean(view.bundle));
+  const working = view ? jobInfo(view).state === "working" : false;
+  const pollMs = working ? JOBS_POLL_MS : DEGRADED_POLL_MS;   // UX-T39: at the pace of the lists while its app writes
   useEffect(() => {
     if (!polling) return undefined;
+    if (working) return whileWorking(load, working);
     const timer = setInterval(load, DEGRADED_POLL_MS);
     return () => clearInterval(timer);
-  }, [polling, runId, token]);
+  }, [polling, working, runId, token]);
 
   const backBar = onBack ? html`<div class="header-tools back-bar">
     <button type="button" class="btn secondary small" ...${helpFor("runs.back")} onClick=${onBack}>${t("runs.back")}</button>
@@ -523,7 +529,10 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
         : html`<p class="muted" aria-busy="true">${t("runs.detail.loading")}</p>`}
     </div>`;
   }
-  const info = statusInfo(view.status);
+  // UX-T39: while an app writes the text, the words here say so. The card of the actions stays where it is: a text that the person
+  // was writing by hand must not be lost when the app ends.
+  const info = working ? jobInfo(view) : statusInfo(view.status);
+  const shown = working ? { ...view, steps: view.steps.map((step) => (step.state === "waiting_human" ? { ...step, state: "running" } : step)) } : view;
   const layout = computeRunsLayout({
     narrow,
     phone,
@@ -538,9 +547,9 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
   return html`<article class=${"run-detail" + (layout.actionBar ? " has-action-bar" : "")} aria-labelledby="run-title">
     ${backBar}
     <header>
-      <h3 id="run-title">${view.workflow_id} <span class="muted">· ${view.project_name || t("common.value.no_project")}</span></h3>
+      <h3 id="run-title">${jobTitle(view)} <span class="muted">· ${view.project_name || t("common.value.no_project")}</span></h3>
       <div class="status-line">
-        <${StatusChip} status=${view.status} labels="run" />
+        <${StatusChip} ...${jobChip(view)} />
         ${!view.terminal && html`<span class=${"badge " + (live ? "connected" : "reconnecting")}>${t(live ? "runs.live.connected" : "runs.live.disconnected")}</span>`}
         <${RunOperatingMode} view=${view} />
         ${chatHref && html`<a class="btn secondary small" href=${chatHref} ...${helpFor("run.open_chat")}>${t("runs.open_chat")}</a>
@@ -554,13 +563,13 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
         updated: fmtDate(view.updated_at),
         source: view.bundle ? t("runs.detail.bundle", { bundle: readableName(view.bundle) }) : t("runs.detail.workflow"),
         mode: MODE_LABELS[view.execution_mode] || view.execution_mode,
-      })}</p>
+      })}${currentMode() === "simple" ? "" : html` · <code>${view.workflow_id}</code>`}</p>
     </header>
-    ${polling && html`<p class="notice">${view.bundle && live
-      ? t("runs.notice.bundle_poll")
-      : t("runs.notice.connection_poll")}</p>`}
+    ${polling && html`<p class="notice">${t(view.bundle && live
+      ? "runs.notice.bundle_poll"
+      : "runs.notice.connection_poll", { seconds: pollMs / 1000 })}</p>`}
     ${error && html`<p class="message error" role="alert">${t("runs.error.refresh", { message: errorText(error) })}</p>`}
-    <p class="summary">${view.waiting ? waitingText(view.waiting) : info.help}${view.cancel_requested && !view.terminal ? " " + t("runs.cancel_requested") : ""}</p>
+    <p class="summary">${view.waiting && !working ? waitingText(view.waiting) : info.help}${view.cancel_requested && !view.terminal ? " " + t("runs.cancel_requested") : ""}</p>
     ${view.error && html`<p class="message error" role="alert">${t("runs.error.run", { message: view.error })}</p>`}
     ${view.limit && html`<div class="notice limit-notice" role="status" aria-label=${t("runs.limit.reached")}>
       <p>${limitReachedText(view.limit)}</p>
@@ -574,7 +583,7 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
     <${Tabs} id="rundetail" label=${t("runs.tabs.aria")} className="run-tabs" selected=${activeTab} onSelect=${setTab} ...${helpFor("run.tabs")}
       tabs=${RUN_DETAIL_TABS.map((item) => ({ ...item, label: t(item.label) }))}
       after=${html`<${Help} topic="run.tabs" compact=${true} />`}>
-      <${RunTabContent} tab=${activeTab} view=${view} token=${token} />
+      <${RunTabContent} tab=${activeTab} view=${shown} token=${token} />
     <//>
     ${!layout.actionFirst && actionsCard}
   </article>`;

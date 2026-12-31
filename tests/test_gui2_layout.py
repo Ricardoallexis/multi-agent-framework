@@ -521,6 +521,8 @@ def test_the_fields_the_sidebar_reads_are_the_ones_the_apis_send(world):
     assert rows and any(s["id"] == f"framework:{run_id}" for s in sessions["sessions"])   # the API repeats runs as sessions...
     assert 'session.source !== "framework"' in model                                        # ...and the sidebar leaves them out
     assert used(model, "session") <= set(rows[0]), used(model, "session") - set(rows[0])
-    assert used(model, "run") <= set(runs[0]) | {"display_name", "app_step_working"}, used(model, "run") - set(runs[0]) - {"display_name", "app_step_working"}
+    assert used(model, "run") <= set(runs[0]), used(model, "run") - set(runs[0])
+    job = used(read("job-state.js").replace("?.", "."), "run")                              # UX-T39: the name and the state of a run
+    assert {"job_state", "display_name"} <= job <= set(runs[0]) | {"display_name", "waiting"}, job   # an office's name; `waiting` is the detail's
     assert {"sessions", "hint"} <= set(sessions) and runs[0]["id"] == run_id
     assert {s["source"] for s in rows} == {"claude", "codex", "copilot"} and CLAUDE_ID in "".join(s["id"] for s in rows)

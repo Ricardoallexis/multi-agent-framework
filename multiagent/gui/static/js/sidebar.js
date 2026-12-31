@@ -18,6 +18,7 @@ import { isRegisteredView, registeredViews } from "./extensions.js";
 import { visibleIn } from "./gui-mode.js";
 import { HELP } from "./help-text.js";
 import { pendingTabs, tabRoute } from "./pending-model.js";
+import { JOB_EVENT, onJobNews, someWorking, whileWorking } from "./job-state.js";   // UX-T39
 import { relativeTime } from "./session-text.js";
 import { activityItems, appLabel, barRows, buildGroups, chatLinks, chatRoute, countsOf, earlierChatOf, FOLDER_ADDED_EVENT, folderGroupKey, folderRows, GROUP_LIMIT, isCurrent, launchItems, LINKS_PATH, LIST_LIMIT, latestFirst, limitRows, navigationSections, officeRows, getSearchInSide, onPaletteRequest, onSearchInSideChange, projectRows, runItems, sessionItems, splitHistory, subagentSummary, withRegisteredFolders } from "./sidebar-model.js";
 import { inStartSidebar } from "./start-model.js";   // INI-T03
@@ -39,9 +40,7 @@ const REFRESH_MS = 60000;       // sessions of the apps are files: they are look
 // The dot is a StatusChip (ui/status-chip.js): a mark whose shape differs per state, with the words for screen readers.
 function Item({ item, current, now, chat = false, currentOf = () => false }) {
   const route = chat ? chatRoute(item) : item.route;   // UX-T11: simple mode opens a chat from every row
-  const meta = item.who
-    ? appLabel(item.app) + " · " + item.who + " · " + relativeTime(item.updatedAt, now)
-    : appLabel(item.app) + " · " + relativeTime(item.updatedAt, now);
+  const meta = [item.word, appLabel(item.app), item.who, relativeTime(item.updatedAt, now)].filter(Boolean).join(" · ");
   return html`<li>
     <a class="side-item" href=${routeHref(route[0], route[1])} aria-current=${current ? "page" : null}
       title=${item.folder || item.title}>
@@ -198,6 +197,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   const [, setNotices] = useState(0);   // GUI5-T39c: a launch notice draws the list again, so `fresh` below reads the address as it is
   const [lists, setLists] = useState({ offices: [], projects: [], folders: [] });   // GUI4-T03: the rows of «Oficinas» and «Proyectos»
   const reading = useRef(null);   // GUI5-T78: the read of the chats that is on its way, or null
+  const runsTicket = useRef(0);   // UX-T39: the runs have a second reader, loadRuns; the older answer is left out
   const activityTicket = useRef(0);
   const start = useStartStatus(token);   // INI-T03: one shared request; «Inicio» leads the list while a step is missing
   useEffect(() => { refreshStart(token); }, [route.section]);
@@ -208,7 +208,7 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
   // one more read when it ends, never for another one in parallel; a new token starts its own and the old answer is left out.
   async function load() {
     if (reading.current && reading.current.token === token) { reading.current.again = true; return; }
-    const mine = reading.current = { token, again: false };
+    const mine = reading.current = { token, again: false }, ticket = ++runsTicket.current;
     const [sessions, runs, launches, links] = await Promise.allSettled([
       apiGet("/gui/api/sessions?limit=" + SESSION_LIMIT, token),
       apiGet("/gui/api/runs?limit=" + RUN_LIMIT, token),
@@ -222,13 +222,21 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     setData((previous) => ({
       sessions: ok(sessions) ? sessions.value.sessions : previous.sessions,
       hint: ok(sessions) ? sessions.value.hint || null : previous.hint,
-      runs: ok(runs) ? runs.value : previous.runs,
+      runs: ok(runs) && ticket === runsTicket.current ? runs.value : previous.runs,
       launches: ok(launches) && Array.isArray(launches.value?.launches) ? launches.value.launches : previous.launches,
       links: (ok(links) && chatLinks(links.value)) || previous.links,
       failed: [ok(sessions) ? "" : t("shell.sessions"), ok(runs) ? "" : t("shell.runs")].filter(Boolean),
       loaded: true,
     }));
     if (mine.again) load();
+  }
+
+  // UX-T39: only the list of runs, when an app starts or ends and every few seconds while some job works: the chats of the apps are
+  // files and wait for their minute. A read that fails keeps the rows it had.
+  async function loadRuns() {
+    const ticket = ++runsTicket.current;
+    const runs = await apiGet("/gui/api/runs?limit=" + RUN_LIMIT, token);
+    if (ticket === runsTicket.current && Array.isArray(runs)) setData((previous) => ({ ...previous, runs }));
   }
 
   // GUI5-T39c: the registered folders name the groups of the launches and of the sessions inside them (sidebar-model.js).
@@ -289,12 +297,16 @@ export function Sidebar({ token, status, route, sections, mode = "advanced" }) {
     const refresh = debounce(load, EVENT_DEBOUNCE_MS);
     const refreshFolders = debounce(loadFolders, EVENT_DEBOUNCE_MS);   // GUI5-T39c: a launch may use a folder chosen just now
     const off = subscribe((event) => {
+      if (event && event.type === JOB_EVENT) return;   // UX-T39: that one reads only the runs, below
       refresh();
       if (event && event.type === EXECUTOR_LAUNCH_EVENT) { refreshFolders(); setNotices((count) => count + 1); }
       if (event && event.type === FOLDER_ADDED_EVENT) refreshFolders();   // SES-T06
     });
     return () => { off(); refresh.cancel(); refreshFolders.cancel(); };
   }, [token]);
+  const working = someWorking(data.runs);
+  useEffect(() => onJobNews(loadRuns), [token]);
+  useEffect(() => whileWorking(loadRuns, working), [token, working]);
   useEffect(() => {
     const timer = setInterval(() => { setNow(Date.now()); load(); loadLists(); }, REFRESH_MS);
     return () => clearInterval(timer);

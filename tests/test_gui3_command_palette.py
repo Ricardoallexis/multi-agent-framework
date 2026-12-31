@@ -69,9 +69,9 @@ def test_finds_sections_pending_tabs_sessions_runs_and_help_without_case_or_acce
     assert out["sections"] == ["Evaluación"] and out["extension"] == ["Apps y modelos"]
     assert out["custom"] == [["customize", None]]
     assert out["tab"] == [["tab", ["continuity", None]]]
-    assert out["session"] == ["Arreglar el carrito"] and out["run"] == ["review_flow"]
+    assert out["session"] == ["Arreglar el carrito"] and out["run"] == ["Review flow"]    # UX-T39: a readable name, never the id
     assert out["help"] == [["help", "Más secciones"]] and out["none"] == 0
-    assert out["both"] == ["Arreglar el carrito", "review_flow"]            # same matching as the old sidebar search
+    assert out["both"] == ["Arreglar el carrito", "Review flow"]            # same matching as the old sidebar search
 
 
 @needs_node

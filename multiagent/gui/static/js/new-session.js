@@ -67,6 +67,7 @@ import { choiceNamed, choiceOf, chosenLine, joined, lastAnswer, officeChoices, o
   writtenSoFar } from "./office-chat-model.js";
 import { HAND_ROW, MODEL_ROW, allowApps, appChoice, appRefusal, firstWho, isApp, ownRefusal, promptSteps, startLine, startState, whoLabel, whoOf,
   whoRows } from "./office-chat-model.js";   // OFA-T19
+import { jobInfo as statusInfo, jobTitle, onJobNews, someWorking, whileWorking } from "./job-state.js";   // UX-T39: the words of a run
 import { keepByHand, startAppStep } from "./office-step.js";   // OFA-T19A
 import { PlanDraftCard } from "./plan-draft.js";   // ARR3-T02
 import { isPlanSuggested } from "./plan-draft-model.js";
@@ -82,7 +83,7 @@ import { StatusChip } from "./ui/status-chip.js";   // UX-T09: the dot of a chat
 import { FirstStepsCard } from "./start.js";   // UX-T06
 import { AcpStart, AcpThread, RunThread } from "./thread.js";
 import { consumeFollowUpDraft, saveFollowUpDraft } from "./thread-model.js";
-import { MODE_LABELS, errorText, exampleText, fmtDate, notedFailure, reportArtifactUrl, statusInfo } from "./text.js";
+import { MODE_LABELS, errorText, exampleText, fmtDate, notedFailure, reportArtifactUrl } from "./text.js";
 import { currentLanguage, t } from "./i18n.js";
 import { readableName } from "./readable-name.js";
 
@@ -412,6 +413,25 @@ function Cards({ items, source, disabled, canShowAll, onPick, onShowAll }) {
   </div>`;
 }
 
+// UX-T39: an open list of runs is read again when an app starts or ends and every few seconds while one of its jobs works. It reads
+// the runs and nothing else; `onRuns` gets each new list, and an answer that comes late is left out.
+function useJobs(runs, token, limit, onRuns) {
+  const last = useRef({ ticket: 0 }).current;
+  last.onRuns = onRuns;
+  const open = Boolean(runs), working = someWorking(runs);
+  const read = async () => {
+    const ticket = ++last.ticket;
+    const list = await apiGet("/gui/api/runs?limit=" + limit, token);
+    if (ticket === last.ticket && Array.isArray(list)) last.onRuns(list);
+  };
+  useEffect(() => {
+    if (!open) return undefined;
+    const off = onJobNews(read);
+    return () => { off(); last.ticket += 1; };
+  }, [token, open]);
+  useEffect(() => whileWorking(read, working), [token, working]);
+}
+
 function RunsList({ runs, inOffice = false }) {
   if (runs === null) return html`<p class="muted" aria-busy="true">${t("new_session.loading_runs")}</p>`;
   if (runs.error) return html`<p class="message error" role="alert">${errorText(runs.error)}</p>`;
@@ -422,9 +442,9 @@ function RunsList({ runs, inOffice = false }) {
       : runs.resumable ? t("new_session.open_run_to_continue") : t("new_session.no_resumable_runs")}</p>
     <ul class="ns-run-list">
       ${runs.runs.map((run) => {
-        const info = statusInfo(run.app_step_working ? "running" : run.status);   // OFA-T19: an app is writing its text now
+        const info = statusInfo(run);
         return html`<li key=${run.id}><a class="ns-card ns-run" href=${threadHref(run.id)} ...${helpFor("chat.runs")}>
-          <span class="ns-card-name">${run.display_name || readableName(run.workflow_id)}${simple ? null
+          <span class="ns-card-name">${jobTitle(run)}${simple ? null
             : html` <span class="muted">· ${run.project_name}</span>`}</span>
           <span class=${"badge tone-" + info.tone}>${info.label}</span>
           <span class="ns-card-meta">${[fmtDate(run.created_at), ...(simple ? [] : [run.bundle, run.workflow_id])].filter(Boolean).join(" · ")}</span>
@@ -434,6 +454,9 @@ function RunsList({ runs, inOffice = false }) {
     <${Help} topic="chat.runs" compact=${true} />
   </div>`;
 }
+
+// UX-T39: the four newest; the job of an office keeps its «Office · Area» when the office is not there any more.
+const recentOf = (list) => list.slice(0, 4).map((run) => (String(run.bundle || "").includes("__") ? { ...run, display_name: jobTitle(run) } : run));
 
 // GUI5-T27: «View all» opens «All conversations» (#sessions) in simple mode, where «Runs» is not shown; #runs in advanced.
 function RecentConversations({ recent, simple }) {
@@ -450,9 +473,11 @@ function RecentConversations({ recent, simple }) {
       ? html`<p class="muted small">${t("new_session.no_recent_conversations")}</p>`
       : html`<div class="ns-recent-grid">
         ${runs.map((run) => {
-          const info = statusInfo(run.status);
+          const info = statusInfo(run);
+          const ids = simple ? "" : [run.bundle, run.workflow_id].filter(Boolean).join(" · ");
           return html`<a key=${run.id} class="ns-recent-card" href=${threadHref(run.id)} ...${helpFor("chat.runs")}>
-            <div class="ns-recent-card-head"><strong>${run.title || run.project_name || t("new_session.conversation")}</strong>
+            <div class="ns-recent-card-head"><div><strong>${run.display_name || run.title || run.project_name || t("new_session.conversation")}</strong>
+              ${ids && html`<div class="ns-card-meta">${ids}</div>`}</div>
               <span class="ns-recent-end"><span class=${"ns-recent-status tone-" + info.tone}>${info.label}</span>
                 <span class="ns-recent-arrow" aria-hidden="true">→</span></span></div>
             <span class="sr-only">${t("new_session.continue_conversation")}</span>
@@ -494,6 +519,8 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
   const changedRoutes = Object.entries(routingOverrides).filter(([, override]) => Object.keys(override).length > 0);
   if (previewing) blockers.push(t("new_session.blocker_wait_preferences"));
   if (previewError) blockers.push(t("new_session.blocker_fix_preview"));
+  // UX-T39: «Ready» is only said when nothing is wrong, nothing is being checked and no box is missing.
+  const ready = !launchError && !previewError && !previewing && (office ? office.start.ready : blockers.length === 0);
   const setRouteOverride = (step, field, value) => {
     setRoutingOverrides((current) => {
       const next = { ...current };
@@ -506,7 +533,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     });
   };
   return html`<section class="ns-confirm panel" aria-label=${t("new_session.summary_before_launch")} tabindex="-1" ref=${boxRef}>
-    <p class="ns-confirm-title"><strong>${launchError || previewError || (office && !office.start.ready) ? workflowTitle(conv.workflow) : t("new_session.ready_to_launch", { workflow: workflowTitle(conv.workflow) })}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
+    <p class="ns-confirm-title"><strong>${ready ? t("new_session.ready_to_launch", { workflow: workflowTitle(conv.workflow) }) : workflowTitle(conv.workflow)}</strong> ${cardOrigin(conv.workflow, currentMode()) && html`<span class="muted">· ${cardOrigin(conv.workflow, currentMode())}</span>`}</p>
     <${Help} topic="chat.confirm" />
     <dl class="ns-answers">
       <div class="ns-answer"><dt>${t("create_run.workflow_source")}</dt>
@@ -583,7 +610,7 @@ function ConfirmCard({ conv, mock, state, busy, onLaunch, onEdit, onForm, boxRef
     ${fileToolsNotice && fileToolsMissing && html`<p class="message error small" role="alert">${fileToolsNotice}</p>`}
     ${fileToolsNotice && !fileToolsMissing && html`<p class="hint" role="status">${fileToolsNotice}</p>`}
     ${!office && blockers.length > 0 && html`<p id="ns-blockers" class="hint" role="status">${t("new_session.blockers_summary", { blockers: blockers.join(" ") })}</p>`}
-    ${!office && !launchError && !previewError && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
+    ${!office && ready && html`<p class="hint" role="status">${t("new_session.launch_ready")}</p>`}
     ${changedRoutes.length > 0 && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("chat.routing")}
       onClick=${() => setRoutingOverrides({})}>${t("new_session.reset_routing")}</button>`}
     ${office ? html`<${OfficeStart} office=${office} busy=${busy} onLaunch=${onLaunch} onEdit=${onEdit} />` : html`<div class="actions">
@@ -897,7 +924,7 @@ function usePhone() {
 // The same rows as the bar's «Recientes» (launches, runs, app sessions), newest first: each opens its own chat.
 // GUI5-T75: a chat that continued in another app is one row, the newest chat (which links to the old one); the cap counts what is left.
 function PhoneChats({ token }) {
-  const [items, setItems] = useState(null);
+  const [read, setRead] = useState(null);
   useEffect(() => {
     let active = true;
     Promise.allSettled([
@@ -907,24 +934,24 @@ function PhoneChats({ token }) {
       apiGet(CHAT_LINKS_PATH, token),
     ]).then(([sessions, runs, launches, links]) => {
       if (!active) return;
-      const launchList = launches.status === "fulfilled" && Array.isArray(launches.value?.launches) ? launches.value.launches : [];
-      const rows = [
-        ...sessionItems(sessions.status === "fulfilled" ? sessions.value?.sessions : [], { launches: launchList }),
-        ...(runs.status === "fulfilled" && Array.isArray(runs.value) ? runItems(runs.value, "simple") : []),
-        ...launchItems(launchList, [], (links.status === "fulfilled" && linksOf(links.value)) || []),
-      ];
-      setItems(latestFirst(oneRowPerChat(rows)).slice(0, PHONE_CHAT_COUNT));
+      setRead({ sessions: sessions.status === "fulfilled" ? sessions.value?.sessions : [],
+        runs: runs.status === "fulfilled" && Array.isArray(runs.value) ? runs.value : [],
+        launches: launches.status === "fulfilled" && Array.isArray(launches.value?.launches) ? launches.value.launches : [],
+        links: (links.status === "fulfilled" && linksOf(links.value)) || [] });
     });
     return () => { active = false; };
   }, [token]);
+  useJobs(read?.runs, token, PHONE_READ_LIMIT, (runs) => setRead((before) => ({ ...before, runs })));
+  const items = read && latestFirst(oneRowPerChat([...sessionItems(read.sessions, { launches: read.launches }),
+    ...runItems(read.runs, "simple"), ...launchItems(read.launches, [], read.links)])).slice(0, PHONE_CHAT_COUNT);
   if (!items || items.length === 0) return null;
   const now = Date.now();
   return html`<ul class="ns-phone-rows" aria-label=${t("new_session.recent_conversations")}>${items.map((item) => {
     const route = chatRoute(item);
     return html`<li key=${item.key}><a class="ns-phone-row" href=${routeHref(route[0], route[1])} title=${item.title}>
-      <${StatusChip} status=${item.dot} labels="dot" variant="dot" detail=${item.detail} />
+      <${StatusChip} status=${item.dot} labels=${item.dotLabels || "dot"} variant="dot" detail=${item.dotLabels ? "" : item.detail} />
       <span class="ns-phone-title">${item.title}</span>
-      <span class="ns-phone-age">${relativeTime(item.updatedAt, now)}</span>
+      <span class="ns-phone-age">${item.word || relativeTime(item.updatedAt, now)}</span>
     </a></li>`;
   })}</ul>`;
 }
@@ -1333,13 +1360,14 @@ export function SingleSession({
       ${folder && html`<p title=${folder.path}><strong>${t("new_session.folder")}:</strong> ${folder.name || folder.path} (${folderLinkText(folder)})</p>`}
       <p><strong>${t("new_session.task")}:</strong> ${task}</p>
       <${PreviewPanel} preview=${preview} error=${null} loading=${false} headingLevel=${currentMode() === "simple" ? 3 : 4} />
-      ${!error && html`<p class="muted small">${t("new_session.launch_ready")}</p>`}
       ${cloudSelected && html`<label class="check"><input type="checkbox" checked=${confirmCloud}
         ...${helpFor("chat.cloud_confirm")} onChange=${(event) => setConfirmCloud(event.target.checked)} />
         ${t("new_session.confirm_cloud_task")}</label><${Help} topic="chat.cloud_confirm" compact=${true} />`}
       ${!mock && html`<label class="check"><input type="checkbox" checked=${confirmReal}
         ...${helpFor("create.confirm_real")} onChange=${(event) => setConfirmReal(event.target.checked)} />
         ${t("new_session.confirm_real_single")}</label>`}
+      ${!error && !busy && !folderBlocked && html`<p class="muted small" role="status">${(!mock && !confirmReal) || (cloudSelected && !confirmCloud)
+        ? t("new_session.blockers_summary", { blockers: t("new_session.office_start_confirm_first") }) : t("new_session.launch_ready")}</p>`}
       <button type="button" class="btn" disabled=${busy || !selected || folderBlocked || (!mock && !confirmReal) || (cloudSelected && !confirmCloud)}
         ...${helpFor("chat.launch")} onClick=${launch}>${busy ? t("new_session.launching") : t("new_session.launch")}</button>
       <${Help} topic="chat.launch" compact=${true} />
@@ -4732,7 +4760,7 @@ export function NewSession({ token, mock }) {
       if (!active) return;
       const list = Array.isArray(runs) ? runs : [];
       setProjects([...new Set(list.map((run) => run.project_name).filter(Boolean))]);
-      setRecentRuns({ runs: list.slice(0, 4), error: null });
+      setRecentRuns({ runs: recentOf(list), error: null });
     }, (failure) => {
       if (active) setRecentRuns({ runs: [], error: asError(failure) });
     });
@@ -4909,6 +4937,11 @@ export function NewSession({ token, mock }) {
       .catch((failure) => { if (current) setRuns({ error: asError(failure), runs: [] }); });
     return () => { current = false; };
   }, [conv.phase, token]);
+
+  useJobs(runId ? null : conv.phase === "continue" ? runs?.runs : recentRuns.runs, token, 50, (list) => {
+    setRecentRuns({ runs: recentOf(list), error: null });
+    if (conv.phase === "continue") setRuns(pickRuns(list));
+  });
 
   // The summary: the prompt of each step with these answers (nothing is executed or stored).
   useEffect(() => {

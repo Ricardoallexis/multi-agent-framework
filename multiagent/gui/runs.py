@@ -25,6 +25,7 @@ from ..run_request import FunctionStepRequestError, RunRequest, RoutingPreferenc
 from ..routing_preferences import preference_request, validate_run_preferences
 from ..routing_policy import EFFORT_LEVELS, RoutingRequest
 from ..services.errors import HUMAN_STEP_UNAVAILABLE, INVALID_REQUEST, ServiceError, translate
+from ..services.job_state import REVIEW_REASONS, job_state
 from ..services.limits import LIMIT_ERRORS, limit_notice, require_cloud_confirmation
 from ..services.runs import pending_tool_approval
 from ..services.workflow_inputs import missing_required
@@ -35,7 +36,6 @@ from .run_click import approve_run
 EVENTS_SHOWN = 200
 TEXT_LIMIT = 2000
 TERMINAL = frozenset({"completed", "failed", "cancelled", "rejected"})
-REVIEW_REASONS = frozenset({"review", "approval_pending", "budget_exhausted", ""})
 EXTERNAL_ACTOR = "user:operator"   # who the token holder is for external output (same as project_api.REVIEWER)
 HUMAN_STEP_REASONS = frozenset({"execute_step", "research"})
 LIST_FIELDS = ("id", "workflow_id", "project_name", "status", "bundle", "waiting_reason", "waiting_step",
@@ -45,7 +45,7 @@ LIST_FIELDS = ("id", "workflow_id", "project_name", "status", "bundle", "waiting
 def office_run_names(services: Any, runs: list[dict[str, Any]]) -> dict[str, str]:
     """``{bundle: «Office · Area»}`` for these runs, as in a run conversation. The offices are read once, not per run."""
     offices = getattr(services, "offices", None)
-    bundles = {run["bundle"] for run in runs if isinstance(run.get("bundle"), str)}
+    bundles = {run["bundle"] for run in runs if "__" in str(run.get("bundle") or "")}   # only the package of an area has it
     if offices is None or not bundles:
         return {}
     try:
@@ -57,8 +57,14 @@ def office_run_names(services: Any, runs: list[dict[str, Any]]) -> dict[str, str
 
 
 def app_step_state(services: Any, run: dict[str, Any]) -> str:
-    """What the app of a waiting office step is doing: ``working``, ``delivered``, ``failed``…"""
-    return services.office_app_step.status(str(run["id"]))["state"]
+    """What the app of a waiting office step is doing: ``working``, ``delivered``, ``failed``… It reads no run again."""
+    office_step = getattr(services, "office_app_step", None)
+    return office_step.status_of(run)["state"] if office_step is not None else "idle"
+
+
+def run_job_state(services: Any, run: dict[str, Any]) -> str:
+    """UX-T39: ``job_state`` of this run, with what its app is doing when that can change the answer."""
+    return job_state(run, app_step_state(services, run) if run.get("waiting_reason") == "execute_step" else "idle")
 
 
 class _Body(BaseModel):
@@ -360,6 +366,8 @@ def run_view(services, run: dict[str, Any]) -> dict[str, Any]:
         "id": run["id"],
         "workflow_id": run["workflow_id"],
         "bundle": run.get("bundle"),
+        "display_name": office_run_names(services, [run]).get(run.get("bundle"), ""),
+        "job_state": run_job_state(services, run),
         "project_name": request.get("project_name") or "",
         "project_id": project_id,
         "project_title": project_title,
@@ -672,11 +680,9 @@ def build_router(services) -> APIRouter:
         runs = services.runs.list(limit=limit, status=status)
         names, rows = office_run_names(services, runs), []
         for run in runs:
-            row = {key: run.get(key) for key in LIST_FIELDS}
+            row = {**{key: run.get(key) for key in LIST_FIELDS}, "job_state": run_job_state(services, run)}
             if run.get("bundle") in names:
                 row["display_name"] = names[run["bundle"]]
-            if run.get("waiting_reason") == "execute_step" and app_step_state(services, run) == "working":
-                row["app_step_working"] = True
             rows.append(row)
         return rows
 

@@ -8,6 +8,7 @@ import { DEFAULT_LABELS, labelEntry, labelSet, statusText } from "./ui/labels.js
 import { currentMode, visibleIn } from "./gui-mode.js";
 import { t } from "./i18n.js";
 import { APP_NAMES, appKey, knownAppName } from "./app-names.js";
+import { JOB_LABELS, jobInfo, jobTitle } from "./job-state.js";
 import { conversationLinks } from "./chat-switch-model.js";
 
 // GUI3-T03: one route per navigation section. Extensions with no group remain reachable in Más.
@@ -339,15 +340,19 @@ export function launchItems(launches, folders = [], links = []) {
 }
 
 // runs: the array of GET /gui/api/runs. In simple mode a run opens its thread (#new/run/<id>), not the advanced list.
+// UX-T39: its name and its state are the ones of every list (job-state.js). `word` is the state in words, for the line below the
+// name, while the job works or asks for something; the id of the workflow goes in `who`, only in advanced mode.
 export function runItems(runs, mode = "advanced") {
   const section = mode === "simple" ? "new/run" : "runs";
   return (runs || []).map((run) => {
     const dot = runDot(run.status);
+    const { state, label, asks } = jobInfo(run);
     return {
-      key: "run:" + run.id, kind: "run", app: "workflow", title: run.display_name || run.workflow_id || run.id,
+      key: "run:" + run.id, kind: "run", app: "workflow", title: jobTitle(run),
       project: String(run.project_name || "").trim() || noProjectLabel(), folder: "",
-      dot, detail: runStatus(run.app_step_working ? "running" : run.status).label, updatedAt: run.updated_at || run.created_at || null,
-      route: [section, run.id], attention: run.status === "waiting_human" && !run.app_step_working,
+      dot, ...(asks ? { dotLabels: { [dot]: JOB_LABELS[state] } } : {}),
+      detail: asks ? label : runStatus(state === "working" ? "running" : run.status).label, word: JOB_LABELS[state] ? label : "",
+      ...(mode !== "simple" && run.workflow_id ? { who: run.workflow_id } : {}), updatedAt: run.updated_at || run.created_at || null, route: [section, run.id], attention: asks,
     };
   });
 }

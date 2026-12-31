@@ -318,6 +318,11 @@ export function CreateRun({ token, mock, onCreated, onClose, initial = null, hea
   if (project.trim().length < 2) blockers.push(t("create_run.blocker_project"));
   if (missing.length) blockers.push(t("create_run.blocker_required_inputs", { names: missing.map((item) => item.label + " (" + item.name + ")").join(", ") }));
   if (!mock && !confirmReal) blockers.push(t("create_run.blocker_confirm_real"));
+  // UX-T39: «Ready» is never said beside an error or while something is still being read.
+  const failed = Boolean(loadError || connectionsError || officeList.error || privacy.error || previewError || submitError);
+  const checking = previewing || connectionsLoading || officeList.loading || privacy.loading;
+  const readiness = blockers.length ? t("create_run.blockers_summary", { blockers: blockers.join(" ") })
+    : failed ? "" : t(checking ? "create_run.checking" : "create_run.ready");
 
   function change(name, value) {
     setValues((previous) => ({ ...previous, [name]: value }));
@@ -422,7 +427,7 @@ export function CreateRun({ token, mock, onCreated, onClose, initial = null, hea
         onChange=${(event) => setConfirmReal(event.target.checked)} /> ${t("create_run.confirm_real_text")}</label>
         <${Help} topic="create.confirm_real" /></div>`}
       ${submitError && html`<p class="message error" role="alert">${errorText(submitError)}</p>`}
-      <p id="cr-blockers" class="hint" role="status">${blockers.length ? t("create_run.blockers_summary", { blockers: blockers.join(" ") }) : t("create_run.ready")}</p>
+      <p id="cr-blockers" class="hint" role="status">${readiness}</p>
       <div class="actions">
         <button type="submit" class="btn" disabled=${busy || blockers.length > 0} ...${helpFor("create.submit", { also: "cr-blockers" })}>${busy ? t("create_run.creating") : t("create_run.create")}</button>
         <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("create.cancel")} onClick=${onClose}>${t("create_run.cancel")}</button>

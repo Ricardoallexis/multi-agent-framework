@@ -361,6 +361,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
       confirmReal.emit("change", { target: confirmReal, currentTarget: confirmReal });
       await waitUntil(() => allElements(root).some((node) =>
         node.localName === "button" && node.textContent.trim() === "Lanzar" && !node.disabled), 5000, "enabled launch action");
+      const readyVisibleWhenTicked = root.textContent.includes("Todo listo: nada se ejecuta hasta que pulses «Lanzar».");
       // Keep this test scoped to launch; the run-thread view starts its own polling lifecycle.
       windowListeners.get("hashchange")?.clear();
       const launch = button("Lanzar");
@@ -374,7 +375,7 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
         cloudModeHidden: !modeOptions.includes("cloud"),
         localOnlyReasonVisible: pendingText.includes("Esta área guarda sus datos solo en este equipo."),
         warningVisibleWhileBlocked: pendingText.includes("Todo listo: nada se ejecuta hasta que pulses «Lanzar»."),
-        warningVisibleAfterPreview: launchReadyVisibleAfterPreview,
+        warningVisibleAfterPreview: launchReadyVisibleAfterPreview, readyVisibleWhenTicked,
         officePrivacyRequested: calls.some((call) => call.path === "/gui/api/offices/demo/privacy"),
         localOnlyLockedWhileOfficeListLoads, cloudModeHiddenWhileOfficeListLoads,
         noLocalModelNoticeWhileConnectionsLoad, noLocalModelNoticeAfterConnectionsFail,
@@ -388,8 +389,10 @@ def test_office_workflow_confirmation_uses_its_privacy_and_waits_for_launch():
     assert out["localOnlyCheckedAndLocked"] is True
     assert out["cloudModeHidden"] is True
     assert out["localOnlyReasonVisible"] is True
-    assert out["warningVisibleWhileBlocked"] is True
-    assert out["warningVisibleAfterPreview"] is True
+    # UX-T39: «Todo listo» waits for the check and for the box; it is said when the launch can be clicked
+    assert out["warningVisibleWhileBlocked"] is False
+    assert out["warningVisibleAfterPreview"] is False
+    assert out["readyVisibleWhenTicked"] is True
     assert out["officePrivacyRequested"] is True
     assert out["localOnlyLockedWhileOfficeListLoads"] is True
     assert out["cloudModeHiddenWhileOfficeListLoads"] is True

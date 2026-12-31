@@ -158,8 +158,8 @@ def test_single_session_dom_has_one_send_arrow_and_one_explicit_confirmation_bef
         wrappers: allElements(root).filter((node) => hasClass(node, "ns")).length }};
       const form = byClass(root, "ns-composer");
       form.emit("submit", {{ target: form }});
-      await waitUntil(() => root.textContent.includes("Todo listo: nada se ejecuta hasta que pulses «Lanzar»."),
-        5000, "launch-ready notice");
+      await waitUntil(() => root.textContent.includes("Marca la casilla para seguir."),    // UX-T39: not «Todo listo» with a box unticked
+        5000, "the missing box notice");
       const order = allElements(root).filter((node) => ["ns-user", "ns-confirm", "ns-composer-shell"].some((name) => hasClass(node, name)))
         .map((node) => hasClass(node, "ns-user") ? "bubble" : hasClass(node, "ns-confirm") ? "review" : "box");
       const boxes = allElements(byClass(root, "ns-confirm")).filter((node) => node.localName === "input" && node.type === "checkbox");

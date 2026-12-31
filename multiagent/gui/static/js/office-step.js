@@ -10,6 +10,7 @@ import { ComposerSendButton } from "./composer-send.js";
 import { DocumentCard } from "./document-card.js";
 import { Help, helpFor } from "./help.js";
 import { Confirm, HumanActions } from "./human-actions.js";
+import { announceJob } from "./job-state.js";
 import { launchWithClick } from "./launch-click.js";
 import { appChoice, isApp, lowQuota, lowQuotaText, whoLabel, whoOf, whoRows } from "./office-chat-model.js";
 import { CHANGE_LIMIT, OFFICE_IDLE_MS, OFFICE_POLL_MS, appIdOf, appOf, awaitsNews, byPerson, chatItems, copyOf, earlierBody, elapsedText, endsUntold, isAt, isExample, isPassing, knownApp,
@@ -126,6 +127,7 @@ export function startAppStep({ runId, executorId, model = null, effort = "", tok
       }
     } catch (error) { end = failureOf(error); }
     calls.delete(runId);
+    announceJob(runId, false);   // UX-T39: the open lists read again; no event of the stream says it
     if (leaving) return { reason: end.reason, needsInfo: false };
     // Cut after the click was spent: only the server knows how it goes, so it stays "asked".
     const asked = end.reason === "connection_lost" && appStepRecord(runId)?.phase === "asked" ? appStepRecord(runId) : null;
@@ -135,6 +137,7 @@ export function startAppStep({ runId, executorId, model = null, effort = "", tok
   const call = Promise.resolve().then(launch);
   calls.set(runId, call);
   keep(runId, started);
+  announceJob(runId, true);
   return call;
 }
 
@@ -263,6 +266,7 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
       const updated = await send();
       if (choice && stepId) onDecide(stepId, choice);
       apply(updated);
+      announceJob(runId);
       reloadRef.current();
       return true;
     } catch (failure) {

@@ -9,6 +9,8 @@ import { Help, helpFor } from "./help.js";
 import { navigate } from "./route.js";
 import { RunDetail } from "./run-detail.js";
 import { NARROW_QUERY, PHONE_QUERY, computeRunsLayout } from "./runs-layout.js";
+import { currentMode } from "./gui-mode.js";
+import { JOB_EVENT, jobChip, jobIds, jobTitle, onJobNews, someWorking, whileWorking } from "./job-state.js";
 import { errorText, fmtDate } from "./text.js";
 import { t } from "./i18n.js";
 import { StatusChip } from "./ui/status-chip.js";
@@ -48,19 +50,24 @@ function RunList({ token, status, selected, version, onSelect }) {
   useEffect(() => { if (status === "connected") load(); }, [status]);
   useEffect(() => {
     const refresh = debounce(load, LIST_DEBOUNCE_MS);
-    const off = subscribe(() => refresh());
+    const off = subscribe((event) => { if (event.type !== JOB_EVENT) refresh(); });
     return () => { off(); refresh.cancel(); };
   }, [token]);
+  // UX-T39: an app that writes says nothing through the stream.
+  const working = someWorking(runs);
+  useEffect(() => onJobNews(load), [token]);
+  useEffect(() => whileWorking(load, working), [token, working]);
 
   if (error && !runs) return html`<p class="message error" role="alert">${errorText(error)}</p>`;
   if (!runs) return html`<p class="muted" aria-busy="true">${t("runs.loading")}</p>`;
   if (runs.length === 0) return html`<p class="muted">${t("runs.empty")}</p>`;
+  const ids = (run) => (currentMode() === "simple" ? "" : jobIds(run));
   return html`<ul class="run-list">
     ${runs.map((run) => html`<li key=${run.id}>
       <button type="button" data-help-exempt="data-row" aria-current=${run.id === selected ? "true" : null} onClick=${() => onSelect(run.id)}>
-        <span class="run-title">${run.workflow_id} <span class="muted">· ${run.project_name}</span></span>
-        <${StatusChip} status=${run.status} labels="run" />
-        <span class="muted small">${fmtDate(run.created_at)}${run.bundle ? " · " + run.bundle : ""}</span>
+        <span class="run-title">${jobTitle(run)}${run.project_name ? html` <span class="muted">· ${run.project_name}</span>` : ""}</span>
+        <${StatusChip} ...${jobChip(run)} />
+        <span class="muted small">${[fmtDate(run.created_at), ids(run)].filter(Boolean).join(" · ")}</span>
       </button>
     </li>`)}
   </ul>`;

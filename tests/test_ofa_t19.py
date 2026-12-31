@@ -917,17 +917,17 @@ def test_what_follows_a_job_of_a_model_goes_back_to_its_office(office, mode):
 @pytest.mark.parametrize("mode", ["simple", "advanced"])
 def test_the_jobs_of_an_office_are_listed_by_name(mode):
     runs = [{"id": "r1", "workflow_id": "draft", "bundle": "bakery__menu", "project_name": "Panadería Luz", "status": "waiting_human", "created_at": "2026-12-28T10:00:00Z",
-             "display_name": "Panadería Luz · Menú", "app_step_working": True},
-            {"id": "r2", "workflow_id": "price_list", "bundle": "bakery__menu", "project_name": "Panadería Luz", "status": "waiting_human", "created_at": "2026-12-28T10:00:00Z"}]
+             "display_name": "Panadería Luz · Menú", "job_state": "working"},
+            {"id": "r2", "workflow_id": "price_list", "bundle": "bakery__menu", "project_name": "Panadería Luz", "status": "waiting_human", "created_at": "2026-12-28T10:00:00Z", "job_state": "decision"}]
     out = kit(f"""
       await open(2, "#new/office/bakery", {{ mode: {json.dumps(mode)} }});
-      const {{ statusInfo }} = await import({json.dumps((JS / "text.js").as_uri())});
       await send(t("new_session.starter.continue") || ""); await pause();
       await waitUntil(() => allByClass("ns-run").length > 0, 5000, "the jobs: " + said().join(" | "));
-      console.log(JSON.stringify({{ rows: allByClass("ns-run").map(words), working: statusInfo("running").label }}));
+      console.log(JSON.stringify({{ rows: allByClass("ns-run").map(words) }}));
     """.replace('await send(t("new_session.starter.continue") || ""); await pause();', 'await send("/continuar");'), runs=runs)
     first, second = out["rows"]
-    assert first.startswith("Panadería Luz · Menú") and out["working"] in first and second.startswith("Price list")
+    assert first.startswith("Panadería Luz · Menú") and "Trabajando" in first
+    assert second.startswith("Bakery · Menu") and "Espera tu decisión" in second       # UX-T39: without its name, the package says the place
     assert ("bakery__menu" in first and "price_list" in second) is (mode == "advanced")
 
 
