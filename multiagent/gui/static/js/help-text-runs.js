@@ -507,8 +507,13 @@ export const HELP = {
   },
   "thread.office_copy": {
     "title": "Copy the text",
-    "hint": "Copy the title and the text to paste them elsewhere.",
-    "more": ["It copies plain text, whole.", "If the browser does not allow it, select the text and copy it yourself."]
+    "hint": "Copy the text to paste it elsewhere.",
+    "more": ["It copies plain text, whole, as it was written.", "The title is copied only if the text says it, and the notes of the app never are.", "If the browser does not allow it, select the text and copy it yourself."]
+  },
+  "thread.office_notes": {
+    "title": "Notes from the app",
+    "hint": "Show or hide what the app said apart from the text.",
+    "more": ["They are doubts, advice or warnings, and they are not copied with the text.", "The app does not get them again when you ask for a change."]
   },
   "thread.office_link": {
     "title": "Where to fix it",

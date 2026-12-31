@@ -65,7 +65,8 @@ SERVER_JS = r"""
         if (text || (now?.reason === "execute_step" && now.step_id === step && now.attempt === n)) wait(at, "execute_step", n, step);
         if (!text) return;
         entries.push({ seq: at + 2, kind: "step", text: step + " completed", step_id: step, step_title: "A draft",
-          area_title: s.office ? s.area : null, actor_label: text.model, attempt: n, status: "completed", executor: { kind: text.kind || "human", provider: text.provider, model: text.model } });
+          area_title: s.office ? s.area : null, actor_label: text.model, attempt: n, status: "completed", executor: { kind: text.kind || "human", provider: text.provider, model: text.model },
+          ...(text.app_notes ? { app_notes: text.app_notes, app_notes_raw: text.app_notes_raw } : {}) });
         if (s.pause) wait(at + 3, "review", n, step);
       };
       s.past.forEach((item, at) => part((at + 1) * 10, item.step_id, 1, item));
@@ -482,7 +483,7 @@ def test_using_the_text_approves_offers_copy_and_the_box_asks_the_same_office_ag
       done({ text, posts, focus, placeholder, copied, note, hash: location.hash, draft: consumeFollowUpDraft(), again: consumeFollowUpDraft(), launched: urls().filter((url) => url.endsWith("app-step")).length });
     """, server={"reason": "review", "texts": [TEXT], "app": {**WORKING, "state": "delivered"}})
     assert out["posts"] == [["runs/run-1/approve", {}]] and out["text"] == 1 and out["focus"] == "Copiar texto"
-    assert out["copied"] == ["Punto de acceso\n\nEs un aparato que reparte internet sin cables."]
+    assert out["copied"] == ["Es un aparato que reparte internet sin cables."]
     assert out["placeholder"] == "Responde o pide otra cosa" and "misma oficina" in out["note"] and out["hash"] == "#new/office/equipo-web"
     assert out["draft"] == {"fromRunId": "run-1", "projectName": "Pilot", "followUpText": "Ahora uno sobre la contraseña",
                             "officeId": "equipo-web", "officeArea": "redaccion-clara"} and out["again"] is None
@@ -721,7 +722,7 @@ def test_the_end_of_a_run_is_its_last_step_and_no_earlier_text():
     assert "Esperando tu" not in other["text"]                                              # a review that was decided is not a card any more
     same = page(r"""await show(); await has("Copiar texto"); press("Copiar texto"); await has("Copiado"); done({ copied, text: read() });""",
                 server={"past": past, "step": "publish", "status": "completed", "texts": [{**TEXT, "title": "Otro", "content": "El segundo."}]})
-    assert same["copied"] == ["Otro\n\nEl segundo."] and "Es un aparato que reparte" in same["text"]
+    assert same["copied"] == ["El segundo."] and "Es un aparato que reparte" in same["text"]
 
 
 @needs_node
@@ -923,7 +924,7 @@ def test_the_text_of_before_can_be_used_when_the_app_cannot_change_it(language, 
     """.replace("__USE__", json.dumps(use)).replace("__COPY__", json.dumps(copy)), language=language,
         server={**ONE_CHANGE, "app": {**FAILED, "attempt": 2, "reason": "limit_reached"}})
     assert out["first"] == [out["before"][1]] and out["before"][3:5] == [use, copy] and len(out["before"]) == 6         # trying again is still the main one
-    assert out["copied"] == ["Punto de acceso\n\nEs un aparato que reparte internet sin cables."]
+    assert out["copied"] == ["Es un aparato que reparte internet sin cables."]
     assert [url for url, _ in out["posts"]] == ["runs/run-1/human-submit"]
     sent = out["posts"][0][1]
     assert json.loads(sent["raw_response"]) == {"title": TEXT["title"], "content": TEXT["content"]}
@@ -1185,7 +1186,7 @@ try {
       wide: [...document.querySelectorAll("#root *")].filter(seen).filter((el) => !el.closest(".sr-only") && el.getBoundingClientRect().right > innerWidth + 0.5).map((el) => el.className || el.localName),
       box: Math.abs(innerHeight - composer.bottom) < 40, text: document.getElementById("root").innerText }; })()`;
   const cases = [], out = {}, cfg = __CFG__;
-  for (const [width, scheme] of [[1280, "light"], [375, "light"], [375, "dark"]]) for (const help of ["off", "on"]) for (const [name, item] of Object.entries(cfg)) {
+  for (const [width, scheme] of [[1280, "light"], [390, "light"], [375, "light"], [375, "dark"]]) for (const help of ["off", "on"]) for (const [name, item] of Object.entries(cfg)) {
     await send("Emulation.setDeviceMetricsOverride", { width, height: 812, deviceScaleFactor: 1, mobile: width < 600 });
     await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: scheme }] });
     await evaluate(`window.show(${JSON.stringify(item.server)}, "es", "${help}")`); await said(item.until);
@@ -1225,6 +1226,8 @@ CASES = {
     "versions": {"server": {"reason": "review", "attempt": 2, "texts": [LONG, {**LONG, "content": "Reparte internet sin cables."}], "changes": ["Hazlo más corto, en una sola frase"],
                             "app": {**WORKING, "attempt": 2, "state": "delivered"}}, "until": "Usar este texto"},
     "done": {"server": {"status": "completed", "texts": [LONG]}, "until": "Copiar texto"},
+    "notes": {"server": {"status": "completed", "texts": [{**LONG, "app_notes": {"items": ["Check the date. " * 15, "https://example.org/" + "a" * 120], "omitted": 1, "withheld": 2}}]},
+              "until": "Notas de Codex", "press": "Notas de Codex", "then": "Check the date."},
     "cancel": {"server": {"app": WORKING}, "until": "está preparando tu texto", "press": "Cancelar", "then": "Seguir esperando"},
     "cancel_change": {"server": {"attempt": 2, "texts": [LONG], "changes": ["Hazlo más corto"], "app": {**WORKING, "attempt": 2}}, "until": "está preparando tu texto",
                       "press": "Cancelar", "then": "ya no podrás usar las versiones anteriores"},
@@ -1271,10 +1274,12 @@ def test_in_edge_it_fits_works_with_the_keyboard_and_says_when_it_ends(tmp_path)
         server.server_close()
     assert done.returncode == 0, done.stderr
     out = json.loads(done.stdout)
-    assert out["problems"] == [] and len(out["cases"]) == 6 * len(CASES)
+    assert out["problems"] == [] and len(out["cases"]) == 8 * len(CASES)
     for case in out["cases"]:
         where = (case["name"], case["width"], case["scheme"], case["help"])
         assert case["overflow"] <= 0 and case["wide"] == [] and case["small"] == [] and case["targets"] >= 2 and case["box"], (where, case)
+        if case["name"] == "notes" and case["width"] == 390:
+            assert "Check the date." in case["text"] and "1 nota no cabe aquí." in case["text"] and "2 notas no se muestran" in case["text"]
         if case["name"] == "hand":                                                    # the usual form keeps its own words
             continue
         for code in ("write_draft", "app:codex", "codex_cli", "execute_step", "limit_reached", "undefined", "null", "thread.office"):

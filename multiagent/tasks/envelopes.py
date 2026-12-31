@@ -586,6 +586,27 @@ def _split_item(text: str, chars: int) -> tuple[str, str] | None:
     return first, second
 
 
+def _cut_note(text: str, chars: int) -> list[str] | None:
+    """A risk of any length, in as many pieces as it takes (OFA-T29); ``None`` when one word alone is over the limit.
+
+    Each piece ends at a mark of its second half or, with none there, between two words, and the ones after the first
+    start with :data:`SPLIT_PREFIX`. A risk is a note for a person, so an odd cut costs less than the whole result.
+    """
+    pieces: list[str] = []
+    while True:
+        prefix = SPLIT_PREFIX if pieces else ""
+        room = chars - len(prefix)
+        if len(text) <= room:
+            return [*pieces, prefix + text]
+        cut = max(text.rfind(mark, 0, room + 1) for mark in SPLIT_MARKS) + 1
+        if cut <= room // 2:
+            cut = text.rfind(" ", 0, room + 1)
+        if cut < 1:
+            return None
+        pieces.append(prefix + text[:cut].rstrip())
+        text = text[cut:].lstrip()
+
+
 def text_after(content: str, piece: str) -> str:
     """What the next entry of a list adds to the text that the entries before it make, with what goes between them."""
     if piece.startswith(JOIN_PREFIX):
@@ -629,6 +650,7 @@ def split_overlong_texts(result: Any) -> tuple[Any, list[str]]:
 
     Only the length is repaired and no word changes: an item over its limit is cut in two at its last ``"; "``,
     ``". "`` or ``", "`` that leaves both pieces within the limit, and the second piece starts with ``"(cont.) "``.
+    An entry of ``risks`` with no such mark, or too long for two pieces, is cut between words instead (:func:`_cut_note`).
     A list that then has too many items gets neighbours joined until it fits (:func:`_join_items`, OFA-T23). A list is
     left as it was when one of its long items has no such mark, when an item is not text, or when the items do not fit
     even joined. A list within its limits, ``summary``, ``patch`` and every other field are never touched, and the
@@ -645,24 +667,25 @@ def split_overlong_texts(result: Any) -> tuple[Any, list[str]]:
         if not isinstance(items, list) or not all(isinstance(item, str) for item in items):
             continue
         pieces: list[str] | None = []
-        split_at: list[int] = []
+        split_at: list[tuple[int, str]] = []
         for index, item in enumerate(items):
             text = item.strip()
             if len(text) <= chars:
                 pieces.append(item)
                 continue
-            split = _split_item(text, chars)
+            split = _split_item(text, chars) or (_cut_note(text, chars) if field == "risks" else None)
             if split is None:
                 break
             pieces.extend(split)
-            split_at.append(index)
+            split_at.append((index, "two" if len(split) == 2 else str(len(split))))
         else:
             count = len(pieces)
             if count > most:
                 pieces = _join_items([piece.strip() for piece in pieces], most, chars)
             if pieces and (split_at or count > most):
                 repaired[field] = pieces
-                notes.extend(f"{field}[{index}] split in two by the framework, wording unchanged" for index in split_at)
+                notes.extend(f"{field}[{index}] split in {parts} by the framework, wording unchanged"
+                             for index, parts in split_at)
                 if count > most:
                     notes.append(f"{field}: {count} entries joined into {most} by the framework, wording unchanged")
     return (repaired, notes) if notes else (result, [])

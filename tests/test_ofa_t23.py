@@ -21,6 +21,7 @@ from multiagent.tasks.envelopes import (
 )
 from test_executor_services import RESULT, claude_out, codex_out
 from test_ofa_t15 import PROPOSAL, approved, post, waiting, world  # noqa: F401 - shared app doubles
+from test_ofa_t19a import needs_node, run_node
 from test_ofa_t21 import real, step_status  # noqa: F401 - the real launch path with simulated programs
 
 MARK_ALONE = re.compile(r"[-*•+]|\d{1,3}[.)]|\(cont\.\)")
@@ -191,9 +192,9 @@ def test_an_app_that_used_21_entries_delivers_its_text(real, executor_id, progra
     assert JOINED.format(21) in seen[0]["notes"]
 
 
-# -- a title that comes twice
+# -- a title that comes twice: the text keeps it, and only the page leaves it out (OFA-T29)
 
-@pytest.mark.parametrize("summary,entries,text", [
+TWICE = [      # the summary, the entries and what the page draws
     ("Message for families", ["Message for families", "Hello."], "Hello."),
     ("Message for families", ["Message for families\n\nHello.\n\nBye."], "Hello.\n\nBye."),
     ("Message for families", ["message  for FAMILIES:\nHello."], "Hello."),
@@ -205,16 +206,9 @@ def test_an_app_that_used_21_entries_delivers_its_text(real, executor_id, progra
     ("Message for families", ["Message for families", "- one\n- two"], "- one\n- two"),
     ("Message for families", ["Message for families\n\n  - one\n  - two"], "  - one\n  - two"),
     ("Sale", ["Sale", "Sale", "Now."], "Sale\n\nNow."),                                 # only the first line goes
-    ("Sale\nI wrote it in two languages.", ["Sale", "Now."], "I wrote it in two languages.\n\nNow."),
     ("Sale\nSale\nNow, only today.", ["Sale", "Now, only today."], "Now, only today."),    # nothing comes twice
-], ids=["entry", "same_entry", "case_spaces_colon", "heading", "bold", "heading_and_bold", "heading_and_line", "marks_in_the_title", "list_after",
-        "indented_after", "once", "after_what_the_app_said", "summary_with_all"])
-def test_a_title_repeated_in_the_first_line_is_shown_once(summary, entries, text):
-    title, content = _answer({"summary": summary, "decisions": entries})
-    assert (title, content) == (summary.split("\n")[0], text)
-
-
-@pytest.mark.parametrize("title,entries", [
+]
+ONCE = [
     ("Sale", ["Sale of chairs", "Now."]),
     ("Sale", ["The sale", "Now."]),
     ("Sale", ["Sale!", "Now."]),
@@ -231,9 +225,26 @@ def test_a_title_repeated_in_the_first_line_is_shown_once(summary, entries, text
     ("Day | Work", ["Day | Work\n--- | ---\nMonday | Art"]),
     ("my__sale__now", ["mysalenow", "Now."]),
     ("C", ["C #", "Now."]),
-])
-def test_a_first_line_that_is_not_just_the_title_stays(title, entries):
-    assert _answer({"summary": title, "decisions": entries}) == (title, document(entries))
+]
+
+
+@pytest.mark.parametrize("summary,entries", [row[:2] for row in TWICE] + ONCE)
+def test_the_text_is_saved_as_the_app_wrote_it(summary, entries):
+    assert _answer({"summary": summary, "decisions": entries}) == (summary.split("\n")[0], document(entries))
+
+
+def test_what_the_app_adds_after_the_title_is_not_lost():
+    assert _answer({"summary": "Sale\nI wrote it in two languages.", "decisions": ["Sale", "Now."]}) == (
+        "Sale", "I wrote it in two languages.\n\nSale\n\nNow.")
+
+
+@needs_node
+def test_the_page_draws_a_repeated_title_once_and_never_breaks_the_text():
+    rows = ([[document(entries), summary.split("\n")[0], text] for summary, entries, text in TWICE]
+            + [[document(entries), title, document(entries)] for title, entries in ONCE] + [["One.\n\nTwo.", "", "One.\n\nTwo."]])
+    script = "const { shownContent } = await import(__MODEL__); const rows = " + json.dumps(rows) + """;
+      console.log(JSON.stringify({ drawn: rows.map(([content, title]) => shownContent(content, title)) }));"""
+    assert run_node(script)["drawn"] == [row[2] for row in rows]
 
 
 def test_a_title_that_was_cut_drops_nothing():
@@ -241,14 +252,14 @@ def test_a_title_that_was_cut_drops_nothing():
     cut = whole[:120].rsplit(" ", 1)[0]
     for first in (whole.strip(), cut):
         assert _answer({"summary": whole, "decisions": [first, "Hello."]}) == (cut, first + "\n\nHello.")
-    assert _answer({"summary": "T" * 120, "decisions": ["T" * 120, "Hello."]}) == ("T" * 120, "Hello.")
+    assert _answer({"summary": "T" * 120, "decisions": ["T" * 120, "Hello."]}) == ("T" * 120, "T" * 120 + "\n\nHello.")
 
 
-def test_an_app_that_repeats_the_title_delivers_it_once(world):
+def test_an_app_that_repeats_the_title_preserves_the_document(world):
     world.answer.update(summary="Message for families", decisions=["**Message for families**", "Hello."])
     run_id = waiting(world)
     assert approved(world, run_id, {"executor_id": "antigravity_cli"})[0].json()["reason"] == ""
-    assert world.services.runs.get(run_id)["artifacts"][-1]["data"] == {"title": "Message for families", "content": "Hello."}
+    assert world.services.runs.get(run_id)["artifacts"][-1]["data"] == {"title": "Message for families", "content": "**Message for families**\n\nHello."}
 
 
 # -- what the app is told

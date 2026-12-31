@@ -317,7 +317,7 @@ WEEK = {"title": "Menú de la semana", "menu": "Lunes: sopa.\nMartes: lentejas."
 ANSWER = {"reply": "Hola, Ana.\n\nAbrimos a las nueve."}
 UNNAMED = {"title": None, "body": "Hoy cerramos a las dos."}
 DRAWN = [
-    (WEEK, MENU, "Menú de la semana Lunes: sopa. Martes: lentejas.", "Menú de la semana\n\nLunes: sopa.\nMartes: lentejas."),
+    (WEEK, MENU, "Menú de la semana Lunes: sopa. Martes: lentejas.", "Lunes: sopa.\nMartes: lentejas."),
     (ANSWER, REPLY, "Hola, Ana. Abrimos a las nueve.", ANSWER["reply"]),
     (UNNAMED, NOTICE, "Hoy cerramos a las dos.", UNNAMED["body"]),                         # a title that the contract lets out
 ]

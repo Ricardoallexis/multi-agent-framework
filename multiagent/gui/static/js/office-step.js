@@ -330,6 +330,21 @@ function Elapsed({ since }) {
 const Said = ({ who, children, className = "" }) => html`<div class=${"thread-card thread-msg thread-msg-agent " + className}>
   <div class="thread-card-head"><strong>${who}</strong></div>${children}</div>`;
 
+// OFA-T29: what the app said apart from its text, folded under it. The server says how many notes it left out, and why.
+function AppNotes({ item }) {
+  const [open, setOpen] = useState(false);
+  const notes = item.appNotes;
+  if (!notes) return null;
+  const left = (name, count) => count > 0 && html`<p class="muted">${t("thread.office.app_notes_" + name + (count === 1 ? "_one" : ""), { count })}</p>`;
+  const scope = String(item.entry.seq);     // one for each version on the page
+  return html`<div class="office-step-actions">
+      <button type="button" class="btn secondary" aria-expanded=${open ? "true" : "false"} ...${helpFor("thread.office_notes", { scope })}
+        onClick=${() => setOpen(!open)}>${t("thread.office.app_notes", { app: appName(appIdOf(item.entry.executor)) })}</button>
+      <${Help} topic="thread.office_notes" compact=${true} scope=${scope} /></div>
+    ${open && html`<div>${notes.items.map((note, index) => html`<p key=${index}>${note}</p>`)}
+      ${left("omitted", notes.omitted)}${left("withheld", notes.withheld)}</div>`}`;
+}
+
 function ChatItem({ item }) {
   if (item.type === "handover") return html`<li class="thread-card thread-msg thread-msg-agent">
     <div class="thread-card-head"><strong>${t("thread.office.coordinator")}</strong></div>
@@ -341,7 +356,8 @@ function ChatItem({ item }) {
       ${isExample(item.entry.executor) && html`<span class="badge mock office-step-example">${t("thread.office.example")}</span>`}
       ${item.version > 0 && html`<span class="muted small">${t("thread.office.version", { count: item.version })}</span>`}</div>
     ${item.title && html`<p class="office-step-title">${item.title}</p>`}
-    <p class="office-step-content">${item.content}</p></li>`;
+    <p class="office-step-content">${item.shown}</p>
+    <${AppNotes} item=${item} /></li>`;
 }
 
 // What only a screen reader hears: that the app works and that it finished. The clock and the buttons stay out of it.

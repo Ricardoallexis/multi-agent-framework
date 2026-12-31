@@ -751,8 +751,13 @@ export default {
   },
   "help.thread.office_copy": {
     "title": "Copiar el texto",
-    "hint": "Copia el título y el texto para pegarlos en otro lugar.",
-    "more": ["Copia el texto completo, sin formato.", "Si el navegador no lo permite, selecciona el texto y cópialo tú."]
+    "hint": "Copia el texto para pegarlo en otro lugar.",
+    "more": ["Copia el texto completo, sin formato y como se escribió.", "El título se copia solo si el texto lo dice, y las notas de la app nunca se copian.", "Si el navegador no lo permite, selecciona el texto y cópialo tú."]
+  },
+  "help.thread.office_notes": {
+    "title": "Notas de la app",
+    "hint": "Muestra u oculta lo que la app dijo aparte del texto.",
+    "more": ["Son dudas, consejos o avisos, y no se copian con el texto.", "La app no las recibe de nuevo cuando pides un cambio."]
   },
   "help.thread.office_link": {
     "title": "Dónde arreglarlo",

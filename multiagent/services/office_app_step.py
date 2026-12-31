@@ -20,8 +20,9 @@ from ..document_trust import Provenance, wrap_untrusted
 from ..documents import DOCUMENT_KEY, _resolve_schema
 from ..prompts import PromptManager
 from ..secret_gate import scan_text
-from ..tasks.envelopes import _LIST_LINE, text_after
+from ..tasks.envelopes import JOIN_PREFIX, SPLIT_PREFIX, text_after
 from .app_draft import AppDraftServices, Click, folder_reason
+from .attempts import _human_submissions
 from .errors import ServiceError
 from .office_draft import _join_continuations
 
@@ -36,20 +37,20 @@ TIMEOUT_SECONDS = 300
 STATUS_MAX = 256
 _HEADING = re.compile(r"#{1,6} (.*?)(?: #+)?")
 _BOLD = re.compile(r"(?<!\w)(\*\*|__)(?=\S)(.+?)(?<=\S)\1(?!\w)")
-_UNDERLINE = re.compile(r"(?=.*[=-])[\s|:=-]+")    # makes a heading, or the first row of a table, of the line above
 
 _active_lock = Lock()
 _active: set[tuple[int, str]] = set()
 
 # It shares OBJECTIVE_MAX with the instructions of the area: a longer text here leaves out areas that fit today.
 _TITLED = "Put only the document title in summary (at most 120 characters) and the complete text in decisions, in order: "
-_FORMAT = ("This output format replaces any requested earlier. Return a task result. " + _TITLED +
-           "at most 20 entries of up to 300 characters, each with one or more whole paragraphs or list lines and the "
-           "line breaks between them. Cut a longer paragraph between two words and start each entry that continues it with '+ '; "
-           "start no other entry with '+ ' or an indented line. No JSON or empty entries. "
+_FORMAT = ("This format replaces any earlier one. Return a task result. " + _TITLED +
+           "at most 20 entries of up to 300 characters, whole paragraphs or list lines with their line breaks. "
+           "Cut a longer paragraph between two words; only entries that continue it start with '+ ', none with an indented line. "
+           "No JSON or empty entries. "
            "PERSON_INPUTS and REVISION_FEEDBACK decide what to write: kind of text, length, languages and their own [fields]. "
            "The area's usual deliverables apply only where they do not say. "
-           "OFFICE_PURPOSE says what the office does; for a fact still missing use a clear [placeholder], never invent it. "
+           "Write nothing else: doubts, advice, warnings and extra versions go in risks, cut the same way. "
+           "OFFICE_PURPOSE says what the office does. Never invent a fact: use a [placeholder]. "
            "If a file or page you need is not in previous_chat, say so; do not judge it. "
            "If you cannot write the text, set verdict to 'blocked' and put what is missing in decisions. "
            "If it cannot fit, return summary 'answer_too_long'. "
@@ -125,19 +126,10 @@ def _plain(line: str) -> str:
     return re.sub(r" ?[:.]$", "", _BOLD.sub(r"\2", heading[1] if heading else line)).casefold()
 
 
-def _without_title(content: str, title: str) -> str:
-    """The text without the title that some apps write again as its first line. Only that line goes, and only if it says
-    just the title and more text follows; a list, a table or an underlined heading would break without its first line."""
-    first, _, after = content.partition("\n")
-    if (_plain(first) != _plain(title) or not after.strip() or _LIST_LINE.match(first) or first.startswith("|")
-            or not _HEADING.fullmatch(first.strip()) and _UNDERLINE.fullmatch(after.split("\n", 1)[0])):
-        return content
-    return re.sub(r"\A(?:[^\S\n]*\n)+", "", after)
-
-
-def _answer(result: Any, *, titled: bool = True) -> tuple[str, str] | str:
+def _answer(result: Any, *, titled: bool = True, notes_out: list[str] | None = None) -> tuple[str, str] | str:
     """The title and the text that an app delivered, or the reason why there is none. ``titled`` is false when the contract
-    has no field for a title: then it is empty, and the text is never cut to look for one."""
+    has no field for a title: then it is empty, and the text is never cut to look for one. What the app wrote in the summary
+    and is in neither of them goes to ``notes_out``."""
     if not isinstance(result, Mapping):
         return "invalid_output"
     summary, pieces = result.get("summary"), result.get("decisions")
@@ -165,15 +157,77 @@ def _answer(result: Any, *, titled: bool = True) -> tuple[str, str] | str:
         return "invalid_output"
     if len(content) > ANSWER_MAX:
         return "answer_too_long"
-    written = " ".join(content.split())          # read before the title leaves the text: the summary may repeat both
+    written = " ".join(content.split())
+    # A line that the contract has no place for, or a title too long for it, may be all that the app says of its text.
+    alone = not titled and not after and first.strip(" '\"`*.:").casefold() != _NO_TITLE
+    if notes_out is not None and (alone or len(title) > TITLE_MAX) and " ".join(first.split()) not in written:
+        notes_out.append(first)
     if len(title) > TITLE_MAX:
-        title = title[:TITLE_MAX].rsplit(" ", 1)[0]          # the whole one stays in the text, if the app wrote it there
-    elif title:
-        content = _without_title(content, title)
+        title = title[:TITLE_MAX].rsplit(" ", 1)[0]          # whole in the text, if the app wrote it there, or else in a note
     if rest and " ".join(rest.split()) not in written:
         # Without a title the first line comes with the rest: it goes alone when the text already says what follows it.
         content = (first if not titled and " ".join(after.split()) in written else rest) + "\n\n" + content
     return title, content
+
+
+# What the app said apart from its text, in the notes of its submission: a first line that only the program writes and one "- " line
+# for each note. It is plain text because the history of the run shows that field as it is.
+_NOTES_ROOM = 3600         # of the 4000 of the field: under them goes who chose an earlier version again
+_NOTES_HEAD = re.compile(r"Notes from the app(?: \((\d+) did not fit, (\d+) withheld\))?:")
+
+
+def _notes_text(notes: list[str], omitted: int, withheld: int) -> str:
+    left_out = f" ({omitted} did not fit, {withheld} withheld)" if omitted or withheld else ""
+    return "\n".join([f"Notes from the app{left_out}:", *("- " + note.replace("\n", "\n  ") for note in notes)])
+
+
+def _whole_notes(risks: Any) -> list[str]:
+    """The notes as the app thought them. A long one comes cut, by the program or by the app: half a note is no note."""
+    pieces = [piece.strip() for piece in risks or [] if piece.strip()]
+    notes: list[str] = []
+    for piece in pieces:
+        if notes and piece.startswith(SPLIT_PREFIX):
+            notes[-1] += " " + piece[len(SPLIT_PREFIX):]
+        elif notes and piece.startswith(JOIN_PREFIX) and not pieces[0].startswith(JOIN_PREFIX):      # else they are its bullets
+            notes[-1] += text_after(notes[-1], piece)
+        else:
+            notes.append(piece)
+    return notes
+
+
+def _app_notes(notes: list[str]) -> str:
+    """The notes to save, always whole. One that looks like a secret or does not fit is left out, and counted: nothing goes
+    missing without a word."""
+    kept: list[str] = []
+    omitted = withheld = 0
+    for note in notes:
+        if scan_text("\n".join([*kept, note])):          # with the ones before: a name in one and its value in the next
+            withheld += 1
+        elif len(_notes_text([*kept, note], len(notes), len(notes))) > _NOTES_ROOM:
+            omitted += 1
+        else:
+            kept.append(note)
+    return _notes_text(kept, omitted, withheld) if notes else ""
+
+
+def read_app_notes(value: str) -> tuple[dict[str, Any], str] | None:
+    """The notes of the app in the notes of a submission, and the same as they are saved, for a version that is chosen again.
+    ``None``: there are none. Who chose a version is told under them and is never one of them. This is the only reader."""
+    head, *lines = value.split("\n")
+    found = _NOTES_HEAD.fullmatch(head)
+    if found is None:
+        return None
+    items: list[str] = []
+    for line in lines:
+        if line.startswith("- "):
+            items.append(line[2:])
+        elif items and line.startswith("  "):
+            items[-1] += "\n" + line[2:]
+        else:
+            break
+    safe = [item for item in items if not scan_text(item)]
+    omitted, withheld = int(found[1] or 0), int(found[2] or 0) + len(items) - len(safe)
+    return {"items": safe, "omitted": omitted, "withheld": withheld}, _notes_text(safe, omitted, withheld)
 
 
 def _purpose(office: Mapping[str, Any], room: int) -> str:
@@ -342,6 +396,21 @@ class OfficeAppStepServices:
                 found[place] = fields
         return found
 
+    def app_notes(self, run: Mapping[str, Any]) -> dict[tuple[str, int], tuple[dict[str, Any], str]]:
+        """What the apps said apart from their texts, by step and attempt, as ``read_app_notes`` gives it. It comes from the
+        saved submissions, so it is there after the program starts again, and with the runtime that ``result_fields`` uses."""
+        bundle = run.get("bundle")
+        if not isinstance(bundle, str) or self._services.offices.office_of(bundle) is None:
+            return {}
+        runtime = self._services.runs._bundle_runtimes.get(bundle)
+        found: dict[tuple[str, int], tuple[dict[str, Any], str]] = {}
+        for step_id in {item["step_id"] for item in run.get("artifacts") or []} if runtime is not None else ():
+            for attempt, saved in _human_submissions(runtime.store, run["id"], step_id).items():
+                read = read_app_notes(saved["notes"] or "") if str(saved["provider"]).startswith("app:") else None
+                if read is not None:
+                    found[(step_id, attempt)] = read
+        return found
+
     async def run(self, run_id: str, *, executor_id: str, model: str | None, click: Click,
                   accept_quota_warning: bool = False, effort: str | None = None) -> dict[str, Any]:
         services = self._services
@@ -435,7 +504,8 @@ class OfficeAppStepServices:
                                limit=outcome.get("limit"))
                 return _held(outcome["reason"], executor_id, selected,
                              **({"limit": outcome["limit"]} if "limit" in outcome else {}), **said)
-            parsed = _answer(outcome["result"], titled=bool(fields["title"]))
+            extra_notes: list[str] = []
+            parsed = _answer(outcome["result"], titled=bool(fields["title"]), notes_out=extra_notes)
             if isinstance(parsed, str):
                 self._remember(run_id, state="failed", reason=parsed, model=selected)
                 return _held(parsed, executor_id, selected, **said)
@@ -459,7 +529,8 @@ class OfficeAppStepServices:
             try:
                 services.runs.human_submit(run_id, HumanStepSubmission(
                     raw_response=raw, provider=f"app:{executor_id}", model=selected or "",
-                    prompt_used=next_step["prompt"]))
+                    prompt_used=next_step["prompt"],
+                    notes=_app_notes(extra_notes + _whole_notes(outcome["result"].get("risks")))))
             except ServiceError as exc:
                 reason = "run_changed" if exc.code == "invalid_state" else "invalid_output"
                 self._remember(run_id, state="failed", reason=reason)

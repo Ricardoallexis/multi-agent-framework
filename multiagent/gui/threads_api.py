@@ -189,6 +189,10 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
     entries: list[dict[str, Any]] = []
     latest_wait: dict[str, Any] | None = None
     current_model: dict[str, dict[str, Any]] = {}
+    # OFA-T29: what an app said apart from its text. Read only when this look has a text to give.
+    office_step = getattr(services, "office_app_step", None)
+    app_notes = (office_step.app_notes(run) if office_step is not None
+                 and any(event["seq"] > after and event["event_type"] == "step_completed" for event in events) else {})
     for event in events:
         seq, ts, kind = event["seq"], event["ts"], event["event_type"]
         payload = event.get("payload") or {}
@@ -257,6 +261,9 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
                      "error": (payload.get("error") or run.get("error") or "") if status == "failed" else ""}
         if entry is not None:
             entries.append({"seq": seq, "ts": ts, **_clean(entry)})
+            if entry["kind"] == "step" and (step_id, payload.get("attempt")) in app_notes:
+                notes, saved = app_notes[(step_id, payload["attempt"])]
+                entries[-1].update(app_notes=notes, app_notes_raw=saved)     # after _clean, which would cut them
             if entry["kind"] == "waiting":
                 latest_wait = entries[-1]
     if run["status"] == "waiting_human":

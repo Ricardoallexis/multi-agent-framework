@@ -50,6 +50,23 @@ export function knownApp({ server, record, entries, wanted = "" }) {
 }
 
 const keyOf = (item) => (item.step_id || "") + "|" + (item.attempt ?? "");
+// OFA-T29: some apps write the title again as the first line of the text. The saved text keeps it and it is copied with it; only the drawing
+// leaves it out, so it is not read twice. Only that line goes, and only if it says just the title and more text follows: a list, a table or
+// an underlined heading would break without its first line.
+const HEADING = /^#{1,6} (.*?)(?: #+)?$/;
+const plainTitle = (line) => {     // as it reads: no heading or bold marks, whatever its case, its spaces and a final colon or full stop
+  const compact = line.trim().replace(/\s+/g, " ");
+  return (compact.match(HEADING)?.[1] ?? compact).replace(/(^|\W)(\*\*|__)(\S(?:.*?\S)?)\2(?!\w)/g, "$1$3").replace(/ ?[:.]$/, "").toLowerCase();
+};
+export function shownContent(content, title) {
+  const cut = title ? content.indexOf("\n") : -1;
+  if (cut < 0) return content;
+  const first = content.slice(0, cut), after = content.slice(cut + 1);
+  const underlined = !HEADING.test(first.trim()) && /^(?=.*[=-])[\s|:=-]+$/.test(after.split("\n", 1)[0]);
+  if (plainTitle(first) !== plainTitle(title) || !after.trim() || underlined || first.startsWith("|") || /^\s*(?:[-*•]|\d{1,3}[.)])\s/.test(first)) return content;
+  return after.replace(/^(?:[^\S\n]*\n)+/, "");
+}
+
 // A result that is a text, with a title or without one. Which field is which is said by the server (`text_fields`, from the contract) and
 // never guessed here; exactly `title` and `content` needs nobody to say it. Any other shape is reviewed in the usual card, which shows every field.
 const isPlain = (data) => Object.keys(data).length === 2 && typeof data.title === "string" && typeof data.content === "string";
@@ -129,7 +146,8 @@ export function chatItems(entries, view) {
     } else if (entry.kind === "step" && text) {
       const version = (seen.get(entry.step_id) || 0) + 1;
       seen.set(entry.step_id, version);
-      items.push({ type: "text", key, entry, title: text.title, content: text.content, data: text.data, version: many.get(entry.step_id) > 1 ? version : 0 });
+      items.push({ type: "text", key, entry, title: text.title, content: text.content, shown: shownContent(text.content, text.title),
+        appNotes: entry.app_notes || null, data: text.data, version: many.get(entry.step_id) > 1 ? version : 0 });
     } else if (entry.kind === "waiting" && (entry.reason === "execute_step" || (TEXT_REVIEWS.includes(entry.reason) && text)
       || (REVIEW_REASONS.includes(entry.reason) && !entry.decision))) continue;   // a review that was decided asks for nothing
     else if (entry.kind === "final" && entry.status === "completed" && (endsInText || !view)) continue;
@@ -140,15 +158,16 @@ export function chatItems(entries, view) {
   return items;
 }
 
-// What the person copies: the text, after its title when it has one.
-export const copyOf = ({ title, content }) => title ? title + "\n\n" + content : content;
+// What the person copies: the text as the app wrote it. The title is the name of the card, and the notes of the app are not part of it.
+export const copyOf = ({ content }) => content;
 
 // The text of before, handed in again by the person as it was, with the fields it had: it stays signed by who wrote it, and the note
-// says who chose it. A text that was pasted has no author this route may name.
+// says who chose it, under the notes that the app gave with it. A text that was pasted has no author this route may name.
 export function earlierBody({ entry, data, version }) {
   const { provider = "", model = "" } = entry.executor || {}, appId = appIdOf(entry.executor), count = version || 1;
   return { raw_response: JSON.stringify(data), provider: provider && provider !== "external_output" ? provider : "human", model: model || "",
-    notes: appId ? t("thread.office.earlier_note", { count, app: appName(appId) }) : t("thread.office.earlier_note_hand", { count }) };
+    notes: (entry.app_notes_raw ? entry.app_notes_raw + "\n" : "")
+      + (appId ? t("thread.office.earlier_note", { count, app: appName(appId) }) : t("thread.office.earlier_note_hand", { count })) };
 }
 
 export function elapsedText(ms) {
