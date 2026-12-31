@@ -2,7 +2,12 @@
 from __future__ import annotations
 
 from dataclasses import replace
+import json
+import random
 import re
+import time
+import types
+
 import pytest
 
 import multiagent.egress_guard as egress_guard
@@ -16,6 +21,7 @@ from multiagent.run_service import PersonRequired
 from multiagent.egress_guard import (
     EVENT_APPROVED, EVENT_RELEASED, EgressGuard, approval_from_pause, findings, redact,
 )
+from multiagent.secret_gate import masked_sample, scan_text
 from multiagent.workflows import WorkflowStep
 from multiagent.workflow_validation import structural_issues
 
@@ -253,3 +259,224 @@ def test_dry_run_uses_the_replaced_outgoing_prompt():
                    prompt="person@example.test", output_schema=ContentOutput,
                    before_call=lambda ctx: ctx.replace_outgoing("[REDACTED:email:1]"))
     assert fake.sent == "[REDACTED:email:1]"
+
+
+# ---------- SEC-T20: a password, a PIN or a key named in plain words, in Spanish or in English ----------
+KEY = "Zorro2026Azul"
+EASY = "casa1234"
+PIN = "4821"
+EMAIL = "person@example.test"
+LONG = "Zq7" * 14
+JWT = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJzeW50aGV0aWMifQ.FAKEsignature0123"
+
+
+def in_a_form(phrase, *, ensure_ascii=False):
+    """The phrase between two lines of a JSON text, as the steps of an office send it."""
+    return json.dumps({"text": f"Nombre: Ana\n{phrase}\nModelo: Domo"}, ensure_ascii=ensure_ascii)
+
+
+def kinds(text):
+    return [kind for _, _, kind in egress_guard.outbound_findings(text, include_entropy=True)]
+
+
+@pytest.mark.parametrize("phrase,secret", [
+    (f"password: {KEY}", KEY),
+    (f"contraseña: {KEY}", KEY),
+    (f"contrasena: {KEY}", KEY),
+    (f"CONTRASEÑA: {EASY}", EASY),
+    (f"contraseña: {EASY}", EASY),
+    (f"contraseña={EASY}", EASY),
+    ("contraseña: sencilla", "sencilla"),
+    (f"mi contraseña es {KEY}", KEY),
+    (f"mi contrasena es {EASY}", EASY),
+    (f"La contraseña es: {EASY}", EASY),
+    ("La contraseña es: sencilla", "sencilla"),
+    (f"the password is {EASY}", EASY),
+    (f"The password is: {EASY}", EASY),
+    (f"my password is {KEY}", KEY),
+    (f"Contraseña del wifi: {EASY}", EASY),
+    (f"la contraseña del wifi es {EASY}", EASY),
+    (f"La clave es la contraseña: {EASY}", EASY),
+    (f"token es clave: {KEY}", KEY),
+    (f"password: contraseña: {EASY}", EASY),
+    (f"contrasen\u0303a: {EASY}", EASY),                     # the accent typed as a mark of its own
+    (f"Contraseña del teléfono: {EASY}", EASY),
+    ("clave: Ñandú2026", "2026"),
+    (f"PIN: {PIN}", PIN),
+    (f"pin={PIN}", PIN),
+    (f"mi pin es {PIN}", PIN),
+    (f"my pin is {PIN}", PIN),
+    (f"Mi PIN es {PIN}.", PIN),
+    (f"Mi PIN es: {PIN}, no lo olvides", PIN),
+    (f'PIN: "{PIN}"', PIN),
+    (f"PIN: [{PIN}]", PIN),
+    ("PIN: 123456", "123456"),
+    (f"clave: {KEY}", KEY),
+    (f"clave={KEY}", KEY),
+    (f"mi clave es {KEY}", KEY),
+    (f"clave de API: {KEY}", KEY),
+    (f"clave de acceso: {KEY}", KEY),
+    (f"la clave de acceso es {KEY}", KEY),
+    (f"pwd: {KEY}", KEY),
+    (f"pwd={KEY}", KEY),
+    (f"pwd is {KEY}", KEY),
+    (f"token: {KEY}", KEY),
+    (f"token={KEY}", KEY),
+    (f"token is {KEY}", KEY),
+    (f"api key: {KEY}", KEY),
+    (f"api key={KEY}", KEY),
+    (f"the api key is {KEY}", KEY),
+    # bold, quotes, a table and the tags of a page
+    (f"**Contraseña:** {EASY}", EASY),
+    (f"**Contraseña**: {EASY}", EASY),
+    (f"Contraseña: **{EASY}**", EASY),
+    (f"contraseña: ***{EASY}***", EASY),
+    (f'contraseña: "{EASY}"', EASY),
+    (f"clave: `{KEY}`", KEY),
+    (f"| Contraseña: | {EASY} |", EASY),
+    (f"<b>Contraseña:</b> {EASY}", EASY),
+    (f"Contraseña:<br> {EASY}", EASY),
+    (f"<p>Clave: {KEY}</p>", KEY),
+    # a real value where a blank could be
+    (f"Contraseña:\n- {EASY}", EASY),
+    (f"contraseña: - {EASY}", EASY),
+    (f"contraseña: [{KEY}]", KEY),
+    (f"contraseña: [{EASY}]", EASY),
+    (f"contraseña: <{KEY}>", KEY),
+    (f"contraseña: [la del wifi {KEY}]", KEY),
+    (f"clave: [{KEY}]", KEY),
+    (f"clave: <la nueva {KEY}>", KEY),
+    (f"contraseña: ________ contraseña: {EASY}", EASY),
+])
+def test_a_secret_named_in_plain_words_is_stopped_and_covered(phrase, secret):
+    matches = findings(phrase)
+    assert [kind for _, _, kind in matches] == ["secret_key"], phrase
+    assert secret not in redact(phrase, matches)
+    for text in (phrase, in_a_form(phrase), in_a_form(phrase, ensure_ascii=True)):
+        assert kinds(text) == ["secret_key"], text
+        assert secret not in redact(text, egress_guard.outbound_findings(text, include_entropy=True))
+    verdict = EgressGuard({"action": "block"}).check(call(phrase), {"events": []})
+    assert isinstance(verdict, Stop) and verdict.details["findings"] == {"secret_key": 1}
+
+
+@pytest.mark.parametrize("phrase", [f"PIN: {PIN}", f"Mi PIN es {PIN}.", f"PIN del banco: {PIN}"])
+def test_the_sample_of_a_pin_shows_none_of_its_digits(phrase):
+    assert masked_sample(phrase, scan_text(phrase)) == "secret_key: ***"
+    assert redact(phrase, scan_text(phrase)) == phrase.replace(PIN, "[REDACTED:secret_key:1]")
+
+
+@pytest.mark.parametrize("phrase", [
+    "Palabra clave: mantenimiento",
+    "Palabra clave: Cámaras",
+    "Fecha clave: 15/01/2026",
+    "La clave es responder en 24 horas",
+    "token: 4096",
+    "Clave del producto: DS2CD1043",
+    "clave: CAM-4MP-01",
+    "Olvidé mi contraseña",
+    "La contraseña es obligatoria",
+    "La contraseña es obligatoria.",
+    "The password is required",
+    "El pin es de 4 dígitos",
+    "PIN: 123",
+    "PIN: 2026-01-15",
+    # the tags of a page are not part of the value
+    "<p>Clave del producto: DS2CD1043</p>",
+    "<h2>La contraseña es obligatoria</h2>",
+    "<td>token: 4096</td><td>Modelo</td>",
+    # a blank that waits to be filled in, as an app is asked to leave (``services/office_app_step.py``)
+    "contraseña: [tu contraseña]",
+    "contraseña: [tu contraseña].",
+    "contraseña: [tu contraseña], y el usuario",
+    "La contraseña es: [tu contraseña]",
+    "La contraseña es [contraseña de 8 caracteres]",
+    "contraseña: [Contraseña de 8 caracteres]",
+    "**Contraseña:** [tu contraseña]",
+    "contraseña: **[tu contraseña]**",
+    '"contraseña: [tu contraseña]"',
+    "Contraseña del wifi: [pendiente]",
+    "password del wifi: [your password]",
+    "PIN: [your PIN]",
+    "PIN: ____",
+    "contraseña: ________",
+    "contraseña: ________.",
+    "contraseña:________",
+    "contraseña: <clave>",
+    "contraseña: <tu clave>;",
+    "contraseña: ***",
+    "contraseña: ***.",
+    "contraseña: ...",
+    "clave: [tu clave de API]",
+    "clave: <clave>",
+    "token: ***",
+    "- Usuario:\n- Contraseña:\n- Botón de entrar",
+    '{"etiqueta":"Contraseña:","ayuda":"Mínimo 8"}',
+    # what a chat already had covered
+    "contraseña: [REDACTED:bearer:1]",
+    "mi clave es [REDACTED:long_token:12]",
+    # known limits: words that are not only for secrets need capitals, small letters and digits
+    "clave: casa1234",
+    "clave: [casa1234]",
+])
+def test_ordinary_phrases_and_blanks_are_not_stopped(phrase):
+    for text in (phrase, in_a_form(phrase), in_a_form(phrase, ensure_ascii=True)):
+        assert findings(text) == [] == egress_guard.outbound_findings(text, include_entropy=True), text
+        assert not isinstance(EgressGuard({"action": "block"}).check(call(text), {"events": []}), Stop)
+
+
+@pytest.mark.parametrize("phrase", ["password: [your password]", "password: ________", "api_key=<key>", "password: ***"])
+def test_a_blank_after_the_names_that_already_stopped_still_stops(phrase):
+    assert kinds(phrase) == kinds(in_a_form(phrase)) == ["secret_key"]
+
+
+@pytest.mark.parametrize("text,kind", [
+    (f"token: {JWT}", "bearer"), (f"mi clave es {JWT}", "bearer"), (f"token:\n{JWT}", "bearer"),
+    ("token: " + LONG, "long_token"), ("token:\n" + LONG, "long_token"),
+    (f"password: {JWT}", "secret_key"),
+    ("token: \\u005Aorro2026\\u0061", "secret_key"),               # letters that need no escape, written as escapes
+    ("token: sk-" + "FAKE0123" * 4, "secret_key"), ("clave: " + EMAIL, "email"), ("ana@example.token: " + KEY, "secret_key"),
+])
+def test_a_word_before_a_secret_does_not_change_the_kind_it_already_had(text, kind):
+    assert kinds(text) == [kind]
+    assert kinds(in_a_form(text)) == [kind]
+
+
+def test_an_address_after_a_name_is_still_personal_data_when_only_that_is_asked():
+    text = "contraseña: " + EMAIL
+    assert kinds(text) == ["secret_key"]
+    assert [kind for *_, kind in egress_guard.outbound_findings(text, kinds={"email", "phone"})] == ["email"]
+
+
+def test_everything_that_was_stopped_stays_stopped_with_its_kind(monkeypatch):
+    rng = random.Random(20261230)
+    pieces = [KEY, EASY, PIN, JWT, EMAIL, "sk-" + "FAKE0123" * 4, LONG, "contraseña", "password", "api_key", "token", "clave",
+              "PIN", " es ", " is ", ": ", ":", "=", " ", "\n", "\\", '"', "[", "]", "<", ">", "**", "***", "____", "|", ",", "Bearer ",
+              "de API", "</p>", "\u0303", "ñ"]
+    texts = []
+    for _ in range(6_000):
+        text = "".join(rng.choices(pieces, k=rng.randint(2, 9)))
+        texts.append(json.dumps({"p": text}, ensure_ascii=rng.random() < 0.5) if rng.random() < 0.5 else text)
+    read = lambda: [(findings(text, include_entropy=True), egress_guard.outbound_findings(text, include_entropy=True))  # noqa: E731
+                    for text in texts]
+    now = read()
+    monkeypatch.setattr(egress_guard, "_LABELED", types.SimpleNamespace(spans=lambda text: ()))
+    before = read()
+    assert before != now
+    for text, olds, news in zip(texts, before, now):
+        for old, new in zip(olds, news):
+            assert all(one[1] <= two[0] for one, two in zip(new, new[1:])), text
+            for start, end, kind in old:
+                (first, last, name), = [match for match in new if match[0] <= start and end <= match[1]]
+                inside = {match[2] for match in old if first <= match[0] and match[1] <= last}
+                assert name in inside or not inside & egress_guard.SECRET_TYPES, text
+
+
+@pytest.mark.parametrize("line", [
+    "La contraseña es obligatoria. La clave es responder en 24 horas. ",
+    "clave:", "contraseña de ", "contraseña: [", "token es ", "PIN: ", "contraseña</b>", "clave:" + " " * 50, "clave: a",
+])
+def test_a_long_text_without_secrets_stays_bounded(line):
+    text = line * (1_000_000 // len(line))
+    started = time.perf_counter()
+    egress_guard.outbound_findings(text, include_entropy=True)
+    assert time.perf_counter() - started < 5

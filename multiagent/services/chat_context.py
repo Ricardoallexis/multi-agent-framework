@@ -7,7 +7,8 @@ import hashlib
 import json
 import re
 import sqlite3
-from collections.abc import Mapping
+from collections import Counter
+from collections.abc import Mapping, Sequence
 from pathlib import PurePosixPath
 from typing import Any
 
@@ -324,15 +325,51 @@ class ChatContextServices:
         seen.update(text[start:end] for start, end, _ in matches)
         return redact(text, matches) if matches else text
 
-    def _joined(self, parts: list[str], separator: str, seen: set[str]) -> str:
-        """The parts as one text, screened again: a name at the end of one and a value at the start of the next read as a secret."""
-        text = separator.join(parts)
+    def _joined(self, parts: Sequence[str | tuple[str, str]], separator: str, seen: set[str]) -> str:
+        """The parts as one text, screened again: a name at the end of one and a value at the start of the next read as a secret.
+
+        A part may come as ``(header, words)``, with words already screened on their own. They are read first without the
+        headers, because one between a name and its value would be taken for the value, and then with them, as they will be
+        read. Only words are covered, so who speaks stays; a header that is a secret itself is covered at the end."""
+        entries = [("", part) if isinstance(part, str) else part for part in parts]
+        for shown in (False, True) if any(header for header, _ in entries) else ():
+            for _ in range(3):
+                text = separator.join((header if shown else "") + body for header, body in entries)
+                matches = scan_text(text)
+                covered = self._covered(entries, shown, len(separator), matches)
+                if covered == entries:
+                    break
+                seen.update(text[start:end] for start, end, _ in matches)
+                entries = covered
+        text = separator.join(header + body for header, body in entries)
         for _ in range(3):
             masked = self._mask(text, seen)
             if masked == text:
                 break
             text = masked
         return text
+
+    @staticmethod
+    def _covered(entries: list[tuple[str, str]], shown: bool, gap: int,
+                 matches: list[tuple[int, int, str]]) -> list[tuple[str, str]]:
+        """Each secret covered in the words of every part it touches, with the same number in all of them."""
+        counters: Counter[str] = Counter()
+        marks = []
+        for start, end, kind in matches:
+            counters[kind] += 1
+            marks.append((start, end, f"[REDACTED:{kind}:{counters[kind]}]"))
+        covered, begin = [], 0
+        for header, body in entries:
+            begin += len(header) if shown else 0
+            pieces, cursor = [], 0
+            for start, end, mark in marks:
+                first, last = max(start - begin, 0), min(end - begin, len(body))
+                if first < last:
+                    pieces.extend((body[cursor:first], mark))
+                    cursor = last
+            covered.append((header, "".join((*pieces, body[cursor:]))))
+            begin += len(body) + gap
+        return covered
 
     def _result_details(self, task_id: str) -> tuple[list[str], list[str]]:
         results = self.services.envelopes.list_results(task_id, latest_only=False)
@@ -404,8 +441,8 @@ class ChatContextServices:
         earlier, stays_out = self._earlier(chain, executor_id, model)
         left["earlier_chat"] = int(stays_out)
         earlier = self._mask(earlier, seen)
-        before = [earlier] if earlier else []
-        lines = [f"{speaker(turn)}: {turn['text']}" for turn in visible]
+        before = [("", earlier)] if earlier else []
+        lines = [(f"{speaker(turn)}: ", turn["text"]) for turn in visible]
         seams: set[str] = set()             # what only shows between two parts; counted when nothing else was masked
         full_text = self._joined(before + lines, "\n\n", seams)
         base["full"] = {"text": full_text if len(full_text) <= PREVIOUS_CHAT_MAX else None, "chars": len(full_text),
@@ -417,11 +454,11 @@ class ChatContextServices:
         notes, paths = self._result_details(task_id)
         note_text = self._joined(notes, "\n", seen)
         paths = self._safe_paths(paths, left, seen)
-        parts = []
+        parts: list[tuple[str, str]] = []
         def add(label: str, value: str, limit: int) -> bool:
             cut = _cut(value, limit)
             if value:
-                parts.append(f"{label}: {cut}")
+                parts.append((f"{label}: ", cut))
             return cut != value
         # The earlier chats take their room from the first request and the notes, never from the latest messages and reply.
         tight = bool(before) and len(persons) > 1
@@ -438,13 +475,13 @@ class ChatContextServices:
             left["text_trimmed"] += add("Latest reply", replies[-1], 900)
         left["text_trimmed"] += add("Decisions and risks", note_text, 190 if tight else 300)
         if paths:
-            parts.append("Changed files:\n" + "\n".join(paths) + ("\n…" if left["paths_trimmed"] else ""))
+            parts.append(("Changed files:\n", "\n".join(paths) + ("\n…" if left["paths_trimmed"] else "")))
         summary = self._joined(parts, "\n\n", seams)
         if len(summary) > 2500 and paths:
             while paths and len(summary) > 2500:
                 paths.pop()
                 left["paths_trimmed"] += 1
-                parts[-1] = "Changed files:\n" + "\n".join(paths) + "\n…"
+                parts[-1] = ("Changed files:\n", "\n".join(paths) + "\n…")
                 summary = self._joined(parts, "\n\n", seams)
             if not paths:
                 parts.pop()

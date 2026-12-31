@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import random
 import re
 
 import pytest
@@ -214,16 +215,88 @@ def linked(world, letter, old, text, message):  # noqa: F811
     set_task(world, chat_id(letter), execution={"continuity": {"previous_chat": link}})
 
 
-def test_a_label_of_a_secret_at_the_end_of_a_chat_is_covered_with_the_next_name_but_not_the_value_after_it(chats):
-    """A known limit, the same as inside one chat: the scanner takes the word after the label, which is the name of who speaks."""
+@pytest.mark.parametrize("tail,secret", [
+    ("Use this api_key:", "Zx9Kq2Lm8Pw4"),
+    ("Tu contraseña:", "casa1234"),
+    ("La contraseña es", "casa1234"),
+])
+def test_a_label_of_a_secret_at_the_end_of_a_chat_masks_the_value_at_the_start_of_the_next(chats, tail, secret):
     begin(chats, "a", "Paint the door green")
-    linked(chats, "b", "a", "Person: Paint the door green\n\nCodex: Use this api_key:", "Zx9Kq2Lm8Pw4")
+    linked(chats, "b", "a", f"Person: Paint the door green\n\nCodex: {tail}", secret)
     data = read(chats, "b")
     for kind in ("full", "summary"):
         text = data[kind]["text"]
-        assert scan_text(text) == [] and "Paint the door green" in text and "Use this [REDACTED:secret_key:" in text
-        assert text.endswith("Zx9Kq2Lm8Pw4")
+        assert scan_text(text) == [] and "Paint the door green" in text
+        assert "[REDACTED:secret_key:" in text and secret not in text
+    assert "Person: [REDACTED:secret_key:" in data["full"]["text"]
+    assert "Original request: [REDACTED:secret_key:" in data["summary"]["text"]
     assert data["masked"] == 1
+
+
+def joined(parts, separator="\n\n"):
+    return object.__new__(ChatContextServices)._joined(parts, separator, set())
+
+
+def joined_before(parts, separator="\n\n"):
+    """How the parts were screened before: as one text, with the headers between the words."""
+    text = separator.join(part if isinstance(part, str) else "".join(part) for part in parts)
+    for _ in range(3):
+        text = ChatContextServices._mask(text, set())
+    return text
+
+
+ONE, TWO, BASIC = "Zorro2026Azul", "casa1234", "YWxhZGRpbjpvcGVuc2VzYW1l"
+
+
+@pytest.mark.parametrize("parts,text", [
+    ([("Codex: ", "Your password:"), ("Person: ", f"{ONE} and go on")],
+     "Codex: Your [REDACTED:secret_key:1]\n\nPerson: [REDACTED:secret_key:1] and go on"),
+    # one secret in three parts has one number, and the next secret has the next one
+    ([("Codex: ", "Send Authorization:"), ("Person: ", "Basic"), ("Codex: ", BASIC), ("Person: ", "ok")],
+     "Codex: Send [REDACTED:bearer:1]\n\nPerson: [REDACTED:bearer:1]\n\nCodex: [REDACTED:bearer:1]\n\nPerson: ok"),
+    ([("Codex: ", "password"), ("Person: ", "="), ("Codex: ", TWO)],
+     "Codex: [REDACTED:secret_key:1]\n\nPerson: [REDACTED:secret_key:1]\n\nCodex: [REDACTED:secret_key:1]"),
+    ([("Codex: ", "Contraseña:"), ("Person: ", TWO), ("Codex: ", "La clave es"), ("Person: ", ONE)],
+     "Codex: [REDACTED:secret_key:1]\n\nPerson: [REDACTED:secret_key:1]\n\n"
+     "Codex: La [REDACTED:secret_key:2]\n\nPerson: [REDACTED:secret_key:2]"),
+    ([("Codex: ", "Contraseña:"), ("Person: ", ""), ("Person: ", TWO)],
+     "Codex: [REDACTED:secret_key:1]\n\nPerson: \n\nPerson: [REDACTED:secret_key:1]"),
+    ([("Codex: ", "password:"), ("Codex: ", "**Contraseña:**"), ("Person: ", TWO)],
+     "Codex: [REDACTED:secret_key:1]\n\nCodex: [REDACTED:secret_key:1]\n\nPerson: [REDACTED:secret_key:1]"),
+    # the name of an added app that reads as a label, and one that is a key itself
+    ([("Person: ", "Hello"), ("Token: ", ONE)], "Person: Hello\n\nToken: [REDACTED:secret_key:1]"),
+    ([("Person: ", "Hello"), (f"password={ONE}: ", "ok")], "Person: Hello\n\n[REDACTED:secret_key:1] ok"),
+    # with a blank after the name, the gate would take the header for the value: the name is covered and the header stays
+    ([("Codex: ", "Contraseña:"), ("Person: ", "[tu contraseña]")], "Codex: [REDACTED:secret_key:1]\n\nPerson: [tu contraseña]"),
+    ([("Codex: ", "Your password:"), ("Person: ", ", ok")], "Codex: Your [REDACTED:secret_key:1]\n\nPerson: , ok"),
+    ([("Codex: ", "Hello"), ("Person: ", "La contraseña es obligatoria")], "Codex: Hello\n\nPerson: La contraseña es obligatoria"),
+    (["password:", ONE], "[REDACTED:secret_key:1]"), ([], ""),
+])
+def test_a_secret_split_between_parts_is_covered_in_each_and_the_headers_stay(parts, text):
+    assert joined(parts) == text and scan_text(text) == []
+
+
+def test_joining_never_shows_a_secret_that_the_old_way_covered():
+    rng = random.Random(20261231)
+    words = ["password:", "password", ":", "=", "contraseña es", "Contraseña:", "La clave es", "PIN:", "api_key", "Authorization:",
+             "Basic", "Bearer", "", ",", "[tu contraseña]", "________", "Hello", "**Contraseña:**"]
+    headers = ["Person: ", "Codex: ", "Token: ", "Original request: ", "Changed files:\n", ""]
+    fewer = 0
+    for _ in range(4_000):
+        secrets, parts = [], []
+        for number in range(rng.randint(2, 5)):
+            body = rng.choice(words)
+            if rng.random() < 0.5:
+                secrets.append(rng.choice(["Zorro{}Azul", "casa{}", "{}", "YWxhZGRpbjpvcGVuc2VzYW1l{}"]).format(4821 + number))
+                body = " ".join(part for part in (body if rng.random() < 0.3 else "", secrets[-1], rng.choice(["", "ok"])) if part)
+            body = ChatContextServices._mask(body, set())                   # each text comes screened on its own
+            parts.append((rng.choice(headers), body) if rng.random() < 0.9 else body)
+        old, new = joined_before(parts), joined(parts)
+        shown = {secret for secret in secrets if secret in new}
+        assert shown <= {secret for secret in secrets if secret in old}, parts
+        assert scan_text(new) == [], parts
+        fewer += len(shown) < sum(secret in old for secret in secrets)
+    assert fewer > 100
 
 
 def test_a_secret_in_what_a_chat_had_received_is_covered_and_counted(chats):

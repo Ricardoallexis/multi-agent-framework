@@ -35,6 +35,79 @@ class _Emails:
         return (m for m in self._WORD.finditer(text) if m.group(1)) if "@" in text else iter(())
 
 
+def _has_mixed_case_digits(value: str) -> bool:
+    return any(char.isupper() for char in value) and any(char.islower() for char in value) and any(char.isdigit() for char in value)
+
+
+def _has_letters_and_digits(value: str) -> bool:
+    return any(char.isalpha() for char in value) and any(char.isdigit() for char in value)
+
+
+class _LabeledSecrets:
+    """A password, a PIN or a key named in plain words, in Spanish or in English.
+
+    Narrow on purpose: a step of an office cannot be approved, so a false stop blocks it. ``clave`` and ``token`` are
+    ordinary words too, and only a value with capitals, small letters and digits counts after them. After ``es`` or ``is``
+    a password needs letters and digits, because "la contraseña es obligatoria" is not one. A blank that waits to be
+    filled in (``[tu contraseña]``, ``________``) is not a secret; a value inside the brackets is.
+
+    It reads the text without its JSON escapes, which would join the last word of a line to the first of the next.
+    """
+    _OF = (r"(?:[ \t]++(?:de(?:[ \t]++(?:la|las|los|mi|tu|su))?+|del|para|for(?:[ \t]++(?:the|my|your))?+|of(?:[ \t]++the)?+)"
+           r"[ \t]++[\w\\\u0300-\u036f-]++)?+")                       # "del wifi", "de API", "for the router"
+    _END = r"(?:\*{1,2}(?!\*)|<(?:/\w{1,10}|br ?/?)>)*+"             # the end of a bold label, or of its tag
+    _IS = (rf"{_END}(?:(?:\s++(?:es|is){_END})?+\s*+[:=]{_END}(?:\s*+\|)?+\s*+"      # the bar: the next cell of a table
+           r"|\s++(?P<word>es|is)\s++)")
+    _VALUE = r"(?P<value>[^\s,;]++)"
+    # The tilde may be a mark of its own; JSON writes it as an escape too, which is spaces here, and the whole letter as another.
+    _PASSWORD = re.compile(rf"\b(?:contrase(?:ñ|n(?:\u0303| {{6,12}})?+|\\++u00[fd]1)a|password|passwd){_OF}{_IS}{_VALUE}", re.I)
+    _KEY = re.compile(rf"\b(?:clave|pwd|token|api[ \t-]+key|api_key|client_secret|access_token|aws_secret_access_key)"
+                      rf"{_OF}{_IS}{_VALUE}", re.I)
+    _PIN = re.compile(rf"\bpin{_OF}{_IS}(?P<value>[\"'`*(\[<«“]*+\d{{4,}}+(?!\w|[./-]\w))", re.I)
+    _BLANK = re.compile(r"[*_`\"'«“(]*+(?:\[(?P<square>[^\[\]\r\n]{0,120}+)\]|<(?!/)(?P<angle>[^<>\r\n]{1,120}+)>)?+"
+                        r"[-_*.…•–—`\"'»”)\]}|]*+(?=[\s,;:!?]|\Z)")
+    _BULLET = re.compile(r"[-*•–—]{1,2}\s++([^\s,;]++)")
+    _COVERED = re.compile(r"REDACTED:\w+:\d+")
+    _WORD = re.compile(r"[\"'`*(\[<«“]*+([^<>|&\"'`«»“”]*+)")          # the value without quotes, tags or the next cell
+    _LETTER = re.compile(r"\\+u([0-9a-f]{4})", re.I)
+
+    def _letters(self, value: str) -> str:
+        """``value`` with the letters that JSON wrote as escapes: the digits of an escape are not digits of the value."""
+        return self._LETTER.sub(lambda escape: chr(int(escape[1], 16)), value) if "\\" in value else value
+
+    def _plain(self, value: str) -> str:
+        return self._letters(self._WORD.match(value).group(1))
+
+    def _judged(self, text: str, match: re.Match[str]) -> tuple[str | None, int]:
+        """The word that says whether the value is a secret, ``None`` for a blank, and where the value ends."""
+        blank = self._BLANK.match(text, match.start("value"))
+        if blank is None:
+            return self._plain(match["value"]), match.end()
+        if bullet := self._BULLET.match(text, match.start("value")):        # the next item of a list, or the value in one
+            word = self._plain(bullet[1])
+            return (word if _has_letters_and_digits(word) else None), bullet.end()
+        inside = self._letters(blank["square"] or blank["angle"] or "")
+        words = [] if self._COVERED.fullmatch(inside) else inside.split()
+        real = [word for word in words if _has_mixed_case_digits(word) or (len(words) == 1 and _has_letters_and_digits(word))]
+        return (real[0] if real else None), max(match.end(), blank.end())
+
+    def _named(self, pattern: re.Pattern[str], text: str, accepts: Callable[[str, bool], bool]) -> Iterator[tuple[int, int]]:
+        start = 0
+        while match := pattern.search(text, start):
+            word, end = self._judged(text, match)
+            if word is not None and accepts(word, match["word"] is not None):
+                yield match.start(), end
+            # Another label may begin inside a value, as in "la clave es contraseña: ...": a short one is read again.
+            start = match.start("value") if len(match["value"]) <= 64 else match.end()
+
+    def spans(self, text: str) -> Iterator[tuple[int, int]]:
+        yield from self._named(self._PASSWORD, text, lambda word, prose: not prose or _has_letters_and_digits(word))
+        yield from self._named(self._KEY, text, lambda word, prose: _has_mixed_case_digits(word))
+        # The digits alone: the masked sample of an approval shows three characters of each end, too many of a PIN.
+        yield from (match.span("value") for match in self._PIN.finditer(text))
+
+
+_LABELED = _LabeledSecrets()
 _PATTERNS = (
     ("private_key", re.compile(r"-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----[\s\S]*?(?:-----END (?:[A-Z]+ )*PRIVATE KEY-----|\Z)", re.I)),
     ("secret_key", re.compile(r"\b(?:sk-[A-Za-z0-9_-]{24,}|sk_live_[A-Za-z0-9]{16,}|AIza[A-Za-z0-9_-]{20,}|(?:AKIA|ASIA)[A-Z0-9]{16}|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{20,}|xox[baprs]-[A-Za-z0-9-]{20,})\b")),
@@ -64,10 +137,6 @@ _NUMBERS = frozenset({"financial", "phone", "document"})      # each has a digit
 _DIGIT = re.compile(r"\d")
 
 
-def _has_mixed_case_digits(value: str) -> bool:
-    return any(char.isupper() for char in value) and any(char.islower() for char in value) and any(char.isdigit() for char in value)
-
-
 def _looks_file_path(value: str) -> bool:
     """Slash-separated words and short numbers. Not a mix of cases and digits, nor two long groups of capitals: a recovery code."""
     if "/" not in value[1:-1] or _has_mixed_case_digits(value):
@@ -91,6 +160,23 @@ def _looks_secret_token(value: str, *, escaped_path_prefix: bool = False) -> boo
 
 def findings(text: str, *, include_entropy: bool = False) -> list[tuple[int, int, str]]:
     """One reading of ``text`` exactly as it is. Text that may travel as JSON needs ``outbound_findings``."""
+    return _with_labeled(_by_shape(text, include_entropy), without_escapes(text))
+
+
+def _with_labeled(found: list[tuple[int, int, str]], view: str) -> list[tuple[int, int, str]]:
+    """``found`` and the secrets that only the word before them gives away. A secret found by its shape keeps its kind."""
+    merged: list[tuple[int, int, str]] = []
+    for start, end, kind in sorted([*found, *((start, end, "") for start, end in _LABELED.spans(view))],
+                                   key=lambda item: (item[0], -item[1])):
+        if merged and start < merged[-1][1]:
+            first, last, known = merged[-1]
+            merged[-1] = (first, max(last, end), known if known in SECRET_TYPES or (kind and kind not in SECRET_TYPES) else kind)
+        else:
+            merged.append((start, end, kind))
+    return [(start, end, kind or "secret_key") for start, end, kind in merged]
+
+
+def _by_shape(text: str, include_entropy: bool) -> list[tuple[int, int, str]]:
     matches = [(m.start(), m.end(), kind) for kind, pattern in _PATTERNS for m in pattern.finditer(text)]
     if include_entropy:
         uuid_spans = [m.span() for m in _UUID.finditer(text)]
@@ -159,7 +245,7 @@ def _long_tokens_after_escapes(text: str, view: str) -> list[tuple[int, int, str
         start, end = word.span()
         if view[start - 1:start] != text[start - 1:start] or view[end:end + 1] != text[end:end + 1]:
             found.extend((start + first, start + last, kind)
-                         for first, last, kind in findings(word.group(), include_entropy=True) if kind == "long_token")
+                         for first, last, kind in _by_shape(word.group(), True) if kind == "long_token")
     return found
 
 
@@ -184,9 +270,7 @@ def outbound_findings(text: str, *, include_entropy: bool = False,
     second reading only adds: whatever the first one finds stays found. The spans are always those of ``text``, and one
     that starts in the middle of an escape takes the whole escape, so replacing it leaves the JSON around it readable.
     """
-    found = [match for match in findings(text, include_entropy=include_entropy) if kinds is None or match[2] in kinds]
-    if "\\" not in text:
-        return found
+    found = [match for match in _by_shape(text, include_entropy) if kinds is None or match[2] in kinds]
     view = without_escapes(text)
     if view != text:
         wanted = {kind for kind, _ in _PATTERNS if kinds is None or kind in kinds}
@@ -206,7 +290,7 @@ def outbound_findings(text: str, *, include_entropy: bool = False,
             merged[-1] = (first, max(last, end), kind if named else known)
         else:
             merged.append((start, end, kind))
-    return merged
+    return _with_labeled(merged, view) if kinds is None or "secret_key" in kinds else merged
 
 
 def redact(text: str, matches: list[tuple[int, int, str]]) -> str:
