@@ -220,7 +220,8 @@ def test_simple_message_box_says_what_to_do_when_background_work_is_off():
         assert plain in seen["status"] and seen["disabled"] is True, name
         for jargon in ("availability policy", "política de disponibilidad", "availability", "disponibilidad"):
             assert jargon not in seen["text"] and jargon not in seen["attributes"], (name, jargon)
-    assert "Coordinador" in out["plainEs"] and "Coordinator" in out["plainEn"]
+    assert out["plainEs"] == "Podrás escribir cuando termine."
+    assert out["plainEn"] == "You can write when it finishes."
     advanced = out["advancedEn"]
     assert "The availability policy is disabled on this server." in advanced["text"]
     assert advanced["placeholder"] == "Messages are unavailable while the availability policy is off."

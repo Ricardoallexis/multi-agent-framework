@@ -178,12 +178,12 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
         throw new Error("Unexpected fetch: " + method + " " + value);
       }};
 
-      // 1. Active run with availability policy off keeps the bottom composer visible with clear notice and Apps link.
+      // 1. Active run with availability policy off keeps the bottom composer visible with a clear notice.
       setCurrentMode("simple");
       const root = document.createElement("div");
       location._hash = "#new/run/run-1";
       render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
-      await waitUntil(() => root.textContent.includes("Para escribirle al Coordinador mientras trabaja"), 5000, "disabled notice");   // UX-T10
+      await waitUntil(() => root.textContent.includes("Podrás escribir cuando termine."), 5000, "disabled notice");   // UX-T10
       const rawReasonShown = root.textContent.includes("Paused by the operator.");
       const disabledComposer = allElements(root).find((node) => hasClass(node, "thread-composer"));
       const disabledText = allElements(root).find((node) => node.id === "thread-inbox-text");
@@ -249,7 +249,9 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       ];
       render(html`<${{RunThread}} token="fake" runId="run-1" />`, root);
       await waitUntil(() => allElements(root).some((node) => hasClass(node, "thread-msg-user")) &&
-        allElements(root).some((node) => hasClass(node, "thread-waiting")), 5000, "waiting conversation");
+        allElements(root).some((node) => hasClass(node, "thread-waiting")) &&
+        allElements(root).some((node) => hasClass(node, "thread-composer") &&
+          allElements(node).some((child) => hasClass(child, "ns-send"))), 5000, "waiting conversation");
       const waitingVisible = allElements(root).some((node) => hasClass(node, "thread-msg-user")) &&
         allElements(root).some((node) => hasClass(node, "thread-waiting")) &&
         allElements(root).some((node) => hasClass(node, "thread-composer") && allElements(node).some((child) => hasClass(child, "ns-send")));
@@ -334,7 +336,7 @@ def test_run_thread_keeps_bottom_box_visible_when_policy_disabled_or_terminal_an
       windowListeners.get("hashchange")?.clear();
 
       console.log(JSON.stringify({{
-        disabledVisible: Boolean(disabledComposer) && Boolean(disabledText?.disabled) && Boolean(appsLink) && Boolean(disabledSend?.disabled),
+        disabledVisible: Boolean(disabledComposer) && Boolean(disabledText?.disabled) && !appsLink && Boolean(disabledSend?.disabled),
         sharedShape: disabledShape && activeShape && followShape && disabledControls && followControls,
         sendArrows: [disabledSend, activeSend, followBtn].every((button) => button?.textContent === "↑"),
         labels: [disabledSend, activeSend, followBtn].map((button) => button?.getAttribute("aria-label")),

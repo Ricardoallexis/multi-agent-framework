@@ -198,7 +198,7 @@ SETUP = DOM_PRELUDE + SERVER_JS + r"""
   const bubbles = () => byClass("thread-list").flatMap((list) => list.childNodes).filter((n) => hasClass(n, "thread-card")).map(read);
   const count = (text) => read().split(text).length - 1;
   const said = () => byClass("office-step-status").map((n) => [n.getAttribute("role"), n.textContent]);
-  const show = async () => { render(html`<${RunThread} token="t" runId="run-1" />`, root); await waitUntil(() => byClass("thread-inbox").length > 0 && !read().includes(t("thread.loading")), 4000, "the thread"); await settle(); };
+  const show = async () => { render(html`<${RunThread} token="t" runId="run-1" />`, root); await waitUntil(() => byClass("thread-inbox").length > 0 && !read().includes(t("thread.loading_simple")), 4000, "the thread"); await settle(); };
   const start = () => step.startAppStep({ runId: "run-1", executorId: "codex_cli", model: "gpt-6-luna", token: "t" });
   const urls = () => server.posts.map(([url]) => url);
   const done = (value) => process.stdout.write(JSON.stringify({ ...value, storage: Object.fromEntries([...kept].filter(([key]) => key === "multiagent.gui.office_step")), left: [seenBy.get("visibilitychange")?.size || 0] }) + "\n", () => process.exit(0));

@@ -95,6 +95,10 @@ export function Shortcuts({ mode, sessionId, workers = null, project = null, sco
   </nav>`;
 }
 
+// UX-T41: simple mode never shows the server's words, and promises another try only while the page keeps asking.
+const simpleReadError = (error, status) => t(error.status === 404 ? "thread.refresh.error_gone"
+  : isTerminal(status) ? "thread.refresh.error_partial" : "thread.refresh.error_simple");
+
 export function RunThread({ token, runId }) {
   const [thread, setThread] = useState(createThread);
   const endRef = useRef(null);
@@ -260,6 +264,10 @@ export function RunThread({ token, runId }) {
     mode=${currentMode()} showDocument=${entry === currentFinal} example=${example && showsText(entry)}
     coordinator=${office.on ? t("thread.office.coordinator") : ""} />`;
   const entries = office.checking ? thread.entries.filter((entry) => !entry.decision) : thread.entries;
+  if (simple && !thread.loaded) return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
+    ${error ? html`<p class="message error" role="alert">${simpleReadError(error, thread.status)}</p>`
+      : html`<p class="muted" aria-busy="true">${t("thread.loading_simple")}</p>`}
+  </section>`;
   return html`<section class="ns thread-view" aria-label=${t("thread.title")}>
     <div class="thread-head"><h3>${currentMode() === "simple" ? conversationTitle(launched) : t("thread.title")}</h3>
       ${currentMode() === "advanced" && html`<span class="muted">${runId}</span>`}
@@ -269,7 +277,7 @@ export function RunThread({ token, runId }) {
     ${bar && !(office.on && bar.segments.length < 2) && html`<div class="thread-progress">
       <${SegmentBar} segments=${bar.segments} summary=${bar.summary} className="thread-segbar" />
       <p class="thread-progress-line muted small">${bar.line}</p></div>`}
-    ${error && html`<p class="message error" role="alert">${t("thread.refresh.error", { message: errorText(error) })}</p>`}
+    ${error && html`<p class="message error" role="alert">${simple ? simpleReadError(error, thread.status) : t("thread.refresh.error", { message: errorText(error) })}</p>`}
     ${!thread.loaded && !error && html`<p class="muted" aria-busy="true">${t("thread.loading")}</p>`}
     ${office.on ? html`<${OfficeChat} office=${office} drawEntry=${card} />` : html`<ol class="thread-list" role="log" aria-label=${t("thread.messages.aria")}>
       ${groupThread(entries, thread.status).map((item) => item.type === "entry"
@@ -410,8 +418,8 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
       <${Help} topic="inbox.text" compact=${true} />
       <div class="ns-box-controls thread-composer-row">
         <p class="muted small" role="status">${disabledNotice}</p>
-        <a class="btn text" href=${routeHref("apps")} ...${helpFor("inbox.apps")}>${t("thread.inbox.apps")}</a>
-        <${Help} topic="inbox.apps" compact=${true} />
+        ${!simple && html`<a class="btn text" href=${routeHref("apps")} ...${helpFor("inbox.apps")}>${t("thread.inbox.apps")}</a>
+        <${Help} topic="inbox.apps" compact=${true} />`}
         <${ComposerSendButton} disabled=${true} label=${t("thread.inbox.send")} topic="inbox.send" />
         <${Help} topic="inbox.send" compact=${true} />
       </div>

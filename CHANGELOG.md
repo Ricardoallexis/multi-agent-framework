@@ -416,6 +416,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- When you reload a job in simple mode, the page says "Checking how your job is going…" and shows the message box only once it knows the real state. If it cannot read it, it says so in plain words and tries again. A job that takes no messages while it works says "You can write when it finishes.", without sending you to Apps & models (UX-T41).
 - An app turned on only to talk live no longer counts as one that can do jobs. Home keeps «Activate the app» pending until an app for jobs is on, and does not ask for it when this computer has none; a project draft still says that no app is on to do the tasks; and an office no longer says that app can cover an area (AGE-T02).
 - CI-T17: An app whose usage limit has just ended no longer stays paused because its quota was already being read when the limit ended: the same answer waits for that reading and makes one more, so you can choose the app at once.
 - UX-T45: The list of offices no longer moves while it loads: the cards appear together once every office has answered or failed (or after 3 seconds), and the previous list stays in view while a new one is read.
