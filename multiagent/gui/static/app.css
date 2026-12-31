@@ -98,8 +98,8 @@ body { margin: 0; background: var(--bg); color: var(--text); font: var(--fs-md)/
 .side-item:hover { background: var(--hover); }
 .side-item[aria-current="page"] { background: var(--hover); border-color: transparent; font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
 .side-text { display: flex; flex-direction: column; min-width: 0; }
-.side-title, .side-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.side-meta { font-size: var(--fs-xs); color: var(--muted); }
+.side-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.side-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--muted); }
 /* The status dot of the sidebar is a StatusChip (variant "dot"); its shape and colours are in "Shared components" below. */
 
 /* Right panel */
@@ -365,7 +365,7 @@ code.command { font: var(--fs-md) var(--mono); overflow-wrap: anywhere; }
 .badge.tone-attention { font-weight: 600; }
 
 /* StatusChip: variant "dot" (sidebar) and "inline" (item lines). The shape differs per state: circle = working,
-   ring = finished or quiet, square = error, diamond = needs attention. */
+   ring = finished or quiet, square = error, diamond = needs attention, bars = paused. */
 .status-dot { display: inline-flex; flex: none; align-items: center; justify-content: center; color: var(--tone); }
 .status-inline { display: inline-flex; align-items: center; gap: 8px; color: var(--tone); font-weight: 600; }
 .dot, .mark { display: inline-block; flex: none; width: 10px; height: 10px; color: var(--tone); }
@@ -374,6 +374,7 @@ code.command { font: var(--fs-md) var(--mono); overflow-wrap: anywhere; }
 .dot[data-shape="ring"], .mark[data-shape="ring"] { border: 2px solid currentColor; border-radius: 50%; }
 .dot[data-shape="square"], .mark[data-shape="square"] { background: currentColor; border-radius: 2px; }
 .dot[data-shape="diamond"], .mark[data-shape="diamond"] { background: currentColor; border-radius: 1px; transform: rotate(45deg) scale(.8); }
+.dot[data-shape="bars"], .mark[data-shape="bars"] { border: solid currentColor; border-width: 0 3px; }
 .dot.pulse, .mark.pulse { animation: pulse 1.8s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .dot.pulse, .mark.pulse { animation: none; } }
 

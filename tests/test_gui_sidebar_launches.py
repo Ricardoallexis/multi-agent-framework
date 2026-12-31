@@ -361,7 +361,7 @@ def test_a_launch_row_has_its_title_folder_app_dot_and_the_address_of_its_chat()
     assert [row["label"] for row in rows][:4] == ["Codex", "Claude", "Antigravity", "Copilot"]
     assert out["simple"] == ["Codex", "Claude", "Antigravity", "Copilot", "Another app"]
     assert [(row["dot"], row["detail"]) for row in rows] == [
-        ("working", "Running"), ("finished", "Complete"), ("error", "Failed"), ("working", "Paused"), ("working", "Running")]
+        ("working", "Running"), ("finished", "Complete"), ("error", "Failed"), ("paused", "Paused"), ("working", "Running")]
     assert [row["updatedAt"] for row in rows] == ["2026-12-10T10:00:00Z"] * 5   # without updated_at, created_at
     assert out["empty"] == [] and out["noFolders"] == ["No project"]
 
@@ -390,7 +390,7 @@ def test_a_launch_says_its_state_with_the_words_of_a_run(lang):
     if lang == "es":
         assert words["running"] == ("working", "En ejecución") and words["submitted"] == ("finished", "Completada")
         assert words["failed"] == ("error", "Falló") and words["cancelled"] == ("finished", "Cancelada")
-        assert words["paused"] == ("working", "Pausada")
+        assert words["paused"] == ("paused", "Pausada")
 
 
 @needs_node

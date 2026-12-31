@@ -705,7 +705,8 @@
 .ns-folder-card:disabled { cursor: progress; }
 .ns-folder-card.unavailable { color: var(--muted); }
 .ns-folder-card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
-.ns-folder-card-name, .ns-folder-session-title { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-folder-card-name { min-width: 0; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-folder-session-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-width: 0; font-weight: 600; overflow: hidden; overflow-wrap: anywhere; }
 .ns-folder-card-badge { flex: none; padding: 1px 8px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: .75rem; }
 .ns-folder-card-badge.write { background: var(--warn-soft); color: var(--warn); }
 .ns-folder-card-path { min-width: 0; color: var(--muted); font-size: .75rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

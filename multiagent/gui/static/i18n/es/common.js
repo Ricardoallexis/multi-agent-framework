@@ -132,6 +132,7 @@ export default {
   "common.status.subagent.unknown.label": "Estado desconocido",
   "common.status.subagent.unknown.help": "La fuente no dice cuándo tuvo actividad.",
   "common.status.dot.working.label": "Trabajando",
+  "common.status.dot.paused.label": "En pausa",
   "common.status.dot.finished.label": "Terminada",
   "common.status.dot.error.label": "Con error",
   "common.status.version.draft.label": "Borrador",

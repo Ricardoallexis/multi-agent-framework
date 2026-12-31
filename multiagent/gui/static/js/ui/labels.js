@@ -17,7 +17,7 @@
 import { t } from "../i18n.js";
 
 export const TONES = ["success", "active", "info", "attention", "warning", "danger", "muted", "neutral"];
-export const SHAPES = ["disc", "ring", "square", "diamond"];
+export const SHAPES = ["disc", "ring", "square", "diamond", "bars"];
 
 // Names the GUI used before there was a shared vocabulary (and the ones of the PRY map are already canonical).
 const TONE_ALIASES = { ok: "success", accent: "active", warn: "warning", bad: "danger", quiet: "muted", run: "success", test: "warning" };
@@ -55,7 +55,10 @@ export function labelEntry(labels, status) {
 }
 
 // "Trabajando" or, with a detail, "Trabajando (en ejecución)": what a dot says to a screen reader and in its tooltip.
-export const statusText = (entry, detail) => entry.text + (detail ? " (" + String(detail).toLowerCase() + ")" : "");
+export function statusText(entry, detail) {
+  const more = String(detail || "").toLowerCase();
+  return entry.text + (more && more !== entry.text.toLowerCase() ? " (" + more + ")" : "");   // UX-T44: never «Paused (paused)»
+}
 
 // --- the statuses of the GUI today ---------------------------------------------------------------------------------
 
@@ -102,9 +105,10 @@ export const DEFAULT_LABELS = Object.freeze({
     stopped: { text: "Detenido", tone: "muted", explanation: "Más de 60 minutos sin actividad, o falló." },
     unknown: { text: "Estado desconocido", tone: "muted", explanation: "La fuente no dice cuándo tuvo actividad." },
   },
-  // The dot next to each item of the left sidebar: solid circle = working, ring = finished, square = error.
+  // The dot next to each item of the left sidebar: solid circle = working, two bars = paused, ring = finished, square = error.
   dot: {
     working: { text: "Trabajando", tone: "success", pulse: true, shape: "disc" },
+    paused: { text: "En pausa", tone: "warning", shape: "bars" },
     finished: { text: "Terminada", tone: "muted", shape: "ring" },
     error: { text: "Con error", tone: "danger", shape: "square" },
   },

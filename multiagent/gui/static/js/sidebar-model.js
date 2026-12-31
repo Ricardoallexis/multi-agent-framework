@@ -128,9 +128,9 @@ export const DOTS = Object.fromEntries(Object.keys(DEFAULT_LABELS.dot).map((dot)
 // A session of an app is "active" when it had activity lately; anything else is finished (the apps do not report errors).
 export const sessionDot = (status) => (status === "active" ? "working" : "finished");
 
-// Runs: waiting for a person or paused still count as work in progress; failed and interrupted runs are errors.
+// Runs: waiting for a person still counts as work in progress; paused runs stay quiet; failed and interrupted runs are errors.
 const RUN_DOT = {
-  queued: "working", running: "working", waiting_human: "working", paused: "working",
+  queued: "working", running: "working", waiting_human: "working", paused: "paused",
   failed: "error", interrupted: "error",
 };
 export const runDot = (status) => RUN_DOT[status] || "finished";

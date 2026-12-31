@@ -178,7 +178,7 @@ def test_every_tone_has_a_colour_and_the_components_have_their_rules():
     assert "color: var(--tone)" in rule(css, '.badge[class*="tone-"]')
     for selector in (".status-dot", ".status-inline", ".dot", ".progress-track", ".progress-fill", ".tab", ".tab-panel", ".level"):
         assert any(selector in part for part in re.findall(r"([^{}]+)\{", css)), selector
-    for shape in ("disc", "ring", "square", "diamond"):
+    for shape in ("disc", "ring", "square", "diamond", "bars"):
         assert f'.dot[data-shape="{shape}"]' in css and f'.mark[data-shape="{shape}"]' in css
     assert "aria-selected" in css and "box-shadow: inset 0 -3px 0 var(--accent)" in rule(css, '.tab[aria-selected="true"]')   # not only a colour
     assert "min-height: var(--target)" in rule(css, ".tab") and "min-width: var(--target)" in rule(css, ".tab")
@@ -412,7 +412,7 @@ def test_the_default_sets_keep_the_words_of_the_maps_they_replaced(node_root):
                                                      "Estado desconocido", "weird"]
     assert out["children"][1]["help"].startswith("Tuvo actividad hace menos de 15 minutos y su última herramienta es una prueba")
     assert out["note"] == "Esperando a una persona"
-    assert out["dots"] == {"working": "Trabajando", "finished": "Terminada", "error": "Con error"}
+    assert out["dots"] == {"working": "Trabajando", "paused": "En pausa", "finished": "Terminada", "error": "Con error"}
     assert out["dotText"] == ["Trabajando (en ejecución)", "Con error", "Terminada (sin actividad)"]
 
 

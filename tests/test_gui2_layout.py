@@ -303,7 +303,7 @@ def test_stylesheet_has_visible_focus_touch_targets_and_reduced_motion():
     assert "outline: 2px solid var(--accent)" in focus and "a:focus-visible" in sheet and "summary:focus-visible" in sheet
     assert ".skip-link:focus" in sheet and ".sr-only" in sheet
     assert sheet.count("prefers-reduced-motion") >= 3
-    for shape in ("disc", "ring", "square", "diamond"):                           # the dot differs in shape, not only in colour
+    for shape in ("disc", "ring", "square", "diamond", "bars"):                           # the dot differs in shape, not only in colour
         assert f'.dot[data-shape="{shape}"]' in sheet
 
 
