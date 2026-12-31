@@ -145,3 +145,22 @@ def test_a_job_that_ended_or_is_gone_does_not_promise_another_try(language):
     assert out["refresh"] in ended["alerts"][0] and out["refresh"] in ended["items"]     # the button it names is there
     assert "Write a note" in ended["text"]
     assert gone["alerts"] == ["Este trabajo ya no está disponible." if language == "es" else "This job is no longer available."]
+
+
+@pytest.mark.skipif(NODE is None, reason="Node is required")
+@pytest.mark.parametrize("mode", ["simple", "advanced"])
+def test_what_is_written_as_soon_as_the_box_is_there_stays_until_another_run(mode):
+    from tests.test_ofa_t19a import page
+    out = page(r"""
+      render(html`<${RunThread} token="t" runId="run-1" />`, root);
+      await waitUntil(() => box() && !box().disabled, 4000, "the box: " + read());
+      await write("Shorter, please"); await settle(80);
+      const written = box().value;
+      const same = globalThis.fetch;                 // the server of this test knows one run: the other one reads as it does
+      globalThis.fetch = (url, options) => same(String(url).replace("run-2", "run-1"), options);
+      render(html`<${RunThread} token="t" runId="run-2" />`, root);
+      await waitUntil(() => box() && !box().disabled && box().value === "", 4000, "an empty box");
+      done({ written });
+    """, mode=mode, server={"office": False, "status": "completed", "reason": "review", "texts": [
+        {"title": "A text", "content": "Hello.", "provider": "ollama", "model": "local", "kind": "model"}]})
+    assert out["written"] == "Shorter, please"

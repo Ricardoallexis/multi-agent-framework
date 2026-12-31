@@ -319,11 +319,13 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
   const draftId = useRef(null);
   const shownRun = useRef(runId);
   shownRun.current = runId;
+  const boxRun = useRef(runId);                      // the run that what is written in the box belongs to
   useEffect(() => () => { shownRun.current = null; }, []);
 
   useEffect(() => {
     let active = true;
-    setKind("note"); setBody(""); setConfirming(false); setNotice(""); draftId.current = null;
+    // Only another run empties the box: this effect runs after the first drawing, when somebody may already be writing in it.
+    if (boxRun.current !== runId) { boxRun.current = runId; setKind("note"); setBody(""); setConfirming(false); setNotice(""); draftId.current = null; }
     setPolicy(null); setPolicyError(null);
     apiGet("/gui/api/inbox/policy", token).then((value) => { if (active) setPolicy(value); },
       (error) => { if (active) setPolicyError(error); });
