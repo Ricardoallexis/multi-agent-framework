@@ -279,8 +279,7 @@ function AgentCard({ agent, mode, token, onChanged, onRowUpdated }) {
       ${message && html`<p class=${"message apps-status-line " + (message.ok ? "ok" : "error")} role=${message.ok ? "status" : "alert"}>${message.text}</p>`}
       ${probe.error && html`<p class="message error apps-status-line" role="alert">${failureText(probe.error)}</p>`}
       ${problem && panel !== "edit" && html`<p class="message error apps-status-line" role="alert">${failureText(problem)}</p>`}
-    </div>
-  </div>`;
+    </div>`;
   const box = ownAgentBox(agent);
   const rows = new Map([[agent.id, { step: () => content }]]);
   return html`<${AgentBox} box=${box} mode=${mode} models=${[]} defaults="" rows=${rows}

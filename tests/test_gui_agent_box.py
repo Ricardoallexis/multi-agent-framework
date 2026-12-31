@@ -424,6 +424,23 @@ def test_a_box_folds_and_opens_only_when_the_person_says_so():
 
 
 @needs_node
+@MODES
+def test_an_app_that_the_person_added_has_its_box_too(mode):
+    out = page(rf"""
+      const own = {{ id: "my-agent", name: "My agent", executable: "C:\\tools\\agent.exe", args: ["--acp"], installed: true, probed: true, probe: null,
+        probe_required: false, activated_at: null, activated_by: null, paused: null, changes: [], scope: "acp_conversations", valid: true, reason: null }};
+      server["/gui/api/acp-agents"] = {{ agents: [{{ ...own, state: "disabled" }}, {{ ...own, id: "other", name: "Other", state: "active" }}] }};
+      await load(everything(), {json.dumps(mode)}); await waitUntil(() => box("Other"), 5000, "the added apps");
+      console.log(JSON.stringify([box("My agent"), box("Other")].map((node) => ({{ chip: words(parts(node, "status-chip")[0]),
+        way: words(parts(node, "apps-way-name")[0]), buttons: labels(parts(node, "apps-agent-content")[0]) }}))));
+    """)
+    more = ["Edit", "Remove"] if mode == "advanced" else []
+    assert [row["way"] for row in out] == ["Talk live", "Talk live"] and all(row["chip"] for row in out)
+    assert "Activate" in out[0]["buttons"] and "Turn off" in out[1]["buttons"]
+    assert all(set(more) <= set(row["buttons"]) and (mode == "advanced" or "Edit" not in row["buttons"]) for row in out)
+
+
+@needs_node
 def test_uninstalled_apps_are_quiet_when_another_app_can_do_jobs():
     out = page(r"""
       const data = everything();
