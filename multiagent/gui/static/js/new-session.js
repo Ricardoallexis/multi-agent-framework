@@ -3357,10 +3357,12 @@ function SingleExecutorSession({
   const waitingText = launched && taskState === "needs_changes" && !busy && waitingTurns?.length > 1
     && waitingTurns[waitingTurns.length - 1].role === "user"
     && !chainRoundText(waitingTurns[waitingTurns.length - 1].text) ? waitingTurns[waitingTurns.length - 1].text : "";   // GUI5-T71: the request of a round is the review's own, not a message to send again
-  // MOD-T11: a chat opened from its address has no list of apps, so its app is read before that text can be sent again.
+  // MOD-T11: a chat opened from its address has no list of apps, so its app is read before that text can be sent again. What the page
+  // read for the message that was just refused is enough: that button takes the focus as soon as it is there.
   const waitingKey = waitingText && !connections ? launched.task_id + ":waits" : "";
   const factsAppId = (launched && chatRequest?.executor_id) || executorId;
-  const factsRow = !launched ? appConnection : connections ? pageRow(factsAppId) : followFacts?.key === (waitingKey || followKey) ? followFacts.connection : undefined;
+  const factsRow = !launched ? appConnection : connections ? pageRow(factsAppId) : (waitingKey ? followFacts?.key.startsWith(launched.task_id + ":") : followFacts?.key === followKey)
+    ? followFacts.connection : undefined;
   const factsModel = running ? running.model : launchModel;
   const factsOption = () => ({ models: factsRow.offered_models || Object.keys(factsRow.model_quota || {}).filter(Boolean),      // a chat opened from its address has no list of apps
     model_retired: factsRow.model_retired, model_refused: factsRow.model_refused,

@@ -442,14 +442,15 @@ def test_the_new_conversation_takes_the_quota_warning_the_person_accepted_for_th
       sendCards(root);
       if (__WARNED__) { await waitFor(() => Boolean(card(root)), "the warning"); click(buttonNamed(card(root), t("new_session.approve_and_launch"))); }
       await waitFor(() => Boolean(named(root, "new_session.follow_up_new_session")), "the other conversation");
+      const off = named(root, "new_session.follow_up_new_session").disabled;     // the focus goes to it as soon as it is there
       took();
       click(named(root, "new_session.follow_up_new_session"));
       await waitFor(() => words(root).includes("Added a test."), "its answer");
       console.log(JSON.stringify({ accepted: launches().map((call) => Boolean(call.body.accept_quota_warning)), modes: launches().map((call) => call.body.follow_up_mode || "resume"),
-        console: consoleProblems }));
+        off, console: consoleProblems }));
       render(null, root);
     """.replace("__WARNED__", json.dumps(warned)))
-    assert out == {"accepted": [warned, warned], "modes": ["resume", "new_session"], "console": []}, out
+    assert out == {"accepted": [warned, warned], "modes": ["resume", "new_session"], "off": False, "console": []}, out
 
 
 @needs_node
@@ -629,6 +630,7 @@ def test_answers_sent_before_the_chat_is_ready_wait_for_it_and_go_once(end):
       if (end === "moved") { taskView = taskOf("submitted", 2); api.routes["GET " + STATUS_PATH] = () => reply(statusOf("submitted", SECOND)); await advance(4000); await pause(60); }
       if (end === "leave") { render(null, root); await pause(30); }
       open.splice(0).forEach((answer) => answer());
+      if (end === "ready") await waitFor(() => follows().length > 0, "the answers");     // Preact runs the effect that sends them up to 100 ms later
       await pause(120);
       console.log(JSON.stringify({ waiting, posts: follows().map((call) => call.body.task), console: consoleProblems }));
       if (end !== "leave") render(null, root);
