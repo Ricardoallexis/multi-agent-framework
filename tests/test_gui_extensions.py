@@ -559,6 +559,31 @@ def test_the_names_of_apps_offices_and_projects_follow_the_language():   # UX-T4
 
 
 @needs_node
+def test_the_name_of_every_built_in_page_card_and_usage_tab_follows_the_language():   # UX-T46 (M17): the other seven extensions
+    out = run_node(f"""
+      import {{ pathToFileURL }} from "node:url";
+      import {{ loadExtensions, registeredViews, registeredSlots, registeredUsageSections }} from {url(JS / "extensions.js")};
+      import {{ setLanguage }} from {url(JS / "i18n.js")};
+      const base = {json.dumps(str(STATIC_DIR))};
+      setLanguage("en");
+      const report = await loadExtensions({{
+        fetchManifest: async () => ({{ extensions: {json.dumps(discover_extensions(STATIC_DIR))} }}),
+        importModule: (target) => import(pathToFileURL(base + target.replace("/gui/static", "")).href),
+        addStylesheet: async () => {{}},
+      }});
+      const names = () => Object.fromEntries([...registeredViews().map((v) => ["view " + v.id, v.label]),
+        ...registeredSlots().map((s) => ["card " + s.name, s.title]), ...registeredUsageSections().map((u) => ["usage " + u.id, u.label])]);
+      const en = names();
+      setLanguage("es");
+      const es = names();
+      console.log(JSON.stringify({{ failed: report.failed, en, es }}));
+    """)
+    assert out["failed"] == []
+    assert {"view tasks", "view approvals", "view continuity", "card continuity", "usage continuity", "view task_waiting"} <= set(out["en"])
+    assert [name for name in out["en"] if out["en"][name] == out["es"][name]] == []
+
+
+@needs_node
 def test_loader_keeps_going_past_a_broken_extension_and_refuses_urls_outside_the_convention():
     out = run_node(f"""
       import {{ loadExtensions }} from {url(JS / "extensions.js")};

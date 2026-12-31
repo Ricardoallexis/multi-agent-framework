@@ -360,4 +360,4 @@ export function FloorPlanView({ token, route }) {
   return officeId ? html`<${Plan} key=${officeId} token=${token} officeId=${officeId} />` : html`<${OfficePicker} token=${token} />`;
 }
 
-registerView({ id: "floor_plan", label: t("ext.floor_plan.view"), topic: "floor_plan.view", component: FloorPlanView, order: 35, owner: "floor_plan", group: "more", icon: "map", mode: "simple" });
+registerView({ id: "floor_plan", label: () => t("ext.floor_plan.view"), topic: "floor_plan.view", component: FloorPlanView, order: 35, owner: "floor_plan", group: "more", icon: "map", mode: "simple" });

@@ -17,6 +17,6 @@ import { ContinuitySlot } from "./slot.js";
 import { ContinuityView } from "./view.js";
 
 registerHelp(HELP, "continuity");
-registerView({ id: "continuity", owner: "continuity", group: "pending", pendingType: "continuity", icon: "shield", label: t("ext.continuity.navigation.decisions"), topic: "continuity.view", component: ContinuityView, order: 50, mode: "simple" });
-registerSlot("continuity", ContinuitySlot, { title: t("ext.continuity.navigation.continuity"), topic: "continuity.slot", owner: "continuity", order: 50 });
-registerUsageSection({ id: "continuity", owner: "continuity", label: t("ext.continuity.navigation.continuity"), component: ContinuityPolicy, order: 50 });
+registerView({ id: "continuity", owner: "continuity", group: "pending", pendingType: "continuity", icon: "shield", label: () => t("ext.continuity.navigation.decisions"), topic: "continuity.view", component: ContinuityView, order: 50, mode: "simple" });
+registerSlot("continuity", ContinuitySlot, { title: () => t("ext.continuity.navigation.continuity"), topic: "continuity.slot", owner: "continuity", order: 50 });
+registerUsageSection({ id: "continuity", owner: "continuity", label: () => t("ext.continuity.navigation.continuity"), component: ContinuityPolicy, order: 50 });

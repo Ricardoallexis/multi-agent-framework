@@ -408,4 +408,4 @@ export function TasksView({ token, route, embedded = "" }) {
   </section>`;
 }
 
-registerView({ id: "tasks", owner: "tasks", group: "more", icon: "check", label: t("ext.tasks.title"), topic: "tasks.view", component: TasksView, order: 44, mode: "simple" });
+registerView({ id: "tasks", owner: "tasks", group: "more", icon: "check", label: () => t("ext.tasks.title"), topic: "tasks.view", component: TasksView, order: 44, mode: "simple" });

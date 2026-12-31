@@ -104,5 +104,5 @@ export function DocumentAlertsView({ token, route }) {
   </section>`;
 }
 
-registerView({ id: "document_alerts", owner: "document_alerts", group: "pending", icon: "file", label: t("ext.document_alerts.title"), topic: "document_alerts.view", component: DocumentAlertsView, order: 50, mode: "simple" });
-registerSlot("document_alerts", DocumentAlertsCard, { title: t("ext.document_alerts.title"), topic: "document_alerts.card", owner: "document_alerts", order: 50 });
+registerView({ id: "document_alerts", owner: "document_alerts", group: "pending", icon: "file", label: () => t("ext.document_alerts.title"), topic: "document_alerts.view", component: DocumentAlertsView, order: 50, mode: "simple" });
+registerSlot("document_alerts", DocumentAlertsCard, { title: () => t("ext.document_alerts.title"), topic: "document_alerts.card", owner: "document_alerts", order: 50 });

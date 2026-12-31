@@ -308,7 +308,7 @@ export function ApprovalsView({ token, route }) {
 
 registerView({
   id: "approvals",
-  label: t("ext.approvals.view"),
+  label: () => t("ext.approvals.view"),
   topic: "approvals.view",
   component: ApprovalsView,
   order: 45,

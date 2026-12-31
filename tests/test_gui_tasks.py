@@ -69,7 +69,7 @@ def test_the_view_is_one_extension_folder_that_discovery_finds_without_a_shared_
     assert "extensions/tasks" not in main and '"tasks"' not in main       # main.js is not edited: discovery loads it
     index = (TASKS / "index.js").read_text(encoding="utf-8")
     call = re.search(r"registerView\(\{(.*?)\}\);", index, re.S)[1]
-    for field in ('id: "tasks"', 'owner: "tasks"', 'mode: "simple"', 'topic: "tasks.view"', 'label: t("ext.tasks.title")'):
+    for field in ('id: "tasks"', 'owner: "tasks"', 'mode: "simple"', 'topic: "tasks.view"', 'label: () => t("ext.tasks.title")'):
         assert field in call, field
 
 

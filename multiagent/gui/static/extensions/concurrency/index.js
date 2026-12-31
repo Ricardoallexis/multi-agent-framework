@@ -305,4 +305,4 @@ export function ConcurrencyView({ token }) {
   </section>`;
 }
 
-registerView({ id: "concurrency", label: t("ext.concurrency.view"), topic: "concurrency.view", component: ConcurrencyView, order: 75, owner: "concurrency", group: "more", icon: "apps", mode: "simple" });
+registerView({ id: "concurrency", label: () => t("ext.concurrency.view"), topic: "concurrency.view", component: ConcurrencyView, order: 75, owner: "concurrency", group: "more", icon: "apps", mode: "simple" });
