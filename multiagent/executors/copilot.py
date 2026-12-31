@@ -10,7 +10,8 @@ conditional::
 
     copilot -p "Read <file> in the current folder and do exactly what it says." --model M [--effort E]
             [--resume=<uuid>] -C <workdir> --no-ask-user --allow-tool=read [--allow-tool=write]
-            --deny-tool=shell
+            --deny-tool=shell --available-tools view rg grep glob [apply_patch edit create]
+            --disallow-temp-dir
             --disable-builtin-mcps --disable-mcp-server computer-use
             --disable-mcp-server github-mcp-server --output-format=json
 
@@ -23,6 +24,9 @@ conditional::
   --allow-tool=write``. ``--deny-tool=shell`` always blocks console commands, including ones Copilot would
   approve as read-only without asking. Built-in MCP servers are disabled for every launch and resume; ``computer-use`` and
   ``github-mcp-server`` are also disabled by name because the built-in switch does not cover every bundled server.
+  The child receives ``COPILOT_ALLOW_ALL`` empty. Personal MCP tools are excluded by ``--available-tools``.
+  The names go as separate arguments: a comma list would be refused before the start, because on Windows the program
+  is an npm ``.cmd`` shim and those only take plain tokens (``process.check_launch``).
   ``--allow-all``, ``--allow-all-tools``, ``--allow-all-paths``, ``--allow-all-urls`` and ``--yolo`` are never used.
 * **Models.** A Claude model is never run through Copilot (the Claude CLI is the executor for those): any model
   id that contains ``claude`` is rejected with ``CopilotAdapterError(code="claude_model_rejected")``. A missing
@@ -73,7 +77,7 @@ from ..tasks.envelopes import (
 )
 from . import limits, process
 from .contract import (
-    UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
+    APP_OUTDATED_NOTE, UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
     Permission, RunStatus,
 )
 from .limits import LimitContext
@@ -87,6 +91,11 @@ ADAPTER_VERSION = "1"
 DEFAULT_PROGRAM = "copilot"
 EFFORT_FLAG = "--effort"
 EFFORT_LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh", "max")
+READ_TOOLS = ("view", "rg", "grep", "glob")
+WRITE_TOOLS = (*READ_TOOLS, "apply_patch", "edit", "create")
+ISOLATION = {Permission.READ: "Offer only read tools, no personal connectors or temporary folder",
+             Permission.WRITE: "Offer only read and folder edit tools, no personal connectors or temporary folder"}
+_OLD_APP = re.compile(r"\b(?:unexpected argument|unknown option)\W{0,3}['\"]?(?:--available-tools|--disallow-temp-dir)['\"]?(?![\w-])", re.IGNORECASE)
 # EXA-T20a: where Copilot's own ``--help`` names the effort (it documents ``--reasoning-effort``; the adapter passes
 # ``--effort``). It is also the mark that this adapter passes the level; ``EFFORT_LEVELS`` is its closed list.
 EFFORT_HELP_FLAGS = ("--effort", "--reasoning-effort")
@@ -512,6 +521,7 @@ class CopilotAdapter:
 
     adapter_id = ADAPTER_ID
     version = ADAPTER_VERSION
+    isolation = ISOLATION
 
     def __init__(self, executable: str | Sequence[str] = DEFAULT_PROGRAM, *, env_extra: Mapping[str, str] | None = None,
                  output_cap_bytes: int = process.DEFAULT_OUTPUT_CAP_BYTES,
@@ -521,6 +531,7 @@ class CopilotAdapter:
             raise ValueError("executable must be a program name or path, or a non-empty list of strings")
         self._program = program
         self._env_extra = dict(env_extra or {})
+        self._env_extra["COPILOT_ALLOW_ALL"] = ""
         self._output_cap = output_cap_bytes
         self._session_guard = session_guard
         self.limit_context = limit_context or limits.DEFAULT_CONTEXT       # clock, machine zone and IANA resolver
@@ -639,7 +650,9 @@ class CopilotAdapter:
             argv += [EFFORT_FLAG, effort]
         if resume:
             argv.append(f"--resume={resume}")
+        available = READ_TOOLS if permission is Permission.READ else WRITE_TOOLS
         return argv + ["-C", workdir, "--no-ask-user", *_tool_flags(permission),
+                       "--available-tools", *available, "--disallow-temp-dir",
                        "--disable-builtin-mcps", "--disable-mcp-server", "computer-use",
                        "--disable-mcp-server", "github-mcp-server", "--output-format=json"]
 
@@ -668,6 +681,10 @@ class CopilotAdapter:
             status = RunStatus.FAILED
             failure_kind = FailureKind.PERMISSION_DENIED
             notes.append("permission_denied")
+        elif (outcome.exit_code != 0 and not any(isinstance(_load_object(line), dict)
+              for line in outcome.stdout_tail.splitlines()) and _OLD_APP.search(outcome.stderr_tail)):
+            status, failure_kind = RunStatus.FAILED, FailureKind.APP_OUTDATED
+            notes.insert(0, APP_OUTDATED_NOTE)
         elif not failed:
             status = RunStatus.COMPLETED
         else:

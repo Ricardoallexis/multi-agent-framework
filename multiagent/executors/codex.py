@@ -9,11 +9,14 @@ environment, timeout, tree kill, capped output) hold here too.
 
 Commands (``<codex>`` is the configured command, ``codex`` by default; the prompt always arrives on stdin)::
 
-    <codex> exec --json -C <workdir> --sandbox read-only|workspace-write [-m <model>]
-            [-c model_reasoning_effort=<effort>] -
-    <codex> exec resume --json -c sandbox_mode=read-only|workspace-write [-m <model>]
-            [-c model_reasoning_effort=<effort>] <thread-uuid> -
+    <codex> exec --json --ignore-user-config --ignore-rules -c features.apps=false -C <workdir>
+            --sandbox read-only|workspace-write [-m <model>] [-c model_reasoning_effort=<effort>] -
+    <codex> exec resume --json --ignore-user-config --ignore-rules -c features.apps=false
+            -c sandbox_mode=read-only|workspace-write [-m <model>] [-c model_reasoning_effort=<effort>] <thread-uuid> -
 
+``features.apps=false`` leaves out the connectors of the signed-in ChatGPT account: they do not come from the config
+file, so ``--ignore-user-config`` alone still offers them (measured with 0.165.0).
+On Windows both commands also use ``-c windows.sandbox=unelevated`` to enable Codex's own folder sandbox.
 ``--sandbox`` and ``-C`` do not exist on ``exec resume`` (``codex exec resume --help``), so a resume sets the sandbox
 with ``-c sandbox_mode=...`` and takes its folder from the child's cwd, which is the task folder. ``-c`` values are
 written without quotes: Codex parses them as TOML and falls back to the raw text, and a Windows ``.cmd`` shim (npm)
@@ -53,6 +56,7 @@ the program is refused: :class:`CodexRequestError`, ``EnvelopeError``, or ``proc
 from __future__ import annotations
 
 import json
+import os
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -72,7 +76,7 @@ from ..tasks.envelopes import (
 )
 from . import limits, process
 from .contract import (
-    UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
+    APP_OUTDATED_NOTE, UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
     Permission, RunStatus,
 )
 from .limits import LimitContext
@@ -88,6 +92,11 @@ TAIL_CHARS = 20_000          # what ExecutorRunResult keeps of each stream
 NOTE_EXCERPT_CHARS = 300
 
 SANDBOX = {Permission.READ: "read-only", Permission.WRITE: "workspace-write"}
+ISOLATION_FLAGS = ("--ignore-user-config", "--ignore-rules", "-c", "features.apps=false")
+WINDOWS_SANDBOX = ("-c", "windows.sandbox=unelevated")
+ISOLATION = {Permission.READ: "Ignore personal config, rules and account connectors; read only in Codex sandbox",
+             Permission.WRITE: "Ignore personal config, rules and account connectors; write only in work folder"}
+_OLD_APP = re.compile(r"\b(?:unexpected argument|unknown option)\W{0,3}['\"]?(?:--ignore-user-config|--ignore-rules)['\"]?(?![\w-])", re.IGNORECASE)
 # EXA-T20a: where Codex's own ``--help`` would name the effort (``-c model_reasoning_effort=<level>``). It is also the
 # mark that this adapter passes the level. No closed list: ``validate_effort`` checks only the shape.
 EFFORT_HELP_FLAGS = ("model_reasoning_effort",)
@@ -442,6 +451,7 @@ class CodexExecutorAdapter:
 
     adapter_id = ADAPTER_ID
     version = ADAPTER_VERSION
+    isolation = ISOLATION
 
     def __init__(self, *, command: str | Sequence[str] = "codex", executor_id: str = DEFAULT_EXECUTOR_ID,
                  output_cap_bytes: int = DEFAULT_OUTPUT_CAP_BYTES, limit_context: LimitContext | None = None):
@@ -477,16 +487,18 @@ class CodexExecutorAdapter:
 
     def build_command(self, request: ExecutorLaunchRequest) -> list[str]:
         """``codex exec --json [--skip-git-repo-check] -C <workdir> --sandbox <mode> [-m <model>] [-c ...] -``."""
-        argv = [*self.command, "exec", "--json", *_trust_options(request), "-C", _workdir_token(request.workdir),
-                "--sandbox", SANDBOX[_permission(request)]]
+        argv = [*self.command, "exec", "--json", *ISOLATION_FLAGS, *_trust_options(request),
+                "-C", _workdir_token(request.workdir), "--sandbox", SANDBOX[_permission(request)],
+                *(WINDOWS_SANDBOX if os.name == "nt" else ())]
         return argv + _optional_options(request) + ["-"]
 
     def build_resume_command(self, request: ExecutorLaunchRequest, session_id: str) -> list[str]:
         """``codex exec resume --json [--skip-git-repo-check] -c sandbox_mode=<mode> [...] <thread-uuid> -`` (cwd is the folder)."""
         thread = validate_thread_id(session_id)
         _workdir_token(request.workdir)
-        argv = [*self.command, "exec", "resume", "--json", *_trust_options(request),
-                "-c", f"sandbox_mode={SANDBOX[_permission(request)]}"]
+        argv = [*self.command, "exec", "resume", "--json", *ISOLATION_FLAGS, *_trust_options(request),
+                "-c", f"sandbox_mode={SANDBOX[_permission(request)]}",
+                *(WINDOWS_SANDBOX if os.name == "nt" else ())]
         return argv + _optional_options(request) + [thread, "-"]
 
     def render_prompt(self, request: ExecutorLaunchRequest) -> str:
@@ -651,6 +663,10 @@ class CodexExecutorAdapter:
             status = RunStatus.FAILED
             failure_kind = FailureKind.PERMISSION_DENIED
             notes.append("permission_denied")
+        elif (outcome.exit_code != 0 and not any(_events(outcome.stdout_tail))
+              and _OLD_APP.search(outcome.stderr_tail)):
+            status, failure_kind = RunStatus.FAILED, FailureKind.APP_OUTDATED
+            notes.insert(0, APP_OUTDATED_NOTE)
         elif outcome.exit_code != 0:
             status, limit = self._failure(outcome.exit_code, outcome.stderr_tail, stream, notes)
         else:

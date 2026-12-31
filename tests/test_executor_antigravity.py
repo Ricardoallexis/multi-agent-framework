@@ -303,13 +303,13 @@ def test_read_runs_in_plan_mode_write_in_auto_mode_and_no_dangerous_flag_is_ever
     adapter = make_adapter(fake, tmp_path, add_dirs=[extra])
     read = adapter.build_command(make_request(workdir, effort="high"))
     name = prompt_file_name(make_request(workdir))
-    assert read == [*fake.program, "-p", fixed_prompt(name, Permission.READ), "--model", MODEL, "--mode", "plan",
+    assert read == [*fake.program, "-p", fixed_prompt(name, Permission.READ), "--model", MODEL, "--mode", "plan", "--settings", agy.SETTINGS[Permission.READ],
                     "--output-format", "stream-json", "--print-timeout", "48s"]
     write = adapter.build_command(make_request(workdir, write=True, model=None, timeout_seconds=1800))
-    assert write == [*fake.program, "-p", fixed_prompt(name), "--mode", "auto", "--output-format", "stream-json",
+    assert write == [*fake.program, "-p", fixed_prompt(name), "--mode", "auto", "--settings", agy.SETTINGS[Permission.WRITE], "--output-format", "stream-json",
                      "--print-timeout", "1740s", "--add-dir", str(extra)]
     for argv in (read, write):
-        assert not any(flag in argv for flag in ("--dangerously-skip-permissions", "--sandbox", "--settings",
+        assert not any(flag in argv for flag in ("--dangerously-skip-permissions", "--sandbox",
                                                  "--effort", "--conversation", "--continue"))
         assert all("\n" not in part for part in argv)
     assert print_timeout_seconds(5) == 4 and print_timeout_seconds(1) == 1
@@ -717,7 +717,7 @@ def test_no_credential_reaches_agy_and_nothing_under_the_home_folder_is_read(fak
         assert call["scrubbed_vars"] == [] and call["env"]["GEMINI_API_KEY"] == ""
         assert call["env"]["NoDefaultCurrentDirectoryInExePath"] == "1"
         assert "not-for-the-child" not in json.dumps(call)
-    assert "--settings" not in result.command.argv
+    assert "--settings" in result.command.argv
 
 
 def test_the_privacy_check_refuses_before_anything_is_written_or_started(fake, adapter, workdir):
@@ -859,3 +859,11 @@ def test_the_env_notice_still_accepts_the_notice_without_the_activation_setting(
     assert antigravity_adapter(settings, notice_accepted=None).notice_accepted is True
     assert antigravity_adapter(plain).notice_accepted is False
     assert antigravity_adapter(plain, notice_accepted=NOTICE_ID).notice_accepted is True
+
+
+def test_old_app_returns_a_failed_result_with_the_first_note(fake, adapter, workdir):
+    fake.set(run={"stdout": [], "stderr": "flags provided but not defined: -settings\nUsage of agy.exe:",
+                      "exit_code": 2})
+    result = adapter.launch(make_request(workdir))
+    assert result.status is RunStatus.FAILED and result.failure_kind is FailureKind.APP_OUTDATED
+    assert result.notes[0] == "failure: app_outdated" and result.limit is None

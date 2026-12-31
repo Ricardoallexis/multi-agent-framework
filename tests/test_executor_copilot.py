@@ -137,6 +137,8 @@ def expected_args(workdir, *, model="gpt-6-luna", effort="low", write=False, res
     if write:
         args.append("--allow-tool=write")
     args.append("--deny-tool=shell")
+    args += ["--available-tools", "view", "rg", "grep", "glob", *(("apply_patch", "edit", "create") if write else ())]
+    args.append("--disallow-temp-dir")
     args += ["--disable-builtin-mcps", "--disable-mcp-server", "computer-use",
              "--disable-mcp-server", "github-mcp-server"]
     return args + ["--output-format=json"]
@@ -871,7 +873,7 @@ def test_the_time_limit_and_the_process_rules_reach_the_process_executor(workdir
     assert result.status is RunStatus.COMPLETED
     assert seen["argv"] == ["copilot", *expected_args(workdir)]
     assert seen["cwd"] == workdir and seen["stdin_text"] is None and seen["timeout_seconds"] == 77
-    assert seen["env_extra"] == {"COPILOT_HOME": "x"} and seen["output_cap_bytes"] == 5000
+    assert seen["env_extra"] == {"COPILOT_HOME": "x", "COPILOT_ALLOW_ALL": ""} and seen["output_cap_bytes"] == 5000
 
 
 def test_a_cancelled_or_truncated_run_maps_to_its_status(workdir, monkeypatch):
@@ -1029,3 +1031,14 @@ def test_copilot_permission_denial_requires_an_exact_structured_code():
     text_only = _scan(json.dumps({"type": "error", "data": {"message": "permission denied"}}))
     assert denial.permission_denied is True
     assert auth.permission_denied is False and text_only.permission_denied is False
+
+
+@pytest.mark.parametrize("stderr", [
+    "error: unexpected argument '--available-tools' found",
+    "error: unknown option '--disallow-temp-dir'",
+])
+def test_old_app_returns_a_failed_result_with_the_first_note(fake, workdir, stderr):
+    fake.respond(stdout=[], stderr=stderr, exit_code=1)
+    result = fake.adapter().launch(make_request(workdir))
+    assert result.status is RunStatus.FAILED and result.failure_kind is FailureKind.APP_OUTDATED
+    assert result.notes[0] == "failure: app_outdated" and result.limit is None

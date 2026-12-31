@@ -472,7 +472,7 @@ def test_the_real_codex_adapter_gets_the_whole_recorded_configuration_in_its_res
     request = world.fake.calls[1].request
     thread = "0199a213-81c0-7800-8aa1-bbab2a035a53"
     argv = CodexExecutorAdapter(command=("codex",)).build_resume_command(request, thread)
-    assert argv[1:5] == ["exec", "resume", "--json", "-c"] and argv[5] == "sandbox_mode=workspace-write"
+    assert argv[1:4] == ["exec", "resume", "--json"] and argv[argv.index("sandbox_mode=workspace-write") - 1] == "-c"
     assert argv[argv.index("-m") + 1] == "fake-big"
     assert "model_reasoning_effort=high" in argv and argv[-2:] == [thread, "-"]
 

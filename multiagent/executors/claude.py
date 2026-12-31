@@ -91,6 +91,8 @@ DIAGNOSTIC_STDOUT_CHARS = 2000                                 # stdout read for
 READ_TOOLS = ("Read", "Grep", "Glob")
 WRITE_TOOLS = ("Read", "Grep", "Glob", "Edit", "Write")
 GUARD_FLAGS = ("--restricted", "--strict-mcp-config")
+ISOLATION = {Permission.READ: "Ignore personal settings and MCP servers; allow only read tools",
+             Permission.WRITE: "Ignore personal settings and MCP servers; allow only folder tools"}
 READ_FLAGS = (*GUARD_FLAGS, "--permission-mode", "dontAsk", "--tools", *READ_TOOLS)
 WRITE_FLAGS = (*GUARD_FLAGS, "--permission-mode", "acceptEdits", "--tools", *WRITE_TOOLS)
 # What an older app writes on stderr, before any answer, about an option it lacks. It names only the first one, and --effort goes
@@ -517,6 +519,7 @@ class ClaudeAdapter:
 
     adapter_id = ADAPTER_ID
     version = ADAPTER_VERSION
+    isolation = ISOLATION
     # What the menus of the GUI offer beside the app's own model. The catalog still declares no closed list for Claude: a full
     # model name keeps passing, and the assignment of tasks does not change.
     suggested_models = MODEL_ALIASES

@@ -212,18 +212,23 @@ def test_describe_is_automatic_only_when_enabled_with_launch_evidence(tmp_path, 
     assert pure.describe({"surface": "codex_cli"}).enabled is False            # absent flag means disabled
 
 
+WINDOWS_SANDBOX = ["-c", "windows.sandbox=unelevated"] if os.name == "nt" else []
+
+
 # --------------------------------------------------------------------------- build_command
 
 def test_build_command_read_exact_argv(pure, workdir):
     request = make_request(workdir, model="gpt-6.1-sol", effort="ultra")
     assert pure.build_command(request) == [
-        "codex", "exec", "--json", "-C", str(workdir), "--sandbox", "read-only",
+        "codex", "exec", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false", "-C", str(workdir),
+        "--sandbox", "read-only", *WINDOWS_SANDBOX,
         "-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=ultra", "-"]
 
 
 def test_build_command_write_and_optional_tokens(pure, workdir):
     assert pure.build_command(make_request(workdir, permission=Permission.WRITE)) == [
-        "codex", "exec", "--json", "-C", str(workdir), "--sandbox", "workspace-write", "-"]
+        "codex", "exec", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false", "-C", str(workdir),
+        "--sandbox", "workspace-write", *WINDOWS_SANDBOX, "-"]
     assert pure.build_command(make_request(workdir, effort="high", permission="write"))[-3:] == [
         "-c", "model_reasoning_effort=high", "-"]
     assert pure.build_command(make_request(workdir, model="o3"))[-3:] == ["-m", "o3", "-"]
@@ -280,10 +285,12 @@ def test_workdir_and_permission_are_validated(pure, workdir):
 def test_build_resume_command_exact_argv(pure, workdir):
     request = make_request(workdir, model="gpt-6.1-sol", effort="ultra")
     assert pure.build_resume_command(request, THREAD) == [
-        "codex", "exec", "resume", "--json", "-c", "sandbox_mode=read-only", "-m", "gpt-6.1-sol",
+        "codex", "exec", "resume", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false",
+        "-c", "sandbox_mode=read-only", *WINDOWS_SANDBOX, "-m", "gpt-6.1-sol",
         "-c", "model_reasoning_effort=ultra", THREAD, "-"]
     assert pure.build_resume_command(make_request(workdir, permission=Permission.WRITE), THREAD.upper()) == [
-        "codex", "exec", "resume", "--json", "-c", "sandbox_mode=workspace-write", THREAD, "-"]
+        "codex", "exec", "resume", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false",
+        "-c", "sandbox_mode=workspace-write", *WINDOWS_SANDBOX, THREAD, "-"]
 
 
 def test_skip_git_repo_check_only_when_the_request_allows_an_untrusted_folder(pure, workdir):
@@ -294,9 +301,11 @@ def test_skip_git_repo_check_only_when_the_request_allows_an_untrusted_folder(pu
     assert "--skip-git-repo-check" not in pure.build_resume_command(plain, THREAD)
     untrusted = make_request(workdir, permission=Permission.WRITE, allow_untrusted_workdir=True)
     assert pure.build_command(untrusted) == [
-        "codex", "exec", "--json", "--skip-git-repo-check", "-C", str(workdir), "--sandbox", "workspace-write", "-"]
+        "codex", "exec", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false", "--skip-git-repo-check",
+        "-C", str(workdir), "--sandbox", "workspace-write", *WINDOWS_SANDBOX, "-"]
     assert pure.build_resume_command(untrusted, THREAD) == [
-        "codex", "exec", "resume", "--json", "--skip-git-repo-check", "-c", "sandbox_mode=workspace-write", THREAD, "-"]
+        "codex", "exec", "resume", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false",
+        "--skip-git-repo-check", "-c", "sandbox_mode=workspace-write", *WINDOWS_SANDBOX, THREAD, "-"]
 
 
 def test_an_untrusted_folder_run_never_reads_or_writes_the_codex_settings(fake, workdir, tmp_path, monkeypatch):
@@ -540,7 +549,8 @@ def test_launch_completes_with_a_validated_envelope(fake, workdir, monkeypatch):
     assert THREAD in result.stdout_tail and result.stderr_tail == ""
 
     record = fake.record
-    assert record["argv"] == ["exec", "--json", "-C", str(workdir), "--sandbox", "workspace-write",
+    assert record["argv"] == ["exec", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false",
+                              "-C", str(workdir), "--sandbox", "workspace-write", *WINDOWS_SANDBOX,
                               "-m", "gpt-6.1-sol", "-c", "model_reasoning_effort=ultra", "-"]
     assert record["stdin"] == fake.adapter.render_prompt(request)                # the prompt goes through stdin only
     assert not any(OBJECTIVE in item for item in result.command.argv)
@@ -703,7 +713,8 @@ def test_resume_runs_exec_resume_and_keeps_the_thread(fake, workdir):
     assert result.status is RunStatus.COMPLETED and result.session_id == THREAD
     assert result.result_envelope == good_result()
     record = fake.record
-    assert record["argv"] == ["exec", "resume", "--json", "-c", "sandbox_mode=read-only", "-m", "gpt-6.1-sol",
+    assert record["argv"] == ["exec", "resume", "--json", "--ignore-user-config", "--ignore-rules", "-c", "features.apps=false",
+                              "-c", "sandbox_mode=read-only", *WINDOWS_SANDBOX, "-m", "gpt-6.1-sol",
                               "-c", "model_reasoning_effort=high", THREAD, "-"]
     assert record["stdin"] == fake.adapter.render_prompt(request)
     assert os.path.samefile(record["cwd"], workdir)                                # exec resume has no -C: the cwd is the folder
@@ -737,3 +748,14 @@ def test_codex_permission_denial_requires_an_exact_structured_code():
     text_only = parse_stream(json.dumps({"type": "error", "message": "permission denied"}))
     assert denial.permission_denied is True
     assert auth.permission_denied is False and text_only.permission_denied is False
+
+
+@pytest.mark.parametrize("stderr", [
+    "error: unexpected argument '--ignore-user-config' found",
+    "error: unknown option '--ignore-rules'",
+])
+def test_old_app_returns_a_failed_result_with_the_first_note(fake, workdir, stderr):
+    fake.scenario(stdout=[], stderr=stderr, exit_code=2)
+    result = fake.adapter.launch(make_request(workdir))
+    assert result.status is RunStatus.FAILED and result.failure_kind is FailureKind.APP_OUTDATED
+    assert result.notes[0] == "failure: app_outdated" and result.limit is None

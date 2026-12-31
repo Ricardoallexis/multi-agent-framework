@@ -8,7 +8,7 @@ Drives ``agy -p`` for one task envelope and reads its ``stream-json`` events bac
 Command (``build_command``), in this order; ``--model`` and ``--add-dir`` are conditional::
 
     agy -p "Read <file> in the current folder and do exactly what it says." [--model M]
-        --mode plan|auto --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...
+        --mode plan|auto --settings <JSON> --output-format stream-json --print-timeout <N>s [--add-dir <dir>]...
 
 In ``read`` that sentence is followed by another one: open the file with the file reading tool, not with the terminal.
 
@@ -40,7 +40,8 @@ In ``read`` that sentence is followed by another one: open the file with the fil
 * **Modes.** ``read`` -> ``--mode plan`` (the only mode that leaves the folder unchanged, GEM-T01); the folder is
   listed before and after the run, and a change fails the attempt (``read_only_folder_changed``). ``write`` ->
   ``--mode auto`` (commands run in agy's sandbox, which sees the folder and the ``--add-dir`` folders only).
-  ``--dangerously-skip-permissions``, ``--sandbox`` and ``--settings`` are never used.
+  ``--settings`` carries only per-run deny rules: ``mcp(*)`` always and ``command(*)`` in read mode.
+  ``--dangerously-skip-permissions`` and ``--sandbox`` are never used.
 * **No free text in argv**: the rendered prompt goes to a file inside the task folder (as for Copilot) and argv names
   it in a fixed sentence. The file is created by the framework and removed when the run ends.
 * **Models and effort.** The effort is part of agy's model id (``gemini-4-argon-high``), so ``request.effort`` is
@@ -89,7 +90,7 @@ from ..tasks.envelopes import (
 from . import limits, process
 from .codex import extract_result_envelope
 from .contract import (
-    UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
+    APP_OUTDATED_NOTE, UNTRUSTED_DATA_CLAUSE, ExecutorLaunchRequest, ExecutorRunResult, FailureKind, LimitInfo, LimitWindow, OpenTarget,
     Permission, RunStatus,
 )
 from .limits import LimitContext
@@ -116,6 +117,11 @@ MAX_SNAPSHOT_ENTRIES = 50_000
 MAX_DENIED = 10
 MAX_USAGE_STEPS = 10_000
 MODES = {Permission.READ: "plan", Permission.WRITE: "auto"}
+ISOLATION = {Permission.READ: "Deny personal MCP connectors and commands for this run",
+             Permission.WRITE: "Deny personal MCP connectors for this run"}
+SETTINGS = {mode: json.dumps({"permissions": {"deny": ["mcp(*)", *(["command(*)"] if mode is Permission.READ else [])]}},
+                            separators=(",", ":")) for mode in Permission}
+_OLD_APP = re.compile(r"\bflags provided but not defined: -settings\b", re.IGNORECASE)
 BLANKED_VARIABLES = ("GEMINI_API_KEY", "GOOGLE_API_KEY")   # the child gets them empty: no API billing by accident
 EFFORT_NOTE = "effort_ignored: agy takes the effort in the model id (for example gemini-4-argon-high)"
 
@@ -783,6 +789,7 @@ class AntigravityAdapter:
 
     adapter_id = ADAPTER_ID
     version = ADAPTER_VERSION
+    isolation = ISOLATION
     slot_aware = True       # ``launch_blocker`` takes the folder of the launch (PAR-T03)
 
     def __init__(self, executable: str | Sequence[str] = DEFAULT_PROGRAM, *, notice_accepted: bool | str = False,
@@ -856,7 +863,8 @@ class AntigravityAdapter:
         argv = [*self._program, "-p", fixed_prompt(name, permission)]
         if model:
             argv += ["--model", model]
-        argv += ["--mode", MODES[permission], "--output-format", "stream-json",
+        argv += ["--mode", MODES[permission], "--settings", SETTINGS[permission],
+                 "--output-format", "stream-json",
                  "--print-timeout", f"{print_timeout_seconds(timeout)}s"]
         if permission is Permission.WRITE:
             for folder in self._add_dirs:
@@ -1055,6 +1063,11 @@ class AntigravityAdapter:
             status = RunStatus.TIMEOUT
             notes.append(f"timed out after {request.timeout_seconds} s" if outcome.timed_out else
                          "agy print timeout: the response may be incomplete")
+        elif (outcome.exit_code != 0 and parsed.result_status is None and parsed.session_id is None
+              and not any(_load(line) is not None for line in outcome.stdout_tail.splitlines())
+              and _OLD_APP.search(stderr)):
+            status, failure_kind = RunStatus.FAILED, FailureKind.APP_OUTDATED
+            notes.insert(0, APP_OUTDATED_NOTE)
         elif failed:
             diagnostic = "\n".join(part for part in (
                 stderr, parsed.result_status or "", parsed.error,
