@@ -113,10 +113,9 @@ export function checkpointText(card) {
   const saved = card.checkpoint || {};
   if (saved.patch) {
     const files = saved.files_total;
+    if (!Number.isInteger(files) || files <= 0) return t("ext.continuity.checkpoint.patch_only");
     return t("ext.continuity.checkpoint.patch", {
-      files: Number.isInteger(files) && files > 0
-        ? files === 1 ? t("ext.continuity.checkpoint.one_file", { count: files }) : t("ext.continuity.checkpoint.many_files", { count: files })
-        : "",
+      files: files === 1 ? t("ext.continuity.checkpoint.one_file", { count: files }) : t("ext.continuity.checkpoint.many_files", { count: files }),
     });
   }
   if (saved.saved) return t("ext.continuity.checkpoint.no_patch", {
@@ -146,8 +145,16 @@ export function candidateLabel(candidate) {
   return [t("ext.continuity.delegate_to", { app: candidate.app }), candidate.model, candidate.level].filter(Boolean).join(" · ");
 }
 
+// What a hand-off would send, in the language of the screen: the server only says whether there is a patch and of how many files.
+function sendsText(candidate) {
+  const { has_patch: hasPatch, files_total: files } = candidate.sends || {};
+  if (!hasPatch) return t("ext.continuity.sends.no_patch");
+  if (!Number.isInteger(files) || files <= 0) return t("ext.continuity.sends.patch");
+  return t(files === 1 ? "ext.continuity.sends.patch_one_file" : "ext.continuity.sends.patch_many_files", { count: files });
+}
+
 export function candidateNote(candidate, now = new Date()) {
-  const parts = [t("ext.continuity.candidate.sends", { sends: candidate.sends })];
+  const parts = [t("ext.continuity.candidate.sends", { sends: sendsText(candidate) })];
   if (!candidate.model) parts.push(t("ext.continuity.candidate.model_on_handoff"));
   if (candidate.policy === "ask") parts.push(t("ext.continuity.candidate.ask"));
   if (!candidate.available) {
@@ -236,7 +243,7 @@ export function confirmText(card, choice, now = new Date()) {
   return {
     title: t("ext.continuity.confirm.delegate_title", { target }),
     lines: [
-      candidate ? t("ext.continuity.confirm.sends", { sends: candidate.sends }) : t("ext.continuity.confirm.envelope"),
+      candidate ? t("ext.continuity.confirm.sends", { sends: sendsText(candidate) }) : t("ext.continuity.confirm.envelope"),
       historyNote(),
       t("ext.continuity.confirm.delegate_line"),
     ],

@@ -97,12 +97,11 @@ def _suggest_model(descriptor: Any, level_of: LevelOf, ceiling: str | None) -> t
     return (ranked[0][1], LEVELS[ranked[0][0]]) if ranked else (None, None)
 
 
-def _sends(checkpoint: Mapping[str, Any]) -> str:
-    """What a hand-off would send, in words (the task envelope and the saved patch); never any file content."""
-    if not checkpoint.get("patch"):
-        return "el sobre de la tarea (sin parche)"
-    files = checkpoint.get("files_total")
-    return "el sobre de la tarea y el parche" + (f" de {files} archivo{'' if files == 1 else 's'}" if files else "")
+def _sends(checkpoint: Mapping[str, Any]) -> dict[str, Any]:
+    """What a hand-off would send besides the task envelope: whether there is a patch and of how many files (0 when there is
+    none or the number is unknown). Data only: the page writes the sentence in its language; never any file content."""
+    has_patch = bool(checkpoint.get("patch"))
+    return {"has_patch": has_patch, "files_total": (checkpoint.get("files_total") or 0) if has_patch else 0}
 
 
 def _checkpoint(services: Any, task_id: str, hold: Mapping[str, Any]) -> dict[str, Any]:

@@ -434,6 +434,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- UX-T48: With the page in English, the card of a task stopped by a usage limit, and the box that confirms a hand-off, no longer mix in Spanish when they say what would go to the other app. When the app gives a reset time but the wait does not end by itself, the card now says that only you can resume the task.
 - When Antigravity has used up the week of one group of models, choosing a model of that group says that it has no usage left and to choose another one, instead of "app unavailable". The models of the other group keep working and the app is not paused.
 - The live conversation with Codex starts again: the current `codex-acp` sends a notice that the program took for an error. On Windows Codex now runs in its own sandbox there too, so it can read the files of its folder; before, everything it tried to read was refused. When a turn is cut, the page says why in plain words instead of "cancelled".
 - In an office, an app now asks you for the day, the hour or any other fact that only you know. Before, it only left the place marked in the text and the question cards almost never came out.

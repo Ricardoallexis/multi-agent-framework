@@ -165,7 +165,7 @@ def test_the_card_says_who_reached_which_limit_when_it_resets_and_what_was_saved
     # the only candidate is the other application: the one that hit the limit is in the chain
     (candidate,) = card["candidates"]
     assert candidate == {"executor_id": "other_cli", "app": "Codex", "model": "fake-big", "level": "T3", "mode": "automatic",
-                         "policy": "no_ask", "available": True, "paused_until": None, "sends": "el sobre de la tarea (sin parche)"}
+                         "policy": "no_ask", "available": True, "paused_until": None, "sends": {"has_patch": False, "files_total": 0}}
     # no text of the agent, no path of the machine and no evidence text travel in the card
     assert str(world.workdir) not in json.dumps(card) and "session limit" not in json.dumps(card)
 
@@ -285,7 +285,7 @@ def test_delegating_records_the_choice_and_stops_the_automatic_resume(world):
     assert world.second.calls == [] and task["continuity"]["handoffs"] == 0
     (event,) = decided_events(world)
     assert event["payload"]["decision"] == "delegate" and event["payload"]["candidate"] == "other_cli"
-    assert event["payload"]["sends"] == "el sobre de la tarea (sin parche)"
+    assert event["payload"]["sends"] == {"has_patch": False, "files_total": 0}
     # past the reset the framework does not resume it by itself: a person decided
     world.clock.to(hold_tests.at(5))
     due = world.services.executors.resume_due(dry_run=True)
@@ -434,7 +434,7 @@ CARD = {
     "handoffs": {"used": 0, "max": 1}, "decision": "pending", "candidate": None, "decided_at": None, "blocked": None,
     "can_wait": True, "handoffs_exhausted": False,
     "candidates": [{"executor_id": "codex_cli", "app": "Codex", "model": "gpt-6.1", "level": "T3", "mode": "automatic", "policy": "no_ask",
-                    "available": True, "paused_until": None, "sends": "el sobre de la tarea y el parche de 3 archivos"}],
+                    "available": True, "paused_until": None, "sends": {"has_patch": True, "files_total": 3}}],
 }
 
 
@@ -629,3 +629,146 @@ def test_the_gui_document_describes_the_screen_the_routes_and_the_usage_tab():
     for text in ("/gui/api/continuity/decisions", "/gui/api/tasks/{task_id}/continuity/decision", "continuity.decided",
                  "delegation_requested", "never acts for the person"):
         assert text in docs, text
+
+
+# --- 8. UX-T48: structured sends and localized wording --------------------------------------------------------------------------
+
+def test_card_responses_carry_structured_sends_without_prose(world):
+    out = held(world)
+    decisions = world.client.get("/gui/api/continuity/decisions", headers=world.auth).json()
+    session = world.client.get("/gui/api/continuity/session/claude:" + out["session_id"], headers=world.auth).json()
+    for payload in (decisions, session):
+        dumped = json.dumps(payload, ensure_ascii=False).lower()
+        for phrase in ("el sobre", "parche", "archivo", "task envelope", "patch for"):
+            assert phrase not in dumped
+    assert decisions["decisions"][0]["candidates"][0]["sends"] == {"has_patch": False, "files_total": 0}
+    assert session["card"]["candidates"][0]["sends"] == {"has_patch": False, "files_total": 0}
+
+    # a patch whose number of files was not recorded, one of one file and one of two
+    for idx, (saved, count) in enumerate((({}, 0), ({"files_total": 1}, 1), ({"files_total": 2}, 2)), start=1):
+        with world.services.tasks.store.transaction() as conn:
+            world.services.tasks.store.append_event(
+                conn, continuity_api.CHECKPOINT_EVENT, actor="executor:fake_cli", group_id="CNT", task_id="T1",
+                cause="test checkpoint", ref=f"cp-{idx}", payload={"patch": f"blob:{idx}", "patch_size": 120, **saved},
+            )
+        (card,) = cards(world)
+        assert card["candidates"][0]["sends"] == {"has_patch": True, "files_total": count}
+
+    (card,) = cards(world)
+    answer = decide(world, card, "delegate", "other_cli").json()
+    assert answer["card"]["candidates"][0]["sends"] == {"has_patch": True, "files_total": 2}
+    assert decided_events(world)[0]["payload"]["sends"] == {"has_patch": True, "files_total": 2}
+
+
+@needs_node
+def test_card_and_confirm_localize_sends_and_file_counts_in_english_and_spanish():
+    out = run_node(f"""
+      import * as m from {uri(EXT / "model.js")};
+      import {{ CardView }} from {uri(EXT / "card.js")};
+      import * as ui from {uri(JS / "i18n.js")};
+      const text = (v) => v == null || typeof v === "boolean" ? "" : Array.isArray(v) ? v.map(text).join("") : typeof v === "object" ? text(v.props?.children) : String(v);
+      const all = (v) => v == null ? [] : Array.isArray(v) ? v.flatMap(all) : typeof v === "object" ? [v, ...all(v.props?.children)] : [];
+      const base = {json.dumps(CARD)};
+      const now = new Date("2026-10-11T12:30:00Z");
+      const makeCard = (sends) => ({{
+        ...base,
+        checkpoint: {{ saved: true, patch: Boolean(sends.has_patch), patch_size: sends.has_patch ? 900 : null, files_total: sends.files_total, reason: sends.has_patch ? null : "empty" }},
+        candidates: [{{ ...base.candidates[0], sends }}],
+      }});
+      const cases = [
+        {{ key: "no_patch", sends: {{ has_patch: false, files_total: 0 }} }},
+        {{ key: "zero_files", sends: {{ has_patch: true, files_total: 0 }} }},
+        {{ key: "one_file", sends: {{ has_patch: true, files_total: 1 }} }},
+        {{ key: "many_files", sends: {{ has_patch: true, files_total: 3 }} }},
+      ];
+      const readLang = (lang) => {{
+        ui.setLanguage(lang);
+        const byCase = {{}};
+        for (const item of cases) {{
+          const card = makeCard(item.sends);
+          const described = m.describeCard(card, now);
+          const confirmed = m.confirmText(card, {{ kind: "delegate", executor_id: "codex_cli" }}, now);
+          const cardTree = CardView({{ card, ui: {{}}, now }});
+          const confirmTree = CardView({{ card, ui: {{ confirming: {{ kind: "delegate", executor_id: "codex_cli", decisionId: "d1" }} }}, now }});
+          const confirmBox = all(confirmTree).find((n) => n.type?.name === "ConfirmBox");
+          byCase[item.key] = {{
+            checkpoint: described.checkpoint,
+            note: described.candidates[0].note,
+            confirmLines: confirmed.lines,
+            confirmTitle: confirmed.title,
+            confirmYes: confirmed.yes,
+            cardText: text(cardTree),
+            confirmBoxText: confirmBox ? confirmBox.props.text : null,
+          }};
+        }}
+        return byCase;
+      }};
+      console.log(JSON.stringify({{ en: readLang("en"), es: readLang("es") }}));
+    """)
+    en, es = out["en"], out["es"]
+    assert en["no_patch"]["checkpoint"] == "Saved progress without a patch (the patch is empty)."
+    assert en["zero_files"]["checkpoint"] == "Saved progress: patch."
+    assert en["one_file"]["checkpoint"] == "Saved progress: patch for 1 file."
+    assert en["many_files"]["checkpoint"] == "Saved progress: patch for 3 files."
+    assert es["no_patch"]["checkpoint"] == "Avance guardado sin parche (no había cambios)."
+    assert es["zero_files"]["checkpoint"] == "Avance guardado: parche."
+    assert es["one_file"]["checkpoint"] == "Avance guardado: parche de 1 archivo."
+    assert es["many_files"]["checkpoint"] == "Avance guardado: parche de 3 archivos."
+
+    assert en["no_patch"]["note"] == "Sends the task envelope (no patch)."
+    assert en["no_patch"]["confirmLines"][0] == "This would send the task envelope (no patch)."
+    assert en["zero_files"]["note"] == "Sends the task envelope and the patch."
+    assert en["zero_files"]["confirmLines"][0] == "This would send the task envelope and the patch."
+    assert en["one_file"]["note"] == "Sends the task envelope and the patch for 1 file."
+    assert en["one_file"]["confirmLines"][0] == "This would send the task envelope and the patch for 1 file."
+    assert en["many_files"]["note"] == "Sends the task envelope and the patch for 3 files."
+    assert en["many_files"]["confirmLines"][0] == "This would send the task envelope and the patch for 3 files."
+
+    assert es["no_patch"]["note"] == "Se envía el sobre de la tarea (sin parche)."
+    assert es["no_patch"]["confirmLines"][0] == "Se enviaría el sobre de la tarea (sin parche)."
+    assert es["zero_files"]["note"] == "Se envía el sobre de la tarea y el parche."
+    assert es["zero_files"]["confirmLines"][0] == "Se enviaría el sobre de la tarea y el parche."
+    assert es["one_file"]["note"] == "Se envía el sobre de la tarea y el parche de 1 archivo."
+    assert es["one_file"]["confirmLines"][0] == "Se enviaría el sobre de la tarea y el parche de 1 archivo."
+    assert es["many_files"]["note"] == "Se envía el sobre de la tarea y el parche de 3 archivos."
+    assert es["many_files"]["confirmLines"][0] == "Se enviaría el sobre de la tarea y el parche de 3 archivos."
+
+    spanish_tokens = ("sobre", "parche", "archivo", "envía", "enviaría", "delegar", "esperar", "restablece", "traspasos", "tarea", "decidir")
+    for item in en.values():
+        assert item["confirmBoxText"] == {
+            "title": item["confirmTitle"], "lines": item["confirmLines"], "yes": item["confirmYes"],
+        }
+        rendered = (item["cardText"] + " " + item["confirmTitle"] + " " + " ".join(item["confirmLines"]) + " " + item["confirmYes"]).lower()
+        for word in spanish_tokens:
+            assert word not in rendered, (word, rendered)
+
+
+@needs_node
+def test_english_open_ended_reset_with_time_does_not_promise_auto_resume():
+    out = run_node(f"""
+      import * as m from {uri(EXT / "model.js")};
+      import * as ui from {uri(JS / "i18n.js")};
+      const card = {{
+        ...{json.dumps(CARD)},
+        reason: "credits_exhausted",
+        window: "spend",
+        can_wait: false,
+        reset: {{ at: "2026-10-11T16:10:00Z", source: "app_text", confidence: "high", zone: "UTC", resume_after: null, open_ended: true, reported_at: null }},
+      }};
+      const now = new Date("2026-10-11T12:30:00Z");
+      ui.setLanguage("en");
+      const en = m.describeCard(card, now);
+      ui.setLanguage("es");
+      const es = m.describeCard(card, now);
+      console.log(JSON.stringify({{ en, es }}));
+    """)
+    assert out["es"]["reset"] == (
+        "La aplicación indicó que se restablece a las 16:10, pero esta espera no termina sola: solo tú puedes reanudar la tarea."
+    )
+    assert out["en"]["reset"] == (
+        "The app said it resets at 16:10, but this wait does not end on its own: only you can resume the task."
+    )
+    assert "only you can resume the task" in out["en"]["reset"]
+    assert "does not end on its own" in out["en"]["reset"]
+    assert "the task can resume" not in out["en"]["reset"].lower()
+    assert "resumes on its own" not in out["en"]["reset"].lower()

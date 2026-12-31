@@ -1951,7 +1951,9 @@ comes from `multiagent/gui/continuity_api.py`, under the GUI token like every `/
   hand-offs used (`0/1`). Choices: «Esperar hasta HH:MM», «Delegar a <app · model · level>»
   (with what would be sent) and «Decidir después». The card never acts for the person: each
   choice opens a confirmation that says what will be saved, and «Decidir después» saves
-  nothing. A limit with no reset time (no credits) offers no «Esperar». There is no «Cancelar».
+  nothing. A limit with no reset time (no credits) offers no «Esperar».
+  If the app reported a time for such a wait, the card shows it only as information and says
+  that the person has to resume the task. There is no «Cancelar».
   This hand-off never sends the conversation to the other app. To go on with another app and
   choose what it receives, switch from the chat itself (see «What travels when you switch»).
 - **Where it shows.** The screen «Decisiones» (`#continuity`, the tasks that wait, until the
@@ -1967,6 +1969,8 @@ comes from `multiagent/gui/continuity_api.py`, under the GUI token like every `/
   `POST /gui/api/tasks/{task_id}/continuity/decision` with `{decision_id, decision: "wait" |
   "delegate", executor_id?, expected_revision}`. A stale revision is a 409; repeating a
   `decision_id` returns the first result.
+  What a candidate would receive (`sends`) is data, `{has_patch, files_total}`: the page
+  writes the sentence in its language.
 - **What a decision does.** It writes `hold.decision` and the event `continuity.decided`
   (`ref` is the `decision_id`). `wait` accepts the wait; the task resumes by itself at the
   reset. `delegate` records the chosen candidate and sets `hold.blocked` to
