@@ -56,6 +56,38 @@ def test_claim_starts_new_release_round_and_reblocks_dependents(tmp_path):
     assert event["payload"]["release_facts_reset"] is True
 
 
+@pytest.mark.parametrize(("before", "action"), [
+    (["claim"], "unclaim"),
+    (["claim", "start", "submit"], "request_changes"),
+    (["claim", "start", "submit"], "gate_fail"),
+    (["claim", "start", "submit"], "reopen"),
+    (["claim", "start", "submit", "request_changes"], "start"),
+])
+def test_going_back_starts_new_release_round_and_reblocks_dependents(tmp_path, before, action):
+    tasks = make_tasks(tmp_path)
+    tasks.create_group("G", "Group", actor="user", authorized=True)
+    tasks.set_release_mode("G", "probada", actor="user")
+    tasks.create_task("G", "G-P", "Prerequisite", actor="user")
+    tasks.create_task("G", "G-D", "Dependent", actor="user")
+    tasks.add_release_dependency("G-D", "G-P", actor="user", source_ref="doc://fixture/release.md")
+    for step in before:
+        tasks.transition("G-P", step, actor="agent:a")
+    tasks.record_delivery_fact("G-P", delivery_ref="report://delivery", delivery_sha256="a" * 64,
+                               has_patch=False, patchset_sha256="", actor="user")
+    assert tasks.get_task("G-D")["status"] == "ready"
+
+    if action == "gate_fail":
+        gates = tasks._services.gates
+        gates.set_task_gate("G-P", ["review"], actor="user")
+        gates.review("G-P", actor="user", approved=False)
+        assert gates.run_gate("G-P", actor="user")["outcome"] == "failed"
+    else:
+        tasks.transition("G-P", action, actor="agent:a", cause="Another round",
+                         expected_revision=tasks.get_task("G-P")["revision"])
+    assert tasks.get_release_facts("G-P")["delivery_sha256"] == ""
+    assert tasks.get_task("G-D")["status"] == "blocked"
+
+
 @pytest.mark.parametrize("fact_kind", ["delivery_without_patch", "integration"])
 def test_unresolved_mode_blocks_delivery_and_integration_facts(tmp_path, fact_kind):
     tasks = make_tasks(tmp_path)

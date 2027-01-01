@@ -75,7 +75,7 @@ def test_run_with_the_setting_off_imports_no_opentelemetry(tmp_path, backend):
         "system.worker.process_once()\n"
         "print(sorted(m for m in sys.modules if m.split('.')[0] == 'opentelemetry'))\n"
     )
-    done = subprocess.run([sys.executable, "-I", "-c", code], capture_output=True, text=True, timeout=120,
+    done = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, timeout=120,
                           cwd=str(Path(__file__).resolve().parents[1]),
                           env={**__import__("os").environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])})
     assert done.returncode == 0, done.stderr

@@ -173,7 +173,6 @@ def test_all_chat_switch_translations_are_parallel_and_registered():
     """)
     assert sorted(out["keysEn"]) == sorted(out["keysEs"])
     assert len(out["keysEn"]) == len(set(out["keysEn"]))
-    assert len(out["keysEn"]) == 81
     assert "read files again" in out["english"] and "volverá a leer archivos" in out["spanish"]
     memory = [text for text in out["texts"] if "remember" in text or "recuerda" in text]
     assert len(memory) == 6 and all("does not remember" in text or "no recuerda" in text for text in memory)

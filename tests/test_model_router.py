@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import datetime, timezone
 
 from pydantic import BaseModel
@@ -295,6 +296,22 @@ def test_cloud_and_sensitive_require_explicit_effective_grants_and_health_is_not
     assert denied_sensitive.status == "blocked" and "sensitive_class_not_authorized" in denied_sensitive.reason_codes
     assert unknown_health.status == "blocked"
     assert adapter.calls == 0
+
+
+@pytest.mark.parametrize(("mode", "other"), [("local", "cloud"), ("cloud", "local")])
+def test_local_and_cloud_modes_never_select_a_model_of_the_other_tier(mode, other):
+    catalog = profile_catalog()
+    grants = frozenset({"provider:cloud"})
+    catalog.routing_profiles["costed"]["allowed_permissions"] = ["provider:cloud"]
+    for model_id, tier in (("primary", mode), ("fallback", other)):      # the one of the other tier is the cheapest
+        catalog.models[model_id] = replace(catalog.models[model_id], tier=tier, permissions=grants)
+    router = ModelRouter(catalog, {"one": SequenceAdapter("one", []), "two": SequenceAdapter("two", [])})
+
+    assert router.select(profile_request(effective_permissions=grants)).selected_model == "fallback"
+    decision = router.select(profile_request(effective_permissions=grants, execution_mode=mode))
+    assert (decision.status, decision.selected_model) == ("selected", "primary")
+    refused = next(item for item in decision.candidates if item.model_id == "fallback")
+    assert refused.reason_codes == (f"{mode}_mode_requires_{mode}_candidate",)
 
 
 def test_routing_stats_group_call_events_separately_from_usage_rows():

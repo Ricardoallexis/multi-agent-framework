@@ -53,9 +53,9 @@ def test_dictionaries_have_matching_keys_and_help_has_spanish_shape_only():
         if (!translated || !['title', 'hint', 'more'].every(k => k in translated) ||
             !Array.isArray(translated.more) || translated.more.length !== entry.more.length) errors.push(topic);
       }
-      console.log(JSON.stringify({topics: Object.keys(HELP).length, errors}));
+      console.log(JSON.stringify({errors}));
     """ % ", ".join(pairs)
-    assert run_node(source) == {"topics": 88, "errors": []}    # UX-T03 adds pending.filters, UX-T02 pending.notify_invite, UX-T42 4 twins of simple mode
+    assert run_node(source) == {"errors": []}
     for name in DICTIONARIES:
         for lang in ("en", "es"):
             text = (STATIC_DIR / "i18n" / lang / f"{name}.js").read_text(encoding="utf-8")

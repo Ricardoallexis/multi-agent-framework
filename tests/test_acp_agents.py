@@ -329,7 +329,7 @@ def test_conversation_needs_a_probe_and_an_activation_in_today_order(world):
     probe(world, agent["id"])
     with pytest.raises(ServiceError) as caught:
         world.services.runs.acp.start("office-area", "hello", agent["id"])
-    assert (caught.value.details["reason"], launches(world)) == ("acp_activation_required", launches(world))
+    assert caught.value.details["reason"] == "acp_activation_required"
     assert len(launches(world)) == 1                                                            # only the probe ran
     with pytest.raises(ServiceError) as caught:
         world.services.runs.acp.start("office-area", "hello", "nobody")

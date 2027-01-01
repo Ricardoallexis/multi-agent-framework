@@ -166,16 +166,18 @@ def test_cache_build_does_not_hold_lock(tmp_path):
 
     def slow():
         entered.set()
-        time.sleep(0.1)
+        polled.wait(10)
         return "done"
 
     worker = threading.Thread(target=lambda: index.get("row", path, slow))
     worker.start()
-    assert entered.wait(1)
-    with index._lock:
-        polled.set()
-    worker.join(1)
-    assert polled.is_set() and not worker.is_alive()
+    assert entered.wait(10)
+    free = index._lock.acquire(timeout=2)        # less than the slow read waits, so a lock held by it is seen
+    if free:
+        index._lock.release()
+    polled.set()
+    worker.join(10)
+    assert free and not worker.is_alive()
 
 
 def test_jsonl_scan_does_not_hold_the_lock_while_reading(tmp_path):
@@ -185,16 +187,18 @@ def test_jsonl_scan_does_not_hold_the_lock_while_reading(tmp_path):
     def probe(_path, _nbytes, phase):
         if phase == "records":
             entered.set()
-            time.sleep(0.05)
+            polled.wait(10)
 
     index = MetaIndex(on_read=probe)
     worker = threading.Thread(target=lambda: index.scan_jsonl("claude", path, _CountFold))
     worker.start()
-    assert entered.wait(1)
-    with index._lock:
-        polled.set()
-    worker.join(3)
-    assert polled.is_set() and not worker.is_alive()
+    assert entered.wait(10)
+    free = index._lock.acquire(timeout=2)
+    if free:
+        index._lock.release()
+    polled.set()
+    worker.join(10)
+    assert free and not worker.is_alive()
 
 
 def test_scan_jsonl_continues_after_an_append_and_not_after_a_rewrite(tmp_path):
@@ -681,17 +685,19 @@ def test_a_slow_listing_does_not_hold_the_registry_lock(tmp_path):
 
     def slow():
         entered.set()
-        time.sleep(0.2)
+        polled.wait(10)
         return original()
 
     registry._readers["claude"].list_summaries = slow
     worker = threading.Thread(target=registry.find_sessions)
     worker.start()
-    assert entered.wait(1)
-    with registry._scan_lock:
-        polled.set()
-    worker.join(3)
-    assert polled.is_set() and not worker.is_alive()
+    assert entered.wait(10)
+    free = registry._scan_lock.acquire(timeout=2)
+    if free:
+        registry._scan_lock.release()
+    polled.set()
+    worker.join(10)
+    assert free and not worker.is_alive()
 
 
 def test_a_slow_listing_does_not_block_the_live_poll(tmp_path):

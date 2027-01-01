@@ -10,7 +10,7 @@ from multiagent.call_guards import CallContext, GuardEnvironment, Pause, build_c
 from multiagent.catalog import ModelSpec
 from multiagent.contracts import SocialPostRequest
 from multiagent.errors import InvalidStateTransition
-from multiagent.secret_gate import SecretGuard, scan_text
+from multiagent.secret_gate import EVENT_APPROVED, EVENT_RELEASED, SecretGuard, scan_text
 from multiagent.services import ApplicationServices
 
 
@@ -61,6 +61,21 @@ def test_chain_runs_secret_before_egress_and_respects_redact_block():
     replaced.clear()
     assert redact_chain.check(_call(token).with_fields(replace_outgoing=replaced.append), STATE).__class__.__name__ == "Proceed"
     assert token not in replaced[0]
+
+
+def test_approval_is_for_same_text_and_one_call_only():
+    emitted = []
+    guard = SecretGuard(emit=lambda kind, payload: emitted.append((kind, payload)))
+    paused = guard.check(_call(SECRET), STATE)
+    assert isinstance(paused, Pause)
+    state = {"events": [{"event_type": EVENT_APPROVED, "payload": paused.request}]}
+    assert isinstance(guard.check(_call(SECRET + " changed"), state), Pause)
+    assert isinstance(guard.check(_call(SECRET).with_fields(ordinal=2), state), Pause)
+    assert guard.check(_call(SECRET), state).__class__.__name__ == "Proceed"
+    assert [kind for kind, _ in emitted] == [EVENT_RELEASED]
+    state["events"].append({"event_type": EVENT_RELEASED, "payload": emitted[0][1]})
+    assert isinstance(guard.check(_call(SECRET), state), Pause)      # the same call again: it was already used
+    assert len(emitted) == 1
 
 
 def test_run_approval_releases_exactly_one_call_without_secret_events(tmp_path, caplog):
