@@ -1,5 +1,7 @@
 from pathlib import Path
+import importlib.util
 import os
+import shutil
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -12,6 +14,50 @@ NODE_LANGUAGE = Path(__file__).with_name("node_language.mjs").as_uri()
 os.environ["NODE_OPTIONS"] = f'{os.environ.get("NODE_OPTIONS", "")} --import={NODE_LANGUAGE}'.strip()
 
 import pytest
+
+# ---- CI-T22: what a run on GitHub must have and must say ---------------------------------------------------------------
+
+# Read once, here: pytest sets PYTEST_CURRENT_TEST while a test runs, so a pytest started by a test is not "the run on GitHub".
+ON_GITHUB = os.environ.get("GITHUB_ACTIONS") == "true" and "PYTEST_CURRENT_TEST" not in os.environ
+MAX_ANNOTATIONS = 20
+
+
+def pytest_configure(config):
+    """Elsewhere the tests of a missing tool are skipped; on GitHub that would hide thousands of them in a green run."""
+    if not ON_GITHUB:
+        return
+    missing = [tool for tool in ("node", "git") if shutil.which(tool) is None]
+    if importlib.util.find_spec("mcp") is None:
+        missing.append("the Python package mcp (requirements-dev.txt)")
+    if missing:
+        raise pytest.UsageError(f"This run on GitHub would skip tests without saying so. Missing: {', '.join(missing)}")
+
+
+def _github_escape(text, *, is_property=False):
+    for char, code in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")) + (((":", "%3A"), (",", "%2C")) if is_property else ()):
+        text = text.replace(char, code)
+    return text
+
+
+def pytest_terminal_summary(terminalreporter):
+    """Name the failing tests in the annotations and the summary of the run: only the node id and the first line of the error."""
+    reports = terminalreporter.stats.get("error", []) + terminalreporter.stats.get("failed", [])
+    if not ON_GITHUB or not reports:
+        return
+    rows = []
+    for report in reports[:MAX_ANNOTATIONS]:
+        crash = getattr(report.longrepr, "reprcrash", None)
+        message = (crash.message if crash else report.longreprtext).strip() or "no message"
+        reason = message.splitlines()[0][:200]
+        title = _github_escape(report.nodeid, is_property=True)
+        terminalreporter.write_line(f"::error title={title}::{_github_escape(reason)}")
+        rows.append(f"{report.nodeid}: {reason}")
+    if len(reports) > len(rows):
+        rows.append(f"and {len(reports) - len(rows)} more, in the log of this step")
+        terminalreporter.write_line(rows[-1])
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8", errors="replace") as summary:
+            summary.write("\n".join(["### Failing tests", "~~~text", *rows, "~~~", ""]))
 
 
 @pytest.fixture(autouse=True)

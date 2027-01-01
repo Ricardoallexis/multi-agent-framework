@@ -15,7 +15,7 @@ jobs:
       fail-fast: false
       matrix:
         python-version: ["3.12", "3.13", "3.14"]
-        part: [1, 2]
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -32,7 +32,7 @@ jobs:
       - name: Run this test part
         shell: bash
         run: |
-          test_list="$(python scripts/split_tests.py ${{ matrix.part }} 2)" || exit 1
+          test_list="$(python scripts/split_tests.py ${{ matrix.part }} 3)" || exit 1
           if [[ -z "$test_list" ]]; then
             echo "No tests selected for this part" >&2
             exit 1
@@ -62,3 +62,20 @@ jobs:
           PYTHONPATH= "$demo_dir/venv/bin/python" "$GITHUB_WORKSPACE/examples/python_quickstart.py"
           # Every package and the operator GUI assets must ship in the wheel.
           PYTHONPATH= "$demo_dir/venv/bin/python" -c 'from pathlib import Path; import multiagent.api, multiagent.services, multiagent.gui; static = Path(multiagent.gui.__file__).resolve().parent / "static"; assert (static / "index.html").is_file(); assert (static / "js" / "main.js").is_file()'
+
+  # A part that is cancelled or runs out of time ends the run as "cancelled", which is easy to miss. This job makes it red.
+  all-parts-passed:
+    needs: tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every test part passed
+        shell: bash
+        env:
+          RESULT: ${{ needs.tests.result }}
+        run: |
+          if [[ "$RESULT" != "success" ]]; then
+            echo "::error::The test parts ended as: ${RESULT:-unknown}"
+            exit 1
+          fi

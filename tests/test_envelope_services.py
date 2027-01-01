@@ -517,7 +517,8 @@ def test_get_artifact_report_rejects_ancestor_link_loop(services, tmp_path):
         first.symlink_to(second, target_is_directory=True)
         second.symlink_to(first, target_is_directory=True)
     services.system.catalog.executor_routing["task_workdirs"] = {"A": str(first / "task")}
-    assert error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A")).code == "invalid_request"
+    caught = error(lambda: services.envelopes.get_artifact("report://review.txt", task_id="A"))
+    assert (caught.code, caught.message) == ("invalid_request", "Report parent contains a link loop")
 
 
 def test_get_artifact_report_rejects_invalid_configured_root(services, tmp_path):

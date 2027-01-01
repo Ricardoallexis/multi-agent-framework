@@ -163,7 +163,7 @@ def test_woken_streams_coalesce_without_losing_updates(monkeypatch, project, pat
         first_read.set()
 
     monkeypatch.setattr(events, "read_after", read_after)
-    if pattern in ("idle", "shutdown"):
+    if pattern in ("idle", "burst", "shutdown"):
         monkeypatch.setattr(events, "_READ_SPACING", 0.2)
 
     async def scenario():
@@ -192,11 +192,14 @@ def test_woken_streams_coalesce_without_losing_updates(monkeypatch, project, pat
                 assert time.monotonic() - sent < 0.1
                 assert state["reads"] - baseline == 1
             elif pattern == "burst":
-                for seq in range(1, 21):
+                sent = time.monotonic()
+                seq = 0
+                while time.monotonic() - sent < 0.1:   # half the spacing: a short sleep can take a whole clock step
+                    seq += 1
                     state["seq"] = seq
                     db.notify()
                     await asyncio.sleep(0.0005)
-                await asyncio.wait_for(wait_for_seq(chunks, 20), 1)
+                await asyncio.wait_for(wait_for_seq(chunks, seq), 1)
                 assert state["reads"] - baseline <= 2
             elif pattern == "continuous":
                 sent = time.monotonic()

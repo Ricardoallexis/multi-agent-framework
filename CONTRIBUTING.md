@@ -56,6 +56,8 @@ Before submitting, run:
 python -m pytest -q
 ```
 
+Tests that need Node.js, Git, or the `mcp` package are skipped when it is not installed. On GitHub Actions the run stops instead.
+
 The pull request should not knowingly reduce test coverage for changed behavior without explaining why.
 
 ### Private terms check

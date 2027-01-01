@@ -8,6 +8,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import yaml
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "split_tests.py"
@@ -63,13 +65,14 @@ def test_repeated_calls_and_discovery_order_are_stable(tmp_path):
     assert _run(1, 2).stdout == _run(1, 2).stdout
 
 
-def test_two_parts_are_within_55_percent_of_total_bytes():
+def test_no_part_of_the_workflow_is_10_percent_above_an_even_share_of_bytes():
+    parts = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["tests"]["strategy"]["matrix"]["part"]
     weights = []
-    for part in (1, 2):
-        result = _run(part, 2)
+    for part in parts:
+        result = _run(part, len(parts))
         assert result.returncode == 0, result.stderr
         weights.append(sum((ROOT / name).stat().st_size for name in result.stdout.splitlines()))
-    assert max(weights) / sum(weights) <= 0.55
+    assert max(weights) <= 1.1 * sum(weights) / len(parts)
 
 
 def test_bad_arguments_exit_two():
@@ -97,3 +100,14 @@ def test_workflow_uses_matrix_total_and_guards_empty_selection():
     assert "timeout-minutes: 60" in workflow
     assert "fail-fast: false" in workflow
     assert workflow.count("if: matrix.part == 1") == 5
+
+
+def test_the_run_ends_red_unless_every_part_passed():
+    workflow = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))
+    assert workflow["permissions"] == {"contents": "read"}
+    *_, (name, job) = workflow["jobs"].items()
+    assert (name, job["needs"], job["if"]) == ("all-parts-passed", "tests", "always()")
+    (step,) = job["steps"]
+    assert step["env"] == {"RESULT": "${{ needs.tests.result }}"}
+    assert step["run"].startswith('if [[ "$RESULT" != "success" ]]; then\n') and step["run"].endswith("  exit 1\nfi\n")
+    assert "continue-on-error" not in {*job, *step}

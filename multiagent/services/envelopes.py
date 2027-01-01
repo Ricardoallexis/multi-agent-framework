@@ -1053,7 +1053,9 @@ class EnvelopeServices:
             # verified parent handle fixed while opening the task folder and report.
             try:
                 parent = root.parent.resolve(strict=True)
-            except RuntimeError:
+            except (OSError, RuntimeError) as exc:     # a link loop: RuntimeError up to Python 3.12, OSError later
+                if isinstance(exc, OSError) and exc.errno != errno.ELOOP and getattr(exc, "winerror", None) != 1921:
+                    raise
                 raise _invalid("ref", "Report parent contains a link loop") from None
             parent_stat = os.stat(parent, follow_symlinks=False)
             if not stat.S_ISDIR(parent_stat.st_mode):

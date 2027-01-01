@@ -5,3 +5,5 @@ pytest==9.0.2
 # The OpenTelemetry trace tests (tests/test_otel_traces.py) need the API and the SDK; the OTLP exporter stays in the otel extra.
 opentelemetry-api==1.45.2
 opentelemetry-sdk==1.45.2
+# The MCP tests (tests/test_mcp_server.py, tests/test_mcp_client.py and a few more) need the SDK of the mcp extra; without it they are skipped.
+mcp==2.3.0
