@@ -81,6 +81,16 @@ def test_prompt_secret_is_redacted_on_disk(tmp_path):
     assert history.page(identifier)["events"][0]["redacted"] is True
 
 
+def test_a_secret_after_a_json_line_break_is_redacted_on_disk_too(tmp_path):   # SEC-T22: what the gate finds, the history hides
+    history = AcpHistory(tmp_path)
+    identifier = "4" * 32
+    history.create(identifier, "sample-area", "office/area")
+    text = r'Send {"note": "first line\nAKIAIOSFODNN7EXAMPLE"} to the service.'
+    history.append_turn(identifier, [event("prompt", text), event("end_turn")])
+    assert "AKIAIOSFODNN7EXAMPLE" not in (history.folder / f"{identifier}.jsonl").read_text(encoding="utf-8")
+    assert "[REDACTED:" in history.page(identifier)["events"][0]["data"]["text"]
+
+
 def test_tool_status_is_restricted_to_visible_states(tmp_path):
     history = AcpHistory(tmp_path)
     identifier = "4" * 32

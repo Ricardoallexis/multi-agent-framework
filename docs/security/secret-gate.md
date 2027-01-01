@@ -51,7 +51,7 @@ When an app wrote a text and the person asks for a change, the server reads the 
 looks like it holds a secret is refused with its reason, and the text stays in the box so that it can be corrected and
 sent again.
 
-The gate applies to two kinds of destination:
+The gate applies to three kinds of destination:
 
 - **Model calls to a model that is not local.** Every call checked by the call guards of a run, the
   model planner, and the free-text reader of «Nueva sesión» pass through it. Models whose catalog tier is
@@ -59,8 +59,11 @@ The gate applies to two kinds of destination:
 - **Executors.** Before every launch and every resume of a task with Claude, Codex, Copilot or agy, the
   gate reads what the framework would send: the rendered prompt and the task's objective, constraints,
   context references and file scope.
+- **Live conversations.** The first message, before the app is opened, and each next message. With the egress
+  policy `block` the message is refused and there is no approval; with any other policy, `redact` included, the
+  gate asks you, because the text of a conversation is never changed without telling you.
 
-If a step's egress policy is `block` or `redact`, the egress guard handles the text that carries a secret
+For model calls, if a step's egress policy is `block` or `redact`, the egress guard handles the text that carries a secret
 (it refuses or redacts it) and the gate lets that call go on to it. There is one exception: with `redact`, the
 gate asks you first about a secret that only the second reading finds. If you approve, the egress guard still
 redacts it, so the secret itself does not leave. With any other policy, the gate asks you.
@@ -104,6 +107,9 @@ person at the keyboard.
 - **«Nueva sesión» and the planner.** The request is not sent and the answer says
   `secret_review_required` with an `approval_id`. The message stays in the box. After you decide, send it
   again and it goes with the `approval_id`.
+- **Live conversations.** Nothing is sent or saved, and the message stays in its box. After you approve, press the
+  button again: the approval is spent when that turn starts. If the app does not open or a turn is already running,
+  the approval is still good for the next try.
 - **Executor tasks.** The task is held on an approval condition. When you click, the GUI checks the held
   task at once. If the approval is valid and the text is the same one, it launches once and spends the
   approval. If you reject, the task does not launch. Automatic resumes, the worker and hand-offs never

@@ -939,7 +939,16 @@ export default {
     "hint": "Empieza otro turno con este texto.",
     "more": [
       "Si el consentimiento del área no está configurado, los permisos de archivos se niegan.",
-      "Nada más empieza solo."
+      "Nada más empieza solo.",
+      "Si el texto parece llevar una contraseña o una clave, espera tu aprobación antes de enviarse."
+    ]
+  },
+  "help.acp_thread.approvals": {
+    "title": "Aprobar este mensaje",
+    "hint": "Abre en «Aprobaciones» la petición de este mensaje.",
+    "more": [
+      "Ahí ves quién lo recibiría y decides. Este enlace no aprueba ni envía nada.",
+      "Tu texto se queda en su caja hasta que recargues o cierres esta página."
     ]
   },
   "help.acp_thread.start_text": {
@@ -955,6 +964,7 @@ export default {
     "hint": "Abre una conversación en vivo con el agente y envía este mensaje.",
     "more": [
       "Necesita la app comprobada y activada.",
+      "Si el texto parece llevar una contraseña o una clave, espera tu aprobación y nada se abre antes.",
       "Si la conversación en vivo no está disponible, nada más arranca por su cuenta: tú eliges."
     ]
   },

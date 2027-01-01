@@ -3,6 +3,7 @@
 import "./i18n.js";
 import { t } from "../../js/i18n.js";
 import { appName, knownAppName } from "../../js/app-names.js";   // GUI5-T31c
+import { acpStartHref, acpThreadHref } from "../../js/route.js";
 // Pure view-model and one-use challenge/decision protocol for the «Aprobaciones» extension (SEC-T04).
 // No DOM, no Preact, and no network calls: callers inject `post` so Node tests can run without fetch.
 
@@ -248,6 +249,24 @@ export function backAction(previousHash) {
   return hash && hash !== "#" && !/^#\/?approvals(?:\/|$)/.test(hash) ? "history" : "pending";
 }
 
+// SEC-T22: a message held in a live conversation, or in the first message of a new one (`location.source` is "acp"). Without `agent` it
+// is Codex ACP; the name of an own agent comes from the server (`agent_name`) and is data: only ever text, and cut here. An agent that
+// was removed has no name. `null` for any other approval.
+const LIVE_NAME_MAX = 60;
+function liveMessage(item, mode) {
+  const location = plainObject(item && item.location);
+  if (location.source !== "acp") return null;
+  const [agent, conversation, bundle] = [location.agent, location.conversation, location.bundle].map(cleanText);
+  const name = agent ? cutText(item.agent_name, LIVE_NAME_MAX) : "";
+  return {
+    app: agent ? name || t("app.name.unknown") : appName("codex_acp"),
+    destination: mode === "simple" || !agent ? "" : [name, agent].filter(Boolean).join(" · "),
+    origin: conversation ? t("ext.approvals.location.conversation", { id: conversation }) : formatLocation({ bundle }),
+    chat: conversation ? { title: t("ext.approvals.live.title"), href: acpThreadHref(conversation, agent) }
+      : bundle ? { title: t("ext.approvals.live.title_new"), href: acpStartHref(bundle, agent) } : null,
+  };
+}
+
 // GUI5-T51: the chat of an approval, by the task it names: found in the list of launches, or by the chat a review belongs to
 // (`<chat>-review-N`). Its title is data: only ever text. `null` when the list has no such chat.
 export function chatFor(item, launches) {
@@ -285,10 +304,10 @@ function foundKinds(row) {
 
 // GUI5-T51: what is going to whom, why it stopped, the risk and how to decide, in plain words. The sample holds three findings
 // at most, so three or more are said as «at least».
-function plainRisk(row, chat, mode) {
+function plainRisk(row, chat, live) {
   const appFull = appDestination(row.destination);
-  const appOnly = executorOf(row.destination) ? appName(executorOf(row.destination)) : appFull;
-  const what = chat
+  const appOnly = live ? live.app : executorOf(row.destination) ? appName(executorOf(row.destination)) : appFull;
+  const what = live ? t("ext.approvals.plain.what_live", { app: live.app }) : chat
     ? t(isReview(row) ? "ext.approvals.plain.what_review" : "ext.approvals.plain.what_work", { app: appFull, title: chat.title })
     : t("ext.approvals.plain.what_generic", { app: appFull });
   const { counts, entries } = foundKinds(row);
@@ -316,8 +335,9 @@ export function safeMaskedSample(sample) {
 
 export function describeApproval(item, mode = "advanced", context = {}) {
   const row = item && typeof item === "object" ? item : {};
-  const chat = chatFor(row, context && context.launches);
   const kind = String(row.kind || "secret_send");
+  const live = kind === "secret_send" ? liveMessage(row, mode) : null;   // SEC-T22
+  const chat = live ? live.chat : chatFor(row, context && context.launches);
   const info = KIND_INFO[kind] || {
     label: kind,
     reason: "ext.approvals.reason.unknown",
@@ -333,10 +353,12 @@ export function describeApproval(item, mode = "advanced", context = {}) {
     : info.label.startsWith("ext.approvals.") ? t(info.label) : info.label;
   // GUI5-T51: in simple mode a task is the title of its chat, never its id.
   const taskBound = mode === "simple" && cleanText(plainObject(row.location).task_id || plainObject(row.location).task) !== "";
-  const origin = recovery ? recoveryOrigin(row.location) : group ? groupOrigin(row.location) : formatLocation(row.location);
+  const origin = recovery ? recoveryOrigin(row.location) : group ? groupOrigin(row.location)
+    : live ? (mode === "simple" && live.chat ? live.chat.title : live.origin) : formatLocation(row.location);
   return {
     chat,
-    plain: kind === "secret_send" ? plainRisk(row, chat, mode) : null,
+    plain: kind === "secret_send" ? plainRisk(row, chat, live) : null,
+    live: live ? live.app : "",
     memory,
     conflict,
     entryTitle: memory ? memoryEntryTitle(row.location) : "",
@@ -345,7 +367,8 @@ export function describeApproval(item, mode = "advanced", context = {}) {
     title,
     reason: conflict ? clashReason() : group ? groupReason(row.location) : t(info.reason),
     destination: recovery ? recoveryDestination(row.destination)
-      : group ? groupDestination(row.destination, mode, row.location) : formatDestination(row.destination, mode),
+      : group ? groupDestination(row.destination, mode, row.location)
+      : live && mode === "simple" ? live.app : (live && live.destination) || formatDestination(row.destination, mode),
     location: taskBound && !recovery && !group ? (chat ? chat.title : t("ext.approvals.location.chat_unknown")) : origin,
     types,
     typesText: types.join(", "),
@@ -367,7 +390,7 @@ export function describeRecent(row, mode = "simple", context = {}) {
   const approved = item.state === "approved";
   return {
     id: view.id,
-    what: view.kind === "secret_send" && view.chat
+    what: view.live ? t("ext.approvals.recent.what_live", { app: view.live }) : view.kind === "secret_send" && view.chat
       ? t("ext.approvals.recent.what_chat", { title: view.chat.title, app: formatDestination(item.destination, "simple") })
       : view.title + " · " + view.destination,
     decision: t(approved ? "ext.approvals.recent.approved" : "ext.approvals.recent.rejected"),

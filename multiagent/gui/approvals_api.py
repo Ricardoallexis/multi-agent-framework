@@ -34,12 +34,14 @@ def add_approval_routes(api: APIRouter, services: Any) -> None:
 
     @api.get("/approvals")
     def pending():
-        return {"items": [_with_hint(services, _with_clash(services, item)) for item in services.user_approvals.pending()]}
+        return {"items": [_with_agent(services, _with_hint(services, _with_clash(services, item)))
+                          for item in services.user_approvals.pending()]}
 
     # GUI5-T51: the approvals decided in the last 7 days, 20 at most, for «Decided recently». Read only: it writes nothing.
     @api.get("/approvals/recent")
     def recent():
-        return {"items": services.user_approvals.recent(), "days": RECENT_DAYS, "limit": RECENT_LIMIT}
+        return {"items": [_with_agent(services, item) for item in services.user_approvals.recent()],
+                "days": RECENT_DAYS, "limit": RECENT_LIMIT}
 
     @api.post("/approvals/session")
     def session(body: SessionBody, request: Request, response: Response):
@@ -134,6 +136,20 @@ def _with_hint(services: Any, item: dict[str, Any]) -> dict[str, Any]:
     if item.get("kind") != "secret_send":
         return item
     return {**item, "looks_like_project_file": _looks_like_project_file(services, item)}
+
+
+# SEC-T22: a message held in a live conversation names the agent that would receive it. The approval stores only the id of an
+# own agent; its name is read here, so the card says the one of today. A removed agent has none, and the card says so in words.
+def _with_agent(services: Any, item: dict[str, Any]) -> dict[str, Any]:
+    location = item.get("location")
+    if item.get("kind") != "secret_send" or not isinstance(location, dict) or location.get("source") != "acp":
+        return item
+    if not location.get("agent"):
+        return item
+    try:
+        return {**item, "agent_name": services.acp_agents.get(str(location["agent"]))["name"]}
+    except ServiceError:
+        return item
 
 
 # MEM-T02: the card of a memory_trust that clashes with an entry the person confirmed shows both, read by id

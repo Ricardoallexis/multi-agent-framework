@@ -1498,3 +1498,42 @@ def test_area_consent_applies_to_an_own_agent_as_to_codex(world, allow_write):
                   if item.get("received", {}).get("method") == "initialize"][-1]
     assert initialize["params"]["clientCapabilities"]["fs"] == {"readTextFile": True, "writeTextFile": allow_write}
     assert "terminal" not in initialize["params"]["clientCapabilities"]
+
+
+# --------------------------------------------------------------------------- SEC-T22: a secret for an own agent
+
+SECRET_TEXT = "Use the key sk-FAKEsynthetic0123456789ABCDEFGH to call the service."
+
+
+def test_a_secret_for_an_own_agent_waits_and_its_approval_is_only_for_that_agent(world):
+    first, second = ready(world), ready(world, name="Second agent")
+    started = len(launches(world))
+    body = {"bundle": "office-area", "text": SECRET_TEXT, "agent": first["id"]}
+    answer = api(world, "POST", "/threads/acp", body)
+    assert answer.status_code == 409 and detail(answer)["details"]["reason"] == "secret_review_required"
+    assert len(launches(world)) == started and SECRET_TEXT not in answer.text
+    approval = detail(answer)["details"]["approval_id"]
+    (card,) = api(world, "GET", "/approvals").json()["items"]
+    assert card["id"] == approval and card["destination"] == {"executor": first["id"], "scope": "office/area"}
+    assert card["location"] == {"source": "acp", "agent": first["id"], "bundle": "office-area"}
+    assert card["agent_name"] == "My agent"                       # who receives it, read now and never stored
+    assert "My agent" not in json.dumps(world.services.user_approvals.peek(approval))
+    world.services.user_approvals.decide(approval, "approve")
+    assert api(world, "GET", "/approvals/recent").json()["items"][0]["agent_name"] == "My agent"
+    other = api(world, "POST", "/threads/acp", {**body, "agent": second["id"], "approval_id": approval})
+    assert other.status_code == 409 and detail(other)["details"]["approval_id"] != approval
+    assert len(launches(world)) == started
+    done = api(world, "POST", "/threads/acp", {**body, "approval_id": approval})
+    assert done.status_code == 200, done.text
+    wait_turn(world, done.json()["id"])
+    sent = [item["received"]["params"]["prompt"] for item in peer_log(world)
+            if item.get("received", {}).get("method") == "session/prompt"]
+    assert sent == [[{"type": "text", "text": SECRET_TEXT}]]
+
+
+def test_the_card_of_a_removed_agent_has_no_name(world):
+    agent = ready(world)
+    api(world, "POST", "/threads/acp", {"bundle": "office-area", "text": SECRET_TEXT, "agent": agent["id"]})
+    assert api(world, "POST", f"/acp-agents/{agent['id']}/remove", {}).status_code == 200
+    (card,) = api(world, "GET", "/approvals").json()["items"]
+    assert "agent_name" not in card

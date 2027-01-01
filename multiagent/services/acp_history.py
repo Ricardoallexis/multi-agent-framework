@@ -13,7 +13,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
-from ..egress_guard import findings, redact
+from ..egress_guard import outbound_findings, redact
 
 SCHEMA = "maf.acp-history/1"
 TEXT_LIMIT = 8000
@@ -64,7 +64,7 @@ def _instant() -> str:
 def _clean(value: Any) -> tuple[Any, bool]:
     """Screen complete text fields, then clip to the same visible character bound as the GUI."""
     if isinstance(value, str):
-        matches = findings(value, include_entropy=True)
+        matches = outbound_findings(value, include_entropy=True)     # the same two readings as the secret gate
         cleaned = redact(value, matches) if matches else value
         return (cleaned[:TEXT_LIMIT] + "…" if len(cleaned) > TEXT_LIMIT else cleaned), bool(matches)
     if isinstance(value, list):

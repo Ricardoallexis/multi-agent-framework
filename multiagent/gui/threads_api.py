@@ -44,11 +44,13 @@ class AcpStartBody(BaseModel):
     bundle: str = Field(min_length=1, max_length=128)
     text: str = Field(min_length=1, max_length=20000)
     agent: str | None = Field(default=None, min_length=1, max_length=32)    # EXA-T06: one of the person's own ACP agents
+    approval_id: str | None = Field(default=None, min_length=1, max_length=256)    # SEC-T22: the approval of this exact text
 
 
 class AcpPromptBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(min_length=1, max_length=20000)
+    approval_id: str | None = Field(default=None, min_length=1, max_length=256)
 
 
 class AcpEmptyBody(BaseModel):
@@ -489,13 +491,15 @@ def add_thread_routes(api: APIRouter, services: Any) -> None:
 
     @api.post("/threads/acp")
     async def start_acp(body: AcpStartBody):
+        if body.approval_id is not None:
+            return await anyio.to_thread.run_sync(services.runs.acp.start, body.bundle, body.text, body.agent, body.approval_id)
         if body.agent is not None:
             return await anyio.to_thread.run_sync(services.runs.acp.start, body.bundle, body.text, body.agent)
         return await anyio.to_thread.run_sync(services.runs.acp.start, body.bundle, body.text)
 
     @api.post("/threads/acp/{session_id}/prompts")
     async def prompt_acp(session_id: str, body: AcpPromptBody):
-        return await anyio.to_thread.run_sync(services.runs.acp.prompt, session_id, body.text)
+        return await anyio.to_thread.run_sync(services.runs.acp.prompt, session_id, body.text, body.approval_id)
 
     @api.get("/threads/acp/{session_id}")
     def acp_thread(session_id: str, after: int = Query(0, ge=0)):

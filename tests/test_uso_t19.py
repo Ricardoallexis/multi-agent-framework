@@ -279,7 +279,7 @@ def test_acp_and_the_command_line_are_only_in_what_advanced_mode_shows():
     ("es", "onversación en vivo con el agente", "Nada más empieza solo.", "transporte")])
 def test_the_help_of_the_live_conversation_is_plain_and_true_in_both_modes(lang, agent, alone, word):
     topics = {key.rsplit(".", 1)[1]: entry for key, entry in catalogs()[lang].items() if key.startswith("help.acp_thread.")}
-    assert set(topics) == {"section", "cancel", "text", "send", "start_text", "start", "cli", "delete"}
+    assert set(topics) == {"section", "cancel", "text", "send", "approvals", "start_text", "start", "cli", "delete"}   # approvals: SEC-T22
     assert agent in topics["section"]["title"] and agent in topics["start"]["hint"] and topics["send"]["more"][1] == alone
     for name, entry in topics.items():
         lines = [entry["title"], entry["hint"], *entry["more"]]

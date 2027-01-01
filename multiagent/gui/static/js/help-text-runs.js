@@ -669,7 +669,16 @@ export const HELP = {
     "hint": "Start another turn with this text.",
     "more": [
       "If the area consent is not set up, file permissions are denied.",
-      "Nothing else starts by itself."
+      "Nothing else starts by itself.",
+      "If the text looks like it has a password or a key, it waits for your approval before it is sent."
+    ]
+  },
+  "acp_thread.approvals": {
+    "title": "Approve this message",
+    "hint": "Open the request for this message in “Approvals”.",
+    "more": [
+      "There you see who would receive it and decide. This link does not approve or send anything.",
+      "Your text stays in its box until you reload or close this page."
     ]
   },
   "acp_thread.start_text": {
@@ -685,6 +694,7 @@ export const HELP = {
     "hint": "Open a live conversation with the agent and send this message.",
     "more": [
       "Needs the app checked and activated.",
+      "If the text looks like it has a password or a key, it waits for your approval and nothing opens before it.",
       "If the live conversation is not available, nothing else starts by itself: you choose."
     ]
   },

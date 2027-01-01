@@ -1019,3 +1019,250 @@ def test_an_activated_adapter_that_is_uninstalled_after_a_restart_is_paused_not_
         activations.check_launch("codex_acp")
     assert caught.value.details["reason"] == "executor_paused_changed"
     services.runs.close()
+
+
+# --------------------------------------------------------------------------- SEC-T22: a secret in a live conversation
+
+SECRET = "sk-FAKEsynthetic0123456789ABCDEFGH"
+OTHER_SECRET = "sk-FAKEsynthetic9876543210ZYXWVUTSR"
+SECRET_TEXT = f"Use the key {SECRET} to call the service."
+
+
+class Recorder:
+    """A fake agent that records each start of its program, each text it receives and each close."""
+
+    def __init__(self):
+        self.opened, self.texts, self.closed = [], [], []
+
+    def __call__(self, executable, args=()):
+        return self
+
+    def open_session(self, request, sink):
+        self.opened.append(request)
+        session = FakeSession(sink)
+        deliver = session.prompt
+        session.prompt = lambda text: (self.texts.append(text), deliver(text))
+        session.close = lambda: self.closed.append(True)
+        return session
+
+
+@pytest.fixture
+def live(env):
+    services, _, client, headers = env
+    agent = services.runs.acp.transport_factory = Recorder()
+    return services, client, headers, agent
+
+
+def post_text(client, headers, text, approval_id=None, conversation=None):
+    path = "/gui/api/threads/acp" + (f"/{conversation}/prompts" if conversation else "")
+    body = {"text": text, **({} if conversation else {"bundle": "office-area"}),
+            **({"approval_id": approval_id} if approval_id else {})}
+    return client.post(path, headers=headers, json=body)
+
+
+def held(response):
+    """The details of a message that waits for a person."""
+    assert response.status_code == 409, response.text
+    details = response.json()["detail"]["details"]
+    assert details["reason"] == "secret_review_required"
+    return details
+
+
+def secret_requests(services):
+    return [item for item in services.user_approvals._all().values() if item["kind"] == "secret_send"]
+
+
+def files_with(folder, value):
+    """The files below ``folder`` that hold ``value``: the databases, their journals, the history and any log. A ``.lock`` file is
+    left out: it holds no text, and Windows does not let another reader open it while the app has it."""
+    return [path.name for path in folder.rglob("*")
+            if path.is_file() and path.suffix != ".lock" and value.encode("utf-8") in path.read_bytes()]
+
+
+def test_a_first_message_with_a_secret_opens_nothing_and_asks_a_person(live, tmp_path, caplog):
+    caplog.set_level("DEBUG")
+    services, client, headers, agent = live
+    answer = post_text(client, headers, SECRET_TEXT)
+    details = held(answer)
+    assert agent.opened == [] and agent.texts == []
+    assert services.runs.acp._sessions == {} and services.runs.acp._opening == 0
+    assert client.get("/gui/api/threads/acp", headers=headers).json()["conversations"] == []
+    (item,) = secret_requests(services)
+    assert item["id"] == details["approval_id"] and item["state"] == "pending"
+    assert item["secret_types"] == details["secret_types"] == ["secret_key"]
+    assert item["masked_sample"] == details["masked_sample"] == "secret_key: sk-…FGH"
+    assert item["destination"] == {"executor": "codex_acp", "scope": "office/area"}
+    assert item["location"] == {"source": "acp", "bundle": "office-area"}
+    shown = answer.text + client.get("/gui/api/approvals", headers=headers).text
+    assert SECRET not in shown and SECRET not in caplog.text and "call the service" not in shown
+    assert files_with(tmp_path, SECRET) == []
+
+
+def test_a_next_message_with_a_secret_does_not_arrive_and_the_conversation_stays_free(live, tmp_path, caplog):
+    caplog.set_level("DEBUG")
+    services, client, headers, agent = live
+    identifier = start(client, headers)
+    before = settled(client, headers, identifier)
+    answer = post_text(client, headers, SECRET_TEXT, conversation=identifier)
+    details = held(answer)
+    after = client.get(f"/gui/api/threads/acp/{identifier}", headers=headers).json()
+    assert after == before and after["active"] is False and agent.texts == ["hello"]
+    (item,) = secret_requests(services)
+    assert item["location"] == {"source": "acp", "conversation": identifier} and item["id"] == details["approval_id"]
+    assert SECRET not in answer.text and SECRET not in caplog.text and files_with(tmp_path, SECRET) == []
+    assert post_text(client, headers, "without a key", conversation=identifier).status_code == 200
+    settled(client, headers, identifier)
+    assert agent.texts == ["hello", "without a key"]
+
+
+def test_an_approved_first_message_arrives_once_and_the_same_text_asks_again(live):
+    services, client, headers, agent = live
+    approval = held(post_text(client, headers, SECRET_TEXT))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+    changed = held(post_text(client, headers, SECRET_TEXT + " Now.", approval))
+    assert changed["approval_id"] != approval and agent.opened == []          # another text: this approval is not for it
+    started = post_text(client, headers, SECRET_TEXT, approval)
+    assert started.status_code == 200, started.text
+    identifier = started.json()["id"]
+    settled(client, headers, identifier)
+    assert agent.texts == [SECRET_TEXT] and services.user_approvals.peek(approval)["state"] == "consumed"
+    again = held(post_text(client, headers, SECRET_TEXT, approval))
+    assert again["approval_id"] != approval and len(agent.opened) == 1 and agent.texts == [SECRET_TEXT]
+    history = (services.runs.acp.history.folder / f"{identifier}.jsonl").read_text(encoding="utf-8")
+    assert SECRET not in history                                               # the saved copy is redacted, as before
+
+
+def test_an_approved_next_message_arrives_once_and_the_same_text_asks_again(live):
+    services, client, headers, agent = live
+    identifier = start(client, headers)
+    settled(client, headers, identifier)
+    approval = held(post_text(client, headers, SECRET_TEXT, conversation=identifier))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+    other = held(post_text(client, headers, f"Use {OTHER_SECRET} to call the service.", approval, identifier))
+    assert other["approval_id"] != approval
+    assert post_text(client, headers, SECRET_TEXT, approval, identifier).status_code == 200
+    settled(client, headers, identifier)
+    assert agent.texts == ["hello", SECRET_TEXT]
+    assert held(post_text(client, headers, SECRET_TEXT, approval, identifier))["approval_id"] != approval
+    assert agent.texts == ["hello", SECRET_TEXT] and settled(client, headers, identifier)["active"] is False
+
+
+def test_sending_before_the_decision_keeps_one_request_and_a_rejection_can_be_asked_again(live):
+    services, client, headers, agent = live
+    first = held(post_text(client, headers, SECRET_TEXT))["approval_id"]
+    assert held(post_text(client, headers, SECRET_TEXT))["approval_id"] == first
+    assert held(post_text(client, headers, SECRET_TEXT, first))["approval_id"] == first
+    assert len(secret_requests(services)) == 1
+    services.user_approvals.decide(first, "reject")
+    second = held(post_text(client, headers, SECRET_TEXT, first))["approval_id"]
+    assert second != first and agent.opened == []
+    services.user_approvals.decide(second, "approve")
+    assert post_text(client, headers, SECRET_TEXT, second).status_code == 200
+
+
+def test_an_approval_is_not_spent_when_the_message_cannot_leave(live):
+    """A program that does not open, or a turn that is still running, leaves the approval for the next try."""
+    services, client, headers, agent = live
+    approval = held(post_text(client, headers, SECRET_TEXT))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+
+    class Broken:
+        def __init__(self, executable):
+            pass
+
+        def open_session(self, request, sink):
+            raise OSError("synthetic start failure")
+
+    services.runs.acp.transport_factory = Broken
+    assert reason(post_text(client, headers, SECRET_TEXT, approval)) == "acp_unavailable"
+    assert services.user_approvals.peek(approval)["state"] == "approved"
+    services.runs.acp.transport_factory = agent
+    identifier = post_text(client, headers, SECRET_TEXT, approval).json()["id"]
+    settled(client, headers, identifier)
+
+    following = held(post_text(client, headers, SECRET_TEXT, conversation=identifier))["approval_id"]
+    services.user_approvals.decide(following, "approve")
+    assert post_text(client, headers, "block", conversation=identifier).status_code == 200
+    busy = post_text(client, headers, SECRET_TEXT, following, identifier)
+    assert busy.status_code == 409 and "already active" in busy.json()["detail"]["message"]
+    assert services.user_approvals.peek(following)["state"] == "approved"
+    client.post(f"/gui/api/threads/acp/{identifier}/cancel", headers=headers, json={})
+    settled(client, headers, identifier)
+    assert post_text(client, headers, SECRET_TEXT, following, identifier).status_code == 200
+
+
+def test_an_approval_spent_while_the_program_opens_leaves_no_conversation(live):
+    services, client, headers, agent = live
+    approval = held(post_text(client, headers, SECRET_TEXT))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+    item = services.user_approvals.peek(approval)
+    opening = agent.open_session
+
+    def spent_meanwhile(request, sink):
+        assert services.user_approvals.consume(approval, sha256=item["sha256"], destination=item["destination"])
+        return opening(request, sink)
+
+    agent.open_session = spent_meanwhile
+    again = held(post_text(client, headers, SECRET_TEXT, approval))
+    assert again["approval_id"] != approval and agent.texts == [] and agent.closed == [True]
+    assert services.user_approvals.peek(again["approval_id"])["location"] == {"source": "acp", "bundle": "office-area"}
+    acp = services.runs.acp
+    assert acp._sessions == {} and acp._opening == 0 and list(acp.history.folder.glob("*.jsonl")) == []
+
+
+def test_an_approval_is_not_spent_when_the_conversation_closes_at_that_moment(live, monkeypatch):
+    services, client, headers, agent = live
+    identifier = post_text(client, headers, "hello").json()["id"]
+    settled(client, headers, identifier)
+    approval = held(post_text(client, headers, SECRET_TEXT, conversation=identifier))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+    acp = services.runs.acp
+    find = acp._get
+
+    def closed_right_after(key):
+        item = find(key)
+        acp._sessions.pop(key)
+        return item
+
+    monkeypatch.setattr(acp, "_get", closed_right_after)
+    assert post_text(client, headers, SECRET_TEXT, approval, identifier).status_code == 404
+    assert agent.texts == ["hello"] and services.user_approvals.peek(approval)["state"] == "approved"
+
+
+@pytest.mark.parametrize("policy", ["off", "redact", "escalate"])
+def test_the_policies_that_do_not_block_ask_a_person_and_never_change_the_text(live, policy):
+    services, client, headers, agent = live
+    services.settings.egress_default = policy
+    approval = held(post_text(client, headers, SECRET_TEXT))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+    identifier = post_text(client, headers, SECRET_TEXT, approval).json()["id"]
+    settled(client, headers, identifier)
+    assert agent.texts == [SECRET_TEXT]
+
+
+def test_the_block_policy_refuses_and_offers_no_approval(live, tmp_path):
+    services, client, headers, agent = live
+    approval = held(post_text(client, headers, SECRET_TEXT))["approval_id"]
+    services.user_approvals.decide(approval, "approve")
+    identifier = start(client, headers)
+    settled(client, headers, identifier)
+    services.settings.egress_default = "block"
+    for answer in (post_text(client, headers, SECRET_TEXT), post_text(client, headers, SECRET_TEXT, approval),
+                   post_text(client, headers, SECRET_TEXT, conversation=identifier)):
+        assert answer.status_code == 409, answer.text
+        details = answer.json()["detail"]["details"]
+        assert details["reason"] == "egress_blocked" and "approval_id" not in details
+        assert details["secret_types"] == ["secret_key"] and SECRET not in answer.text
+    assert len(secret_requests(services)) == 1 and agent.texts == ["hello"]
+    assert services.user_approvals.peek(approval)["state"] == "approved"
+    assert post_text(client, headers, "without a key", conversation=identifier).status_code == 200
+
+
+def test_a_text_without_secrets_asks_nothing_and_an_approval_id_changes_nothing(live):
+    services, client, headers, agent = live
+    identifier = post_text(client, headers, "hello", "an-id-nobody-made").json()["id"]
+    settled(client, headers, identifier)
+    assert post_text(client, headers, "more", "an-id-nobody-made", identifier).status_code == 200
+    settled(client, headers, identifier)
+    assert agent.texts == ["hello", "more"] and secret_requests(services) == []
+    assert post_text(client, headers, "hello", "x" * 257).status_code == 422

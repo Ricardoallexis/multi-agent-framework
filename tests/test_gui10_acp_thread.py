@@ -6,12 +6,14 @@ The pure model runs in Node (skipped without it); the components are read as sou
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
 
 import pytest
 
+from edge_gate import EDGE, needs_edge
 from multiagent.gui import STATIC_DIR
 
 JS = STATIC_DIR / "js"
@@ -413,3 +415,315 @@ def test_both_mode_refusals_have_explanations():
         model.acpStartFailure({ status: 409, details: { reason } }).textKey)));
     """)
     assert result == ["thread.acp.reason.acp_mode_rejected_read", "thread.acp.reason.acp_mode_rejected_write"]
+
+
+# --- SEC-T22: a message that looks like it holds a secret waits for a person ---------------------------------------------
+
+HELD_TEXT = "Use the key sk-FAKEsynthetic0123456789ABCDEFGH to call the service."
+HELD_SAMPLE = "secret_key: sk-…FGH"
+APP_OF = {"": "Codex", "my-agent": "Studio helper", "gone": {"en": "the app", "es": "la app"}}
+
+HELD_PAGE = r"""
+  const DATA = JSON.parse(process.env.DATA);
+  const { render, html } = await import(__PREACT__);
+  const { AcpThread, AcpStart } = await import(__THREAD__);
+  const { ApprovalsView } = await import(__APPROVALS__);
+  const { setCurrentMode } = await import(__MODE__);
+  const { setLanguage, t } = await import(__I18N__);
+  setCurrentMode(DATA.mode); setLanguage(DATA.lang);
+  document.hidden = false;
+  document.addEventListener = () => {}; document.removeEventListener = () => {};
+  globalThis.sessionStorage = storage;
+  const saved = [];                                        // anything written on the disk of the browser would be here
+  storage.setItem = (key, value) => saved.push([key, value]);
+  globalThis.getComputedStyle = () => ({ overflowY: "visible" });
+  const replaced = [];
+  location.replace = (href) => replaced.push(href);
+  const root = document.createElement("div");
+  const posts = [];
+  const answers = [];                                      // the next answers to a send, in order
+  let items = [];                                          // what «Approvals» lists
+  const reply = (payload, status = 200) => ({ ok: status < 400, status, json: async () => payload });
+  const refuse = (details, status = 409) => reply({ detail: { code: "invalid_state", message: "private server detail", details } }, status);
+  const review = (id) => refuse({ reason: "secret_review_required", approval_id: id, secret_types: ["secret_key"], masked_sample: DATA.sample });
+  globalThis.fetch = async (path, options = {}) => {
+    const url = String(path);
+    if (options.method === "POST") {
+      posts.push([url, JSON.parse(options.body || "{}")]);
+      if (!answers.length) throw new Error("Unexpected POST: " + url);
+      return answers.shift();
+    }
+    if (url.startsWith("/gui/api/threads/acp/c1?after=")) return reply({ events: [], next_cursor: 0, active: false, consent_configured: true });
+    if (url === "/gui/api/acp-agents") return reply({ agents: [{ id: "my-agent", name: "Studio helper" }] });
+    if (url.startsWith("/gui/api/connections/codex_acp/consent")) return reply({ configured: true });
+    if (url === "/gui/api/approvals") return reply({ items });
+    if (url === "/gui/api/approvals/recent") return reply({ items: [], days: 7, limit: 20 });
+    if (url.startsWith("/gui/api/executors/launches")) return reply({ launches: [] });
+    throw new Error("Unexpected fetch: " + url);
+  };
+  const said = (node = root) => node.textContent.replace(/\s+/g, " ").trim();
+  const byClass = (name) => allElements(root).filter((node) => hasClass(node, name));
+  const settle = (ms = 40) => new Promise((resolve) => setTimeout(resolve, ms));
+  const box = () => allElements(root).find((node) => node.localName === "textarea");
+  const button = (text) => allElements(root).find((node) => node.localName === "button" && said(node) === text);
+  const press = async (text) => { const node = button(text); if (!node || node.disabled) throw new Error("no button: " + text + " | " + said()); node.emit("click", { target: node, currentTarget: node }); await settle(); };
+  const write = async (text) => { box().value = text; box().emit("input", { target: box(), currentTarget: box() }); await settle(); };
+  const note = () => { const found = byClass("acp-held")[0]; return found ? { text: said(found), role: found.getAttribute("role"),
+    links: allElements(found).filter((node) => node.localName === "a").map((node) => [said(node), node.getAttribute("href")]) } : null; };
+  const SEND = t(DATA.first ? "thread.acp.start.button" : "thread.acp.send");
+  const show = async () => {
+    render(DATA.first ? html`<${AcpStart} key="s" token="t" bundle="cafe__menu" agent=${DATA.agent} />`
+      : html`<${AcpThread} key="c1" token="t" threadId="c1" agent=${DATA.agent} />`, root);
+    await waitUntil(() => box() && !box().disabled, 4000, "the box: " + said());
+    await settle();
+  };
+  const leave = async () => { render(null, root); await settle(); };
+  const decide = (id, decision) => window.dispatchEvent({ type: "multiagent:approval-decided", detail: { id, decision } });
+  const done = (value) => process.stdout.write(JSON.stringify({ ...value, posts, saved, replaced, send: SEND }) + "\n", () => process.exit(0));
+"""
+
+
+def held_page(body: str, *, first=False, mode="simple", lang="en", agent=""):
+    from tests.test_gui9_launch import DOM_PRELUDE
+    script = DOM_PRELUDE + HELD_PAGE + body
+    for token, target in {"__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js", "__THREAD__": JS / "thread.js",
+                          "__APPROVALS__": STATIC_DIR / "extensions" / "approvals" / "index.js",
+                          "__MODE__": JS / "gui-mode.js", "__I18N__": JS / "i18n.js"}.items():
+        script = script.replace(token, json.dumps(target.as_uri()))
+    data = {"first": first, "mode": mode, "lang": lang, "agent": agent, "text": HELD_TEXT, "sample": HELD_SAMPLE}
+    done = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True, encoding="utf-8",
+                          timeout=60, cwd=STATIC_DIR, env={**os.environ, "DATA": json.dumps(data)})
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout.strip().splitlines()[-1])
+
+
+def app_of(agent, lang):
+    return APP_OF[agent] if isinstance(APP_OF[agent], str) else APP_OF[agent][lang]
+
+
+TECHNICAL = re.compile(r"\b(CLI|ACP|MCP|API|JSON|prompt|hilo|thread|draft|workflow|executor|agente?|secret_key)\b", re.I)
+
+
+@needs_node
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("first, agent", [(False, ""), (False, "my-agent"), (True, ""), (True, "gone")])
+def test_a_held_message_keeps_its_text_leads_to_the_approval_and_is_sent_once_after_it(first, agent, lang):
+    out = held_page(r"""
+      await show(); await write(DATA.text);
+      answers.push(review("ap-1")); await press(SEND);
+      const waiting = { note: note(), box: box().value, page: said() };
+      await leave(); decide("ap-1", "approved"); await show();        // «Approvals» and back
+      const approved = { note: note(), box: box().value, sent: posts.length };
+      answers.push(DATA.first ? reply({ id: "c2" }) : reply({ ok: true })); await press(SEND);
+      const after = { note: note(), box: box()?.value ?? "" };
+      if (DATA.first) await leave(), await show();
+      done({ waiting, approved, after, again: { note: note(), box: box().value } });
+    """, first=first, agent=agent, lang=lang)
+    app, waiting, approved = app_of(agent, lang), out["waiting"], out["approved"]
+    path = "/gui/api/threads/acp" if first else "/gui/api/threads/acp/c1/prompts"
+    plain = {"text": HELD_TEXT, **({"bundle": "cafe__menu"} if first else {}), **({"agent": agent} if first and agent else {})}
+    assert out["posts"] == [[path, plain], [path, {**plain, "approval_id": "ap-1"}]]     # the person pressed twice; nothing sent itself
+    assert waiting["box"] == approved["box"] == HELD_TEXT and approved["sent"] == 1
+    assert waiting["note"]["role"] == "alert" and "private server detail" not in waiting["page"]
+    assert waiting["note"]["links"] == [["Go to “Approvals”" if lang == "en" else "Ir a «Aprobaciones»", "#approvals/ap-1"]]
+    assert app in waiting["note"]["text"] and out["send"] in waiting["note"]["text"]
+    assert ("It was not sent" if lang == "en" else "No se envió") in waiting["note"]["text"]
+    assert ("You approved this message" if lang == "en" else "Aprobaste este mensaje") in approved["note"]["text"]
+    assert app in approved["note"]["text"] and out["send"] in approved["note"]["text"]
+    assert "sk-…FGH" in waiting["note"]["text"] and "FAKEsynthetic" not in waiting["note"]["text"]
+    for shown in (waiting["note"]["text"], approved["note"]["text"]):
+        assert not TECHNICAL.search(shown), shown                                        # simple mode: plain words
+    assert out["after"]["note"] is None and (first or out["after"]["box"] == "")          # a first message leaves for its conversation
+    assert out["again"] == {"note": None, "box": ""}
+    assert out["replaced"] == (["#new/acp/c2" + (f"/agent/{agent}" if agent else "")] if first else [])
+    assert HELD_TEXT not in json.dumps(out["saved"]) and "ap-1" not in json.dumps(out["saved"])
+
+
+@needs_node
+@pytest.mark.parametrize("first", [False, True])
+def test_another_text_asks_again_and_a_rejected_or_failed_send_can_go_on(first):
+    out = held_page(r"""
+      await show(); await write(DATA.text);
+      answers.push(review("ap-1")); await press(SEND);
+      await write(DATA.text + " Now."); const edited = note();
+      answers.push(review("ap-2")); await press(SEND);                 // another text: without the first approval
+      const second = note();
+      decide("ap-1", "approved"); await settle(); const other = note();   // the approval of another text says nothing here
+      decide("ap-2", "rejected"); await settle(); const rejected = note();
+      answers.push(review("ap-3")); await press(SEND);
+      decide("ap-3", "approved"); await settle();
+      answers.push(refuse({ reason: DATA.first ? "acp_session_limit" : "busy" })); await press(SEND);
+      const failed = { note: note(), box: box().value };
+      answers.push(DATA.first ? reply({ id: "c2" }) : reply({ ok: true })); await press(SEND);
+      done({ edited, second, other, rejected, failed });
+    """, first=first)
+    bodies = [body for _path, body in out["posts"]]
+    assert [body.get("approval_id") for body in bodies] == [None, None, None, "ap-3", "ap-3"]
+    assert out["edited"] is None and out["second"]["links"][0][1] == "#approvals/ap-2"
+    assert out["other"] == out["second"]
+    assert "rejected" in out["rejected"]["text"] and out["rejected"]["links"] == []
+    assert out["failed"]["box"] == HELD_TEXT + " Now." and "You approved this message" in out["failed"]["note"]["text"]
+
+
+@needs_node
+@pytest.mark.parametrize("lang", ["en", "es"])
+@pytest.mark.parametrize("first", [False, True])
+def test_a_message_the_settings_do_not_let_out_offers_no_approval_and_says_so(first, lang):
+    out = held_page(r"""
+      await show(); await write(DATA.text);
+      answers.push(refuse({ reason: "egress_blocked", secret_types: ["secret_key"], masked_sample: DATA.sample })); await press(SEND);
+      const blocked = { note: note(), box: box().value };
+      await write("Hello"); const clean = note();
+      answers.push(DATA.first ? reply({ id: "c2" }) : reply({ ok: true })); await press(SEND);
+      done({ blocked, clean });
+    """, first=first, lang=lang)
+    text = out["blocked"]["note"]["text"]
+    assert out["blocked"]["box"] == HELD_TEXT and out["blocked"]["note"]["links"] == [] and out["clean"] is None
+    assert ("settings of this computer" if lang == "en" else "ajustes de este equipo") in text and "sk-…FGH" in text
+    assert not TECHNICAL.search(text) and ("pprov" if lang == "en" else "proba") not in text      # nothing to approve is offered
+    assert "approval_id" not in out["posts"][1][1]
+
+
+@needs_node
+def test_a_text_without_secrets_is_sent_as_before_and_deleting_the_conversation_forgets_the_wait():
+    out = held_page(r"""
+      await show(); await write("Hello");
+      answers.push(reply({ ok: true })); await press(SEND);
+      const plain = { note: note(), box: box().value };
+      await write(DATA.text); answers.push(review("ap-1")); await press(SEND);
+      await press(t("thread.acp.delete"));
+      answers.push(reply({ ok: true }));
+      await press(t("thread.acp.delete.yes"));
+      const deleted = { note: note(), page: said() };
+      await leave(); await show();
+      done({ plain, deleted, again: note() });
+    """, mode="advanced")
+    assert out["posts"][0] == ["/gui/api/threads/acp/c1/prompts", {"text": "Hello"}] and out["plain"] == {"note": None, "box": ""}
+    assert out["deleted"]["note"] is None and "The conversation was deleted." in out["deleted"]["page"] and out["again"] is None
+
+
+LIVE_ITEM = {"id": "ap-1", "kind": "secret_send", "state": "pending", "secret_types": ["secret_key"], "masked_sample": HELD_SAMPLE,
+             "created_at": "2026-12-31T18:00:00+00:00", "sha256": "a" * 64, "looks_like_project_file": False}
+
+
+def live_item(agent="", conversation="", name="", **extra):
+    place = {"conversation": conversation} if conversation else {"bundle": "cafe__menu"}
+    return {**LIVE_ITEM, "destination": {"executor": agent or "codex_acp", "scope": "cafe/menu"},
+            "location": {"source": "acp", **({"agent": agent} if agent else {}), **place}, **({"agent_name": name} if name else {}), **extra}
+
+
+def approvals(body, data, lang="en"):
+    script = (f"Object.defineProperty(globalThis, 'navigator', {{value: {{language: {json.dumps(lang)}}}, configurable: true}});\n"
+              f"const m = await import({json.dumps((STATIC_DIR / 'extensions' / 'approvals' / 'model.js').as_uri())});\n"
+              "const DATA = JSON.parse(process.env.DATA);\n")
+    done = subprocess.run([NODE, "--input-type=module", "-e", script + body], capture_output=True, text=True, encoding="utf-8",
+                          timeout=60, cwd=STATIC_DIR, env={**os.environ, "DATA": json.dumps(data)})
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
+@needs_node
+@pytest.mark.parametrize("lang", ["en", "es"])
+def test_the_approval_card_says_who_receives_a_live_message_and_leads_back_to_it(lang):
+    items = [live_item(conversation="c1"), live_item(), live_item("my-agent", "c1", "Studio helper"), live_item("my-agent", name="Studio helper"),
+             live_item("my-agent", "c1")]
+    out = approvals("""
+      const card = (item, mode) => { const view = m.describeApproval(item, mode, { launches: null });
+        return { chat: view.chat, what: view.plain.what, risk: view.plain.risk, to: view.destination, from: view.location, reason: view.reason }; };
+      console.log(JSON.stringify({ simple: DATA.map((item) => card(item, "simple")), advanced: DATA.map((item) => card(item, "advanced")),
+        recent: DATA.map((item) => m.describeRecent({ ...item, state: "approved", consumed: true }, "simple")) }));
+    """, items, lang)
+    other = "Another app" if lang == "en" else "Otra app"
+    names = ["Codex", "Codex", "Studio helper", "Studio helper", other]                    # an agent that was removed has no name
+    hrefs = ["#new/acp/c1", "#new/acp-new/cafe__menu", "#new/acp/c1/agent/my-agent", "#new/acp-new/cafe__menu/agent/my-agent",
+             "#new/acp/c1/agent/my-agent"]
+    for card, name, href in zip(out["simple"], names, hrefs):
+        assert card["what"].startswith(name) and name in card["risk"] and card["to"] == name
+        assert ("live conversation" if lang == "en" else "conversación en vivo") in card["what"]
+        assert card["chat"]["href"] == href and card["from"] == card["chat"]["title"]
+        assert not TECHNICAL.search(json.dumps(card["what"] + card["risk"] + card["to"] + card["from"])) and "cafe__menu" not in card["from"]
+    for row, name, href in zip(out["recent"], names, hrefs):
+        assert name in row["what"] and row["chat"]["href"] == href and "my-agent" not in row["what"]
+    codex, start, own, _own_start, gone = out["advanced"]                                    # advanced mode adds the ids
+    assert codex["to"] == "codex_acp" and "c1" in codex["from"] and "cafe__menu" in start["from"]
+    assert own["to"] == "Studio helper · my-agent" and gone["to"] == "my-agent"
+
+
+@needs_node
+def test_a_live_card_treats_the_name_of_an_agent_as_data():
+    item = live_item("my-agent", "c1", "<b>" + "x" * 200)
+    out = approvals("""
+      const view = m.describeApproval(DATA, "simple", {});
+      console.log(JSON.stringify({ to: view.destination, what: view.plain.what }));
+    """, item)
+    assert out["to"].startswith("<b>xxx") and len(out["to"]) <= 60 and out["what"].startswith(out["to"])
+    source = (STATIC_DIR / "extensions" / "approvals" / "model.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in source + raw("thread.js")
+
+
+def test_the_words_of_a_held_message_and_their_help_exist_in_both_languages():
+    en, es = ((STATIC_DIR / "i18n" / lang / "thread.js").read_text(encoding="utf-8") for lang in ("en", "es"))
+    keys = [set(re.findall(r'"(thread\.acp\.secret\.[\w.]+)":', text)) for text in (en, es)]
+    assert keys[0] == keys[1] and len(keys[0]) >= 4
+    help_en, help_es = raw("help-text-runs.js"), (STATIC_DIR / "i18n" / "es" / "runs.js").read_text(encoding="utf-8")
+    assert '"acp_thread.approvals": {' in help_en and '"help.acp_thread.approvals": {' in help_es
+    assert 'helpFor("acp_thread.approvals")' in raw("thread.js") and 'topic="acp_thread.approvals"' in raw("thread.js")
+    model = raw("thread-model.js")
+    assert "sessionStorage" not in raw("thread.js") + model and "localStorage" not in raw("thread.js") + model
+
+
+HELD_BOX = r"""(() => {
+  const box = (node) => node.getBoundingClientRect();
+  const held = document.querySelector(".acp-held") || document.querySelector(".approvals-plain");
+  const links = [...document.querySelectorAll(".acp-held a, .approvals-chat-link")];
+  const area = document.querySelector("textarea");
+  const seen = (node) => { const b = box(node); return b.width > 0 && b.height > 0 && b.left >= 0 && b.right <= innerWidth; };
+  return { scroll: document.documentElement.scrollWidth - innerWidth, held: seen(held), text: held.textContent.length,
+    clipped: [...held.querySelectorAll("p, a")].filter((node) => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).display !== "inline").length,
+    links: links.map((node) => [seen(node), Math.round(box(node).height), node.getAttribute("href")]),
+    area: area ? seen(area) : null, value: area ? area.value : null };
+})()"""
+
+
+@needs_node
+@needs_edge
+def test_the_held_message_fits_a_phone_in_both_languages(tmp_path):
+    """C6 at 390 px: the words, the text of the person and the way to the approval and back, without a sideways scroll."""
+    from tests.test_gui5_t16 import EDGE_BOOT, EDGE_END
+    from tests.test_gui5_t36 import SERIALIZE
+    pages = {}
+    for lang in ("en", "es"):
+        for name, first, agent in (("thread", False, ""), ("start", True, "my-agent")):
+            pages[f"{name}-{lang}"] = held_page(SERIALIZE + r"""
+              await show(); await write(DATA.text);
+              answers.push(review("ap-1")); await press(SEND);
+              done({ html: root.childNodes.map(toHtml).join("") });
+            """, first=first, agent=agent, lang=lang)["html"]
+        pages[f"approval-{lang}"] = held_page(SERIALIZE + "items = [" + json.dumps(live_item("my-agent", "c1", "Studio helper")) + r"""];
+          render(html`<${ApprovalsView} token="t" route=${{ section: "approvals", id: "ap-1" }} />`, root);
+          await waitUntil(() => byClass("approvals-chat-link").length > 0, 5000, "the card: " + said());
+          done({ html: root.childNodes.map(toHtml).join("") });
+        """, lang=lang)["html"]
+    file = tmp_path / "pages.json"
+    file.write_text(json.dumps(pages), encoding="utf-8")
+    body = f"""
+      const pages = JSON.parse(readFileSync({json.dumps(str(file))}, "utf8"));
+      for (const [width, height] of [[390, 844], [1280, 800]]) for (const page of Object.keys(pages)) {{
+        await resize(width, height);
+        await load(`<main class="content">${{pages[page]}}</main>`, ".acp-held, .approvals-plain");
+        cases.push({{ page, width, ...(await evaluate({json.dumps(HELD_BOX)})) }});
+      }}
+    """
+    result = subprocess.run([NODE, "--input-type=module", "-e", EDGE_BOOT + body + EDGE_END, str(STATIC_DIR / "app.css"),
+                             str(STATIC_DIR / "extensions" / "approvals" / "style.css"), str(EDGE), str(tmp_path / "edge-profile")],
+                            capture_output=True, text=True, encoding="utf-8", timeout=120, env=os.environ.copy())
+    assert result.returncode == 0, result.stderr
+    cases = json.loads(result.stdout)
+    assert len(cases) == 12
+    for case in cases:
+        assert case["scroll"] <= 0 and case["held"] and case["text"] > 40 and case["clipped"] == 0, case
+        assert case["links"] and all(seen and height >= 44 for seen, height, _href in case["links"]), case
+        if case["page"].startswith("approval"):
+            assert case["links"][0][2] == "#new/acp/c1/agent/my-agent", case
+        else:
+            assert case["area"] and case["value"] == HELD_TEXT and case["links"][0][2] == "#approvals/ap-1", case

@@ -18,6 +18,7 @@ per-id methods find the run in whichever store holds it.
 """
 from __future__ import annotations
 
+import hashlib
 import logging
 import threading
 import json
@@ -43,6 +44,7 @@ from ..observability.usage import read_usage, summarize_usage
 from ..run_request import FunctionStepRequestError, RunRequest
 from ..run_request import operating_mode_from_events
 from ..run_service import PersonRequired, RunService, UserClickRequired
+from ..secret_gate import masked_sample, scan_text
 from ..tasks.envelopes import envelope_sha256
 from ..tools.approvals import ToolApprovalMismatch
 from ..tools.contracts import PermissionRequest, ToolExecutionError
@@ -1006,6 +1008,55 @@ class _AcpSink:
             return [dict(item) for item in self.events[after:]]
 
 
+class _AcpSecretGate:
+    """SEC-T22: the secret gate of a live conversation, for one exact text and the agent and area that would receive it.
+
+    An approval is for the digest of the text and its destination, and it is used once. ``passes`` only reads: it says
+    whether the program may be opened. ``spend`` uses the approval when the turn starts, so a program that does not open
+    or a turn that cannot start leaves it for the next try. ``refusal`` is the answer to a text that may not go out: it asks
+    a person, or offers no approval when the egress policy is ``block``. The text is never changed, whatever the policy.
+    Only the types, a masked sample and the digest are kept or returned.
+    """
+
+    def __init__(self, services: ApplicationServices, text: str, approval_id: str | None, *, agent_id: str | None,
+                 scope: str, place: Mapping[str, str]):
+        self._approvals = services.user_approvals
+        self._approval_id = approval_id or ""
+        matches = scan_text(text)
+        self.found = bool(matches)
+        self._blocked = self.found and services.settings.egress_default == "block"
+        self._types = sorted({kind for _, _, kind in matches})
+        self._sample = masked_sample(text, matches)
+        self._sha256 = hashlib.sha256(text.encode("utf-8")).hexdigest() if matches else ""
+        self._destination = {"executor": agent_id or "codex_acp", "scope": scope}
+        self._location = {"source": "acp", **({"agent": agent_id} if agent_id else {}), **place}
+
+    def passes(self) -> bool:
+        if not self.found:
+            return True
+        item = self._approvals.peek(self._approval_id) if self._approval_id and not self._blocked else None
+        return (item is not None and item["state"] == "approved" and item["sha256"] == self._sha256
+                and item["destination"] == self._destination)
+
+    def spend(self) -> bool:
+        if not self.found:
+            return True
+        return bool(self._approval_id) and not self._blocked and self._approvals.consume(
+            self._approval_id, sha256=self._sha256, destination=self._destination)
+
+    def refusal(self) -> ServiceError:
+        shown = {"secret_types": self._types, "masked_sample": self._sample}
+        if self._blocked:
+            return ServiceError(INVALID_STATE, "Outbound content was blocked by the egress policy", status=409,
+                                details={"reason": "egress_blocked", **shown})
+        item = self._approvals.pending_like("secret_send", sha256=self._sha256, destination=self._destination)
+        if item is None or item["location"] != self._location:      # the same text sent twice is one request, not two
+            item = self._approvals.request(kind="secret_send", destination=self._destination, location=self._location,
+                                           secret_types=self._types, masked_sample=self._sample, sha256=self._sha256)
+        return ServiceError(INVALID_STATE, "Secret review required", status=409,
+                            details={"reason": "secret_review_required", "approval_id": item["id"], **shown})
+
+
 class AcpInteractiveSessions:
     """GUI-only ACP sessions; no workflow, batch, or CLI fallback enters here."""
 
@@ -1043,8 +1094,11 @@ class AcpInteractiveSessions:
             raise ServiceError(NOT_FOUND, "ACP session not found", status=404)
         return item
 
-    def start(self, bundle: str, text: str, agent: str | None = None) -> dict[str, Any]:
-        """Open a GUI conversation. ``agent`` (EXA-T06) is the id of one of the person's own ACP agents; none means Codex ACP."""
+    def start(self, bundle: str, text: str, agent: str | None = None, approval_id: str | None = None) -> dict[str, Any]:
+        """Open a GUI conversation. ``agent`` (EXA-T06) is the id of one of the person's own ACP agents; none means Codex ACP.
+
+        SEC-T22: a text that looks like it holds a secret opens nothing until a person approves it (``approval_id``).
+        """
         if not isinstance(text, str) or not text.strip() or len(text) > 20000:
             raise ServiceError(INVALID_REQUEST, "Invalid ACP prompt", status=422)
         try:
@@ -1091,6 +1145,9 @@ class AcpInteractiveSessions:
                                            self.services.gui_settings.acp_history_preference(scope))
         consent = AcpConsent(scope_id=scope if setting is not None else "",
                              allow_write=bool(setting and setting["allow_write"]), allow_always=False)
+        gate = _AcpSecretGate(self.services, text, approval_id, agent_id=agent_id, scope=scope, place={"bundle": bundle})
+        if not gate.passes():
+            raise gate.refusal()
         identifier = uuid.uuid4().hex
         with self._lock:     # checked before any process exists; the reservation below re-checks under the same lock
             if len(self._sessions) + self._opening >= 16:
@@ -1168,8 +1225,20 @@ class AcpInteractiveSessions:
                     self.history.delete(identifier)
                 raise ServiceError(INVALID_STATE, "ACP unavailable", status=409, details={"reason": "acp_unavailable"})
             try:
-                self.prompt(identifier, text)
+                if gate.found:
+                    self.prompt(identifier, text, gate=gate)
+                else:
+                    self.prompt(identifier, text)
             except ServiceError as exc:
+                if gate.found and exc.code != NOT_FOUND:    # its approval was used elsewhere while the program opened
+                    with self._lock:
+                        popped = self._sessions.pop(identifier, None)
+                    with sink.lock:
+                        sink.history = None
+                    self._close_sessions([popped] if popped is not None else [])
+                    if keep_history:
+                        self.history.delete(identifier)
+                    raise
                 if exc.code == NOT_FOUND and self._retired(scope, scope_epoch, agent_id, epoch,
                                                           history_epoch, identifier, opening_history_epoch, keep_history):
                     with sink.lock:
@@ -1235,16 +1304,27 @@ class AcpInteractiveSessions:
             self._sessions = {key: item for key, item in self._sessions.items() if item.get("agent") != agent_id}
         self._close_sessions(sessions)
 
-    def prompt(self, identifier: str, text: str) -> dict[str, Any]:
+    def prompt(self, identifier: str, text: str, approval_id: str | None = None, *,
+               gate: _AcpSecretGate | None = None) -> dict[str, Any]:
+        """Send one turn. ``gate`` is the one ``start`` already asked, with the place of a first message."""
         if not isinstance(text, str) or not text.strip() or len(text) > 20000:
             raise ServiceError(INVALID_REQUEST, "Invalid ACP prompt", status=422)
         item = self._get(identifier)
+        if gate is None:
+            gate = _AcpSecretGate(self.services, text, approval_id, agent_id=item["agent"], scope=item["scope"],
+                                  place={"conversation": identifier})
         with self._lock:
+            if gate.found and self._sessions.get(identifier) is not item:   # closed meanwhile: its approval is not spent
+                raise ServiceError(NOT_FOUND, "ACP session not found", status=404)
             if item["active"]:
                 raise ServiceError(INVALID_STATE, "ACP turn is already active", status=409)
-            item["active"] = True
-            item["cancel_early"] = False
-            item["sink"].on_event(AgentEvent("prompt", data={"text": text}))
+            cleared = gate.spend()      # SEC-T22: only for a turn that starts now
+            if cleared:
+                item["active"] = True
+                item["cancel_early"] = False
+                item["sink"].on_event(AgentEvent("prompt", data={"text": text}))
+        if not cleared:
+            raise gate.refusal()
 
         def run_turn() -> None:
             try:

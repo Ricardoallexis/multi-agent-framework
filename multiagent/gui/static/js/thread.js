@@ -20,7 +20,7 @@ import { POLL_MS, THREAD_WAKE_MS, threadWakeDelay, composerState, createThread, 
   nextFollowing, shouldFollow, SMOOTH_MS, tailKey, projectOf, saveFollowUpDraft, shortcutsFor, detailHref, conversationTitle,
   ACP_AGENTS_PATH, ACP_LIST_PATH, ACP_START_PATH, acpBundleOf, acpConsentReadPath, acpDeletePath, acpHistoryWarningKey, acpStartBody, acpStartFailure,
   acpStartedId, acpText, acpWho, acpComposerState, acpNeedsConsentNotice, acpPath, acpStreamPath, applyAcpStreamBlock, createAcpThread, groupAcpEvents,
-  isAcpLost, mergeAcpPage, stepBar, waitSeqOf } from "./thread-model.js";
+  isAcpLost, mergeAcpPage, stepBar, waitSeqOf, acpApprovalOf, acpDecidedSecret, acpHeldSecret, acpHeldView } from "./thread-model.js";
 import { MESSAGE_KINDS, NEEDS_CONFIRMATION, messageError, messageId, messagePath } from "./inbox-model.js";
 import { OfficeBox, OfficeChat, useOfficeStep } from "./office-step.js";   // OFA-T19A
 import { isExample, lastExecutor, officeOf } from "./office-step-model.js";
@@ -466,6 +466,25 @@ function RunInbox({ runId, token, status, projectName = "", onSent, mode = "adva
 // `error` block of the stream, ends the conversation here (deleted, expired, or never saved) and nothing is retried.
 const ACP_RECONNECT_MS = 1000;
 
+// SEC-T22: a message that waits for a person is remembered while they visit «Aprobaciones» and come back, by the key of its box.
+// Like the text of the box (kept-text.js), it lives in the memory of this page only. Nothing is sent by itself when it is approved.
+const heldSecrets = new Map();
+const APPROVAL_DECIDED = "multiagent:approval-decided";
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener(APPROVAL_DECIDED, (event) => {
+    for (const [key, held] of heldSecrets) heldSecrets.set(key, acpDecidedSecret(held, event && event.detail));
+  });
+}
+function useHeldSecret(key) {
+  const [, redraw] = useState(0);
+  const again = () => redraw((value) => value + 1);
+  useEffect(() => {   // decided while this view is on the screen
+    window.addEventListener(APPROVAL_DECIDED, again);
+    return () => window.removeEventListener(APPROVAL_DECIDED, again);
+  }, []);
+  return [heldSecrets.get(key) || null, (held) => { if (held) heldSecrets.set(key, held); else heldSecrets.delete(key); again(); }];
+}
+
 export function AcpThread({ token, threadId, agent = "" }) {
   const [thread, setThread] = useState(createAcpThread);
   const [error, setError] = useState(null);
@@ -476,6 +495,7 @@ export function AcpThread({ token, threadId, agent = "" }) {
   const [confirming, setConfirming] = useState(false);   // «Borrar esta conversación» asks once before it deletes
   const [deleted, setDeleted] = useState(false);
   const [agents, setAgents] = useState(null);   // EXA-T06: the person's own agents, read once when the route names one
+  const [held, setHeld] = useHeldSecret("acp:" + threadId);   // SEC-T22
   const current = useRef(createAcpThread());
   const endRef = useRef(null);
   const commit = (next) => { current.current = next; setThread(next); };
@@ -553,26 +573,29 @@ export function AcpThread({ token, threadId, agent = "" }) {
 
   useEffect(() => { if (endRef.current && thread.active) endRef.current.scrollIntoView({ block: "end" }); }, [thread.events.length]);
 
-  async function act(path, body, then) {
+  async function act(path, body, then, approvalId = "") {
     if (busy) return;
+    if (approvalId) body = { ...body, approval_id: approvalId };
     setBusy(true); setError(null);
     try {
       await apiPost(acpPath(threadId, path), token, body);
       then();
       setEpoch((value) => value + 1);
     } catch (failure) {
-      if (isAcpLost(failure)) commit({ ...current.current, lost: true, active: false });
+      const waits = acpHeldSecret(failure, body.text);   // SEC-T22: it was not sent; the text stays in its box
+      if (waits) setHeld(waits);
+      else if (isAcpLost(failure)) commit({ ...current.current, lost: true, active: false });
       else setError(failure);
     } finally { setBusy(false); }
   }
-  const send = () => { if (text.trim()) act("/prompts", { text: text.trim() }, () => write("")); };
+  const send = () => { if (text.trim()) act("/prompts", { text: text.trim() }, () => { write(""); setHeld(null); }, acpApprovalOf(held, text)); };
   const cancel = () => act("/cancel", {}, () => {});
   async function remove() {   // only the person presses it: it deletes the file, and closes the session when it is live
     if (busy) return;
     setBusy(true); setError(null);
     try {
       await apiPost(acpDeletePath(threadId), token, {});
-      setDeleted(true); setConfirming(false);
+      setDeleted(true); setConfirming(false); setHeld(null);
       commit({ ...createAcpThread(), loaded: true, lost: true });   // nothing is left to follow
     } catch (failure) {
       if (isAcpLost(failure)) commit({ ...current.current, lost: true, active: false });
@@ -627,6 +650,7 @@ export function AcpThread({ token, threadId, agent = "" }) {
       <${Help} topic="acp_thread.text" compact=${true} />
       <button type="button" class="btn" disabled=${busy || !text.trim()} ...${helpFor("acp_thread.send")}
         onClick=${send}>${t("thread.acp.send")}</button><${Help} topic="acp_thread.send" compact=${true} />
+      <${HeldSecret} view=${acpHeldView(held, text, who, t("thread.acp.send"))} />
     </div>`}
     ${(state === "saved" || state === "active" || state === "idle") && html`<div class="acp-controls acp-delete">
       ${!confirming && html`<button type="button" class="btn secondary" disabled=${busy} ...${helpFor("acp_thread.delete")}
@@ -640,6 +664,18 @@ export function AcpThread({ token, threadId, agent = "" }) {
   </section>`;
 }
 
+// SEC-T22: why a message was not sent, and the way to its approval. The text it speaks of is in the box above.
+function HeldSecret({ view }) {
+  if (!view) return null;
+  return html`<div class="acp-unavailable acp-held" role="alert">
+    <p class=${"message" + view.tone}>${view.text}</p>
+    ${view.found && html`<p class="muted">${view.found}</p>`}
+    ${view.approvalId && html`<p><a class="acp-consent-link" href=${routeHref("approvals", view.approvalId)}
+      ...${helpFor("acp_thread.approvals")}>${t("new_session.go_to_approvals")}</a></p>
+      <${Help} topic="acp_thread.approvals" compact=${true} />`}
+  </div>`;
+}
+
 // ACP-T04: the first message of a Codex ACP conversation. The route carries the package; Apps only navigated here. Sending opens the
 // live thread in place of this entry, so Back does not return to an empty form. EXA-T06: `agent` is the id of an own agent of the person.
 export function AcpStart({ token, bundle, agent = "" }) {
@@ -650,7 +686,8 @@ export function AcpStart({ token, bundle, agent = "" }) {
   const [failure, setFailure] = useState(null);
   const [consent, setConsent] = useState(null);   // null while it loads, else the answer of the server
   const [agents, setAgents] = useState(null);   // EXA-T06: for the title, read once when the route names an agent
-  const body = acpStartBody(bundle, text, agent);
+  const [held, setHeld] = useHeldSecret(keptKey);   // SEC-T22
+  const body = acpStartBody(bundle, text, agent, acpApprovalOf(held, text));
 
   useEffect(() => {
     setAgents(null);
@@ -671,15 +708,18 @@ export function AcpStart({ token, bundle, agent = "" }) {
     setBusy(true); setFailure(null);
     try {
       const id = acpStartedId(await apiPost(ACP_START_PATH, token, body));
-      if (id) { keepText(keptKey, ""); location.replace(acpThreadHref(id, agent)); return; }
+      if (id) { keepText(keptKey, ""); setHeld(null); location.replace(acpThreadHref(id, agent)); return; }
       setFailure(acpStartFailure(null, Boolean(agent)));
     } catch (error) {
-      setFailure(acpStartFailure(error instanceof ApiError ? error : new ApiError({ message: String(error) }), Boolean(agent)));
+      const waits = acpHeldSecret(error, body.text);   // SEC-T22: nothing was opened; the text stays in its box
+      if (waits) setHeld(waits);
+      else setFailure(acpStartFailure(error instanceof ApiError ? error : new ApiError({ message: String(error) }), Boolean(agent)));
     }
     setBusy(false);
   }
 
-  const startTitle = acpText("thread.acp.start.title", acpWho(agent, agents));
+  const who = acpWho(agent, agents);
+  const startTitle = acpText("thread.acp.start.title", who);
   return html`<section class="ns thread-view acp-thread acp-start" aria-label=${startTitle}>
     <div class="thread-head"><h3>${startTitle}</h3></div>
     <${AcpArea} bundle=${bundle} mode=${currentMode()} />
@@ -692,6 +732,7 @@ export function AcpStart({ token, bundle, agent = "" }) {
       <${Help} topic="acp_thread.start_text" compact=${true} />
       <button type="button" class="btn" disabled=${busy || !body} ...${helpFor("acp_thread.start")}
         onClick=${start}>${busy ? t("thread.acp.start.starting") : t("thread.acp.start.button")}</button><${Help} topic="acp_thread.start" compact=${true} />
+      <${HeldSecret} view=${acpHeldView(held, text, who, t("thread.acp.start.button"))} />
     </div>
     ${failure && html`<div class="acp-unavailable" role="alert">
       ${failure.titleKey && html`<p class="acp-unavailable-title">${t(failure.titleKey)}</p>`}

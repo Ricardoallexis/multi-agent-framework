@@ -326,7 +326,11 @@ than asking on each send. The session emits ordered message, thought, tool, diff
 the GUI must render this data as untrusted text. Usage here describes this ACP session, not commercial quota.
 
 `POST /gui/api/threads/acp` opens the session, and `/gui/api/threads/acp/{id}` and its `/stream` variant replay events
-after a cursor. `/prompts` sends another turn; `/cancel` cancels the active turn. An ACP error remains an ACP error:
+after a cursor. `/prompts` sends another turn; `/cancel` cancels the active turn. Before either text reaches the agent it
+passes the secret gate: a match opens nothing, sends nothing and saves nothing, and the answer is a 409 with
+`secret_review_required`, an `approval_id` and a masked sample. A person approves it in Approvals and sends the same text
+again with that `approval_id`, which is used once and only for that text, agent and area; with `EGRESS_DEFAULT=block` the
+answer is `egress_blocked` and there is no approval. An ACP error remains an ACP error:
 the GUI shows that ACP is unavailable and leaves CLI available for a separate human selection. Workflows, batches and
 scheduled resumes continue through CLI.
 

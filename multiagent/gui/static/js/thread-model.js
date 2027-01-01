@@ -355,10 +355,11 @@ export const ACP_START_PATH = "/gui/api/threads/acp";
 export const ACP_CONSENT_PATH = "/gui/api/connections/codex_acp/consent";
 export const acpConsentReadPath = (bundle) => ACP_CONSENT_PATH + "?bundle=" + encodeURIComponent(bundle);
 // EXA-T06: `agent` is the id of one of the person's own agents; without it the conversation is with Codex ACP, as before.
-export const acpStartBody = (bundle, message, agent = "") => {
+// SEC-T22: `approvalId` is the approval of this exact text, only for a message that waited for one.
+export const acpStartBody = (bundle, message, agent = "", approvalId = "") => {
   const body = typeof message === "string" ? message.trim() : "";
   if (!bundle || !body) return null;
-  return agent ? { bundle, text: body, agent } : { bundle, text: body };
+  return { bundle, text: body, ...(agent ? { agent } : {}), ...(approvalId ? { approval_id: approvalId } : {}) };
 };
 export const acpStartedId = (answer) => (answer && typeof answer.id === "string" && answer.id ? answer.id : "");
 
@@ -396,6 +397,40 @@ export function acpStartFailure(failure, ownAgent = false) {
   }
   if (failure && failure.status === 404) return { unavailable: false, reason: "not_found", titleKey: "", textKey: "thread.acp.start.not_found", message: "" };
   return { unavailable: false, reason: "failed", titleKey: "", textKey: "thread.acp.start.failed", message: (failure && failure.message) || "" };
+}
+
+// SEC-T22: a message the server did not send because it looks like it holds a secret. `held` is { text, approvalId, state, sample }:
+// it belongs to one exact text, so another text has no approval and no notice. States: `waiting` (a person has to decide in
+// «Aprobaciones»), `approved` (sending it again uses the approval once), `rejected`, and `blocked` (the settings let no secret
+// out, so there is nothing to approve). The sample comes masked from the server; one without a mask is not shown.
+export function acpHeldSecret(failure, text) {
+  const details = failure && failure.status === 409 ? plain(failure.details) : {};
+  const blocked = details.reason === "egress_blocked";
+  if (!blocked && details.reason !== "secret_review_required") return null;
+  const sample = asText(details.masked_sample);
+  return { text: String(text).trim(), approvalId: blocked ? "" : asText(details.approval_id), state: blocked ? "blocked" : "waiting",
+    sample: /[*…]/.test(sample) ? sample : "" };
+}
+const heldFor = (held, text) => (held && held.text === String(text).trim() ? held : null);
+export const acpApprovalOf = (held, text) => heldFor(held, text)?.approvalId || "";
+export function acpDecidedSecret(held, detail) {
+  if (!held.approvalId || !detail || detail.id !== held.approvalId) return held;
+  if (detail.decision === "approved") return { ...held, state: "approved" };
+  return detail.decision === "rejected" ? { ...held, state: "rejected", approvalId: "" } : held;
+}
+// The words of the notice: what happened and why, who would receive the text, what was found and the button that sends it.
+const HELD_KEYS = { waiting: ["new_session.secret_review_notice", "thread.acp.secret.waiting"], approved: ["thread.acp.secret.approved"],
+  rejected: ["new_session.approval_rejected"], blocked: ["thread.acp.secret.blocked"] };
+const HELD_APP_KEY = "thread.acp.secret.app";
+const HELD_FOUND_KEY = "thread.acp.secret.found";
+export function acpHeldView(held, text, who, button) {
+  const shown = heldFor(held, text);
+  if (!shown) return null;
+  const app = who.mode === "codex" ? knownAppName("codex") : who.name || t(HELD_APP_KEY);
+  const sample = currentMode() === "simple" ? shown.sample.replace(/(^|; )[a-z_]+: /g, "$1") : shown.sample;
+  return { tone: { approved: " ok", blocked: " error" }[shown.state] || "", text: HELD_KEYS[shown.state].map((key) => t(key, { app, button })).join(" "),
+    found: sample && shown.state !== "approved" ? t(HELD_FOUND_KEY, { sample }) : "",
+    approvalId: shown.state === "waiting" ? shown.approvalId : "" };
 }
 
 // AVZ-T04: the data of the progress bar the run thread, the plan thread and the «En curso» group of «Contexto» share. Everything

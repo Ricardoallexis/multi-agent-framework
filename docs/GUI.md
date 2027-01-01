@@ -839,6 +839,8 @@ or run. “Cancel turn” appears while a turn runs; otherwise a box and “Send
 consent, the thread says once that permissions are denied and links to «Apps y modelos». The agent session lives in memory: a
 restart ends it, and the thread says so without retrying. The live conversation warns when the app offers no recognized read-only mode. If the app refuses a requested mode, the start page explains whether reading or bounded writing was requested. When a mode switch stops a turn, the same explanation appears in the live and saved conversation and tells the person to start another one.
 
+**A message that looks like it has a secret (SEC-T22).** Before the first message opens the app, and before each next one, the program looks for passwords and keys. If it finds one, nothing is sent or saved: the page says so, names who would have received it, shows a masked sample and links to that request in «Aprobaciones». The text stays in its box, only in the memory of the page. After you approve, press “Send” or “Start conversation” again: nothing is sent by itself. The approval is used once and is for that exact text, app and area. With `EGRESS_DEFAULT=block` there is no approval: take the secret out of the text.
+
 *Saved ACP conversations.* The Codex ACP section in Codex's box lists the conversations saved on this device, with their area, date and
 number of messages, and marks a file that cannot be read. It also holds the switch “Keep the history of this area”,
 which shows what the server reports: areas classified non-sensitive save by default, and every other area saves only
