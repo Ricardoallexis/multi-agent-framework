@@ -29,7 +29,7 @@ def price_side(amount=0.5, **overrides):
     side = {
         "amount": amount, "denominator": 1_000_000, "unit": "token", "currency": "USD",
         "source": "unit-test rate card", "provenance": "catalog_declared",
-        "valid_from": "2026-01-01T00:00:00Z", "valid_until": "2027-01-01T00:00:00Z",
+        "valid_from": "2026-01-01T00:00:00Z", "valid_until": "2036-01-01T00:00:00Z",
     }
     side.update(overrides)
     return side
