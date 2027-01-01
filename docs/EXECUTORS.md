@@ -62,8 +62,11 @@ An app too old for one of these options ends with `failure: app_outdated`.
 
 The service uses read permission by default. A task with a file scope may receive write permission inside its task
 work folder. The folder comes from the task/executor configuration or the framework's task work-folder root; invalid
-folders are refused. The adapters use a fixed prompt template and pass the canonical task envelope through stdin or a
-framework-created prompt file.
+folders are refused. Setting a registered folder back to read only applies to new attempts. An attempt that
+already started with write permission can keep editing until it finishes or the person stops it; the change answers
+with `running_jobs`, the running tasks created to edit that folder (`null` when they cannot be read), and stops none.
+The adapters use a fixed prompt template and pass the canonical task envelope through stdin or a framework-created
+prompt file.
 
 The process runner uses an argument list with `shell=False`, resolves a program from absolute `PATH` entries, removes
 Claude/Anthropic variables from the child environment, sets `NoDefaultCurrentDirectoryInExePath=1`, and enforces a

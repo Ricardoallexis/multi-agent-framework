@@ -82,7 +82,7 @@ export default {
   "pending.reason.run.limit_reached": "Una app llegó a su límite de uso. Elige cómo seguir.",
   "pending.reason.run.content_review": "Un paso espera que revises su contenido.",
   "pending.reason.run.user_message": "La ejecución se pausó tras tu mensaje. Elige cómo seguir.",
-  "pending.reason.run.budget_cut_approval": "Una llamada a un modelo puede superar el presupuesto. Revísala antes de que empiece.",
+  "pending.reason.run.budget_cut_approval": "Una llamada a un modelo puede pasar del presupuesto, o no se conoce su costo o el de llamadas anteriores. Revísala antes de que empiece.",
   "pending.reason.run.egress_review": "Este paso puede enviar información fuera de este equipo. Revísalo primero.",
   "pending.reason.run.function_review": "Una función espera tu aprobación antes de ejecutarse.",
   "pending.reason.run.function_failure": "Una función falló. Elige cómo seguir.",

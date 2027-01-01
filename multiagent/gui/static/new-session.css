@@ -440,9 +440,10 @@
 .ns-folder-badge.write { background: var(--warn-soft); color: var(--warn); }
 .ns-folder-remove { flex: none; color: var(--muted); font-size: .8125rem; }
 .ns-folder-menu-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px; border-top: 1px solid var(--line); padding-top: 4px; }
-.ns-folder-warn, .ns-folder-unavailable, .ns-folder-confirm { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0;
+.ns-folder-warn, .ns-folder-unavailable, .ns-folder-running, .ns-folder-confirm { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0;
   padding: 8px 12px; border-radius: 8px; background: var(--warn-soft); color: var(--text); font-size: .8125rem; overflow-wrap: anywhere; }
-.ns-folder-warn p, .ns-folder-confirm p { margin: 0; }
+.ns-folder-warn p, .ns-folder-running p, .ns-folder-confirm p { margin: 0; }
+.ns-folder-running a { display: inline-flex; align-items: center; align-self: flex-start; min-width: 0; max-width: 100%; min-height: var(--target); }
 /* GUI5-T34: the warnings are a <details>. Closed, it is one line (the touch height, no extra padding); open, it is the text of before. */
 .ns-folder-warn { display: block; padding: 0 12px; }
 .ns-folder-warn[open] { padding-bottom: 8px; }

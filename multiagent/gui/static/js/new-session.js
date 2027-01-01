@@ -676,7 +676,20 @@ const FOLDERS_PATH = "/gui/api/project-folders";
 const folderPath = (id, action = "") => FOLDERS_PATH + "/" + encodeURIComponent(id) + (action ? "/" + action : "");
 const approvalPath = (id, action) => "/gui/api/approvals/" + encodeURIComponent(id) + "/" + action;
 
-function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null }) {
+// USO-T22: going back to read only does not reach a job already running, so the row says how many may keep editing and links
+// to a few of their chats. `jobs` null means that the server could not read them; with none there is nothing to say.
+const RUNNING_JOB_LINKS = 3;
+function RunningJobs({ jobs }) {
+  if (Array.isArray(jobs) && !jobs.length) return null;
+  const count = Array.isArray(jobs) ? jobs.length : 0;
+  const chats = (jobs || []).filter((job) => String(job.task_id).startsWith(EXECUTOR_TASK_PREFIX)).slice(0, RUNNING_JOB_LINKS);
+  return html`<div class="ns-folder-running" role="status">
+    <p>${t("new_session.folder_read_running_" + (count > 1 ? "many" : count === 1 ? "one" : "unknown"), { count })}</p>
+    ${chats.map((job) => html`<a key=${job.task_id} href=${execThreadHref(job.task_id)} ...${helpFor("chat.folder")}>${job.title}</a>`)}
+  </div>`;
+}
+
+function FolderBar({ token, folder, onFolder, running, onRunning, onList = null, onRemoved = null }) {
   const [open, setOpen] = useState(false);
   const [list, setList] = useState({ folders: null, error: null });
   const [busy, setBusy] = useState("");
@@ -758,12 +771,16 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
     }
     await apiPost(approvalPath(request.approval_id, "decision"), token, { code: challenge.code, decision: "approve" });
     const data = await apiPatch(folderPath(folder.id, "permission"), token, { permission: "write", approval_id: request.approval_id });
-    if (alive.current) onFolder(data?.folder || { ...folder, permission: "write" });
+    if (!alive.current) return;
+    onRunning(null);
+    onFolder(data?.folder || { ...folder, permission: "write" });
   });
   const setReadOnly = () => run("permission", async () => {
     setAsk(null);
     const data = await apiPatch(folderPath(folder.id, "permission"), token, { permission: "read" });
-    if (alive.current) onFolder(data?.folder || { ...folder, permission: "read" });
+    if (!alive.current) return;
+    onRunning({ folder: folder.id, jobs: Array.isArray(data?.running_jobs) ? data.running_jobs : null });
+    onFolder(data?.folder || { ...folder, permission: "read" });
   });
   const name = folder ? folder.name || folder.path : "";
   const unavailable = Boolean(folder) && folder.available === false;
@@ -789,6 +806,7 @@ function FolderBar({ token, folder, onFolder, onList = null, onRemoved = null })
           onClick=${() => setAsk(null)}>${t("new_session.folder_write_cancel")}</button>
       </div>
     </div>`}
+    ${folder && running?.folder === folder.id && !ask && !writing && html`<${RunningJobs} jobs=${running.jobs} />`}
     ${failure && html`<p class="message error small ns-folder-error" role="alert">${failure}</p>`}
     <div class="ns-folder-bar" onKeyDown=${(event) => {
       // Esc closes the open list from anywhere in the row (an open help text closes first) and the focus goes back to the button.
@@ -5654,6 +5672,8 @@ export function NewSession({ token, mock }) {
   const freshChat = useRef(null);
   const freshChoice = useRef(null);
   const freshFolderRead = useRef(0);
+  // { folder, jobs }: who may keep editing after going back to read only. It stays while one of those chats is open.
+  const [folderRunning, setFolderRunning] = useState(null);
   const [, setFreshCount] = useState(0);
   useEffect(() => {
     freshChat.current = null;
@@ -5878,6 +5898,7 @@ export function NewSession({ token, mock }) {
   const projectChoices = project && !projects.includes(project) ? [project, ...projects] : projects;
   const officeControl = html`<${OfficeSelector} offices=${officeList.offices} officeId=${officeId} officeArea=${officeArea} onSelect=${selectOffice} />`;
   const folderControl = html`<${FolderBar} token=${token} folder=${folder} onFolder=${chooseFolder}
+    running=${folderRunning} onRunning=${setFolderRunning}
     onList=${(folders) => setRecentFolders({ folders, error: null })} onRemoved=${forgetFolder} />`;
   const folderBlocked = Boolean(folder) && folder.available === false;
   // GUI5-T27: the start screen to resume a folder: «Recent folders» while none is chosen, «In <folder>» once one is.

@@ -657,7 +657,7 @@ export const HELP = {
     "hint": "An app works here, read only until you allow edits; Coordinator and Single session just group the chat.",
     "more": [
       "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
-      "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
+      "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time for new jobs; one already running may keep editing until it finishes or you stop it.",
       "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
       "Remove only takes a folder off this list and never touches its files."
     ]
@@ -667,7 +667,7 @@ export const HELP = {
     "hint": "An app works here, read only until you allow edits; an office and Single session just group the chat.",
     "more": [
       "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
-      "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
+      "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time for new jobs; one already running may keep editing until it finishes or you stop it.",
       "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
       "Remove only takes a folder off this list and never touches its files."
     ]

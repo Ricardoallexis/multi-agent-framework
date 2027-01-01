@@ -226,6 +226,7 @@ def test_routes_draft_and_stage_without_installing(world):
 @pytest.mark.parametrize("reason,error", [
     ("secret_review_required", _SecretReview("approval-test")),
     ("budget_cut", _BudgetCut()),
+    ("budget_unknown_cost", _BudgetCut("cost", "budget_unknown_cost")),
     ("refused", _Refused()),
     ("limit_reached", QuotaExceeded("quota")),
 ])

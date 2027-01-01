@@ -82,7 +82,7 @@ export default {
   "pending.reason.run.limit_reached": "An app reached its usage limit. Choose how to continue.",
   "pending.reason.run.content_review": "A step waits for you to review its content.",
   "pending.reason.run.user_message": "The run paused after your message. Choose how to continue.",
-  "pending.reason.run.budget_cut_approval": "A model call may exceed the budget. Review it before it starts.",
+  "pending.reason.run.budget_cut_approval": "A model call may go over the budget, or its cost or the cost of earlier calls is not known. Review it before it starts.",
   "pending.reason.run.egress_review": "This step may send information outside this computer. Review it first.",
   "pending.reason.run.function_review": "A function waits for your approval before it runs.",
   "pending.reason.run.function_failure": "A function failed. Choose how to continue.",

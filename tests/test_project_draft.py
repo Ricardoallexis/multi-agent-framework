@@ -228,6 +228,7 @@ def test_stage_rejects_invalid_revision_before_model_call(tmp_path):
 @pytest.mark.parametrize("reason,error", [
     ("secret_review_required", _SecretReview("review-1")),
     ("budget_cut", _BudgetCut("budget")),
+    ("budget_unknown_cost", _BudgetCut("cost", "budget_unknown_cost")),
     ("refused", _Refused("policy")),
     ("limit_reached", QuotaExceeded("quota")),
     ("model_error", ProviderUnavailable("no model")),

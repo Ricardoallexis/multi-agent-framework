@@ -56,7 +56,8 @@ export const canRedraft = (correction) => {
 };
 
 // What kind of answer the server gave: "draft" (the card), or its reason (cloud_confirmation_required, secret_review_required,
-// disabled, budget_cut, refused, limit_reached, invalid_output, model_error). Anything else counts as model_error.
+// disabled, budget_cut, budget_unknown_cost, refused, limit_reached, invalid_output, model_error). Anything else counts as
+// model_error.
 // In stage mode the draft is one stage, {title, tasks}; otherwise a project, {title, stages}.
 export function answerKind(answer, mode = "") {
   if (!answer || typeof answer !== "object") return "model_error";
@@ -68,7 +69,8 @@ export function answerKind(answer, mode = "") {
 const REASON_KEYS = {
   disabled: "ext.project.draft.reason.disabled",
   secret_review_required: "ext.project.draft.reason.secret_review_required",
-  budget_cut: "ext.project.draft.reason.budget_cut",
+  budget_cut: "common.error.budget_cut",
+  budget_unknown_cost: "common.error.budget_unknown_cost",
   refused: "ext.project.draft.reason.refused",
   limit_reached: "ext.project.draft.reason.limit_reached",
   invalid_output: "ext.project.draft.reason.invalid_output",

@@ -68,6 +68,8 @@ export default {
   "common.error.network": "Could not contact the local server. Your data is still on the screen.",
   "common.error.invalid_state": "The run has changed, so that action is no longer available. The view has been refreshed. ({message})",
   "common.error.budget_exceeded": "This run has reached its limit: {message}",
+  "common.error.budget_cut": "The usage budget does not allow this call, so the model was not called. To go on, raise the amount or choose “Warn” in Usage, under “API and budget”, or in the configuration if the budget was set there.",
+  "common.error.budget_unknown_cost": "The model was not called: the cost of this call or of earlier ones is not known, so the budget cannot tell how much is left. A higher amount does not help: choose “Warn” in Usage, under “API and budget”, or in the configuration if the budget was set there.",
   "common.error.human_submission_invalid": "That response does not match what this step needs: {message}",
   "common.error.human_step_unavailable": "The run is no longer waiting for a step completed by a person.",
   "common.error.not_found": "We could not find what you requested: {message}",

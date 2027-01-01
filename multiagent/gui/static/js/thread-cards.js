@@ -10,6 +10,7 @@ import { actionsFor, changesBody, detailHref, modelLimitNotice, previousStepIds,
   threadLinksFor, conversationTitle } from "./thread-model.js";
 import { DocumentCard } from "./document-card.js";
 import { appIdOf, signature } from "./office-step-model.js";   // OFA-T19A
+import { fmtMoney } from "./panel-text.js";
 import { t } from "./i18n.js";
 
 const LABELS = {
@@ -57,7 +58,52 @@ const FINAL_TEXT_KEYS = {
   interrupted: "thread.event.interrupted",
 };
 
+// USO-T22: what a budget is called: what it limits. Its id is only for the advanced mode.
+function budgetName(item, mode) {
+  const key = item.scope === "month" ? (item.provider ? "month_provider" : item.project ? "month_project" : "month")
+    : item.scope === "project" && item.project ? "project" : item.scope === "run" ? "run" : "other";
+  const name = t("thread.budget.name." + key, { provider: item.provider, project: item.project });
+  return mode === "advanced" && item.budget_id ? t("thread.budget.name.with_id", { name, id: item.budget_id }) : name;
+}
+
+// One reason of a budget wait in words, or "" when it is new here or lacks the data its words need.
+function budgetReason(item) {
+  if (item.reason === "over_budget" && Number.isFinite(item.projected) && Number.isFinite(item.amount)) {
+    return t(item.estimated > 0 ? "thread.budget.why.over_estimated" : "thread.budget.why.over", {
+      projected: fmtMoney(item.projected, item.currency), amount: fmtMoney(item.amount, item.currency),
+      estimated: fmtMoney(item.estimated || 0, item.currency) });
+  }
+  if (item.reason === "price_unknown" || item.reason === "currency_not_priced") return t("thread.budget.why." + item.reason);
+  if (item.reason === "past_cost_unknown" && Number.isInteger(item.unknown_count) && item.unknown_count > 0) {
+    return t("thread.budget.why.past_unknown_" + (item.unknown_count === 1 ? "one" : "many"), { count: item.unknown_count });
+  }
+  return "";
+}
+
+// Why a budget holds a call, every reason of it, and what a yes covers while it can still be given. "" when one of the reasons
+// cannot be told: a part of them must not pass for all of them.
+function budgetWaitText(entry, mode) {
+  const items = Array.isArray(entry.budget_breaches) ? entry.budget_breaches : [];
+  if (entry.kind !== "waiting" || entry.reason !== "budget_cut_approval" || !items.length) return "";
+  const budgets = new Map();
+  for (const item of items) {
+    const reason = budgetReason(item);
+    if (!reason) return "";
+    const name = budgetName(item, mode), key = item.budget_id + " " + name;
+    if (!budgets.has(key)) budgets.set(key, { name, reasons: [] });
+    budgets.get(key).reasons.push(reason);
+  }
+  const lines = [...budgets.values()].map(({ name, reasons }) => t("thread.budget.line", { budget: name, reasons: reasons.join("; ") }));
+  if (entry.decision) {
+    lines.push(t("thread.budget.covers"));
+    if (items.some((item) => item.reason === "past_cost_unknown")) lines.push(t("thread.budget.covers_earlier"));
+  }
+  return lines.join(" ");
+}
+
 export function threadEntryText(entry) {
+  const held = budgetWaitText(entry, "advanced");
+  if (held) return held;
   if (entry.kind === "launched" && typeof entry.workflow_id === "string" && entry.text === "Started " + entry.workflow_id) {
     return t("thread.event.started", { workflow_id: entry.workflow_id });
   }
@@ -82,8 +128,8 @@ export function simpleEntryText(entry) {
   const stepTitle = entry.kind === "step" ? sentence(entry.step_title) : "";
   if (entry.kind === "step") return stepTitle
     ? t("thread.simple.step_named", { title: stepTitle }) : t("thread.simple.step_completed");
-  if (entry.kind === "waiting") return WAITING_TEXT_KEYS[entry.reason]
-    ? t(WAITING_TEXT_KEYS[entry.reason]) : t("thread.simple.waiting");
+  if (entry.kind === "waiting") return budgetWaitText(entry, "simple") || (WAITING_TEXT_KEYS[entry.reason]
+    ? t(WAITING_TEXT_KEYS[entry.reason]) : t("thread.simple.waiting"));
   return threadEntryText(entry);
 }
 

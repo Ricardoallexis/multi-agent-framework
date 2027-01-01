@@ -36,7 +36,7 @@ PATHS = {"__VIEW__": EXT / "index.js", "__CREATE__": EXT / "create.js", "__CREAT
          "__EXT_I18N__": EXT / "i18n.js", "__I18N__": JS / "i18n.js", "__MODE__": JS / "gui-mode.js",
          "__PREACT__": STATIC_DIR / "vendor" / "htm-preact-standalone.module.js"}
 DRAFT_URL, STAGE_URL = "/gui/api/offices/draft", "/gui/api/offices/draft/stage"
-REASONS = ["disabled", "cloud_confirmation_required", "secret_review_required", "budget_cut", "refused", "limit_reached",
+REASONS = ["disabled", "cloud_confirmation_required", "secret_review_required", "budget_cut", "budget_unknown_cost", "refused", "limit_reached",
            "invalid_output", "model_error"]
 
 
@@ -161,12 +161,13 @@ def test_every_reason_says_something_and_has_its_way_out_in_both_languages():
       console.log(JSON.stringify({ en: read("en"), es: read("es"), unknown: m.noticeView({ reason: "new_code" }).kind, none: m.answerKind(null) }));
     """.replace("__REASONS__", json.dumps(REASONS)))
     ways = {row["kind"]: (row["link"] or {}).get("href") for row in out["en"]}
-    assert ways == {"disabled": "#apps", "secret_review_required": "#approvals", "budget_cut": None, "refused": None,
+    assert ways == {"disabled": "#apps", "secret_review_required": "#approvals", "budget_cut": None,
+                    "budget_unknown_cost": None, "refused": None,
                     "limit_reached": "#apps", "invalid_output": None, "model_error": "#apps"}
     for language in ("en", "es"):
         for row in out[language]:
             assert row["text"] and "ext.offices" not in row["text"] and "_" not in row["text"], row
-    assert len({row["text"] for row in out["en"] + out["es"]}) == 14
+    assert len({row["text"] for row in out["en"] + out["es"]}) == 16
     assert out["none"] == "model_error"
 
 

@@ -80,7 +80,8 @@ export function choiceBody(answer, { includeCode = false, acceptCodeRisk = false
 }
 
 export const PAUSE_REASONS = Object.freeze([
-  "cloud_confirmation_required", "secret_review_required", "budget_cut", "refused", "limit_reached", "cloud_not_allowed",
+  "cloud_confirmation_required", "secret_review_required", "budget_cut", "budget_unknown_cost", "refused", "limit_reached",
+  "cloud_not_allowed",
 ]);
 
 // What kind of answer the server gave: "card" (a draft with a version), or its reason. A card may carry a reason too
@@ -94,7 +95,8 @@ export function answerKind(answer) {
 const REASON_KEYS = {
   cloud_not_allowed: "ext.offices.xa.why.cloud_not_allowed",
   secret_review_required: "ext.offices.xa.reason.secret_review_required",
-  budget_cut: "ext.offices.xa.reason.budget_cut",
+  budget_cut: "common.error.budget_cut",
+  budget_unknown_cost: "common.error.budget_unknown_cost",
   refused: "ext.offices.xa.reason.refused",
 };
 

@@ -27,7 +27,7 @@ from typing import Any
 from pydantic import BaseModel
 
 from ..adapters.fake import best_catalog_match
-from ..budget_cut import policy_from_settings
+from ..budget_cut import REFUSED_OVER_BUDGET, held_outside_a_run, policy_from_settings
 from ..call_guards import SCOPE_RUN_STEP, CallContext, GuardEnvironment, Pause, Stop, build_call_guards
 from ..contracts import ModelTier, NewSessionProposal, TaskRequirements
 from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
@@ -135,7 +135,7 @@ class NewSessionServices:
         outgoing = [prompt]
         chain = build_call_guards(GuardEnvironment(
             scope=SCOPE_RUN_STEP, catalog=system.catalog, egress={"action": settings.egress_default},
-            budgets=policy_from_settings(settings, self._services.usage), emit=lambda *_: None,
+            budgets=None if router.dry_run else policy_from_settings(settings, self._services.usage), emit=lambda *_: None,
             secret_approvals=self._services.user_approvals, secret_approval_id=approval_id))
 
         def before_call(call: CallContext) -> None:     # the router passes the outgoing text and takes back a redaction
@@ -151,7 +151,8 @@ class NewSessionServices:
                 if isinstance(verdict, Pause) and verdict.guard == "secret":
                     raise _SecretReview(verdict.request["approval_id"])
                 if isinstance(verdict, Pause) and verdict.guard == "budget":
-                    raise _BudgetCut(verdict.message)
+                    reason, message = held_outside_a_run(verdict)
+                    raise _BudgetCut(message, reason)
                 raise _Refused(getattr(verdict, "message", None) or "the egress policy refused the prompt")
 
         def record_attempt(event: dict[str, Any]) -> None:
@@ -192,8 +193,9 @@ class NewSessionServices:
         Returns ``{"source": "model" | "keywords", "reason": str, "proposal": {...} | None}``. ``proposal`` is
         ``{"workflow_id", "bundle", "inputs", "project_name", "explanation", "dropped"}`` and always names a workflow
         that exists; ``source`` ``keywords`` means the caller must use its own word matching, and ``reason`` says why
-        (``disabled``, ``no_workflows``, ``office_not_normal``, ``model_error``, ``refused``, ``invalid_output`` or
-        ``no_match``). ``cloud_model`` is the model the person said yes to (:func:`gui_settings.cloud_yes`).
+        (``disabled``, ``no_workflows``, ``office_not_normal``, ``model_error``, ``refused``, ``budget_cut``,
+        ``budget_unknown_cost``, ``invalid_output`` or ``no_match``). ``cloud_model`` is the model the person said yes
+        to (:func:`gui_settings.cloud_yes`).
         """
         clean = self._clean(text)
         confirm_cloud = cloud_yes(self._services, confirm_cloud, cloud_model)
@@ -217,8 +219,8 @@ class NewSessionServices:
             proposed = self._ask(self.build_prompt(clean, catalog), approval_id=approval_id, data_class=data_class)
         except _SecretReview as held:
             return {**_fallback("secret_review_required"), "approval_id": held.approval_id}
-        except _BudgetCut:
-            return _fallback("budget_cut")
+        except _BudgetCut as held:
+            return _fallback(held.reason)
         except _Refused:
             return _fallback("refused")
         except Exception as exc:  # noqa: BLE001 - no model, a provider error or a bad answer all end in the word matching
@@ -446,7 +448,11 @@ class _Refused(Exception):
 
 
 class _BudgetCut(Exception):
-    """A configured cut budget held the call."""
+    """A configured cut budget held the call. ``reason`` tells the amount from an unknown cost (``held_outside_a_run``)."""
+
+    def __init__(self, message: str = "", reason: str = REFUSED_OVER_BUDGET):
+        super().__init__(message)
+        self.reason = reason
 
 
 class _SecretReview(Exception):

@@ -221,6 +221,22 @@ def test_budget_form_rules(node_root):
 
 
 @needs_node
+def test_the_note_of_the_environment_budgets_says_how_to_be_only_warned(node_root):
+    out = run_node(node_root, r"""
+      import { budgetChanged, budgetRows } from "./js/usage-model.js";
+      import { setLanguage, t } from "./js/i18n.js";
+      const rows = budgetRows({ source: "environment", known_providers: ["openai"], providers: {}, budgets: [{ id: "e" }] });
+      const edited = (change) => rows.map((row) => ({ ...row, ...change }));
+      const read = (language) => { setLanguage(language); return ["budget.environment_note", "budget.mode.warn"].map((key) => t("usage." + key)); };
+      console.log(JSON.stringify({ start: rows[0].mode, warn: budgetChanged(edited({ mode: "warn" }), rows),
+        amount: budgetChanged(edited({ amount: "50" }), rows), en: read("en"), es: read("es") }));
+    """)
+    assert (out["start"], out["warn"], out["amount"]) == ("warn", False, True)       # Warn alone is no change: an amount is
+    for (note, warn), amount in ((out["en"], "type an amount for each provider"), (out["es"], "escribe un importe para cada proveedor")):
+        assert warn in note and amount in note
+
+
+@needs_node
 def test_continuity_form_rules_and_the_modes_list_has_no_auto(node_root):
     out = run_node(node_root, r"""
       import { CONTINUITY_APPS, CONTINUITY_HOURS, CONTINUITY_MODES, continuityChanged, continuityDraft, continuityPayload } from "./js/usage-model.js";

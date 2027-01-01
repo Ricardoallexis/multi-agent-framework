@@ -180,17 +180,17 @@ def test_every_pause_is_read_by_its_reason_first():
         {"reason": "secret_review_required", "approval_id": "ap7"},
         {"reason": "budget_cut"}, {"reason": "refused"},
         {"reason": "limit_reached", "limit": {"code": "limit_reached", "resets_at": None, "target": "local_default", "suggestions": []}},
-        {"reason": "something_new"}, None,
+        {"reason": "something_new"}, None, {"reason": "budget_unknown_cost"},
     ]
     out = run_node(f"""{preamble()}
       const views = {json.dumps(pauses)}.map((a) => m.pauseView(a));
       console.log(JSON.stringify({{ views, kinds: {json.dumps(pauses)}.map((a) => m.answerKind(a)),
         card: m.pauseView({json.dumps(CARD)}), withReason: m.answerKind({{ ...{json.dumps(CARD)}, reason: "office_not_normal" }}) }}));
     """)
-    cloud, not_allowed, secret, budget, refused, limit, other, none = out["views"]
+    cloud, not_allowed, secret, budget, refused, limit, other, none, unknown = out["views"]
     assert out["kinds"][:6] == ["cloud_confirmation_required", "cloud_not_allowed", "secret_review_required", "budget_cut",
                                 "refused", "limit_reached"]
-    assert out["kinds"][6:] == ["something_new", "model_error"]
+    assert out["kinds"][6:] == ["something_new", "model_error", "budget_unknown_cost"]
     assert cloud["cloud"]["model"] == "cloud_fast" and cloud["cloud"]["receives"] == ["a.md", "b.md"]
     assert cloud["cloud"]["text"] == "Los archivos de la oficina se enviarán a cloud_fast, un modelo remoto."
     assert "puede tener un costo" in cloud["cloud"]["costText"] and cloud["cloud"]["sendLabel"] == "Enviar a cloud_fast"
@@ -200,10 +200,11 @@ def test_every_pause_is_read_by_its_reason_first():
     assert limit["text"].startswith("Límite alcanzado") and "Ningún modelo se cambia solo" in limit["text"]
     assert limit["link"]["href"] == "#apps"
     assert "no se llamó al modelo" in budget["text"] and "no se llamó al modelo" in refused["text"]
+    assert "sube el importe" in budget["text"] and "Subir el importe no ayuda" in unknown["text"]
     assert "no permite modelos remotos" in not_allowed["text"] and not_allowed["cloud"] is None
     assert other["text"] == none["text"] == "No se pudo redactar el paquete."
     assert out["card"] is None and out["withReason"] == "card"      # a summary prepared without a model is still a card
-    assert len({v["text"] for v in (cloud, not_allowed, secret, budget, refused, limit, other)}) == 7
+    assert len({v["text"] for v in (cloud, not_allowed, secret, budget, refused, limit, other, unknown)}) == 8
 
 
 @needs_node

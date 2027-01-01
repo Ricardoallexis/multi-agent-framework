@@ -18,7 +18,7 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 FILES = ("new-session.js", "pending.js", "start.js", "runs.js", "plans.js")
 EXPECTED_COUNTS = {
-    "new-session.js": (771, 771),      # OFA-T17: 23 of the office chat, minus the 3 of the old office page; EXA-T25: 1; GUI5-T80: 13; OFA-T19: 55 of who does it, and 5 of little quota and the folder; UX-T33: 5 more; UX-T34: 3 more, minus «Start over»; SEC-T19: 2 more; USO-T20: 6 of the quota of each model; OFA-T26: 22 of the texts that a person adds; MOD-T11: 1 of a model that is gone; UX-T42: 6 twins of simple mode
+    "new-session.js": (775, 775),      # OFA-T17: 23 of the office chat, minus the 3 of the old office page; EXA-T25: 1; GUI5-T80: 13; OFA-T19: 55 of who does it, and 5 of little quota and the folder; UX-T33: 5 more; UX-T34: 3 more, minus «Start over»; SEC-T19: 2 more; USO-T20: 6 of the quota of each model; OFA-T26: 22 of the texts that a person adds; MOD-T11: 1 of a model that is gone; UX-T42: 6 twins of simple mode; USO-T22: 1 of a cost that is not known, and 3 of jobs still running in a folder
     "pending.js": (97, 110),     # UX-T39: the button that opens a decision; UX-T42: 2 help twins of simple mode
     "start.js": (47, 53),        # UX-T38: 7 of who works with you, and 4 that say «test mode» in simple mode; UX-T42: 1 twin, and 1 of help
     "runs.js": (251, 364),       # OFA-T19A: 15 help texts in Spanish; OFA-T29: 1 of the notes of an app; UX-T42: 7 help twins of simple mode; OFA-T27: 1 for questions; SEC-T22: 1 help text in Spanish, of the approval of a live message

@@ -363,9 +363,12 @@ and choosing it prefills the inputs it filled; the summary still waits for
 **Lanzar**. A cloud model asks for explicit confirmation before any text is sent
 to it, regardless of `EGRESS_DEFAULT`. Declining uses word matching without a
 model call. Each interpretation call records provider usage and estimated cost,
-including failed calls. Configured budget alerts apply to these calls; a cut
-limit prevents the call and leaves word matching available. The text enters the
-prompt as untrusted data, and the egress policy
+including failed calls. Configured budget alerts apply to these calls; a budget
+set to Cut prevents a call that would go over the amount, or while its cost or
+the cost of earlier calls is not known, and leaves word matching available; the
+chat says whether a higher amount helps or only Warn does. The text enters the
+prompt as untrusted data,
+and the egress policy
 of the framework (`EGRESS_DEFAULT`) applies to the outgoing prompt. With no
 model, an error, a refused prompt, `GUI_NEW_SESSION_INTERPRET=false` or an
 answer that does not fit, the chat compares the words with the names and
@@ -592,6 +595,8 @@ Each launch is a row of «Recientes» on the left, with its title, app, age and 
 One message sent from a chat is one row: the app's own session behind it stays reachable from «Technical details» and «All conversations». Reviews and analyses a chat asks for appear nested under that chat («Review · Copilot · Running») and fold into a counter («1 review») when they finish; the counter opens them with a click or Enter.
 A chat that continued in another app is one row in every list (GUI5-T75): it opens the newest chat and has the title of the first one, also when that one is too old for the list (UX-T36), unless the newest one received «Nothing». If you went on more than once from the same chat, the earlier chat stands below the newest way on while it is in use, and any other one is a row of its own with its own title, the same as its heading. An earlier chat stands below it («Before: …»), in the sidebar and on the page of its folder, only while it is in use: it is the one you have open, it works or is in line, it waits for its quota, or it was used after the other one went on (UX-T43). The search of Ctrl+K finds the conversation by the words of any of its chats and opens the newest one. A review or an analysis asked for in one of them says so («Review · chat with Codex · Copilot · Complete»). The rows of the home page on a phone show only the newest chat, without the earlier ones or the reviews of that conversation, and the three rows are counted after those are taken out. The three lists read `GET /gui/api/executors/launch-links` once per load; if that read fails, or the newer chat is not among the ones read, the chats stay as separate rows with no notice. (A sidebar that already read the links keeps the last good ones when a later read fails.)
 In simple mode the viewer hides the internal `<environment_context>` block the app adds; advanced mode still shows it.
+
+**Back to read only (USO-T22).** Setting a folder back to «Read only» is for new jobs. A job already running with permission to edit keeps it until it finishes or you stop it, so the page of a new chat says how many running jobs may keep editing that folder, with links to up to three of their chats. Nothing stops by itself. `PATCH /gui/api/project-folders/{id}/permission` answers with `running_jobs` (see [EXECUTORS.md](EXECUTORS.md)).
 
 **The chat follows the run.** After **Lanzar** or «Continuar una ejecución», the
 column stays in «Nuevo chat» and follows the run at `#new/run/<run id>`
@@ -1014,7 +1019,13 @@ the advanced mode and leaves every detail folded in the simple mode.
 
 In API and budget you set a monthly amount in USD for each API provider and
 choose Warn or Cut. An empty amount means no budget; 0 means do not spend. Cut
-pauses calls to that provider until a person approves each one. In Continuity
+pauses a call that would go over the amount, or while its cost or the cost of
+earlier calls is not known, until a person approves it. The page of the pause
+tells every reason, and an approval covers only that call; for earlier calls
+with no known cost, the same job does not ask again until there is one more
+or you change the budget. Where there is no job to pause, as in a draft or a
+new chat, the call is not made and the message says whether a higher amount
+helps or only Warn does. In Continuity
 you choose what happens when a limit is reached (Manual always asks;
 Semi-automatic waits when the limit resets soon and otherwise hands the task to
 an app you marked "No prompt", asking you in every other case), how long a wait

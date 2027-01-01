@@ -299,8 +299,19 @@ precedence over all environment budgets; with no saved map the existing budgets
 remain in force. Only calls to the named provider count against a GUI budget.
 A provider must be one the model catalog knows (the `provider` of its models, which is what the guard compares);
 the response lists them as `known_providers`, and any other name is a 422.
-`cut` pauses a call for human approval before it exceeds the cap. Changing a
-budget does not approve any paused call or allow paid overage.
+`cut` pauses a call for human approval before it exceeds the cap. It also pauses a paid call while the cost of
+earlier calls is unknown, because the remaining amount cannot be known. Human steps, answers brought from another
+app, everything in Mock mode and models that every catalog entry declares free are not paid calls, and a call that the
+provider refused (no key, no such model, a limit, a request it does not accept) costs nothing. The library of a
+provider may repeat a request by itself: the call is refused only when every try was, because one that timed out or
+failed inside the provider may have been charged. A call that was reserved but reported no tokens, or 0, counts its reserved estimate as used, and `used_estimated` in the budget row
+says how much of `used` that is. For the other unknown calls, one approval covers the same budget, period, cap and
+number of unknown calls, or fewer, in that run; one more unknown call asks again, except a call that a person already
+approved without a known price in that same run. Unknown calls of a budget tied to a project do not hold a call that
+has no run and no project. A model call with no run behind it (the interpretation of "New session", a draft, the model planner) has
+nothing to pause: it is not made, and the answer is `budget_cut` when a higher amount would let it through, or
+`budget_unknown_cost` when only `warn` would. Warn mode only reports the incomplete total. Changing a budget does
+not approve any paused call or allow paid overage.
 
 `GET` and `PUT /gui/api/settings/continuity` expose `mode` (`manual` or
 `semi_auto`), `wait_threshold_hours` (1, 3, 5, or 24), and candidate policies

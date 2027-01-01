@@ -8,13 +8,14 @@ from typing import Any
 
 from pydantic import BaseModel, ValidationError
 
-from .base import EffortTranslation, LLMAdapter, LLMResponse, cached_tokens, ignored_effort
+from .base import EffortTranslation, LLMAdapter, LLMResponse, ProviderTries, cached_tokens, ignored_effort
 from ..catalog import ModelSpec
 from ..config import Settings
 from ..errors import (
     AuthenticationError,
     ModelUnavailable,
     ProviderRequestError,
+    ProviderRefused,
     ProviderUnavailable,
     QuotaExceeded,
     StructuredOutputError,
@@ -119,6 +120,7 @@ class GeminiAdapter(LLMAdapter):
         self.settings = settings
         self._client = client
         self._injected = client is not None
+        self._tries = ProviderTries()
 
     def reset_client(self) -> None:
         """Drop the client this adapter built, so the next call reads the trust setting again (ARR3-T07)."""
@@ -133,13 +135,13 @@ class GeminiAdapter(LLMAdapter):
         try:
             from google import genai
         except ImportError as exc:
-            raise ProviderUnavailable("The google-genai package is not installed") from exc
+            raise ProviderRefused("The google-genai package is not installed") from exc
+        options: dict[str, Any] = {"event_hooks": self._tries.hooks()}
         context = provider_ssl_context(effective_tls_trust(self.settings))
-        if context is None:      # certifi: the client keeps its own configuration
-            self._client = genai.Client(api_key=self.settings.gemini_api_key)
-        else:                    # google-genai 2.13.0: ``HttpOptions.client_args`` goes to the ``httpx.Client``
-            self._client = genai.Client(api_key=self.settings.gemini_api_key,
-                                        http_options={"client_args": {"verify": context}})
+        if context is not None:      # certifi: the client keeps its own certificates
+            options["verify"] = context
+        # google-genai 2.13.0: ``HttpOptions.client_args`` goes to the ``httpx.Client``
+        self._client = genai.Client(api_key=self.settings.gemini_api_key, http_options={"client_args": options})
         return self._client
 
     def probe(self) -> str:
@@ -174,11 +176,15 @@ class GeminiAdapter(LLMAdapter):
             kwargs["tools"] = [{"type": "google_search"}]
         if translation.applied:
             kwargs["generation_config"] = dict(translation.setting)
+        self._tries.start()
         started = time.perf_counter()
         try:
             interaction = client.interactions.create(**kwargs)
         except Exception as exc:
-            raise _classify_gemini_error(exc) from None
+            error = _classify_gemini_error(exc)
+            # The classes of a refusal say that the call cost nothing. They are read from the last answer, and partly from
+            # its words, so they stand only when every try was refused.
+            raise (error if self._tries.all_refused else ProviderUnavailable(str(error))) from None
         record_gemini_verification("verified", at=datetime.now(timezone.utc))
         latency_ms = int((time.perf_counter() - started) * 1000)
         text = getattr(interaction, "output_text", "") or ""

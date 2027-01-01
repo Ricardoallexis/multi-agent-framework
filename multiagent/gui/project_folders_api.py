@@ -78,6 +78,8 @@ def add_project_folder_routes(api: APIRouter, services: Any) -> None:
 
     @api.patch("/project-folders/{folder_id}/permission")
     async def set_folder_permission(folder_id: str, body: FolderPermissionBody) -> dict[str, Any]:
+        """``{folder}``; back to read only it also gives ``running_jobs``, the jobs that may keep editing until they end
+        (``jobs_that_may_write``; null when they cannot be read). They are read after the change is saved."""
         updated = await anyio.to_thread.run_sync(
             lambda: folders().set_permission(
                 folder_id,
@@ -85,7 +87,9 @@ def add_project_folder_routes(api: APIRouter, services: Any) -> None:
                 approval_id=body.approval_id,
             )
         )
-        return {"folder": updated}
+        if body.permission != "read":
+            return {"folder": updated}
+        return {"folder": updated, "running_jobs": await anyio.to_thread.run_sync(folders().jobs_that_may_write, folder_id)}
 
     @api.post("/project-folders/{folder_id}/remove")
     async def remove_project_folder(folder_id: str, body: EmptyPickBody) -> dict[str, Any]:

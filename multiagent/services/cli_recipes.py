@@ -514,7 +514,7 @@ class CliRecipeServices:
             if isinstance(exc, _SecretReview):
                 return {"reason": "secret_review_required", "draft": None, "approval_id": exc.approval_id, **base}
             if isinstance(exc, _BudgetCut):
-                return {"reason": "budget_cut", "draft": None, **base}
+                return {"reason": exc.reason, "draft": None, **base}
             if isinstance(exc, _Refused):
                 return {"reason": "refused", "draft": None, **base}
             if isinstance(exc, (QuotaExceeded, RateLimitExceeded)):

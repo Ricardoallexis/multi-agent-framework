@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import ntpath
 import os
 import re
@@ -23,6 +24,8 @@ from .errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND, ServiceError
 
 if TYPE_CHECKING:
     from . import ApplicationServices
+
+_logger = logging.getLogger(__name__)
 
 FOLDERS_FILE = "carpetas-proyecto.json"
 CHECK_TTL_SECONDS = 30.0     # GUI5-T47: how long the list reuses the check of a folder; choosing and launching never do
@@ -840,6 +843,21 @@ class ProjectFolderServices:
             entries[folder_id] = entry
             self._write_raw(entries)
         return self._present(entry)
+
+    def jobs_that_may_write(self, folder_id: str) -> list[dict[str, str]] | None:
+        """The running tasks that were created to edit this folder, ``[{"task_id", "title"}]`` (USO-T22).
+
+        The folder's permission is read when an attempt starts, so one already running keeps the permission it started with:
+        going back to read only does not reach it, and nothing here stops it. Some of these tasks may be running read only
+        already, so this is the most that can still edit. ``None`` when the tasks cannot be read.
+        """
+        try:
+            return [{"task_id": str(task["id"]), "title": str(task["title"])}
+                    for task in self._services.tasks.list_tasks(status="running")
+                    if task["file_scope"] and (task.get("continuity") or {}).get("folder_id") == folder_id]
+        except Exception:
+            _logger.warning("The running tasks of a project folder could not be read", exc_info=True)
+            return None
 
     def remove(self, folder_id: str) -> dict[str, Any]:
         """Remove a folder entry from the local list without touching any file on disk."""

@@ -199,6 +199,8 @@ function describeError(error, refused) {
     return plain(t("runs.click." + CLICK_TEXT[click]));
   }
   if (details.reason === "secret_in_change") return plain(t("thread.office.reason.secret_in_change"));
+  // USO-T22: a budget stopped a call with no run behind it, so there is nothing to approve: the text says what helps.
+  if (details.reason === "budget_cut" || details.reason === "budget_unknown_cost") return plain(t("common.error." + details.reason));
   switch (error?.code) {
     case "unauthorized":
       return plain(t("common.error.unauthorized"));

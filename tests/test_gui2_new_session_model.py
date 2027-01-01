@@ -16,10 +16,12 @@ from fastapi.testclient import TestClient
 
 from multiagent.adapters.fake import FakeAdapter
 from multiagent.api import create_app
-from multiagent.config import Settings
+from multiagent.config import Settings, UsageBudget
 from multiagent.contracts import NewSessionProposal
 from multiagent.errors import ProviderUnavailable
+from multiagent.gui import STATIC_DIR
 from multiagent.gui.token import ensure_token
+from multiagent.observability import TokenUsageRecord
 from multiagent.services import ApplicationServices
 from tests.gui_text import ui_text
 from multiagent.observability.usage import read_usage
@@ -191,27 +193,94 @@ def test_provider_attempts_record_new_session_usage(tmp_path, error, success):
         made.runs.close()
 
 
-@pytest.mark.parametrize("mode,called,reason", [("cut", False, "budget_cut"), ("warn", True, "no_match")])
-def test_new_session_budget_modes(tmp_path, monkeypatch, mode, called, reason):
+@pytest.mark.parametrize("mode", ["cut", "warn"])
+def test_a_budget_holds_nothing_in_mock_mode_where_nothing_is_spent(tmp_path, monkeypatch, mode):
     adapter = Scripted(answer={"workflow_id": ""})
     made = make(tmp_path, adapter, usage_budgets=[{"id": "gui", "scope": "month", "amount": 0.01, "mode": mode}])
     seen = []
     original = made.usage._budget_run
     monkeypatch.setattr(made.usage, "_budget_run", lambda run_id: (seen.append(run_id), original(run_id))[1])
     try:
-        assert made.new_session.interpret("social post")["reason"] == reason
-        assert bool(adapter.prompts) is called
+        assert made.new_session.interpret("social post")["reason"] == "no_match"
+        assert len(adapter.prompts) == 1
         assert seen and all(run_id is None for run_id in seen)
     finally:
         made.runs.close()
 
 
-def test_new_session_reservation_settles_when_usage_is_recorded(tmp_path, monkeypatch):
+def test_the_reason_of_a_held_call_says_what_lets_the_next_one_through(tmp_path):
+    from test_budget_cutoff import world
+
     adapter = Scripted(answer={"workflow_id": ""})
-    made = make(tmp_path, adapter, usage_budgets=[{"id": "gui", "scope": "month", "amount": 0.001, "mode": "cut"}])
+    made = world(tmp_path, ollama=adapter)
+
+    def budget(amount, mode="cut"):
+        made.settings.usage_budgets = [UsageBudget(id="gui", scope="month", amount=amount, mode=mode)]
+        return made.new_session.interpret("social post")["reason"]
+    try:
+        assert budget(0.01) == "budget_cut" and adapter.prompts == []        # only the amount is in the way
+        assert budget(100) == "no_match" and len(adapter.prompts) == 1       # so a higher one lets the call go
+        made.system.engine.usage_recorder.record(TokenUsageRecord(
+            run_id=NEW_SESSION_USAGE_ID, step_id="earlier", agent_id="chat", attempt=1, provider="ollama",
+            model="qwen3:8b", model_digest="", prompt_id="p", prompt_version=1, prompt_sha256="0" * 64, brand_version=None, tokens_in=None,
+            tokens_out=None, num_ctx=None, duration_ms=1, estimated_cost_usd=None, success=False))
+        assert budget(100) == budget(100_000) == "budget_unknown_cost"       # a higher amount does not help here
+        assert len(adapter.prompts) == 1
+        assert budget(100, "warn") == "no_match" and len(adapter.prompts) == 2
+    finally:
+        made.runs.close()
+
+
+def test_a_provider_that_says_nothing_of_its_usage_does_not_hold_the_next_chat(tmp_path):
+    from test_budget_cutoff import world
+
+    class NoUsage(Scripted):
+        def generate_structured(self, **call):
+            response = super().generate_structured(**call)
+            response.provider, response.tokens_in, response.tokens_out = "ollama", 0, 0
+            return response
+    adapter = NoUsage(answer={"workflow_id": ""})
+    made = world(tmp_path, [{"id": "gui", "scope": "month", "amount": 1000, "mode": "cut"}], ollama=adapter)
+    try:
+        assert [made.new_session.interpret("social post")["reason"] for _ in range(3)] == ["no_match"] * 3
+        assert len(adapter.prompts) == 3
+        (status,) = made.usage.budgets()["status"]
+        assert status["cost_unknown_uncovered_records"] == 0 and status["used_estimated"] > 1
+    finally:
+        made.runs.close()
+
+
+@needs_node
+@pytest.mark.parametrize("language,warn,tab", [("en", "Warn", "API and budget"), ("es", "Avisar", "API y presupuesto")])
+def test_the_chat_tells_an_unknown_cost_from_a_reached_budget_and_says_the_way_out(language, warn, tab):
+    out = run_node("""
+      const ui = await import(DATA.i18n), texts = await import(DATA.texts);
+      ui.setLanguage(DATA.language);
+      const usage = (key) => ui.t("usage." + key);
+      const planner = (reason) => texts.errorText({ code: "invalid_request", message: "server text", details: { reason } });
+      console.log(JSON.stringify({ amount: m.fallbackReason("budget_cut"), unknown: m.fallbackReason("budget_unknown_cost"),
+        other: m.fallbackReason("anything else"), warn: usage("budget.mode.warn"), tab: usage("costs_tab"),
+        planner: ["budget_cut", "budget_unknown_cost"].map(planner) }));
+    """, {"language": language, "i18n": (STATIC_DIR / "js" / "i18n.js").as_uri(), "texts": (STATIC_DIR / "js" / "text.js").as_uri()})
+    assert (out["warn"], out["tab"]) == (warn, tab)                          # the words of the texts are the ones of the screen
+    assert len({out["amount"], out["unknown"], out["other"]}) == 3
+    for text in (out["amount"], out["unknown"], *out["planner"]):
+        assert warn in text and tab in text
+        assert ("in the configuration if" if language == "en" else "en la configuración si") in text     # a budget that Usage does not hold
+        assert "pestaña" not in text
+    for raised, kept in ((out["amount"], out["unknown"]), out["planner"]):
+        assert ("raise the amount" in raised) if language == "en" else ("sube el importe" in raised)
+        assert ("higher amount does not help" in kept) if language == "en" else ("ubir el importe no ayuda" in kept)
+    assert not any("server text" in text for text in out["planner"])
+
+
+def test_new_session_reservation_settles_when_usage_is_recorded(tmp_path, monkeypatch):
     from multiagent.observability import cost as cost_module
     from multiagent.services import new_session as new_session_module
-    made.system.catalog.models["fixture"] = made.system.catalog.model("local_default")
+    from test_budget_cutoff import world
+
+    made = world(tmp_path, [{"id": "gui", "scope": "month", "amount": 0.001, "mode": "cut"}],
+                 ollama=Scripted(answer={"workflow_id": ""}))
     estimate = lambda *args, **kwargs: CostEstimate(
         amount=0.001, currency="USD", basis={"output": {"amount": 0}, "input": {"amount": 0.001, "denominator": 1},
                                                 "tokens_in": 1, "tokens_out": 1})

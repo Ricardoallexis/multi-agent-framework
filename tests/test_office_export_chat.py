@@ -3,6 +3,7 @@
 """Conversation-assisted office export with synthetic installed copies."""
 import io
 import zipfile
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -214,7 +215,9 @@ def test_download_normalizes_export_secret_error(real_world, monkeypatch):
                                    "unverified": []}
 
 
-@pytest.mark.parametrize("failure,reason", [(_BudgetCut, "budget_cut"), (_Refused, "refused")])
+@pytest.mark.parametrize("failure,reason", [
+    (_BudgetCut, "budget_cut"), (partial(_BudgetCut, reason="budget_unknown_cost"), "budget_unknown_cost"), (_Refused, "refused"),
+])
 def test_model_guard_stop_has_its_own_reason(real_world, monkeypatch, failure, reason):
     services, _, _ = real_world()
 

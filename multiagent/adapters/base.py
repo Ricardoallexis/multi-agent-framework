@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import Any
@@ -43,6 +44,38 @@ def cached_tokens(usage: Any, *paths: str) -> int | None:
     return None
 
 
+class ProviderTries(threading.local):
+    """What the provider answered to each try of one call, in the thread that makes it (USO-T22).
+
+    An SDK repeats some requests by itself and tells only the last answer. A refusal costs nothing, but only when every
+    try was refused: one that timed out or failed inside the provider may have been charged.
+    """
+
+    sent = 0
+    refused = 0
+
+    def start(self) -> None:
+        self.sent = self.refused = 0
+
+    def hooks(self) -> dict[str, list[Any]]:
+        """The ``event_hooks`` of the ``httpx.Client`` of the SDK."""
+        return {"request": [self._request], "response": [self._response]}
+
+    def _request(self, _request: Any) -> None:
+        self.sent += 1
+
+    def _response(self, response: Any) -> None:
+        self.refused += is_refusal(response.status_code)
+
+    @property
+    def all_refused(self) -> bool:
+        """True also when nothing was counted: nothing was sent, or the client is not one the adapter built."""
+        return self.sent == self.refused
+
+
+def is_refusal(status: Any) -> bool:
+    """A 4xx answer: nothing was generated. A 408 is a timeout, and then nobody knows."""
+    return type(status) is int and 400 <= status < 500 and status != 408
 
 
 @dataclass(frozen=True)

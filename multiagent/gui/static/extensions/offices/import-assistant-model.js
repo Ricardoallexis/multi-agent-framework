@@ -54,7 +54,8 @@ export function answerKind(answer) {
 }
 
 const KNOWN_PAUSES = Object.freeze([
-  "cloud_confirmation_required", "secret_review_required", "budget_cut", "refused", "limit_reached", "cloud_not_allowed",
+  "cloud_confirmation_required", "secret_review_required", "budget_cut", "budget_unknown_cost", "refused", "limit_reached",
+  "cloud_not_allowed",
 ]);
 
 // The sentence, the link and the data for an answer that has no explanation. A limit never switches the model by itself.

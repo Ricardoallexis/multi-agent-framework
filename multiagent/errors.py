@@ -11,6 +11,10 @@ class ProviderUnavailable(MultiAgentError):
         self.retry_at = retry_at
 
 
+class ProviderRefused(ProviderUnavailable):
+    """Nothing was generated, so nothing is charged: the provider is off, has no key or package, or refused the request."""
+
+
 class AuthenticationError(MultiAgentError):
     pass
 

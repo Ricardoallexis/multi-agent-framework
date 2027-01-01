@@ -138,6 +138,16 @@ def test_the_cloud_question_names_the_model_and_the_failure_is_said_in_words(lan
     assert out["sent"] == [[False, None], [True, "first-cloud-model"], [True, "second-cloud-model"]]
 
 
+@needs_node
+def test_a_draft_that_a_budget_stopped_says_why_and_how_to_go_on():
+    out = node(f"""
+      const recipe = await import({(APPS / 'recipe-model.js').as_uri()!r});
+      console.log(JSON.stringify(["budget_cut", "budget_unknown_cost", "disabled"].map(recipe.reasonText)));
+    """)
+    assert len(set(out)) == 3 and not any("ext.apps" in text or "common.error" in text for text in out)
+    assert "raise the amount" in out[0] and "A higher amount does not help" in out[1]
+
+
 def test_browser_routes_reject_program_in_put_and_cancel_pick(tmp_path):
     settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False, mock_mode=True,
                         gemini_api_key="", openai_api_key="", openai_enabled=False,

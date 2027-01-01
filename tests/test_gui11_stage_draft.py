@@ -316,7 +316,8 @@ def test_the_cloud_notice_says_the_project_title_and_stage_titles_go_too():
 
 @needs_node
 def test_every_answer_without_a_draft_has_its_sentence_in_both_languages():
-    reasons = ["disabled", "secret_review_required", "budget_cut", "refused", "limit_reached", "invalid_output", "model_error", "other"]
+    reasons = ["disabled", "secret_review_required", "budget_cut", "refused", "limit_reached", "invalid_output", "model_error", "other",
+               "budget_unknown_cost"]
     script = f"""
       console.log(JSON.stringify({{
         reasons: {json.dumps(reasons)}.map((reason) => m.reasonText({{ reason, draft: null }}, "stage")),
@@ -335,7 +336,7 @@ def test_every_answer_without_a_draft_has_its_sentence_in_both_languages():
     en = run_node(preamble("en") + script)
     es = run_node(preamble("es") + script)
     for out in (en, es):
-        assert len(set(out["reasons"])) == 8 and all(out["reasons"])
+        assert len(set(out["reasons"])) == 9 and all(out["reasons"])
         assert [link and link["href"] for link in out["links"]] == ["#apps", "#apps", "#approvals", None]
         assert out["failures"][0] == out["failures"][1] and out["failures"][0] != out["failures"][2]
         assert out["failures"][3] == "boom" and out["failures"][4] and out["conflicts"] == [True, False, False]

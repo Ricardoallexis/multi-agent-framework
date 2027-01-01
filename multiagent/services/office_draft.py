@@ -438,8 +438,8 @@ class OfficeDraftServices:
                                approval_id=approval_id, output_schema=OfficeDraftProposal)
         except _SecretReview as held:
             return self._held("secret_review_required", **base, approval_id=held.approval_id)
-        except _BudgetCut:
-            return self._held("budget_cut", **base)
+        except _BudgetCut as held:
+            return self._held(held.reason, **base)
         except _Refused:
             return self._held("refused", **base)
         except Exception as exc:  # noqa: BLE001 - provider and structured-output failures become reasons

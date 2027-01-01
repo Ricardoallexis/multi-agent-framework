@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from multiagent.contracts import CliRecipeProposal, ModelTier
 from multiagent.services.cli_recipes import CliRecipeServices
+from multiagent.services.new_session import _BudgetCut
 
 
 def test_draft_schema_rejects_program_and_identity():
@@ -40,6 +41,17 @@ def test_draft_rejects_bypass_and_extra_program(monkeypatch):
     assert len(calls) == 1
     service, _ = fake_service(monkeypatch, {**answer, "program": "forbidden"})
     assert service.draft("recipe_example")["reason"] == "invalid_output"
+
+
+@pytest.mark.parametrize("held", ["budget_cut", "budget_unknown_cost"])
+def test_a_budget_says_why_it_stopped_the_draft(monkeypatch, held):
+    service, _ = fake_service(monkeypatch, None)
+
+    def stopped(prompt, **kwargs):
+        raise _BudgetCut("stopped", held)
+    service._services.new_session._ask = stopped
+    answer = service.draft("recipe_example")
+    assert answer["reason"] == held and answer["draft"] is None
 
 
 def test_cloud_confirmation_is_bound_and_home_is_masked(monkeypatch):

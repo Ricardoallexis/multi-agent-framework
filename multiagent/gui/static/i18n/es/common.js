@@ -68,6 +68,8 @@ export default {
   "common.error.network": "No se pudo contactar con el servidor local. Tus datos siguen en pantalla.",
   "common.error.invalid_state": "La ejecución cambió y esa acción ya no es posible ({message}). Se actualizó la vista.",
   "common.error.budget_exceeded": "El presupuesto está agotado y esa acción ya no es posible: {message}",
+  "common.error.budget_cut": "El presupuesto no alcanza para esta llamada, así que no se llamó al modelo. Para seguir, sube el importe o elige «Avisar» en «Uso», en «API y presupuesto», o en la configuración si el presupuesto se puso ahí.",
+  "common.error.budget_unknown_cost": "No se llamó al modelo: no se conoce el costo de esta llamada o de otras anteriores, y el presupuesto no puede saber cuánto queda. Subir el importe no ayuda: elige «Avisar» en «Uso», en «API y presupuesto», o en la configuración si el presupuesto se puso ahí.",
   "common.error.human_submission_invalid": "La respuesta no cumple el contrato esperado: {message}",
   "common.error.human_step_unavailable": "La ejecución ya no espera un paso hecho por una persona.",
   "common.error.not_found": "No se encontró lo que se pidió: {message}",

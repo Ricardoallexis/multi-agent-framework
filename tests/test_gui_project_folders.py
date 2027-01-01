@@ -259,7 +259,7 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
     last_opened_at: "2026-12-07T10:00:00Z", available: true, unavailable_reason: null, warnings: [], ...extra });
   const warn = (...codes) => codes.map((code) => ({ code, message: "Server text for " + code }));
   const calls = [];
-  const api = { folders: [], connections: [], executors: [], pick: null, routes: {}, sessions: {} };
+  const api = { folders: [], connections: [], executors: [], pick: null, routes: {}, sessions: {}, running: [] };
   const folderId = (path) => decodeURIComponent(path.split("/")[4]);
   globalThis.fetch = async (path, options = {}) => {
     const method = options.method || "GET";
@@ -281,7 +281,10 @@ FOLDER_SCENE = DOM_PRELUDE + r"""
     if (path.startsWith("/gui/api/project-folders/")) {
       const found = api.folders.find((item) => item.id === folderId(path));
       if (!found) return refuse(404, "not_found");
-      if (method === "PATCH" && path.endsWith("/permission")) { found.permission = body.permission; return reply({ folder: { ...found } }); }
+      if (method === "PATCH" && path.endsWith("/permission")) {
+        found.permission = body.permission;
+        return reply({ folder: { ...found }, ...(body.permission === "read" ? { running_jobs: api.running } : {}) });
+      }
       if (method === "PATCH") return reply({ folder: { ...found } });
       if (method === "POST" && path.endsWith("/permission/request")) {
         return reply({ approval_id: "apr-1", folder_id: found.id, permission: "write", sha256: "same", warnings: found.warnings,
@@ -493,6 +496,101 @@ def test_the_five_folder_warnings_read_in_plain_words_in_english_and_spanish():
         assert f"{label}: workspace ({note})" in case["where"], lang
 
 
+def test_the_write_note_and_the_help_say_that_a_running_job_can_keep_editing_in_both_languages():
+    for language, help_file in (("en", STATIC_DIR / "js" / "help-text-shell.js"), ("es", STATIC_DIR / "i18n" / "es" / "shell.js")):
+        running, stop = ("already running", "stop it") if language == "en" else ("ya en marcha", "detengas")
+        source = (STATIC_DIR / "i18n" / language / "new-session.js").read_text(encoding="utf-8")
+        note = next(line for line in source.splitlines() if '"new_session.folder_write_note"' in line)
+        assert running in note and stop in note
+        told = [line for line in help_file.read_text(encoding="utf-8").splitlines()
+                if ("«Can edit» needs" if language == "en" else "«Puede editar» necesita") in line]
+        assert len(told) == 2 and all(running in line and stop in line for line in told)     # advanced and simple
+
+
+@needs_node
+@pytest.mark.parametrize("language,read_only", [("en", "Read only"), ("es", "Solo lectura")])
+def test_going_back_to_read_only_says_how_many_running_jobs_may_keep_editing(language, read_only):
+    job = [{"task_id": "gui-executor-" + str(n) * 32, "title": f"Job {n}"} for n in range(1, 6)]
+    cases = {"none": [], "one": job[:1], "two": [job[0], {"task_id": "T7", "title": "From a plan"}], "five": job, "unknown": None}
+    out = run_folder_scene("""
+      const CASES = __CASES__, LANGUAGE = __LANGUAGE__, READ_ONLY = __READ_ONLY__, WORDS = __WORDS__;
+      const root = await mount(LANGUAGE);
+      api.folders = [folder("fld-1", "site-web", { permission: "write" }), folder("fld-2", "blog")];
+      const notice = () => byClass(root, "ns-folder-running");
+      const said = {};
+      for (const [name, jobs] of Object.entries(CASES)) {
+        api.running = jobs;
+        api.folders[0].permission = "write";
+        await chooseRow(root, 2, "blog");
+        const elsewhere = Boolean(notice());
+        await chooseRow(root, 2, "site-web");
+        click(byClass(root, "ns-perm-pill"));
+        await waitUntil(() => pill(root) === READ_ONLY, 5000, "read only");
+        await pause();
+        const box = notice();
+        said[name] = { elsewhere, text: box ? paragraphs(box)[0] : null, role: box?.getAttribute("role") || null,
+          links: box ? allElements(box).filter((node) => node.localName === "a").map((node) => [node.textContent, node.getAttribute("href")]) : [] };
+      }
+      // Reading one of those chats takes the bar away; the notice is there again on the way back.
+      api.running = CASES.two;
+      api.folders[0].permission = "write";
+      await chooseRow(root, 2, "blog");
+      await chooseRow(root, 2, "site-web");
+      click(byClass(root, "ns-perm-pill"));
+      await waitUntil(() => pill(root) === READ_ONLY && Boolean(notice()), 5000, "read only again");
+      location.hash = allElements(notice()).find((node) => node.localName === "a").getAttribute("href");
+      await waitUntil(() => !byClass(root, "ns-folder-bar"), 5000, "the chat is open");
+      location.hash = "#new";
+      await waitUntil(() => Boolean(byClass(root, "ns-folder-bar")), 5000, "back from the chat");
+      await pause();
+      said.back = notice() ? paragraphs(notice())[0] : null;
+      // The note to let agents edit again takes the place of the notice; saying no brings it back, and saying yes ends it.
+      api.running = CASES.one;
+      click(byClass(root, "ns-perm-pill"));
+      await waitUntil(() => Boolean(byClass(root, "ns-folder-confirm")), 5000, "asked again");
+      said.asked = Boolean(notice());
+      click(buttonNamed(root, WORDS[1]));
+      await waitUntil(() => !byClass(root, "ns-folder-confirm"), 5000, "the answer was no");
+      said.refused = notice() ? paragraphs(notice())[0] : null;
+      click(byClass(root, "ns-perm-pill"));
+      await waitUntil(() => Boolean(byClass(root, "ns-folder-confirm")), 5000, "asked once more");
+      click(buttonNamed(root, WORDS[0]));
+      await waitUntil(() => pill(root) === WORDS[2], 5000, "can edit");
+      said.granted = Boolean(notice());
+      console.log(JSON.stringify(said));
+      render(null, root);
+    """.replace("__CASES__", json.dumps(cases)).replace("__LANGUAGE__", json.dumps(language))
+        .replace("__READ_ONLY__", json.dumps(read_only)).replace("__WORDS__", json.dumps(
+            ["Let agents edit site-web", "Keep read only", "Can edit"] if language == "en"
+            else ["Dejar que los agentes editen site-web", "Mantener solo lectura", "Puede editar"])))
+    texts = {
+        "en": {"one": "Read only for new jobs. When you changed it, 1 job was running here; it may keep editing until it finishes or "
+                      "you stop it.",
+               "two": "Read only for new jobs. When you changed it, up to 2 jobs were running here; they may keep editing until they "
+                      "finish or you stop them.",
+               "five": "Read only for new jobs. When you changed it, up to 5 jobs were running here; they may keep editing until they "
+                       "finish or you stop them.",
+               "unknown": "Read only for new jobs. If a job was running here when you changed it, it may keep editing until it finishes "
+                          "or you stop it."},
+        "es": {"one": "Solo lectura para los trabajos nuevos. Cuando lo cambiaste había 1 trabajo en marcha aquí; puede seguir editando "
+                      "hasta que termine o lo detengas.",
+               "two": "Solo lectura para los trabajos nuevos. Cuando lo cambiaste había hasta 2 trabajos en marcha aquí; pueden seguir "
+                      "editando hasta que terminen o los detengas.",
+               "five": "Solo lectura para los trabajos nuevos. Cuando lo cambiaste había hasta 5 trabajos en marcha aquí; pueden seguir "
+                       "editando hasta que terminen o los detengas.",
+               "unknown": "Solo lectura para los trabajos nuevos. Si había un trabajo en marcha aquí cuando lo cambiaste, puede seguir "
+                          "editando hasta que termine o lo detengas."}}[language]
+    assert out["none"]["text"] is None
+    assert {name: out[name]["text"] for name in texts} == texts
+    assert all(out[name]["role"] == "status" for name in texts) and not any(out[name]["elsewhere"] for name in cases)
+    chat = "#new/exec/gui-executor-"
+    assert out["one"]["links"] == [["Job 1", chat + "1" * 32]] and out["unknown"]["links"] == []
+    assert out["two"]["links"] == [["Job 1", chat + "1" * 32]]                         # a task with no chat has no link
+    assert [text for text, _ in out["five"]["links"]] == ["Job 1", "Job 2", "Job 3"]     # a few; the sentence has the count
+    assert out["back"] == texts["two"]
+    assert out["asked"] is False and out["refused"] == texts["two"] and out["granted"] is False
+
+
 @needs_node
 def test_can_edit_needs_the_persons_confirmation_and_goes_back_to_read_only_at_once():
     out = run_folder_scene(r"""
@@ -533,7 +631,8 @@ def test_can_edit_needs_the_persons_confirmation_and_goes_back_to_read_only_at_o
     """)
     assert out["asked"] == {
         "text": ["Agents will be able to create, change and delete files inside site-web. "
-                 "You can set it back to read only at any time.",
+                 "You can set it back to read only at any time for new jobs. "
+                 "A job already running can keep editing until it finishes or you stop it.",
                  "An agent with write access here can change the framework, its data or the GUI token. "
                  "If you only need one project, register that folder instead."],
         "pill": "Read only", "buttons": ["Let agents edit site-web", "Keep read only"]}

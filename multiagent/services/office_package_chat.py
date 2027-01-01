@@ -152,8 +152,8 @@ class OfficePackageChatServices:
                                    details={"reason": "office_export_invalid_proposal"}) from None
             except _SecretReview as held:
                 return {"reason": "secret_review_required", "approval_id": held.approval_id}
-            except _BudgetCut:
-                return {"reason": "budget_cut"}
+            except _BudgetCut as held:
+                return {"reason": held.reason}
             except _Refused:
                 return {"reason": "refused"}
             except Exception as exc:
@@ -420,8 +420,8 @@ class OfficePackageChatServices:
                                    details={"reason": "office_import_invalid_explanation"}) from None
             except _SecretReview as held:
                 return {"reason": "secret_review_required", "approval_id": held.approval_id}
-            except _BudgetCut:
-                return {"reason": "budget_cut"}
+            except _BudgetCut as held:
+                return {"reason": held.reason}
             except _Refused:
                 return {"reason": "refused"}
             except Exception as exc:

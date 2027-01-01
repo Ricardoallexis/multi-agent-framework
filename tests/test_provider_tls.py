@@ -98,10 +98,19 @@ def fake_openai(monkeypatch):
 
 
 def test_certifi_keeps_clients_unchanged(tmp_path, fake_openai, monkeypatch):
+    import openai
+    from google import genai
     assert provider_ssl_context("certifi") is None
-    adapter = OpenAIAdapter(_settings(tmp_path, openai_api_key=SECRET, openai_enabled=True))
-    adapter._client_or_raise()
-    assert fake_openai.calls == [{"api_key": SECRET}]                                   # no http_client
+    built, created = [], []
+    monkeypatch.setattr(openai, "DefaultHttpxClient", lambda **kw: built.append(kw) or "the SDK's own")
+    monkeypatch.setattr(genai, "Client", lambda **kw: created.append(kw) or object())
+    settings = _settings(tmp_path, openai_api_key=SECRET, openai_enabled=True, gemini_api_key=SECRET)
+    OpenAIAdapter(settings)._client_or_raise()
+    GeminiAdapter(settings)._client_or_raise()
+    assert fake_openai.calls == [{"api_key": SECRET, "http_client": "the SDK's own"}]
+    assert list(created[0]["http_options"]) == ["client_args"]
+    for options in (built[0], created[0]["http_options"]["client_args"]):
+        assert list(options) == ["event_hooks"]                                         # the tries are counted, nothing else
     seen = []
     monkeypatch.setattr(ollama_module.httpx, "Client", lambda **kw: seen.append(kw) or REAL_HTTPX_CLIENT(**kw))
     OllamaAdapter(_settings(tmp_path)).client                                           # built on first use (PRR-T02)

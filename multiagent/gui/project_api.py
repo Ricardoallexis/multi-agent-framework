@@ -136,7 +136,7 @@ def add_project_routes(api: APIRouter, services: ApplicationServices) -> None:
         ``{reason, draft, check, model, tier, visibility, executors_active}``: ``draft`` is ``{title, stages: [{title,
         tasks: [{title, objective}]}]}`` and ``check`` what ``projects.plan`` says about it. Without a draft, ``reason``
         says why (``disabled``, ``cloud_confirmation_required``, ``secret_review_required``, ``budget_cut``,
-        ``refused``, ``limit_reached``, ``invalid_output``, ``model_error``). Nothing is created.
+        ``budget_unknown_cost``, ``refused``, ``limit_reached``, ``invalid_output``, ``model_error``). Nothing is created.
 
         PRY-T17: with ``executor_id`` that app drafts it, once and only after the click of the person (409
         ``user_click_required`` without it; see ``launch_click``). ``services.project_draft`` has its reasons."""

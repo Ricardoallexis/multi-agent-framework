@@ -78,7 +78,8 @@ export function answerKind(answer) {
 const NOTICES = {
   disabled: ["ext.offices.create.reason.disabled", "apps"],
   secret_review_required: ["ext.offices.xa.reason.secret_review_required", "approvals"],
-  budget_cut: ["ext.offices.xa.reason.budget_cut", ""],
+  budget_cut: ["common.error.budget_cut", ""],
+  budget_unknown_cost: ["common.error.budget_unknown_cost", ""],
   refused: ["ext.offices.xa.reason.refused", ""],
   limit_reached: ["ext.offices.xa.reason.limit_reached", "apps"],
   invalid_output: ["ext.offices.create.reason.invalid_output", ""],

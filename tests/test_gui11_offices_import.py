@@ -199,7 +199,7 @@ def test_every_answer_without_an_explanation_is_read_by_its_reason():
         {"reason": "cloud_confirmation_required", "model": "cloud_fast", "tier": "cloud", "receives": ["a.md", "b.md"]},
         {"reason": "secret_review_required", "approval_id": "ap7"}, {"reason": "budget_cut"}, {"reason": "refused"},
         {"reason": "limit_reached", "limit": {"code": "limit_reached", "resets_at": None, "target": "local_default", "suggestions": []}},
-        {"reason": "cloud_not_allowed"}, {"reason": "something_new"}, None]
+        {"reason": "cloud_not_allowed"}, {"reason": "something_new"}, None, {"reason": "budget_unknown_cost"}]
     out = run_node(f"""{preamble("en")}
       const pauses = {json.dumps(pauses)};
       const fixed = {json.dumps({"stage_id": "s1", "reason": "office_not_normal", "explanation": {"summary": "x"}})};
@@ -207,18 +207,19 @@ def test_every_answer_without_an_explanation_is_read_by_its_reason():
         fixed: [m.answerKind(fixed), m.pauseView(fixed)] }}));
     """)
     assert out["kinds"] == ["cloud_confirmation_required", "secret_review_required", "budget_cut", "refused", "limit_reached",
-                            "cloud_not_allowed", "something_new", "model_error"]
-    cloud, secret, budget, refused, limit, not_allowed, other, none = out["views"]
+                            "cloud_not_allowed", "something_new", "model_error", "budget_unknown_cost"]
+    cloud, secret, budget, refused, limit, not_allowed, other, none, unknown = out["views"]
     assert cloud["cloud"]["model"] == "cloud_fast" and cloud["cloud"]["receives"] == ["a.md", "b.md"]
     assert cloud["cloud"]["text"] == "The model is in the cloud. It would receive only the screened text listed here."
     assert cloud["cloud"]["sendLabel"] == "Send to cloud_fast" and cloud["cloud"]["filesText"] == "It receives 2 files."
     assert secret["approvalId"] == "ap7" and secret["link"]["href"] == "#approvals" and "ask again" in secret["text"]
     assert limit["text"].startswith("Usage limit reached") and limit["link"]["href"] == "#apps"
-    assert "not called" in budget["text"] and "not called" in refused["text"]
+    assert "not called" in budget["text"] and "not called" in refused["text"] and "not called" in unknown["text"]
+    assert "raise the amount" in budget["text"] and "A higher amount does not help" in unknown["text"]
     assert "does not allow remote models" in not_allowed["text"]
     assert other["text"] == none["text"] == "The explanation could not be prepared."
     assert out["fixed"] == ["explanation", None]      # a fixed explanation with a reason is still an explanation
-    assert len({v["text"] for v in (cloud, secret, budget, refused, limit, not_allowed, other)}) == 7
+    assert len({v["text"] for v in (cloud, secret, budget, refused, limit, not_allowed, other, unknown)}) == 8
 
 
 @needs_node

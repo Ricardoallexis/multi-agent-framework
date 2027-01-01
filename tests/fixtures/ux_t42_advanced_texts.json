@@ -72,7 +72,7 @@
     "hint": "An app works here, read only until you allow edits; Coordinator and Single session just group the chat.",
     "more": [
      "The list shows the folders you chose before; «+ Choose folder…» opens this PC's own folder window, so no path is typed here.",
-     "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time.",
+     "«Read only» lets agents read the folder; «Can edit» needs your confirmation on this screen, and you can set it back at any time for new jobs; one already running may keep editing until it finishes or you stop it.",
      "Warnings explain the risks of a wide, synced, unversioned or framework folder; they never block your choice.",
      "Remove only takes a folder off this list and never touches its files."
     ]
@@ -306,7 +306,7 @@
     "hint": "Aquí trabaja una app (solo lee si no permites editar); Coordinador y Sesión única solo agrupan la charla.",
     "more": [
      "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
-     "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
+     "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación aquí. Puedes volver atrás cuando quieras; un trabajo ya en marcha puede seguir editando hasta que termine o lo detengas.",
      "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
      "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
     ]

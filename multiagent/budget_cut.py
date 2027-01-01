@@ -21,6 +21,12 @@ loop nor the router):
   same way. A price that is declared and is really zero (``local_no_charge``) costs nothing and goes through. Nothing
   here ever lets an unpriced call skip. The router cannot yet ask a provider for fewer output tokens, so the bound is
   the model's own declared maximum, never an assumed number.
+* **An earlier unknown cost is a risk too.** While the budget has earlier paid calls whose cost nobody can bound, the
+  money left is not known, so a paid call is held (``past_cost_unknown``) even far below the amount. A call that was
+  reserved and reported no tokens is not one of them: its reserved estimate stays in ``used``. Neither is a call the
+  provider refused, a call to a model the catalog declares free, nor an output a person wrote or brought (see
+  ``UsageServices.budgets``). A call outside a run and with no project adds nothing to the budget of a project, so the
+  unknown costs of that project do not hold it.
 * **Two calls, one budget.** The decision and the booking are one write transaction (``UsageServices.reserving``,
   ``BEGIN IMMEDIATE``): a call that passes reserves its estimate as a ``budget.reserved`` team event, and the next call
   sees ``used + reserved``. The reservation ends when the call's real usage is recorded (the same hook that announces
@@ -29,13 +35,18 @@ loop nor the router):
   ``reject`` -> ``Store.finish_budget_cut``; ``/api/v1`` has no token, so it cannot approve a spend, see
   ``RunService.approve``). Approving records ``budget_cut_approved`` with a fresh ``approval_id``, the fingerprints of
   the breaches it covers (budget, run, period, currency, amount, reason) and the estimated amount the person saw.
-  **An approval is for one call**: the call of that step attempt to that model at that position of the router (its
-  ``ordinal`` and ``retry``). The resumed step finds it, records ``budget_cut_released`` and the approval is spent.
-  Another call (a retry, the next call of the step, a fallback model), another model, step or attempt, another
-  amount, period or estimate is held again. A pause makes the step start its router call over, so the first calls are made
-  again and each one that costs money needs its own approval; an approval for a later position stays valid until the
-  step reaches it. Without a way to record the release (no ``emit``) the guard never uses an approval. Rejecting fails the
-  run (``budget_cut_rejected``).
+  An approval releases one call of a step attempt to one model at one router position (its ``ordinal`` and
+  ``retry``). The resumed step records ``budget_cut_released`` and spends that approval. Later calls, retries, fallback
+  models, steps and attempts need their own approval if they pass the amount or have no usable price. A pause makes
+  the step start its router call over, so an approval for a later position stays valid until the step reaches it.
+  Without a way to record a release (no ``emit``) no approval is ever used. Rejecting fails the run
+  (``budget_cut_rejected``).
+* **Earlier unknown costs are asked about once per run.** An approval that covers ``past_cost_unknown`` accepts that
+  number of unknown calls, or fewer, for the whole run, as long as the budget, its period and its amount are the same: the
+  run asks again when there are more. A call that a person let go ahead with no usable price, and that ended with an
+  unknown cost, is not counted again against its own run (another run is asked about it).
+* **A call outside a run** (a chat, a planning draft) has nothing that can wait, so nobody can approve it: whoever makes
+  it refuses the call and says how to go on (``held_outside_a_run``).
 
 Fail closed: with a budget in cut mode, a guard that cannot read the budgets, cannot estimate the call or cannot
 record a release does not let the call happen (the guard is not an observer). Off by default: with no budget
@@ -58,8 +69,9 @@ from .contracts import WaitingReason
 
 __all__ = ["BudgetGuard", "BudgetHold", "BudgetPolicy", "BudgetReader", "BudgetUnavailable", "CAUSE_NO_PRICE",
            "CAUSE_OUTPUT_UNBOUNDED", "EVENT_APPROVED", "EVENT_REJECTED", "EVENT_RELEASED", "GUARD_NAME", "MODE_CUT",
-           "REASON_CURRENCY_NOT_PRICED", "REASON_OVER_BUDGET", "REASON_PRICE_UNKNOWN", "SCHEMA", "approval_from_pause",
-           "granted_approvals", "is_budget_pause", "policy_from_settings", "rejection_message", "reservation_key"]
+           "REASON_CURRENCY_NOT_PRICED", "REASON_OVER_BUDGET", "REASON_PAST_COST_UNKNOWN", "REASON_PRICE_UNKNOWN",
+           "REFUSED_OVER_BUDGET", "REFUSED_UNKNOWN_COST", "SCHEMA", "approval_from_pause", "granted_approvals",
+           "held_outside_a_run", "is_budget_pause", "policy_from_settings", "rejection_message", "reservation_key"]
 
 _logger = logging.getLogger(__name__)
 
@@ -71,6 +83,7 @@ EVENT_REJECTED = "budget_cut_rejected"      # a person refused: the run fails
 MODE_CUT = "cut"
 REASON_OVER_BUDGET = "over_budget"                     # used + reserved + the estimate of this call passes the amount
 REASON_PRICE_UNKNOWN = "price_unknown"                 # no usable price evidence (or tokens) to bound the cost of the call
+REASON_PAST_COST_UNKNOWN = "past_cost_unknown"         # earlier paid calls have no bounded cost
 REASON_CURRENCY_NOT_PRICED = "currency_not_priced"     # the price is in another currency than the budget
 # Why a price is unknown (``unknown_cause`` of the estimate and of the breach; the reason stays ``price_unknown``).
 CAUSE_NO_PRICE = "no_price_evidence"          # no pricing, expired, not yet in force, or not per token
@@ -79,6 +92,9 @@ CAUSE_OUTPUT_UNBOUNDED = "output_unbounded"   # a paid output and the model decl
 CAUSE_ESTIMATOR_FAILED = "estimator_failed"
 CAUSE_ROW_UNREADABLE = "budget_unreadable"    # the budget row has no readable amount or consumption
 OUTPUT_BOUND_SOURCE = "catalog_max_output_tokens"
+# What a caller with no run behind it tells the person (``held_outside_a_run``).
+REFUSED_OVER_BUDGET = "budget_cut"            # only the amount is in the way: a higher one helps
+REFUSED_UNKNOWN_COST = "budget_unknown_cost"  # the cost of this call or of earlier ones is not known: a higher one does not
 
 
 class BudgetUnavailable(RuntimeError):
@@ -232,11 +248,13 @@ class BudgetGuard:
         reservation = ""
         with context as hold:
             rows = self._limiting(hold.status, call, state)
-            breaches = self._breaches(rows, estimate, hold.reserved)
-            approval = self._approval(call, state, estimate, breaches) if breaches else None
-            if breaches and approval is None:
-                return Pause(WaitingReason.BUDGET_CUT, request=self._request(call, estimate, breaches),
-                             message=self._message(call, breaches))
+            breaches = self._breaches(rows, estimate, hold.reserved, state, outside=run_id is None)
+            accepted = self._accepted_past_costs(state)
+            pending = [breach for breach in breaches if not _covers(accepted, breach)]
+            approval = self._approval(call, state, estimate, pending) if breaches else None
+            if pending and approval is None:
+                return Pause(WaitingReason.BUDGET_CUT, request=self._request(call, estimate, pending),
+                             message=self._message(call, pending))
             booked = self._booking(call, estimate, rows) if estimate.known else None
             if booked is not None:
                 reservation = hold.reserve(booked)
@@ -285,13 +303,8 @@ class BudgetGuard:
         if row.get("scope") == "run":
             return call.run_id is not None and row.get("run_id") == call.run_id
         project = row.get("project")
-        if project is None:
-            return True
-        request = state.get("request")
-        names = {value for value in (state.get("project_id"),
-                                     request.get("project_name") if isinstance(request, Mapping) else None)
-                 if isinstance(value, str) and value}
-        return not names or project in names
+        names = _project_names(state)
+        return project is None or not names or project in names
 
     # -- the cost bound ---------------------------------------------------------------------------------
 
@@ -323,37 +336,75 @@ class BudgetGuard:
                 return _Estimate(cost, None, CAUSE_OUTPUT_UNBOUNDED, None, tokens_in)
         return _Estimate(cost, exact, None, bound, tokens_in)
 
-    def _breaches(self, rows: Iterable[Mapping[str, Any]], estimate: _Estimate,
-                  reserved: Mapping[str, Decimal]) -> list[dict[str, Any]]:
+    def _accepted_past_costs(self, state: RunState) -> set[str]:
+        """The ``past_cost_unknown`` fingerprints a person approved in this run: each says how many calls were unknown."""
+        if self.emit is None:       # as in ``_approval``: no approval is used when what it lets through cannot be recorded
+            return set()
+        return {key for event in _payloads(state, EVENT_APPROVED) if _identity(event)
+                for key in event.get("breaches") or ()
+                if isinstance(key, str) and f"|{REASON_PAST_COST_UNKNOWN}|" in key}
+
+    @staticmethod
+    def _unknown_calls(row: Mapping[str, Any], state: RunState) -> int:
+        """How many earlier paid calls of a row have a cost nobody can bound.
+
+        A call of this run that a person let go ahead with no usable price is left out, one for each release: its unknown cost
+        is what the person accepted.
+        """
+        reasons, raw = row.get("cost_unknown_reasons"), row.get("cost_unknown_uncovered_records")
+        if type(raw) is int and raw >= 0:
+            count = raw
+        elif isinstance(reasons, Mapping):
+            count = sum(value for name, value in reasons.items()
+                        if name != "human_step" and type(value) is int and value > 0)
+        else:
+            count = max(0, int(row.get("cost_unknown_records") or 0))
+        unpriced = {_fingerprint(row, REASON_PRICE_UNKNOWN), _fingerprint(row, REASON_CURRENCY_NOT_PRICED)}
+        for own in row.get("own_unknown_calls") or () if count else ():
+            released = sum(1 for event in _payloads(state, EVENT_RELEASED)
+                           if (event.get("step_id"), event.get("attempt")) == (own.get("step_id"), own.get("attempt"))
+                           and unpriced & set(event.get("breaches") or ()))
+            count -= min(own.get("records") or 0, released)
+        return max(0, count)
+
+    def _breaches(self, rows: Iterable[Mapping[str, Any]], estimate: _Estimate, reserved: Mapping[str, Decimal],
+                  state: RunState, *, outside: bool = False) -> list[dict[str, Any]]:
+        """Why the budgets hold the call. ``outside``: it has no run behind it."""
         breaches: list[dict[str, Any]] = []
+        no_project = outside and not _project_names(state)
         for row in rows:
             amount = _dec(row.get("amount"))
             used = _dec(row.get("used_exact")) if row.get("used_exact") is not None else _dec(row.get("used"))
             held = reserved.get(reservation_key(row), Decimal(0))
+            unknown_count = 0 if no_project and row.get("project") is not None else self._unknown_calls(row, state)
             projected: Decimal | None = None
-            cause: str | None = None
+            reasons_to_report: list[tuple[str, str | None]] = []
             if not estimate.known:
-                reason, cause = REASON_PRICE_UNKNOWN, estimate.cause
+                reasons_to_report.append((REASON_PRICE_UNKNOWN, estimate.cause))
             elif str(estimate.cost.currency).upper() != str(row.get("currency")).upper():
-                reason = REASON_CURRENCY_NOT_PRICED
+                reasons_to_report.append((REASON_CURRENCY_NOT_PRICED, None))
             elif amount is None or used is None:
-                reason, cause = REASON_PRICE_UNKNOWN, CAUSE_ROW_UNREADABLE    # a row we cannot read is a risk, not a pass
+                reasons_to_report.append((REASON_PRICE_UNKNOWN, CAUSE_ROW_UNREADABLE))
             else:
                 projected = used + held + estimate.exact
-                if projected <= amount:
-                    continue
-                reason = REASON_OVER_BUDGET
-            run_part = row.get("run_id") or ""
-            key = "|".join((str(row.get("budget_id")), run_part, str(row.get("period")), str(row.get("currency")).upper(),
-                            _plain(amount) if amount is not None else "?", reason))
-            breaches.append({
-                "key": key, "budget_id": row.get("budget_id"),
-                "scope": row.get("scope"), "run_id": row.get("run_id"), "project": row.get("project"),
-                "period": row.get("period"), "currency": row.get("currency"),
-                "amount": float(amount) if amount is not None else None, "used": float(used) if used is not None else None,
-                "reserved": float(held), "remaining": _float(row.get("remaining")), "percent": _float(row.get("percent")),
-                "complete": bool(row.get("complete")), "reason": reason, "unknown_cause": cause,
-                "projected": round(float(projected), 6) if projected is not None else None})
+                if projected > amount:
+                    reasons_to_report.append((REASON_OVER_BUDGET, None))
+            if unknown_count:
+                reasons_to_report.append((REASON_PAST_COST_UNKNOWN, None))
+            for reason, cause in reasons_to_report:
+                key = _fingerprint(row, reason)
+                if reason == REASON_PAST_COST_UNKNOWN:
+                    key += f"|{unknown_count}"
+                breaches.append({
+                    "key": key, "budget_id": row.get("budget_id"), "provider": row.get("provider"),
+                    "scope": row.get("scope"), "run_id": row.get("run_id"), "project": row.get("project"),
+                    "period": row.get("period"), "currency": row.get("currency"),
+                    "amount": _float(row.get("amount")), "used": float(used) if used is not None else None,
+                    "estimated": _float(row.get("used_estimated")) or 0.0, "reserved": float(held),
+                    "remaining": _float(row.get("remaining")), "percent": _float(row.get("percent")),
+                    "complete": bool(row.get("complete")), "reason": reason, "unknown_cause": cause,
+                    "unknown_count": unknown_count if reason == REASON_PAST_COST_UNKNOWN else 0,
+                    "projected": round(float(projected), 6) if projected is not None else None})
         return breaches
 
     # -- booking and approvals --------------------------------------------------------------------------
@@ -375,22 +426,25 @@ class BudgetGuard:
         run, period, currency, amount, reason) and the estimated amount the person saw. ``None`` when there is none."""
         if self.emit is None:       # no way to record the release: never use an approval
             return None
-        keys = {breach["key"] for breach in breaches}
         for item in granted_approvals(state.get("events") or (), call):
-            if keys <= set(item.get("breaches") or ()) and _same_amount(item.get("estimate_amount"), estimate.exact):
+            keys = set(item.get("breaches") or ())
+            if (all(_covers(keys, breach) for breach in breaches)
+                    and _same_amount(item.get("estimate_amount"), estimate.exact)):
                 return item
         return None
 
     def _spend(self, approval: Mapping[str, Any], call: CallContext, estimate: _Estimate,
                breaches: list[dict[str, Any]], reservation: str) -> None:
-        """Record that the approval was used (it is spent from now on). If that cannot be recorded the call does not happen
-        and the reservation of the call is ended."""
+        """Record that the approval was used and the breaches it covered (it is spent from now on). If that cannot be recorded
+        the call does not happen and its reservation is ended."""
         assert self.emit is not None
+        covered = set(approval.get("breaches") or ())
         try:
             self.emit(EVENT_RELEASED, {
                 "schema": SCHEMA, "approval_id": approval["approval_id"], "step_id": call.step_id, "attempt": call.attempt,
                 "model_id": call.model_id, "ordinal": call.ordinal, "retry": call.retry,
-                "breaches": [breach["key"] for breach in breaches], "estimate_amount": estimate.text,
+                "breaches": [breach["key"] for breach in breaches if _covers(covered, breach)],
+                "estimate_amount": estimate.text,
                 "estimate": self._estimate_view(estimate)})
         except Exception:
             settle = getattr(self.policy.reader, "settle", None)
@@ -423,22 +477,83 @@ class BudgetGuard:
 
     @staticmethod
     def _message(call: CallContext, breaches: list[dict[str, Any]]) -> str:
-        parts = []
-        for breach in breaches:
-            who = f"budget {breach['budget_id']!r}"
-            if breach["reason"] == REASON_OVER_BUDGET:
-                held = f", {breach['reserved']} reserved by calls in flight" if breach["reserved"] else ""
-                parts.append(f"{who} would reach {breach['projected']} of {breach['amount']} {breach['currency']} "
-                             f"({breach['used']} used{held})")
-            elif breach["reason"] == REASON_CURRENCY_NOT_PRICED:
-                parts.append(f"{who} is in {breach['currency']} and the price of the model is in another currency")
-            elif breach["unknown_cause"] == CAUSE_OUTPUT_UNBOUNDED:
-                parts.append(f"the cost of the call against {who} cannot be bounded (the model declares no "
-                             f"max_output_tokens)")
-            else:
-                parts.append(f"the cost of the call against {who} cannot be bounded (no usable price evidence)")
+        earlier = any(breach["reason"] == REASON_PAST_COST_UNKNOWN for breach in breaches)
         return (f"A person must approve the call to {call.model_id!r} (step {call.step_id!r}, attempt {call.attempt}) "
-                f"before it is made: {'; '.join(parts)}. An approval lets exactly this one call go ahead.")
+                f"before it is made: {'; '.join(_breach_text(breach) for breach in breaches)}. "
+                "An approval lets exactly this one call go ahead"
+                + ("; this run does not ask again about those same earlier calls until there are more or the budget changes." if earlier else "."))
+
+
+def _breach_text(breach: Mapping[str, Any]) -> str:
+    """One reason why a budget holds the call, in English."""
+    who = f"budget {breach['budget_id']!r}"
+    if breach["reason"] == REASON_OVER_BUDGET:
+        kept = f", {breach['estimated']} of it estimated for calls that reported no tokens" if breach["estimated"] else ""
+        held = f", {breach['reserved']} reserved by calls in flight" if breach["reserved"] else ""
+        return (f"{who} would reach {breach['projected']} of {breach['amount']} {breach['currency']} "
+                f"({breach['used']} used{kept}{held})")
+    if breach["reason"] == REASON_CURRENCY_NOT_PRICED:
+        return f"{who} is in {breach['currency']} and the price of the model is in another currency"
+    if breach["reason"] == REASON_PAST_COST_UNKNOWN:
+        count = breach["unknown_count"]
+        return f"{who} has {count} earlier call{'s' if count != 1 else ''} with unknown cost, so the money left is not known"
+    why = ("the model declares no max_output_tokens" if breach["unknown_cause"] == CAUSE_OUTPUT_UNBOUNDED
+           else "no usable price evidence")
+    return f"the cost of the call against {who} cannot be bounded ({why})"
+
+
+def held_outside_a_run(held: Pause) -> tuple[str, str]:
+    """``(reason, message)`` for a held call with no run behind it: nothing waits there, so nobody can approve the call.
+
+    ``reason`` is ``REFUSED_OVER_BUDGET`` when only the amount is in the way, and ``REFUSED_UNKNOWN_COST`` when some cost is
+    not known: then a higher amount lets nothing through. The message is English and says what does.
+    """
+    breaches = held.request.get("breaches") or []
+    unknown = any(breach["reason"] != REASON_OVER_BUDGET for breach in breaches)
+    warn = 'choose "Warn" in Usage, under "API and budget", or in the configuration if the budget was set there'
+    way_out = f"a higher amount does not help. To go on, {warn}" if unknown else f"to go on, raise the amount or {warn}"
+    return (REFUSED_UNKNOWN_COST if unknown else REFUSED_OVER_BUDGET,
+            f"The budget stopped the call to {held.request.get('model_id')!r}: "
+            f"{'; '.join(_breach_text(breach) for breach in breaches)}. {way_out[0].upper()}{way_out[1:]}.")
+
+
+def _fingerprint(row: Mapping[str, Any], reason: str) -> str:
+    """What a person approves about a budget: the budget, its run, period, currency and amount, and the reason."""
+    amount = _dec(row.get("amount"))
+    return "|".join((str(row.get("budget_id")), row.get("run_id") or "", str(row.get("period")),
+                     str(row.get("currency")).upper(), _plain(amount) if amount is not None else "?", reason))
+
+
+def _covers(approved: Iterable[Any], breach: Mapping[str, Any]) -> bool:
+    """Whether some approved fingerprint answers for a breach: the same one or, for earlier unknown costs, one of the same
+    budget that accepted as many of them or more."""
+    key = str(breach["key"])
+    if key in approved:
+        return True
+    if breach["reason"] != REASON_PAST_COST_UNKNOWN:
+        return False
+    same = key.rpartition("|")[0]
+    counts = (item.rpartition("|") for item in approved if isinstance(item, str))
+    return any(base == same and count.isdecimal() and int(count) >= breach["unknown_count"] for base, _, count in counts)
+
+
+def _project_names(state: RunState) -> set[str]:
+    """The id and the name of the project of a run, as far as its state says them."""
+    request = state.get("request")
+    return {value for value in (state.get("project_id"), request.get("project_name") if isinstance(request, Mapping) else None)
+            if isinstance(value, str) and value}
+
+
+def _payloads(state: RunState, event_type: str) -> list[Mapping[str, Any]]:
+    """The payloads of the run's events of one type."""
+    return [event["payload"] for event in state.get("events") or () if isinstance(event, Mapping)
+            and event.get("event_type") == event_type and isinstance(event.get("payload"), Mapping)]
+
+
+def _identity(payload: Mapping[str, Any]) -> str:
+    """The ``approval_id`` of an event, empty when it has no usable one."""
+    identity = payload.get("approval_id")
+    return identity if isinstance(identity, str) else ""
 
 
 def _float(value: Any) -> float | None:
@@ -472,8 +587,8 @@ def granted_approvals(events: Iterable[Mapping[str, Any]], call: CallContext) ->
         if not isinstance(event, Mapping) or not isinstance(event.get("payload"), Mapping):
             continue
         payload = event["payload"]
-        identity = payload.get("approval_id")
-        if not isinstance(identity, str) or not identity:
+        identity = _identity(payload)
+        if not identity:
             continue
         if event.get("event_type") == EVENT_RELEASED:
             spent.add(identity)

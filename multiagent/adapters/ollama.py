@@ -9,7 +9,7 @@ from pydantic import BaseModel, ValidationError
 from .base import EffortTranslation, LLMAdapter, LLMResponse, ignored_effort
 from ..catalog import ModelSpec
 from ..config import Settings
-from ..errors import ContextBudgetError, ProviderRequestError, ProviderUnavailable, StructuredOutputError
+from ..errors import ContextBudgetError, ProviderRefused, ProviderRequestError, ProviderUnavailable, StructuredOutputError
 from ..routing_policy import EFFORT_LEVELS
 from ..schema_utils import estimate_tokens_conservative, flatten_json_schema
 from .tls import effective_tls_trust, provider_ssl_context
@@ -61,7 +61,7 @@ class OllamaAdapter(LLMAdapter):
     def generate_structured(self, *, spec: ModelSpec, prompt: str, output_schema: type[BaseModel], requires_web: bool = False,
                             effort: str | None = None) -> LLMResponse:
         if requires_web:
-            raise ProviderUnavailable("The local runtime does not provide web grounding for this step")
+            raise ProviderRefused("The local runtime does not provide web grounding for this step")
         num_ctx = int(spec.num_ctx or self.settings.ollama_num_ctx)
         estimate = estimate_tokens_conservative(prompt)
         soft_limit = int(num_ctx * self.settings.ollama_context_soft_limit)

@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -111,6 +112,35 @@ def test_model_records_usage_and_honors_egress_policy(tmp_path):
         assert read_usage(services.system.engine.store, "planning:propose")
     finally:
         services.runs.close()
+
+
+def test_a_budget_in_cut_mode_does_not_stop_the_planner_in_mock_mode(tmp_path):
+    settings = Settings(_env_file=None, local_dir=tmp_path / "local", worker_enabled=False, mock_mode=True, gemini_api_key="",
+                        usage_budgets=[{"id": "cap", "scope": "month", "amount": 1, "mode": "cut"}])
+    made = ApplicationServices.create(settings, dry_run=True)
+    try:
+        assert made.planning.propose("model", {"group_id": "launch", "goal": "Launch a product"})["tasks"]
+    finally:
+        made.runs.close()
+
+
+@pytest.mark.parametrize("bounded,reason", [(True, "budget_cut"), (False, "budget_unknown_cost")])
+def test_a_budget_that_stops_the_planner_says_the_way_out_and_never_asks_for_an_approval(tmp_path, bounded, reason):
+    from test_budget_cutoff import world
+
+    made = world(tmp_path, [{"id": "cap", "scope": "month", "amount": 0.01, "mode": "cut"}])
+    if not bounded:                 # a paid model that declares no maximum answer: nobody knows how much it may cost
+        models = made.system.catalog.models
+        models["local_default"] = replace(models["local_default"], max_output_tokens=None)
+    try:
+        with pytest.raises(ServiceError) as caught:
+            made.planning.propose("model", {"group_id": "launch", "goal": "Launch a product"})
+        assert made.system.ollama.prompts == []
+    finally:
+        made.runs.close()
+    assert (caught.value.status, caught.value.details) == (422, {"reason": reason})
+    message = str(caught.value)
+    assert '"Warn"' in message and "API and budget" in message and "approve" not in message.lower()
 
 
 def test_model_planner_secret_review_and_exact_resend(services):

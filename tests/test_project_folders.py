@@ -491,6 +491,46 @@ def test_write_approval_validates_folder_sha_single_use_and_allows_downgrade(env
     assert rejected_use.status_code == 409
 
 
+def _permission_to_read(env_ns, folder_id: str) -> dict:
+    answer = env_ns.client.patch(f"/gui/api/project-folders/{folder_id}/permission", headers=env_ns.auth,
+                                 json={"permission": "read"})
+    assert answer.status_code == 200 and answer.json()["folder"]["permission"] == "read", answer.text
+    return answer.json()
+
+
+def test_going_back_to_read_only_names_the_jobs_that_may_keep_editing_and_stops_none(env, monkeypatch):
+    folders = []
+    for name in ("shop", "blog"):
+        target = env.workspace / name
+        target.mkdir()
+        env.picked["value"] = str(target)
+        picked = env.client.post("/gui/api/project-folders/pick", headers=env.auth, json={})
+        folders.append(picked.json()["folder"]["id"])
+    shop, blog = folders
+    tasks = env.services.tasks
+    tasks.create_group("WORK", "Work", actor="user", authorized=True)
+    for task_id, title, folder_id, scope, begun in (
+            ("W1", "Fix the page", shop, ["one"], True), ("W2", "Tidy the notes", shop, ["two"], True),
+            ("R1", "Read the page", shop, [], True),                  # it only reads: it cannot edit
+            ("W3", "Not started", shop, ["three"], False),            # its attempt will find the folder read only
+            ("W4", "Another folder", blog, ["four"], True), ("W5", "No folder", None, ["five"], True)):
+        tasks.create_task("WORK", task_id, title, actor="user", file_scope=scope,
+                          continuity={"mode": "manual", **({"folder_id": folder_id} if folder_id else {})})
+        for action in ("claim", "start") if begun else ():
+            tasks.transition(task_id, action, actor="executor:codex_cli")
+    said = _permission_to_read(env, shop)
+    assert said["running_jobs"] == [{"task_id": "W1", "title": "Fix the page"}, {"task_id": "W2", "title": "Tidy the notes"}]
+    assert [tasks.get_task(task_id)["status"] for task_id in ("W1", "W2")] == ["running", "running"]
+    tasks.transition("W1", "submit", actor="executor:codex_cli")
+    assert [job["task_id"] for job in _permission_to_read(env, shop)["running_jobs"]] == ["W2"]
+    assert [job["task_id"] for job in _permission_to_read(env, blog)["running_jobs"]] == ["W4"]
+
+    def unreadable(**_):
+        raise OSError("the store cannot be read")
+    monkeypatch.setattr(tasks, "list_tasks", unreadable)
+    assert _permission_to_read(env, shop)["running_jobs"] is None     # not known is not «none»; the change was saved
+
+
 # -------- framework, package, and sibling worktree folders: registered with a warning, never refused --------
 
 def _pick(env_ns, target) -> dict:

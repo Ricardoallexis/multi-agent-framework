@@ -331,7 +331,8 @@ class ProjectDraftServices:
         ``problems`` says what could not be verified (each ``{reason, message}``, for example ``project_exists``).
         Without a draft ``reason`` is ``disabled``, ``cloud_confirmation_required`` (with ``local_models``: the same
         confirmation as "New session"), ``secret_review_required`` (with ``approval_id``), ``budget_cut``,
-        ``refused``, ``limit_reached`` (with ``limit``), ``invalid_output`` or ``model_error``. Nothing is created.
+        ``budget_unknown_cost``, ``refused``, ``limit_reached`` (with ``limit``), ``invalid_output`` or ``model_error``.
+        Nothing is created.
 
         ``cloud_model`` is the model the person confirmed. When it is given, ``confirm_cloud`` only counts while it equals
         the model in use now: after a change of model the confirmation is asked again (with the new model). Without it,
@@ -357,8 +358,8 @@ class ProjectDraftServices:
                                approval_id=approval_id, output_schema=ProjectDraftProposal)
         except _SecretReview as held:
             return self._held("secret_review_required", **base, approval_id=held.approval_id)
-        except _BudgetCut:
-            return self._held("budget_cut", **base)
+        except _BudgetCut as held:
+            return self._held(held.reason, **base)
         except _Refused:
             return self._held("refused", **base)
         except Exception as exc:  # noqa: BLE001 - no model, a provider error or a bad answer all end in a reason
@@ -569,8 +570,8 @@ class ProjectDraftServices:
                                approval_id=approval_id, output_schema=ProjectDraftProposal)
         except _SecretReview as held:
             return self._held("secret_review_required", **base, approval_id=held.approval_id)
-        except _BudgetCut:
-            return self._held("budget_cut", **base)
+        except _BudgetCut as held:
+            return self._held(held.reason, **base)
         except _Refused:
             return self._held("refused", **base)
         except Exception as exc:  # noqa: BLE001 - model failures are reasons, not a partial stage

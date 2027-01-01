@@ -32,7 +32,9 @@ Budgets (USO-T03) compare the framework's own estimated cost with limits the ope
   (``ok``, ``alert`` once an alert percent was reached, ``limit_reached`` at 100 %), the alerts reached and the
   next one, in the currency of the budget (only costs priced in that currency are counted; nothing is
   converted, and the calls whose cost is unknown are counted apart, so ``complete`` says whether the figure is
-  the whole cost). It also lists the latest alert events, so a view needs no other call. Read-only.
+  the whole cost). In cut mode a call that was reserved and reported no tokens keeps its reserved estimate as used
+  (``used_estimated`` says how much of ``used`` is that).
+  It also lists the latest alert events, so a view needs no other call. Read-only.
 * ``notify_budgets(run_id)``: the same answer, after appending one ``budget.threshold`` team event for each
   alert percent reached that was not announced before, idempotent per (budget, alert, period, amount, currency
   and project): a month budget alerts once per month, a project budget once, a run budget once per run, and a
@@ -66,6 +68,7 @@ import uuid
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from functools import partial
@@ -73,6 +76,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from ..budget_cut import BudgetHold
+from ..observability.cost import estimate_call_cost
 from ..observability.usage import load_basis, totals_of
 from ..sessions import SessionsConfig
 from ..sessions._common import normalize_ts
@@ -88,8 +92,17 @@ if TYPE_CHECKING:
 
 _logger = logging.getLogger(__name__)
 
-# Telemetry for the GUI's interpretation call has no workflow run behind it.
+# Telemetry of the calls with no workflow run behind them: the GUI's interpretation call and a planning draft.
+# The budget guard reserves those calls with no run id, so their records are matched with ``None``.
 NEW_SESSION_USAGE_ID = "gui:new-session"
+PLANNING_USAGE_ID = "planning:propose"
+_IDS_WITHOUT_A_RUN = frozenset({NEW_SESSION_USAGE_ID, PLANNING_USAGE_ID})
+# Not a paid call: a person wrote the output or brought it from another app, or Mock mode made it up.
+_NOT_A_CALL = frozenset({"human", "external", "fake"})
+# The provider refused the request (or it never left this computer), so nothing was generated and the call cost nothing.
+# A timeout, a lost connection or an answer that fails its check are not here: the provider may have charged for them.
+_REFUSED_ERRORS = frozenset({"AuthenticationError", "ContextBudgetError", "ModelUnavailable", "ProviderRefused",
+                             "ProviderRequestError", "QuotaExceeded", "RateLimitExceeded"})
 
 APPS = ("claude", "codex", "copilot", "antigravity", "framework")
 GROUP_DIMENSIONS = ("app", "model", "level", "role", "day", "month")
@@ -289,6 +302,12 @@ def _percent_text(value: float) -> float:
     return math.floor((value + _PERCENT_EPS) * 100) / 100
 
 
+def _without_tokens(tokens_in: Any, tokens_out: Any) -> bool:
+    """Whether the provider did not say what the call used. As in ``estimate_call_cost``, 0 is not a count: most adapters
+    write it when the answer brings no usage."""
+    return not ((tokens_in or 0) > 0 and (tokens_out or 0) > 0)
+
+
 def _unknown_reason(record: dict[str, Any]) -> str | None:
     """Why a record has no USD cost: ``None`` when it has one or is priced in another currency."""
     if record["estimated_cost_usd"] is not None:
@@ -298,9 +317,27 @@ def _unknown_reason(record: dict[str, Any]) -> str | None:
         return None
     if record["provider"] == "human":
         return "human_step"
-    if record["tokens_in"] is None or record["tokens_out"] is None:
+    if _without_tokens(record["tokens_in"], record["tokens_out"]):
         return "tokens_not_reported"
     return "no_price_evidence"
+
+
+@dataclass(frozen=True)
+class _KeptEstimate:
+    """The reserved bound of a call that reported no tokens. While its reservation is open ``settled_at`` is ``None`` and
+    ``booked_at`` says since when: it answers for a call made after that, never for an earlier one of the same attempt."""
+
+    amount: Decimal
+    settled_at: datetime | None
+    booked_at: datetime | None = None
+
+    def within(self, since: datetime | None, until: datetime | None) -> bool:
+        return self.settled_at is None or ((since is None or self.settled_at >= since)
+                                           and (until is None or self.settled_at < until))
+
+
+# ``(run id, step, attempt, reservation key)`` of a call, and the bounds kept for it: the largest ended one first, then the open ones.
+_KeptEstimates = Mapping[tuple[Any, Any, Any, str], Sequence[_KeptEstimate]]
 
 
 class UsageServices:
@@ -381,11 +418,11 @@ class UsageServices:
         if not self.effective_budgets():
             return
         try:
-            self._settle_call(record.run_id, record.step_id, record.attempt)
+            self._settle_call(record.run_id, record.step_id, record.attempt, record=record)
         except Exception:
             _logger.warning("The reservation of a recorded call could not be ended; it expires by itself", exc_info=True)
         try:
-            self.notify_budgets(run_id=None if record.run_id == NEW_SESSION_USAGE_ID else record.run_id)
+            self.notify_budgets(run_id=None if record.run_id in _IDS_WITHOUT_A_RUN else record.run_id)
         except Exception:
             _logger.warning("Budget alerts could not be announced after a recorded call", exc_info=True)
 
@@ -407,7 +444,7 @@ class UsageServices:
         with store.transaction() as conn:
             status = self.budgets(run_id=run_id)
             reserved: dict[str, Decimal] = {}
-            for _cause, payload in self._outstanding(conn):
+            for _cause, payload, _booked_at in self._outstanding(conn):
                 amount = _decimal(payload.get("amount"))
                 if amount is None:
                     continue
@@ -422,27 +459,28 @@ class UsageServices:
 
             yield BudgetHold(status=status, reserved=reserved, reserve=reserve)
 
-    def _outstanding(self, conn: Any, *, run_id: str | None = None, expired: bool = False) -> list[tuple[str, dict[str, Any]]]:
-        """``(reservation id, payload)`` of the reservations nobody settled, oldest first. Those older than
-        ``RESERVATION_TTL`` are left out unless ``expired``; ``run_id`` keeps one run's."""
-        sql = ("SELECT cause, payload_json FROM team_events WHERE type = ? AND created_at >= ? "
+    def _outstanding(self, conn: Any, *, run_id: str | None = None,
+                     expired: bool = False) -> list[tuple[str, dict[str, Any], str]]:
+        """``(reservation id, payload, when it was booked)`` of the reservations nobody settled, oldest first. Those older
+        than ``RESERVATION_TTL`` are left out unless ``expired``; ``run_id`` keeps one run's."""
+        sql = ("SELECT cause, payload_json, created_at FROM team_events WHERE type = ? AND created_at >= ? "
                "AND cause NOT IN (SELECT cause FROM team_events WHERE type = ?)")
         cutoff = "" if expired else (self._now() - RESERVATION_TTL).isoformat()
         params: list[Any] = [RESERVED_EVENT, cutoff, SETTLED_EVENT]
         if run_id is not None:
             sql += " AND ref = ?"
             params.append(f"run:{run_id}")
-        found: list[tuple[str, dict[str, Any]]] = []
+        found: list[tuple[str, dict[str, Any], str]] = []
         for row in conn.execute(sql + " ORDER BY seq", params):
             try:
                 payload = json.loads(row["payload_json"])
             except ValueError:
                 continue
             if isinstance(payload, dict):
-                found.append((row["cause"], payload))
+                found.append((row["cause"], payload, row["created_at"]))
         return found
 
-    def _settle_call(self, run_id: Any, step_id: Any, attempt: Any) -> None:
+    def _settle_call(self, run_id: Any, step_id: Any, attempt: Any, *, record: Any = None) -> None:
         """End the newest outstanding reservation of this run, step and attempt (one record ends one reservation).
 
         A run makes one call at a time, so the record belongs to the latest reservation; an older one that is still
@@ -452,12 +490,16 @@ class UsageServices:
             return
         store = self._services.tasks.store
         with store.transaction() as conn:
-            scope_id = None if run_id == NEW_SESSION_USAGE_ID else run_id
-            for cause, payload in reversed(self._outstanding(conn, run_id=scope_id, expired=True)):
+            scope_id = None if run_id in _IDS_WITHOUT_A_RUN else run_id
+            for cause, payload, _booked_at in reversed(self._outstanding(conn, run_id=scope_id, expired=True)):
                 if (payload.get("run_id") == scope_id and payload.get("step_id") == step_id
                         and payload.get("attempt") == attempt):
                     store.append_event(conn, SETTLED_EVENT, actor=BUDGET_ACTOR, cause=cause, ref=f"run:{run_id}",
-                                       payload={"run_id": run_id, "reason": "recorded"})
+                                       payload={"run_id": run_id, "reason": "recorded",
+                                                "tokens_not_reported": bool(record is not None and
+                                                    record.estimated_cost_usd is None and
+                                                    record.error_type not in _REFUSED_ERRORS and
+                                                    _without_tokens(record.tokens_in, record.tokens_out))})
                     return
 
     def settle(self, reservation_id: str) -> bool:
@@ -465,13 +507,53 @@ class UsageServices:
         no such outstanding reservation."""
         store = self._services.tasks.store
         with store.transaction() as conn:
-            for cause, payload in self._outstanding(conn, expired=True):
+            for cause, payload, _booked_at in self._outstanding(conn, expired=True):
                 if cause == reservation_id:
                     store.append_event(conn, SETTLED_EVENT, actor=BUDGET_ACTOR, cause=cause,
                                        ref=f"run:{payload.get('run_id')}",
                                        payload={"run_id": payload.get("run_id"), "reason": "cancelled"})
                     return True
         return False
+
+    def _kept_estimates(self, since: datetime | None = None) -> _KeptEstimates:
+        """The reserved bounds that answer for recorded calls with no reported tokens, from the reservation events.
+
+        They are the reservations ended by such a record (from ``since`` on) and the ones still open: a call is recorded
+        an instant before its reservation ends. An event of an earlier version does not say whether tokens were
+        reported, so it is a candidate too; only a record without tokens asks for one.
+        """
+        found: dict[tuple[Any, Any, Any, str], list[_KeptEstimate]] = {}
+
+        def keep(reserved: Any, settled_at: datetime | None, booked_at: datetime | None = None) -> None:
+            amount = _decimal(reserved.get("amount")) if isinstance(reserved, dict) else None
+            if amount is None or amount < 0:
+                return
+            for key in reserved.get("budgets") or ():
+                if isinstance(key, str):
+                    found.setdefault((reserved.get("run_id"), reserved.get("step_id"), reserved.get("attempt"), key),
+                                     []).append(_KeptEstimate(amount, settled_at, booked_at))
+
+        with self._services.tasks.store.db.connect() as conn:
+            rows = conn.execute(
+                "SELECT r.payload_json AS reserved, s.payload_json AS settled, s.created_at AS settled_at "
+                "FROM team_events s JOIN team_events r ON r.cause = s.cause AND r.type = ? "
+                "WHERE s.type = ? AND s.created_at >= ?",
+                (RESERVED_EVENT, SETTLED_EVENT, since.isoformat() if since is not None else "")).fetchall()
+            still_open = self._outstanding(conn)
+        for row in rows:
+            try:
+                reserved, settled = json.loads(row["reserved"]), json.loads(row["settled"])
+            except (TypeError, ValueError):
+                continue
+            settled_at = sources.parse_instant(row["settled_at"])
+            if (settled_at is not None and isinstance(settled, dict) and settled.get("reason") == "recorded"
+                    and settled.get("tokens_not_reported") is not False):
+                keep(reserved, settled_at)
+        for items in found.values():
+            items.sort(key=lambda item: item.amount, reverse=True)
+        for _cause, reserved, booked in still_open:
+            keep(reserved, None, sources.parse_instant(booked))
+        return found
 
     # --- configuration ----------------------------------------------------------
 
@@ -920,8 +1002,8 @@ class UsageServices:
                 where = [*conditions, f"t.run_id IN ({','.join('?' * len(chunk))})"] if chunk is not None else conditions
                 with store.db.connect() as conn:
                     rows += conn.execute(
-                        "SELECT t.id,t.run_id,t.step_id,t.agent_id,t.provider,t.model,t.tokens_in,t.tokens_out,"
-                        "t.cache_read_tokens,t.cache_write_tokens,t.duration_ms,t.estimated_cost_usd,t.cost_basis,t.success,t.created_at,"
+                        "SELECT t.id,t.run_id,t.step_id,t.attempt,t.agent_id,t.provider,t.model,t.tokens_in,t.tokens_out,"
+                        "t.cache_read_tokens,t.cache_write_tokens,t.duration_ms,t.estimated_cost_usd,t.cost_basis,t.success,t.error_type,t.created_at,"
                         "p.name AS project,p.id AS project_id,COALESCE(t.task_id, r.task_id) AS task_id FROM telemetry t "
                         "LEFT JOIN runs r ON r.id = t.run_id LEFT JOIN projects p ON p.id = r.project_id"
                         + (f" WHERE {' AND '.join(where)}" if where else "") + " ORDER BY t.id",
@@ -1011,15 +1093,21 @@ class UsageServices:
         * ``budget_id``, ``scope``, ``project`` (as configured) with its ``project_id`` (taken from the runs counted;
           only for a budget tied to a project), ``run_id`` and ``bundle`` (run rows), ``period`` (``YYYY-MM`` for
           a month budget, ``all`` for a project one) with ``since``/``until`` (month only) and ``currency``;
-        * ``amount``, ``used`` (the known cost in that currency, cut to six decimals) with ``used_exact`` (the same sum
-          before cutting it: the budget guard decides on it, never on ``used``), ``remaining``, ``percent`` (cut to two decimals)
+        * ``amount``, ``used`` (the known cost plus ``used_estimated``, cut to six decimals) with ``used_exact`` (the same sum
+          before cutting it: the budget guard decides on it, never on ``used``), ``used_estimated`` (only in cut mode: the
+          reserved bounds of the calls that reported no tokens), ``remaining``, ``percent`` (cut to two decimals)
           and ``state``: ``ok``, ``alert`` (an alert percent was reached) or ``limit_reached`` (100 % or more);
         * ``mode`` (``warn`` or ``cut``; ``cut`` is applied by USO-T04, not here), ``alerts``, ``crossed`` (the alert
           percents reached) and ``next_alert`` (the first one not reached, ``None`` when there is none);
         * ``records`` (provider calls counted), ``cost_known_records``, ``cost_unknown_records`` with
           ``cost_unknown_reasons``, ``cost_other_currencies`` (spent in other currencies, never converted) and
           ``complete`` (no call has an unknown cost and none is priced in another currency): when it is false,
-          ``used`` is only the known part.
+          ``used`` is the known part and, in cut mode, those estimates;
+        * ``cost_unknown_uncovered_records``: the unknown calls nothing answers for, which hold the next paid call in cut
+          mode. Left out are the outputs a person wrote or brought from another app, those of Mock mode, the calls to a model
+          the catalog declares free, the calls the provider refused and, in cut mode, those that keep their reserved
+          estimate. With ``run_id``,
+          ``own_unknown_calls`` lists the ones of that run (``step_id``, ``attempt`` and how many ``records``).
 
         ``recent_alerts`` are the latest ``budget.threshold`` events (newest first, at most ``MAX_RECENT_ALERTS``).
         Without budgets everything is empty.
@@ -1066,22 +1154,32 @@ class UsageServices:
         in_month = self._telemetry(month_start, month_end) if "month" in scopes or ("run" in scopes and run is None) else []
         rows: list[dict[str, Any]] = []
         truncated = False
+        cut_scopes = {budget.scope for budget in configured if (budget.mode or defaults["mode"]) == "cut"}
+        kept_since = month_start if cut_scopes == {"month"} else None
+        loaded: list[_KeptEstimates] = []
+
+        def kept() -> _KeptEstimates:       # read once, and only when a cut budget has a call that reported no tokens
+            if not loaded:
+                loaded.append(self._kept_estimates(kept_since))
+            return loaded[0]
+
+        measure = partial(self._budget_row, defaults=defaults, kept=kept, is_free=self._free_calls(), own=run)
         by_project: dict[str, list[dict[str, Any]]] = {}
         runs: list[dict[str, Any]] | None = None
         for budget in configured:
             if budget.scope == "month":
-                rows.append(self._budget_row(budget, defaults, [r for r in in_month if _in_project(r, budget.project)
+                rows.append(measure(budget, records=[r for r in in_month if _in_project(r, budget.project)
                             and (getattr(budget, "provider", None) is None or r["provider"] == budget.provider)],
-                                             period=month_key, since=month_start, until=month_end))
+                                    period=month_key, since=month_start, until=month_end))
             elif budget.scope == "project":
                 if budget.project not in by_project:
                     by_project[budget.project] = self._telemetry(None, None, project=budget.project)
-                rows.append(self._budget_row(budget, defaults, by_project[budget.project], period="all"))
+                rows.append(measure(budget, records=by_project[budget.project], period="all"))
             else:
                 if runs is None:
                     runs, cut = self._budget_runs(run, in_month)
                     truncated = truncated or cut
-                found = [self._budget_row(budget, defaults, item["records"], run_id=item["run_id"], bundle=item["bundle"])
+                found = [measure(budget, records=item["records"], run_id=item["run_id"], bundle=item["bundle"])
                          for item in runs
                          if budget.project is None or budget.project in (item["project"], item["project_id"])]
                 found.sort(key=lambda row: (-row["percent"], row["run_id"]))
@@ -1114,11 +1212,36 @@ class UsageServices:
                 item["project"], item["project_id"] = record["project"], record["project_id"]
         return list(grouped.values()), len(last) > len(newest)
 
-    def _budget_row(self, budget: Any, defaults: dict[str, Any], records: list[dict[str, Any]], *, period: str | None = None,
+    def _free_calls(self) -> Callable[[dict[str, Any]], bool]:
+        """Whether the catalog says a recorded call costs nothing: every model it has with that provider and name declares a
+        price of zero, in force when the call was made. A name the catalog does not know is not free."""
+        catalogs: dict[str | None, list[Any]] = {}
+
+        def is_free(record: dict[str, Any]) -> bool:
+            if not catalogs:
+                catalogs.update({runtime.bundle: list(runtime.service.engine.catalog.models.values())
+                                 for runtime in self._services.runs._runtimes()})  # type: ignore[attr-defined]
+            specs = [spec for spec in catalogs.get(record["bundle"], ())
+                     if spec.provider == record["provider"] and spec.model == record["model"]]
+            costs = [estimate_call_cost(spec, tokens_in=1, tokens_out=1, at=record["at"]) for spec in specs]
+            return bool(costs) and all(cost is not None and cost.amount == 0 for cost in costs)
+
+        return is_free
+
+    def _budget_row(self, budget: Any, *, defaults: dict[str, Any], records: list[dict[str, Any]],
+                    kept: Callable[[], _KeptEstimates], is_free: Callable[[dict[str, Any]], bool],
+                    own: dict[str, Any] | None = None, period: str | None = None,
                     since: datetime | None = None, until: datetime | None = None, run_id: str | None = None,
                     bundle: str | None = None) -> dict[str, Any]:
-        """One budget measured on ``records``: only costs in the budget's currency are added up."""
-        used, known = 0.0, 0
+        """One budget measured on ``records``: only costs in the budget's currency are added up.
+
+        In cut mode a call that reported no tokens adds the estimate it had reserved (``kept``); one whose reservation is still
+        open adds nothing here, because the guard counts the open reservations apart.
+        """
+        mode = budget.mode or defaults["mode"]
+        used, estimated, known, uncovered = 0.0, 0.0, 0, 0
+        candidates: dict[tuple[Any, Any, Any, str], list[_KeptEstimate]] = {}
+        own_unknown: dict[tuple[Any, Any], int] = {}
         other: dict[str, float] = {}
         reasons: dict[str, int] = {}
         for record in records:
@@ -1126,6 +1249,30 @@ class UsageServices:
             if spent is None:
                 reason = _unknown_reason(record) or "no_price_evidence"
                 reasons[reason] = reasons.get(reason, 0) + 1
+                if record["provider"] in _NOT_A_CALL or is_free(record):
+                    continue
+                if reason == "tokens_not_reported" and record["error_type"] in _REFUSED_ERRORS:
+                    continue
+                if mode == "cut" and reason == "tokens_not_reported":
+                    key = f"{budget.id}|{record['run_id'] if budget.scope == 'run' else ''}|{budget.currency}"
+                    call = (None if record["run_id"] in _IDS_WITHOUT_A_RUN else record["run_id"],
+                            record["step_id"], record["attempt"], key)
+                    if call not in candidates:
+                        candidates[call] = [item for item in kept().get(call, ()) if item.within(since, until)]
+                    # Two things done one after the other can carry the same time (the clock of Windows moves every 16 ms):
+                    # then the record counts as the earlier one, so nothing passes that should not.
+                    answer = next((item for item in candidates[call]
+                                   if item.booked_at is None or item.booked_at < record["at"]), None)
+                    if answer is not None:
+                        candidates[call].remove(answer)
+                        if answer.settled_at is not None:
+                            used += float(answer.amount)
+                            estimated += float(answer.amount)
+                        continue
+                uncovered += 1
+                if own is not None and (record["bundle"], record["run_id"]) == (own["bundle"], own["run_id"]):
+                    step = (record["step_id"], record["attempt"])
+                    own_unknown[step] = own_unknown.get(step, 0) + 1
             elif spent[0] == budget.currency:
                 used += spent[1]
                 known += 1
@@ -1142,15 +1289,18 @@ class UsageServices:
             "budget_id": budget.id, "scope": budget.scope, "project": budget.project,
             "project_id": _project_id_of(records) if budget.project is not None else None,
             "run_id": run_id, "bundle": bundle, "period": period, "since": _iso(since), "until": _iso(until), "currency": budget.currency,
-            "amount": budget.amount, "used": used, "used_exact": exact_used,
+            "amount": budget.amount, "used": used, "used_exact": exact_used, "used_estimated": round(estimated, 6),
             "remaining": round(max(0.0, budget.amount - used), 6),
             "percent": _percent_text(percent), "state": state,
-            "mode": budget.mode or defaults["mode"], "alerts": alerts, "crossed": crossed,
+            "mode": mode, "alerts": alerts, "crossed": crossed,
             "next_alert": next((alert for alert in alerts if alert not in crossed), None),
             "records": len(records), "cost_known_records": known, "cost_unknown_records": unknown,
+            "cost_unknown_uncovered_records": uncovered,
             "cost_unknown_reasons": dict(sorted(reasons.items())),
             "cost_other_currencies": {currency: round(total, 6) for currency, total in sorted(other.items())},
             "complete": unknown == 0 and not other,
+            **({"own_unknown_calls": [{"step_id": step_id, "attempt": attempt, "records": count}
+                                      for (step_id, attempt), count in own_unknown.items()]} if own is not None else {}),
             **({"provider": budget.provider} if getattr(budget, "provider", None) is not None else {}),
         }
 

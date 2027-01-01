@@ -230,7 +230,8 @@ def test_the_notices_name_the_model_where_the_text_goes_and_that_it_is_private()
                                 "visibility": "private", "local_models": ["local_default", "ollama_small"], "draft": None})};
       console.log(JSON.stringify({{
         cloud: m.cloudNotice(held), bare: m.cloudNotice({{ model: "m" }}),
-        reasons: ["disabled", "secret_review_required", "budget_cut", "refused", "limit_reached", "invalid_output", "model_error", "other"]
+        reasons: ["disabled", "secret_review_required", "budget_cut", "budget_unknown_cost", "refused", "limit_reached", "invalid_output",
+          "model_error", "other"]
           .map((reason) => m.reasonText({{ reason, draft: null }})),
         links: ["disabled", "limit_reached", "secret_review_required", "refused"].map((reason) => m.reasonLink({{ reason }})),
         failure: [m.createFailure({{ details: {{ reason: "plan_changed" }} }}), m.createFailure({{ details: {{ reason: "project_exists" }} }}),
@@ -241,7 +242,7 @@ def test_the_notices_name_the_model_where_the_text_goes_and_that_it_is_private()
     assert cloud["text"] == "Tu texto se enviará a cloud_fast, un modelo remoto." and cloud["privateText"] == "El proyecto se creará como privado."
     assert "local_default, ollama_small" in cloud["localText"] and cloud["sendLabel"] == "Enviar a cloud_fast"
     assert out["bare"]["localText"] == ""
-    assert len(set(out["reasons"])) == 8 and all(out["reasons"])
+    assert len(set(out["reasons"])) == 9 and all(out["reasons"])
     assert [link and link["href"] for link in out["links"]] == ["#apps", "#apps", "#approvals", None]
     assert out["failure"][0].startswith("El borrador cambió") and out["failure"][1].startswith("Ya existe")
     assert out["failure"][2] == "boom" and out["failure"][3] == "No se pudo crear el proyecto."

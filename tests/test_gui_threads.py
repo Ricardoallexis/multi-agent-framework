@@ -264,6 +264,44 @@ def test_other_wait_reasons(env, reason, actions):
     assert waiting["reason"] == reason and waiting["decision"]["actions"] == actions
 
 
+def test_a_budget_wait_gives_the_page_every_reason_with_only_what_it_says(env):
+    run_id = create(env)
+    store = env.services.system.store
+    store.update_run(run_id, status="waiting_human", waiting_reason="budget_cut_approval",
+                     waiting_step="create", waiting_attempt=1)
+    store.db.log_event(run_id, "call_paused", {
+        "step_id": "create", "attempt": 1, "waiting_reason": "budget_cut_approval",
+        "request": {"breaches": [
+            {"budget_id": "cap", "scope": "month", "provider": None, "project": None, "reason": "over_budget", "amount": 5.0,
+             "currency": "USD", "projected": 6.5, "estimated": 1.25, "unknown_count": 0, "used": 6.0, "run_id": run_id,
+             "period": "2026-12", "key": "secret fingerprint"},
+            {"budget_id": "cap", "scope": "month", "reason": "past_cost_unknown", "unknown_count": 2, "key": "secret fingerprint"},
+            "unreadable"]}})
+    waiting = entries(env, run_id)[-1]
+    assert waiting["budget_breaches"] == [
+        {"budget_id": "cap", "scope": "month", "provider": None, "project": None, "reason": "over_budget", "currency": "USD",
+         "amount": 5.0, "projected": 6.5, "estimated": 1.25, "unknown_count": 0},
+        {"budget_id": "cap", "scope": "month", "provider": None, "project": None, "reason": "past_cost_unknown", "currency": None,
+         "amount": None, "projected": None, "estimated": None, "unknown_count": 2}]
+    assert "secret fingerprint" not in str(waiting)
+
+
+@pytest.mark.parametrize("project,shown", [("Thread test", "Autumn fair"), ("p1", "Autumn fair"), ("another", "another")])
+def test_the_budget_of_a_project_is_shown_by_its_title(env, monkeypatch, project, shown):
+    from multiagent.gui import threads_api
+
+    run_id = create(env)
+    store = env.services.system.store
+    store.update_run(run_id, status="waiting_human", waiting_reason="budget_cut_approval", waiting_step="create", waiting_attempt=1)
+    store.db.log_event(run_id, "call_paused", {
+        "step_id": "create", "attempt": 1, "waiting_reason": "budget_cut_approval",
+        "request": {"breaches": [{"budget_id": "cap", "scope": "project", "project": project, "reason": "price_unknown"}]}})
+    original = threads_api.run_view
+    monkeypatch.setattr(threads_api, "run_view",
+                        lambda *args: {**original(*args), "project_id": "p1", "project_title": "Autumn fair"})
+    assert entries(env, run_id)[-1]["budget_breaches"][0]["project"] == shown
+
+
 @pytest.mark.parametrize("status,event,error", [
     ("failed", "workflow_failed", "bad run"),
     ("cancelled", "workflow_cancelled", ""),

@@ -21,17 +21,19 @@ import dataclasses
 import json
 import logging
 import threading
+import time
 from contextlib import contextmanager
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from cmp_harness import Provider, events, get, names, start
-from multiagent import cli
+from multiagent import cli, model_checks
 from multiagent.api import create_app
 from multiagent.budget_cut import (
     CAUSE_OUTPUT_UNBOUNDED, EVENT_APPROVED, EVENT_REJECTED, EVENT_RELEASED, GUARD_NAME, REASON_CURRENCY_NOT_PRICED,
@@ -42,13 +44,20 @@ from multiagent.call_guards import (
     ORDER_BUDGET, PROCEED, CallContext, CallGuardChain, GuardEnvironment, Pause, build_call_guards,
 )
 from multiagent.catalog import CatalogError, ModelSpec
-from multiagent.config import Settings
-from multiagent.contracts import RunStatus, SocialPostRequest, WaitingReason
-from multiagent.errors import InvalidStateTransition, ProviderUnavailable
+from multiagent.config import Settings, UsageBudget
+from multiagent.adapters.base import LLMResponse
+from multiagent.adapters.gemini import GeminiAdapter
+from multiagent.adapters.openai_cloud import OpenAIAdapter
+from multiagent.contracts import ContentOutput, RunStatus, SocialPostRequest, WaitingReason
+from multiagent.errors import (
+    AuthenticationError, ContextBudgetError, InvalidStateTransition, ModelUnavailable, ProviderRefused, ProviderRequestError,
+    ProviderUnavailable, QuotaExceeded, RateLimitExceeded, StructuredOutputError,
+)
+from multiagent.gui.threads_api import build_thread
 from multiagent.gui.token import ensure_token
 from multiagent.observability import TokenUsageRecord
 from multiagent.services import ApplicationServices
-from multiagent.services.usage import BUDGET_EVENT, RESERVED_EVENT, SETTLED_EVENT
+from multiagent.services.usage import _REFUSED_ERRORS, BUDGET_EVENT, RESERVED_EVENT, SETTLED_EVENT
 
 # --- synthetic prices, calls and a fake budget reader --------------------------------------------------------------
 
@@ -159,6 +168,176 @@ def approved(*, approval_id: str = "a1", breaches=(KEY,), step_id="create", atte
 
 def released(approval_id: str = "a1"):
     return {"event_type": EVENT_RELEASED, "payload": {"approval_id": approval_id}}
+
+
+def test_past_unknown_cost_holds_a_paid_call_and_names_the_count():
+    status = row(amount=10, used=2, complete=False)
+    status["cost_unknown_records"] = 2
+    status["cost_unknown_reasons"] = {"human_step": 1, "no_price_evidence": 1}
+    made = guard(status)
+    verdict = made.check(call(), STATE)
+    assert isinstance(verdict, Pause)
+    breach = verdict.request["breaches"][0]
+    assert breach["reason"] == "past_cost_unknown"
+    assert breach["unknown_count"] == 1
+    assert "1 earlier call" in verdict.message
+
+
+def test_past_unknown_cost_is_named_alongside_a_known_overage():
+    status = row(amount=10, used=7, complete=False)
+    status["cost_unknown_records"] = 1
+    status["cost_unknown_reasons"] = {"no_price_evidence": 1}
+    verdict = guard(status).check(call(), STATE)
+    assert isinstance(verdict, Pause)
+    assert {item["reason"] for item in verdict.request["breaches"]} == {
+        REASON_OVER_BUDGET, "past_cost_unknown"}
+
+
+def test_approval_of_past_unknown_cost_lasts_until_the_count_grows():
+    status = row(amount=10, used=2, complete=False)
+    status["cost_unknown_records"] = 1
+    status["cost_unknown_reasons"] = {"no_price_evidence": 1}
+    made = guard(status)
+    held = made.check(call(), STATE)
+    key = held.request["breaches"][0]["key"]
+    consent = approved(breaches=(key,))
+    state = {**STATE, "events": [consent]}
+    assert made.check(call(), state) is PROCEED
+    made.reader.reserved.clear()   # the first call reported its real, smaller usage
+    state = {**STATE, "events": [consent, {"event_type": EVENT_RELEASED, "payload": made.sink[-1][1]}]}
+    assert made.check(call(ordinal=2), state) is PROCEED
+    made.reader.reserved.clear()
+    status["cost_unknown_records"] = 2
+    status["cost_unknown_reasons"] = {"no_price_evidence": 2}
+    again = made.check(call(ordinal=3), state)
+    assert isinstance(again, Pause)
+    assert again.request["breaches"][0]["unknown_count"] == 2
+
+
+PAST_KEY = "cap|run-1|None|USD|10|past_cost_unknown|1"
+UNPRICED_KEY = "cap|run-1|None|USD|10|price_unknown"
+
+
+def unknown_row(count: int = 1, *, amount: float = 10, used: float = 2, **fields: Any) -> dict[str, Any]:
+    """A cut budget with ``count`` earlier calls whose cost nobody can bound."""
+    return {**row(amount=amount, used=used, complete=False), "cost_unknown_records": count,
+            "cost_unknown_uncovered_records": count, "cost_unknown_reasons": {"no_price_evidence": count}, **fields}
+
+
+def spent(*breaches: str, approval_id: str = "a0", step_id: str = "create", attempt: int = 1):
+    return {"event_type": EVENT_RELEASED, "payload": {"approval_id": approval_id, "step_id": step_id, "attempt": attempt,
+                                                      "breaches": list(breaches)}}
+
+
+def test_the_yes_to_earlier_unknown_costs_also_covers_the_calls_the_step_makes_before_the_held_one():
+    # The step starts its router call over after a pause, so the call at position 1 comes before the held one (position 2).
+    made = guard(unknown_row())
+    state = {**STATE, "events": [approved(breaches=(PAST_KEY,), ordinal=2)]}
+    assert made.check(call(), state) is PROCEED and made.sink == []          # the yes for position 2 is still unspent
+    made.reader.reserved.clear()                                             # the first call ended without spending anything
+    assert made.check(call(ordinal=2), state) is PROCEED
+    assert [payload["approval_id"] for _, payload in made.sink] == ["a1"]     # and the held call spends it
+
+
+def test_a_yes_to_earlier_unknown_costs_also_covers_fewer_of_them():
+    yes = approved(breaches=(PAST_KEY[:-1] + "2",), ordinal=2)
+    state = {**STATE, "events": [yes]}
+    assert guard(unknown_row(2)).check(call(), state) is PROCEED
+    assert guard(unknown_row(1)).check(call(), state) is PROCEED             # one of the two turned out to be free
+    assert isinstance(guard(unknown_row(3)).check(call(), state), Pause)
+    assert isinstance(guard(unknown_row(1, amount=20)).check(call(), state), Pause)      # the budget is another one
+    made = guard(unknown_row(1))
+    assert made.check(call(ordinal=2), state) is PROCEED                     # the held call spends the yes, and says for what
+    assert [(event, payload["breaches"]) for event, payload in made.sink] == [(EVENT_RELEASED, [PAST_KEY])]
+
+
+def test_the_unknown_costs_of_a_project_do_not_hold_a_call_with_no_run_and_no_project():
+    of_alpha = {**unknown_row(), "scope": "project", "project": "alpha", "run_id": None, "period": "all"}
+    outside = call(run_id=None)
+    assert guard(of_alpha).check(outside, {}) is PROCEED                     # a new chat adds nothing to that budget
+    over = guard({**of_alpha, "used": 9}).check(outside, {})
+    assert [breach["reason"] for breach in over.request["breaches"]] == [REASON_OVER_BUDGET]
+    for state in (STATE, {"project_id": "alpha"}):                           # a run whose project is not known, and a draft of it
+        held = guard(of_alpha).check(call(run_id=state.get("id")), state)
+        assert [breach["reason"] for breach in held.request["breaches"]] == ["past_cost_unknown"]
+    assert isinstance(guard({**unknown_row(), "scope": "month", "run_id": None}).check(outside, {}), Pause)
+
+
+def test_a_yes_to_earlier_unknown_costs_needs_an_approval_id_and_a_way_to_record_what_it_lets_through():
+    consent = approved(breaches=(PAST_KEY,), ordinal=2)
+    anonymous = {"event_type": EVENT_APPROVED, "payload": {**consent["payload"], "approval_id": ""}}
+    assert isinstance(guard(unknown_row()).check(call(), {**STATE, "events": [anonymous]}), Pause)
+    mute = BudgetGuard(BudgetPolicy(reader=Reader(unknown_row()), cut=True), emit=None)
+    assert isinstance(mute.check(call(), {**STATE, "events": [consent]}), Pause)
+
+
+def test_an_approval_given_for_this_very_call_is_recorded_as_spent_although_an_earlier_yes_was_enough():
+    made = guard(unknown_row())
+    state = {**STATE, "events": [approved(breaches=(PAST_KEY,), ordinal=2), approved(approval_id="a2", breaches=(PAST_KEY,))]}
+    assert made.check(call(), state) is PROCEED
+    ((event_type, payload),) = made.sink
+    assert (event_type, payload["approval_id"], payload["breaches"]) == (EVENT_RELEASED, "a2", [PAST_KEY])
+
+
+def test_an_accepted_unknown_cost_does_not_let_a_later_overspend_through():
+    made = guard(unknown_row(used=7))
+    verdict = made.check(call(), {**STATE, "events": [approved(breaches=(PAST_KEY,), ordinal=2)]})
+    assert isinstance(verdict, Pause) and verdict.request["reasons"] == [REASON_OVER_BUDGET]
+
+
+def test_a_call_the_person_let_through_without_a_price_is_not_asked_about_again_by_the_same_run():
+    status = unknown_row(own_unknown_calls=[{"step_id": "create", "attempt": 1, "records": 1}])
+    state = {**STATE, "events": [spent(UNPRICED_KEY)]}
+    assert guard(status).check(call(ordinal=2), state) is PROCEED
+
+
+@pytest.mark.parametrize("own, events_", [
+    ([], [spent(UNPRICED_KEY)]),                                                             # the unknown call is of another run
+    ([{"step_id": "create", "attempt": 1, "records": 1}], []),                               # nobody let it through
+    ([{"step_id": "create", "attempt": 1, "records": 1}], [spent(UNPRICED_KEY, attempt=2)]),  # the yes was for another attempt
+    ([{"step_id": "create", "attempt": 1, "records": 1}], [spent(KEY)]),                     # the yes was for an overspend
+    ([{"step_id": "create", "attempt": 1, "records": 1}], [spent(UNPRICED_KEY.replace("|10|", "|9|"))]),   # another amount
+])
+def test_an_unknown_call_nobody_approved_as_such_still_holds_the_next_one(own, events_):
+    verdict = guard(unknown_row(own_unknown_calls=own)).check(call(ordinal=2), {**STATE, "events": events_})
+    assert isinstance(verdict, Pause) and verdict.request["breaches"][0]["unknown_count"] == 1
+
+
+def test_each_approval_without_a_price_answers_for_one_unknown_call_and_the_others_are_counted():
+    status = unknown_row(3, own_unknown_calls=[{"step_id": "create", "attempt": 1, "records": 2}])
+    verdict = guard(status).check(call(ordinal=2), {**STATE, "events": [spent(UNPRICED_KEY)]})
+    assert isinstance(verdict, Pause) and verdict.request["breaches"][0]["unknown_count"] == 2
+
+
+def test_the_message_says_what_an_approval_covers_and_what_part_of_the_consumption_is_an_estimate():
+    message = guard(unknown_row(used=7, used_estimated=1.5)).check(call(), STATE).message
+    assert "(7.0 used, 1.5 of it estimated for calls that reported no tokens)" in message
+    assert "An approval lets exactly this one call go ahead" in message
+    assert "this run does not ask again about those same earlier calls" in message
+    plain = guard(row(amount=10, used=7)).check(call(), STATE).message
+    assert "estimated" not in plain and plain.endswith("An approval lets exactly this one call go ahead.")
+
+
+def test_a_breach_carries_the_estimated_part_and_the_provider_of_the_budget():
+    (breach,) = guard({**row(amount=10, used=7), "used_estimated": 1.5, "provider": "lab"}).check(call(), STATE).request["breaches"]
+    assert breach["estimated"] == 1.5 and breach["provider"] == "lab"
+
+
+def test_a_call_with_no_run_behind_it_names_what_would_let_it_go_ahead():
+    from multiagent.budget_cut import held_outside_a_run
+    over_ = guard(row(amount=10, used=7)).check(call(run_id=None), {})
+    assert over_ is PROCEED                                            # a run budget never limits a call outside a run
+    month = row(budget_id="month", scope="month", amount=10, used=7)
+    reason, message = held_outside_a_run(guard(month).check(call(run_id=None), {}))
+    assert reason == "budget_cut" and "raise the amount" in message and '"Warn"' in message and "in the configuration" in message
+    assert "approve" not in message.lower()                            # there is nothing to approve outside a run
+    for held in (guard({**unknown_row(), "scope": "month", "run_id": None}).check(call(run_id=None), {}),
+                 guard({**unknown_row(used=9), "scope": "month", "run_id": None}).check(call(run_id=None), {}),
+                 guard(month).check(call(spec("free", None), run_id=None), {}),
+                 guard({**month, "currency": "MXN"}).check(call(run_id=None), {})):
+        reason, message = held_outside_a_run(held)
+        assert reason == "budget_unknown_cost" and "A higher amount does not help" in message and '"Warn"' in message
+        assert "approve" not in message.lower()
 
 
 # --- below, at and above the budget --------------------------------------------------------------------------------
@@ -656,7 +835,7 @@ def world(tmp_path, budgets=(), *, ollama=None, gemini=None, card=CARD, **settin
     """The services of a real system whose providers are scripted; ``local_default`` is priced with the synthetic card
     and declares the 4096 output tokens the estimate is bounded with."""
     ollama, gemini = ollama or Provider("ollama"), gemini or Provider("gemini")
-    options = dict(_env_file=None, data_dir=tmp_path / "data", db_path=tmp_path / "data" / "multiagent.db",
+    options = dict(_env_file=None, local_dir=tmp_path / "local", data_dir=tmp_path / "data", db_path=tmp_path / "data" / "multiagent.db",
                    runs_dir=tmp_path / "data" / "runs", assets_dir=tmp_path / "data" / "assets", worker_enabled=False,
                    gemini_api_key="", usage_budgets=list(budgets), gui_token_file=tmp_path / "gui-token", **settings)
     services = ApplicationServices.create(Settings(**options), adapter_overrides={"ollama": ollama, "gemini": gemini})
@@ -975,6 +1154,416 @@ def test_a_second_call_against_the_same_budget_sees_the_reservation_of_the_first
     (breach,) = verdict.request["breaches"]
     assert breach["used"] == 0.0 and breach["reserved"] == pytest.approx(0.5096) and breach["projected"] == pytest.approx(1.0192)
     assert len(outstanding(services)) == 1
+
+
+def test_unreserved_unknown_call_in_a_real_budget_is_not_treated_as_zero(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 10}])
+    first, second = fresh_runs(services, 2)
+    record = TokenUsageRecord(
+        run_id=first, step_id="create", agent_id="writer", attempt=1, provider="ollama", model="qwen",
+        model_digest="", prompt_id="p", prompt_version=1, prompt_sha256="0" * 64,
+        brand_version=None, tokens_in=100, tokens_out=50, num_ctx=None, duration_ms=1,
+        estimated_cost_usd=None, success=True)
+    services.system.engine.usage_recorder.record(record)
+    made = real_guard(services)
+    verdict = made.check(*real_call(services, second))
+    assert isinstance(verdict, Pause)
+    assert verdict.request["breaches"][0]["reason"] == "past_cost_unknown"
+
+
+def test_unreported_tokens_keep_the_reserved_estimate_in_the_budget(tmp_path):
+    services = world(tmp_path, [MONTH])
+    first, second = fresh_runs(services, 2)
+    made = real_guard(services)
+    assert made.check(*real_call(services, first)) is PROCEED
+    services.system.engine.usage_recorder.record(TokenUsageRecord(
+        run_id=first, step_id="create", agent_id="writer", attempt=1, provider="ollama", model="qwen",
+        model_digest="", prompt_id="p", prompt_version=1, prompt_sha256="0" * 64,
+        brand_version=None, tokens_in=None, tokens_out=None, num_ctx=None, duration_ms=1,
+        estimated_cost_usd=None, success=True))
+    status = services.usage.budgets()["status"][0]
+    assert status["used_exact"] == pytest.approx(0.5096)
+    assert status["cost_unknown_uncovered_records"] == 0
+    verdict = made.check(*real_call(services, second))
+    assert isinstance(verdict, Pause)
+    assert verdict.request["breaches"][0]["reason"] == REASON_OVER_BUDGET
+
+
+def test_warning_budget_keeps_its_known_only_total_beside_a_cut_budget(tmp_path):
+    services = world(tmp_path, [MONTH, {**MONTH, "id": "advisory", "mode": "warn"}])
+    (run_id,) = fresh_runs(services, 1)
+    made = real_guard(services)
+    assert made.check(*real_call(services, run_id)) is PROCEED
+    services.system.engine.usage_recorder.record(TokenUsageRecord(
+        run_id=run_id, step_id="create", agent_id="writer", attempt=1, provider="ollama", model="qwen",
+        model_digest="", prompt_id="p", prompt_version=1, prompt_sha256="0" * 64,
+        brand_version=None, tokens_in=None, tokens_out=None, num_ctx=None, duration_ms=1,
+        estimated_cost_usd=None, success=True))
+    by_id = {item["budget_id"]: item for item in services.usage.budgets()["status"]}
+    assert by_id["month"]["used_exact"] == pytest.approx(0.5096)
+    assert by_id["advisory"]["used_exact"] == 0
+
+
+def test_new_chat_call_without_tokens_keeps_its_month_reservation(tmp_path):
+    services = world(tmp_path, [MONTH])
+    made = real_guard(services)
+    first = call(services.system.catalog.models["local_default"], run_id=None)
+    assert made.check(first, {"events": []}) is PROCEED
+    services.system.engine.usage_recorder.record(TokenUsageRecord(
+        run_id="gui:new-session", step_id="create", agent_id="writer", attempt=1,
+        provider="ollama", model="qwen", model_digest="", prompt_id="p", prompt_version=1,
+        prompt_sha256="0" * 64, brand_version=None, tokens_in=None, tokens_out=None,
+        num_ctx=None, duration_ms=1, estimated_cost_usd=None, success=True))
+    status = services.usage.budgets()["status"][0]
+    assert status["used_exact"] == pytest.approx(0.5096)
+    assert status["cost_unknown_uncovered_records"] == 0
+
+
+def silent_record(services, run_id: str, *, step_id: str = "create", attempt: int = 1, provider: str = "ollama",
+                  model: str = "qwen", tokens: int | None = None, error_type: str = "") -> None:
+    """A call whose provider reported no tokens (some adapters write 0), so its cost is unknown."""
+    services.system.engine.usage_recorder.record(TokenUsageRecord(
+        run_id=run_id, step_id=step_id, agent_id="writer", attempt=attempt, provider=provider, model=model, model_digest="",
+        prompt_id="p", prompt_version=1, prompt_sha256="0" * 64, brand_version=None, tokens_in=tokens, tokens_out=tokens,
+        num_ctx=None, duration_ms=1, estimated_cost_usd=None, success=False, error_type=error_type))
+
+
+def price_fallback(services) -> None:
+    services.system.catalog.models["cloud_fast"] = dataclasses.replace(
+        services.system.catalog.models["cloud_fast"], pricing=CARD, max_output_tokens=4096)
+
+
+def test_a_free_local_model_that_fails_does_not_hold_the_paid_fallback(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}], card=None,
+                     ollama=Provider("ollama", [ProviderUnavailable("down")]))
+    price_fallback(services)
+    run = get(services.system, begin(services))
+    assert not events(run, "call_paused") and run["waiting_reason"] == "review"
+    assert services.system.ollama.models == ["local_default"] and services.system.gemini.models == ["cloud_fast"]
+    (status,) = services.usage.budgets()["status"]
+    assert status["cost_unknown_records"] == 1 and status["cost_unknown_uncovered_records"] == 0
+    assert status["complete"] is False                                # the page still says that a call reported nothing
+
+
+def test_an_approved_model_without_a_price_that_fails_does_not_ask_forever(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}], card=None,
+                     ollama=Provider("ollama", [ProviderUnavailable("down")] * 20))
+    services.system.catalog.models["local_default"] = dataclasses.replace(
+        services.system.catalog.models["local_default"], pricing=None)
+    price_fallback(services)
+    run_id = begin(services)
+    assert events(get(services.system, run_id), "call_paused")[-1]["request"]["reasons"] == [REASON_PRICE_UNKNOWN]
+    services.runs.approve(run_id)
+    resume(services)
+    run = get(services.system, run_id)
+    assert run["waiting_reason"] == "review" and len(events(run, "call_paused")) == 1
+    assert services.system.ollama.models == ["local_default"] and services.system.gemini.models == ["cloud_fast"]
+    (other,) = fresh_runs(services, 1)
+    verdict = real_guard(services).check(*real_call(services, other))
+    assert isinstance(verdict, Pause)                                 # another job was not told: it is asked
+    assert [item["unknown_count"] for item in verdict.request["breaches"] if item["reason"] == "past_cost_unknown"] == [1]
+
+
+def test_one_yes_is_enough_for_a_job_whose_first_model_fails(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}], ollama=Provider("ollama", [ProviderUnavailable("down")]))
+    price_fallback(services)
+    (other,) = fresh_runs(services, 1)
+    silent_record(services, other)                                    # an earlier call of another job has an unknown cost
+    services.runs.cancel(other)
+    run_id = begin(services)
+    held = get(services.system, run_id)
+    (paused,) = events(held, "call_paused")
+    assert paused["request"]["reasons"] == ["past_cost_unknown"]
+    (said,) = build_thread(services, held)["entries"][-1]["budget_breaches"]         # what the page is told of this pause
+    assert (said["scope"], said["reason"], said["unknown_count"], said["amount"]) == ("month", "past_cost_unknown", 1, 1000)
+    services.runs.approve(run_id)
+    resume(services)
+    run = get(services.system, run_id)
+    assert len(events(run, "call_paused")) == 1 and run["waiting_reason"] == "review"
+    assert services.system.gemini.models == ["cloud_fast"]
+
+
+class Silent(Provider):
+    """Answers, but says nothing of its usage (0, as the adapters write it), and the answer fails the check of the step."""
+
+    def generate_structured(self, *, spec, prompt, output_schema, requires_web=False, effort=None):
+        self.models.append(spec.id)
+        parsed = ContentOutput(title="T", hook="A hook long enough for contract validation", hashtags=[], cta="CTA",
+                               body="A body long enough to validate the structured contract correctly.", source_urls_used=[])
+        return LLMResponse(parsed, parsed.model_dump_json(), self.provider, spec.model)
+
+
+def test_an_answer_with_no_usage_keeps_its_estimate_and_lets_the_fallback_go_ahead(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}], ollama=Silent("ollama"))
+    price_fallback(services)
+    run = get(services.system, begin(services))
+    assert not events(run, "call_paused") and run["waiting_reason"] == "review"
+    assert services.system.ollama.models == ["local_default"] and services.system.gemini.models == ["cloud_fast"]
+    (status,) = services.usage.budgets()["status"]
+    assert status["cost_unknown_uncovered_records"] == 0 and status["used_estimated"] > 0.4
+    assert status["cost_unknown_reasons"] == {"tokens_not_reported": 1}
+
+
+@pytest.mark.parametrize("run_id,step_id", [(None, "gui:new-session:1"), (None, "planning:propose:1")])
+def test_a_call_outside_a_run_that_says_0_tokens_keeps_its_estimate_too(tmp_path, run_id, step_id):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}])
+    made, model = real_guard(services), services.system.catalog.models["local_default"]
+    assert made.check(call(model, run_id=run_id, step_id=step_id), {}) is PROCEED
+    silent_record(services, step_id.rpartition(":")[0], step_id=step_id, tokens=0)
+    (status,) = services.usage.budgets()["status"]
+    assert status["cost_unknown_uncovered_records"] == 0 and status["used_estimated"] == pytest.approx(0.5096)
+    assert made.check(call(model, run_id=run_id, step_id=step_id[:-1] + "2"), {}) is PROCEED
+
+
+@pytest.mark.parametrize("error,charged", [
+    (AuthenticationError("no key"), False), (QuotaExceeded("spent"), False), (RateLimitExceeded("slow down"), False),
+    (ModelUnavailable("retired"), False), (ProviderRequestError("bad request"), False), (ProviderRefused("off"), False),
+    (ContextBudgetError("the prompt does not fit"), False), (ProviderUnavailable("the connection was lost"), True), (StructuredOutputError("not the schema"), True)])
+def test_a_call_the_provider_refused_costs_nothing_and_one_that_may_have_been_charged_keeps_its_estimate(tmp_path, error, charged):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}], ollama=Provider("ollama", [error] * 20))
+    price_fallback(services)
+    run = get(services.system, begin(services))
+    assert not events(run, "call_paused") and run["waiting_reason"] == "review"
+    assert services.system.gemini.models == ["cloud_fast"] and outstanding(services) == []
+    (status,) = services.usage.budgets()["status"]
+    assert (status["used_estimated"] > 0.4) is charged
+    assert status["cost_unknown_uncovered_records"] == 0 and status["cost_unknown_records"] >= 1
+
+
+def test_the_reservation_of_a_refused_call_never_answers_for_another_call_of_the_attempt(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}])
+    (run_id,) = fresh_runs(services, 1)
+    silent_record(services, run_id)                                          # nobody knows what this one cost
+    yes = approved(breaches=("month||" + services.usage.budgets()["status"][0]["period"] + "|USD|1000|past_cost_unknown|1",),
+                   model_id="local_default")
+    held, state = real_call(services, run_id)
+    assert real_guard(services).check(held, {**state, "events": [yes]}) is PROCEED
+    silent_record(services, run_id, error_type="AuthenticationError")
+    (status,) = services.usage.budgets()["status"]
+    assert status["cost_unknown_uncovered_records"] == 1 and status["used_exact"] == 0
+
+
+@pytest.mark.parametrize("status,refused", [(400, True), (401, True), (403, True), (404, True), (429, True),
+                                            (408, False), (500, False), (503, False), (None, False)])
+def test_the_openai_adapter_tells_a_refusal_from_a_failure_nobody_knows_the_cost_of(tmp_path, status, refused):
+    class Failure(Exception):
+        status_code = status
+
+    def parse(**_):
+        raise Failure("no")
+    settings = Settings(_env_file=None, data_dir=tmp_path, openai_enabled=True, openai_api_key="")
+    for client, expected in ((SimpleNamespace(responses=SimpleNamespace(parse=parse)), refused), (None, True)):   # and with no key
+        with pytest.raises(ProviderUnavailable) as raised:
+            OpenAIAdapter(settings, client=client).generate_structured(spec=PAID, prompt="x", output_schema=ContentOutput)
+        assert (type(raised.value) is ProviderRefused) is expected
+
+
+def answer_of(status: int, text: str) -> httpx.Response:
+    if status == 200:                        # an answer the SDK cannot read, for example from a proxy in between
+        return httpx.Response(200, text=text)
+    return httpx.Response(status, json={"error": {"code": status, "message": text}})
+
+
+@pytest.mark.parametrize("provider", ["gemini", "openai"])
+@pytest.mark.parametrize("answers,refused", [
+    ([(429, "slow down")], True), ([(401, "bad key")], True), ([(429, "slow down"), (401, "bad key")], True),
+    ([(500, "broken"), (429, "slow down")], False), ([(503, "broken"), (401, "bad key")], False),
+    ([httpx.ReadTimeout("late"), (429, "slow down")], False),
+    ([(500, "Internal error. Request 7f3a-4291")], False), ([(503, "could not check the quota")], False),
+    ([(500, "shard 403")], False), ([(408, "Request 4291 timed out")], False), ([(200, "about a quota")], False)])
+def test_a_call_the_sdk_repeated_is_refused_only_when_every_try_was(tmp_path, monkeypatch, provider, answers, refused):
+    sent: list[str] = []
+    script = answers
+
+    def handle(_transport, request):
+        answer = script[min(len(sent), len(script) - 1)]
+        sent.append(request.url.path)
+        if isinstance(answer, Exception):
+            raise answer
+        response = answer_of(*answer)
+        response.request = request
+        return response
+    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", handle)
+    monkeypatch.setattr(time, "sleep", lambda _seconds: None)
+    monkeypatch.setattr(model_checks, "_gemini", dict(model_checks._gemini))
+    settings = Settings(_env_file=None, local_dir=tmp_path, gemini_api_key="synthetic", openai_enabled=True, openai_api_key="synthetic")
+    adapter = {"gemini": GeminiAdapter, "openai": OpenAIAdapter}[provider](settings)
+    for script, expected in ((answers, refused), ([(401, "bad key")], True)):      # the count starts again with each call
+        sent.clear()
+        with pytest.raises(Exception) as raised:
+            adapter.generate_structured(spec=PAID, prompt="x", output_schema=ContentOutput)
+        assert (type(raised.value).__name__ in _REFUSED_ERRORS) is expected
+        assert expected or type(raised.value) is ProviderUnavailable
+        if script[0] == (500, "broken"):
+            assert len(sent) > 1             # the SDK still repeats a failure that may pass
+
+
+def test_an_open_reservation_does_not_hide_an_earlier_unknown_call_of_the_same_attempt(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}])
+    first, second = fresh_runs(services, 2)
+    silent_record(services, first)                                           # its first model had no reservation
+    (before,) = services.usage.budgets()["status"]
+    yes = approved(breaches=(f"month||{before['period']}|USD|1000|past_cost_unknown|1",), ordinal=2, model_id="other")
+    held, state = real_call(services, first)
+    assert real_guard(services).check(held, {**state, "events": [yes]}) is PROCEED          # its fallback is being answered
+    (booked,) = reservations(services)["reserved"]
+    with services.tasks.store.db.connect() as conn:
+        (record_id,) = conn.execute("SELECT id FROM telemetry").fetchone()
+    for moment in (None, booked["created_at"]):                              # also when both carry the same time
+        if moment is not None:
+            moved(services, "telemetry", "created_at", "id", record_id, moment)
+        assert services.usage.budgets()["status"][0]["cost_unknown_uncovered_records"] == 1
+        assert isinstance(real_guard(services).check(*real_call(services, second)), Pause)
+
+
+@pytest.mark.parametrize("provider", ["external", "human", "fake"])
+def test_an_answer_nobody_charged_for_is_not_a_paid_call(tmp_path, provider):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}])
+    first, second = fresh_runs(services, 2)
+    silent_record(services, first, provider=provider, model="fixture" if provider == "fake" else "another app",
+                  tokens=10 if provider == "fake" else None)          # Mock mode says tokens, and nobody was called
+    (status,) = services.usage.budgets()["status"]
+    assert status["cost_unknown_records"] == 1 and status["cost_unknown_uncovered_records"] == 0
+    assert real_guard(services).check(*real_call(services, second)) is PROCEED
+
+
+def test_a_model_is_free_only_while_every_entry_of_the_catalog_says_so(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}], card=None)
+    (run_id,) = fresh_runs(services, 1)
+    free = services.system.catalog.models["local_default"]
+    silent_record(services, run_id, model=free.model)
+    count = lambda: services.usage.budgets()["status"][0]["cost_unknown_uncovered_records"]      # noqa: E731
+    assert count() == 0
+    services.system.catalog.models["same_name"] = dataclasses.replace(free, id="same_name", pricing=CARD)
+    assert count() == 1
+    services.system.catalog.models["same_name"] = dataclasses.replace(free, id="same_name", pricing=None)
+    assert count() == 1
+    del services.system.catalog.models["same_name"]
+    silent_record(services, run_id, model="a name the catalog does not have")
+    assert count() == 1
+
+
+def test_a_planning_draft_that_reports_no_tokens_ends_its_reservation_and_keeps_it_as_used(tmp_path):
+    from multiagent.planning.model import _USAGE_ID
+    services = world(tmp_path, [MONTH])
+    made = real_guard(services)
+    model = services.system.catalog.models["local_default"]
+    assert made.check(call(model, run_id=None, step_id=f"{_USAGE_ID}:1"), {}) is PROCEED
+    silent_record(services, _USAGE_ID, step_id=f"{_USAGE_ID}:1")
+    (status,) = services.usage.budgets()["status"]
+    assert outstanding(services) == [] and status["used_exact"] == pytest.approx(0.5096)
+    assert status["cost_unknown_uncovered_records"] == 0
+
+
+def test_a_call_already_recorded_whose_reservation_is_still_open_is_counted_once_and_holds_nobody(tmp_path, monkeypatch):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}])
+    first, second = fresh_runs(services, 2)
+    made, settle, seen = real_guard(services), services.usage._settle_call, []
+    assert made.check(*real_call(services, first)) is PROCEED
+    booked = datetime.now(timezone.utc)
+    while datetime.now(timezone.utc) == booked:                       # the call takes longer than one step of the clock
+        pass
+
+    def between(*args, **kwargs):          # another job is checked after the record and before the reservation ends
+        seen.append((services.usage.budgets()["status"][0]["used_exact"], made.check(*real_call(services, second))))
+        return settle(*args, **kwargs)
+    monkeypatch.setattr(services.usage, "_settle_call", between)
+    silent_record(services, first)
+    assert seen == [(0.0, PROCEED)]                                   # the open reservation already counts apart
+    monkeypatch.undo()
+    assert services.usage.budgets()["status"][0]["used_exact"] == pytest.approx(0.5096)
+
+
+def moved(services, table: str, column: str, where: str, value: Any, moment: str) -> None:
+    with services.tasks.store.db.connect() as conn:
+        conn.execute(f"UPDATE {table} SET {column} = ? WHERE {where} = ?", (moment, value))
+        conn.commit()
+
+
+def test_the_estimate_kept_for_a_call_of_last_month_is_not_the_one_of_this_month(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 100}])
+    (run_id,) = fresh_runs(services, 1)
+    made = real_guard(services)
+    before, now = real_call(services, run_id)[0].with_fields(estimated_input_tokens=40_000), real_call(services, run_id)[0]
+    state = services.system.store.get_run(run_id)
+    last_month = (datetime.fromisoformat(services.usage.budgets()["month"]["since"]) - timedelta(minutes=5)).isoformat()
+    assert made.check(before, state) is PROCEED
+    silent_record(services, run_id)
+    with services.tasks.store.db.connect() as conn:
+        (record_id,) = conn.execute("SELECT id FROM telemetry").fetchone()
+    moved(services, "telemetry", "created_at", "id", record_id, last_month)
+    moved(services, "team_events", "created_at", "type", SETTLED_EVENT, last_month)
+    assert made.check(now, state) is PROCEED
+    silent_record(services, run_id)
+    assert services.usage.budgets()["status"][0]["used_exact"] == pytest.approx(0.5096)
+
+
+def test_two_calls_of_one_attempt_keep_the_largest_estimate_first(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 100}])
+    (run_id,) = fresh_runs(services, 1)
+    made, state = real_guard(services), services.system.store.get_run(run_id)
+    small = real_call(services, run_id)[0]
+    for held in (small, small.with_fields(estimated_input_tokens=40_000, ordinal=2)):
+        assert made.check(held, state) is PROCEED
+        silent_record(services, run_id)
+    with services.tasks.store.db.connect() as conn:
+        conn.execute("DELETE FROM telemetry WHERE id = (SELECT MIN(id) FROM telemetry)")
+        conn.commit()
+    (status,) = services.usage.budgets()["status"]
+    assert status["used_exact"] == pytest.approx(4.4096) and status["used_estimated"] == pytest.approx(4.4096)
+
+
+def test_a_reservation_ended_before_this_release_also_answers_for_its_call(tmp_path):
+    services = world(tmp_path, [MONTH])
+    (run_id,) = fresh_runs(services, 1)
+    assert real_guard(services).check(*real_call(services, run_id)) is PROCEED
+    silent_record(services, run_id)
+    with services.tasks.store.db.connect() as conn:                   # the event as earlier versions wrote it
+        conn.execute("UPDATE team_events SET payload_json = ? WHERE type = ?",
+                     (json.dumps({"run_id": run_id, "reason": "recorded"}), SETTLED_EVENT))
+        conn.commit()
+    (status,) = services.usage.budgets()["status"]
+    assert status["used_exact"] == pytest.approx(0.5096) and status["cost_unknown_uncovered_records"] == 0
+
+
+def test_a_cancelled_reservation_never_answers_for_an_unknown_call(tmp_path):
+    services = world(tmp_path, [MONTH])
+    (run_id,) = fresh_runs(services, 1)
+    assert real_guard(services).check(*real_call(services, run_id)) is PROCEED
+    assert services.usage.settle(outstanding(services)[0])
+    silent_record(services, run_id)
+    (status,) = services.usage.budgets()["status"]
+    assert status["used_exact"] == 0 and status["cost_unknown_uncovered_records"] == 1
+
+
+def test_a_budget_turned_to_warn_shows_only_the_known_cost_also_beside_a_cut_one(tmp_path):
+    services = world(tmp_path, [MONTH, {**MONTH, "id": "other", "amount": 1000}])
+    (run_id,) = fresh_runs(services, 1)
+    assert real_guard(services).check(*real_call(services, run_id)) is PROCEED
+    silent_record(services, run_id)
+    services.settings.usage_budgets = [UsageBudget(**{**MONTH, "mode": "warn"}), UsageBudget(**{**MONTH, "id": "other", "amount": 1000})]
+    used = {item["budget_id"]: (item["used_exact"], item["used_estimated"]) for item in services.usage.budgets()["status"]}
+    assert used["month"] == (0.0, 0.0) and used["other"] == (pytest.approx(0.5096), pytest.approx(0.5096))
+
+
+def test_the_kept_estimates_are_read_only_when_a_cut_budget_has_a_call_without_tokens(tmp_path, monkeypatch):
+    services = world(tmp_path, [MONTH])
+    (run_id,) = fresh_runs(services, 1)
+    monkeypatch.setattr(services.usage, "_kept_estimates", lambda *a, **k: pytest.fail("nothing to look up"))
+    assert real_guard(services).check(*real_call(services, run_id)) is PROCEED
+    record_usage(services, run_id)
+    assert services.usage.budgets()["status"][0]["used_exact"] == pytest.approx(0.015)
+
+
+def test_the_row_of_a_run_says_which_of_its_own_calls_have_an_unknown_cost(tmp_path):
+    services = world(tmp_path, [{**MONTH, "amount": 1000}])
+    first, second = fresh_runs(services, 2)
+    silent_record(services, first)
+    silent_record(services, second, attempt=2)
+    (status,) = services.usage.budgets(run_id=second)["status"]
+    assert status["cost_unknown_uncovered_records"] == 2
+    assert status["own_unknown_calls"] == [{"step_id": "create", "attempt": 2, "records": 1}]
+    assert "own_unknown_calls" not in services.usage.budgets()["status"][0]
 
 
 def test_the_real_usage_of_the_first_call_replaces_its_reservation(tmp_path):

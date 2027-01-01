@@ -44,7 +44,9 @@ export function saveBody(form, observedAt = new Date().toISOString()) {
   }
   return result;
 }
-export const reasonText = (reason) => t("ext.apps.recipe.reason." + reason);
+// A budget that stops the draft says the same as in every other place with no run behind the call (USO-T22).
+const SHARED_REASONS = ["budget_cut", "budget_unknown_cost"];
+export const reasonText = (reason) => t((SHARED_REASONS.includes(reason) ? "common.error." : "ext.apps.recipe.reason.") + reason);
 export const reviews = (row) => (row.flag_reviews || []).map((item) => ({
   ...item, warning: item.may_skip_confirmations ? t("ext.apps.recipe.review_warning") : "",
 }));

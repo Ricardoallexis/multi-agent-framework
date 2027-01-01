@@ -57,6 +57,24 @@ class AcpEmptyBody(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
 
+_BREACH_FIELDS = ("budget_id", "scope", "provider", "project", "reason", "currency", "amount", "projected", "estimated",
+                  "unknown_count")
+
+
+def _budget_breaches(request: Any, view: dict[str, Any]) -> list[dict[str, Any]]:
+    """Every reason of a budget pause with only what the page says of it (USO-T22): never what identifies an approval.
+
+    A project budget of the project of this run carries the title of the project, not its name or id.
+    """
+    breaches = request.get("breaches") if isinstance(request, dict) else None
+    told = [{name: breach.get(name) for name in _BREACH_FIELDS}
+            for breach in (breaches if isinstance(breaches, list) else []) if isinstance(breach, dict)]
+    for breach in told:
+        if breach["project"] and breach["project"] in (view["project_name"], view["project_id"]):
+            breach["project"] = view["project_title"] or breach["project"]
+    return told
+
+
 def _input_correction(run: dict[str, Any], view: dict[str, Any], declarations: list[dict[str, Any]]) -> bool:
     index = int(run.get("current_step") or 0)
     if not 0 <= index < len(view["steps"]):
@@ -250,6 +268,8 @@ def build_thread(services: Any, run: dict[str, Any], *, after: int = 0) -> dict[
             entry = {"kind": "waiting", "text": payload.get("message") or f"Waiting: {reason}",
                      "reason": reason, "step_id": step_id, "step_title": step_titles.get(step_id),
                      "attempt": payload.get("attempt"), "decision": None}
+            if reason == "budget_cut_approval":
+                entry["budget_breaches"] = _budget_breaches(payload.get("request"), view)
             if reason == "function_failure":
                 sensitive = _is_sensitive_run(run)
                 entry.update(code=payload.get("code"), detail="" if sensitive else payload.get("detail") or "")

@@ -1830,6 +1830,7 @@ const FALLBACK_REASONS = {
   cloud_confirmation_required: "new_session.fallback_cloud_confirmation",
   limit_reached: "new_session.fallback_limit",
   budget_cut: "new_session.fallback_budget",
+  budget_unknown_cost: "new_session.fallback_budget_unknown",
   invalid_output: "new_session.fallback_invalid_output",
   no_match: "new_session.fallback_no_match",
 };

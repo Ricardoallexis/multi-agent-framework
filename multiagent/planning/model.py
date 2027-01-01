@@ -13,7 +13,7 @@ from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
-from ..budget_cut import policy_from_settings
+from ..budget_cut import held_outside_a_run, policy_from_settings
 from ..call_guards import SCOPE_RUN_STEP, CallContext, GuardEnvironment, Pause, Stop, build_call_guards
 from ..contracts import ModelTier, TaskRequirements
 from ..document_trust import FIXED_CLAUSE, Provenance, wrap_untrusted
@@ -21,9 +21,9 @@ from ..model_router import ModelBinding
 from ..observability import TokenUsageRecord, estimate_call_cost
 from ..services.errors import INVALID_REQUEST, ServiceError
 from ..services.gui_settings import draft_model_in_use
+from ..services.usage import PLANNING_USAGE_ID as _USAGE_ID
 
 _MOCK_LOCK = threading.Lock()
-_USAGE_ID = "planning:propose"
 
 
 class PlanningOutput(BaseModel):
@@ -87,7 +87,7 @@ def propose(services: Any, request: Mapping[str, Any], confirm_cloud: bool) -> M
     outgoing = [prompt]
     guards = build_call_guards(GuardEnvironment(
         scope=SCOPE_RUN_STEP, catalog=system.catalog, egress={"action": settings.egress_default},
-        budgets=policy_from_settings(settings, services.usage), emit=lambda *_: None,
+        budgets=None if system.engine.router.dry_run else policy_from_settings(settings, services.usage), emit=lambda *_: None,
         secret_approvals=services.user_approvals, secret_approval_id=request.get("approval_id")))
 
     def before_call(call: CallContext) -> None:
@@ -105,6 +105,9 @@ def propose(services: Any, request: Mapping[str, Any], confirm_cloud: bool) -> M
                 raise ServiceError(INVALID_REQUEST, "Secret review required", status=409,
                                    details={"reason": "secret_review_required",
                                             "approval_id": verdict.request["approval_id"]})
+            if isinstance(verdict, Pause) and verdict.guard == "budget":
+                reason, message = held_outside_a_run(verdict)
+                raise ServiceError(INVALID_REQUEST, message, status=422, details={"reason": reason})
             raise _error(getattr(verdict, "message", None) or "Model call refused by policy")
 
     def record_attempt(event: dict[str, Any]) -> None:

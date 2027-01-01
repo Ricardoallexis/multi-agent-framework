@@ -434,6 +434,8 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 ### Fixed
 
+- USO-T22: A budget set to «Cut» no longer lets a paid call through while the cost of earlier calls is not known: the job waits for you, and its page tells every reason (over the amount, a price that is not known, earlier calls with no known cost) and that your approval covers only that call. In a new chat or a draft, where nothing can wait, the message says whether a higher amount helps or only «Warn» does. A call that ended without reporting its tokens keeps counting with its estimated cost. A call that the provider refused, for example with a wrong key, counts as nothing. In Mock mode no budget holds a chat or a draft.
+- USO-T22: Setting a project folder back to «Read only» is for new jobs. The page now says how many jobs already running there may keep editing until they finish or you stop them, with links to some of their chats, and the note you accept for «Can edit» says so too.
 - UX-T46: The names of the added pages, such as Apps, Offices and Project, follow the language without a reload. An extension can give its name as a function; a fixed text still works.
 - UX-T46: A recipe names the cloud model that would get the text and says in words why nothing was drafted. When the page gets no answer about an open setup window five times in a row, it stops asking, says how to check again and frees the buttons.
 - UX-T46: Importing into another office starts clean instead of keeping the file and the card of the previous one. In the office assistants, your yes to a remote model is for one text: if you change it, or add the code of the office, you are asked again.

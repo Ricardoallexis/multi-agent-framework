@@ -799,7 +799,7 @@ export default {
     "hint": "Aquí trabaja una app (solo lee si no permites editar); Coordinador y Sesión única solo agrupan la charla.",
     "more": [
       "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
-      "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
+      "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación aquí. Puedes volver atrás cuando quieras; un trabajo ya en marcha puede seguir editando hasta que termine o lo detengas.",
       "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
       "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
     ]
@@ -809,7 +809,7 @@ export default {
     "hint": "Aquí trabaja una app (solo lee si no permites editar); una oficina y Sesión única solo agrupan la charla.",
     "more": [
       "La lista muestra las carpetas que ya elegiste; «+ Elegir carpeta…» abre la ventana de carpetas de este equipo, así que aquí no se escribe ninguna ruta.",
-      "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación en esta pantalla y puedes volver atrás cuando quieras.",
+      "«Solo lectura» deja que los agentes lean la carpeta; «Puede editar» necesita tu confirmación aquí. Puedes volver atrás cuando quieras; un trabajo ya en marcha puede seguir editando hasta que termine o lo detengas.",
       "Los avisos explican los riesgos de una carpeta amplia, sincronizada, sin historial o del framework; nunca bloquean tu elección.",
       "Quitar solo saca la carpeta de esta lista y nunca toca sus archivos."
     ]
