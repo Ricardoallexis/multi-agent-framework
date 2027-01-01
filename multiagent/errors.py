@@ -29,6 +29,10 @@ class QuotaExceeded(MultiAgentError):
         self.retry_at = retry_at
 
 
+class LimitAfterFailure(QuotaExceeded):
+    """The limit answered a repeated try of a call whose earlier try failed, so that one may have been charged."""
+
+
 class RateLimitExceeded(MultiAgentError):
     def __init__(self, message: str, *, retry_at: datetime | None = None):
         super().__init__(message)

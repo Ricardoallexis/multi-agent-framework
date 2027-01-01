@@ -53,9 +53,11 @@ class ProviderTries(threading.local):
 
     sent = 0
     refused = 0
+    last_refused = False
 
     def start(self) -> None:
         self.sent = self.refused = 0
+        self.last_refused = False
 
     def hooks(self) -> dict[str, list[Any]]:
         """The ``event_hooks`` of the ``httpx.Client`` of the SDK."""
@@ -63,9 +65,12 @@ class ProviderTries(threading.local):
 
     def _request(self, _request: Any) -> None:
         self.sent += 1
+        self.last_refused = False
 
     def _response(self, response: Any) -> None:
-        self.refused += is_refusal(response.status_code)
+        self.last_refused = is_refusal(response.status_code)
+        # A redirect generates nothing either: what counts is the answer of the address it leads to.
+        self.refused += self.last_refused or response.has_redirect_location
 
     @property
     def all_refused(self) -> bool:

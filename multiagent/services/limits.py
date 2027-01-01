@@ -10,7 +10,7 @@ from .quota_groups import app_limit, row_windows
 
 LIMIT_REASONS = frozenset({"limit_reached", "quota_paused", "quota_below_pause_floor",
                            "quota_below_launch_floor"})
-LIMIT_ERRORS = frozenset({"QuotaExceeded", "RateLimitExceeded"})
+LIMIT_ERRORS = frozenset({"LimitAfterFailure", "QuotaExceeded", "RateLimitExceeded"})
 APP_OF = {"claude_cli": "claude", "codex_cli": "codex", "copilot_cli": "copilot",
           "antigravity_cli": "antigravity"}
 

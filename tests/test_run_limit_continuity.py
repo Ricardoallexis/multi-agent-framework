@@ -286,13 +286,16 @@ def test_a_cut_flag_with_a_review_wait_still_offers_changes_when_the_run_limits_
 
 def test_an_attempt_a_guard_stopped_before_the_call_is_not_the_providers_answer():
     from multiagent.call_guards import cut_by_run_limits
+    from multiagent.services.limits import LIMIT_ERRORS
 
     def attempt(error_type, **extra):
         return {"event_type": "model_attempt", "payload": {"error_type": error_type, **extra}}
 
     preflight = attempt("BudgetExceeded", stage="preflight", provider_invoked=False)
     cut = {"error": "max_llm_calls reached"}
-    assert cut_by_run_limits({**cut, "events": [attempt("QuotaExceeded", provider_invoked=True), preflight]}) is False
+    assert "LimitAfterFailure" in LIMIT_ERRORS                               # the limit came after an earlier try failed
+    for error in LIMIT_ERRORS:
+        assert cut_by_run_limits({**cut, "events": [attempt(error, provider_invoked=True), preflight]}) is False
     assert cut_by_run_limits({**cut, "events": [preflight]}) is True
     assert cut_by_run_limits({**cut, "events": []}) is True
 

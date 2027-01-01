@@ -310,9 +310,9 @@ def cut_by_run_limits(run: Mapping[str, Any]) -> bool:
     """Whether the cut of an exhausted run came from the run's own call or time limits (LIM-T01).
 
     Those are automatic limits, so the person may still ask for a correction. A cut by the provider's quota (the last
-    model attempt that reached the provider failed with ``QuotaExceeded`` or ``RateLimitExceeded``) or by any other guard
+    model attempt that reached the provider failed with an error that says so) or by any other guard
     is not. An attempt a guard stopped before the call (``provider_invoked`` false, ``stage`` ``preflight``) says nothing
-    about the provider and is skipped. The two error names are those of ``services.limits.LIMIT_ERRORS``, written here
+    about the provider and is skipped. The error names are those of ``services.limits.LIMIT_ERRORS``, written here
     because the engine does not import services. One criterion for ``RunService.changes`` and for the actions the
     thread offers."""
     if not str(run.get("error") or "").startswith(("max_llm_calls reached", "max_run_seconds reached")):
@@ -320,7 +320,7 @@ def cut_by_run_limits(run: Mapping[str, Any]) -> bool:
     attempts = [payload for event in run.get("events") or [] if event.get("event_type") == "model_attempt"
                 for payload in [event.get("payload") or {}]
                 if payload.get("provider_invoked") is not False and payload.get("stage") != "preflight"]
-    return not (attempts and attempts[-1].get("error_type") in ("QuotaExceeded", "RateLimitExceeded"))
+    return not (attempts and attempts[-1].get("error_type") in ("LimitAfterFailure", "QuotaExceeded", "RateLimitExceeded"))
 
 
 def profile_dispatches_since_correction(events: Iterable[Mapping[str, Any]] | None, profile_id: str | None) -> int:

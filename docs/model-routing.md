@@ -164,7 +164,7 @@ A plan is not proof: the executor application may use another model than request
 
 ## When a limit is reached: new message or long task
 
-A limit (`QuotaExceeded` or `RateLimitExceeded`) is handled by the kind of entry, not by the provider:
+A limit (`QuotaExceeded`, its kind `LimitAfterFailure`, or `RateLimitExceeded`) is handled by the kind of entry, not by the provider:
 
 | Entry | Class | With a limit |
 | --- | --- | --- |

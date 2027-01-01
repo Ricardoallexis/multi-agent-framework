@@ -50,8 +50,8 @@ from multiagent.adapters.gemini import GeminiAdapter
 from multiagent.adapters.openai_cloud import OpenAIAdapter
 from multiagent.contracts import ContentOutput, RunStatus, SocialPostRequest, WaitingReason
 from multiagent.errors import (
-    AuthenticationError, ContextBudgetError, InvalidStateTransition, ModelUnavailable, ProviderRefused, ProviderRequestError,
-    ProviderUnavailable, QuotaExceeded, RateLimitExceeded, StructuredOutputError,
+    AuthenticationError, ContextBudgetError, InvalidStateTransition, LimitAfterFailure, ModelUnavailable, ProviderRefused,
+    ProviderRequestError, ProviderUnavailable, QuotaExceeded, RateLimitExceeded, StructuredOutputError,
 )
 from multiagent.gui.threads_api import build_thread
 from multiagent.gui.token import ensure_token
@@ -1318,7 +1318,7 @@ def test_a_call_outside_a_run_that_says_0_tokens_keeps_its_estimate_too(tmp_path
 @pytest.mark.parametrize("error,charged", [
     (AuthenticationError("no key"), False), (QuotaExceeded("spent"), False), (RateLimitExceeded("slow down"), False),
     (ModelUnavailable("retired"), False), (ProviderRequestError("bad request"), False), (ProviderRefused("off"), False),
-    (ContextBudgetError("the prompt does not fit"), False), (ProviderUnavailable("the connection was lost"), True), (StructuredOutputError("not the schema"), True)])
+    (ContextBudgetError("the prompt does not fit"), False), (LimitAfterFailure("spent"), True), (ProviderUnavailable("the connection was lost"), True), (StructuredOutputError("not the schema"), True)])
 def test_a_call_the_provider_refused_costs_nothing_and_one_that_may_have_been_charged_keeps_its_estimate(tmp_path, error, charged):
     services = world(tmp_path, [{**MONTH, "amount": 1000}], ollama=Provider("ollama", [error] * 20))
     price_fallback(services)
@@ -1361,12 +1361,14 @@ def test_the_openai_adapter_tells_a_refusal_from_a_failure_nobody_knows_the_cost
 def answer_of(status: int, text: str) -> httpx.Response:
     if status == 200:                        # an answer the SDK cannot read, for example from a proxy in between
         return httpx.Response(200, text=text)
-    return httpx.Response(status, json={"error": {"code": status, "message": text}})
+    headers = {"location": "https://gateway.invalid/v1"} if status == 308 else {"retry-after": "7"} if status == 429 else {}
+    return httpx.Response(status, json={"error": {"code": status, "message": text}}, headers=headers)
 
 
 @pytest.mark.parametrize("provider", ["gemini", "openai"])
 @pytest.mark.parametrize("answers,refused", [
     ([(429, "slow down")], True), ([(401, "bad key")], True), ([(429, "slow down"), (401, "bad key")], True),
+    ([(308, "moved"), (401, "bad key")], True), ([(308, "moved"), (500, "broken"), (401, "bad key")], False),
     ([(500, "broken"), (429, "slow down")], False), ([(503, "broken"), (401, "bad key")], False),
     ([httpx.ReadTimeout("late"), (429, "slow down")], False),
     ([(500, "Internal error. Request 7f3a-4291")], False), ([(503, "could not check the quota")], False),
@@ -1393,7 +1395,10 @@ def test_a_call_the_sdk_repeated_is_refused_only_when_every_try_was(tmp_path, mo
         with pytest.raises(Exception) as raised:
             adapter.generate_structured(spec=PAID, prompt="x", output_schema=ContentOutput)
         assert (type(raised.value).__name__ in _REFUSED_ERRORS) is expected
-        assert expected or type(raised.value) is ProviderUnavailable
+        # A limit is still told as a limit, with its reset, but not one that is only read in the words of another failure.
+        limit = provider == "gemini" and len(script) > 1 and script[-1][0] == 429 and len(sent) > 1
+        assert expected or type(raised.value) is (LimitAfterFailure if limit else ProviderUnavailable)
+        assert not limit or raised.value.retry_at is not None
         if script[0] == (500, "broken"):
             assert len(sent) > 1             # the SDK still repeats a failure that may pass
 

@@ -13,6 +13,7 @@ from ..catalog import ModelSpec
 from ..config import Settings
 from ..errors import (
     AuthenticationError,
+    LimitAfterFailure,
     ModelUnavailable,
     ProviderRequestError,
     ProviderRefused,
@@ -183,8 +184,11 @@ class GeminiAdapter(LLMAdapter):
         except Exception as exc:
             error = _classify_gemini_error(exc)
             # The classes of a refusal say that the call cost nothing. They are read from the last answer, and partly from
-            # its words, so they stand only when every try was refused.
-            raise (error if self._tries.all_refused else ProviderUnavailable(str(error))) from None
+            # its words, so they stand only when every try was refused. A real limit is still told as a limit.
+            if not self._tries.all_refused:
+                limit = self._tries.last_refused and isinstance(error, QuotaExceeded)
+                error = LimitAfterFailure(str(error), retry_at=error.retry_at) if limit else ProviderUnavailable(str(error))
+            raise error from None
         record_gemini_verification("verified", at=datetime.now(timezone.utc))
         latency_ms = int((time.perf_counter() - started) * 1000)
         text = getattr(interaction, "output_text", "") or ""
