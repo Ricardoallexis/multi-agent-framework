@@ -486,7 +486,7 @@ advanced visualization items below remain planned.
 | S17.3 | ◐ Done: untrusted content quoting, detection, quarantine and review; telemetry stays local. Outgoing prompt screening is S5.E1: the secret gate is always on, and the personal-data policy is opt-in. | — |
 | S17.4 | ◐ Done: CI builds and installs the wheel in a clean environment on Ubuntu; no containers. | — |
 | S17.5 | ◐ Done: API reference and three runnable examples; no framework-equivalence page. | S4.C1 for the equivalences |
-| S17.6 | ◐ Done: numbered database migrations with upgrade tests; configuration, prompts, and workflows are not covered. | — |
+| S17.6 | ◐ Done: numbered database migrations with upgrade tests, applied whole or not at all after a copy of the database (ORQ-T81); configuration, prompts, and workflows are not covered. | — |
 | S17.7 | ◐ Done: most new files carry SPDX headers and CI checks versions; no release automation or governance review. | — |
 
 ## S18 · Long-term architecture (M2) ☐

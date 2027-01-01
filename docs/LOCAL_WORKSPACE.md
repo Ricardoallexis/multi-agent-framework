@@ -17,6 +17,16 @@ An editable checkout uses the ignored `.local/` directory by default:
 
 The entire directory is ignored by Git.
 
+When a new version of the program has to update a database already in use, it
+first saves a copy beside it, `multiagent.before-update-from-<version>.db`. If
+the update fails, the database stays as it was. To go back to the earlier
+version of the program, close it, move `multiagent.db` and any
+`multiagent.db-wal` and `multiagent.db-shm` to another folder, and rename the
+copy to `multiagent.db`. Each package with runs has its own database, in
+`bundles/<name>/` inside the same folder, and its own copy: do the same there.
+The copies hold the same private data. The program only replaces one when it
+updates again from that same version, and never deletes the others.
+
 A normal wheel installation defaults to `~/.multi-agent-framework/` instead.
 Read-only catalog, workflow, prompt, skill, and migration files come from the
 installed package. Neither mode writes runtime data to those resource files.

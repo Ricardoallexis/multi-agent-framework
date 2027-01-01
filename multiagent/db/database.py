@@ -4,8 +4,9 @@ import json
 import re
 import sqlite3
 import threading
+import time
 import weakref
-from contextlib import contextmanager
+from contextlib import closing, contextmanager, suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterator
@@ -55,6 +56,31 @@ _SAVEPOINT_TARGETS = {
                             ("SAVEPOINT", r"SAVEPOINT\s+"))
 }
 _ASCII_LOWER = str.maketrans("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz")
+
+
+def _use_wal(conn: sqlite3.Connection) -> None:
+    """Turn WAL on. In a new file SQLite refuses at once while another program writes, whatever the timeout says."""
+    deadline = time.monotonic() + _TX_TIMEOUT_SECONDS
+    while True:
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            return
+        except sqlite3.OperationalError as error:
+            if error.sqlite_errorcode != sqlite3.SQLITE_BUSY or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.01)
+
+
+def _statements(script: str) -> Iterator[str]:
+    """Split a script. ``executescript()`` would commit, and end the transaction of its caller."""
+    statement = ""
+    for part in re.split(r"(?<=;)", script):
+        statement += part
+        if sqlite3.complete_statement(statement):
+            yield statement
+            statement = ""
+    if statement.strip():
+        yield statement
 
 
 class _NotifyingConnection(sqlite3.Connection):
@@ -310,7 +336,7 @@ class Database:
             conn.row_factory = sqlite3.Row
             try:
                 conn.execute("PRAGMA foreign_keys=ON")
-                conn.execute("PRAGMA journal_mode=WAL")
+                _use_wal(conn)
                 conn.execute("PRAGMA synchronous=NORMAL")
             except BaseException:
                 conn.close()
@@ -375,27 +401,48 @@ class Database:
             lock.release()
 
     def migrate(self) -> list[str]:
-        applied: list[str] = []
+        """Apply the pending updates in one transaction: the database ends up to date, or exactly as it was.
+
+        A database that was already in use is copied first, beside itself."""
         with self.tx() as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL)")
             existing = {row[0] for row in conn.execute("SELECT version FROM schema_version")}
-            for path in sorted(self.settings.migrations_dir.glob("*.sql")):
-                prefix = path.stem.split("_", 1)[0]
-                if not prefix.isdigit():
-                    continue
-                version = int(prefix)
-                if version in existing:
-                    continue
-                script = path.read_text(encoding="utf-8")
-                # executescript performs an implicit commit; that is acceptable here because
-                # migrations are local, numbered, and applied once.
-                conn.executescript(script)
-                conn.execute(
-                    "INSERT INTO schema_version(version,name,applied_at) VALUES(?,?,?)",
-                    (version, path.name, utcnow()),
-                )
-                applied.append(path.name)
-        return applied
+            numbered = [(path.stem.split("_", 1)[0], path) for path in sorted(self.settings.migrations_dir.glob("*.sql"))]
+            pending = [(int(prefix), path) for prefix, path in numbered if prefix.isdigit() and int(prefix) not in existing]
+            copy = self._copy_before_update(max(existing)) if existing and pending else None
+            step = ""
+            try:
+                for version, path in pending:
+                    step = path.name
+                    for statement in _statements(path.read_text(encoding="utf-8")):
+                        conn.execute(statement)
+                    conn.execute(
+                        "INSERT INTO schema_version(version,name,applied_at) VALUES(?,?,?)",
+                        (version, path.name, utcnow()),
+                    )
+                step = "saving the changes"
+                conn.commit()  # here and not in tx(): a full disk is seen now, and the person must be told the same
+            except sqlite3.Error as error:
+                raise RuntimeError(f"The database could not be updated: {step} failed ({error}). Nothing was changed."
+                                   + (f" A copy from before the update is in {copy}" if copy else "")) from error
+        return [path.name for _, path in pending]
+
+    def _copy_before_update(self, version: int) -> Path:
+        """Save the database as it is now; a later update from the same version replaces the copy."""
+        copy = self.path.with_name(f"{self.path.stem}.before-update-from-{version}.db")
+        try:
+            # Never on top of the earlier copy: it may be damaged, and backup() waits for ever if another program has it locked.
+            for suffix in ("-journal", "-wal", "-shm", ""):
+                copy.with_name(copy.name + suffix).unlink(missing_ok=True)
+            with self.connect() as source, closing(sqlite3.connect(copy)) as target:
+                source.backup(target)
+        except (OSError, sqlite3.Error) as error:
+            with suppress(OSError):
+                copy.unlink(missing_ok=True)  # half a copy is no copy
+            raise RuntimeError(f"The database was not updated: its copy could not be saved in {copy} ({error}). Nothing was "
+                               "changed. If that file is already there, close the program that has it open, or move it to "
+                               "another folder, and start again.") from error
+        return copy
 
     def schema_version(self) -> int:
         with self.connect() as conn:
