@@ -665,6 +665,7 @@ def test_on_the_real_server_the_first_review_shows_and_is_followed_while_it_runs
       await waitServer((status) => status.review?.state === "running", "the reviewer runs");
       const seen = () => ({ line: line(root)?.textContent ?? null, stop: Boolean(buttonNamed(root, "Detener")), plan: Boolean(plan(root)),
         accept: byClass(root, "ns-accept-offer")?.textContent ?? "", error: byClass(root, "ns-review-error")?.textContent ?? null });
+      await waitPage(() => line(root) && !byClass(root, "ns-accept-offer")?.textContent.includes("aceptas"), "the review takes the place of the question");
       const sent = seen();
       const reads = authorReads();
       await advance(4000);
