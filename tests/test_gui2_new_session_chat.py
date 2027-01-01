@@ -237,7 +237,7 @@ def test_every_chat_control_is_covered_by_the_help_rules_and_its_topics_exist():
     for key in sorted(used):
         assert re.search(rf'topic="{re.escape(key)}"', chat_topics), key        # every topic that guides a control also draws its hint
     assert "data-help-exempt" not in chat                               # no control of the chat is exempt
-    assert "Por ahora abre el formulario" not in read_js("help-text.js")          # «Nueva sesión» no longer opens the form
+    assert "Por ahora abre el formulario" not in (STATIC_DIR / "i18n" / "es" / "shell.js").read_text(encoding="utf-8")     # «Nueva sesión» no longer opens the form
     assert "Launch" in " ".join(HELP["shell.new_session"]["more"])
 
 

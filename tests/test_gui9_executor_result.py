@@ -95,9 +95,9 @@ def test_tracking_names_the_state_in_plain_words_and_folds_the_raw_values(tmp_pa
 
 def _answer_and_card(source: str) -> tuple[str, str]:
     """The answer bubble's code and the tracking card's markup (GUI5-T39a)."""
-    # Another function of the file has an answer of its own: take the one that reads the result.
-    start = source.index("const answer = tracking.") + len("const answer = ")
-    answer = source[start:].split("return html`", 1)[0]
+    # Other functions of the file have an answer of their own, before or after: take the one that draws the bubble.
+    answers = (source[start.end():].split("return html`", 1)[0] for start in re.finditer("const answer = ", source))
+    answer = next(code for code in answers if code.startswith("tracking.") and 'className: "ns-executor-response"' in code)
     card = source.split('aria-label="Seguimiento de la app"', 1)[1].split("<${SessionBox}", 1)[0]
     return answer, card
 

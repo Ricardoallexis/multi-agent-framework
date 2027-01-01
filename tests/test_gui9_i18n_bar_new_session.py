@@ -57,13 +57,13 @@ def test_owned_dictionaries_have_paired_keys_and_no_english_help_duplicates():
 
 
 def test_translation_keys_cover_the_user_visible_t04_components():
-    shell = ui_text(JS / "shell.js")
-    new_session = ui_text(JS / "new-session.js")
+    shell, sidebar = ui_text(JS / "shell.js"), ui_text(JS / "sidebar-model.js")
+    new_session, starters = ui_text(JS / "new-session.js"), ui_text(JS / "new-session-model.js")
     create_run = ui_text(JS / "create-run.js")
     model_picker = ui_text(JS / "model-picker.js")
 
-    assert "Menú" in shell and "Sin asignar" in shell
-    assert "¿Qué quieres hacer?" in new_session and "Usar un flujo guiado" in new_session
+    assert "Menú" in shell and "Sin asignar" in sidebar
+    assert "¿En qué te ayudo?" in new_session and "Usar un flujo guiado" in starters
     assert "Revisar y lanzar" in new_session and "Límite alcanzado" in new_session
     assert "Crear ejecución" in create_run and "Este campo es obligatorio" in create_run
     assert "Conecta un modelo" in model_picker and "Reintentar" in model_picker

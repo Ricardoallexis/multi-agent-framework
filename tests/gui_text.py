@@ -19,6 +19,8 @@ _TRANSLATION = re.compile(
     r'|\$\{t\("(?P<template_key>[^"]+)"\)\}'
     r'|t\("(?P<call_key>[^"]+)"\)'
 )
+_TEXT_CALL = re.compile(r'\bt\((?=((?:[^()]|\([^()]*\))*))')
+_KEY = re.compile(r'"(\w+(?:\.\w+)+)"')
 
 
 def _with_help_parts(path: Path, source: str) -> str:
@@ -59,18 +61,18 @@ def _dictionary_modules(static_dir: Path, lang: str) -> tuple[tuple[Path, str], 
     return tuple((path, _dictionary_source(path, lang)) for path in modules)
 
 
+def _text_keys(source: str) -> dict[str, None]:
+    """The keys inside the t(...) calls of this source, in order. Not any string: a help topic can have the name of a key."""
+    return dict.fromkeys(key for call in _TEXT_CALL.findall(source) for key in _KEY.findall(call))
+
+
 def _dictionaries(source: str, lang: str) -> list[tuple[Path, str]]:
     """Find dictionary modules used by this source, including future views and extensions."""
-    keys = set(re.findall(r'\bt\("([^"]+)"', source))
-    if not keys and "localizedHelp(" not in source:
+    keys = _text_keys(source)
+    if not keys:
         return []
-    found = []
-    for path, contents in _dictionary_modules(STATIC_DIR.resolve(), lang):
-        if any(f'"{key}"' in contents for key in keys) or (
-            "localizedHelp(" in source and '"help.' in contents
-        ):
-            found.append((path, contents))
-    return found
+    return [(path, contents) for path, contents in _dictionary_modules(STATIC_DIR.resolve(), lang)
+            if any(f'"{key}"' in contents for key in keys)]
 
 
 def _words(found: list[tuple[Path, str]]) -> dict[str, str]:
@@ -102,14 +104,9 @@ def _render_text(path: Path, lang: str, source: str) -> str:
         return json.dumps(value, ensure_ascii=False)
 
     rendered = _TRANSLATION.sub(replace, source)
-    # Preserve the old literal assertions in their source context, then append
-    # every dictionary string for text moved out of that source expression.
-    dictionary_text = "\n".join(
-        json.loads(value)
-        for _path, module in selected
-        for value in re.findall(r'"(?:\\.|[^"\\])*"', module)
-    )
-    return "\n".join((rendered, dictionary_text))
+    # A key with values or behind a condition stays in its call, and its text goes at the end. Nothing else of the
+    # dictionary: a text that the page no longer shows must not be found.
+    return "\n".join((rendered, *(words[key] for key in _text_keys(rendered) if key in words)))
 
 
 def ui_text(path: Path | str, lang: str = "es") -> str:

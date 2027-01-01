@@ -744,8 +744,12 @@ def test_status_is_never_colour_only_and_all_texts_are_spanish():
     # the words of the statuses are in the shared label map (GUI2-T11); the panel draws them with StatusChip, text next to the mark
     for label in ("Trabajando", "Ejecutando prueba", "Sin actividad", "Terminado", "Detenido", "Estado desconocido"):
         assert f'text: "{label}"' in labels, label
-    for label in ("Activos", "Terminados", "Esperando a una persona"):
+    for label in ("Activos", "Terminados"):
         assert label in text, label
+    # the key of this note is in a table, so its text is read from the dictionary
+    assert 'NOTES = { waiting_human: "subagents.waiting_human" }' in text and "text: t(NOTES[child.note])" in text
+    spanish = (STATIC_DIR / "i18n" / "es" / "subagents.js").read_text(encoding="utf-8")
+    assert '"subagents.waiting_human": "Esperando a una persona"' in spanish
     assert '<${StatusChip} status=${child.status} labels=${childLabels(child)} variant="inline" />' in panel
     chip = ui_text((JS / "ui" / "status-chip.js"))
     assert '<span class="status-text">${text}</span>' in chip and 'aria-hidden="true"' in chip   # the mark is decoration

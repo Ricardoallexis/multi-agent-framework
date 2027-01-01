@@ -51,7 +51,9 @@ def test_route_is_registered_linked_from_the_session_header_and_mounted_by_main(
     route, main, detail = read("route.js"), read("main.js"), read("session-detail.js")
     assert re.search(r'SECTION_IDS = \[[^\]]*"tree"', route)
     # GUI4-T14: the link is one of the shortcuts that session and thread share (thread-model.js decides, thread.js draws)
-    assert 'routeHref("tree", sessionId)' in read("thread-model.js") and "<${Shortcuts}" in detail and "Árbol de agentes" in detail
+    assert 'href: routeHref("tree", sessionId), label: "sessions.agent_tree"' in read("thread-model.js") and "<${Shortcuts}" in detail
+    assert "const label = (item) => t(item.label, item.data);" in read("thread.js") and "${label(tree)}</a>" in read("thread.js")
+    assert '"sessions.agent_tree": "Árbol de agentes"' in (STATIC_DIR / "i18n" / "es" / "sessions.js").read_text(encoding="utf-8")
     assert 'import { AgentTree } from "./agent-tree.js"' in main
     assert "<${AgentTree} key=${route.id" in main            # one tree per session: no state of another one is kept
     # the tree is a view of the session: the sidebar and the right panel keep treating it as that session

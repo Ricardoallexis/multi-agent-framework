@@ -21,9 +21,26 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 def test_ui_text_tracks_converted_and_unconverted_views():
     plain = JS / "route.js"
     assert ui_text(plain) == plain.read_text(encoding="utf-8")
-    assert "Sesiones" in ui_text(JS / "main.js")
-    assert "Sessions" in ui_text(JS / "main.js", lang="en")
-    assert "Las flechas cambian de resultado" in ui_text(JS / "command-palette.js")
+    assert 'label: "Sesiones"' in ui_text(JS / "main.js")
+    assert 'label: "Sessions"' in ui_text(JS / "main.js", lang="en")
+
+
+def test_ui_text_finds_only_the_texts_that_the_source_uses(tmp_path, monkeypatch):
+    import tests.gui_text as gui_text
+    texts = {"demo.plain": "Plain", "demo.values": "{count} left", "demo.one": "One", "demo.many": "Many",
+             "demo.by_mode": "By mode", "demo.topic": "Name of a topic", "demo.unused": "No longer shown"}
+    for lang in ("en", "es"):
+        (tmp_path / "i18n" / lang).mkdir(parents=True)
+        (tmp_path / "i18n" / lang / "demo.js").write_text(
+            "export default " + json.dumps(texts, indent=2) + ";\n", encoding="utf-8")
+    source = tmp_path / "view.js"
+    source.write_text('const a = t("demo.plain") + t("demo.values", { count: left(list) }) + t(modeKey("demo.by_mode"));\n'
+                      'const b = t(count === 1 ? "demo.one" : "demo.many");\n'
+                      'const c = helpFor("demo.topic");\n', encoding="utf-8")
+    monkeypatch.setattr(gui_text, "STATIC_DIR", tmp_path)
+    shown = gui_text.ui_text(source)
+    assert 'const a = "Plain" + t("demo.values", ' in shown
+    assert [text for text in texts.values() if text not in shown] == ["Name of a topic", "No longer shown"]
 
 
 @needs_node
@@ -140,9 +157,9 @@ def test_every_extension_entry_loads_its_dictionary_first():
 @needs_node
 def test_literal_translation_keys_exist_in_both_languages():
     keys = {key for langs in _dictionary_keys().values() for key in langs["en"]}
-    used = set()
+    used = set()                                                    # with values too: t("key") and t("key", { count })
     for path in [*JS.rglob("*.js"), *(STATIC_DIR / "extensions").rglob("*.js")]:
-        used.update(re.findall(r'\bt\("([a-z][a-z_]*(?:\.[a-z_]+)+)"\)', path.read_text(encoding="utf-8")))
+        used.update(re.findall(r'\bt\("([a-z][a-z_]*(?:\.[a-z_]+)+)"\s*[,)]', path.read_text(encoding="utf-8")))
     assert used <= keys, used - keys
 
 

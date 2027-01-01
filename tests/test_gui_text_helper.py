@@ -41,19 +41,17 @@ def test_ui_text_renders_forms_help_parts_and_caches_by_source(tmp_path, monkeyp
     )
     expected_suffix = (
         'const unknown = t("missing.key");\n\n'
-        'export const HELP = {\n  "topic": {"title": "Details"}\n};\n\n'
+        'export const HELP = {\n  "topic": {"title": "Details"}\n};\n'
     )
     expected_en = (
         expected_prefix
         + 'const view = `title="Help" Menu`;\nconst label = "Help";\n'
         + expected_suffix
-        + "shell.help\nHelp\nshell.menu\nMenu"
     )
     expected_es = (
         expected_prefix
         + 'const view = `title="Ayuda" Menú`;\nconst label = "Ayuda";\n'
         + expected_suffix
-        + "shell.help\nAyuda\nshell.menu\nMenú"
     )
 
     assert gui_text.ui_text(source_path, "en") == expected_en
@@ -69,7 +67,6 @@ def test_ui_text_renders_forms_help_parts_and_caches_by_source(tmp_path, monkeyp
     changed = gui_text.ui_text(source_path, "en")
     assert changed != expected_en
     assert '// changed\n\nexport const HELP = {\n  "topic"' in changed
-    assert changed.endswith("shell.help\nHelp\nshell.menu\nMenu")
 
     (tmp_path / "help-text-part.js").write_text(
         'export const HELP = {\n  "topic": {"title": "Updated"}\n};\n',
@@ -98,6 +95,6 @@ def test_dictionary_modules_are_read_once_per_language(tmp_path, monkeypatch):
         return original(path, lang)
 
     monkeypatch.setattr(gui_text, "_dictionary_source", counted)
-    assert gui_text.ui_text(first) == '"Ayuda"\ntest.key\nAyuda'
-    assert gui_text.ui_text(second) == '"Ayuda"\ntest.key\nAyuda'
+    assert gui_text.ui_text(first) == '"Ayuda"'
+    assert gui_text.ui_text(second) == '"Ayuda"'
     assert len(reads) == 2

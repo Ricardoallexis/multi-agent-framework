@@ -140,8 +140,13 @@ def test_list_rows_are_links_and_escape_goes_back():
 def test_live_indicator_is_announced_and_can_be_paused():
     detail = read("session-detail.js")
     assert re.search(r'role="status" aria-live="polite">\$\{followText\}', detail)
-    for text in ("En vivo", "Pausar seguimiento", "Reanudar seguimiento", "En pausa", "Reconectando"):
+    for text in ("Pausar seguimiento", "Reanudar seguimiento"):
         assert text in detail, text
+    # the keys of the states are in a table, so their texts are read from the dictionary
+    assert "const followText = t(FOLLOW_TEXT[followState])" in detail
+    spanish = (STATIC_DIR / "i18n" / "es" / "sessions.js").read_text(encoding="utf-8")
+    for state, text in (("live", "En vivo"), ("paused", "En pausa"), ("reconnecting", "Reconectando…")):
+        assert f'{state}: "sessions.follow_{state}"' in detail and f'"sessions.follow_{state}": "{text}"' in spanish, text
     css = (STATIC_DIR / "app.css").read_text(encoding="utf-8")
     assert "prefers-reduced-motion" in css
 
