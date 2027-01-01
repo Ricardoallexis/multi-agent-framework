@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """CI-T16: what the person chooses in a menu is never replaced by the app or the model the box starts with.
 
-Preact runs a ``useEffect`` a moment after its draw: the next frame in a browser, 100 ms later in Node. The box chose its first
+Preact runs a ``useEffect`` a moment after its draw: the next frame. The box chose its first
 app and model there, so a choice made between the draw that enables the rows and that moment was lost. The clicks below land in
 the same turn as that draw, before any timer, so the order does not depend on the machine's speed."""
 from __future__ import annotations

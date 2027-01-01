@@ -303,16 +303,18 @@ def test_while_it_waits_to_start_the_new_chat_names_the_chosen_app_and_its_bubbl
 def test_a_task_found_by_the_second_read_opens_its_chat_and_closes_the_old_wait(mode):
     out = apart(r"""
       onContext(() => reply(apart({ state: "paused", hold: { reason: "quota" } })));
-      let count = 0;
-      approving((body) => { api.routes["GET " + newPath(body)] = () => (++count === 1 ? refuse(404, "not_found") : taskOf(body)); return cutNow(); });
+      const readers = [];                  // who asks for the new task: the card that was cut, and then the chat it opens
+      approving((body) => { api.routes["GET " + newPath(body)] = () => (readers.push(location.hash === from ? "card" : "chat") === 1
+        ? refuse(404, "not_found") : taskOf(body)); return cutNow(); });
       const root = await open({ lang: "en", mode: "simple" });
       await written(root, { mode: __MODE__ });
       const from = location.hash;
       click(sendCard(root));
       await arrived(from);
+      await waitUntil(() => readers.includes("chat"), 5000, "the first read of the new chat");
       await pause(60);
-    """.replace("__MODE__", json.dumps(mode)), "{ reads: newReads(), posts: sent().length, waits: waits().length, links: linkPosts().length, right: location.hash.endsWith(sent()[0].body.launch_ref) }", CUTS)
-    assert out == {"reads": 2, "posts": 1, "waits": 1, "links": 1 if mode == "none" else 0, "right": True}
+    """.replace("__MODE__", json.dumps(mode)), "{ readers, posts: sent().length, waits: waits().length, links: linkPosts().length, right: location.hash.endsWith(sent()[0].body.launch_ref) }", CUTS)
+    assert out == {"readers": ["card", "card", "chat"], "posts": 1, "waits": 1, "links": 1 if mode == "none" else 0, "right": True}
 
 
 @pytest.mark.parametrize("mode", ["summary", "none"])
@@ -560,7 +562,7 @@ def test_on_the_real_server_a_dropped_connection_never_makes_the_app_work_twice(
       await waitPage(() => location.hash !== from, "the chat of the first send");
       const refs = [...new Set(launchPosts().map((call) => call.body.launch_ref))];
       release();
-      for (let tries = 0; tries < 1000 && (await serverStatus(cutId)).task.state !== "submitted"; tries += 1) await pause(20);
+      for (const end = performance.now() + 60000; performance.now() < end && (await serverStatus(cutId)).task.state !== "submitted";) await pause(20);
       const state = (await serverStatus(cutId)).task.state;
     """.replace("__LATE__", json.dumps(late)).replace("__MODE__", json.dumps(mode))
     try:

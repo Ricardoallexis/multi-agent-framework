@@ -456,27 +456,28 @@ def test_the_page_asks_again_only_while_the_quota_is_being_read():
     out = run_node(f"""
       const {{ readRenewing, RENEW_TRIES }} = await import({json.dumps((STATIC_DIR / "js" / "renewing-read.js").as_uri())});
       const wait = globalThis.setTimeout; globalThis.setTimeout = (run) => wait(run, 1);
-      const pause = () => new Promise((resolve) => wait(resolve, 120));
+      const pause = (ms) => new Promise((resolve) => wait(resolve, ms));
       let answers = [], asked = 0;
       globalThis.fetch = async () => {{
         asked += 1; const next = answers.length > 1 ? answers.shift() : answers[0];
         if (next === "down") throw new TypeError("network");
         return new Response(JSON.stringify(next), {{ status: 200, headers: {{ "Content-Type": "application/json" }} }});
       }};
-      const run = async (list, stopFirst = false) => {{
+      const run = async (list, expected, stopFirst = false) => {{
         answers = list; asked = 0; const got = [], failed = [];
         const stop = readRenewing("/gui/api/connections", "token", (data) => got.push(data.n), () => failed.push(1));
         if (stopFirst) stop();
-        await pause();
+        for (const end = performance.now() + 10000; asked < expected && performance.now() < end;) await pause(5);
+        await pause(120);                                             // and nothing more is asked
         const result = [got, failed.length, asked]; stop(); return result;
       }};
       console.log(JSON.stringify({{
-        once: await run([{{ n: 1 }}]),
-        until: await run([{{ n: 1, quota_renewing: true }}, {{ n: 2, quota_renewing: true }}, {{ n: 3 }}]),
-        first_down: await run(["down"]),
-        later_down: await run([{{ n: 1, quota_renewing: true }}, "down"]),
-        never_ends: (await run([{{ n: 1, quota_renewing: true }}]))[2] - RENEW_TRIES,
-        stopped: await run([{{ n: 1, quota_renewing: true }}], true) }}));
+        once: await run([{{ n: 1 }}], 1),
+        until: await run([{{ n: 1, quota_renewing: true }}, {{ n: 2, quota_renewing: true }}, {{ n: 3 }}], 3),
+        first_down: await run(["down"], 1),
+        later_down: await run([{{ n: 1, quota_renewing: true }}, "down"], 2),
+        never_ends: (await run([{{ n: 1, quota_renewing: true }}], RENEW_TRIES + 1))[2] - RENEW_TRIES,
+        stopped: await run([{{ n: 1, quota_renewing: true }}], 1, true) }}));
     """)
     assert out == {"once": [[1], 0, 1], "until": [[1, 2, 3], 0, 3], "first_down": [[], 1, 1], "later_down": [[1], 0, 2],
                    "never_ends": 1, "stopped": [[], 0, 1]}

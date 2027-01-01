@@ -630,7 +630,7 @@ def test_answers_sent_before_the_chat_is_ready_wait_for_it_and_go_once(end):
       if (end === "moved") { taskView = taskOf("submitted", 2); api.routes["GET " + STATUS_PATH] = () => reply(statusOf("submitted", SECOND)); await advance(4000); await pause(60); }
       if (end === "leave") { render(null, root); await pause(30); }
       open.splice(0).forEach((answer) => answer());
-      if (end === "ready") await waitFor(() => follows().length > 0, "the answers");     // Preact runs the effect that sends them up to 100 ms later
+      if (end === "ready") await waitFor(() => follows().length > 0, "the answers");     // an effect sends them, and Preact runs it in the next frame
       await pause(120);
       console.log(JSON.stringify({ waiting, posts: follows().map((call) => call.body.task), console: consoleProblems }));
       if (end !== "leave") render(null, root);

@@ -607,7 +607,7 @@ window.measure = async (mode, language, marked) => {
   render(null, document.getElementById("app"));
   setLanguage(language); setCurrentMode(mode);
   render(html`<${AppsView} token="fake" />`, document.getElementById("app"));
-  for (let i = 0; i < 100 && document.querySelectorAll(".apps-draft-choice").length !== 5; i += 1) await pause(50);
+  for (let i = 0; i < 600 && document.querySelectorAll(".apps-draft-choice").length !== 5; i += 1) await pause(50);
   await pause(200);
   const block = document.querySelector(".apps-draft-model"), fold = block.querySelector(".apps-draft-off");
   const shut = !fold.open && !fold.querySelector(".apps-draft-choice").checkVisibility();

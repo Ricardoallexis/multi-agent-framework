@@ -264,7 +264,7 @@ def test_after_a_confirmed_stop_the_focus_ends_in_the_box():
         attempts: [{ attempt: 1, outcome: "cancelled", created_at: iso(Date.now() - 1000) }] }));
       click(document.activeElement);
       await waitFor(() => !byClass(root, "ns-stop-round") && !box(root).disabled, "the open box");
-      await waitFor(() => document.activeElement === box(root), "the focus in the box");     // an effect: Preact runs it up to 100 ms after the draw
+      await waitFor(() => document.activeElement === box(root), "the focus in the box");     // an effect: Preact runs it in the next frame
       console.log(JSON.stringify({ box: document.activeElement === box(root), posts: stopPosts().length }));
       render(null, root);
     """)

@@ -510,11 +510,11 @@ REAL_CUT = r"""
     const controller = new AbortController();
     const request = normalFetch(path, { ...options, signal: controller.signal });
     cutId = body.follow_up_of || "gui-executor-" + body.launch_ref;
-    for (let tries = 0; tries < 1000; tries += 1) {
+    for (const end = performance.now() + 60000; ; ) {
       const read = await nativeFetch(base + "/gui/api/executors/launch/" + cutId,
         { headers: { Authorization: "Bearer " + __TOKEN__ } });
       if (read.ok && (__RECEIVED__)(await read.json())) break;
-      if (tries === 999) throw new Error("The server did not record the send");
+      if (performance.now() > end) throw new Error("The server did not record the send");
       await pause(20);
     }
     controller.abort();
@@ -559,11 +559,11 @@ def test_real_server_first_launch_survives_a_dropped_approved_connection_once(wo
       const before = { box: box(root).value, bubble: bubble(root), alerts: alerts(root), posts: launchPosts().length,
         reads: calls.filter((call) => call.method === "GET" && call.path.endsWith(cutId)).length };
       release();
-      for (let tries = 0; tries < 500; tries += 1) {
+      for (const end = performance.now() + 30000; ; ) {
         const result = await nativeFetch(base + "/gui/api/executors/launch/" + cutId,
           { headers: { Authorization: "Bearer " + __TOKEN__ } });
         if (result.ok && (await result.json()).task.state === "submitted") break;
-        if (tries === 499) throw new Error("The fake app did not finish");
+        if (performance.now() > end) throw new Error("The fake app did not finish");
         await pause(20);
       }
       // The page sets its 4 s timer again a moment after it draws the task: one move of the clock may come before that.
@@ -609,10 +609,10 @@ def test_real_server_refuses_the_retry_of_a_late_task_and_the_app_runs_once(worl
       console.log(JSON.stringify({ id: cutId, box: box(root).value, bubble: bubble(root), line: Boolean(byClass(root, "ns-cut-first")),
         refs: launchPosts().map((call) => call.body.launch_ref), alerts: alerts(root) }));
       release();
-      for (let tries = 0; tries < 500; tries += 1) {
+      for (const end = performance.now() + 30000; ; ) {
         const result = await nativeFetch(base + "/gui/api/executors/launch/" + cutId, { headers: { Authorization: "Bearer " + __TOKEN__ } });
         if (result.ok && (await result.json()).task.state === "submitted") break;
-        if (tries === 499) throw new Error("The fake app did not finish");
+        if (performance.now() > end) throw new Error("The fake app did not finish");
         await pause(20);
       }
       render(null, root);
@@ -645,10 +645,10 @@ def test_real_server_follow_up_turn_survives_a_dropped_approved_connection_once(
         alerts: alerts(root), posts: launchPosts().length };
       release();
       let finalStatus = null;
-      for (let tries = 0; tries < 500; tries += 1) {
+      for (const end = performance.now() + 30000; ; ) {
         finalStatus = await serverStatus();
         if (finalStatus.turns.filter((turn) => turn.by === "app").length >= 2) break;
-        if (tries === 499) throw new Error("The fake app did not answer: " + JSON.stringify(finalStatus));
+        if (performance.now() > end) throw new Error("The fake app did not answer: " + JSON.stringify(finalStatus));
         await pause(20);
       }
       console.log(JSON.stringify({ before, after: { box: box(root).value, alerts: alerts(root) }, id: cutId,

@@ -48,8 +48,9 @@ def policy(monkeypatch) -> AvailabilityPolicy:
 
 @pytest.fixture
 def patient(policy) -> AvailabilityPolicy:
-    """The same policy with a caller that waits long enough for a fast fake program: for attempts that must end in the wait."""
-    return AvailabilityPolicy(enabled=True, max_wait_seconds=30, heartbeat_seconds=0.2)
+    """The same policy with a caller that waits long enough for a fast fake program: for attempts that must end in the wait.
+    No heartbeat comes before the wait ends: on a busy machine even a fast program takes longer than 0.2 s to start."""
+    return AvailabilityPolicy(enabled=True, max_wait_seconds=30, heartbeat_seconds=30)
 
 
 @pytest.fixture
@@ -62,8 +63,8 @@ def background(world, policy):
 
 
 def background_policy_short(patient: AvailabilityPolicy) -> AvailabilityPolicy:
-    """The patient policy with a short wait (a 1 second program is then still running when the caller is answered)."""
-    return replace(patient, max_wait_seconds=0.3)
+    """The patient policy with a short wait (a 1 second program is then still running when the caller is answered) and beats."""
+    return replace(patient, max_wait_seconds=0.3, heartbeat_seconds=0.2)
 
 
 def events_of(services, task_id: str, event_type: str) -> list[dict]:

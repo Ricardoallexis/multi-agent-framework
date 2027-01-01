@@ -96,7 +96,7 @@ const take = async (key) => {
   await waitUntil(() => held.some((item) => item.key === key), 5000, "request " + key);
   return held.splice(held.findIndex((item) => item.key === key), 1)[0];
 };
-const settle = () => new Promise((resolve) => realSet(resolve, 150));   // longer than the 100 ms Preact may take to run an effect here
+const settle = () => new Promise((resolve) => realSet(resolve, 150));   // longer than the frame that Preact waits to run an effect
 const root = document.createElement("div");
 const cards = () => allElements(root).filter((node) => hasClass(node, "apps-card"));
 const card = (name) => cards().find((node) => allElements(node).some((part) => hasClass(part, "apps-card-name") && part.textContent === name));

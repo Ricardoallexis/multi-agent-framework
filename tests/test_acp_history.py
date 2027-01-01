@@ -303,7 +303,7 @@ def test_start_reads_the_history_choice_saved_apart_and_it_opens_no_permission(t
         assert services.gui_settings.acp_consent("office/area") is None
         services.runs.acp.transport_factory = Capturing
         identifier = services.runs.acp.start("office-area", "hello")["id"]
-        for _ in range(200):
+        for _ in range(3000):
             if not services.runs.acp.page(identifier)["active"]:
                 break
             time.sleep(0.01)

@@ -123,6 +123,8 @@ class FakeDocument {
   createElement(name) { return new FakeNode(name, 1, this); }
   createElementNS(_namespace, name) { return this.createElement(name); }
   createTextNode(value) { const node = new FakeNode("#text", 3, this); node.data = String(value); return node; }
+  addEventListener() {}
+  removeEventListener() {}
 }
 const windowListeners = new Map();
 const location = {

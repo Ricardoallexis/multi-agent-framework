@@ -300,7 +300,7 @@ SCREENS = DOM_PRELUDE + r"""
   const tick = (node) => { node.checked = true; node.emit("change", { target: node, currentTarget: node }); };
   const draw = (view) => { const root = document.createElement("div"); render(view, root); return root; };
   const close = (root) => render(null, root);
-  // Without animation frames Preact runs the effects of a draw 100 ms later.
+  // Preact runs the effects of a draw in the next frame.
   const settled = () => pause(260);
   const sections = [];
   const sidebar = async (mode) => { const root = draw(html`<${Sidebar} token="fake" status="connected" route=${{ section: "home", id: null }} sections=${sections} mode=${mode} />`);

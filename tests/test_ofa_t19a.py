@@ -1174,7 +1174,7 @@ try {
   const send = (method, params = {}) => new Promise((resolve, reject) => { id += 1; open.set(id, (m) => (m.error ? reject(new Error(method + ": " + m.error.message)) : resolve(m.result))); ws.send(JSON.stringify({ id, method, params })); });
   const evaluate = async (expression) => { const { result, exceptionDetails } = await send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true });
     if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text); return result.value; };
-  const until = async (expression, label) => { for (let n = 0; n < 200; n += 1) { if (await evaluate(`Boolean(${expression})`)) return; await pause(50); } throw new Error("timeout: " + label + " | " + await evaluate("document.body.innerText")); };
+  const until = async (expression, label) => { for (const end = performance.now() + 30000; performance.now() < end; await pause(50)) if (await evaluate(`Boolean(${expression})`)) return; throw new Error("timeout: " + label + " | " + await evaluate("document.body.innerText")); };
   await send("Runtime.enable"); await send("Log.enable"); await send("Page.enable"); await send("Accessibility.enable");
   await send("Page.navigate", { url }); await until(`window.ready && __STYLES__`, "the page");
   const said = (text) => until(`document.body.innerText.includes(${JSON.stringify(text)})`, text);

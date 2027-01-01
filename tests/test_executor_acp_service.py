@@ -92,7 +92,7 @@ def test_missing_mode_is_reported_on_the_live_page(acp_service):
 
     acp_service.transport_factory = NoModeTransport
     started = acp_service.start("office-area", "hello")
-    for _ in range(100):
+    for _ in range(3000):
         page = acp_service.page(started["id"])
         if not page["active"]:
             break

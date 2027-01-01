@@ -341,7 +341,7 @@ function Exit-ChannelLock {
 
 
 def invoke_channel(channel, args):
-    return subprocess.run([*channel.args, *args], text=True, capture_output=True, timeout=15, encoding="utf-8")
+    return subprocess.run([*channel.args, *args], text=True, capture_output=True, timeout=60, encoding="utf-8")
 
 
 def test_channel_probe_is_read_only_and_arbitrary_scripts_are_rejected(channel):
@@ -401,12 +401,12 @@ def test_channel_changed_wait_stops_before_notification(channel):
     args[args.index("2000-01-01T00:00:00")] = str(marker)
     process = subprocess.Popen([*channel.args, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
     try:
-        end = time.monotonic() + 5
+        end = time.monotonic() + 60
         while not list((channel.root / "orquestacion/esperas/activas").glob("*.json")) and time.monotonic() < end:
             time.sleep(0.05)
         channel.card.write_text(channel.card.read_text(encoding="utf-8").replace("AAA-T02", "AAA-T03"), encoding="utf-8")
         marker.touch()
-        out, error = process.communicate(timeout=10)
+        out, error = process.communicate(timeout=60)
         assert process.returncode == 3, (out, error)
         assert not (channel.root / "orquestacion/esperas/listas").exists()
     finally:

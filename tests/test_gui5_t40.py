@@ -219,8 +219,8 @@ SCENE = REOPEN.replace("__REF__", json.dumps(REF)) + r"""
 """
 
 
-def scene(steps: str) -> dict:
-    return run_folder_scene(EXECUTOR + CLOCK + SCENE + steps)
+def scene(steps: str, clock: str = CLOCK) -> dict:
+    return run_folder_scene(EXECUTOR + clock + SCENE + steps)
 
 
 @needs_node
@@ -374,7 +374,12 @@ def test_a_refused_review_shows_the_servers_sentence_and_may_be_asked_again_with
 
 
 @needs_node
-def test_the_reviewers_answer_arrives_with_its_report_card_and_then_the_decision_is_offered():
+@pytest.mark.parametrize("steps", ["steps of 20 ms", "steps shorter than a frame"])
+def test_the_reviewers_answer_arrives_with_its_report_card_and_then_the_decision_is_offered(steps):
+    # CI-T20: with the short steps the next tick comes before the page cleans up after the draw of the end (GUI5-T49), so only
+    # the read that saw the end can stop the reads, as in test_gui_executor_reopen.py.
+    short = CLOCK.replace("await pause(20);", "await new Promise(setImmediate);").replace("await pageEffects();\n", "if (!shift) await pageEffects();\n")
+    assert "setImmediate" in short and "if (!shift)" in short
     out = scene(r"""
       freeze();
       api.connections = [codexRow, copilotRow];
@@ -396,16 +401,16 @@ def test_the_reviewers_answer_arrives_with_its_report_card_and_then_the_decision
         card: Boolean(byClass(rvAnswer(root), "ns-executor-report")), accept: Boolean(buttonNamed(root, "Dar por bueno con esta revisión")),
         changes: Boolean(buttonNamed(root, "Pedir cambios con esto")), clock: Boolean(byClass(line(root), "ns-track-clock")),
         decisions: decisionPosts().length };
-      const reads = calls.filter((c) => c.path === REVIEWER_PATH).length;
       await advance(12000);
-      console.log(JSON.stringify({ working, done, stopped: calls.filter((c) => c.path === REVIEWER_PATH).length === reads }));
+      console.log(JSON.stringify({ working, done, reads: calls.filter((c) => c.path === REVIEWER_PATH).length }));
       render(null, root);
-    """)
+    """, short if "frame" in steps else CLOCK)
     assert out["working"]["answer"] is False and out["working"]["decision"] is False
     assert "terminó su revisión" in out["done"]["line"] and "Veredicto: " in out["done"]["line"]
     assert "The page title is fine." in out["done"]["answer"] and out["done"]["card"] is True
     assert out["done"]["accept"] is True and out["done"]["changes"] is True and out["done"]["clock"] is False
-    assert out["done"]["decisions"] == 0 and out["stopped"] is True            # it ended: no more reads
+    assert out["done"]["decisions"] == 0
+    assert out["reads"] == out["working"]["reads"] + 1                         # the read that saw the end is the last one
 
 
 @needs_node

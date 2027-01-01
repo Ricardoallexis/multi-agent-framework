@@ -514,7 +514,7 @@ def test_the_cards_are_drawn_together_and_the_last_list_stays_until_the_next_one
       const root = document.createElement("div");
       const show = (token) => render(html`<${OfficesView} token=${token} route=${null} />`, root);
       const leave = () => render(null, root);
-      const pause = () => new Promise((resolve) => start(resolve, 200));    // without frames, Preact runs the effects after 100 ms
+      const pause = () => new Promise((resolve) => start(resolve, 200));    // longer than the frame that Preact waits to run the effects
       const cards = () => find(root, "offices-card");
       const until = (label, ready) => waitUntil(ready, 6000, label);
       // What the person sees: the texts of the page, and for each card its name, the kind of its state, its areas, its errors and whether it has its button.

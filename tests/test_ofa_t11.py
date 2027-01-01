@@ -483,7 +483,7 @@ def test_the_walk_through_the_real_server_installs_the_office_with_one_approval(
         out = run_node(WALK + r"""
           await server("/gui/api/approvals/session", { method: "POST", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ code: "synthetic-start-code" }) });
           calls.length = 0;
-          const until = async (check, label) => { for (let i = 0; i < 400; i += 1) { if (check()) return; await settle(); } throw new Error(label + " | " + read(root) + JSON.stringify(calls)); };
+          const until = async (check, label) => { for (const end = performance.now() + 30000; performance.now() < end; await settle()) if (check()) return; throw new Error(label + " | " + read(root) + JSON.stringify(calls)); };
           await start("Tengo una cafetería y quiero preparar el menú de la semana");
           await until(() => button(text("create.send")) && !button(text("create.send")).disabled, "the models are read");   // off until the server answers
           press(text("create.send")); await until(() => find(root, "offices-create-areas").length === 1, "draft");

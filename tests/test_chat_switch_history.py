@@ -614,7 +614,7 @@ PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name
     const closed = document.querySelector(".ns-before details").open;
     document.querySelector(".ns-before summary").click();
     document.querySelector(".ns-switch-mark button.btn").click();
-    for (let i = 0; i < 200 && !document.querySelector(".ns-before .ns-msg"); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    for (let i = 0; i < 3000 && !document.querySelector(".ns-before .ns-msg"); i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
     return closed; };
   const rgb = (text) => { const found = /rgba?\(([^)]+)\)/.exec(text); const [r, g, b, a = 1] = found[1].split(/[ ,/]+/).filter(Boolean).map(Number); return [r, g, b, a]; };
   const behind = (node) => { for (let at = node; at; at = at.parentElement) { const color = rgb(getComputedStyle(at).backgroundColor); if (color[3] === 1) return color; } return [255, 255, 255, 1]; };

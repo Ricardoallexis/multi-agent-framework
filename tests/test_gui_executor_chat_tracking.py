@@ -180,7 +180,7 @@ def test_the_launch_ref_is_32_lowercase_hex_and_goes_in_the_body_only_when_there
 CLOCK = r"""
   // A fake clock for the page's own timers: an interval fires only when the test moves the time. From the click on, the
   // time stands still except when the test moves it, so the figures do not depend on the machine's speed. Preact's
-  // scheduling (microtasks and setTimeout) keeps the real time; after the click the waits count tries, not time.
+  // scheduling (microtasks and setTimeout) keeps the real time, and the waits end by performance.now, which no scene moves.
   const realNow = Date.now.bind(Date);
   let shift = 0;
   let frozenAt = null;
@@ -188,14 +188,14 @@ CLOCK = r"""
   const freeze = () => { frozenAt = realNow(); shift = 0; };
   const thaw = () => { frozenAt = null; shift = 0; };
   const waitFor = async (predicate, label) => {
-    for (let tries = 0; tries < 500; tries += 1) { if (predicate()) return; await pause(10); }
+    for (const end = performance.now() + 30000; performance.now() < end; await pause(10)) if (predicate()) return;
     throw new Error("Timed out waiting for " + label);
   };
   const timers = new Map();
   let timerSeq = 0;
   globalThis.setInterval = (fn, ms) => { timerSeq += 1; timers.set(timerSeq, { fn, ms, due: Date.now() + ms }); return timerSeq; };
   globalThis.clearInterval = (id) => { timers.delete(id); };
-  // CI-T16: the page sets its timers in effects, which Preact runs a moment after the draw (100 ms in Node). A timer about to be
+  // CI-T16: the page sets its timers in effects, which Preact runs a moment after the draw (in the next frame). A timer about to be
   // replaced would take the moves made before that, and the new one would never be due. The effects run in the order of their
   // draws, so once this empty component has run its own, everything drawn before it has its timers.
   const { useEffect } = await import(__PREACT__);

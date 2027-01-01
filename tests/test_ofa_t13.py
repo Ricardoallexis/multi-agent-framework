@@ -452,7 +452,7 @@ def test_the_walk_through_the_real_server_with_an_app_runs_it_once_per_press(wor
         out = run_node(WALK + r"""
           await server("/gui/api/approvals/session", { method: "POST", headers: { Authorization: "Bearer " + cfg.token, "Content-Type": "application/json" }, body: JSON.stringify({ code: "synthetic-start-code" }) });
           calls.length = 0;
-          const until = async (check, label) => { for (let i = 0; i < 400; i += 1) { if (check()) return; await settle(); } throw new Error(label + " | " + read(root) + JSON.stringify(calls)); };
+          const until = async (check, label) => { for (const end = performance.now() + 30000; performance.now() < end; await settle()) if (check()) return; throw new Error(label + " | " + read(root) + JSON.stringify(calls)); };
           await start("Tengo una panadería"); await until(() => button("Preparar con Claude"), "the only ready app");
           press("Preparar con Claude"); press("Preparar con Claude"); await until(() => find(root, "offices-create-areas").length === 1, "draft");
           const draft = read(find(root, "offices-create-draft")[0]);

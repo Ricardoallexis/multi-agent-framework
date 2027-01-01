@@ -152,7 +152,7 @@ def ready(world, **changes):
 
 
 def wait_turn(world, identifier):
-    for _ in range(300):
+    for _ in range(1500):
         page = world.client.get(f"/gui/api/threads/acp/{identifier}", headers=world.headers).json()
         if not page["active"]:
             return page

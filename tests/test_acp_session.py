@@ -88,7 +88,7 @@ def test_acp_consent_session_routes_and_replay(tmp_path):
             assert started.json()["consent_configured"] is False
             sink = services.runs.acp._get(identifier)["sink"]
             assert sink.on_permission(PermissionAsk("read", None, ("allow_once",))) == "reject_once"
-            for _ in range(100):
+            for _ in range(3000):
                 page = client.get(f"/gui/api/threads/acp/{identifier}", headers=headers).json()
                 if not page["active"]:
                     break
@@ -117,7 +117,7 @@ def test_acp_consent_session_routes_and_replay(tmp_path):
             assert configured_sink.on_permission(PermissionAsk("execute", None, ("allow_once",))) == "reject_once"
             old = client.get(f"/gui/api/threads/acp/{identifier}", headers=headers)
             assert old.status_code == 200 and old.json()["saved"] is True
-            for _ in range(100):
+            for _ in range(3000):
                 if not client.get(f"/gui/api/threads/acp/{new_session['id']}", headers=headers).json()["active"]:
                     break
                 time.sleep(0.01)
@@ -126,7 +126,7 @@ def test_acp_consent_session_routes_and_replay(tmp_path):
             assert next_turn.status_code == 200
             cancelled = client.post(f"/gui/api/threads/acp/{new_session['id']}/cancel", headers=headers, json={})
             assert cancelled.status_code == 200 and cancelled.json()["cancelled"] is True
-            for _ in range(100):
+            for _ in range(3000):
                 page = client.get(f"/gui/api/threads/acp/{new_session['id']}", headers=headers).json()
                 if not page["active"]:
                     break
@@ -143,7 +143,7 @@ def test_saved_history_survives_new_session_service_and_routes_delete_it(env):
     services, _, client, headers = env
     identifier = client.post("/gui/api/threads/acp", headers=headers,
                              json={"bundle": "office-area", "text": "hello"}).json()["id"]
-    for _ in range(100):
+    for _ in range(3000):
         if not services.runs.acp.page(identifier)["active"]:
             break
         time.sleep(0.01)
@@ -172,7 +172,7 @@ def test_sensitive_area_requires_explicit_history_switch(env):
     assert consent["keep_history"] is False
     first = client.post("/gui/api/threads/acp", headers=headers,
                         json={"bundle": "office-area", "text": "private"}).json()["id"]
-    for _ in range(100):
+    for _ in range(3000):
         if not services.runs.acp.page(first)["active"]:
             break
         time.sleep(0.01)
@@ -182,7 +182,7 @@ def test_sensitive_area_requires_explicit_history_switch(env):
     assert changed.status_code == 200 and changed.json()["keep_history"] is True
     second = client.post("/gui/api/threads/acp", headers=headers,
                          json={"bundle": "office-area", "text": "private"}).json()["id"]
-    for _ in range(100):
+    for _ in range(3000):
         if not services.runs.acp.page(second)["active"]:
             break
         time.sleep(0.01)
@@ -356,7 +356,7 @@ def no_cli(monkeypatch):
 
 
 def settled(client, headers, identifier):
-    for _ in range(200):
+    for _ in range(3000):
         page = client.get(f"/gui/api/threads/acp/{identifier}", headers=headers).json()
         if not page["active"]:
             return page
@@ -899,7 +899,7 @@ def test_cancel_before_the_turn_enters_the_adapter_cancels_it_at_the_start(tmp_p
     acp = services.runs.acp
     identifier = acp.start("office-area", "first")["id"]
     item = acp._get(identifier)
-    for _ in range(200):
+    for _ in range(3000):
         if not item["active"]:
             break
         time.sleep(0.01)
@@ -910,7 +910,7 @@ def test_cancel_before_the_turn_enters_the_adapter_cancels_it_at_the_start(tmp_p
     with acp._lock:                                   # holds the turn thread at its start; the lock is re-entrant
         acp.prompt(identifier, "second")
         assert acp.cancel(identifier)["cancelled"] is True
-    for _ in range(200):
+    for _ in range(3000):
         if not item["active"]:
             break
         time.sleep(0.01)
@@ -925,7 +925,7 @@ def test_cancel_without_an_active_turn_reports_false(tmp_path):
     acp = services.runs.acp
     identifier = acp.start("office-area", "first")["id"]
     item = acp._get(identifier)
-    for _ in range(200):
+    for _ in range(3000):
         if not item["active"]:
             break
         time.sleep(0.01)

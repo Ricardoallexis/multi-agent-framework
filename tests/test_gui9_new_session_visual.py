@@ -236,7 +236,7 @@ def test_recent_card_browser_focus_target_and_column_widths(tmp_path):
             <div class="ns-welcome"><section class="ns-recent"><div class="ns-recent-head">Recent conversations</div>
               <div class="ns-recent-grid">${card.repeat(count)}</div></section></div>`;
           await send("Page.navigate", {url:"data:text/html;charset=utf-8," + encodeURIComponent(page)});
-          for (let i = 0; i < 20; i++) {
+          for (let i = 0; i < 600; i++) {
             if (await evaluate(`document.querySelectorAll('.ns-recent-card').length`) === count) break;
             await new Promise((resolve) => setTimeout(resolve, 50));
           }

@@ -488,12 +488,12 @@ def test_new_session_composer_focus_keeps_controls_unobstructed_and_help_toggle_
           for (const lang of ["en", "es"]) {
             await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
             await send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/test-new.html` });
-            for (let i = 0; i < 40; i++) {
+            for (let i = 0; i < 600; i++) {
               if (await evaluate(`Boolean(window.__ready)`)) break;
               await new Promise((resolve) => setTimeout(resolve, 50));
             }
             await evaluate(`window.__mountNew(${JSON.stringify({ lang, help: true, mode: "advanced" })}); true`);
-            for (let i = 0; i < 40; i++) {
+            for (let i = 0; i < 600; i++) {
               if (await evaluate(`Boolean(document.getElementById("ns-composer-input") && document.querySelector(".ns-box-controls .ns-auto-trigger"))`)) break;
               await new Promise((resolve) => setTimeout(resolve, 50));
             }

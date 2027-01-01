@@ -99,7 +99,7 @@ STEPS = r"""
   const line = () => (byId("ns-blockers") ? words(byId("ns-blockers")) : "");
   const startButton = () => named("Empezar") || named("Start");
   const canStart = () => waitUntil(() => Boolean(startButton()) && !startButton().disabled, 5000, "it can start: " + (summary() ? words(summary()) : said().join(" | ")));
-  // Without animation frames Preact runs the effects of a render 100 ms later: the summary is read again only then.
+  // Preact runs the effects of a render in the next frame: the summary is read again only then.
   const settled = async () => { await pause(140); await waitUntil(() => Boolean(summary()) && !/Viendo|Checking|Preparando|Wait/.test(line()), 5000, "the summary settles: " + line()); await pause(60); };
   const buttons = () => allElements(summary()).filter((item) => ["button", "a"].includes(item.localName) && hasClass(item, "btn")).map((item) => words(item).trim() + (item.disabled ? " (off)" : ""));
   const stay = () => windowListeners.get("hashchange")?.clear();

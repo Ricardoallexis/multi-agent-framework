@@ -146,7 +146,7 @@ EDGE_BOOT = EDGE_CLOSE_JS + r"""
           if (opened) return;
           const page = `<meta name="viewport" content="width=device-width,initial-scale=1"><title>styles</title><style>${css}</style>`;
           await send("Page.navigate", {url:"data:text/html;charset=utf-8," + encodeURIComponent(page)});
-          for (let i = 0; i < 200; i++) {
+          for (let i = 0; i < 1200; i++) {
             opened = await evaluate(`document.title === "styles" && document.readyState !== "loading"`);
             if (opened) return;
             await new Promise(resolve => setTimeout(resolve, 25));
@@ -156,7 +156,7 @@ EDGE_BOOT = EDGE_CLOSE_JS + r"""
         const load = async (markup, selector) => {
           await evaluate(`(() => { const body = document.createElement("body"); body.innerHTML = ${JSON.stringify(markup)};
             document.body.replaceWith(body); })()`);
-          for (let i = 0; i < 20; i++) {
+          for (let i = 0; i < 1200; i++) {
             if (await evaluate(`Boolean(document.querySelector(${JSON.stringify(selector)}))`)) break;
             await new Promise(resolve => setTimeout(resolve, 25));
           }

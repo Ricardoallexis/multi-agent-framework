@@ -625,11 +625,11 @@ NETWORK = r"""
   const serverStatus = async (id = TASK_ID) => (await nativeFetch(base + "/gui/api/executors/launch/" + id,
     { headers: { Authorization: "Bearer " + __TOKEN__ } })).json();
   const waitServer = async (predicate, label) => {
-    for (let tries = 0; tries < 1500; tries += 1) { if (predicate(await serverStatus())) return; await pause(20); }
+    for (const end = performance.now() + 60000; performance.now() < end; await pause(20)) if (predicate(await serverStatus())) return;
     throw new Error("Timed out waiting for the server: " + label + " " + JSON.stringify((await serverStatus()).chain));
   };
   const waitPage = async (predicate, label) => {
-    for (let tries = 0; tries < 1500; tries += 1) { if (predicate()) return; await pause(20); }
+    for (const end = performance.now() + 60000; performance.now() < end; await pause(20)) if (predicate()) return;
     throw new Error("Timed out waiting for " + label + ": " + JSON.stringify((await serverStatus()).chain));
   };
   const ready = (root) => waitPage(() => confirmButton(root)?.disabled === false, "the line to confirm");

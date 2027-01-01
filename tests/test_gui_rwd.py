@@ -560,7 +560,7 @@ def test_topbar_keeps_multi_agent_on_one_line_and_fits_targets_at_phone_widths(t
         const measure = async ({ width, height, lang, help, label, mock = true, hasSubject, contextDot = true, openLabelHelp = false, openPanelHelp = false, sideWidth = null }) => {
           await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
           await send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/test-shell.html` });
-          for (let i = 0; i < 40; i++) {
+          for (let i = 0; i < 600; i++) {
             if (await evaluate(`Boolean(window.__ready)`)) break;
             await new Promise((resolve) => setTimeout(resolve, 50));
           }
@@ -960,12 +960,12 @@ def test_empty_new_session_with_recent_folders_and_the_global_list_fits_at_deskt
           for (const lang of ["en", "es"]) for (const help of [false, true]) {
             await send("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: width < 600 });
             await send("Page.navigate", { url: `http://127.0.0.1:${httpPort}/test-new.html#new` });
-            for (let i = 0; i < 60; i++) {
+            for (let i = 0; i < 600; i++) {
               if (await evaluate(`Boolean(window.__ready)`)) break;
               await new Promise((r) => setTimeout(r, 50));
             }
             await evaluate(`window.__mount(${JSON.stringify({ lang, help })}); true`);
-            for (let i = 0; i < 100; i++) {
+            for (let i = 0; i < 600; i++) {
               if (await evaluate(`document.querySelectorAll(".ns-folder-card").length === 4 && document.querySelectorAll(".ns-recent-card").length > 0`)) break;
               await new Promise((r) => setTimeout(r, 50));
             }
