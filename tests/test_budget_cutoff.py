@@ -1466,7 +1466,8 @@ def test_a_call_already_recorded_whose_reservation_is_still_open_is_counted_once
     made, settle, seen = real_guard(services), services.usage._settle_call, []
     assert made.check(*real_call(services, first)) is PROCEED
     booked = datetime.now(timezone.utc)
-    while datetime.now(timezone.utc) == booked:                       # the call takes longer than one step of the clock
+    # A call takes longer than the millisecond the saved times are read with (the clock of Linux moves every microsecond).
+    while datetime.now(timezone.utc) < booked + timedelta(milliseconds=2):
         pass
 
     def between(*args, **kwargs):          # another job is checked after the record and before the reservation ends

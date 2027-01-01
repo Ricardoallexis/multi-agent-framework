@@ -485,6 +485,7 @@ def test_the_walk_through_the_real_server_installs_the_office_with_one_approval(
           calls.length = 0;
           const until = async (check, label) => { for (let i = 0; i < 400; i += 1) { if (check()) return; await settle(); } throw new Error(label + " | " + read(root) + JSON.stringify(calls)); };
           await start("Tengo una cafetería y quiero preparar el menú de la semana");
+          await until(() => button(text("create.send")) && !button(text("create.send")).disabled, "the models are read");   // off until the server answers
           press(text("create.send")); await until(() => find(root, "offices-create-areas").length === 1, "draft");
           write("offices-create-correction", "Que también revise los avisos"); await settle();
           press(text("create.correct")); await until(() => calls.length === 2 && !find(root, "offices-create-wait").length, "correction");

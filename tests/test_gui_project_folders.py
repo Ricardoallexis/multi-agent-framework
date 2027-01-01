@@ -542,7 +542,7 @@ def test_going_back_to_read_only_says_how_many_running_jobs_may_keep_editing(lan
       await waitUntil(() => !byClass(root, "ns-folder-bar"), 5000, "the chat is open");
       location.hash = "#new";
       await waitUntil(() => Boolean(byClass(root, "ns-folder-bar")), 5000, "back from the chat");
-      await pause();
+      await settle(root);          // with no app the screen changes once its lists arrive, and the row is made again
       said.back = notice() ? paragraphs(notice())[0] : null;
       // The note to let agents edit again takes the place of the notice; saying no brings it back, and saying yes ends it.
       api.running = CASES.one;
