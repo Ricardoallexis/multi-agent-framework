@@ -512,6 +512,29 @@ def test_the_detail_of_a_run_follows_its_job_and_says_how_often_it_looks(world):
     assert "every 10 seconds" in out["review"]["notice"] and out["review"]["clocks"] == [0, 1]
 
 
+@needs_node
+def test_a_decision_out_of_date_says_why_and_reads_the_run_again(world):  # noqa: F811
+    run_id = waiting(world)
+    assert approved(world, run_id, {"executor_id": "claude_cli"})[0].json()["reason"] == ""
+    row, view = job_views(world, run_id)
+    world.services.runs.request_changes(run_id, "Shorter")    # another window asked for a change of the same result
+    assert world.services.runs._bundle_runtime("pilot-office__writing").worker.process_once()
+    out = screens("""
+      const id = W.runs[0].id, approve = () => allElements(page).find((node) => node.localName === "button" && words(node) === "Approve");
+      const state = () => words(byClass(page, "status-line")), alerts = () => allElements(page).filter((node) => node.getAttribute?.("role") === "alert").map(words);
+      W.routes["POST /gui/api/runs/" + id + "/approve"] = async () => { await pause(1); W.views[id] = W.now; return refuse(409, "invalid_state"); };
+      const page = await runsPage(id);
+      const before = { state: state(), alerts: alerts(), disabled: approve().disabled };
+      click(approve());
+      await waitUntil(() => alerts().length > 0, 5000, "the message of the refusal");
+      await waitUntil(() => state().includes("Waiting for your decision"), 5000, "the run as it is now");
+      console.log(JSON.stringify({ before, after: { alerts: alerts(), approve: Boolean(approve()) } }));
+      close(page);
+    """, lang="en", runs=[row], views={run_id: view}, now=detail(world, run_id))
+    assert "Waiting for your review" in out["before"]["state"] and out["before"]["alerts"] == [] and out["before"]["disabled"] is False
+    assert out["after"] == {"alerts": ["This action is no longer available."], "approve": False}
+
+
 # --- who announces it -----------------------------------------------------------------------------------------------------
 
 FOLLOW = f"""

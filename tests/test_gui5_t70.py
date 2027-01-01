@@ -6,19 +6,22 @@ The review panel and «Confirm this launch» open in view with the focus on thei
 and give the focus back when they close. Each quota window has its own line, with the ones the chosen model uses marked.
 The box says who can edit, a paused app is not told as one that is turned off, the round of a chain is a line of the chat
 and not a message of the person, each app has one name, and what is still being read is named. The network and the clock
-are fakes, except in the Edge test, which opens the real page on a fake world."""
+are fakes, except in the Edge test, which opens the real page on a fake world. Another Edge test measures the quota notes."""
 from __future__ import annotations
 
+import functools
+import http.server
 import json
 import os
 import re
 import subprocess
+import threading
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import pytest
 
-from edge_gate import EDGE, needs_edge
+from edge_gate import EDGE, STYLES_IN_JS, EdgeServer, needs_edge
 from multiagent.executors import antigravity
 from multiagent.gui import STATIC_DIR
 from multiagent.services.quota_groups import models_quota
@@ -26,7 +29,8 @@ from test_executor_services import RESULT, codex_out, copilot_out
 from test_orq_t71b import GUI_LAUNCH, make_author, world  # noqa: F401  (the fixture is used by name)
 from test_orq_t72b import ask_rounds
 from test_orq_t73a_backend import agy  # noqa: F401
-from tests.test_gui5_t16 import EDGE_BOOT, EDGE_END
+from tests.test_gui5_t16 import EDGE_BOOT, EDGE_END, run_edge
+from tests.test_gui5_t36 import SERIALIZE
 from tests.test_gui5_t49 import run_model, texts
 from tests.test_gui5_t68 import AUTHOR, _detector, _plans, live, slow_chat  # noqa: F401
 from tests.test_gui_executor_send_approves import EXECUTOR
@@ -626,10 +630,59 @@ def test_what_is_left_never_rounds_up_over_the_ten_or_the_fifteen():
     assert "(9.9 % left)" in out["line"] and out["chip"] == 9.9 and "(14.9 % left)" in out["short"]
 
 
-def test_the_note_of_the_whole_review_has_the_same_rule_as_its_twin():
-    css = CSS.read_text(encoding="utf-8")
-    assert re.search(r"\.ns-chain-quota-note, \.ns-chain-scope-note \{ margin: 8px 0; color: var\(--muted\); \}", css)
-    assert re.search(r"\.ns-chain-quota, \.ns-chain-quota-note, \.ns-chain-scope-note \{ min-width: 0; max-width: 100%; overflow-wrap: anywhere; \}", css)
+@needs_node
+@needs_edge
+def test_the_two_quota_notes_of_a_review_wrap_on_a_phone(tmp_path):
+    markup = chat(SERIALIZE + r"""
+      threeApps();
+      policy = "accept_on_confirm"; scope = "whole_chain";
+      const root = await open({ lang: "es", mode: "simple" });
+      await waitGhost(root, "Sí, lo acepto");
+      await say(root, "que lo revise agy");
+      await waitUntil(() => Boolean(quotaNote(root)) && Boolean(scopeNote(root)), 5000, "both notes");
+      console.log(JSON.stringify(toHtml(root)));
+      render(null, root);
+    """)
+    sheets = "".join(re.findall(r'<link rel="stylesheet"[^>]*>', (STATIC_DIR / "index.html").read_text(encoding="utf-8")))
+    page = tmp_path / "notes.html"
+    page.write_text('<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
+                    f'{sheets}</head><body><main class="content">{markup}</main></body></html>', encoding="utf-8")
+
+    class Handler(http.server.SimpleHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def guess_type(self, path):
+            return "text/css" if str(path).endswith(".css") else super().guess_type(path)
+
+        def translate_path(self, path):
+            return str(page) if path == "/notes.html" else super().translate_path(path.removeprefix("/gui/static"))
+
+        def log_message(self, *args):
+            pass
+
+    server = EdgeServer(("127.0.0.1", 0), functools.partial(Handler, directory=str(STATIC_DIR)))
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        [seen] = run_edge(r"""
+          await resize(390, 844);
+          await send("Page.navigate", { url: "__URL__" });
+          for (let i = 0; !(await evaluate(`location.href === "__URL__" && document.readyState === "complete" && __STYLES_IN__`)); i++) {
+            if (i > 1200) throw new Error("the page did not load");
+            await new Promise((resolve) => setTimeout(resolve, 25));
+          }
+          cases.push(await evaluate(`({ page: document.documentElement.scrollWidth,
+            notes: [...document.querySelectorAll(".ns-chain-quota-note, .ns-chain-scope-note")].map((note) => {
+              const range = document.createRange(), box = note.getBoundingClientRect();
+              range.selectNodeContents(note);
+              return { left: box.left, right: box.right, inner: note.scrollWidth - note.clientWidth, lines: range.getClientRects().length };
+            }) })`));
+        """.replace("__URL__", f"http://127.0.0.1:{server.server_port}/notes.html").replace("__STYLES_IN__", STYLES_IN_JS), tmp_path)
+    finally:
+        server.shutdown()
+        server.server_close()
+    assert seen["page"] <= 390 and len(seen["notes"]) == 2, seen
+    for note in seen["notes"]:
+        assert 0 <= note["left"] and note["right"] <= 390 and note["inner"] <= 0 and note["lines"] > 1, seen
 
 
 @needs_node

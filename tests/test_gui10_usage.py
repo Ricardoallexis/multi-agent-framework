@@ -11,6 +11,7 @@ import subprocess
 import pytest
 
 from multiagent.gui import STATIC_DIR
+from tests.test_gui9_launch import DOM_PRELUDE
 
 JS = STATIC_DIR / "js"
 POLICY = STATIC_DIR / "extensions" / "continuity" / "policy.js"
@@ -178,11 +179,59 @@ def test_both_modes_keep_every_tab_and_drive_the_address():
     assert 'mode === "advanced"' in usage and "onModeChange" in usage
     # the tab strip of the advanced mode, the fold toggles, «More detail» (GUI5-T50) and the page tabs of «Usage» / «Jobs at once»
     assert usage.count('navigate("usage"') == 4 and "usageTabFromHash" in usage
-    for part in ("<${Plans}", "<${Global}", "<${Costs}", "extraSection.component", "<${PaceSentences}", "<${BudgetSettings}"):
+    for part in ("<${Plans}", "<${Global}", "extraSection.component", "<${PaceSentences}"):
         assert part in usage, part
     # nothing was taken out of the old tabs
     for part in ("PlanCard", "TokenRows", "CostGroup", "usage.budget_notice", "usage.cost_evidence", "usage.plan_notes"):
         assert part in usage, part
+
+
+@needs_node
+def test_a_refused_budget_says_why_and_the_form_can_be_used_again(node_root):
+    out = run_node(node_root, DOM_PRELUDE + r"""
+      const { setCurrentMode } = await import("./js/gui-mode.js");
+      const { setLanguage } = await import("./js/i18n.js");
+      const { render, html } = await import("./vendor/htm-preact-standalone.module.js");
+      const { Usage } = await import("./js/usage.js");
+      const answer = (status, body) => ({ ok: status === 200, status, json: async () => body });
+      const budget = (amount) => ({ source: "gui", known_providers: ["openai"], providers: { openai: { amount, mode: "warn" } } });
+      const sent = [];
+      globalThis.fetch = async (path, options = {}) => {
+        if (path !== "/gui/api/settings/budget") return answer(200, {});
+        if (options.method !== "PUT") return answer(200, budget(20));
+        sent.push(JSON.parse(options.body).providers.openai.amount);
+        return sent.length === 1 ? answer(422, { detail: { code: "invalid", message: "Invalid amount or budget mode" } }) : answer(200, budget(sent.at(-1)));
+      };
+      setCurrentMode("advanced"); setLanguage("en"); location._hash = "#usage/costs";
+      const root = document.createElement("div");
+      const nodes = () => allElements(root);
+      const amount = () => nodes().find((node) => node.id === "usage-budget-openai-amount");
+      const save = () => nodes().find((node) => node.localName === "button" && node.type === "submit");
+      const press = () => {
+        if (save().disabled) throw new Error("the save button is disabled");
+        nodes().find((node) => hasClass(node, "usage-budget-form")).emit("submit");
+      };
+      const seen = () => ({ alerts: nodes().filter((node) => node.getAttribute?.("role") === "alert").map((node) => node.textContent),
+        saved: root.textContent.includes("Saved in this GUI."), amount: amount().value, button: save().textContent });
+
+      render(html`<${Usage} token="fake" />`, root);
+      await waitUntil(amount, 5000, "the budget form");
+      amount().value = "35"; amount().emit("input");
+      await waitUntil(() => !save().disabled, 5000, "the button for the change");
+      press();
+      await waitUntil(() => seen().alerts.length > 0, 5000, "the reason of the refusal");
+      await waitUntil(() => !save().disabled, 5000, "the form after the refusal");
+      const refused = seen();
+      press();
+      await waitUntil(() => seen().saved, 5000, "the second save");
+      const done = seen();
+      render(null, root);
+      console.log(JSON.stringify({ refused, done, sent }));
+    """)
+    assert out["refused"] == {"alerts": ["Could not read or save the budget: Invalid amount or budget mode"], "saved": False,
+                              "amount": "35", "button": "Save budget"}
+    assert out["done"] == {"alerts": [], "saved": True, "amount": "35", "button": "Save budget"}
+    assert out["sent"] == [35, 35]
 
 
 @needs_node

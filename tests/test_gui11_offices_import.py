@@ -18,7 +18,7 @@ from test_office_import_chat import SAMPLE, _package, _sample_adapter
 from test_office_install_card import _decide
 from test_office_rehearsal import _client, _real_files, world  # noqa: F401  (world is a fixture)
 from tests.test_gui9_launch import DOM_PRELUDE
-from tests.test_ofa_t10 import STAGED
+from tests.test_ofa_t10 import STAGED, staged
 
 NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
@@ -388,11 +388,37 @@ def test_the_conversation_cannot_approve_trust_or_install():
     calls = re.findall(r"apiPost\((stagePath\([^)]*\)),", box)
     assert calls == ['stagePath(stageId, "rehearse")', 'stagePath(stageId, "explain")', 'stagePath(stageId, "explain")'], calls
     assert re.findall(r"apiGet\((stagePath\([^)]*\)),", box) == ['stagePath(stageId, "checks")']
-    # the only install is the card's own button, one approval decided per card, and the gate stops it before the approval
+    # the only install is the card's own button, and one approval is decided per card
     assert plain.count('stagePath(card.stage_id) + "/install"') == 1
-    assert plain.index("if (gate && gate.blocksInstall)") < plain.index("await decideApproval(token, card.approval_id, {")
     assert "approvedForTrial.current !== card.approval_id" in plain
     assert not re.search(r"setTimeout|setInterval|requestAnimationFrame|location\.|localStorage|sessionStorage|indexedDB", both)
+
+
+@needs_node
+def test_an_office_that_needs_a_trial_installs_only_after_it():
+    out = staged(r"""
+      const server = globalThis.fetch;
+      globalThis.fetch = async (path, options) => {
+        const answer = await server(path, options);
+        return path.endsWith("/rehearse") ? ok({ state: "finished", flows: [], files: [] }) : answer;
+      };
+      const button = (label) => allElements(root).find((n) => n.localName === "button" && n.textContent === label);
+      const press = async (label) => { await waitUntil(() => button(label) && !button(label).disabled, 5000, label); button(label).emit("click"); };
+      const errors = () => allElements(root).filter((n) => hasClass(n, "message") && hasClass(n, "error")).map((n) => n.textContent);
+      const sent = () => calls.filter(([, body]) => body).map(([path]) => path.split("/").at(-1));
+      await press("Install office");
+      await waitUntil(() => errors().length > 0, 5000, "the reason");
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const refused = { errors: errors(), sent: sent(), done };
+      await press("Try with example data");
+      await waitUntil(() => root.textContent.includes("Tried with example data."), 5000, "the end of the trial");
+      await press("Install office");
+      await waitUntil(() => done === 1, 5000, "the installation");
+      console.log(JSON.stringify({ refused, installed: { errors: errors(), sent: sent() } }));
+      render(null, root);
+    """, card_data={**STAGED, "risk_ack_required": False, "import_checks": {"rehearsal_required": True}})
+    assert out["refused"] == {"errors": ["This office writes files. Try it with example data before installing."], "sent": [], "done": 0}
+    assert out["installed"] == {"errors": [], "sent": ["rehearse", "challenge", "decision", "install"]}
 
 
 def test_the_trial_runs_one_at_a_time_and_says_so():

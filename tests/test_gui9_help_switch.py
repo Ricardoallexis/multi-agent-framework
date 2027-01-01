@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """GUI4-T06: the help switch of «Personalizar» and the «Guía rápida y atajos» dialog.
 
-Pure Node checks on quick-guide-model.js (skipped if Node is absent) plus static checks of the sources; no TestClient."""
+Node checks on quick-guide-model.js and on the button of «Personalizar» (skipped if Node is absent) plus static checks of the
+sources; no TestClient."""
 from __future__ import annotations
 
 import json
@@ -13,6 +14,7 @@ import subprocess
 import pytest
 
 from multiagent.gui import STATIC_DIR
+from tests.test_ux_t02 import run_customize
 
 JS = STATIC_DIR / "js"
 NODE = shutil.which("node")
@@ -172,11 +174,25 @@ def test_round_2_the_dialog_lives_outside_the_sidebar_and_the_more_row_keeps_the
     assert "requestQuickGuide()" in row[:row.index("</button>")]
 
 
+@needs_node
 def test_round_2_customize_opens_the_same_guide_with_its_own_help():
-    source = raw(JS / "customize.js")
-    assert 'import { requestQuickGuide } from "./quick-guide-model.js"' in source
-    assert 'helpFor("shell.quick_guide", { scope: "customize" })' in source and "onClick=${() => requestQuickGuide()}" in source
-    assert 'topic="shell.quick_guide" scope="customize"' in source and 't("quick_guide.title")' in source
+    out = run_customize(f"""
+      const {{ QuickGuide }} = await import({json.dumps((JS / "quick-guide.js").as_uri())});
+      const shell = document.createElement("div");
+      render(html`<${{QuickGuide}} />`, shell);
+      await waitUntil(() => windowListeners.get("multiagent:quick-guide")?.size, 5000, "the guide");
+      const dialog = allElements(shell).find((node) => node.localName === "dialog");
+      const before = [dialog.hasAttribute("open"), dialog.textContent];
+      const button = buttons().find((node) => node.textContent === "Quick guide and shortcuts");
+      if (button.disabled) throw new Error("the button is disabled");
+      button.emit("click");
+      await waitUntil(() => dialog.hasAttribute("open"), 5000, "the open guide");
+      const help = all().some((node) => node.id === button.getAttribute("aria-describedby"));
+      console.log(JSON.stringify({{ before, help, guide: dialog.textContent }}));
+      render(null, shell);
+    """)
+    assert out["before"] == [False, ""] and out["guide"].startswith("Quick guide and shortcuts")
+    assert out["help"] is True
 
 
 def test_round_2_ctrl_b_ignores_an_open_dialog_and_the_focus_has_a_fallback():

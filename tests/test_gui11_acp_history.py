@@ -3,7 +3,8 @@
 """ACP-T05, the GUI: a saved conversation is read, never continued; it can be deleted; the card of «Apps & agents» lists the saved
 conversations and holds the history switch.
 
-The pure models run in Node (skipped without it); the components are read as source. No server, no browser, no real agent."""
+The pure models and the list of the card run in Node (skipped without it); the other components are read as source. No server,
+no browser, no real agent."""
 from __future__ import annotations
 
 import json
@@ -15,6 +16,7 @@ import pytest
 
 from multiagent.gui import STATIC_DIR
 from multiagent.services.acp_history import AcpHistory, TEXT_LIMIT
+from tests.test_gui9_launch import DOM_PRELUDE
 
 JS = STATIC_DIR / "js"
 APPS = STATIC_DIR / "extensions" / "apps"
@@ -287,13 +289,65 @@ def test_rows_of_one_area_are_found_by_package_and_an_empty_package_matches_noth
     assert result == [["a" * 32], 0, 0, [], []]
 
 
-def test_the_list_is_read_when_the_card_opens_and_after_each_deletion_never_on_a_timer():
+@needs_node
+def test_the_list_is_read_when_the_card_opens_and_again_after_the_switch_and_each_deletion():
+    out = node(DOM_PRELUDE + f"""
+      document.addEventListener = () => {{}}; document.removeEventListener = () => {{}};
+      const {{ render, html }} = await import({json.dumps((STATIC_DIR / "vendor" / "htm-preact-standalone.module.js").as_uri())});
+      const {{ AcpPanel }} = await import({json.dumps((APPS / "acp.js").as_uri())});
+      const {{ t }} = await import({json.dumps((JS / "i18n.js").as_uri())});
+    """ + r"""
+      const saved = (id, area) => ({ id, bundle: "shop__" + area, office: "Shop", area, started_at: "2026-11-26T12:00:00Z", message_count: 2 });
+      let kept = [saved("a1", "menu"), saved("b1", "news"), { id: "c1", unreadable: true }], reads = 0;
+      const posts = [], choice = { configured: true, allow_write: false, keep_history: true, history_retention_days: 30 };
+      const answers = {
+        ["GET " + acp.ACP_LIST_PATH]: () => { reads += 1; return { conversations: kept }; },
+        ["POST " + acp.acpDeletePath("a1")]: () => { kept = kept.filter((row) => row.id !== "a1"); return {}; },
+        ["POST " + acp.ACP_DELETE_ALL_PATH]: () => { const deleted = kept.length; kept = []; return { deleted }; },
+        ["GET " + acp.ACP_CONSENT_PATH]: () => choice,
+        ["PUT " + acp.ACP_HISTORY_PATH]: (body) => Object.assign(choice, { keep_history: body.keep_history }),
+        "GET /gui/api/offices": () => ({ offices: [{ id: "shop" }] }),
+        "GET /gui/api/offices/shop": () => ({ id: "shop", areas: [{ id: "menu", bundle: "shop__menu" }] }),
+      };
+      globalThis.fetch = async (path, options = {}) => {
+        const method = options.method || "GET", body = JSON.parse(JSON.stringify(answers[method + " " + path.split("?")[0]](JSON.parse(options.body || "null"))));
+        if (method === "POST") posts.push(path);
+        return { ok: true, status: 200, json: async () => body };
+      };
+      const root = document.createElement("div");
+      const nodes = (name) => allElements(root).filter((item) => item.localName === name);
+      const button = (key) => nodes("button").find((item) => item.textContent === t("ext.apps.acp.history." + key));
+      const press = async (key) => {
+        await waitUntil(() => button(key) && !button(key).disabled, 5000, "the button " + key);
+        button(key).emit("click");
+      };
+      const list = () => ({ reads, posts: posts.splice(0),
+        rows: nodes("li").map((row) => [row.textContent.split(" · ")[0], allElements(row).some((item) => item.localName === "a")]) });
+      render(html`<${AcpPanel} item=${{ id: acp.ACP_ID, acp: { step: null, activated: true, canStart: true } }} token="fake" />`, root);
+      await waitUntil(() => nodes("li").length === 3 && nodes("option").length === 2, 5000, "the list and the areas");
+      const opened = list();
+      const area = nodes("select")[0]; area.value = "shop__menu"; area.emit("change");
+      await press("switch");
+      await waitUntil(() => reads === 2, 5000, "the list after the switch");
+      await press("offer_delete");
+      await waitUntil(() => nodes("li").length === 2, 5000, "the list without the conversation of the area");
+      const one = list();
+      await press("delete_all"); await press("delete_all.yes");
+      await waitUntil(() => nodes("li").length === 0, 5000, "the empty list");
+      const all = list();
+      render(null, root);
+      console.log(JSON.stringify({ opened, one, all, paths: [acp.acpDeletePath("a1"), acp.ACP_DELETE_ALL_PATH] }));
+    """)
+    one_path, all_path = out["paths"]
+    others = [["Shop / news", True], ["Unreadable file", False]]           # without a link when it cannot be opened
+    assert out["opened"] == {"reads": 1, "posts": [], "rows": [["Shop / menu", True], *others]}
+    assert out["one"] == {"reads": 3, "posts": [one_path], "rows": others}            # switching deletes nothing by itself
+    assert out["all"] == {"reads": 4, "posts": [all_path], "rows": []}
+
+
+def test_the_card_has_no_timer():
     source = apps("acp.js")
-    assert source.count("apiGet(ACP_LIST_PATH, token)") == 1 and "}, [token, round]);" in source
     assert "setInterval" not in source and "setTimeout" not in source
-    assert source.count("history.reload()") == 3                                  # the switch, delete for the area, delete all
-    assert "const history = useHistory(token);" in source and "<${HistorySection} item=${item} token=${token} history=${history} onAsking=${onAsking} />" in source
-    assert "unreadable_file" in source and "row.readable ? html`<a href=${row.href}>" in source
 
 
 def test_delete_all_asks_first_and_posts_to_the_delete_all_route_only_from_its_confirmation():

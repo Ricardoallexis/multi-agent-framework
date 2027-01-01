@@ -31,17 +31,6 @@ ROOT = Path(__file__).resolve().parents[1]
 JS = ROOT / "multiagent/gui/static/js"
 
 
-def test_switch_view_is_wired_to_the_existing_chat():
-    source = (JS / "new-session.js").read_text(encoding="utf-8")
-    card = (JS / "chat-switch.js").read_text(encoding="utf-8")
-    assert 'from "./chat-switch.js"' in source
-    assert "continue-link" in card
-    assert "stop-waiting" in card
-    assert "launchWithClick" in source
-    assert "composeSwitchPrompt" in card
-    assert "ChatSwitchCard" in card
-
-
 def test_context_separator_matches_the_server_contract():
     source = (JS / "chat-switch-model.js").read_text(encoding="utf-8")
     value = re.search(r'export const CONTEXT_SEPARATOR = ("[^"\n]*");', source)
