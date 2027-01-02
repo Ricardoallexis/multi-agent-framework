@@ -42,7 +42,8 @@ only way a program is started here. Rules of the adapter (contract ORQ-6 section
 Output read (``--output-format json``): one object ``{"type": "result", "subtype", "is_error", "result", "session_id",
 "total_cost_usd", "num_turns", "duration_ms", "usage": {...}}`` (a list of messages ending in that object, or
 line-delimited JSON, is accepted too). ``result`` is the final assistant text; the result envelope is the last JSON
-object in it that carries the ``multiagent.task_result/1`` schema.
+object in it that carries the ``multiagent.task_result/1`` schema. In a resumed session the counters of ``usage`` are of
+the turn, but ``total_cost_usd`` is of the whole session (USO-T23): ``session_totals`` says so, the service subtracts.
 """
 from __future__ import annotations
 
@@ -155,6 +156,7 @@ QUOTA_RE = re.compile("|".join(_QUOTA_PATTERNS), re.IGNORECASE)
 AUTH_RE = re.compile("|".join(_AUTH_PATTERNS), re.IGNORECASE | re.DOTALL)
 
 _USAGE_COUNTERS = ("input_tokens", "output_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+_SESSION_COST_SINCE = (2, 1, 277)      # USO-T23: from about this version the cost of a resumed run includes the turns before it
 _MODES = {"automatic", "manual", "inherited", "unknown"}
 
 
@@ -599,6 +601,13 @@ class ClaudeAdapter:
     def parse_output(self, stdout: str) -> tuple[str | None, Mapping[str, Any] | None, Mapping[str, Any] | None]:
         parsed = parse(stdout)
         return parsed.session_id, parsed.envelope, parsed.usage
+
+    def session_totals(self, version: str | None) -> tuple[str, ...]:
+        """The figures of ``usage`` that count the whole session when it is resumed (USO-T23). An unknown ``version`` is taken
+        for a current one: an app older than 2.1.248 does not run here at all (``--restricted``)."""
+        if version and tuple(int(part) for part in re.findall(r"\d+", version)[:3]) < _SESSION_COST_SINCE:
+            return ()
+        return ("cost_usd",)
 
     def classify_limit(self, text: str, *, observed_at: datetime | None = None,
                        quota_limits: Mapping[str, Any] | None = None) -> LimitInfo | None:

@@ -436,6 +436,7 @@ Notable changes to the public project are documented here. The project uses `M-B
 
 - EXA-T29: Pausing a task or marking it as failed, through the API or with `multiagent task do`, now also stops the program that was working on it, as cancelling does. Cancelling a task or marking it as failed also cancels the runs of that task that were still active. A program that goes on for more than 2 minutes after its task was submitted is stopped.
 - EXA-T29: When a plan advances, an older run of a task no longer marks it as failed or finished while an app that you launched later is working on it.
+- USO-T23: When a task goes on in the same Claude Code or Codex session, each attempt now shows only the tokens and cost it used itself, instead of counting the earlier turns again.
 - ORQ-T84: A jump of the computer's clock (a clock that stopped, a laptop that slept, a clock that synced) no longer puts a job that is still running back in the queue, where it ran and cost twice, and no longer lets more jobs run at once than the limit. A clock that goes back no longer leaves an interrupted job stuck.
 - ORQ-T84: A computer clock that jumps ahead no longer deletes the saved live conversations. A conversation past its 30 days is hidden as before, and its file is deleted only when a start at least one day later still finds it past them.
 - EXA-T28: Cancelling a task through the API or with `multiagent task do <id> cancel` now also stops the program that was working on it, also when another open window launched it.

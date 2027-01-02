@@ -34,7 +34,8 @@ Event stream (``--json``, one object per line; other lines are ignored)::
     {"type":"error","message":"..."}   {"type":"turn.failed","error":{"message":"..."}}
 
 Usage comes from ``turn.completed`` (summed); when a stream has none, the last cumulative ``token_count`` event
-(``total_token_usage``, as in the rollout files) is used. The answer must be one JSON object, a task result v1
+(``total_token_usage``, as in the rollout files) is used. In a resumed thread all its figures count the thread from its
+first turn (USO-T23): ``session_totals`` says so, the service subtracts. The answer must be one JSON object, a task result v1
 (``multiagent.task_result/1``); it is validated against the task with ``validate_task_result``.
 
 Failure classification (``classify_failure``; case-insensitive text patterns, first match wins in this order):
@@ -565,6 +566,10 @@ class CodexExecutorAdapter:
         """``(thread id, result envelope as written by the agent, usage)``; ``None`` where absent. Not validated."""
         stream = parse_stream(stdout if isinstance(stdout, str) else "")
         return stream.session_id, stream.envelope, stream.usage
+
+    def session_totals(self, version: str | None) -> tuple[str, ...]:
+        """The figures of ``usage`` that count the whole thread when it is resumed (USO-T23): all (seen in 0.165.0)."""
+        return _USAGE_KEYS
 
     def classify_limit(self, text: str, *, observed_at: datetime | None = None,
                        rate_limits: Mapping[str, Any] | None = None) -> LimitInfo | None:

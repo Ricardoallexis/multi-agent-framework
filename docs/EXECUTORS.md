@@ -499,6 +499,14 @@ framework does not infer token counts or cost from output that lacks usage field
 A program that the framework launched belongs to one attempt of its task. When the task starts a later attempt, the
 program of the earlier one is stopped, also if that same app started it.
 
+The `usage` of an attempt is what that attempt spent. When a session is resumed, some apps report figures of the whole
+session: Claude Code its cost (from about 2.1.277; its token counts are of the turn), and the Codex CLI all its
+token counts. The framework then subtracts what the same session had at the end of its last attempt with figures, and
+keeps what the app said in `session_usage`, next to `usage` in `executor.attempt_finished`. Without `session_usage`,
+nothing was subtracted. A turn that ended without figures (cancelled, out of time), and what a person spent in that
+session in the app, are counted in the next resumed attempt. A figure smaller than the earlier one is of the turn
+alone, so nothing is subtracted. Attempts recorded before this rule keep the figures they had.
+
 ## Antigravity (agy), supervised
 
 `antigravity_cli` runs a task through `agy -p`, with the subscription of the person who enables it. It is off by

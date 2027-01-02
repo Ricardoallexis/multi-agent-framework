@@ -167,7 +167,8 @@ can take. The assignment preview shows the same selection for each executor (``d
 Events (team event log, no migration): ``executor.session_recorded`` (``ref`` is the session id),
 ``executor.routing_selected`` (``ref`` is the executor id: the model and effort of the attempt, where each came from,
 the routing profile, mode, step kind, level, price source, effort source and the candidates skipped for this executor),
-``executor.attempt_finished`` (outcome, exit code, usage, trimmed evidence), ``executor.effort_observed`` (EXA-T20b,
+``executor.attempt_finished`` (outcome, exit code, usage, trimmed evidence; ``session_usage`` only when the app counted the
+whole resumed session, USO-T23: then ``usage`` is what this attempt added to it), ``executor.effort_observed`` (EXA-T20b,
 ``ref`` is the executor id: only ``executor_id``, ``model``, ``level``, ``version``, ``outcome`` ``accepted`` or ``refused``
 and ``at``, never text of the task or the output), ``executor.model_observed`` (EXA-T20d, ``ref`` is the executor id:
 only ``executor_id``, ``model``, ``version``, ``outcome`` ``typed``, ``accepted`` or ``refused`` and ``at``; a model the
@@ -2338,6 +2339,7 @@ class ExecutorServices:
         evidence = ""
         if submission is None:
             evidence = _collapse(" | ".join(part for part in (problem, attempt.evidence) if part), MAX_EVIDENCE_CHARS)
+        usage, session_usage = self._own_usage(launch, attempt)
         self._append(ATTEMPT_EVENT, actor=actor, task=view, cause=cause, ref=attempt.session_id or "", payload={
             "executor_id": plan.executor_id, "adapter_id": plan.adapter.adapter_id, "attempt": view["attempt"],
             "mode": mode, "run_status": attempt.status, "outcome": outcome, "session_id": attempt.session_id,
@@ -2345,7 +2347,8 @@ class ExecutorServices:
             "failure_kind": attempt.failure_kind.value if attempt.failure_kind else None,
             "model_source": plan.selection.model_source if plan.selection else None,
             "effort_source": plan.selection.effort_source if plan.selection else None,
-            "permission": permission.value, "usage": dict(attempt.usage) if attempt.usage else None,
+            "permission": permission.value, "usage": usage,
+            **({"session_usage": session_usage} if session_usage else {}),
             "notes": list(attempt.notes) + repaired, "evidence": evidence,
             "result_ref": submission["result"]["ref"] if submission else None,
             **({"config_drift": reported} if reported else {})})
@@ -2384,13 +2387,43 @@ class ExecutorServices:
             "outcome": outcome, "run_status": attempt.status, "task_id": task_id, "executor_id": plan.executor_id,
             "attempt": view["attempt"], "actor": actor, "mode": mode, "session_id": attempt.session_id,
             "open_target": _target_view(target) if target else None, "model": plan.model, "effort": plan.effort,
-            "selection": plan.selection.to_dict() if plan.selection else None, "permission": permission.value, "usage": dict(attempt.usage) if attempt.usage else None,
+            "selection": plan.selection.to_dict() if plan.selection else None, "permission": permission.value, "usage": usage,
             "command": attempt.command, "evidence": evidence or None, "notes": notes,
             "executor_paused_until": paused_until, "checkpoint": saved, "hold": new_hold, "context_handoff": None,
             "result": submission,
             "gate": self._services.gates.get_gate(task_id), "task": self._tasks.get_task(task_id),
             **({"secret_review": dict(attempt.secret_review)} if outcome == "secret_review_required"
                and attempt.secret_review else {})}
+
+    def _own_usage(self, launch: _Launch, attempt: _Attempt) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+        """USO-T23: what the attempt itself spent and, when its app counted the whole resumed session, what the app said.
+
+        The adapter names the figures that add up in a session (``session_totals``). What the session had is in the last
+        attempt of the same task, session and app that reported any: its ``session_usage`` or, when it has none (a first
+        launch, a record from before this card), its ``usage``. A turn that ended without figures is so counted in the next
+        one. When a figure is smaller than it was, the app reported the turn alone: all of them stay as they came.
+        """
+        usage = dict(attempt.usage) if attempt.usage else None
+        totals = getattr(launch.plan.adapter, "session_totals", None)
+        if usage is None or totals is None or not launch.resume_session or attempt.session_id != launch.resume_session:
+            return usage, None
+        executor_id = launch.plan.executor_id
+        said = {name: usage[name] for name in totals(self._app_version(executor_id)) if name in usage}
+        before: dict[str, Any] = {}
+        with self._store.db.connect() as conn:
+            for row in conn.execute("SELECT payload_json FROM team_events WHERE task_id=? AND type=? AND ref=? "
+                                    "ORDER BY seq DESC", (launch.task["id"], ATTEMPT_EVENT, attempt.session_id)):
+                payload = json.loads(row["payload_json"])
+                if payload.get("executor_id") != executor_id:
+                    continue
+                known = {**(payload.get("usage") or {}), **(payload.get("session_usage") or {})}
+                before = {name: known[name] for name in said if name in known}
+                if any(before.values()):
+                    break
+        if not any(before.values()) or any(said[name] < value for name, value in before.items()):
+            return usage, None
+        # Rounded only to drop the noise of subtracting two decimal numbers.
+        return {**usage, **{name: round(said[name] - value, 10) for name, value in before.items()}}, said
 
     def _submit_envelope(self, launch: _Launch,
                          envelope: Mapping[str, Any]) -> tuple[dict[str, Any] | None, str | None, list[str]]:
