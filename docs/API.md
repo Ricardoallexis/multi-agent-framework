@@ -639,7 +639,7 @@ resources use `404`; invalid state or operation errors use `409`. Common stable
 codes include `not_found`, `invalid_request`, `invalid_definition`,
 `invalid_state`, `invalid_operation`, `budget_exceeded`,
 `idempotency_conflict`, `human_step_unavailable`, and
-`human_submission_invalid`. A held secret answers `invalid_state` with `details.reason` `user_click_required` when a channel other than the GUI tries to approve it (see [Approvals and `user_click_required`](#approvals-and-user_click_required)). A bundle load can also answer `409` with `bundle_scan_pending`, `bundle_scan_running` or `bundle_scan_blocked` (see [Bundle scan status](#bundle-scan-status)).
+`human_submission_invalid`. A request that finds the database busy for longer than its wait answers `503` with `database_busy` and a `Retry-After` header in seconds: that read or write did not happen, and nothing saved before was lost. A request that saves in several steps may have saved the earlier ones, so read the state again before repeating a change. Any other database error is still a `500` without its text. A held secret answers `invalid_state` with `details.reason` `user_click_required` when a channel other than the GUI tries to approve it (see [Approvals and `user_click_required`](#approvals-and-user_click_required)). A bundle load can also answer `409` with `bundle_scan_pending`, `bundle_scan_running` or `bundle_scan_blocked` (see [Bundle scan status](#bundle-scan-status)).
 
 ## Mock mode
 

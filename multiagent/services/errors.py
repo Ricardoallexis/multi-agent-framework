@@ -39,6 +39,7 @@ HUMAN_SUBMISSION_INVALID = "human_submission_invalid"  # 422: human/external res
 OPERATION_FAILED = "operation_failed"            # 409: other framework error while handling the request
 INVALID_SESSION_ID = "invalid_session_id"        # 400: session id is not '<source>:<id>' (GUI session viewer)
 INVALID_CURSOR = "invalid_cursor"                # 400: cursor does not belong to this session or is malformed
+DATABASE_BUSY = "database_busy"                  # 503: another operation held the database for longer than the wait
 
 
 class ServiceError(Exception):

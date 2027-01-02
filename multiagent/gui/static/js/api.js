@@ -33,7 +33,9 @@ async function request(method, path, token, body) {
     throw new ApiError({
       status: response.status,
       code: detail.code || "http_" + response.status,
-      message: detail.message || (typeof payload?.detail === "string" ? payload.detail : "HTTP " + response.status),
+      // ORQ-T86: any screen can meet a busy database, and many show this message as it comes.
+      message: detail.code === "database_busy" ? t("common.error.database_busy")
+        : detail.message || (typeof payload?.detail === "string" ? payload.detail : "HTTP " + response.status),
       details: detail.details || {},
     });
   }

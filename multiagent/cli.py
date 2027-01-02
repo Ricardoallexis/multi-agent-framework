@@ -3,9 +3,11 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import os
 import sys
 import tempfile
 import threading
+from contextlib import suppress
 from pathlib import Path
 from urllib.parse import quote
 
@@ -28,11 +30,40 @@ from .contracts import (
 )
 from .doctor import run_doctor
 from .services.availability import ORCHESTRATOR_SOURCE_CHOICES
+from .tools.files import write_whole
 from .version import __version__
 
 
 def pretty(value) -> None:
     print(json.dumps(value, ensure_ascii=False, indent=2, default=str))
+
+
+def _write_file(path: str | Path, data: bytes, *, new: bool = False) -> None:
+    """Write a file that the person named, whole or not at all, and say which one could not be written (ORQ-T86).
+
+    With ``new`` a file that exists is never touched: ``FileExistsError``.
+    """
+    target, made = Path(path), False
+    try:
+        if new:
+            target.open("xb").close()     # takes the name first: what another program puts there meanwhile is not replaced
+            made = True
+        # A device or a pipe has nothing to replace, and /dev/stdout may be a file that the shell goes on writing. Those of
+        # Windows are told by their name: only to look at a pipe takes its connection.
+        if (os.path.abspath(target).startswith(("/dev/std", "/dev/fd/", "\\\\.\\"))
+                or (target.exists() and not target.is_file())):
+            target.write_bytes(data)
+        else:
+            write_whole(target.resolve(), data)     # resolved: a link stays a link
+        made = False
+    except FileExistsError:
+        raise
+    except OSError as exc:
+        raise RuntimeError(f"Could not write {target}: {exc.strerror or exc}") from exc
+    finally:
+        if made:
+            with suppress(OSError):
+                target.unlink()
 
 
 def cmd_plan(args) -> None:
@@ -186,7 +217,9 @@ def cmd_eval_compare(args) -> None:
 
 def api_client() -> httpx.Client:
     s = get_settings()
-    return httpx.Client(base_url=s.api_base_url, timeout=30)
+    # A write waits up to 30 s for the other writers of the program and then 30 s more for another program: the answer that
+    # says «the database is busy» comes after that (ORQ-T86).
+    return httpx.Client(base_url=s.api_base_url, timeout=httpx.Timeout(30, read=90))
 
 
 def _detail(response: httpx.Response) -> str:
@@ -334,8 +367,7 @@ def cmd_office(args) -> None:
                            json_body={"area": args.area, "include_code": args.include_code})
         target = Path(args.output or result["filename"]).expanduser()
         try:
-            with target.open("xb") as stream:
-                stream.write(base64.b64decode(result["zip_base64"], validate=True))
+            _write_file(target, base64.b64decode(result["zip_base64"], validate=True), new=True)
         except FileExistsError as exc:
             raise RuntimeError(f"Output file already exists: {target}") from exc
         pretty({"filename": str(target), "manifest": result["manifest"], "warnings": result["warnings"]})
@@ -830,7 +862,7 @@ def cmd_artifact_get(args) -> None:
         pretty(piece)
         return
     data = piece["content"].encode("utf-8") if piece["encoding"] == "utf-8" else base64.b64decode(piece["content"])
-    Path(args.output).write_bytes(data)
+    _write_file(args.output, data)
     print(f"{len(data)} bytes from offset {piece['offset']} of {piece['size']} written to {args.output}"
           f"{'' if piece['eof'] else ' (more remain: use --offset)'}")
 
@@ -1128,8 +1160,7 @@ def cmd_run_document(args) -> None:
     if args.output:
         target = Path(args.output)
         try:
-            with open(target, "x", encoding="utf-8", newline="") as handle:  # "x": never overwrite a file
-                handle.write(response.text)
+            _write_file(target, response.text.encode("utf-8"), new=True)
         except FileExistsError:
             raise RuntimeError(f"{target} already exists; choose another --output") from None
         print(f"Wrote {target}")
@@ -1225,7 +1256,7 @@ def cmd_cancel(args) -> None:
 def cmd_human_next(args) -> None:
     result = _api_json("GET", f"/api/v1/runs/{args.run_id}/human-next")
     if args.out:
-        Path(args.out).write_text(result["prompt"], encoding="utf-8")
+        _write_file(args.out, result["prompt"].replace("\n", os.linesep).encode("utf-8"))     # the line ends of the system
     if args.prompt_only:
         print(result["prompt"])
     else:

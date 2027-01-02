@@ -212,6 +212,7 @@ function describeError(error, refused) {
     case "human_step_unavailable": return plain(t("common.error.human_step_unavailable"));
     case "not_found": return plain(t("new_session.error_not_found"));
     case "idempotency_conflict": return plain(t("common.error.idempotency_conflict"));
+    case "database_busy": return plain(t("common.error.database_busy"));
     default: {
       const issues = [];
       for (const item of details.errors || []) if (item && item.msg) issues.push(item.msg);

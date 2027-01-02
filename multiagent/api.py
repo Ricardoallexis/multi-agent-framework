@@ -4,6 +4,7 @@ import base64
 import binascii
 from contextlib import asynccontextmanager
 import inspect
+import sqlite3
 from pathlib import Path
 from typing import Any, Callable, Literal, Mapping, Union
 from urllib.parse import urlsplit
@@ -21,7 +22,7 @@ from .run_request import RunRequest
 from .run_service import WaitSeen
 from .services import ApplicationServices, ServiceError
 from .services.availability import FOREGROUND_RUNNING, ORCHESTRATOR_SOURCE_CHOICES
-from .services.errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND
+from .services.errors import DATABASE_BUSY, INVALID_REQUEST, INVALID_STATE, NOT_FOUND
 from .services.tasks import APPROVE_IN_GUI
 from .services.installed import ZIP_UPLOAD_MAX_BYTES
 from .gui import mount_gui
@@ -705,6 +706,19 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         errors = [{"type": e.get("type"), "loc": list(e.get("loc", ())), "msg": e.get("msg")} for e in exc.errors()]
         error = ServiceError(INVALID_REQUEST, "Invalid request", status=422, details={"errors": errors})
         return JSONResponse(status_code=422, content={"detail": error.to_payload()})
+
+    @app.exception_handler(sqlite3.OperationalError)
+    async def database_error(request: Request, exc: sqlite3.OperationalError):
+        # ORQ-T86: a busy database is not a fault of the program. ``Database.tx`` raises its own error, without a code.
+        code = getattr(exc, "sqlite_errorcode", None)
+        busy = str(exc) == "database is locked" if code is None else code & 0xFF in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED)
+        if not busy:
+            raise exc        # still a 500, and its text stays in the log
+        # A request may save more than once: what was busy was not saved, what came before it was.
+        error = ServiceError(DATABASE_BUSY, "The database is busy, so this could not be completed. Nothing already saved was "
+                             "lost. Try again in a moment; if it was a change, check first whether it is already there.",
+                             status=503)
+        return JSONResponse(status_code=error.status, content={"detail": error.to_payload()}, headers={"Retry-After": "5"})
 
     @app.get("/api/v1/health")
     def health():

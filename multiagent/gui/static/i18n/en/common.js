@@ -74,6 +74,7 @@ export default {
   "common.error.human_step_unavailable": "The run is no longer waiting for a step completed by a person.",
   "common.error.not_found": "We could not find what you requested: {message}",
   "common.error.idempotency_conflict": "A run already exists with that key and different data. Change the data and try again.",
+  "common.error.database_busy": "The database is busy, so this could not be completed. Nothing already saved was lost. Wait a moment and try again; if you were changing something, check first whether the change is already there.",
   "common.error.invalid_request": "The request was not accepted. Check the details and try again.",
   "common.error.start_refused": "Could not start. Check the details or choose another app.",
   "common.error.details": "Details: {details}",

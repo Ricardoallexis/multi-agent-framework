@@ -74,6 +74,7 @@ export default {
   "common.error.human_step_unavailable": "La ejecución ya no espera un paso hecho por una persona.",
   "common.error.not_found": "No se encontró lo que se pidió: {message}",
   "common.error.idempotency_conflict": "Ya existe una ejecución con esa clave y datos distintos. Cambia los datos y reintenta.",
+  "common.error.database_busy": "La base de datos está ocupada y esto no se pudo completar. No se perdió nada de lo ya guardado. Espera un momento e inténtalo de nuevo; si era un cambio, mira antes si ya aparece.",
   "common.error.invalid_request": "No se aceptó la solicitud. Revisa los datos e inténtalo de nuevo.",
   "common.error.start_refused": "No se pudo empezar. Revisa los datos o elige otra app.",
   "common.error.details": "Detalles: {details}",

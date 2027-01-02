@@ -10,6 +10,7 @@ import ntpath
 import os
 import re
 import shutil
+import stat
 import time
 import uuid
 from collections.abc import Callable, Mapping
@@ -122,7 +123,8 @@ def write_whole(target: Path, data: bytes) -> None:
 
     The bytes go to a temporary file of the same folder, reach the disk and only then take the place of ``target``: a
     full disk, or a program or a PC that stops halfway, never leaves an empty file or half of one. ``target`` comes
-    resolved, because a link would be replaced instead of followed.
+    resolved, because a link would be replaced instead of followed. A second name of the same file (a hard link) keeps the
+    old bytes.
     """
     try:
         before = target.stat()
@@ -147,7 +149,9 @@ def write_whole(target: Path, data: bytes) -> None:
                 with contextlib.suppress(OSError):      # only root can give a file to somebody else: then, its group
                     os.chown(temporary, owner, before.st_gid)
                     break
-            shutil.copymode(target, temporary)
+            # Some shared drives refuse every change, also to the permissions that the file already has.
+            if stat.S_IMODE(temporary.stat().st_mode) != stat.S_IMODE(before.st_mode):
+                shutil.copymode(target, temporary)
         _patiently(lambda: os.replace(temporary, target))
     except BaseException:
         with contextlib.suppress(OSError):
