@@ -16,6 +16,7 @@ from .acp_probe import CODEX_ACP_EXECUTABLE, PROTOCOL_VERSION, _clean_env_extra
 from .contract import (ExecutorLaunchRequest, ExecutorRunResult, FailureKind,
                        Permission, RunStatus)
 from .transport import AgentEvent, EventSink, PermissionAsk, TransportCapabilities, TransportKind
+from ..tools.files import write_whole
 
 LINE_CAP = 65_536
 MAX_HANDSHAKE_MESSAGES = 4096
@@ -401,7 +402,7 @@ class AcpSession:
                 not consent.allow_write or not isinstance(content, str) or
                 len(content.encode("utf-8")) > LINE_CAP // 2 or not path.parent.is_dir()):
             raise AcpTransportError("ACP file write is denied")
-        path.write_bytes(content.encode("utf-8"))
+        write_whole(path, content.encode("utf-8"))
         return {}
 
     def prompt(self, text: str) -> AgentEvent:

@@ -3,8 +3,13 @@
 """Tests for the built-in confined file.* tools and FILE_TOOLS_ROOT wiring."""
 from __future__ import annotations
 
+import builtins
+import errno
+import io
 import os
+import stat
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -480,3 +485,220 @@ def test_invoker_records_tool_execution_error_code_in_failed_event_details():
     assert "secret path" not in result.error.message
     failed = [payload for kind, payload in events if kind == EVENT_FAILED]
     assert len(failed) == 1 and failed[0]["details"] == {"code": "too_large"}
+
+
+# SEC-T23: a write replaces the file whole or leaves it as it was.
+
+def full_disk(monkeypatch, folder: Path, *, then=None) -> None:
+    """The disk of ``folder`` fills up in the middle of each write: half of the bytes get there and the system says no."""
+    real = io.open
+
+    def opened(file, mode="r", *args, **kwargs):
+        handle = real(file, mode, *args, **kwargs)
+        if not isinstance(file, int) and Path(file).parent == folder and set(mode) & set("wxa+"):
+            write = handle.write
+
+            def half(data):
+                write(data[:len(data) // 2])
+                handle.flush()
+                if then is not None:
+                    then()
+                raise OSError(errno.ENOSPC, "No space left on device")
+            handle.write = half
+        return handle
+    monkeypatch.setattr(io, "open", opened)           # the one of ``Path.open``
+    monkeypatch.setattr(builtins, "open", opened)
+
+
+def _write(root: Path, path: str, content: str):
+    _, invoker, events = _make_invoker(root)
+    return invoker.invoke(_req("file.write", {"path": path, "content": content}), grants={"tool:file.write"},
+                          evidence=_write_approval(path)), events
+
+
+def _names(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.iterdir())
+
+
+def test_a_write_that_fails_halfway_leaves_the_file_as_it_was(tmp_path: Path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.md").write_bytes(b"what the person wrote")
+    with monkeypatch.context() as patch:
+        full_disk(patch, root)
+        replaced, events = _write(root, "notes.md", "the new text of the agent")
+        created, _ = _write(root, "new.md", "the new text of the agent")
+    assert (root / "notes.md").read_bytes() == b"what the person wrote"
+    assert _names(root) == ["notes.md"]                      # neither half a new file nor a temporary one
+    for result in (replaced, created):
+        assert not result.ok and result.error.details == {"code": "write_failed"}
+    assert [kind for kind, _ in events][-1] == EVENT_FAILED
+
+
+def test_a_program_that_dies_halfway_leaves_the_file_as_it_was_and_nothing_to_list(tmp_path: Path):
+    root = tmp_path / "workspace"
+    (root / "sub").mkdir(parents=True)
+    (root / "sub" / "notes.md").write_bytes(b"what the person wrote")
+    script = ("import os, sys\nfrom pathlib import Path\nimport pytest\nfrom test_file_tools import _write, full_disk\n"
+              "root = Path(sys.argv[1])\n"
+              "full_disk(pytest.MonkeyPatch(), root / 'sub', then=lambda: os._exit(7))\n"
+              "_write(root, 'sub/notes.md', 'the new text of the agent')\n")
+    env = {**os.environ, "PYTHONPATH": os.pathsep.join([str(Path(__file__).parent), str(Path(__file__).parents[1])])}
+    died = subprocess.run([sys.executable, "-c", script, str(root)], env=env, timeout=60)
+    assert died.returncode == 7
+    assert (root / "sub" / "notes.md").read_bytes() == b"what the person wrote"
+    _, invoker, _ = _make_invoker(root)
+    listed = invoker.invoke(_req("file.list", {"recursive": True}), grants={"tool:file.list"})
+    assert [entry["name"] for entry in listed.output["entries"]] == ["sub", "sub/notes.md"]
+    (root / "sub" / "notes.md").unlink()
+    shallow = invoker.invoke(_req("file.list", {"recursive": True, "max_depth": 1}), grants={"tool:file.list"})
+    assert shallow.output["truncated"] is False              # the folder has nothing of the person's left
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows refuses to replace a file that is open")
+def test_a_file_open_in_another_program_is_refused_and_stays_as_it_was(tmp_path: Path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.md").write_bytes(b"what the person wrote")
+    with (root / "notes.md").open("rb") as held:
+        refused, _ = _write(root, "notes.md", "new")
+        assert held.read() == b"what the person wrote"
+    assert not refused.ok and refused.error.details == {"code": "write_refused"}
+    assert (root / "notes.md").read_bytes() == b"what the person wrote" and _names(root) == ["notes.md"]
+
+    # An antivirus holds it for an instant: the write waits a little and gets there.
+    held, real, refusals = (root / "notes.md").open("rb"), os.replace, []
+
+    def replace(source, target):
+        try:
+            real(source, target)
+        except PermissionError as exc:
+            refusals.append(exc)
+            held.close()
+            raise
+    monkeypatch.setattr(os, "replace", replace)
+    written, _ = _write(root, "notes.md", "new")
+    assert written.ok and len(refusals) == 1
+    assert (root / "notes.md").read_bytes() == b"new" and _names(root) == ["notes.md"]
+
+
+def test_a_read_only_file_is_not_replaced(tmp_path: Path):
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        pytest.skip("root writes read-only files")
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.md").write_bytes(b"what the person wrote")
+    os.chmod(root / "notes.md", stat.S_IREAD)
+    try:
+        refused, _ = _write(root, "notes.md", "new")
+        assert not refused.ok and refused.error.details == {"code": "write_refused"}
+        assert (root / "notes.md").read_bytes() == b"what the person wrote" and _names(root) == ["notes.md"]
+    finally:
+        os.chmod(root / "notes.md", stat.S_IREAD | stat.S_IWRITE)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no permission bits for the group and the others")
+def test_a_write_keeps_the_permissions_of_the_file_and_gives_a_new_one_the_usual_ones(tmp_path: Path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    for mode in (0o600, 0o664, 0o755, 0o200):
+        (root / "notes.md").write_bytes(b"old")
+        os.chmod(root / "notes.md", mode)
+        assert _write(root, "notes.md", "new")[0].ok
+        assert stat.S_IMODE((root / "notes.md").stat().st_mode) == mode
+    (root / "usual.md").write_bytes(b"made by any program")
+    assert _write(root, "new.md", "new")[0].ok
+    assert stat.S_IMODE((root / "new.md").stat().st_mode) == stat.S_IMODE((root / "usual.md").stat().st_mode)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows has no permission bits for the group and the others")
+def test_what_is_written_over_a_private_file_is_private_from_the_first_byte(tmp_path: Path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.md").write_bytes(b"old")
+    os.chmod(root / "notes.md", 0o600)
+    sync, modes = os.fsync, []
+
+    def look(descriptor):
+        modes.append(stat.S_IMODE(os.fstat(descriptor).st_mode))
+        sync(descriptor)
+    monkeypatch.setattr(os, "fsync", look)
+    assert _write(root, "notes.md", "new")[0].ok
+    assert modes == [0o600]
+
+
+def _icacls(path: Path, *change: str) -> list[str]:
+    """Change who may use ``path`` if asked to, and say who may."""
+    done = subprocess.run(["icacls", str(path), *change], capture_output=True, text=True, errors="replace", timeout=60)
+    assert done.returncode == 0, done.stdout + done.stderr
+    return [line.replace(str(path), "").strip() for line in done.stdout.splitlines() if "(" in line]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the access list of a file of Windows")
+def test_a_write_keeps_who_may_use_the_file_in_windows(tmp_path: Path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    me, notes, seen = os.environ["USERNAME"], root / "notes.md", []
+    sync = os.fsync
+
+    def look(descriptor):
+        seen.append(_icacls(next(root.glob(".maf-write-*.tmp"))))
+        sync(descriptor)
+    monkeypatch.setattr(os, "fsync", look)
+    for change in ([], ["/grant", "*S-1-5-32-546:(R)"], ["/inheritance:r", "/grant:r", f"{me}:(F)"]):
+        notes.write_bytes(b"old")
+        if change:
+            _icacls(notes, *change)
+        before = _icacls(notes)
+        assert _write(root, "notes.md", "new")[0].ok
+        assert notes.read_bytes() == b"new" and _icacls(notes) == before
+        assert seen.pop() == before                          # and nobody else could read it while it was being written
+
+
+@pytest.mark.skipif(os.name != "nt", reason="the access list of a file of Windows")
+def test_a_file_that_may_be_changed_but_not_deleted_stays_as_it_was_and_leaves_nothing_behind(tmp_path: Path):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    me, notes = os.environ["USERNAME"], root / "notes.md"
+    notes.write_bytes(b"what the person wrote")
+    try:
+        _icacls(root, "/inheritance:r", "/grant:r", f"{me}:(OI)(CI)(M)")      # no right to delete what others protect
+        _icacls(notes, "/inheritance:r", "/grant:r", f"{me}:(R,W)")
+        refused, _ = _write(root, "notes.md", "new")
+        assert not refused.ok and refused.error.details == {"code": "write_refused"}
+        assert notes.read_bytes() == b"what the person wrote" and _names(root) == ["notes.md"]
+    finally:
+        _icacls(notes, "/reset")
+        _icacls(root, "/reset")
+
+
+@pytest.mark.skipif(not hasattr(os, "chown"), reason="Windows has no group of a file")
+def test_a_file_of_somebody_else_keeps_at_least_its_group(tmp_path: Path, monkeypatch):
+    root = tmp_path / "workspace"
+    root.mkdir()
+    (root / "notes.md").write_bytes(b"old")
+    info, asked = (root / "notes.md").stat(), []
+
+    def chown(path, owner, group):
+        asked.append((owner, group))
+        if owner != -1:
+            raise PermissionError("only root gives a file to somebody else")
+    monkeypatch.setattr(os, "chown", chown)
+    assert _write(root, "notes.md", "new")[0].ok
+    assert asked == [(info.st_uid, info.st_gid), (-1, info.st_gid)]
+
+
+def test_a_write_through_a_link_changes_the_real_file_and_keeps_the_link(tmp_path: Path):
+    root = tmp_path / "workspace"
+    (root / "real").mkdir(parents=True)
+    (root / "real" / "notes.md").write_bytes(b"old")
+    _create_escape_link(root / "folder", root / "real", is_dir=True)
+    assert _write(root, "folder/notes.md", "through the folder")[0].ok
+    assert (root / "real" / "notes.md").read_bytes() == b"through the folder" and _names(root / "real") == ["notes.md"]
+    try:
+        os.symlink(root / "real" / "notes.md", root / "alias.md")
+    except (OSError, NotImplementedError):
+        return                                               # Windows without developer mode links folders only
+    assert _write(root, "alias.md", "through the link")[0].ok
+    assert (root / "alias.md").is_symlink() and not (root / "real" / "notes.md").is_symlink()
+    assert (root / "real" / "notes.md").read_bytes() == b"through the link"

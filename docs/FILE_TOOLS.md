@@ -85,6 +85,10 @@ When a `file.*` tool raises `ToolExecutionError`, `ToolInvoker` emits `tool_call
 | `already_exists` | `file.move` destination already exists (or is a symlink), or `file.write` target is an existing directory. |
 | `too_large` | File size, content length, or serialized output exceeds `max_output_bytes`. |
 | `invalid_json` | `file.write` to a `.json` path with invalid JSON content (fails before touching disk). |
+| `write_refused` | The system did not let `file.write` create or replace the file: another program has it open (Windows), the file or its folder is read-only, or the folder does not allow new files. |
+| `write_failed` | `file.write` could not be completed, for example because the disk is full. |
+
+`file.write` replaces a file whole: the content goes to a temporary file in the same folder, which takes the place of the old one only when it is complete. After `write_refused` or `write_failed`, or if the program or the PC stops halfway, the existing file is as it was. The new one keeps the permissions of the old one, but it is another file: if the same file has a second name (a hard link), that name keeps the earlier content. An interruption can leave a `.maf-write-*.tmp` file behind; `file.list` does not show it and it can be deleted.
 
 Schema violations fail with `invalid_arguments` before execution. Calling `file.*` when `FILE_TOOLS_ROOT` is unset fails step resolution with `unknown_tool`.
 

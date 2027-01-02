@@ -748,6 +748,24 @@ def test_fs_is_confined_and_write_requires_executor_and_scope(peer, method, perm
     session.close()
 
 
+def test_a_file_the_agent_writes_is_replaced_whole_or_not_at_all(peer, monkeypatch):   # SEC-T23
+    from test_file_tools import full_disk
+
+    transport, request, log, work = peer("fs", permission=Permission.WRITE)
+    path = work / "note.txt"
+    path.write_bytes(b"what the person wrote")
+    transport, request, log, work = peer("fs", permission=Permission.WRITE, FAKE_FS_METHOD="fs/write_text_file",
+                                         FAKE_PATH=str(path))
+    before = sorted(entry.name for entry in work.iterdir())
+    session = transport.open_session(request, Sink(acp.AcpConsent("office-1", allow_write=True)))
+    full_disk(monkeypatch, work)
+    session.prompt("test")
+    assert "error" in next(x for x in messages(log) if x.get("id") == 77)
+    assert path.read_bytes() == b"what the person wrote"
+    assert sorted(entry.name for entry in work.iterdir()) == before
+    session.close()
+
+
 def test_fs_rejects_symlink_escaping_workdir(peer):
     transport, request, log, work = peer("fs")
     outside = work.parent / "outside.txt"

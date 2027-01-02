@@ -3,10 +3,15 @@
 """Built-in file tools confined to one declared root folder (no git required)."""
 from __future__ import annotations
 
+import contextlib
 import difflib
 import json
 import ntpath
 import os
+import re
+import shutil
+import time
+import uuid
 from collections.abc import Callable, Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
@@ -29,6 +34,10 @@ ERR_NOT_FOUND = "not_found"
 ERR_ALREADY_EXISTS = "already_exists"
 ERR_TOO_LARGE = "too_large"
 ERR_INVALID_JSON = "invalid_json"
+ERR_WRITE_REFUSED = "write_refused"
+ERR_WRITE_FAILED = "write_failed"
+
+_TEMPORARY = re.compile(r"\.maf-write-[0-9a-f]{12}\.tmp")      # the name ``write_whole`` gives to a write in progress
 
 
 def _ref(name: str, schema: dict[str, Any]) -> SchemaRef:
@@ -77,6 +86,76 @@ def _resolve_inside(root: Path, parts: tuple[str, ...]) -> tuple[Path, str]:
     return resolved, "/".join(parts)
 
 
+def _patiently(operation: Callable[[], Any]) -> None:
+    """Windows refuses to replace or remove a file another program has open, often for an instant (an antivirus)."""
+    for pause in (0.05, 0.1, 0.2, None):
+        try:
+            operation()
+            return
+        except PermissionError:
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
+def _access(path: Path, new: Any = None) -> Any:
+    """Who may use a file, as Windows keeps it (its access list); with ``new``, a list read before, set it.
+
+    None where there is no such list (another system, a drive without them) or it cannot be read.
+    """
+    if os.name != "nt":
+        return None
+    import ctypes
+    advapi32 = ctypes.WinDLL("advapi32")
+    name, access_list = ctypes.c_wchar_p(str(path)), 4        # DACL_SECURITY_INFORMATION
+    if new is not None:
+        advapi32.SetFileSecurityW(name, access_list, new)
+        return new
+    size = ctypes.c_ulong(0)
+    advapi32.GetFileSecurityW(name, access_list, None, 0, ctypes.byref(size))
+    found = ctypes.create_string_buffer(size.value)
+    return found if size.value and advapi32.GetFileSecurityW(name, access_list, found, size, ctypes.byref(size)) else None
+
+
+def write_whole(target: Path, data: bytes) -> None:
+    """Put ``data`` in ``target``, or raise ``OSError`` and leave it as it was (SEC-T23).
+
+    The bytes go to a temporary file of the same folder, reach the disk and only then take the place of ``target``: a
+    full disk, or a program or a PC that stops halfway, never leaves an empty file or half of one. ``target`` comes
+    resolved, because a link would be replaced instead of followed.
+    """
+    try:
+        before = target.stat()
+    except FileNotFoundError:
+        before = None
+    if before is not None:
+        # Replacing asks for rights on the folder only; a file that could not be written must stay protected.
+        _patiently(lambda: os.close(os.open(target, os.O_WRONLY)))
+    temporary = target.with_name(f".maf-write-{uuid.uuid4().hex[:12]}.tmp")
+    mode = 0o666 if before is None else 0o600        # until it has the permissions of ``target`` nobody else reads it
+    own = None
+    try:
+        with open(temporary, "xb", opener=lambda path, flags: os.open(path, flags, mode)) as output:
+            if before is not None:
+                own = _access(temporary)
+                _access(temporary, _access(target))
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        if before is not None:
+            for owner in (before.st_uid, -1) if hasattr(os, "chown") else ():
+                with contextlib.suppress(OSError):      # only root can give a file to somebody else: then, its group
+                    os.chown(temporary, owner, before.st_gid)
+                    break
+            shutil.copymode(target, temporary)
+        _patiently(lambda: os.replace(temporary, target))
+    except BaseException:
+        with contextlib.suppress(OSError):
+            _access(temporary, own)                     # the list of ``target`` may not let me delete it
+            _patiently(lambda: temporary.unlink(missing_ok=True))
+        raise
+
+
 def _positive_bound(value: Any, default: int, maximum: int, name: str) -> int:
     if value is None:
         return default
@@ -107,6 +186,8 @@ def _list_executor(root: Path, max_bytes: int):
             for child in children:
                 if should_cancel():
                     raise RuntimeError("Tool call cancelled by host")
+                if _TEMPORARY.fullmatch(child.name):
+                    continue      # a write in progress, or one whose program died: never the person's file
                 is_link = _is_link_or_junction(child)
                 if is_link:
                     try:
@@ -135,7 +216,7 @@ def _list_executor(root: Path, max_bytes: int):
                             return
                     else:
                         try:
-                            if any(child.iterdir()):
+                            if any(not _TEMPORARY.fullmatch(entry.name) for entry in child.iterdir()):
                                 truncated = True
                         except OSError:
                             pass
@@ -239,7 +320,13 @@ def _write_executor(root: Path, max_bytes: int):
     def execute(arguments: Mapping[str, Any], context: ToolCallContext, *, should_cancel: Callable[[], bool]) -> dict[str, Any]:
         target, rel_posix, data, _ = _prepare_write(root, arguments, max_bytes)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(data)
+        try:
+            write_whole(target, data)
+        except PermissionError as exc:
+            raise ToolExecutionError(ERR_WRITE_REFUSED, "The file was not changed: another program has it open, or the "
+                                                        "file or its folder is read-only") from exc
+        except OSError as exc:
+            raise ToolExecutionError(ERR_WRITE_FAILED, "The file was not changed: the write could not be completed") from exc
         return {"path": rel_posix, "size": len(data)}
 
     return execute
