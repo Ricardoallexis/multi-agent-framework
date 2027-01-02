@@ -224,6 +224,12 @@ TEXT = {"title": "Punto de acceso", "content": "Es un aparato que reparte intern
 WORKING = {"state": "working", "executor_id": "codex_cli", "model": "gpt-6-luna", "attempt": 1, "started_at": "2026-12-28T17:00:00+00:00"}
 
 
+# The wait that the page was showing goes with each decision (ORQ-T83): in another window the run may have gone on.
+SHOWN = {"waiting_reason": "review", "step_id": "write_draft", "attempt": 1}
+# What is said of an answer that another window made late.
+NOT_SAVED = {"es": "Esta respuesta no se guardó", "en": "This answer was not saved"}
+
+
 # --- working, a reload and the text -------------------------------------------------------------------------------------
 
 @needs_node
@@ -467,7 +473,7 @@ def test_two_changes_go_through_the_box_and_every_version_stays():
                          "Redacción clara · Codex Versión 3 Punto de acceso ¡Con gusto! Reparte internet."]
     sent = [(url, body) for url, body in out["posts"] if "approvals" not in url]
     assert [url for url, _ in sent] == ["runs/run-1/changes", "runs/run-1/app-step", "runs/run-1/app-step"] * 2
-    assert sent[0][1] == {"feedback": "Hazlo más corto"} and sent[3][1] == {"feedback": "Más amable"}
+    assert sent[0][1] == {"feedback": "Hazlo más corto", **SHOWN} and sent[3][1] == {"feedback": "Más amable", **SHOWN, "attempt": 2}
     assert sent[4][1] == {"executor_id": "codex_cli", "model": "gpt-6-luna"}             # another click for every try
     assert out["buttons"] == ["Usar este texto", "Pedir un cambio", "Descartar"]
 
@@ -482,7 +488,7 @@ def test_using_the_text_approves_offers_copy_and_the_box_asks_the_same_office_ag
       const { consumeFollowUpDraft } = await import(__THREAD_MODEL__);
       done({ text, posts, focus, placeholder, copied, note, hash: location.hash, draft: consumeFollowUpDraft(), again: consumeFollowUpDraft(), launched: urls().filter((url) => url.endsWith("app-step")).length });
     """, server={"reason": "review", "texts": [TEXT], "app": {**WORKING, "state": "delivered"}})
-    assert out["posts"] == [["runs/run-1/approve", {}]] and out["text"] == 1 and out["focus"] == "Copiar texto"
+    assert out["posts"] == [["runs/run-1/approve", SHOWN]] and out["text"] == 1 and out["focus"] == "Copiar texto"
     assert out["copied"] == ["Es un aparato que reparte internet sin cables."]
     assert out["placeholder"] == "Responde o pide otra cosa" and "misma oficina" in out["note"] and out["hash"] == "#new/office/equipo-web"
     assert out["draft"] == {"fromRunId": "run-1", "projectName": "Pilot", "followUpText": "Ahora uno sobre la contraseña",
@@ -521,7 +527,32 @@ def test_cancel_and_discard_ask_first_and_use_the_usual_routes():
     out = page(r"""
       await show(); await has("Descartar"); press("Descartar"); await settle(); press("Sí, descartar"); await has("se rechazó"); done({ posts: server.posts });
     """, server={"reason": "review", "texts": [TEXT], "app": {**WORKING, "state": "delivered"}})
-    assert out["posts"] == [["runs/run-1/reject", {"feedback": ""}]]
+    assert out["posts"] == [["runs/run-1/reject", {"feedback": "", **SHOWN}]]
+
+
+@needs_node
+@pytest.mark.parametrize("office", [False, True], ids=["chat", "office"])
+def test_an_answer_written_by_hand_is_still_there_when_another_window_answered_first(office):
+    out = page(r"""
+      await show(); if (cfg.office) { await has("Hacerlo a mano"); press("Hacerlo a mano"); }
+      const form = () => document.getElementById("human-response");
+      await waitUntil(form, 4000, "the form"); form().value = "Lo que escribí"; form().emit("input", { target: form(), currentTarget: form() }); await settle();
+      let broken = 0; const plain = globalThis.fetch;              // the run could not be read: nobody knows yet that it moved on
+      globalThis.fetch = (path, options) => { if (String(path).split("?")[0] !== "/gui/api/runs/run-1") return plain(path, options); broken += 1; throw new TypeError("down"); };
+      await waitUntil(() => broken > 0, 8000, "a read that fails"); await settle(80); const writing = read(); globalThis.fetch = plain;
+      await waitUntil(form, 8000, "the form again");
+      Object.assign(server, { reason: "review", texts: [{ title: "Otro", content: "De la otra ventana.", ...(cfg.office ? { provider: "app:codex_cli", model: "gpt-6-luna" } : { provider: "me", model: "" }) }] });
+      await waitUntil(() => !form(), 8000, "the run moved on"); await settle(80); const after = read();
+      const late = byClass("late-answer").map(read);
+      server.move("polish");                                       // the next step has a form of its own: empty, and the text beside it, once
+      if (cfg.office) { await has("Hacerlo a mano"); press("Hacerlo a mano"); }
+      await waitUntil(form, 8000, "the next form"); await settle(80); const next = [form().value, byClass("late-answer").length];
+      press("Descartar esta respuesta"); await settle();
+      done({ writing, after, kept: late, next, discarded: byClass("late-answer").length === 0 });
+    """, server={"office": office, "app": {"state": "idle"}}, office=office)
+    assert NOT_SAVED["es"] not in out["writing"]
+    assert len(out["kept"]) == 1 and NOT_SAVED["es"] in out["kept"][0] and "Lo que escribí" in out["kept"][0], out["after"]
+    assert out["next"] == ["", 1] and out["discarded"] is True
 
 
 # --- what stays as it was ---------------------------------------------------------------------------------------------------
@@ -928,6 +959,7 @@ def test_the_text_of_before_can_be_used_when_the_app_cannot_change_it(language, 
     assert [url for url, _ in out["posts"]] == ["runs/run-1/human-submit"]
     sent = out["posts"][0][1]
     assert json.loads(sent["raw_response"]) == {"title": TEXT["title"], "content": TEXT["content"]}
+    assert (sent["step_id"], sent["attempt"]) == ("write_draft", 2)       # the step that waits now: the text is of its attempt 1
     assert sent["provider"] == "app:codex_cli" and sent["model"] == "gpt-6-luna" and words in sent["notes"] and "Codex" in sent["notes"]
     assert len([row for row in out["bubbles"] if "Codex" in row and "Es un aparato que reparte" in row]) == 2      # signed by who wrote it
     assert len(out["buttons"]) == 3 and out["focus"] is True                                              # it is in review again, for the person to decide

@@ -539,6 +539,10 @@ export function liveSteps(steps, entries = [], status = "", decisions = {}) {
 }
 
 // The wait a decision is about: the seq of the last wait the thread heard for that step (null when it heard none).
+// ORQ-T83: the wait that was on the screen when somebody decided. It goes with the decision, so the server refuses the one that would fall
+// on another step, another attempt or another reason to wait.
+export const decidedWait = (waiting) => waiting ? { waiting_reason: waiting.reason, step_id: waiting.step_id, attempt: waiting.attempt } : {};
+
 export function waitSeqOf(entries, stepId) {
   const seqs = (Array.isArray(entries) ? entries : []).filter((entry) => entry && entry.kind === "waiting" && entry.step_id === stepId)
     .map((entry) => Number(entry.seq) || 0);

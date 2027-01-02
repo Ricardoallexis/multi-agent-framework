@@ -3,7 +3,7 @@
 // The run conversation in Nueva sesión. Reads only while this view is mounted and visible.
 import { html, useState, useEffect, useLayoutEffect, useRef } from "../vendor/htm-preact-standalone.module.js";
 import { ApiError, apiGet, apiPost, runPath } from "./api.js";
-import { HumanActions } from "./human-actions.js";
+import { HumanActions, LateAnswers } from "./human-actions.js";
 import { approveWithClick } from "./run-click.js";
 import { Help, helpFor } from "./help.js";
 import { keepText, keptText } from "./kept-text.js";   // UX-T34
@@ -263,6 +263,7 @@ export function RunThread({ token, runId }) {
     runId=${runId} token=${token} reviewView=${reviewView} busy=${busy} onAction=${actFor(entry)} limit=${runLimit}
     mode=${currentMode()} showDocument=${entry === currentFinal} example=${example && showsText(entry)}
     coordinator=${office.on ? t("thread.office.coordinator") : ""} />`;
+  const byHand = !office.on && !office.checking && reviewView?.waiting?.reason === "execute_step";   // the form of the run without an app
   const entries = office.checking ? thread.entries.filter((entry) => !entry.decision) : thread.entries;
   if (simple && !thread.loaded) return html`<section class="ns thread-view" aria-label=${t(modeKey("thread.title"))}>
     ${error ? html`<p class="message error" role="alert">${simpleReadError(error, thread.status)}</p>`
@@ -288,9 +289,11 @@ export function RunThread({ token, runId }) {
             status=${thread.status} runId=${runId} token=${token} reviewView=${null} busy=${busy} onAction=${actFor(entry)}
             mode=${currentMode()} showDocument=${false} />`)}</ol></details></li>`)}
     </ol>`}
-    ${simple && !office.on && !office.checking && reviewView?.waiting?.reason === "execute_step" && html`
+    ${simple && byHand && html`
       <${HumanActions} token=${token} view=${reviewView} onUpdate=${(updated) => { setReviewView(updated); load(true); }}
         onStale=${() => load(true)} />`}
+    ${simple && !byHand && !(office.on && office.phase.name === "manual") && (thread.status !== "waiting_human" || reviewView) && html`
+      <${LateAnswers} runId=${runId} pending=${reviewView?.pending_human} />`}
     <div ref=${endRef} class="thread-end" aria-hidden="true"></div>
     ${office.on ? html`<${OfficeBox} office=${office} projectName=${followUpProjectName(launched)} />`
       : html`<${RunInbox} hidden=${office.checking} runId=${runId} token=${token} status=${thread.status} projectName=${followUpProjectName(launched)} onSent=${() => load(true)}

@@ -112,7 +112,7 @@ def _decision(run: dict[str, Any], view: dict[str, Any],
         decision["permission_request_id"] = held["permission_request_id"]
         decision["tool"] = {"tool_id": held.get("tool_id") or "", "summary": held.get("summary") or "",
                             "impacts": held.get("impacts") or [], "actions": held.get("actions") or [],
-                            "actions_total": held.get("actions_total") or 0}
+                            "actions_total": held.get("actions_total") or 0, "maybe_done": bool(held.get("maybe_done"))}
     if reason == "function_failure":
         decision["correction_target"] = ("inputs" if "correct_inputs" in actions else
                                          "output" if "changes" in actions else None)

@@ -6,7 +6,7 @@ import { apiGet, runPath } from "./api.js";
 import { Help, helpFor } from "./help.js";
 import { errorText, fmtJson } from "./text.js";
 import { readable, simpleReadable } from "./readable.js";
-import { actionsFor, changesBody, detailHref, modelLimitNotice, previousStepIds, quoteInto, reviewArtifact, showRawOutput,
+import { actionsFor, changesBody, decidedWait, detailHref, modelLimitNotice, previousStepIds, quoteInto, reviewArtifact, showRawOutput,
   threadLinksFor, conversationTitle } from "./thread-model.js";
 import { DocumentCard } from "./document-card.js";
 import { appIdOf, signature } from "./office-step-model.js";   // OFA-T19A
@@ -313,6 +313,7 @@ export function ToolCallDetail({ tool, mode }) {
     <p>${tool.summary ? t("thread.tool.summary", { summary: tool.summary }) : t("thread.tool.no_summary")}</p>
     ${shown.map((action, index) => html`<p key=${index + ":" + action.target}>${t("thread.tool.target", { target: action.target })}</p>`)}
     ${more > 0 && html`<p class="muted">${t("thread.tool.more", { count: more })}</p>`}
+    ${tool.maybe_done && html`<p class="notice">${t("runs.human.tool.maybe_done")}</p>`}
     ${impacts.includes("destructive") && html`<p class="notice">${t("thread.tool.destructive")}</p>`}
     ${impacts.includes("external") && html`<p class="notice">${t("thread.tool.external")}</p>`}
     ${showRawOutput(mode) && impacts.length > 0 && html`<p class="muted">${t("thread.tool.effects", { effects: impacts.join(", ") })}</p>`}
@@ -340,6 +341,7 @@ function Decision({ entry, busy, onAction, runId, token, mode }) {
       }
       body = built.body;
     }
+    body = { ...body, ...decidedWait({ ...entry.decision, reason: entry.decision.type }) };
     onAction(pending, body);
   };
   return html`<div class="thread-decision">

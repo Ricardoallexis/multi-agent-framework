@@ -10,12 +10,28 @@ import { waitingReasonLabel } from "./runs-layout.js";
 import { errorText } from "./text.js";
 import { ExternalOutput } from "./external-output.js";
 import { QuoteButton, ToolApprovalPreview } from "./thread-cards.js";
-import { changesBody, quoteInto, showRawOutput } from "./thread-model.js";   // EJC-T01
+import { changesBody, decidedWait, quoteInto, showRawOutput } from "./thread-model.js";   // EJC-T01
 import { currentMode } from "./gui-mode.js";
 import { t } from "./i18n.js";
 
 // Pasted answers survive a rejection or a re-render; memory only, keyed by run, step and attempt.
 const drafts = new Map();
+const draftKeyOf = (runId, pending) => [runId, pending.step_id, pending.attempt].join("|");
+
+// ORQ-T83: an answer written by hand for a wait that is over (another window answered first) was not saved, and the form of that wait is
+// gone. It stays here to be copied until the person discards it. `pending`: the step that waits for an answer now, which has its form.
+export function LateAnswers({ runId, pending = null }) {
+  const [, draw] = useState(0);
+  const late = [...drafts].filter(([key, draft]) => key.startsWith(runId + "|") && !(pending && key === draftKeyOf(runId, pending)) && draft.response.trim());
+  return late.map(([key, draft], index) => html`<div key=${key} class="late-answer" role="status">
+    <p>${t("runs.human.late.not_saved")}</p>
+    <p class="ns-switch-exact" tabindex="0">${draft.response}</p>
+    <div class="actions"><button type="button" class="btn secondary" ...${helpFor("human.response", { scope: "late-" + index })}
+      onClick=${() => { drafts.delete(key); draw((count) => count + 1); }}>${t("runs.human.late.discard")}</button>
+      <${Help} topic="human.response" compact=${true} scope=${"late-" + index} /></div>
+  </div>`);
+}
+
 function translatedWaitingReasonLabel(waiting) {
   if (!waiting) return waitingReasonLabel(waiting);
   return waitingReasonLabel(waiting, t);
@@ -61,16 +77,34 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
   }
 
   // A new run (or a new state of it) starts without the previous message or open confirmation.
-  const stateKey = [view.id, view.status, view.waiting && view.waiting.reason, view.waiting && view.waiting.step_id,
-    view.waiting && view.waiting.attempt, view.cancel_requested].join("|");
+  // GUI5-T81: what the person wrote answers one wait, so it goes with it: the next step, attempt or tool call starts empty, and
+  // a poll that brings the same wait again touches nothing. While an action is sent nothing is cleared: it may fail. The word «done» comes
+  // with the next wait and stays; words that go for any other reason do not go in silence.
+  const waitKey = [view.id, view.waiting && view.waiting.reason, view.waiting && view.waiting.step_id,
+    view.waiting && view.waiting.attempt, view.tool_approval && view.tool_approval.permission_request_id].join("|");
+  const stateKey = [waitKey, view.status, view.cancel_requested].join("|");
   useEffect(() => { setConfirm(null); setFeedbackInvalid(false); }, [stateKey]);
-  useEffect(() => { setMessage(null); setFeedback(""); setComments([]); setReason(""); }, [view.id]);
+  const writtenFor = useRef(waitKey);
+  const done = useRef(false);
+  useEffect(() => {
+    if (busy) return;
+    const answered = done.current;
+    done.current = false;
+    if (writtenFor.current === waitKey) return;
+    writtenFor.current = waitKey;
+    if (!answered && [feedback, reason, ...comments.map((item) => item.text)].some((text) => text.trim())) {
+      setMessage({ kind: "info", text: t("runs.human.moved_on") });
+    }
+    setFeedback(""); setComments([]); setReason("");
+  }, [waitKey, busy]);
+  useEffect(() => { setMessage(null); }, [view.id]);
 
   function updateComment(index, patch) {
     setComments(comments.map((item, i) => i === index ? { ...item, ...patch } : item));
   }
 
-  async function act(path, body, okText) {
+  // `taken`: what the action leaves behind once the server took it, before the page shows the run as it is now.
+  async function act(path, body, okText, taken = null) {
     if (busy) return false;
     setBusy(true);
     setMessage({ kind: "info", text: t("runs.human.sending") });
@@ -78,8 +112,10 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
       // SEC-T06: approving goes through the person's click when the run asks for it; every other action as before.
       const updated = await (path.endsWith("/approve") ? approveWithClick(path, token, body) : apiPost(path, token, body));
       setConfirm(null);
+      if (taken) taken();
       onUpdate(updated);
       setMessage({ kind: "ok", text: okText(updated) });
+      done.current = true;
       return true;
     } catch (error) {
       const failure = error instanceof ApiError ? error : new ApiError({ message: String(error) });
@@ -93,6 +129,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
 
   const id = view.id;
   const waiting = view.waiting;
+  const seen = decidedWait(waiting);
   const structured = showRawOutput(currentMode());   // EJC-T01: structured comments are for advanced mode only
   const cancelBox = (running) => html`<${Confirm} title=${t("runs.human.cancel.title")} confirmLabel=${t("runs.human.cancel.confirm")}
     keepLabel=${t("runs.human.cancel.keep")} danger=${true} busy=${busy} onKeep=${() => setConfirm(null)}
@@ -113,7 +150,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
   const rejectControl = (toolCall) => (confirm === "reject"
     ? html`<${Confirm} title=${t("runs.human.reject.title")} confirmLabel=${t("runs.human.reject.confirm")} keepLabel=${t("runs.human.cancel.keep")} danger=${true}
         busy=${busy} onKeep=${() => setConfirm(null)}
-        onConfirm=${() => act(runPath(id, "reject"), { feedback: reason.trim() }, () => toolCall
+        onConfirm=${() => act(runPath(id, "reject"), { feedback: reason.trim(), ...seen }, () => toolCall
           ? t("runs.human.reject.tool_done") : t("runs.human.reject.done"))}>
         <p class="muted">${toolCall
           ? t("runs.human.reject.tool_warning")
@@ -139,13 +176,13 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
       ${cut && !exhausted && html`<p class="notice">${t("runs.human.budget.correction_available")}</p>`}
       <p class="muted">${t("runs.human.review.instruction")}</p>
       <div class="action-item">
-        <button type="button" class="btn" disabled=${busy} ...${helpFor("human.approve")} onClick=${() => act(runPath(id, "approve"), {},
+        <button type="button" class="btn" disabled=${busy} ...${helpFor("human.approve")} onClick=${() => act(runPath(id, "approve"), seen,
           (v) => t(v.status === "completed" ? "runs.human.approve.completed" : "runs.human.approve.continues"))}>${t("runs.human.approve.button")}</button>
         <${Help} topic="human.approve" />
       </div>
       ${!exhausted && html`<div class="action-item">
         <button type="button" class="btn secondary" disabled=${busy} ...${helpFor("human.regenerate")}
-          onClick=${() => act(runPath(id, "regenerate"), {}, () => t("runs.human.regenerate.done"))}>${t("runs.human.regenerate.button")}</button>
+          onClick=${() => act(runPath(id, "regenerate"), seen, () => t("runs.human.regenerate.done"))}>${t("runs.human.regenerate.button")}</button>
         <${Help} topic="human.regenerate" />
       </div>`}
       ${!exhausted && html`<form class="stack" noValidate onSubmit=${(event) => {
@@ -154,7 +191,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
         if (built.error === "required") { setFeedbackInvalid(true); setMessage({ kind: "error", text: t("runs.human.changes.required") }); return; }
         if (built.error) { setMessage({ kind: "error", text: t("runs.human.comment.required_fields") }); return; }
         setFeedbackInvalid(false);
-        act(runPath(id, "changes"), built.body, () => t("runs.human.changes.done"))
+        act(runPath(id, "changes"), { ...built.body, ...seen }, () => t("runs.human.changes.done"))
           .then((ok) => { if (ok) { setFeedback(""); setComments([]); } });
       }}>
         <label for="changes-feedback">${t("runs.human.changes.label")} <span class="muted">${t("runs.human.changes.detail")}</span></label>
@@ -205,6 +242,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
     body = call
       ? html`<div>
           <p class="muted">${t("runs.human.tool.request", { step_id: call.step_id, tool_id: call.tool_id })}</p>
+          ${call.maybe_done && html`<p class="message info">${t("runs.human.tool.maybe_done")}</p>`}
           ${call.tool_id === "file.write" && html`<${ToolApprovalPreview} runId=${id} token=${token}
             permissionRequestId=${call.permission_request_id} />`}
           <dl class="tool-approval">
@@ -216,7 +254,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
           </dl>
           <div class="action-item">
             <button type="button" class="btn" disabled=${busy} ...${helpFor("human.tool_approve")}
-              onClick=${() => act(runPath(id, "approve"), { permission_request_id: call.permission_request_id },
+              onClick=${() => act(runPath(id, "approve"), { permission_request_id: call.permission_request_id, ...seen },
                 (v) => t(v.status === "completed" ? "runs.human.tool.approved_completed" : "runs.human.tool.approved_continues"))}>${t("runs.human.tool.approve")}</button>
             <${Help} topic="human.tool_approve" />
           </div>
@@ -233,7 +271,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
       <p class="muted">${t(review ? "thread.event.waiting_function_review" : "thread.event.waiting_function_failure")}</p>
       ${review && html`<p class="muted">${t("thread.function.approve_once")}</p>
         <div class="action-item"><button type="button" class="btn" disabled=${busy} ...${helpFor("human.approve")}
-          onClick=${() => act(runPath(id, "approve"), {}, (v) => t(v.status === "completed" ? "runs.human.approve.completed" : "runs.human.approve.continues"))}>${t("runs.human.approve.button")}</button>
+          onClick=${() => act(runPath(id, "approve"), seen, (v) => t(v.status === "completed" ? "runs.human.approve.completed" : "runs.human.approve.continues"))}>${t("runs.human.approve.button")}</button>
           <${Help} topic="human.approve" /></div>`}
       <div class="action-list">
         ${rejectControl(false)}
@@ -267,6 +305,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
     <${Help} topic="human.section" />
     ${isWaiting && html`<p class="human-waiting-reason"><strong>${t("runs.human.waiting_reason")}</strong> ${waitLabel}</p>`}
     ${body}
+    <${LateAnswers} runId=${id} pending=${waiting && view.pending_human} />
     ${waiting && ["review", "execute_step", "research"].includes(waiting.reason) && !view.cancel_requested && html`<${ExternalOutput}
       key=${view.id} token=${token} view=${view} onUpdate=${onUpdate} onStale=${onStale} />`}
     <${Message} message=${message} />
@@ -274,10 +313,10 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
       <p class="human-bar-reason"><strong>${waitLabel}</strong></p>
       <div class="human-bar-actions">
         ${isReviewLike && html`<button type="button" class="btn" disabled=${busy} ...${helpFor("human.approve")}
-          onClick=${() => act(runPath(id, "approve"), {},
+          onClick=${() => act(runPath(id, "approve"), seen,
             (v) => t(v.status === "completed" ? "runs.human.approve.completed" : "runs.human.approve.continues"))}>${t("runs.human.approve.button")}</button>`}
         ${isToolApproval && html`<button type="button" class="btn" disabled=${busy} ...${helpFor("human.tool_approve")}
-          onClick=${() => act(runPath(id, "approve"), { permission_request_id: view.tool_approval.permission_request_id },
+          onClick=${() => act(runPath(id, "approve"), { permission_request_id: view.tool_approval.permission_request_id, ...seen },
             (v) => t(v.status === "completed" ? "runs.human.tool.approved_completed" : "runs.human.tool.approved_continues"))}>${t("runs.human.tool.approve_short")}</button>`}
         <button type="button" class="btn secondary" ...${helpFor("human.bar_focus")} onClick=${focusActions}>
           ${t(isReviewLike || isToolApproval ? "runs.human.more_actions" : "runs.human.go_to_action")}
@@ -290,7 +329,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
 
 function HumanStep({ token, view, busy, act, setMessage, onStale }) {
   const pendingKey = view.pending_human.step_id + "|" + view.pending_human.attempt;
-  const draftKey = view.id + "|" + pendingKey;
+  const draftKey = draftKeyOf(view.id, view.pending_human);
   const [pending, setPending] = useState(null);
   const [loadError, setLoadError] = useState(null);
   const [draft, setDraft] = useState(() => drafts.get(draftKey) || { response: "", provider: "human", model: "", prompt_used: "", notes: "" });
@@ -305,7 +344,10 @@ function HumanStep({ token, view, busy, act, setMessage, onStale }) {
     setDraft(drafts.get(draftKey) || { response: "", provider: "human", model: "", prompt_used: "", notes: "" });
     setCheck(null);
     apiGet(runPath(view.id, "human-next"), token).then((result) => {
-      if (current) setPending(result);
+      if (!current) return;
+      // The run moved on between the view and its prompt: an answer written under this one would go to the step of now.
+      if (result.step_id + "|" + result.attempt === pendingKey) setPending(result);
+      else onStale();
     }).catch((error) => {
       if (!current) return;
       setLoadError(error);
@@ -344,11 +386,11 @@ function HumanStep({ token, view, busy, act, setMessage, onStale }) {
       return;
     }
     setInvalid(false);
-    const ok = await act(runPath(view.id, "human-submit"), {
+    await act(runPath(view.id, "human-submit"), {
       raw_response: draft.response, provider: draft.provider.trim() || "human", model: draft.model.trim(),
-      prompt_used: draft.prompt_used, notes: draft.notes.trim(),
-    }, (v) => t(v.status === "waiting_human" ? "runs.human.response.accepted_review" : "runs.human.response.accepted_continues"));
-    if (ok) drafts.delete(draftKey);
+      prompt_used: draft.prompt_used, notes: draft.notes.trim(), step_id: pending.step_id, attempt: pending.attempt,
+    }, (v) => t(v.status === "waiting_human" ? "runs.human.response.accepted_review" : "runs.human.response.accepted_continues"),
+    () => drafts.delete(draftKey));
   };
 
   const validate = async () => {

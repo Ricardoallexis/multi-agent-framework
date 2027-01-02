@@ -31,7 +31,7 @@ def render_tracking(tmp_path, mode):
     (tmp_path / "shim.mjs").write_text(f"""
 export {{ html }} from {json.dumps((STATIC / 'vendor' / 'htm-preact-standalone.module.js').as_uri())};
 let call = 0;
-export const useState = (initial) => {{ const seeded = globalThis.__states[call++]; return [seeded === undefined ? initial : seeded, () => {{}}]; }};
+export const useState = (initial) => {{ const seeded = globalThis.__states[call++]; return [seeded !== undefined ? seeded : typeof initial === "function" ? initial() : initial, () => {{}}]; }};
 export const useEffect = () => {{}};
 export const useLayoutEffect = () => {{}};
 export const useRef = (initial) => ({{ current: initial }});

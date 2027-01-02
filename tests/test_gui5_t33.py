@@ -15,7 +15,7 @@ NODE = shutil.which("node")
 needs_node = pytest.mark.skipif(NODE is None, reason="node is not installed")
 
 
-def _render(tool, mode="simple", preview=None):
+def _render(tool, mode="simple", preview=None, language="en", decide=""):
     """Render a thread whose last entry is a held tool call; returns the text before «Approve» and the whole text."""
     from tests.test_gui9_launch import DOM_PRELUDE
 
@@ -49,8 +49,10 @@ def _render(tool, mode="simple", preview=None):
       const runView = {{ id: "run-1", workflow_id: "wf", status: "waiting_human",
         waiting: {{ reason: "tool_approval", step_id: "create", attempt: 1 }},
         steps: [{{ id: "create", state: "waiting_human" }}], artifacts: [] }};
-      globalThis.fetch = async (path) => {{
+      const posts = [];
+      globalThis.fetch = async (path, options = {{}}) => {{
         const value = String(path);
+        if (options.method === "POST") {{ posts.push([value, JSON.parse(options.body)]); return reply(runView); }}
         if (value.startsWith("/gui/api/stream")) return reply({{}}, 400);
         if (value === "/gui/api/inbox/policy") return reply({{ enabled: true, reason: "" }});
         if (value.includes("tool-approval/preview")) return reply({json.dumps(preview or {"available": False, "reason": "unsupported_tool"})});
@@ -58,7 +60,7 @@ def _render(tool, mode="simple", preview=None):
         if (value === "/gui/api/runs/run-1") return reply(runView);
         throw new Error("Unexpected fetch: " + value);
       }};
-      setLanguage("en");
+      setLanguage({json.dumps(language)});
       setCurrentMode({json.dumps(mode)});
       const root = document.createElement("div");
       location._hash = "#new/run/run-1";
@@ -68,8 +70,13 @@ def _render(tool, mode="simple", preview=None):
       const decisionNode = allElements(root).find((n) => hasClass(n, "thread-decision"));
       const text = decisionNode.textContent;
       const classes = allElements(decisionNode).map((n) => n.getAttribute("class") || "").join(" ");
+      for (const name of {json.dumps([decide, "Confirm " + decide.lower()] if decide else [])}) {{
+        const button = allElements(root).find((n) => n.localName === "button" && n.textContent.trim() === name);
+        button.emit("click", {{ target: button, currentTarget: button }});
+        await new Promise((resolve) => setTimeout(resolve, 60));
+      }}
       render(null, root);
-      console.log(JSON.stringify({{ text, classes }}));
+      console.log(JSON.stringify({{ text, classes, posts }}));
     """
     done = subprocess.run([NODE, "--input-type=module", "-e", script], capture_output=True, text=True,
                           encoding="utf-8", cwd=STATIC_DIR, timeout=60)
@@ -94,6 +101,22 @@ def test_held_call_shows_tool_target_and_destructive_mark_before_approve():
     assert "Destructive" in text
     assert text.index("Tool: shell.run") < text.index("Target: docs/a.md") < text.index("Destructive") < text.index("Approve")
     assert "notice" in data["classes"]
+
+
+@needs_node
+@pytest.mark.parametrize("language,words,approve", [("en", "may have been done already", "Approve"), ("es", "ya se haya hecho", "Aprobar")])
+def test_a_call_that_may_be_done_already_says_so_before_approve(language, words, approve):
+    told = _render(_tool(maybe_done=True), language=language)["text"]
+    assert told.index(words) < told.index(approve)
+    assert words not in _render(_tool(maybe_done=False), language=language)["text"]
+
+
+@needs_node
+@pytest.mark.parametrize("decide,path,body", [("Approve", "approve", {"permission_request_id": "tpr_1"}), ("Reject", "reject", {"feedback": ""})])
+def test_the_card_sends_the_wait_it_was_showing(decide, path, body):
+    """ORQ-T83: in a window that was left open the run may have gone on; its decision never falls on another wait."""
+    posts = _render(_tool(), decide=decide)["posts"]
+    assert posts == [["/gui/api/runs/run-1/" + path, {**body, "waiting_reason": "tool_approval", "step_id": "create", "attempt": 1}]]
 
 
 @needs_node

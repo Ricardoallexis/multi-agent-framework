@@ -197,19 +197,20 @@ def test_review_thread_and_incremental_cursor(env):
     assert final[0]["output"]
 
 
-def test_tool_approval_id_and_read_only_action_list(env, monkeypatch):
+@pytest.mark.parametrize("maybe_done", [None, False, True])
+def test_tool_approval_id_and_read_only_action_list(env, monkeypatch, maybe_done):
     run_id = create(env)
     store = env.services.system.store
     store.update_run(run_id, status="waiting_human", waiting_reason="tool_approval",
                      waiting_step="create", waiting_attempt=1)
     store.db.log_event(run_id, "tool_approval_requested", {"step_id": "create", "attempt": 1})
     monkeypatch.setattr("multiagent.gui.runs.pending_tool_approval", lambda run: {
-        "permission_request_id": "tpr_test"})
+        "permission_request_id": "tpr_test", **({} if maybe_done is None else {"maybe_done": maybe_done})})
     waiting = entries(env, run_id)[-1]
     assert waiting["decision"] == {"type": "tool_approval", "step_id": "create", "attempt": 1,
                                    "actions": ["approve", "reject"], "permission_request_id": "tpr_test",
                                    "tool": {"tool_id": "", "summary": "", "impacts": [], "actions": [],
-                                            "actions_total": 0}}
+                                            "actions_total": 0, "maybe_done": bool(maybe_done)}}
 
 
 def test_function_review_carries_declared_input_labels_without_values(env):

@@ -256,10 +256,11 @@ def test_manual_action_form_is_available_and_submits_in_simple_run_thread():
       await waitUntil(() => calls.some((call) => call.method === "POST"
         && call.path.endsWith("/human-submit")), 5000, "manual response submission");
       const submission = calls.find((call) => call.method === "POST" && call.path.endsWith("/human-submit"));
-      console.log(JSON.stringify({{ formVisible: true, responseSent: submission.body.raw_response === "Manual answer" }}));
+      console.log(JSON.stringify({{ formVisible: true, responseSent: submission.body.raw_response === "Manual answer",
+        step: [submission.body.step_id, submission.body.attempt] }}));
       process.exit(0);
     """)
-    assert result == {"formVisible": True, "responseSent": True}
+    assert result == {"formVisible": True, "responseSent": True, "step": ["answer", 1]}
 
 
 def test_gui_sessions_http_endpoint_accepts_text_query(tmp_path):

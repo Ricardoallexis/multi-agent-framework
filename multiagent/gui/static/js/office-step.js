@@ -23,7 +23,7 @@ import { answersMessage, back, change, choose, chooseOther, isReview, isSingle, 
 import { readEffort, readOfficeSteps, writeOfficeSteps } from "./shell-state.js";
 import { errorText } from "./text.js";
 import { speakerName } from "./thread-cards.js";
-import { followUpProjectName, isTerminal, saveFollowUpDraft } from "./thread-model.js";
+import { decidedWait, followUpProjectName, isTerminal, saveFollowUpDraft } from "./thread-model.js";
 import { t } from "./i18n.js";
 
 // --- The store -----------------------------------------------------------------------------------------------------------
@@ -306,16 +306,16 @@ export function useOfficeStep({ token, runId, thread, reviewView, simple, reload
     start: () => launch(app),
     startAnyway: () => launch(app, { acceptQuota: true }),
     choose: (row) => launch({ executorId: row.id, ...pickOf(row) }),
-    useEarlier: () => decide(() => apiPost(runPath(runId, "human-submit"), token, earlierBody(earlier))),
+    useEarlier: () => decide(() => apiPost(runPath(runId, "human-submit"), token, { ...earlierBody(earlier), step_id: waiting?.step_id, attempt: waiting?.attempt })),
     // The office opens with what was asked here, as it does with what the box of an ended run says.
     askAgain: () => { if (request) saveFollowUpDraft({ fromRunId: runId, projectName: followUpProjectName(launched), followUpText: request, officeId: place.officeId, officeArea: place.areaId }); },
     byHand: () => setHeldHand({ runId, ...momentOf(waiting) }), backToApp: () => setHeldHand(null), apply,
-    use: () => decide(() => approveWithClick(runPath(runId, "approve"), token, {}), "approve"),
-    discard: () => decide(() => apiPost(runPath(runId, "reject"), token, { feedback: "" })),
+    use: () => decide(() => approveWithClick(runPath(runId, "approve"), token, decidedWait(waiting)), "approve"),
+    discard: () => decide(() => apiPost(runPath(runId, "reject"), token, { feedback: "", ...decidedWait(waiting) })),
     cancel: () => decide(() => apiPost(runPath(runId, "cancel"), token, {})),
     // The change goes to the run and, when an app wrote the text, that app gets it with this same click.
     async change(feedback) {
-      const done = await decide(() => apiPost(runPath(runId, "changes"), token, { feedback }), "changes");
+      const done = await decide(() => apiPost(runPath(runId, "changes"), token, { feedback, ...decidedWait(waiting) }), "changes");
       if (done && byApp) launch(app, { minAttempt: phase.attempt + 1 });
       return done;
     },

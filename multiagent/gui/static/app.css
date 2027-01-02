@@ -207,8 +207,8 @@ fieldset.inputs legend { padding: 0 8px; font-weight: 600; }
 .message { padding: 8px 12px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); margin: 8px 0; }
 .message.error { border-color: var(--bad); }
 .message.ok { border-color: var(--ok); color: var(--ok); }
-.notice.check, p.notice, .confirm { border: 0; border-radius: 8px; padding: 8px 12px; background: var(--warn-soft); color: var(--text); }
-.confirm { margin: 8px 0; }
+.notice.check, p.notice, .confirm, .late-answer { border: 0; border-radius: 8px; padding: 8px 12px; background: var(--warn-soft); color: var(--text); }
+.confirm, .late-answer { margin: 8px 0; }
 .tool-approval { margin: 8px 0; }
 .tool-approval dt { font-weight: 600; margin-top: 8px; }
 .tool-approval dd { margin: 4px 0 0; overflow-wrap: break-word; }

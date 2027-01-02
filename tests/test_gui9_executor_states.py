@@ -95,7 +95,7 @@ def render_executor_session(tmp_path, outcome, failure_kind):
     shim = f"""
 export {{ html }} from {json.dumps((STATIC_DIR / 'vendor' / 'htm-preact-standalone.module.js').as_uri())};
 let call = 0;
-export const useState = (initial) => {{ const seeded = globalThis.__states[call++]; return [seeded === undefined ? initial : seeded, () => {{}}]; }};
+export const useState = (initial) => {{ const seeded = globalThis.__states[call++]; return [seeded !== undefined ? seeded : typeof initial === "function" ? initial() : initial, () => {{}}]; }};
 export const useEffect = () => {{}};
 export const useLayoutEffect = () => {{}};
 export const useRef = (initial) => ({{ current: initial }});
