@@ -308,6 +308,8 @@ APP_OPEN_GUARD = timedelta(hours=12)      # a session opened in an app is not re
 MAX_TIMEOUT_SECONDS = 86400
 # EXA-T28: a ``running`` task with no trace of its launcher is closed only when no attempt can have lasted this long.
 NO_TRACE_SECONDS = 2 * MAX_TIMEOUT_SECONDS
+# EXA-T29: how long a program may go on once its task was submitted: it may be the one that did it, writing its last words.
+AWAY_GRACE_SECONDS = 120
 MAX_EVIDENCE_CHARS = 800                  # trimmed output kept as evidence of a failed attempt
 MAX_NOTE_CHARS = 160
 MAX_NOTES = 6
@@ -2123,6 +2125,7 @@ class ExecutorServices:
             watch_deadline = _iso(self.clock().astimezone(timezone.utc) + timedelta(seconds=launch.timeout))
             live_session = [launch.claude_session_id or launch.resume_session]
             last_probe = [None]
+            away: list[float | None] = [None]
             adapter_id = getattr(plan.adapter, "adapter_id", "")
             progress = _progress.ProgressTracker(
                 adapter_id, attempt_number, started=heartbeat.started if heartbeat is not None else time.monotonic()) \
@@ -2154,8 +2157,8 @@ class ExecutorServices:
                             self._write_progress(task_id, attempt_number, plan.executor_id, due)
                     except Exception:  # noqa: BLE001 - the live step is telemetry: the program goes on
                         _logger.debug("live step probe unavailable", exc_info=True)
-                if background is not None and self._cancelled(task_id):
-                    background.cancel()           # EXA-T28: from another process, which cannot reach this program
+                if background is not None and self._must_stop(task_id, attempt_number, away):
+                    background.cancel()           # EXA-T28: also from another process, which cannot reach this program
                 if heartbeat is not None:         # AVA-T03: a background attempt reads the person's inbox at each tick
                     inbox = getattr(self._services, "inbox", None)
                     if inbox is not None:
@@ -2170,14 +2173,28 @@ class ExecutorServices:
             launch.settled = self._close_interrupted(task_id, attempt_number, plan.executor_id, launch.actor, launch.mode)
             raise
 
-    def _cancelled(self, task_id: str) -> bool:
-        """Whether the task was cancelled; False when it cannot be read: the program that is watched never feels it."""
+    def _must_stop(self, task_id: str, attempt: int, away: list[float | None]) -> bool:
+        """Whether the program of this attempt has to stop because its task does not need it any more (EXA-T28, EXA-T29).
+
+        At once when the task was cancelled, failed or paused, or runs again in a later attempt. In the other states that
+        are not ``running`` only after ``AWAY_GRACE_SECONDS``, counted in ``away`` from the first look that found it so.
+        False when the task cannot be read: the program that is watched never feels it.
+        """
         try:
             task = self._store.get_task(task_id)
         except Exception:  # noqa: BLE001 - see above
             _logger.debug("the state of %s could not be read while its program runs", task_id, exc_info=True)
             return False
-        return task is not None and task.get("state") == "cancelled"
+        if task is None:
+            return False
+        if task["state"] == "running":
+            return task["attempt"] > attempt
+        if task["state"] in ("cancelled", "failed", "paused"):
+            return True
+        now = time.monotonic()
+        if away[0] is None:
+            away[0] = now
+        return now - away[0] > AWAY_GRACE_SECONDS
 
     def _launch_in_background(self, launch: _Launch, background: BackgroundAttempt,
                               policy: AvailabilityPolicy) -> dict[str, Any]:

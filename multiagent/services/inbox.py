@@ -31,7 +31,8 @@ Who reads it (never an API thread)
   goes on. Messages are read in the order of the policy (``cancel`` first), one verdict per boundary, and the marker is
   written before the verdict, so a message is read once. The routes that post only append.
 - *Tasks.* A background attempt (AVA-T02) calls ``on_attempt_tick`` from its process watch. ``cancel`` cancels the task
-  and kills the process tree; ``interrupt`` and ``adjust`` kill the tree and, when the attempt has recorded its end, save a
+  and kills the process tree, and then asks to cancel the runs of the task that are still active (EXA-T29);
+  ``interrupt`` and ``adjust`` kill the tree and, when the attempt has recorded its end, save a
   checkpoint (CNT-T03) and hold the task on an ``approval`` condition (``user-message:<message_id>``) that only the sender
   of the message can record (``approver``; ``record_approval`` also refuses ``system:`` and ``executor:``). If a usage limit
   already holds the task, the approval is added to that hold (the reset time and the approval must both hold); ``note`` is
@@ -510,6 +511,7 @@ class InboxServices:
                     return
                 killed = executors.background.cancel(task_id)
                 self._record_applied(task_id, {"message_id": message_id, "action": "cancelled", "killed": killed})
+                self._services.plans.cancel_runs(task_id)
                 return
             # interrupt and adjust: stop the program now; the checkpoint and the hold wait until the attempt recorded its end
             # (its session is only known then), see ``finish_interrupt``. The interrupt is registered first: the attempt may

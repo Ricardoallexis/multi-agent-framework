@@ -165,7 +165,7 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `POST` / `DELETE` | `/api/v1/tasks/{task_id}/release-dependencies[/{depends_on_id}]` | Add or remove a legacy release edge, kept separate from native dependencies. |
 | `GET` | `/api/v1/tasks/{task_id}/release-facts` | Read the current delivery, test, and integration facts with provenance. |
 | `POST` | `/api/v1/tasks/{task_id}/release-facts/{delivery\|test\|integration\|reset}` | Record or reset current legacy release evidence. |
-| `POST` | `/api/v1/tasks/{task_id}/transitions` | Change a task's state with `{"action", "actor", "cause"?, "expected_revision"?}`. |
+| `POST` | `/api/v1/tasks/{task_id}/transitions` | Change a task's state with `{"action", "actor", "cause"?, "expected_revision"?}`. `cancel`, `fail` and `pause` also stop the program that works on the task, whichever window launched it; a refused change stops nothing. After `submit` the program has 2 minutes to end by itself. `cancel` and `fail` also cancel the runs of the task that are still active, as `/api/v1/runs/{run_id}/cancel` does; a run that cannot be cancelled does not undo the change of the task. To give a closed task of a plan new work, reopen the task first: a run created while it is still closed is cancelled the next time its plan advances. |
 | `POST` | `/api/v1/plans/status` | Read a plan with `{"document"}`: its status and, per task, state, latest run and blockers. See [planning](PLANNING.md). |
 | `POST` | `/api/v1/plans/advance` | Advance a plan once with `{"document", "actor"}`: finished runs move their tasks, ready tasks get a run. See [planning](PLANNING.md). |
 | `GET` | `/api/v1/planners` | List the planners by name and description. See [planning](PLANNING.md). |

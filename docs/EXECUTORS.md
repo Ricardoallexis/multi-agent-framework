@@ -496,6 +496,9 @@ Recognized quota or usage-limit failures pause the affected executor for the con
 an automatic retry. Usage is recorded when the app supplies it; absent or unusable usage stays unknown (`null`). The
 framework does not infer token counts or cost from output that lacks usage fields.
 
+A program that the framework launched belongs to one attempt of its task. When the task starts a later attempt, the
+program of the earlier one is stopped, also if that same app started it.
+
 ## Antigravity (agy), supervised
 
 `antigravity_cli` runs a task through `agy -p`, with the subscription of the person who enables it. It is off by

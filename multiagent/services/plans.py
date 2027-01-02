@@ -3,15 +3,19 @@
 """Advance a task group by queueing ordinary framework runs."""
 from __future__ import annotations
 
+import logging
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from ..run_request import RunRequest
 from .errors import INVALID_REQUEST, NOT_FOUND, ServiceError, service_errors
+from .executors import _LAUNCH_CAUSE
 
 if TYPE_CHECKING:
     from . import ApplicationServices
 
+
+_logger = logging.getLogger(__name__)
 
 _FAILED_RUNS = {"failed", "cancelled", "rejected"}
 
@@ -95,22 +99,57 @@ class PlanServices:
         """Read task states, latest linked runs and dependency blockers without writing."""
         return self._snapshot(document)[0]
 
+    def cancel_runs(self, task_id: str) -> None:
+        """Ask to cancel the active runs of a task that was cancelled or failed, as "Cancel run" does (EXA-T29).
+
+        It raises nothing: the change of the task is already written, in another database, and a run that ended meanwhile or
+        that cannot be cancelled now does not undo it. A run at work that was already asked to stop is not asked again.
+        """
+        found: list[str] = []
+        try:
+            for runtime in self._services.runs._runtimes():
+                with runtime.store.db.connect() as conn:
+                    found += [row["id"] for row in conn.execute(
+                        "SELECT id FROM runs WHERE task_id=? AND status NOT IN (?,?,?,?) "
+                        "AND NOT (status='running' AND cancel_requested=1)", (task_id, "completed", *_FAILED_RUNS))]
+        except Exception:  # noqa: BLE001 - see above
+            _logger.warning("not every run of %s could be looked up to cancel it", task_id, exc_info=True)
+        for run_id in found:
+            try:
+                self._services.runs.cancel(run_id)
+                self._services.office_app_step.cancel(run_id)          # the app that was writing a step of it
+            except Exception:  # noqa: BLE001
+                _logger.warning("the run %s of %s could not be cancelled", run_id, task_id, exc_info=True)
+
+    def _app_started_it(self, task_id: str) -> bool:
+        """Whether an app that the framework launched is what works on the task now: then its attempt says how the task ends,
+        and not a run from before the task was given back (EXA-T29)."""
+        with self._services.tasks.store.db.connect() as conn:
+            row = conn.execute("SELECT cause FROM team_events WHERE task_id=? AND type IN ('task.started','task.resumed') "
+                               "ORDER BY seq DESC LIMIT 1", (task_id,)).fetchone()
+        return row is not None and _LAUNCH_CAUSE.fullmatch(row["cause"]) is not None
+
     @service_errors
     def advance(self, document: Any, *, actor: str) -> dict[str, Any]:
-        """Reconcile finished runs, then start ready planned tasks once."""
+        """Reconcile finished runs, cancel those of closed tasks, then start ready planned tasks once."""
         if not isinstance(actor, str) or not actor.strip() or len(actor.strip()) > 100:
             raise ServiceError(INVALID_REQUEST, "actor must be non-empty text of at most 100 characters", status=422)
         current, specs = self._snapshot(document)
         tasks = self._services.tasks
         for task in current["tasks"]:
             run = task["run"]
-            if task["state"] != "running" or run is None:
+            if task["state"] != "running" or run is None or self._app_started_it(task["id"]):
                 continue
             if run["status"] == "completed":
                 assignee = tasks.get_task(task["id"])["assignee"]
                 tasks.transition(task["id"], "submit", actor=assignee, cause=f"Run {run['id']} completed")
             elif run["status"] in _FAILED_RUNS:
                 tasks.transition(task["id"], "fail", actor=actor, cause=f"Run {run['id']} {run['status']}")
+        # EXA-T29: after the loop above, because a cancelled run may advance the plan by itself before it comes back here.
+        for task in current["tasks"]:
+            if (task["state"] in {"cancelled", "failed"} and task["run"] is not None
+                    and task["run"]["status"] not in {"completed", *_FAILED_RUNS}):
+                self.cancel_runs(task["id"])
         current, _ = self._snapshot(document)
         group = tasks.get_group(current["group_id"])
         for task in current["tasks"]:

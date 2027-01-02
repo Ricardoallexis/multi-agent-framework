@@ -1179,10 +1179,12 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         """The single state-change route: ``{action, actor, cause?, expected_revision?}``."""
         view = services.tasks.transition(task_id, body.action, actor=body.actor, cause=body.cause,
                                          expected_revision=body.expected_revision, actor_domain=body.actor_domain)
-        if body.action == "cancel":
-            # EXA-T28: as the inbox does, the state first and the program after: the attempt that ends finds the task
-            # cancelled and does not turn it back. A refused cancel raised above and stops nothing.
+        if body.action in ("cancel", "fail", "pause"):
+            # EXA-T28, EXA-T29: as the inbox does, the state first and the program after: the attempt that ends finds the
+            # task as the person left it and does not turn it back. A refused change raised above and stops nothing.
             services.executors.background.cancel(task_id)
+        if body.action in ("cancel", "fail"):
+            services.plans.cancel_runs(task_id)
         return view
 
     # --- gates (ORQ-2) ----------------------------------------------------------
