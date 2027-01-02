@@ -251,6 +251,8 @@ def test_an_attempt_nobody_asked_for_is_still_cut_by_max_iterations(tmp_path, ba
     with system.db.connect() as conn:                      # forget that a person asked: attempt 5 is automatic
         conn.execute("DELETE FROM run_events WHERE run_id=? AND event_type IN ('human_revision','correction_allowance')",
                      (run_id,))
+        # Attempt 4 did not finish: a finished one that nobody sent back is not run again (ORQ-T82).
+        conn.execute("UPDATE run_steps SET status='failed' WHERE run_id=? AND attempt=4", (run_id,))
         conn.commit()
     system.store.update_run(run_id, status="queued", waiting_reason="", waiting_step="", waiting_attempt=None,
                             budget_exhausted=0)

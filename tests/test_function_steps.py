@@ -11,7 +11,8 @@ from multiagent.bundles import load_bundle
 from multiagent.functions import function_owner, register_function
 from multiagent.workflow_validation import WorkflowDefinitionError, parse_workflow_document
 
-from backends.conformance import FIXTURES, advance, backend_system, create_run, events, usage
+from backends.conformance import (FIXTURES, advance, backend_system, create_run, die_before, events, restart, steps,
+                                  usage)
 
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "bundles" / "general"
@@ -37,6 +38,16 @@ def _inspect(context, arguments):
     }}}
 
 
+DURING: list = []     # what happens while "test.meanwhile" runs
+
+
+def _meanwhile(context, arguments):
+    for action in DURING:
+        action()
+    return {"steps": {}}
+
+
+register_function("test.meanwhile", _meanwhile, description="Let something happen while the function runs")
 register_function("test.bad_output", _bad_output, description="Return an invalid output")
 register_function("test.raises", _raises, description="Raise an exception")
 register_function("test.inspect", _inspect, description="Inspect function context and arguments")
@@ -165,3 +176,49 @@ def test_function_failure_has_stable_code_and_no_trace(system, tmp_path, functio
         assert "private exception detail" not in str(failure)
     assert "Traceback" not in str(failure)
     assert 'File "' not in str(failure)
+
+
+@pytest.mark.parametrize("extra", ["", "    checkpoint_after: true\n"], ids=["last", "with_review"])
+def test_a_cancel_while_the_function_runs_leaves_no_output_and_ends_cancelled(system, tmp_path, extra):
+    """ORQ-T82: as a model step does, the output of a run the person cancelled meanwhile is not saved."""
+    workflow_dir = tmp_path / "workflows"
+    workflow_dir.mkdir()
+    (workflow_dir / "function_steps.yaml").write_text(_document("test.meanwhile", extra=extra), encoding="utf-8")
+    system.backend.workflows.workflows_dir = workflow_dir
+    run = create_run(system, "function_steps")
+    DURING[:] = [lambda: system.service.cancel(run["id"])]
+    try:
+        final = advance(system, run["id"])
+    finally:
+        DURING.clear()
+    assert (final["status"], final["waiting_reason"]) == ("cancelled", "")
+    assert len(events(final, "workflow_cancelled")) == 1
+    assert not events(final, "step_completed") and not events(final, "workflow_completed")
+    assert not final["artifacts"] and not steps(system, run["id"])
+    assert not list((system.settings.runs_dir / run["id"]).glob("01_collect*"))
+
+
+@pytest.mark.parametrize("extra,status", [("", "completed"), ("    checkpoint_after: true\n", "waiting_human")],
+                         ids=["last", "with_review"])
+@pytest.mark.parametrize("field", ["revision_feedback", "current_step"])
+def test_a_restart_after_a_function_step_is_saved_does_not_call_it_again(system, tmp_path, extra, status, field):
+    """ORQ-T82: a function may have effects, and its output is already saved when the process dies."""
+    workflow_dir = tmp_path / "workflows"
+    workflow_dir.mkdir()
+    (workflow_dir / "function_steps.yaml").write_text(_document("test.meanwhile", extra=extra), encoding="utf-8")
+    system.backend.workflows.workflows_dir = workflow_dir
+    run = create_run(system, "function_steps")
+    calls = []
+    DURING[:] = [lambda: calls.append(1)]
+    try:
+        die_before(system, ("update_run", "wait_for_person"), lambda **fields: field in fields)
+        peer = restart(system, run["id"])
+        peer.backend.workflows.workflows_dir = workflow_dir
+        final = advance(peer, run["id"])
+    finally:
+        DURING.clear()
+    assert (final["status"], len(calls)) == (status, 1)
+    assert [(s["step_id"], s["attempt"]) for s in steps(system, run["id"])] == [("collect", 1)]
+    assert len(events(final, "step_started")) == len(events(final, "step_completed")) == len(final["artifacts"]) == 1
+    if status == "waiting_human":
+        assert (final["waiting_reason"], final["waiting_step"], final["waiting_attempt"]) == ("review", "collect", 1)

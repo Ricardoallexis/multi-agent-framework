@@ -36,7 +36,8 @@ Nothing in this module imports a backend, a provider adapter or the workflow eng
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Mapping, Protocol, runtime_checkable
+import inspect
+from typing import TYPE_CHECKING, Any, Callable, Mapping, Protocol, runtime_checkable
 
 if TYPE_CHECKING:  # imported for annotations only: this module must stay free of engine and adapter imports
     from pydantic import BaseModel
@@ -122,8 +123,11 @@ class ExecutionBackend(Protocol):
     ``check_human_step(run_id, raw_response)`` for read-only validation. ``capabilities`` is a subset of ``KNOWN_CAPABILITIES`` that contains
     ``REQUIRED_CAPABILITIES``. A backend that declares ``budget_guard`` also has a writable ``budgets_source``
     attribute, and one that declares ``inbox`` a writable ``availability_source`` (the application services set them).
-    Backends declaring external_output implement the optional external_output(run_id, output, commit=False)
-    operation: validation returns normalized output without writing; commit records and returns the run.
+    Backends declaring external_output implement the optional
+    external_output(run_id, output, commit=False, waiting=None) operation: validation returns normalized output without
+    writing; commit records and returns the run. ``waiting`` is the wait the caller checked (status, reason, step and
+    attempt); raise ``InvalidStateTransition`` when the run is on another one. A backend written before ``waiting``, or before
+    ``step_id`` and ``attempt`` in ``submit_human_step``, still works: see ``names_taken``.
     """
 
     name: str
@@ -138,8 +142,13 @@ class ExecutionBackend(Protocol):
         """Execute a queued run until it waits, completes, fails or is cancelled; return the stored run."""
         ...
 
-    def submit_human_step(self, run_id: str, submission: HumanStepSubmission) -> dict[str, Any]:
-        """Validate and store the person's output for the step the run waits on; return the stored run."""
+    def submit_human_step(self, run_id: str, submission: HumanStepSubmission, *, step_id: str | None = None,
+                          attempt: int | None = None) -> dict[str, Any]:
+        """Validate and store the person's output for the step the run waits on; return the stored run.
+
+        Of two outputs for the same wait only one is stored. ``step_id`` and ``attempt`` name the wait the output was
+        written for; raise ``HumanWaitChanged`` when the run is no longer on it.
+        """
         ...
 
     def review_point(self, run: dict[str, Any]) -> tuple[WorkflowDefinition, dict[str, Any]]:
@@ -149,6 +158,13 @@ class ExecutionBackend(Protocol):
     def check_approval_deadlines(self, *, run_id: str | None = None) -> int:
         """Expire the approvals whose deadline passed (one run or all); return how many changed."""
         ...
+
+
+def names_taken(method: Callable[..., Any], **names: Any) -> dict[str, Any]:
+    """Those of ``names`` that ``method`` says it takes: a backend a host registered may be older than one of them, and then
+    the caller, which has just compared the wait itself, calls it without. ``**kwargs`` says nothing: it may be a wrapper."""
+    parameters = inspect.signature(method).parameters
+    return {name: value for name, value in names.items() if name in parameters}
 
 
 _PROTOCOL_METHODS = ("preflight", "process_run", "submit_human_step", "review_point", "check_approval_deadlines")

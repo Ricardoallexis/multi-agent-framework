@@ -17,6 +17,7 @@ from pydantic import ValidationError
 from ..errors import (
     BudgetExceeded,
     HumanSubmissionError,
+    HumanWaitChanged,
     IdempotencyConflict,
     InvalidStateTransition,
     MultiAgentError,
@@ -80,6 +81,9 @@ def translate(exc: BaseException) -> ServiceError | None:
         return ServiceError(BUDGET_EXCEEDED, str(exc), status=409)
     if isinstance(exc, IdempotencyConflict):
         return ServiceError(IDEMPOTENCY_CONFLICT, str(exc), status=409)
+    if isinstance(exc, HumanWaitChanged):
+        # The answer is not wrong, it is late: the same as for one that finds no wait at all (ORQ-T83).
+        return ServiceError(INVALID_STATE, str(exc), status=409, details={"reason": "not_waiting"})
     if isinstance(exc, HumanSubmissionError):
         return ServiceError(HUMAN_SUBMISSION_INVALID, str(exc), status=422)
     if isinstance(exc, MultiAgentError):

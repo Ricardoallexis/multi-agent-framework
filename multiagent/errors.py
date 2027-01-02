@@ -73,6 +73,11 @@ class InvalidStateTransition(MultiAgentError):
     pass
 
 
+class RunMovedOn(InvalidStateTransition):
+    """The process that executes a run comes late: another one took it for dead and goes on with the run, or a person has
+    already answered. Nothing of what it still had to record is recorded, and it leaves the run as it is (ORQ-T82)."""
+
+
 class IdempotencyConflict(MultiAgentError):
     pass
 
@@ -83,3 +88,7 @@ class ValidationFailed(MultiAgentError):
 
 class HumanSubmissionError(MultiAgentError):
     pass
+
+
+class HumanWaitChanged(HumanSubmissionError):
+    """The run does not wait for the human step the answer was written for: another decision came first."""

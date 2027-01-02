@@ -6,10 +6,11 @@ from __future__ import annotations
 import json
 import hashlib
 from pathlib import PurePath
-from typing import Any
+from typing import Any, Sequence
 
 from pydantic import ValidationError
 
+from .backends.base import names_taken
 from .contracts import HumanStepSubmission
 from .errors import HumanSubmissionError, InvalidStateTransition
 
@@ -184,8 +185,17 @@ def external_step(backend, run_id: str):
     return run, old, index, step, backend.output_schemas[step.contract]
 
 
-def external_output(backend, run_id: str, output: dict[str, Any], *, commit: bool = False):
+def external_output(backend, run_id: str, output: dict[str, Any], *, commit: bool = False,
+                    waiting: Sequence[Any] | None = None):
+    """Validate an external result; with ``commit``, store it on the wait the run has now.
+
+    ``waiting`` is the wait the caller checked (status, reason, step and attempt): when the run already waits for
+    something else, the result is refused instead of falling on it (ORQ-T83).
+    """
     run, source, index, step, schema = external_step(backend, run_id)
+    if waiting is not None and list(waiting) != [
+            run["status"], run["waiting_reason"], run["waiting_step"], run["waiting_attempt"]]:
+        raise InvalidStateTransition("The run is waiting for something else; read the run again")
     try:
         raw = json.dumps(output, ensure_ascii=False)
         if getattr(backend, "name", "native") == "native":
@@ -198,22 +208,14 @@ def external_output(backend, run_id: str, output: dict[str, Any], *, commit: boo
     if not commit:
         return data
     if run["waiting_reason"] in {"execute_step", "research"}:
-        return backend.submit_human_step(run_id, HumanStepSubmission(
-            raw_response=raw, provider="external_output", model="external"))
-    attempt = int(run["waiting_attempt"]) + 1
-    backend.store.record_step(
-        run_id=run_id, step_id=step.id, attempt=attempt, status="completed",
-        input_data=source["input"], output_data=data, model_id="external:output",
-        prompt_id=source["prompt_id"], prompt_version=int(source["prompt_version"]),
-    )
-    path = backend.artifacts.write(run_id=run_id, step_index=index, step_id=step.id,
-                                   attempt=attempt, data=data)
-    relative = str(path.relative_to(backend.settings.data_dir))
-    backend.store.add_artifact(run_id=run_id, step_id=step.id, attempt=attempt,
-                               kind=step.contract, path=relative, data=data)
-    backend.store.db.log_event(run_id, "step_completed", {
-        "step_id": step.id, "attempt": attempt, "artifact_path": relative,
-        "execution_mode": "external_output"})
-    backend.store.update_run(run_id, waiting_attempt=attempt)
-    backend.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": attempt})
+        return backend.submit_human_step(
+            run_id, HumanStepSubmission(raw_response=raw, provider="external_output", model="external"),
+            **names_taken(backend.submit_human_step, step_id=run["waiting_step"], attempt=run["waiting_attempt"]))
+
+    def write_file(attempt: int) -> str:
+        path = backend.artifacts.write(run_id=run_id, step_index=index, step_id=step.id, attempt=attempt, data=data,
+                                       replace=True)
+        return backend.artifacts.shown(path)
+
+    backend.store.save_external_review(run, source, normalized=data, kind=step.contract, write_file=write_file)
     return backend.store.get_run(run_id)

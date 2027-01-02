@@ -119,7 +119,7 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `POST` | `/api/v1/runs/{run_id}/reject` | Reject the run with `{"feedback": "..."}`. |
 | `POST` | `/api/v1/runs/{run_id}/cancel` | Cancel or request cancellation; optional `?force=true`. |
 | `GET` | `/api/v1/runs/{run_id}/human-next` | Get the next pending human-guided step. |
-| `POST` | `/api/v1/runs/{run_id}/human-submit` | Submit a human response. |
+| `POST` | `/api/v1/runs/{run_id}/human-submit` | Submit a human response. Optional `step_id` and `attempt` (from `human-next`) refuse it with 409 when the run is on another step. |
 | `POST` | `/api/v1/runs/{run_id}/human-check` | Validate a response without submitting or storing it. |
 | `POST` | `/api/v1/runs/{run_id}/research-submit` | Submit external research; defaults to provider `human_web`. |
 | `POST` | `/api/v1/runs/{run_id}/external-output/preview` | Validate an externally produced step output `{output, evidence: [{name, content_base64}], actor, channel}` against the waiting step's contract and stage it, without changing the run. Returns the preview id, step, attempt, normalized output, files with type, size and SHA-256, and `expires_at`. Rejected evidence fails with `evidence_rejected` (422) and its `reason`. |

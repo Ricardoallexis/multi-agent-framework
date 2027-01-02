@@ -22,6 +22,7 @@ from pydantic import ValidationError
 
 from .capabilities import validate_capability_id
 from .egress_guard import redact
+from .finished_steps import save_finished_step
 from .secret_gate import scan_text
 
 
@@ -414,8 +415,12 @@ register_function("core.merge_outputs", _merge_outputs, description="Collect com
 
 
 def execute_function_step(*, store, artifacts, settings, output_schemas, run_id: str, index: int,
-                          step, attempt: int, request: dict[str, Any], prior_step_ids: list[str]) -> None:
-    """Shared Native/Mock execution: no provider, call guard or usage record."""
+                          step, attempt: int, request: dict[str, Any], prior_step_ids: list[str],
+                          check_cancel: Callable[[], None]) -> None:
+    """Shared Native/Mock execution: no provider, call guard or usage record.
+
+    ``check_cancel`` is the backend's own check (it raises when the person cancelled): what the function returned after
+    a cancel is not saved, as with a model step (ORQ-T82)."""
     function_id = step.function
     store.db.log_event(run_id, "step_started", {
         "step_id": step.id, "attempt": attempt, "function": function_id,
@@ -436,12 +441,6 @@ def execute_function_step(*, store, artifacts, settings, output_schemas, run_id:
         data = output_schemas[step.contract].model_validate(result).model_dump(mode="json")
     except (ValidationError, ValueError, TypeError) as exc:
         raise FunctionStepError("function_output_invalid", step.id) from exc
-    store.record_step(run_id=run_id, step_id=step.id, attempt=attempt, status="completed",
-                      input_data=context, output_data=data, model_id="", prompt_id="", prompt_version=0)
-    path = artifacts.write(run_id=run_id, step_index=index, step_id=step.id, attempt=attempt, data=data)
-    relative_path = str(path.relative_to(settings.data_dir))
-    store.add_artifact(run_id=run_id, step_id=step.id, attempt=attempt, kind=step.contract,
-                       path=relative_path, data=data)
-    store.db.log_event(run_id, "step_completed", {
-        "step_id": step.id, "attempt": attempt, "artifact_path": relative_path, "function": function_id,
-    })
+    check_cancel()
+    save_finished_step(store, artifacts, run_id=run_id, index=index, step=step, attempt=attempt,
+                       context=context, data=data, model_id="", completed={"function": function_id})

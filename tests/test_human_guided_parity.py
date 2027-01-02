@@ -115,6 +115,28 @@ def test_cli_stdin_gui_submit_and_api_research_default(env, monkeypatch, capsys)
                              ["research-submit", alias_id, "--file", "-"]))["waiting_reason"] == "review"
 
 
+@pytest.mark.parametrize("named", [{"step_id": "another"}, {"attempt": 2}])
+def test_an_answer_may_name_its_step_at_every_door_and_then_it_only_reaches_that_one(env, monkeypatch, capsys, tmp_path, named):
+    """A window or a file prepared for a step that the run has left behind: without its name it would land on the next one."""
+    run_id, response = guided_run(env), json.dumps(CONTENT)
+    shown = env.client.get(f"/api/v1/runs/{run_id}/human-next").json()
+    right = {"step_id": shown["step_id"], "attempt": shown["attempt"]}
+    before, wrong = env.services.runs.get(run_id), {**right, **named}
+    refused = [env.client.post(f"/api/v1/runs/{run_id}/human-submit", json={"raw_response": response, **wrong}),
+               env.client.post(f"/api/v1/runs/{run_id}/research-submit", json={"raw_response": response, **wrong}),
+               post(env, f"/runs/{run_id}/human-submit", {"raw_response": response, **wrong})]
+    assert [(item.status_code, item.json()["detail"]["code"], item.json()["detail"]["details"]) for item in refused] == [
+        (409, "invalid_state", {"reason": "not_waiting"})] * 3
+    line = ["--file", str(_response_file(tmp_path, response)), "--step", wrong["step_id"], "--attempt", str(wrong["attempt"])]
+    for command in ("human-submit", "research-submit"):
+        assert "HTTP 409: invalid_state:" in invoke(monkeypatch, capsys, env.client, [command, run_id, *line])
+    assert env.services.runs.get(run_id) == before
+    door = {"step_id": lambda: post(env, f"/runs/{run_id}/human-submit", {"raw_response": response, **right}).json()["waiting"]["reason"],
+            "attempt": lambda: json.loads(invoke(monkeypatch, capsys, env.client, ["human-submit", run_id, *line[:2], "--step", right["step_id"],
+                                                                                   "--attempt", str(right["attempt"])]))["waiting_reason"]}
+    assert door[next(iter(named))]() == "review"
+
+
 @pytest.mark.parametrize("stale", ["cancelled", "completed", "wrong_attempt"])
 def test_stale_wait_has_same_error_at_every_door(env, monkeypatch, capsys, tmp_path, stale):
     run_id = guided_run(env)

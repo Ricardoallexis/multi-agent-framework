@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
 import json
+import stat
+import sys
 
 import pytest
 
@@ -15,8 +17,10 @@ from backends.conformance import (  # tests/ is on sys.path, as for session_fixt
     advance,
     backend_system,
     create_run,
+    die_before,
     events,
     open_peer,
+    restart,
     steps,
     stop_workers,
     usage,
@@ -156,6 +160,26 @@ def test_cancel_between_steps(system):
     assert len(usage(system, run["id"])) <= 1
 
 
+def test_cancel_after_the_last_output_is_saved_does_not_complete_the_run(system):
+    """ORQ-T82: the last moment to cancel is before the run is marked completed, whatever kind its last step is."""
+    requires(system, "cancellation")
+    for workflow_id, last in (("two_steps", "second"), ("function_steps", "collect")):
+        run = create_run(system, workflow_id)
+
+        def cancel_when_saved(run_id, kind, payload, event_id, last=last):
+            if kind == "step_completed" and payload["step_id"] == last:
+                system.service.cancel(run_id)
+
+        system.store.db.event_listeners.append(cancel_when_saved)
+        try:
+            final = advance(system, run["id"])
+        finally:
+            system.store.db.event_listeners.remove(cancel_when_saved)
+        assert final["status"] == "cancelled"
+        assert len(events(final, "workflow_cancelled")) == 1 and not events(final, "workflow_completed")
+        assert [a["step_id"] for a in final["artifacts"]] == ["first", last]     # what was saved stays
+
+
 def test_human_step_validation_and_resume(system):
     requires(system, "human_steps")
     assert callable(getattr(system.backend, "check_human_step", None))
@@ -246,6 +270,367 @@ def test_recover_running_run_from_cursor(system):
         ("first", 1), ("second", 1),
     ]
     assert len([s for s in steps(system, run["id"]) if s["step_id"] == "first"]) == 1
+
+
+# ORQ-T82: the moments between saving a step and leaving it, as the operation the process did not get to do. The cursor
+# moves to the next step, or stays for the review in the same operation that makes the run wait for it.
+LEAVING = ("update_run", "wait_for_person")
+AFTER_SAVING = {
+    "clear_feedback": lambda **fields: "revision_feedback" in fields,
+    "move_cursor": lambda **fields: "current_step" in fields,
+}
+
+
+@pytest.mark.parametrize("moment", AFTER_SAVING)
+def test_a_restart_after_a_step_is_saved_does_not_repeat_it(system, moment):
+    requires(system, "recovery")
+    run = create_run(system)
+    die_before(system, LEAVING, AFTER_SAVING[moment])
+    died = system.store.get_run(run["id"])
+    assert (died["status"], died["current_step"]) == ("running", 0)
+    assert [(s["step_id"], s["status"]) for s in steps(system, run["id"])] == [("first", "completed")]
+
+    final = advance(restart(system, run["id"]), run["id"])
+    assert final["status"] == "completed"
+    assert [(s["step_id"], s["attempt"]) for s in steps(system, run["id"])] == [("first", 1), ("second", 1)]
+    assert [(a["step_id"], a["attempt"]) for a in final["artifacts"]] == [("first", 1), ("second", 1)]
+    for kind in ("step_started", "step_completed"):
+        assert [e["payload"]["step_id"] for e in events(final, kind)] == ["first", "second"]
+    assert [row["step_id"] for row in usage(system, run["id"])] == ["first", "second"]
+    assert (final["llm_calls"], final["successful_llm_calls"]) == (2, 2)
+
+
+@pytest.mark.parametrize("moment", AFTER_SAVING)
+def test_a_restart_after_a_step_is_saved_still_asks_for_its_review_and_its_corrections(system, moment):
+    requires(system, "recovery")
+    requires(system, "review")
+    run = create_run(system, "checkpoint")
+    die_before(system, LEAVING, AFTER_SAVING[moment])
+    # Nothing is left to spend, and nothing has to be: what waits for the person is already made.
+    with system.store.db.connect() as conn:
+        conn.execute("UPDATE runs SET max_llm_calls=llm_calls,active_seconds=max_run_seconds+1 WHERE id=?", (run["id"],))
+        conn.commit()
+    peer = restart(system, run["id"])
+    waiting = advance(peer, run["id"])
+    assert (waiting["waiting_reason"], waiting["waiting_step"], waiting["waiting_attempt"]) == ("review", "first", 1)
+    assert len(events(waiting, "checkpoint")) == 1 and len(usage(system, run["id"])) == 1
+
+    # Sent back by the person, the same saved attempt does run again; its correction is also kept by a restart.
+    peer.service.changes(run["id"], "Shorten the output")
+    die_before(peer, LEAVING, AFTER_SAVING[moment])
+    peer = restart(system, run["id"])
+    waiting = advance(peer, run["id"])
+    assert (waiting["waiting_reason"], waiting["waiting_step"], waiting["waiting_attempt"]) == ("review", "first", 2)
+    assert waiting["revision_feedback"] == ""
+    assert len(usage(system, run["id"])) == waiting["llm_calls"] == 2
+
+    peer.service.approve(run["id"])
+    final = advance(peer, run["id"])
+    assert final["status"] == "completed"
+    assert [(s["step_id"], s["attempt"]) for s in steps(system, run["id"])] == [
+        ("first", 1), ("first", 2), ("second", 1)]
+
+
+def test_a_restart_before_a_correction_starts_does_not_take_the_old_attempt_for_the_new_one(system):
+    requires(system, "recovery")
+    requires(system, "review")
+    run = create_run(system, "checkpoint")
+    advance(system, run["id"])
+    system.service.changes(run["id"], "Shorten the output")
+    die_before(system, "heartbeat")
+    waiting = advance(restart(system, run["id"]), run["id"])
+    assert (waiting["waiting_reason"], waiting["waiting_attempt"]) == ("review", 2)
+    assert [(s["step_id"], s["attempt"]) for s in steps(system, run["id"])] == [("first", 1), ("first", 2)]
+
+
+def test_a_step_is_saved_whole_or_not_at_all(system):
+    """The output, its artifact and its events are one commit: nobody finds a completed step without its artifact."""
+    run = create_run(system)
+    with system.store.db.connect() as conn:
+        conn.execute("CREATE TRIGGER no_artifacts BEFORE INSERT ON artifacts "
+                     "BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
+        conn.commit()
+    final = advance(system, run["id"])
+    assert final["status"] == "failed" and "the disk is full" in final["error"]
+    assert steps(system, run["id"]) == []
+    assert not events(final, "step_completed") and not events(final, "model_selected")
+    assert len(usage(system, run["id"])) == 1                        # the call was made, so it is counted
+
+
+@pytest.mark.parametrize("lost", [("event",), ("event", "artifact"), ("event", "artifact", "file")], ids="+".join)
+@pytest.mark.parametrize("workflow_id,index", [("two_steps", 0), ("function_steps", 1)])
+def test_a_step_half_saved_by_an_earlier_version_is_completed_and_not_repeated(system, workflow_id, index, lost):
+    """Before ORQ-T82 the output, the file, the artifact and the event were saved one by one, in that order."""
+    requires(system, "recovery")
+    run = create_run(system, workflow_id)
+    die_before(system, "update_run", lambda **fields: fields.get("current_step") == index + 1)
+    step_id = steps(system, run["id"])[index]["step_id"]
+    saved = system.store.get_run(run["id"])["artifacts"][index]
+    path = system.settings.data_dir / saved["path"]
+    content = path.read_text(encoding="utf-8")
+    with system.store.db.connect() as conn:
+        conn.execute("DELETE FROM run_events WHERE run_id=? AND event_type='step_completed' "
+                     "AND json_extract(payload_json,'$.step_id')=?", (run["id"], step_id))
+        if "artifact" in lost:
+            conn.execute("DELETE FROM artifacts WHERE id=?", (saved["id"],))
+        conn.commit()
+    if "file" in lost:
+        path.unlink()
+
+    final = advance(restart(system, run["id"]), run["id"])
+    assert final["status"] == "completed"
+    assert [s["attempt"] for s in steps(system, run["id"])] == [1, 1]
+    again = next(a for a in final["artifacts"] if a["step_id"] == step_id)
+    assert {key: again[key] for key in ("attempt", "kind", "path", "data")} == {
+        key: saved[key] for key in ("attempt", "kind", "path", "data")}
+    assert path.read_text(encoding="utf-8") == content
+    completed = [e["payload"] for e in events(final, "step_completed") if e["payload"]["step_id"] == step_id]
+    assert len(completed) == 1 and completed[0]["artifact_path"] == saved["path"]
+    assert completed[0].get("function") == ("core.merge_outputs" if workflow_id == "function_steps" else None)
+
+
+def taken_for_dead(system, run_id, then=lambda peer: None):
+    """Another process takes the run, which this one is still on, for abandoned, goes on with it and does ``then``."""
+    peer = restart(system, run_id)
+    advance(peer, run_id)
+    then(peer)
+    return peer
+
+
+def left_as_it_was(system, run_id):
+    """What the other process and the person did, apart from the time and the calls of the one that comes late."""
+    run = system.store.get_run(run_id)
+    return ({name: run[name] for name in ("status", "current_step", "waiting_reason", "waiting_step", "waiting_attempt", "error",
+                                          "revision_feedback")},
+            steps(system, run_id), run["artifacts"], [e for e in run["events"] if e["event_type"] != "token_usage"],
+            {path.name: path.read_text(encoding="utf-8") for path in (system.settings.runs_dir / run_id).glob("*.md")
+             if path.name != "00_RUN.md"})
+
+
+def coming_late(system, monkeypatch, then, seen):
+    """This process has the answer of the first step and sleeps; what it wakes up with says something else."""
+    module = next(module for module in (sys.modules[item.__module__] for item in type(system.backend).__mro__)
+                  if hasattr(module, "save_finished_step"))
+    save = module.save_finished_step
+
+    def late(store, artifacts, **saved):
+        monkeypatch.setattr(module, "save_finished_step", save)
+        seen["peer"] = taken_for_dead(system, saved["run_id"], then)
+        seen["left"] = left_as_it_was(system, saved["run_id"])
+        save(store, artifacts, **{**saved, "data": {**saved["data"], "title": "Nobody has read this"}})
+
+    monkeypatch.setattr(module, "save_finished_step", late)
+
+
+@pytest.mark.parametrize("person", ["has approved it", "has asked for a change", "is reading it"])
+def test_an_answer_that_comes_late_never_replaces_the_one_that_was_saved(system, monkeypatch, person):
+    """A computer that slept: its process was taken for dead, another one ended the step and a person saw that answer."""
+    requires(system, "recovery")
+    run, seen = create_run(system, "checkpoint"), {}
+    decide = {"has approved it": lambda peer: peer.service.approve(run["id"]),
+              "has asked for a change": lambda peer: peer.service.changes(run["id"], "Shorter"),
+              "is reading it": lambda peer: None}[person]
+    coming_late(system, monkeypatch, decide, seen)
+    assert system.worker.process_once()
+    assert left_as_it_was(system, run["id"]) == seen["left"]
+    assert "Nobody has read this" not in json.dumps(seen["left"])
+    if person == "is reading it":
+        system.service.approve(run["id"])
+    final = advance(seen["peer"], run["id"])
+    if person == "has asked for a change":
+        assert (final["waiting_reason"], final["waiting_attempt"]) == ("review", 2)
+        system.service.approve(run["id"])
+        final = advance(seen["peer"], run["id"])
+    assert final["status"] == "completed", final["error"]
+
+
+def test_an_answer_that_comes_after_the_run_was_cancelled_is_not_saved(system, monkeypatch):
+    requires(system, "recovery")
+    run, seen, recorded = create_run(system), {}, system.backend.usage_recorder.record
+
+    def late(record):
+        recorded(record)
+        peer = restart(system, run["id"])
+        assert peer.service.cancel(run["id"])["status"] == "cancelled"
+        seen["left"] = left_as_it_was(system, run["id"])
+
+    monkeypatch.setattr(system.backend.usage_recorder, "record", late)
+    assert system.backend.process_run(run["id"])["status"] == "cancelled"
+    assert left_as_it_was(system, run["id"]) == seen["left"] and steps(system, run["id"]) == []
+
+
+def test_two_processes_that_finish_the_same_attempt_leave_the_first_one_and_only_that_one_goes_on(system):
+    """A lease that was taken for expired: both end the step, and what stays is one answer and not a mix of two."""
+    requires(system, "recovery")
+    run, save = create_run(system), system.store.save_finished_step
+
+    def after_the_other_one(**saved):
+        system.store.save_finished_step = save
+        save(**{**saved, "output_data": {**saved["output_data"], "title": "The one that came first"}})
+        save(**saved)
+
+    system.store.save_finished_step = after_the_other_one
+    assert system.worker.process_once()
+    left = system.store.get_run(run["id"])
+    assert (left["status"], left["error"], left["current_step"]) == ("running", "", 0)       # the other process has it
+    assert [(a["step_id"], a["attempt"], a["data"]["title"]) for a in left["artifacts"]] == [("first", 1, "The one that came first")]
+    assert len(events(left, "step_completed")) == 1
+    final = advance(restart(system, run["id"]), run["id"])
+    assert final["status"] == "completed", final["error"]
+    assert [(a["step_id"], a["attempt"]) for a in final["artifacts"]] == [("first", 1), ("second", 1)]
+    assert system.store.latest_step_output(run["id"], "first") == final["artifacts"][0]["data"]
+    assert final["artifacts"][0]["data"]["title"] == "The one that came first"
+
+
+@pytest.mark.parametrize("wait", ["review", "human_step", "budget"])
+def test_a_process_that_comes_late_never_makes_the_run_wait_again_for_what_a_person_decided(system, wait):
+    requires(system, "recovery")
+    requires(system, "human_steps")
+    if wait == "human_step":
+        run = create_run(system, "human_step", step_modes={"human": ExecutionMode.HUMAN_GUIDED})
+    else:
+        run = create_run(system, "checkpoint" if wait == "review" else "two_steps")
+    if wait == "budget":
+        with system.store.db.connect() as conn:
+            conn.execute("UPDATE runs SET max_llm_calls=1 WHERE id=?", (run["id"],))
+            conn.commit()
+    data = system.adapter.generate_structured(
+        spec=None, prompt="", output_schema=OUTPUT_SCHEMAS["ContentOutput"]).parsed.model_dump(mode="json")
+    decide = (lambda peer: peer.service.human_submit(run["id"], HumanStepSubmission(raw_response=json.dumps(data)))
+              if wait == "human_step" else peer.service.approve(run["id"]))
+    real, seen = system.store.wait_for_person, {}
+
+    def late(*args, **fields):
+        system.store.wait_for_person = real
+        seen["peer"] = taken_for_dead(system, run["id"], decide)
+        seen["left"] = left_as_it_was(system, run["id"])
+        return real(*args, **fields)
+
+    system.store.wait_for_person = late
+    assert system.backend.process_run(run["id"])["status"] == seen["left"][0]["status"]      # and it is not an error
+    assert seen["left"][0]["status"] == ("completed" if wait == "budget" else "queued")
+    assert left_as_it_was(system, run["id"]) == seen["left"]
+    assert system.store.pending_human_step(run["id"]) is None
+    if wait != "budget":
+        assert advance(seen["peer"], run["id"])["status"] == "completed"
+
+
+def test_an_artifact_that_is_replaced_has_to_be_approved_again(system):
+    run, text = create_run(system, "checkpoint"), {"title": "Another text"}
+    [reviewed] = advance(system, run["id"])["artifacts"]
+    system.service.approve(run["id"])
+    assert system.store.get_run(run["id"])["artifacts"][0]["approved"] == 1
+    with system.store.db.tx() as conn:
+        same = system.store._put_artifact(conn, run["id"], reviewed["step_id"], reviewed["attempt"], reviewed["kind"], "b.md", text)
+    [kept] = system.store.get_run(run["id"])["artifacts"]
+    assert (same, kept["id"], kept["data"], kept["path"], kept["approved"]) == (reviewed["id"], reviewed["id"], text, "b.md", 0)
+
+
+def test_a_restart_does_not_need_to_write_again_a_file_that_is_right(system):
+    requires(system, "recovery")
+    run = create_run(system)
+    die_before(system, "update_run", AFTER_SAVING["move_cursor"])
+    [path] = (system.settings.runs_dir / run["id"]).glob("01_first_attempt1.md")
+    path.chmod(stat.S_IREAD)                              # or open in a program that does not let others write
+    try:
+        final = advance(restart(system, run["id"]), run["id"])
+    finally:
+        path.chmod(stat.S_IREAD | stat.S_IWRITE)
+    assert final["status"] == "completed", final["error"]
+
+
+def test_the_runs_may_live_outside_the_data_folder(system, tmp_path):
+    """``MULTIAGENT_RUNS_DIR`` may point anywhere: the paths that are shown say where a file is without a full path."""
+    requires(system, "human_steps")
+    system.settings.runs_dir = tmp_path / "somewhere else"
+    run = create_run(system, "human_step", step_modes={"human": ExecutionMode.HUMAN_GUIDED})
+    waiting = advance(system, run["id"])
+    assert waiting["waiting_reason"] == "execute_step", waiting["error"]
+    data = system.adapter.generate_structured(
+        spec=None, prompt="", output_schema=OUTPUT_SCHEMAS["ContentOutput"]).parsed.model_dump(mode="json")
+    with pytest.raises(HumanSubmissionError, match="does not satisfy"):
+        system.service.human_submit(run["id"], HumanStepSubmission(raw_response="no json at all"))
+    system.service.human_submit(run["id"], HumanStepSubmission(raw_response=json.dumps(data)))
+    final = advance(system, run["id"])
+    assert final["status"] == "completed", final["error"]
+    shown = [a["path"] for a in final["artifacts"]] + [
+        e["payload"][key] for e in final["events"] for key in ("prompt_path", "raw_path", "artifact_path") if key in e["payload"]]
+    assert len(shown) == 7 and all((system.settings.runs_dir / path).is_file() for path in shown), shown
+
+
+def _cancel_after(system, target, name, run_id, when=lambda *args, **fields: True):
+    """The person presses Cancel right after ``target.name`` returns, while the run is still executing."""
+    real = getattr(target, name)
+
+    def then_cancelled(*args, **fields):
+        result = real(*args, **fields)
+        if when(*args, **fields) and not system.store.get_run(run_id)["cancel_requested"]:
+            assert system.service.cancel(run_id)["status"] == "running"
+        return result
+
+    setattr(target, name, then_cancelled)
+
+
+@pytest.mark.parametrize("wait", ["review", "human_step", "budget"])
+def test_a_cancel_just_before_the_run_waits_for_a_person_ends_it_cancelled(system, wait):
+    """Without this the run waits with the cancel already asked for: nobody can approve it and it never ends."""
+    requires(system, "cancellation")
+    if wait == "review":
+        run = create_run(system, "checkpoint")
+        _cancel_after(system, system.store, "update_run", run["id"], lambda *args, **fields: "revision_feedback" in fields)
+    elif wait == "human_step":
+        requires(system, "human_steps")
+        run = create_run(system, "human_step", step_modes={"human": ExecutionMode.HUMAN_GUIDED})
+        _cancel_after(system, system.backend.artifacts, "write_human_request", run["id"])
+    else:
+        run = create_run(system)
+        with system.store.db.connect() as conn:
+            conn.execute("UPDATE runs SET max_llm_calls=1 WHERE id=?", (run["id"],))
+            conn.commit()
+        _cancel_after(system, system.store, "review_artifact", run["id"])
+    final = advance(system, run["id"])
+    assert (final["status"], final["waiting_reason"], final["waiting_step"]) == ("cancelled", "", "")
+    assert len(events(final, "workflow_cancelled")) == 1
+    assert not [kind for kind in event_types(final) if kind in ("checkpoint", "human_step_requested", "budget_exhausted")]
+    assert system.store.pending_human_step(run["id"]) is None
+
+
+@pytest.mark.parametrize("workflow_id,event", [("checkpoint", "checkpoint"), ("human_step", "human_step_requested")])
+def test_a_wait_for_a_person_is_saved_with_its_request_and_its_event_or_not_at_all(system, workflow_id, event):
+    requires(system, "human_steps")
+    run = create_run(system, workflow_id, **(
+        {"step_modes": {"human": ExecutionMode.HUMAN_GUIDED}} if workflow_id == "human_step" else {}))
+    with system.store.db.connect() as conn:
+        conn.execute("CREATE TRIGGER no_event BEFORE INSERT ON run_events WHEN NEW.event_type='" + event + "' "
+                     "BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
+        conn.commit()
+    final = advance(system, run["id"])
+    assert (final["status"], final["waiting_reason"]) == ("failed", "") and "the disk is full" in final["error"]
+    assert system.store.pending_human_step(run["id"]) is None
+
+
+@pytest.mark.parametrize("workflow_id,event", [("checkpoint", "checkpoint"), ("human_step", "human_step_requested")])
+def test_who_listens_to_the_events_hears_that_the_run_waits_once_it_does(system, workflow_id, event):
+    requires(system, "human_steps")
+    heard = []
+    system.store.db.event_listeners.append(lambda run_id, kind, payload, event_id: heard.append(
+        (kind, system.store.get_run(run_id)["status"])) if kind == event else None)
+    run = create_run(system, workflow_id, **(
+        {"step_modes": {"human": ExecutionMode.HUMAN_GUIDED}} if workflow_id == "human_step" else {}))
+    advance(system, run["id"])
+    assert heard == [(event, "waiting_human")]
+
+
+def test_a_file_left_by_an_attempt_that_was_not_saved_is_replaced(system):
+    requires(system, "recovery")
+    run = create_run(system)
+    die_before(system, "save_finished_step")
+    assert steps(system, run["id"]) == []
+    left = next((system.settings.runs_dir / run["id"]).glob("01_first_attempt1.md"))
+    left.write_text("what another answer of the model said", encoding="utf-8")
+    final = advance(restart(system, run["id"]), run["id"])
+    assert final["status"] == "completed" and [s["attempt"] for s in steps(system, run["id"])] == [1, 1]
+    assert json.dumps(final["artifacts"][0]["data"], ensure_ascii=False, indent=2) in left.read_text(encoding="utf-8")
 
 
 def test_two_workers_execute_queued_runs_once(system):

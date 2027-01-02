@@ -23,6 +23,7 @@ from ..call_guards import cut_by_run_limits
 from ..contracts import ExecutionMode, HumanStepSubmission, RevisionComment
 from ..secret_gate import scan_text
 from ..run_request import FunctionStepRequestError, RunRequest, RoutingPreference
+from ..run_service import WaitSeen
 from ..routing_preferences import preference_request, validate_run_preferences
 from ..routing_policy import EFFORT_LEVELS, RoutingRequest
 from ..services.errors import HUMAN_STEP_UNAVAILABLE, INVALID_REQUEST, ServiceError, translate
@@ -119,16 +120,26 @@ class CreateBody(PreviewBody):
     texts: list[OfficeText] = Field(default_factory=list, max_length=100)
 
 
-class ChangesBody(_Body):
+class WaitBody(_Body):
+    """The wait the page was showing when the person decided (ORQ-T83): a run that no longer waits for it refuses."""
+    waiting_reason: str | None = Field(default=None, max_length=100)
+    step_id: str | None = Field(default=None, max_length=200)
+    attempt: int | None = None
+
+    def seen(self) -> WaitSeen:
+        return WaitSeen(self.waiting_reason, self.step_id, self.attempt)
+
+
+class ChangesBody(WaitBody):
     feedback: str = Field(default="", max_length=4000)
     comments: list[RevisionComment] = Field(default_factory=list, max_length=20)
 
 
-class RejectBody(_Body):
+class RejectBody(WaitBody):
     feedback: str = Field(default="", max_length=4000)
 
 
-class ApproveBody(_Body):
+class ApproveBody(WaitBody):
     """Optional body of the approve route: a run waiting for a tool approval needs the id of the request shown.
 
     SEC-T06: a tool call, the review before a function step, a budget cut and an egress review also need the person's
@@ -147,6 +158,9 @@ class SubmitBody(_Body):
     model: str = Field(default="", max_length=200)
     prompt_used: str = Field(default="", max_length=50000)
     notes: str = Field(default="", max_length=4000)
+    # The step the page was showing when the person wrote it: a run that moved on since then refuses the answer.
+    step_id: str | None = Field(default=None, max_length=200)
+    attempt: int | None = Field(default=None, ge=1)
 
 
 class CheckBody(_Body):
@@ -741,7 +755,7 @@ def build_router(services) -> APIRouter:
         # SEC-T06: the token alone approves a review; a tool call, a function review and a held spend need the click.
         approve_run(services, run_id, by=EXTERNAL_ACTOR,
                     permission_request_id=body.permission_request_id if body else None,
-                    approval_id=body.approval_id if body else None)
+                    approval_id=body.approval_id if body else None, seen=body.seen() if body else WaitSeen())
         return run_view(services, services.runs.get(run_id))
 
     # CHT-T04: a read-only, hash-verified preview of the pending file.write call.
@@ -763,17 +777,17 @@ def build_router(services) -> APIRouter:
             raise ServiceError(INVALID_REQUEST, "The change looks like it holds a secret", status=422,
                                details={"reason": "secret_in_change"})
         services.runs.request_changes(run_id, body.feedback, comments=body.comments,
-                                      by=EXTERNAL_ACTOR, channel="gui")
+                                      by=EXTERNAL_ACTOR, channel="gui", seen=body.seen())
         return run_view(services, services.runs.get(run_id))
 
     @router.post("/runs/{run_id}/reject")
     def reject(run_id: str, body: RejectBody):
-        services.runs.reject(run_id, body.feedback, channel="gui")
+        services.runs.reject(run_id, body.feedback, channel="gui", seen=body.seen())
         return run_view(services, services.runs.get(run_id))
 
     @router.post("/runs/{run_id}/regenerate")
-    def regenerate(run_id: str):
-        services.runs.regenerate(run_id)
+    def regenerate(run_id: str, body: WaitBody | None = None):
+        services.runs.regenerate(run_id, seen=body.seen() if body else WaitSeen())
         return run_view(services, services.runs.get(run_id))
 
     @router.post("/runs/{run_id}/cancel")
@@ -784,7 +798,8 @@ def build_router(services) -> APIRouter:
 
     @router.post("/runs/{run_id}/human-submit")
     def human_submit(run_id: str, body: SubmitBody):
-        services.runs.human_submit(run_id, HumanStepSubmission(**body.model_dump()))
+        services.runs.human_submit(run_id, HumanStepSubmission(**body.model_dump(exclude={"step_id", "attempt"})),
+                                   step_id=body.step_id, attempt=body.attempt)
         return run_view(services, services.runs.get(run_id))
 
     @router.post("/runs/{run_id}/human-check")

@@ -555,3 +555,27 @@ def test_support_says_the_reasons_of_the_folder_for_the_chosen_app(world, monkey
     assert support("codex_cli")["reason"] == "app_needs_git" and support("copilot_cli")["reason"] == "permission_required"
     monkeypatch.setattr(world.services.offices, "area_class", lambda bundle: "sensitive")
     assert support("codex_cli")["reason"] == "area_protected"
+
+
+def test_the_text_of_an_app_never_falls_on_a_later_attempt_when_the_person_answered_first(world, monkeypatch):
+    """ORQ-T83: the person answers by hand and asks for a change after the last look of the app's step at the run."""
+    from multiagent.contracts import HumanStepSubmission
+
+    run_id = waiting(world)
+    submit = world.services.runs.human_submit
+
+    def after_the_person(identifier, submission, **named):
+        monkeypatch.setattr(world.services.runs, "human_submit", submit)
+        submit(identifier, HumanStepSubmission(
+            raw_response=json.dumps({"title": "By hand", "content": "Written by the person."}), provider="human"))
+        world.services.runs.request_changes(identifier, "Change the ending.")
+        assert world.services.runs._bundle_runtime("pilot-office__writing").worker.process_once()
+        return submit(identifier, submission, **named)
+
+    monkeypatch.setattr(world.services.runs, "human_submit", after_the_person)
+    response, _ = approved(world, run_id, {"executor_id": "claude_cli", "model": "test-model"})
+    assert response.status_code == 200 and response.json()["reason"] == "run_changed"
+    run = world.services.runs.get(run_id)
+    assert (run["status"], run["waiting_reason"], run["waiting_attempt"]) == ("waiting_human", "execute_step", 2)
+    assert [item["data"]["title"] for item in run["artifacts"]] == ["By hand"]
+    assert step_status(world, run_id)["state"] == "idle"      # the new attempt is free: nothing failed in it

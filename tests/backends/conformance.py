@@ -111,17 +111,14 @@ class StepGate:
 
 
 class BlockingDatabase(Database):
-    """Database wrapper that notifies a ``StepGate`` after committing an event."""
+    """Database that notifies a ``StepGate`` after an event is committed, alone or with the output it announces."""
 
     def __init__(self, settings: Settings, gate: StepGate | None = None):
         super().__init__(settings)
         self.gate = gate
-
-    def log_event(self, run_id: str, event_type: str, payload: dict[str, Any] | None = None) -> int | None:
-        event_id = super().log_event(run_id, event_type, payload)
-        if self.gate is not None:
-            self.gate.maybe_wait(run_id, event_type, payload or {})
-        return event_id
+        if gate is not None:
+            self.event_listeners.append(
+                lambda run_id, event_type, payload, event_id: gate.maybe_wait(run_id, event_type, payload or {}))
 
 
 class BlockingStore(Store):
@@ -213,6 +210,39 @@ def create_run(system, workflow_id="two_steps", project_name="Conformance fixtur
 def advance(system, run_id):
     assert system.worker.process_once(), "the queued run was not picked up"
     return system.store.get_run(run_id)
+
+
+class ProcessDied(BaseException):
+    """What a killed process looks like from inside: no handler of a backend may turn it into a failed run."""
+
+
+def die_before(system, operations, when=lambda **fields: True):
+    """Run the queued run until its backend is about to do the first of these ``Store`` operations that ``when`` accepts."""
+    operations = (operations,) if isinstance(operations, str) else operations
+
+    def guard(real):
+        def guarded(*args, **fields):
+            if when(**fields):
+                raise ProcessDied
+            return real(*args, **fields)
+        return guarded
+
+    for operation in operations:
+        setattr(system.store, operation, guard(getattr(system.store, operation)))
+    try:
+        with pytest.raises(ProcessDied):
+            system.worker.process_once()
+    finally:
+        for operation in operations:
+            delattr(system.store, operation)
+
+
+def restart(system, run_id):
+    """A new process on the same database: its own store and backend, and the interrupted run back in the queue."""
+    peer = open_peer(system)
+    peer.store.update_run(run_id, heartbeat_at="")
+    assert peer.store.recover_running_runs("replacement-worker") == [run_id]
+    return peer
 
 
 def events(run, kind):

@@ -703,6 +703,54 @@ def test_a_compaction_before_a_review_survives_the_review_a_revision_and_a_new_w
     assert d_prompt.count("[resumido · blob:sha256:") == 2 and first["summary_ref"] in d_prompt
 
 
+@pytest.mark.parametrize("checkpoints", [(), ("c",)], ids=["next_step", "review"])
+@pytest.mark.parametrize("summarized", [False, True], ids=["before_the_summary", "after_the_summary"])
+def test_a_restart_around_the_compaction_repeats_neither_the_step_nor_the_summary(tmp_path, summarized, checkpoints):
+    """ORQ-T82: step c is saved and compacted; the process dies before or after the summary, with the cursor on c."""
+    class ProcessDied(BaseException):
+        pass
+
+    system = runtime(tmp_path, checkpoints=checkpoints)
+    run_id = start(system)
+
+    def dying_after_c(operation):
+        def dies_after_c(target, **fields):
+            saved = system.store.latest_step_attempt(target, "c") == 1
+            if saved and (fields.get("current_step") == (2 if checkpoints else 3) if summarized
+                          else "revision_feedback" in fields):
+                raise ProcessDied
+            return operation(target, **fields)
+        return dies_after_c
+
+    system.store.update_run = dying_after_c(system.store.update_run)
+    system.store.wait_for_person = dying_after_c(system.store.wait_for_person)
+    with pytest.raises(ProcessDied):
+        system.engine.process_run(run_id)
+    died = system.store.get_run(run_id)
+    assert (died["status"], died["current_step"], len(events(died, "context_compacted"))) == ("running", 2, summarized)
+
+    store = Store(Database(system.settings))
+    store.update_run(run_id, heartbeat_at="")
+    assert store.recover_running_runs("replacement") == [run_id]
+    adapter = Scripted(notes=[filler(step) for step in "def"])
+    engine = WorkflowEngine.from_bundle(system.bundle, store=store, settings=system.settings, dry_run=False,
+                                        artifacts=ArtifactWriter(system.settings),
+                                        adapters={"ollama": adapter, "gemini": Scripted("gemini")})
+    run = engine.process_run(run_id)
+    if checkpoints:
+        assert (run["waiting_reason"], run["waiting_step"], run["waiting_attempt"]) == ("review", "c", 1)
+        RunService(system.settings, store, engine=engine).approve(run_id)
+        run = engine.process_run(run_id)
+    assert run["status"] == "completed"
+    assert [(payload["step_id"], payload["attempt"]) for payload in events(run, "step_started")] == [
+        (step, 1) for step in STEPS]
+    compacted = events(run, "context_compacted")
+    assert [payload["step_id"] for payload in compacted] == ["c", "e"] and not events(run, "context_compaction_skipped")
+    assert len(system.adapter.of("summary")) + len(adapter.of("summary")) == 2
+    assert compacted[0]["summary_ref"] in adapter.of("note")[0].prompt           # step d reads the summary made once
+    assert (run["llm_calls"], run["successful_llm_calls"]) == (6 + 4, 6)
+
+
 def test_a_summary_that_does_not_validate_leaves_the_run_with_its_originals(tmp_path):
     base = baseline(tmp_path)
     invented = good_summary(decisions=[{"text": "A decision nobody took", "source_ref": "step:nobody:9"}])

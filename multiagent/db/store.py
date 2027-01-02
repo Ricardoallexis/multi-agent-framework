@@ -5,7 +5,7 @@ import json
 import mimetypes
 import shutil
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -14,6 +14,7 @@ from .database import Database, utcnow
 from ..contracts import (
     AssetMetadata,
     BrandProfilePayload,
+    HumanStepSubmission,
     MetricSnapshotInput,
     PublicationStatus,
     RunStatus,
@@ -32,7 +33,8 @@ from ..document_review import (
     DECISION_APPROVED, DECISION_REJECTED, resolution_payload, resolution_source, review_key, unresolved_requests,
 )
 from ..document_trust import EVENT_REVIEW_REQUESTED, EVENT_REVIEW_RESOLVED
-from ..errors import IdempotencyConflict, InvalidStateTransition
+from ..errors import HumanWaitChanged, IdempotencyConflict, InvalidStateTransition, RunMovedOn
+from ..functions import announce_run_events, insert_run_events
 from ..run_request import RunRequest
 from ..tools import approvals as _tool_approvals
 from ..tools.approvals import (APPROVAL_TTL as TOOL_APPROVAL_TTL, EVENT_APPROVED as TOOL_APPROVED,
@@ -531,6 +533,67 @@ class Store:
             conn.execute(f"UPDATE runs SET {sets} WHERE id=?", values)
             conn.commit()
 
+    def cancel_requested(self, run_id: str) -> bool:
+        """Whether the person asked to cancel the run: one column, cheap enough to ask while something works."""
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT cancel_requested FROM runs WHERE id=?", (run_id,)).fetchone()
+        return bool(row and row["cancel_requested"])
+
+    def ended_runs(self, run_ids: Iterable[str]) -> list[str]:
+        """Which of these runs are over: nothing of them runs again by itself."""
+        ids = list(run_ids)
+        ended = (RunStatus.COMPLETED.value, RunStatus.FAILED.value, RunStatus.REJECTED.value, RunStatus.CANCELLED.value)
+        with self.db.connect() as conn:
+            return [row["id"] for row in conn.execute(
+                f"SELECT id FROM runs WHERE status IN (?,?,?,?) AND id IN ({','.join('?' * len(ids))})", (*ended, *ids))]
+
+    def wait_for_person(self, run_id: str, *, reason: str, step_id: str, attempt: int,
+                        events: Iterable[tuple[str, dict[str, Any]]] = (), request: dict[str, Any] | None = None,
+                        **fields: Any) -> bool:
+        """Leave the run that is executing waiting for a person: the wait, what it asks and its events, or nothing.
+
+        False, with nothing recorded, when a cancel was asked for: the run would wait with the cancel already asked for,
+        nobody could answer it and it would never end (ORQ-T82, ORQ-T83). The caller ends it cancelled then. A run that is
+        not executing any more is not touched: ``RunMovedOn``. ``request``
+        is the human step the person has to do (the columns of ``human_step_requests``); ``fields`` are the other
+        columns of the run that go with the wait: ``current_step``, ``error``, ``budget_exhausted``.
+        """
+        unknown = set(fields) - {"current_step", "error", "budget_exhausted"}
+        if unknown:
+            raise ValueError(f"Fields cannot be updated: {sorted(unknown)}")
+        now = utcnow()
+        fields = {**fields, "status": RunStatus.WAITING_HUMAN.value, "waiting_reason": reason, "waiting_step": step_id,
+                  "waiting_attempt": attempt, "updated_at": now}
+        with self.db.tx() as conn:
+            self._still_executing(conn, run_id)
+            if not conn.execute(f"UPDATE runs SET {','.join(f'{key}=?' for key in fields)} "
+                                "WHERE id=? AND cancel_requested=0", (*fields.values(), run_id)).rowcount:
+                return False
+            if request is not None:
+                conn.execute(
+                    """INSERT INTO human_step_requests(
+                        id,run_id,step_id,attempt,prompt_id,prompt_version,prompt_sha256,prompt_base,
+                        expected_contract,context_json,status,created_at,completed_at
+                    ) VALUES(?,?,?,?,?,?,?,?,?,?,'pending',?,'')""",
+                    (uuid.uuid4().hex, run_id, step_id, attempt, request["prompt_id"], request["prompt_version"],
+                     request["prompt_sha256"], request["prompt_base"], request["expected_contract"],
+                     json.dumps(request["context"], ensure_ascii=False), now))
+            inserted = insert_run_events(conn, run_id, events)
+        announce_run_events(self, inserted)
+        return True
+
+    @staticmethod
+    def _still_executing(conn, run_id: str) -> None:
+        if conn.execute("SELECT 1 FROM runs WHERE id=? AND status=?", (run_id, RunStatus.RUNNING.value)).fetchone() is None:
+            raise RunMovedOn("The run is not executing any more")
+
+    def complete_run(self, run_id: str) -> bool:
+        """Mark the run completed unless a cancel was asked for; False then, with nothing changed (ORQ-T82)."""
+        with self.db.tx() as conn:
+            return bool(conn.execute(
+                "UPDATE runs SET status=?,waiting_reason='',waiting_step='',waiting_attempt=NULL,updated_at=? "
+                "WHERE id=? AND cancel_requested=0", (RunStatus.COMPLETED.value, utcnow(), run_id)).rowcount)
+
     def fail_active_run(self, run_id: str, error: Exception, *,
                         issues: list[dict[str, Any]] | None = None,
                         message: str | None = None) -> bool:
@@ -658,20 +721,76 @@ class Store:
         prompt_version: int,
         error: str = "",
     ) -> None:
-        now = utcnow()
         with self.db.connect() as conn:
-            conn.execute(
-                """INSERT OR REPLACE INTO run_steps(
-                    run_id,step_id,attempt,status,input_json,output_json,model_id,prompt_id,prompt_version,error,created_at,updated_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    run_id, step_id, attempt, status,
-                    json.dumps(input_data, ensure_ascii=False),
-                    json.dumps(output_data or {}, ensure_ascii=False), model_id, prompt_id,
-                    prompt_version, error, now, now,
-                ),
-            )
+            self._insert_step(conn, run_id, step_id, attempt, status, input_data, output_data, model_id, prompt_id,
+                              prompt_version, error)
             conn.commit()
+
+    @staticmethod
+    def _insert_step(conn, run_id: str, step_id: str, attempt: int, status: str, input_data: dict[str, Any],
+                     output_data: dict[str, Any] | None, model_id: str, prompt_id: str, prompt_version: int,
+                     error: str = "") -> None:
+        now = utcnow()
+        conn.execute(
+            """INSERT OR REPLACE INTO run_steps(
+                run_id,step_id,attempt,status,input_json,output_json,model_id,prompt_id,prompt_version,error,created_at,updated_at
+            ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                run_id, step_id, attempt, status,
+                json.dumps(input_data, ensure_ascii=False),
+                json.dumps(output_data or {}, ensure_ascii=False), model_id, prompt_id,
+                prompt_version, error, now, now,
+            ),
+        )
+
+    def save_finished_step(self, *, run_id: str, step_id: str, attempt: int, input_data: dict[str, Any],
+                           output_data: dict[str, Any], model_id: str, prompt_id: str, prompt_version: int,
+                           kind: str, path: str, events: list[tuple[str, dict[str, Any]]]) -> None:
+        """A completed attempt, its artifact and its events in one transaction: readers find all of it or nothing.
+
+        Two processes may end the same attempt (one was taken for dead). The first one stays, because a person may have
+        read and approved it by then; for the other it is ``RunMovedOn``, as when the run is not executing any more."""
+        with self.db.tx() as conn:
+            self._attempt_open(conn, run_id, step_id, attempt)
+            self._insert_step(conn, run_id, step_id, attempt, "completed", input_data, output_data, model_id, prompt_id,
+                              prompt_version)
+            self._put_artifact(conn, run_id, step_id, attempt, kind, path, output_data)
+            inserted = insert_run_events(conn, run_id, events)
+        announce_run_events(self, inserted)
+
+    def _attempt_open(self, conn, run_id: str, step_id: str, attempt: int) -> None:
+        self._still_executing(conn, run_id)
+        if conn.execute("SELECT 1 FROM run_steps WHERE run_id=? AND step_id=? AND attempt=? AND status='completed'",
+                        (run_id, step_id, attempt)).fetchone():
+            raise RunMovedOn(f"Attempt {attempt} of step {step_id!r} is already finished")
+
+    def check_attempt_open(self, run_id: str, step_id: str, attempt: int) -> None:
+        """``RunMovedOn`` when ``save_finished_step`` would refuse this attempt: asked before its file is written."""
+        with self.db.connect() as conn:
+            self._attempt_open(conn, run_id, step_id, attempt)
+
+    def finished_attempt(self, run_id: str, step_id: str) -> dict[str, Any] | None:
+        """The latest attempt of a step when nothing is left to run in it: ``attempt``, ``output`` and whether its
+        ``step_completed`` event was written (``announced``); None when the step has to run.
+
+        A person who sends work back puts the cursor on a completed attempt too, and that always writes a
+        ``human_revision`` after the attempt started: with one, or without the start, the step runs as usual.
+        """
+        of_attempt = "json_extract(payload_json,'$.step_id')=? AND json_extract(payload_json,'$.attempt')=?"
+        with self.db.connect() as conn:
+            row = conn.execute("SELECT attempt,status,output_json FROM run_steps WHERE run_id=? AND step_id=? "
+                               "ORDER BY attempt DESC LIMIT 1", (run_id, step_id)).fetchone()
+            if row is None or row["status"] != "completed":
+                return None
+            events = {kind: conn.execute(
+                f"SELECT MAX(id) FROM run_events WHERE run_id=? AND event_type=? AND {of_attempt}",
+                (run_id, kind, step_id, row["attempt"])).fetchone()[0] for kind in ("step_started", "step_completed")}
+            if events["step_started"] is None or conn.execute(
+                    "SELECT 1 FROM run_events WHERE run_id=? AND event_type='human_revision' AND id>? LIMIT 1",
+                    (run_id, events["step_started"])).fetchone():
+                return None
+        return {"attempt": int(row["attempt"]), "output": json.loads(row["output_json"]),
+                "announced": events["step_completed"] is not None}
 
     def latest_step_output(self, run_id: str, step_id: str) -> dict[str, Any] | None:
         with self.db.connect() as conn:
@@ -718,13 +837,26 @@ class Store:
             ).fetchone()
             if existing:
                 return existing["id"]
-            aid = uuid.uuid4().hex
-            conn.execute(
-                "INSERT INTO artifacts(id,run_id,step_id,attempt,kind,path,data_json,approved,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
-                (aid, run_id, step_id, attempt, kind, path, json.dumps(data, ensure_ascii=False), 0, utcnow()),
-            )
+            aid = self._put_artifact(conn, run_id, step_id, attempt, kind, path, data)
             conn.commit()
             return aid
+
+    @staticmethod
+    def _put_artifact(conn, run_id: str, step_id: str, attempt: int, kind: str, path: str,
+                      data: dict[str, Any]) -> str:
+        """The one artifact of an attempt: a second one replaces what it says, and a person has to approve it again."""
+        row = conn.execute("SELECT id FROM artifacts WHERE run_id=? AND step_id=? AND attempt=?",
+                           (run_id, step_id, attempt)).fetchone()
+        if row is not None:
+            conn.execute("UPDATE artifacts SET kind=?,path=?,data_json=?,approved=0 WHERE id=?",
+                         (kind, path, json.dumps(data, ensure_ascii=False), row["id"]))
+            return row["id"]
+        aid = uuid.uuid4().hex
+        conn.execute(
+            "INSERT INTO artifacts(id,run_id,step_id,attempt,kind,path,data_json,approved,created_at) VALUES(?,?,?,?,?,?,?,?,?)",
+            (aid, run_id, step_id, attempt, kind, path, json.dumps(data, ensure_ascii=False), 0, utcnow()),
+        )
+        return aid
 
     def review_artifact(self, run_id: str, *, step_id: str = "",
                         attempt: int | None = None) -> dict[str, Any]:
@@ -821,6 +953,57 @@ class Store:
                     "INSERT INTO run_events(run_id,ts,event_type,payload_json) VALUES(?,?,?,?)",
                     (run_id, utcnow(), "workflow_completed", "{}"),
                 )
+
+    @staticmethod
+    def _same_wait(conn, run: dict[str, Any]) -> bool:
+        """Whether the run still waits exactly as ``run`` was read; it only holds inside the transaction that decides."""
+        fresh = conn.execute("SELECT * FROM runs WHERE id=?", (run["id"],)).fetchone()
+        fields = ("status", "current_step", "waiting_reason", "waiting_step",
+                  "waiting_attempt", "budget_exhausted", "cancel_requested")
+        return (fresh is not None and fresh["status"] == RunStatus.WAITING_HUMAN.value
+                and all(fresh[key] == run[key] for key in fields))
+
+    def finish_rejection(self, run: dict[str, Any], *, feedback: str = "") -> None:
+        """Commit a person's rejection of a waiting run, with its event.
+
+        Like ``finish_review`` it compares the persisted wait again inside the transaction: a rejection that arrives after
+        an approval, an answer or a cancellation is refused instead of overwriting it (ORQ-T83).
+        """
+        with self.db.tx() as conn:
+            if not self._same_wait(conn, run):
+                raise InvalidStateTransition("The persisted wait changed; read the run again")
+            conn.execute(
+                """UPDATE runs SET status=?,revision_feedback=?,waiting_reason='',waiting_step='',
+                   waiting_attempt=NULL,updated_at=? WHERE id=?""",
+                (RunStatus.REJECTED.value, feedback, utcnow(), run["id"]))
+            inserted = insert_run_events(conn, run["id"], (("human_rejected", {"feedback": feedback}),))
+        announce_run_events(self, inserted)
+
+    def cancel_run(self, run_id: str, *, force: bool = False) -> None:
+        """Cancel the run, or ask the one that is running to stop. A run that already ended stays as it ended.
+
+        The state is read inside the transaction: a run that finished or started since the caller looked at it is
+        treated as what it is now (ORQ-T83).
+        """
+        with self.db.tx() as conn:
+            row = conn.execute("SELECT status FROM runs WHERE id=?", (run_id,)).fetchone()
+            if row is None:
+                raise KeyError(f"Run not found: {run_id}")
+            if row["status"] in {RunStatus.COMPLETED.value, RunStatus.REJECTED.value, RunStatus.CANCELLED.value}:
+                return
+            if force or row["status"] in {
+                RunStatus.QUEUED.value, RunStatus.WAITING_HUMAN.value, RunStatus.PAUSED.value,
+                RunStatus.INTERRUPTED.value,
+            }:
+                conn.execute(
+                    """UPDATE runs SET status=?,cancel_requested=1,waiting_reason='',waiting_step='',
+                       waiting_attempt=NULL,updated_at=? WHERE id=?""", (RunStatus.CANCELLED.value, utcnow(), run_id))
+                event = ("workflow_cancelled", {"force": force})
+            else:
+                conn.execute("UPDATE runs SET cancel_requested=1,updated_at=? WHERE id=?", (utcnow(), run_id))
+                event = ("cancel_requested", {})
+            inserted = insert_run_events(conn, run_id, (event,))
+        announce_run_events(self, inserted)
 
     def finish_escalation(self, run: dict[str, Any], *, approve: bool, feedback: str = "") -> None:
         """Commit a human's decision on a paused escalation (ECO-T06): approve queues the run, reject fails it.
@@ -1089,40 +1272,6 @@ class Store:
             return int(row["c"])
 
     # -------- human execution bridge --------
-    def create_human_step_request(
-        self,
-        *,
-        run_id: str,
-        step_id: str,
-        attempt: int,
-        prompt_id: str,
-        prompt_version: int,
-        prompt_sha256: str,
-        prompt_base: str,
-        expected_contract: str,
-        context: dict[str, Any],
-    ) -> dict[str, Any]:
-        request_id = uuid.uuid4().hex
-        with self.db.connect() as conn:
-            existing = conn.execute(
-                "SELECT * FROM human_step_requests WHERE run_id=? AND step_id=? AND attempt=?",
-                (run_id, step_id, attempt),
-            ).fetchone()
-            if existing:
-                return dict(existing)
-            conn.execute(
-                """INSERT INTO human_step_requests(
-                    id,run_id,step_id,attempt,prompt_id,prompt_version,prompt_sha256,prompt_base,
-                    expected_contract,context_json,status,created_at,completed_at
-                ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-                (
-                    request_id, run_id, step_id, attempt, prompt_id, prompt_version, prompt_sha256,
-                    prompt_base, expected_contract, json.dumps(context, ensure_ascii=False), "pending", utcnow(), "",
-                ),
-            )
-            conn.commit()
-        return self.pending_human_step(run_id) or {}
-
     def pending_human_step(self, run_id: str) -> dict[str, Any] | None:
         with self.db.connect() as conn:
             row = conn.execute(
@@ -1137,38 +1286,91 @@ class Store:
 
     def save_human_submission(
         self,
+        run: dict[str, Any],
+        pending: dict[str, Any],
         *,
-        request_id: str,
-        run_id: str,
-        step_id: str,
-        attempt: int,
-        provider: str,
-        model: str,
-        prompt_used: str,
-        raw_response: str,
+        submission: HumanStepSubmission,
         normalized: dict[str, Any],
-        validation: dict[str, Any],
-        notes: str,
-    ) -> str:
-        sid = uuid.uuid4().hex
-        with self.db.connect() as conn:
+        model_id: str,
+        review: bool,
+        write_files: Callable[[], tuple[str, str]],
+    ) -> list[tuple[str, str, dict[str, Any], int | None]]:
+        """Accept one answer to the human step the run waits on, with everything that follows from it, or change nothing.
+
+        The persisted wait is compared again inside the transaction, as ``finish_review`` does: of two answers, or an
+        answer and a cancellation, that read the same wait, only the first is kept (ORQ-T83). ``write_files`` saves the
+        raw answer and the artifact and returns their stored paths. It is called after that check and before the commit,
+        so an answer that lost never touches the files of the one that won, and a saved row never lacks its file.
+        ``review`` leaves the run waiting for the review of this result instead of queued for the next step. The caller
+        announces the returned events once it has recorded the usage.
+        """
+        run_id, step_id, attempt = run["id"], pending["step_id"], int(pending["attempt"])
+        external = submission.provider == "external_output"
+        with self.db.tx() as conn:
+            request = conn.execute("SELECT status FROM human_step_requests WHERE id=?", (pending["id"],)).fetchone()
+            if request is None or request["status"] != "pending" or not self._same_wait(conn, run):
+                raise HumanWaitChanged("The run is not waiting for this human step")
+            raw_path, artifact_path = write_files()
             conn.execute(
                 """INSERT INTO human_step_submissions(
                     id,request_id,run_id,step_id,attempt,provider,model,provenance,prompt_used,raw_response,
                     normalized_json,validation_json,notes,created_at
                 ) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
-                    sid, request_id, run_id, step_id, attempt, provider, model, "human_reported",
-                    prompt_used, raw_response, json.dumps(normalized, ensure_ascii=False),
-                    json.dumps(validation, ensure_ascii=False), notes, utcnow(),
+                    uuid.uuid4().hex, pending["id"], run_id, step_id, attempt, submission.provider, submission.model,
+                    "human_reported", submission.prompt_used or pending["prompt_base"], submission.raw_response,
+                    json.dumps(normalized, ensure_ascii=False),
+                    json.dumps({"ok": True, "contract": pending["expected_contract"]}, ensure_ascii=False),
+                    submission.notes, utcnow(),
                 ),
             )
             conn.execute(
                 "UPDATE human_step_requests SET status='completed',completed_at=? WHERE id=?",
-                (utcnow(), request_id),
+                (utcnow(), pending["id"]),
             )
-            conn.commit()
-        return sid
+            self._insert_step(conn, run_id, step_id, attempt, "completed", pending["context"], normalized, model_id,
+                              pending["prompt_id"], int(pending["prompt_version"]))
+            self._put_artifact(conn, run_id, step_id, attempt, pending["expected_contract"], artifact_path, normalized)
+            happened: list[tuple[str, dict[str, Any]]] = [
+                ("human_step_submitted", {
+                    "step_id": step_id, "attempt": attempt, "provider": submission.provider, "model": submission.model,
+                    "provenance": "external_output" if external else "human_reported", "raw_path": raw_path}),
+                ("step_completed", {
+                    "step_id": step_id, "attempt": attempt, "artifact_path": artifact_path,
+                    "execution_mode": "human_guided"}),
+            ]
+            if review:
+                conn.execute("UPDATE runs SET revision_feedback='',waiting_reason=?,updated_at=? WHERE id=?",
+                             (WaitingReason.REVIEW.value, utcnow(), run_id))
+                happened.append(("checkpoint", {"step_id": step_id, "attempt": attempt}))
+            else:
+                conn.execute(
+                    """UPDATE runs SET status=?,current_step=?,revision_feedback='',waiting_reason='',waiting_step='',
+                       waiting_attempt=NULL,updated_at=? WHERE id=?""",
+                    (RunStatus.QUEUED.value, run["current_step"] + 1, utcnow(), run_id))
+            return insert_run_events(conn, run_id, happened)
+
+    def save_external_review(self, run: dict[str, Any], reviewed: dict[str, Any], *, normalized: dict[str, Any], kind: str,
+                             write_file: Callable[[int], str]) -> None:
+        """Put an external result under review as a new attempt of the step the run waits on, or change nothing.
+
+        The same rule as ``save_human_submission``: a result that was approved, changed or replaced meanwhile stays as it
+        is (ORQ-T83). ``write_file`` saves the artifact of the attempt it is given and returns its stored path.
+        """
+        run_id, step_id, attempt = run["id"], run["waiting_step"], int(run["waiting_attempt"]) + 1
+        with self.db.tx() as conn:
+            if not self._same_wait(conn, run):
+                raise InvalidStateTransition("The persisted review changed; read the run again")
+            path = write_file(attempt)
+            self._insert_step(conn, run_id, step_id, attempt, "completed", reviewed["input"], normalized, "external:output",
+                              reviewed["prompt_id"], int(reviewed["prompt_version"]))
+            self._put_artifact(conn, run_id, step_id, attempt, kind, path, normalized)
+            conn.execute("UPDATE runs SET waiting_attempt=?,updated_at=? WHERE id=?", (attempt, utcnow(), run_id))
+            inserted = insert_run_events(conn, run_id, (
+                ("step_completed", {"step_id": step_id, "attempt": attempt, "artifact_path": path,
+                                    "execution_mode": "external_output"}),
+                ("checkpoint", {"step_id": step_id, "attempt": attempt})))
+        announce_run_events(self, inserted)
 
     def backfill_orchestration_metadata(self) -> None:
         """Backfill derivable metadata when opening an older database without deleting history."""

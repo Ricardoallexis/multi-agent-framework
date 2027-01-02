@@ -102,7 +102,7 @@ and it never copies, activates or edits a template. Activation stays the manual 
 A workflow run can run under an optional **`supervised`** or **`autonomous`** operating mode. When neither the run nor the bound team sets a mode, existing behavior applies unchanged.
 
 - **`supervised`:** pauses for human review (`waiting_reason: "review"`, `checkpoint` event) whenever a model or human-guided step hands off to a following executed step with a different `role` (and does not skip that handoff through the step cache). Ordinary write, destructive, and external tool calls continue to require per-call human approval (`tool_approval`).
-- **`autonomous`:** does not pause on role handoffs, and lets ordinary write-only tool calls (impacts within `{read, write}`) run without per-call human approval when the step's role grants `write` (recorded on `tool_call_completed` with `approval_cause: "autonomous"`). Read permissions, data-class checks, and bundle least-privilege validation (`invalid_definition` if a step's role lacks required permissions) remain enforced.
+- **`autonomous`:** does not pause on role handoffs, and lets ordinary write-only tool calls (impacts within `{read, write}`) run without per-call human approval when the step's role grants `write` (recorded on `tool_call_completed` with `approval_cause: "autonomous"`). A call that may have run already in the same attempt, because the process stopped in the middle of it or its answer was lost, asks a person before it runs again. Read permissions, data-class checks, and bundle least-privilege validation (`invalid_definition` if a step's role lacks required permissions) remain enforced.
 
 Even in `autonomous` mode, the following always wait for a person:
 

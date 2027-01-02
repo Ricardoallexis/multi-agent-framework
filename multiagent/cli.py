@@ -1226,7 +1226,8 @@ def cmd_human_next(args) -> None:
 def cmd_human_submit(args) -> None:
     raw = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf-8")
     prompt_used = Path(args.prompt_used_file).read_text(encoding="utf-8") if args.prompt_used_file else ""
-    payload = {"raw_response": raw, "provider": args.provider, "model": args.model, "prompt_used": prompt_used, "notes": args.notes}
+    payload = {"raw_response": raw, "provider": args.provider, "model": args.model, "prompt_used": prompt_used, "notes": args.notes,
+               **{name: value for name, value in (("step_id", args.step), ("attempt", args.attempt)) if value is not None}}
     endpoint = "research-submit" if args.research else "human-submit"
     pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/{endpoint}", json_body=payload))
 
@@ -2105,11 +2106,15 @@ def build_parser() -> argparse.ArgumentParser:
     x = sub.add_parser("human-submit", help="Submit a response from an external model or human")
     x.add_argument("run_id"); x.add_argument("--file", required=True); x.add_argument("--provider", default="human")
     x.add_argument("--model", default=""); x.add_argument("--prompt-used-file", default=""); x.add_argument("--notes", default="")
+    x.add_argument("--step", help="Step the response was written for, as human-next shows it; refused if the run is on another one")
+    x.add_argument("--attempt", type=int, help="Attempt of that step, as human-next shows it")
     x.set_defaults(func=cmd_human_submit, research=False)
 
     x = sub.add_parser("research-submit", help="Specialized human-submit alias for external research")
     x.add_argument("run_id"); x.add_argument("--file", required=True); x.add_argument("--provider", default="human_web")
     x.add_argument("--model", default=""); x.add_argument("--prompt-used-file", default=""); x.add_argument("--notes", default="")
+    x.add_argument("--step", help="Step the response was written for, as human-next shows it; refused if the run is on another one")
+    x.add_argument("--attempt", type=int, help="Attempt of that step, as human-next shows it")
     x.set_defaults(func=cmd_human_submit, research=True)
 
     x = sub.add_parser("external-output", help="Preview or confirm an external step output")

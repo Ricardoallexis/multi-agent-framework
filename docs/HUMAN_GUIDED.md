@@ -16,6 +16,8 @@ multiagent human-submit RUN_ID --file response.json --provider external_chat --m
 
 `human-check` reports `ok`, the expected `contract`, and `problems` with a `path` and `message` for each invalid field. It does not submit or persist the response. Use `--file -` with `human-check`, `human-submit`, or `research-submit` to read standard input. For external research, `multiagent research-submit RUN_ID --file -` defaults to provider `human_web`.
 
+A response belongs to one step. If another window may move the run on while you prepare yours, name that step as `human-next` shows it, with `--step STEP_ID --attempt N`: the response is then refused if the run is on another step or attempt, instead of being saved there.
+
 ## HTTP API
 
 `GET /api/v1/runs/{run_id}/human-next` returns the exact `prompt`, `expected_contract`, its separate `expected_schema` JSON Schema, and `request_path` relative to the runtime's data directory. The path identifies the saved request Markdown file. It is never an absolute local path.
@@ -26,7 +28,7 @@ curl -X POST http://localhost:8000/api/v1/runs/RUN_ID/human-check -H 'Content-Ty
 curl -X POST http://localhost:8000/api/v1/runs/RUN_ID/human-submit -H 'Content-Type: application/json' -d '{"raw_response":"{\"field\":\"value\"}","provider":"external_chat","model":"example-model","prompt_used":"The prompt sent","notes":"Reviewed locally"}'
 ```
 
-`POST /api/v1/runs/{run_id}/research-submit` accepts the same body and defaults `provider` to `human_web`. Both submission routes use the same validation and persistence. A stale run or attempt returns HTTP 409 with `code=invalid_state` and `details.reason=not_waiting`.
+`POST /api/v1/runs/{run_id}/research-submit` accepts the same body and defaults `provider` to `human_web`. Both submission routes use the same validation and persistence, and both take the optional `step_id` and `attempt` that `human-next` returns, to refuse the response when the run is on another step or attempt. The GUI always sends them. A stale run or attempt returns HTTP 409 with `code=invalid_state` and `details.reason=not_waiting`.
 
 ## Operator GUI
 

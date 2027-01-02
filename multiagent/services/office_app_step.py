@@ -609,7 +609,7 @@ class OfficeAppStepServices:
             if not checked["ok"]:
                 self._remember(run_id, state="failed", reason="invalid_output")
                 return _held("invalid_output", executor_id, selected, **said)
-            # Last thing before the delivery: human_submit answers whatever wait the run has, not this attempt.
+            # Before the delivery; human_submit compares the step and the attempt again when it saves the text.
             if gone():
                 self._remember(run_id, state="failed", reason="run_changed")
                 return _held("run_changed", executor_id, selected, **said)
@@ -620,7 +620,8 @@ class OfficeAppStepServices:
                 services.runs.human_submit(run_id, HumanStepSubmission(
                     raw_response=raw, provider=f"app:{executor_id}", model=selected or "",
                     prompt_used=next_step["prompt"],
-                    notes="\n".join(part for part in (question_text, note_text) if part)))
+                    notes="\n".join(part for part in (question_text, note_text) if part)),
+                    step_id=step_id, attempt=attempt)
             except ServiceError as exc:
                 reason = "run_changed" if exc.code == "invalid_state" else "invalid_output"
                 self._remember(run_id, state="failed", reason=reason)

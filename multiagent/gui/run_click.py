@@ -36,7 +36,8 @@ import json
 import threading
 from typing import Any
 
-from ..services.errors import INVALID_STATE, ServiceError
+from ..run_service import WaitSeen
+from ..services.errors import INVALID_STATE, ServiceError, service_errors
 from ..services.runs import pending_tool_approval
 from .security import APPROVAL_WINDOW_SECONDS
 
@@ -107,14 +108,17 @@ def hold_of(run: dict[str, Any], wait: str, permission_request_id: str | None) -
 
 
 def approve_run(services: Any, run_id: str, *, permission_request_id: str | None, approval_id: str | None,
-                by: str) -> None:
-    """Approve ``run_id`` from the GUI: a wait in ``CLICK_WAITS`` only with a spent click, every other one as before."""
+                by: str, seen: WaitSeen = WaitSeen()) -> None:
+    """Approve ``run_id`` from the GUI: a wait in ``CLICK_WAITS`` only with a spent click, every other one as before.
+
+    ``seen`` is the wait the page was showing (ORQ-T83): nobody is asked to click for another one."""
     run = services.runs.get(run_id)
     wait = click_wait(run)
     if not wait:
         services.runs.approve(run_id, by=by, channel="gui", recorded_only=True,
-                              permission_request_id=permission_request_id)
+                              permission_request_id=permission_request_id, seen=seen)
         return
+    service_errors(seen.check)(run)
     digest, destination, location = hold_of(run, wait, permission_request_id)
     approvals = services.user_approvals
     if not approval_id:
@@ -144,4 +148,4 @@ def approve_run(services: Any, run_id: str, *, permission_request_id: str | None
                                                     "run_id": run_id, "where": WHERE})
         # The click is spent: only now is the approval a person's. A failure from here keeps the run waiting.
         services.runs.approve(run_id, by=by, channel="gui", person=True,
-                              permission_request_id=destination["permission_request_id"] or None)
+                              permission_request_id=destination["permission_request_id"] or None, seen=seen)

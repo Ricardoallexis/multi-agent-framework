@@ -136,6 +136,16 @@ def test_the_token_alone_asks_for_the_click_and_approves_nothing(held):
     assert "tool_approval_approved" not in run_events(held)
 
 
+@pytest.mark.parametrize("named", [{"step_id": "another"}, {"attempt": 7}, {"waiting_reason": "review"}])
+def test_no_click_is_asked_for_a_wait_that_is_no_longer_there(held, named):
+    """ORQ-T83: a window that was left open names the wait it was showing; nobody is asked to approve the one of now."""
+    shown = {"waiting_reason": "tool_approval", "step_id": held.request.context.step_id, "attempt": held.request.context.attempt}
+    answer = approve(held, {**tool_body(held), **shown, **named})
+    assert (answer.status_code, answer.json()["detail"]["code"]) == (409, "invalid_state"), answer.text
+    assert "approval_id" not in json.dumps(answer.json())
+    assert asked(approve(held, {**tool_body(held), **shown}))["approval_id"]
+
+
 def test_a_wrong_permission_request_is_a_mismatch_and_makes_no_approval(held):
     for wrong in ({}, {"permission_request_id": "tpr_stale"}, {"permission_request_id": "tpr_stale", "approval_id": "x"}):
         answer = approve(held, wrong)

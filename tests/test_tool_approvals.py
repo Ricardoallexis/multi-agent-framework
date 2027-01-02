@@ -535,7 +535,7 @@ def test_view_is_exactly_the_bounded_fields_and_follows_the_persisted_events(rou
     requested = ("tool_approval_requested", payload)
     shown = pending_tool_approval(_view_run(route, [requested]))
     assert set(shown) == {"permission_request_id", "tool_id", "tool_version", "step_id", "attempt", "summary", "impacts",
-                          "actions", "actions_total", "actions_omitted", "arguments_sha256"}
+                          "actions", "actions_total", "actions_omitted", "arguments_sha256", "maybe_done"}
     # settled requests are no longer shown
     assert pending_tool_approval(_view_run(route, [requested, ("tool_approval_approved", {})])) is None
     assert pending_tool_approval(_view_run(route, [requested, ("tool_approval_rejected", {})])) is None

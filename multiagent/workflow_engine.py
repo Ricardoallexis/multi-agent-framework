@@ -7,10 +7,11 @@ import logging
 import re
 import time
 import math
+from collections import Counter
 from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Mapping, NamedTuple, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Mapping, NamedTuple, Sequence
 
 from pydantic import BaseModel, ValidationError
 
@@ -18,9 +19,10 @@ from .adapters.base import LLMResponse
 from .adapters.fake import FakeAdapter
 from .artifacts import ArtifactWriter
 from .budget_cut import BudgetPolicy, policy_from_settings
-from .functions import (FUNCTION_CHANGED, FUNCTION_RUN, FunctionStepError, cancel_after_function_failure,
-                        execute_function_step, function_retry_requested, hold_before_function,
-                        wait_for_function_failure)
+from .finished_steps import resume_finished_step, save_finished_step
+from .functions import (FUNCTION_CHANGED, FUNCTION_RUN, FunctionStepError, announce_run_events,
+                        cancel_after_function_failure, execute_function_step, function_retry_requested,
+                        hold_before_function, wait_for_function_failure)
 from .call_guards import (
     MODEL_TURNS, SCOPE_RUN_STEP, STOP_USER_CANCEL, CallContext, CallPaused, GuardEnvironment, ModelTurnGate, Pause, Stop, Verdict,
     build_call_guards,
@@ -66,8 +68,8 @@ from .document_trust import (
     DetectionPolicy, Provenance, Screening, SourceKind, derive, render_for_prompt, resolve_policy, screen,
 )
 from .errors import (
-    BudgetExceeded, EscalationBlocked, HumanSubmissionError, InvalidStateTransition, StructuredOutputError,
-    ValidationFailed,
+    BudgetExceeded, EscalationBlocked, HumanSubmissionError, HumanWaitChanged, InvalidStateTransition,
+    RunMovedOn, StructuredOutputError, ValidationFailed,
 )
 from .model_router import ModelBinding, ModelRouter, failure_kind
 from .observability import TokenUsageRecord, UsageRecorder, estimate_call_cost
@@ -82,8 +84,9 @@ from .schema_utils import estimate_tokens_conservative
 from .step_cache import (EVENT_HIT, KIND_MODEL, STEP_CACHE_CODE_VERSION, ZERO_USAGE, StepCache, StepCachePolicy,
                          model_step_key)
 from .tasks.envelopes import blob_ref, envelope_sha256
-from .tools.contracts import ToolCallContext, ToolErrorCode, ToolOrigin, ToolRequest, request_id_for
+from .tools.contracts import ImpactClass, ToolCallContext, ToolErrorCode, ToolOrigin, ToolRequest, request_id_for
 from .tools.invoker import ToolInvoker
+from .tools.kept_results import MAYBE_DONE, KeptToolResults, calls_started, drop_ended, same_call
 from .tools.permissions import InvalidArguments, check_call, required_permissions
 from .tools.registry import ToolLookupError, ToolRegistry
 from .tools.selection import SelectionConfig, SelectionError, load_selection_config, select_tool
@@ -100,6 +103,9 @@ if TYPE_CHECKING:
     from .bundles import DefinitionBundle
 
 _logger = logging.getLogger(__name__)
+
+# How often a running tool that asks whether it was cancelled makes the engine read the database.
+CANCEL_POLL_SECONDS = 0.5
 
 
 @dataclass(frozen=True)
@@ -461,6 +467,20 @@ class WorkflowEngine:
                 self.store.heartbeat(run_id)
 
                 step = definition.steps[index]
+                finished = (resume_finished_step(self.store, self.artifacts, run_id=run_id, index=index,
+                                                 step=step) if index == run["current_step"] else None)
+                if finished is not None:       # the process died after saving it: nothing of it runs again
+                    context_settings = (None if self.router.dry_run
+                                        else context_settings_for(self.catalog, run["workflow_id"]))
+                    profile_id, profile = (None, None) if context_settings is None else resolve_profile(
+                        self.catalog, run["workflow_id"], step.id, step.kind,
+                        request.get("routing_preferences", {}).get(step.id, {}),
+                        saved_mode_options(self.concurrency_source))
+                    if self._leave_finished_step(run_id, run, definition, index, finished, settings=context_settings,
+                                                 profile_id=profile_id, profile=profile):
+                        return self._finalize_return(run_id)
+                    index += 1
+                    continue
                 step_role = step_roles.get(step.id)
                 if step.function is None:
                     self._check_active_budget(run_id, base_active, started_mono)
@@ -489,18 +509,11 @@ class WorkflowEngine:
                         output_schemas=self.output_schemas, run_id=run_id, index=index,
                         step=step, attempt=attempt, request=request,
                         prior_step_ids=[item.id for item in definition.steps[:index]],
+                        check_cancel=lambda: self._check_cancel(run_id),
                     )
-                    self.store.update_run(run_id, revision_feedback="")
-                    if step.checkpoint_after:
-                        self.store.update_run(
-                            run_id, status=RunStatus.WAITING_HUMAN.value, current_step=index,
-                            waiting_reason=WaitingReason.REVIEW.value, waiting_step=step.id, waiting_attempt=attempt,
-                        )
-                        self.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": attempt})
-                        self._arm_checkpoint_approval(run_id)
+                    if self._leave_finished_step(run_id, run, definition, index, attempt):
                         return self._finalize_return(run_id)
                     index += 1
-                    self.store.update_run(run_id, current_step=index)
                     continue
                 if int(fresh["llm_calls"]) >= int(fresh["max_llm_calls"]) and self._step_execution_mode(fresh, step) != ExecutionMode.HUMAN_GUIDED:
                     raise BudgetExceeded("max_llm_calls reached")
@@ -688,15 +701,10 @@ class WorkflowEngine:
                             profile_id=profile_id, sensitive=bool(request.get("sensitive")),
                             guards=build_call_guards(guard_env, cancel=lambda call: self._check_cancel(run_id)),
                             requires_web=requires_web, revision_feedback=fresh.get("revision_feedback", "")):
-                        self._check_cancel(run_id)
-                        self.store.update_run(run_id, revision_feedback="")
-                        self._compact_after_step(
-                            run_id=run_id, definition=definition, index=index, step=step, attempt=attempt,
-                            request=request, settings=context_settings, profile_id=profile_id, profile=profile,
-                            brand_version=fresh.get("brand_version"),
-                        )
+                        if self._leave_finished_step(run_id, run, definition, index, attempt, settings=context_settings,
+                                                     profile_id=profile_id, profile=profile):
+                            return self._finalize_return(run_id)
                         index += 1
-                        self.store.update_run(run_id, current_step=index)
                         continue
 
                 last_outgoing_prompt = final_prompt
@@ -867,47 +875,20 @@ class WorkflowEngine:
                         result={"data": data, "model": response.model, "provider": response.provider},
                         emit=lambda kind, payload: self.store.db.log_event(run_id, kind, payload),
                         step_id=step.id, attempt=attempt)
-                self._check_cancel(run_id)
-
-                self.store.update_run(run_id, revision_feedback="")
-                # The step finished well: if it crossed the context threshold, compact what is old before the
-                # next step (or the review) starts. Never in the middle of a step (contract CMP-T01 section 8).
-                self._compact_after_step(
-                    run_id=run_id, definition=definition, index=index, step=step, attempt=attempt,
-                    request=request, settings=context_settings, profile_id=profile_id, profile=profile,
-                    brand_version=fresh.get("brand_version"),
-                )
-                if step.checkpoint_after or needs_handoff_review(
-                        definition, index, request, operating_mode_from_events(run.get("events"))):
-                    self.store.update_run(
-                        run_id,
-                        status=RunStatus.WAITING_HUMAN.value,
-                        current_step=index,
-                        waiting_reason=WaitingReason.REVIEW.value,
-                        waiting_step=step.id,
-                        waiting_attempt=attempt,
-                    )
-                    self.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": attempt})
-                    self._arm_checkpoint_approval(run_id)
+                if self._leave_finished_step(run_id, run, definition, index, attempt, settings=context_settings,
+                                             profile_id=profile_id, profile=profile):
                     return self._finalize_return(run_id)
-
                 index += 1
-                self.store.update_run(run_id, current_step=index)
 
-            self.store.update_run(run_id, status=RunStatus.COMPLETED.value, waiting_reason="", waiting_step="", waiting_attempt=None)
+            if not self.store.complete_run(run_id):
+                raise _CancelledSignal()
             self.store.db.log_event(run_id, "workflow_completed", {})
             return self._finalize_return(run_id)
 
         except _CancelledSignal:
-            self.store.update_run(
-                run_id,
-                status=RunStatus.CANCELLED.value,
-                waiting_reason="",
-                waiting_step="",
-                waiting_attempt=None,
-            )
-            self.store.db.log_event(run_id, "workflow_cancelled", {})
-            return self._finalize_return(run_id)
+            return self._end_cancelled(run_id)
+        except RunMovedOn:
+            return self._finalize_return(run_id)       # another process or a person has it: it does not fail here
         except CallPaused:
             # A call guard asked for a human before the call (the run is already WAITING_HUMAN, see
             # _enforce_call_verdict); nothing else to record.
@@ -915,16 +896,15 @@ class WorkflowEngine:
         except BudgetExceeded as exc:
             if self.store.artifact_count(run_id) > 0:
                 artifact = self.store.review_artifact(run_id)
-                self.store.update_run(
-                    run_id,
-                    status=RunStatus.WAITING_HUMAN.value,
-                    error=str(exc),
-                    budget_exhausted=1,
-                    waiting_reason=WaitingReason.BUDGET_EXHAUSTED.value,
-                    waiting_step=artifact["step_id"],
-                    waiting_attempt=artifact["attempt"],
-                )
-                self.store.db.log_event(run_id, "budget_exhausted", {"error": str(exc), "actionable_artifact": True})
+                try:
+                    waits = self.store.wait_for_person(
+                        run_id, reason=WaitingReason.BUDGET_EXHAUSTED.value, step_id=artifact["step_id"],
+                        attempt=artifact["attempt"], error=str(exc), budget_exhausted=1,
+                        events=(("budget_exhausted", {"error": str(exc), "actionable_artifact": True}),))
+                except RunMovedOn:
+                    return self._finalize_return(run_id)
+                if not waits:
+                    return self._end_cancelled(run_id)
             else:
                 self.store.update_run(run_id, status=RunStatus.FAILED.value, error=str(exc), budget_exhausted=1)
                 self.store.db.log_event(run_id, "workflow_failed", {"error": str(exc), "type": type(exc).__name__})
@@ -954,30 +934,34 @@ class WorkflowEngine:
             return self._finalize_return(run_id)
         finally:
             try:
-                current = self.store.get_run(run_id)
+                if self.store.ended_runs([run_id]):
+                    self._forget_tool_results(run_id)
                 elapsed = max(0.0, time.monotonic() - started_mono)
                 self.store.update_run(run_id, active_seconds=base_active + elapsed)
                 self.artifacts.write_summary(self.store.get_run(run_id))
             except Exception:
                 pass
 
-    def _human_step_context(self, run_id: str):
+    def _human_step_context(self, run_id: str, *, step_id: str | None = None, attempt: int | None = None):
         run = self.store.get_run(run_id)
         if run["status"] != RunStatus.WAITING_HUMAN.value or run.get("waiting_reason") not in {
             WaitingReason.EXECUTE_STEP.value, WaitingReason.RESEARCH.value
         }:
-            raise HumanSubmissionError("The run is not waiting for human execution of a step")
+            raise HumanWaitChanged("The run is not waiting for human execution of a step")
+        if ((step_id is not None and run["waiting_step"] != step_id)
+                or (attempt is not None and run["waiting_attempt"] != attempt)):
+            raise HumanWaitChanged("The run is not waiting for this human step")
         pending = self.store.pending_human_step(run_id)
         if not pending:
-            raise HumanSubmissionError("No pending HumanStepRequest exists")
+            raise HumanWaitChanged("No pending HumanStepRequest exists")
+        if (run["cancel_requested"] or run["waiting_step"] != pending["step_id"]
+                or run["waiting_attempt"] != pending["attempt"]
+                or self.store.latest_step_attempt(run_id, pending["step_id"]) != pending["attempt"]):
+            raise HumanWaitChanged("The pending HumanStepRequest does not match the persisted wait")
 
         try:
             definition = self.validate_waiting_step(run, pending)
             definition, _ = bind_step_roles(definition, bound_team(run.get("events")))   # the agent a role gives a step
-            if (run["cancel_requested"] or run["waiting_step"] != pending["step_id"]
-                    or run["waiting_attempt"] != pending["attempt"]
-                    or self.store.latest_step_attempt(run_id, pending["step_id"]) != pending["attempt"]):
-                raise InvalidStateTransition("The pending HumanStepRequest does not match the persisted wait")
         except (KeyError, WorkflowDefinitionError, InvalidStateTransition) as err:
             message = err.to_payload()["error"] if isinstance(err, WorkflowDefinitionError) else str(err)
             raise HumanSubmissionError(message) from err
@@ -1011,63 +995,66 @@ class WorkflowEngine:
             problems = []
         return {"ok": not problems, "contract": pending["expected_contract"], "problems": problems}
 
-    def submit_human_step(self, run_id: str, submission) -> dict[str, Any]:
-        run, pending, index, step, output_schema = self._human_step_context(run_id)
+    def submit_human_step(self, run_id: str, submission, *, step_id: str | None = None,
+                          attempt: int | None = None) -> dict[str, Any]:
+        """Validate and store a person's output for the step the run waits on.
+
+        ``step_id`` and ``attempt`` name the wait the answer was written for: with them, an answer that arrives when the
+        run already waits for something else is refused (``HumanWaitChanged``). Nothing is written before the store has
+        accepted the answer, except the record of one that is not valid.
+        """
+        run, pending, index, step, output_schema = self._human_step_context(run_id, step_id=step_id, attempt=attempt)
         raw = submission.raw_response
-        raw_path = self.artifacts.write_human_raw(
-            run_id=run_id,
-            step_index=index,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            raw_response=raw,
-            provider=submission.provider,
-            model=submission.model,
-            prompt_used=submission.prompt_used,
-        )
+        attempt = int(pending["attempt"])
+
+        def write_raw() -> str:
+            path = self.artifacts.write_human_raw(
+                run_id=run_id,
+                step_index=index,
+                step_id=step.id,
+                attempt=attempt,
+                raw_response=raw,
+                provider=submission.provider,
+                model=submission.model,
+                prompt_used=submission.prompt_used,
+            )
+            return self.artifacts.shown(path)
+
         try:
             parsed = self._validate_human_response(run, step, output_schema, raw)
         except (HumanSubmissionError, ValidationError, ValueError, TypeError) as exc:
             self.store.db.log_event(run_id, "human_submission_invalid", {
                 "step_id": step.id,
-                "attempt": pending["attempt"],
+                "attempt": attempt,
                 "error": str(exc),
-                "raw_path": str(raw_path.relative_to(self.settings.data_dir)),
+                "raw_path": write_raw(),
             })
             raise HumanSubmissionError(f"Human response does not satisfy {pending['expected_contract']}: {exc}") from exc
 
         data = parsed.model_dump(mode="json")
-        prompt_used = submission.prompt_used or pending["prompt_base"]
-        self.store.save_human_submission(
-            request_id=pending["id"],
-            run_id=run_id,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            provider=submission.provider,
-            model=submission.model,
-            prompt_used=prompt_used,
-            raw_response=raw,
+
+        def write_files() -> tuple[str, str]:
+            path = self.artifacts.write(run_id=run_id, step_index=index, step_id=step.id, attempt=attempt, data=data,
+                                        replace=True)
+            return write_raw(), self.artifacts.shown(path)
+
+        review = step.checkpoint_after or needs_handoff_review(
+            self.preflight(run["workflow_id"]), index, run["request"], operating_mode_from_events(run.get("events")))
+        happened = self.store.save_human_submission(
+            run,
+            pending,
+            submission=submission,
             normalized=data,
-            validation={"ok": True, "contract": pending["expected_contract"]},
-            notes=submission.notes,
-        )
-        model_id = ("external:output" if submission.provider == "external_output"
-                    else f"human:{submission.provider}:{submission.model or 'unspecified'}")
-        self.store.record_step(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            status="completed",
-            input_data=pending["context"],
-            output_data=data,
-            model_id=model_id,
-            prompt_id=pending["prompt_id"],
-            prompt_version=int(pending["prompt_version"]),
+            model_id=("external:output" if submission.provider == "external_output"
+                      else f"human:{submission.provider}:{submission.model or 'unspecified'}"),
+            review=review,
+            write_files=write_files,
         )
         self.usage_recorder.record(TokenUsageRecord(
             run_id=run_id,
             step_id=step.id,
             agent_id=step.agent,
-            attempt=int(pending["attempt"]),
+            attempt=attempt,
             provider="external" if submission.provider == "external_output" else "human",
             model=submission.model or "",
             model_digest="",
@@ -1083,64 +1070,15 @@ class WorkflowEngine:
             estimated_cost_usd=None,
             success=True,
         ))
-        path = self.artifacts.write(
-            run_id=run_id,
-            step_index=index,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            data=data,
-        )
-        self.store.add_artifact(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            kind=pending["expected_contract"],
-            path=str(path.relative_to(self.settings.data_dir)),
-            data=data,
-        )
-        self.store.db.log_event(run_id, "human_step_submitted", {
-            "step_id": step.id,
-            "attempt": pending["attempt"],
-            "provider": submission.provider,
-            "model": submission.model,
-            "provenance": "external_output" if submission.provider == "external_output" else "human_reported",
-            "raw_path": str(raw_path.relative_to(self.settings.data_dir)),
-        })
-        self.store.db.log_event(run_id, "step_completed", {
-            "step_id": step.id,
-            "attempt": pending["attempt"],
-            "artifact_path": str(path.relative_to(self.settings.data_dir)),
-            "execution_mode": "human_guided",
-        })
-        self.store.update_run(run_id, revision_feedback="")
-        self._check_cancel(run_id)
-
-        if step.checkpoint_after or needs_handoff_review(
-                self.preflight(run["workflow_id"]), index, run["request"],
-                operating_mode_from_events(run.get("events"))):
-            self.store.update_run(
-                run_id,
-                status=RunStatus.WAITING_HUMAN.value,
-                waiting_reason=WaitingReason.REVIEW.value,
-                waiting_step=step.id,
-                waiting_attempt=int(pending["attempt"]),
-            )
-            self.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": pending["attempt"]})
+        announce_run_events(self.store, happened)
+        if review:
             self._arm_checkpoint_approval(run_id)
-        else:
-            self.store.update_run(
-                run_id,
-                status=RunStatus.QUEUED.value,
-                current_step=index + 1,
-                waiting_reason="",
-                waiting_step="",
-                waiting_attempt=None,
-            )
         return self._finalize_return(run_id)
 
-    def external_output(self, run_id: str, output: dict[str, Any], *, commit: bool = False):
+    def external_output(self, run_id: str, output: dict[str, Any], *, commit: bool = False,
+                        waiting: Sequence[Any] | None = None):
         from .external_output import external_output
-        return external_output(self, run_id, output, commit=commit)
+        return external_output(self, run_id, output, commit=commit, waiting=waiting)
 
     # ---------- concurrency mode (PAR-T05) ----------
     def _model_turn(self, run_id: str, step: WorkflowStep, attempt: int, binding: ModelBinding | None):
@@ -1462,15 +1400,8 @@ class WorkflowEngine:
         if (policy.mode == "supervised"
                 and MODEL_LEVELS.index(to_level) >= MODEL_LEVELS.index(ESCALATION_APPROVAL_LEVEL)):
             # A move to T3 or above waits for a person, through the same human checkpoint as a review.
-            self.store.db.log_event(run_id, "escalation_requested", info)
-            self.store.update_run(
-                run_id,
-                status=RunStatus.WAITING_HUMAN.value,
-                current_step=index,
-                waiting_reason=WaitingReason.ESCALATION.value,
-                waiting_step=step.id,
-                waiting_attempt=attempt,
-            )
+            self._wait_for_person(run_id, reason=WaitingReason.ESCALATION.value, step_id=step.id, attempt=attempt,
+                                  current_step=index, events=(("escalation_requested", info),))
             return _Escalation(None, None, paused=True)
         self.store.db.log_event(run_id, "model_escalated", info)
         return _Escalation(route, info)
@@ -1498,24 +1429,18 @@ class WorkflowEngine:
             error.guard = verdict.guard
             raise error
         if isinstance(verdict, Pause):
-            self.store.db.log_event(run_id, "call_paused", {
-                "step_id": step.id,
-                "attempt": attempt,
-                "guard": verdict.guard,
-                "waiting_reason": verdict.waiting_reason,
-                "model_id": call.model_id,
-                "ordinal": call.ordinal,
-                "message": verdict.message,
-                "request": dict(verdict.request),
-            })
-            self.store.update_run(
-                run_id,
-                status=RunStatus.WAITING_HUMAN.value,
-                current_step=index,
-                waiting_reason=verdict.waiting_reason,
-                waiting_step=step.id,
-                waiting_attempt=attempt,
-            )
+            self._wait_for_person(
+                run_id, reason=verdict.waiting_reason, step_id=step.id, attempt=attempt, current_step=index,
+                events=(("call_paused", {
+                    "step_id": step.id,
+                    "attempt": attempt,
+                    "guard": verdict.guard,
+                    "waiting_reason": verdict.waiting_reason,
+                    "model_id": call.model_id,
+                    "ordinal": call.ordinal,
+                    "message": verdict.message,
+                    "request": dict(verdict.request),
+                }),))
             raise CallPaused(verdict, call)
 
     @staticmethod
@@ -1547,6 +1472,10 @@ class WorkflowEngine:
         run again, the store releases the one-use grant and the call goes through. Every call leaves its
         ``tool_call_*`` events in the run log. The workflow declaration is the grant of the tool's own permissions;
         impact rules (write, destructive) still require the per-call human approval.
+
+        The tools that already answered in this attempt are not called again (ORQ-T82): their kept result goes to the
+        prompt as it was. If it is missing or damaged the tool is called again; one that changes things first asks a
+        person, in every mode, because its effect may be done already, and the request says so (``MAYBE_DONE``).
         """
         if not step.tools:
             return []
@@ -1556,7 +1485,13 @@ class WorkflowEngine:
                               event_sink=lambda kind, payload: self.store.db.log_event(run_id, kind, dict(payload)))
         data_class = "sensitive" if request.get("sensitive") else "non_sensitive"
         sections: list[str] = []
-        run_mode = operating_mode_from_events(self.store.get_run(run_id).get("events"))
+        run_events = self.store.get_run(run_id).get("events")
+        run_mode = operating_mode_from_events(run_events)
+        kept_results = KeptToolResults(self.settings.data_dir, run_id, corrections=sum(
+            event.get("event_type") == "human_revision" for event in run_events or ()))
+        started = calls_started(run_events, step_id=step.id, attempt=attempt)
+        declared: Counter[tuple[str, str]] = Counter()       # the step may declare the same call more than once
+        should_cancel = self._cancel_probe(run_id)
         for ordinal, entry in enumerate(step.tools):
             self._check_cancel(run_id)
             try:
@@ -1573,8 +1508,17 @@ class WorkflowEngine:
                                        tool_version=spec.version,
                                        arguments=self._tool_arguments(entry.get("arguments") or {}, request),
                                        context=context, origin=ToolOrigin(kind="workflow_step", ref=f"step:{step.id}"))
+            call = same_call(spec.tool_id, tool_request.arguments)
+            maybe_done = spec.impacts != {ImpactClass.READ} and started[call] > declared[call]
+            declared[call] += 1
+            kept = kept_results.load(tool_request, registered)
+            if kept is not None:
+                sections.append(f"## Tool result: {spec.tool_id}\n" + render_result_for_prompt(kept))
+                continue
             grants = required_permissions(spec)
             tool_mode = (run_mode if step_role is None or spec.impacts <= step_role.role.permissions else None)
+            if maybe_done:
+                tool_mode = None                       # no mode repeats an effect by itself: a person decides
             evidence = None
             try:
                 code, permission = check_call(spec, tool_request, grants=grants, operating_mode=tool_mode)
@@ -1584,31 +1528,36 @@ class WorkflowEngine:
                 grant = self.store.take_tool_approval(permission)
                 if grant is not None:
                     evidence = [grant]
-            result = invoker.invoke(tool_request, grants=grants, evidence=evidence, operating_mode=tool_mode)
-            if (not result.ok and result.error is not None and result.error.code == ToolErrorCode.APPROVAL_REQUIRED
-                    and result.permission_request is not None):
-                self.store.hold_tool_approval(result.permission_request)
-                return None
+            try:
+                result = invoker.invoke(tool_request, grants=grants, evidence=evidence, should_cancel=should_cancel,
+                                        operating_mode=tool_mode)
+                self._check_cancel(run_id)
+                if (not result.ok and result.error is not None and result.error.code == ToolErrorCode.APPROVAL_REQUIRED
+                        and result.permission_request is not None):
+                    self.store.hold_tool_approval(result.permission_request.model_copy(
+                        update={"reason": MAYBE_DONE} if maybe_done else {}))
+                    return None
+            except Exception:
+                self._check_cancel(run_id)             # whatever the cancel broke ends as a cancel, not as a failure
+                raise
             if not result.ok:
                 code_value = result.error.code.value if result.error is not None else "unknown"
                 raise ValidationFailed(f"Tool {spec.tool_id} failed in step {step.id!r}: {code_value}")
+            kept_results.save(tool_request, result)
             sections.append(f"## Tool result: {spec.tool_id}\n" + render_result_for_prompt(result))
         return sections
+
+    def _forget_tool_results(self, run_id: str) -> None:
+        """Drop what the tools of an attempt answered: the attempt has its output, or the run ended."""
+        KeptToolResults(self.settings.data_dir, run_id).clear()
+
+    def drop_kept_tool_results(self) -> None:
+        """Drop what is left of the runs that ended without passing by here again; the worker asks on every pass."""
+        drop_ended(self.settings.data_dir, self.store.ended_runs)
 
     def _pause_for_human(self, *, run_id: str, index: int, step: WorkflowStep, attempt: int,
                          context: dict[str, str], final_prompt: str, prompt_sha256: str,
                          requires_web: bool) -> dict[str, Any]:
-        self.store.create_human_step_request(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=attempt,
-            prompt_id=step.prompt_id,
-            prompt_version=step.prompt_version,
-            prompt_sha256=prompt_sha256,
-            prompt_base=final_prompt,
-            expected_contract=step.contract,
-            context=context,
-        )
         request_path = self.artifacts.write_human_request(
             run_id=run_id,
             step_index=index,
@@ -1618,19 +1567,17 @@ class WorkflowEngine:
             expected_contract=step.contract,
         )
         reason = WaitingReason.RESEARCH if step.id == "research" and requires_web else WaitingReason.EXECUTE_STEP
-        self.store.update_run(
-            run_id,
-            status=RunStatus.WAITING_HUMAN.value,
-            waiting_reason=reason.value,
-            waiting_step=step.id,
-            waiting_attempt=attempt,
-        )
-        self.store.db.log_event(run_id, "human_step_requested", {
-            "step_id": step.id,
-            "attempt": attempt,
-            "expected_contract": step.contract,
-            "prompt_path": str(request_path.relative_to(self.settings.data_dir)),
-        })
+        self._wait_for_person(
+            run_id, reason=reason.value, step_id=step.id, attempt=attempt,
+            request={"prompt_id": step.prompt_id, "prompt_version": step.prompt_version, "prompt_sha256": prompt_sha256,
+                     "prompt_base": final_prompt, "expected_contract": step.contract, "context": context},
+            events=(("human_step_requested", {
+                "step_id": step.id,
+                "attempt": attempt,
+                "expected_contract": step.contract,
+                "prompt_path": self.artifacts.shown(request_path),
+            }),))
+        self._forget_tool_results(run_id)              # they are in the request now, and the person's answer ends the step
         return self._finalize_return(run_id)
 
     def _call_cost(self, catalog_model_id: str | None, tokens_in: int | None,
@@ -1653,24 +1600,35 @@ class WorkflowEngine:
             return unknown
         return {"estimated_cost_usd": estimate.estimated_cost_usd, "cost_basis": estimate.basis}
 
+    def _leave_finished_step(self, run_id: str, run: Mapping[str, Any], definition: WorkflowDefinition, index: int,
+                             attempt: int, *, settings: ContextSettings | None = None, profile_id: str | None = None,
+                             profile: Any = None) -> bool:
+        """After a saved attempt, now or in a resumed run: wait for its review (True) or move the cursor on."""
+        step = definition.steps[index]
+        if step.tools:
+            self._forget_tool_results(run_id)
+        self._check_cancel(run_id)
+        self.store.update_run(run_id, revision_feedback="")
+        # The step finished well: if it crossed the context threshold, compact what is old before the
+        # next step (or the review) starts. Never in the middle of a step (contract CMP-T01 section 8).
+        self._compact_after_step(
+            run_id=run_id, definition=definition, index=index, step=step, attempt=attempt, request=run["request"],
+            settings=settings, profile_id=profile_id, profile=profile, brand_version=run.get("brand_version"))
+        if step.checkpoint_after or needs_handoff_review(
+                definition, index, run["request"], operating_mode_from_events(run.get("events"))):
+            self._wait_for_person(run_id, reason=WaitingReason.REVIEW.value, step_id=step.id, attempt=attempt,
+                                  current_step=index, events=(("checkpoint", {"step_id": step.id, "attempt": attempt}),))
+            self._arm_checkpoint_approval(run_id)
+            return True
+        self.store.update_run(run_id, current_step=index + 1)
+        return False
+
     def _persist_completed_step(self, *, run_id: str, index: int, step: WorkflowStep, attempt: int,
                                 context: dict[str, Any], data: dict[str, Any], model_id: str,
                                 prompt_sha256: str, response: LLMResponse, attempts: list[dict], fresh: dict[str, Any],
                                 escalation: dict[str, Any] | None = None) -> None:
-        self.store.record_step(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=attempt,
-            status="completed",
-            input_data=context,
-            output_data=data,
-            model_id=model_id,
-            prompt_id=step.prompt_id,
-            prompt_version=step.prompt_version,
-        )
-        path = self.artifacts.write(run_id=run_id, step_index=index, step_id=step.id, attempt=attempt, data=data)
-        relative_path = path.relative_to(self.settings.data_dir)
-        self.store.add_artifact(run_id=run_id, step_id=step.id, attempt=attempt, kind=step.contract, path=str(relative_path), data=data)
+        # The usage goes before the output: a resumed run finds the step finished and never counts its call again,
+        # and if the process dies before the output is saved, the call that was made is counted all the same.
         tokens_in = response.tokens_in if response.tokens_in > 0 else None
         tokens_out = response.tokens_out if response.tokens_out > 0 else None
         self.usage_recorder.record(TokenUsageRecord(
@@ -1694,17 +1652,18 @@ class WorkflowEngine:
             success=True,
             error_type="",
         ))
-        self.store.db.log_event(run_id, "model_selected", {
-            "step_id": step.id,
-            "provider": response.provider,
-            "model": response.model,
-            "model_digest": response.model_digest,
-            "attempts": attempts,
-            "estimated_input_tokens": response.metadata.get("estimated_input_tokens"),
-            "thinking": response.metadata.get("thinking"),
-            **({"escalation": escalation} if escalation is not None else {}),
-        })
-        self.store.db.log_event(run_id, "step_completed", {"step_id": step.id, "attempt": attempt, "artifact_path": str(relative_path)})
+        save_finished_step(
+            self.store, self.artifacts, run_id=run_id, index=index, step=step, attempt=attempt,
+            context=context, data=data, model_id=model_id, events=[("model_selected", {
+                "step_id": step.id,
+                "provider": response.provider,
+                "model": response.model,
+                "model_digest": response.model_digest,
+                "attempts": attempts,
+                "estimated_input_tokens": response.metadata.get("estimated_input_tokens"),
+                "thinking": response.metadata.get("thinking"),
+                **({"escalation": escalation} if escalation is not None else {}),
+            })])
 
     # ---------- the context of a step: one assembly point (CMP-T04; the seam BDI-T02 works on) ----------
     def _context_for_step(self, run_id: str, step_id: str, request: dict[str, Any], revision_feedback: str,
@@ -2023,19 +1982,13 @@ class WorkflowEngine:
         self.store.db.log_event(run_id, EVENT_HIT, {
             "step_id": step.id, "attempt": attempt, "key": key, "blob_ref": ref, "kind": KIND_MODEL,
             "usage": dict(ZERO_USAGE)})
-        self.store.record_step(run_id=run_id, step_id=step.id, attempt=attempt, status="completed",
-                               input_data=context, output_data=data, model_id=str(result.get("model") or ""),
-                               prompt_id=step.prompt_id, prompt_version=step.prompt_version)
-        path = self.artifacts.write(run_id=run_id, step_index=index, step_id=step.id, attempt=attempt, data=data)
-        relative_path = path.relative_to(self.settings.data_dir)
-        self.store.add_artifact(run_id=run_id, step_id=step.id, attempt=attempt, kind=step.contract,
-                                path=str(relative_path), data=data)
-        self.store.db.log_event(run_id, "model_selected", {
-            "step_id": step.id, "provider": str(result.get("provider") or ""), "model": str(result.get("model") or ""),
-            "model_digest": "", "attempts": [], "estimated_input_tokens": None, "thinking": None,
-            "cached": True, "cache_key": key})
-        self.store.db.log_event(run_id, "step_completed", {
-            "step_id": step.id, "attempt": attempt, "artifact_path": str(relative_path), "cached": True})
+        save_finished_step(
+            self.store, self.artifacts, run_id=run_id, index=index, step=step, attempt=attempt,
+            context=context, data=data, model_id=str(result.get("model") or ""), completed={"cached": True},
+            events=[("model_selected", {
+                "step_id": step.id, "provider": str(result.get("provider") or ""),
+                "model": str(result.get("model") or ""), "model_digest": "", "attempts": [],
+                "estimated_input_tokens": None, "thinking": None, "cached": True, "cache_key": key})])
         return True
 
     def _output_record(self, run_id: str, step_id: str) -> OutputRecord | None:
@@ -2084,8 +2037,13 @@ class WorkflowEngine:
             return
         if index >= len(definition.steps) - 1 and not step.checkpoint_after:
             return
-        if not compaction_pending(self.store.get_run(run_id).get("events", []), step_id=step.id, attempt=attempt):
+        events = self.store.get_run(run_id).get("events", [])
+        if not compaction_pending(events, step_id=step.id, attempt=attempt):
             return
+        if any(event["event_type"] in (EVENT_CONTEXT_COMPACTED, EVENT_CONTEXT_COMPACTION_SKIPPED)
+               and (event["payload"].get("step_id"), event["payload"].get("attempt")) == (step.id, attempt)
+               for event in events):
+            return                                     # done before the process died: its calls are not made again
         ids = {"run_id": run_id, "step_id": step.id, "attempt": attempt, "index": index}
         try:
             self._compact_context(
@@ -2320,6 +2278,37 @@ class WorkflowEngine:
     def _check_cancel(self, run_id: str) -> None:
         if self.store.get_run(run_id)["cancel_requested"]:
             raise _CancelledSignal()
+
+    def _wait_for_person(self, run_id: str, **wait: Any) -> None:
+        """Leave the run waiting (``Store.wait_for_person``), or end it if a cancel arrived just before."""
+        if not self.store.wait_for_person(run_id, **wait):
+            raise _CancelledSignal()
+
+    def _end_cancelled(self, run_id: str) -> dict[str, Any]:
+        self.store.update_run(
+            run_id,
+            status=RunStatus.CANCELLED.value,
+            waiting_reason="",
+            waiting_step="",
+            waiting_attempt=None,
+        )
+        self.store.db.log_event(run_id, "workflow_cancelled", {})
+        return self._finalize_return(run_id)
+
+    def _cancel_probe(self, run_id: str) -> Callable[[], bool]:
+        """``should_cancel`` of a tool call (ORQ-T82). A tool may ask for every line it reads: the database is read at
+        most once every ``CANCEL_POLL_SECONDS``, and never again once the answer is yes."""
+        next_read = -math.inf
+        cancelled = False
+
+        def should_cancel() -> bool:
+            nonlocal next_read, cancelled
+            if not cancelled and time.monotonic() >= next_read:
+                cancelled = self.store.cancel_requested(run_id)
+                next_read = time.monotonic() + CANCEL_POLL_SECONDS
+            return cancelled
+
+        return should_cancel
 
     def _grant_correction_allowance(self, run_id: str, run: dict[str, Any], base_active: float) -> None:
         """A correction the person asked for gets its own call and time allowance (LIM-T01, ``call_guards``)."""

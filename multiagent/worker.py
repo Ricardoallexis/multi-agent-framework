@@ -156,6 +156,12 @@ class LocalWorker:
         self._owners.next_pass()
         self.store.recover_running_runs(self.worker_id, lease_seconds=self.lease_seconds, now=now,
                                         owner_gone=self._owners.gone)
+        drop = getattr(self.engine, "drop_kept_tool_results", None)      # only a backend that runs tools keeps any
+        if drop is not None:
+            try:
+                drop()
+            except Exception:
+                logger.exception("Could not drop the tool results of the runs that ended")
 
     def _renew_until(self, done: threading.Event, run_id: str) -> None:
         """Keep the lease of a run that ``process_once`` executes: there is no loop to renew it during a long step."""

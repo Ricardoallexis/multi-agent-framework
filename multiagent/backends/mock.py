@@ -35,12 +35,15 @@ from ..db.database import utcnow
 from ..errors import (
     BudgetExceeded,
     HumanSubmissionError,
+    HumanWaitChanged,
     InvalidStateTransition,
+    RunMovedOn,
     ValidationFailed,
 )
-from ..functions import (FUNCTION_CHANGED, FUNCTION_RUN, FunctionStepError, cancel_after_function_failure,
-                         execute_function_step, function_retry_requested, hold_before_function,
-                         wait_for_function_failure)
+from ..finished_steps import resume_finished_step, save_finished_step
+from ..functions import (FUNCTION_CHANGED, FUNCTION_RUN, FunctionStepError, announce_run_events,
+                         cancel_after_function_failure, execute_function_step, function_retry_requested,
+                         hold_before_function, wait_for_function_failure)
 from ..observability.usage import TokenUsageRecord, UsageRecorder
 from ..teams.step_roles import bind_step_roles, bound_team
 from ..run_request import needs_handoff_review, operating_mode_from_events
@@ -372,6 +375,13 @@ class MockBackend:
                 self.store.heartbeat(run_id)
 
                 step = definition.steps[index]
+                finished = (resume_finished_step(self.store, self.artifacts, run_id=run_id, index=index,
+                                                 step=step) if index == run["current_step"] else None)
+                if finished is not None:       # the process died after saving it: nothing of it runs again
+                    if self._leave_finished_step(run_id, run, definition, index, finished):
+                        return self._finalize_return(run_id)
+                    index += 1
+                    continue
                 step_role = step_roles.get(step.id)
                 if step.function is None:
                     self._check_active_budget(run_id, base_active, started_mono)
@@ -400,17 +410,11 @@ class MockBackend:
                         output_schemas=self.output_schemas, run_id=run_id, index=index,
                         step=step, attempt=attempt, request=request,
                         prior_step_ids=[item.id for item in definition.steps[:index]],
+                        check_cancel=lambda: self._check_cancel(run_id),
                     )
-                    self.store.update_run(run_id, revision_feedback="")
-                    if step.checkpoint_after:
-                        self.store.update_run(
-                            run_id, status=RunStatus.WAITING_HUMAN.value, current_step=index,
-                            waiting_reason=WaitingReason.REVIEW.value, waiting_step=step.id, waiting_attempt=attempt,
-                        )
-                        self.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": attempt})
+                    if self._leave_finished_step(run_id, run, definition, index, attempt):
                         return self._finalize_return(run_id)
                     index += 1
-                    self.store.update_run(run_id, current_step=index)
                     continue
                 execution_mode = self._step_execution_mode(fresh, step)
                 if execution_mode != ExecutionMode.HUMAN_GUIDED and int(fresh["llm_calls"]) >= int(fresh["max_llm_calls"]):
@@ -474,57 +478,31 @@ class MockBackend:
                     prompt_sha256=prompt_sha256,
                     brand_version=fresh.get("brand_version"),
                 )
-                self.store.update_run(run_id, revision_feedback="")
-
-                if step.checkpoint_after or needs_handoff_review(
-                        definition, index, request, operating_mode_from_events(run.get("events"))):
-                    self.store.update_run(
-                        run_id,
-                        status=RunStatus.WAITING_HUMAN.value,
-                        current_step=index,
-                        waiting_reason=WaitingReason.REVIEW.value,
-                        waiting_step=step.id,
-                        waiting_attempt=attempt,
-                    )
-                    self.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": attempt})
+                if self._leave_finished_step(run_id, run, definition, index, attempt):
                     return self._finalize_return(run_id)
-
                 index += 1
-                self.store.update_run(run_id, current_step=index)
 
-            self.store.update_run(
-                run_id,
-                status=RunStatus.COMPLETED.value,
-                waiting_reason="",
-                waiting_step="",
-                waiting_attempt=None,
-            )
+            if not self.store.complete_run(run_id):
+                raise _CancelledSignal()
             self.store.db.log_event(run_id, "workflow_completed", {})
             return self._finalize_return(run_id)
 
         except _CancelledSignal:
-            self.store.update_run(
-                run_id,
-                status=RunStatus.CANCELLED.value,
-                waiting_reason="",
-                waiting_step="",
-                waiting_attempt=None,
-            )
-            self.store.db.log_event(run_id, "workflow_cancelled", {})
-            return self._finalize_return(run_id)
+            return self._end_cancelled(run_id)
+        except RunMovedOn:
+            return self._finalize_return(run_id)       # another process or a person has it: it does not fail here
         except BudgetExceeded as exc:
             if self.store.artifact_count(run_id) > 0:
                 artifact = self.store.review_artifact(run_id)
-                self.store.update_run(
-                    run_id,
-                    status=RunStatus.WAITING_HUMAN.value,
-                    error=str(exc),
-                    budget_exhausted=1,
-                    waiting_reason=WaitingReason.BUDGET_EXHAUSTED.value,
-                    waiting_step=artifact["step_id"],
-                    waiting_attempt=artifact["attempt"],
-                )
-                self.store.db.log_event(run_id, "budget_exhausted", {"error": str(exc), "actionable_artifact": True})
+                try:
+                    waits = self.store.wait_for_person(
+                        run_id, reason=WaitingReason.BUDGET_EXHAUSTED.value, step_id=artifact["step_id"],
+                        attempt=artifact["attempt"], error=str(exc), budget_exhausted=1,
+                        events=(("budget_exhausted", {"error": str(exc), "actionable_artifact": True}),))
+                except RunMovedOn:
+                    return self._finalize_return(run_id)
+                if not waits:
+                    return self._end_cancelled(run_id)
             else:
                 self.store.update_run(run_id, status=RunStatus.FAILED.value, error=str(exc), budget_exhausted=1)
                 self.store.db.log_event(run_id, "workflow_failed", {"error": str(exc), "type": type(exc).__name__})
@@ -559,27 +537,27 @@ class MockBackend:
             except Exception:
                 pass
 
-    def _human_step_context(self, run_id: str):
+    def _human_step_context(self, run_id: str, *, step_id: str | None = None, attempt: int | None = None):
         run = self.store.get_run(run_id)
         if run["status"] != RunStatus.WAITING_HUMAN.value or run.get("waiting_reason") not in {
             WaitingReason.EXECUTE_STEP.value,
             WaitingReason.RESEARCH.value,
         }:
-            raise HumanSubmissionError("The run is not waiting for human execution of a step")
+            raise HumanWaitChanged("The run is not waiting for human execution of a step")
+        if ((step_id is not None and run["waiting_step"] != step_id)
+                or (attempt is not None and run["waiting_attempt"] != attempt)):
+            raise HumanWaitChanged("The run is not waiting for this human step")
         pending = self.store.pending_human_step(run_id)
         if not pending:
-            raise HumanSubmissionError("No pending HumanStepRequest exists")
+            raise HumanWaitChanged("No pending HumanStepRequest exists")
+        if (run["cancel_requested"] or run["waiting_step"] != pending["step_id"]
+                or run["waiting_attempt"] != pending["attempt"]
+                or self.store.latest_step_attempt(run_id, pending["step_id"]) != pending["attempt"]):
+            raise HumanWaitChanged("The pending HumanStepRequest does not match the persisted wait")
 
         try:
             definition = self._validate_waiting_step(run, pending)
             definition, _ = bind_step_roles(definition, bound_team(run.get("events")))   # the agent a role gives a step
-            if (
-                run["cancel_requested"]
-                or run["waiting_step"] != pending["step_id"]
-                or run["waiting_attempt"] != pending["attempt"]
-                or self.store.latest_step_attempt(run_id, pending["step_id"]) != pending["attempt"]
-            ):
-                raise InvalidStateTransition("The pending HumanStepRequest does not match the persisted wait")
         except (KeyError, WorkflowDefinitionError, InvalidStateTransition) as err:
             message = err.to_payload()["error"] if isinstance(err, WorkflowDefinitionError) else str(err)
             raise HumanSubmissionError(message) from err
@@ -605,64 +583,66 @@ class MockBackend:
             problems = []
         return {"ok": not problems, "contract": pending["expected_contract"], "problems": problems}
 
-    def submit_human_step(self, run_id: str, submission: HumanStepSubmission) -> dict[str, Any]:
-        """Validate and store a person's output for the step the run waits on."""
-        run, pending, index, step, output_schema = self._human_step_context(run_id)
+    def submit_human_step(self, run_id: str, submission: HumanStepSubmission, *, step_id: str | None = None,
+                          attempt: int | None = None) -> dict[str, Any]:
+        """Validate and store a person's output for the step the run waits on.
+
+        ``step_id`` and ``attempt`` name the wait the answer was written for: with them, an answer that arrives when the
+        run already waits for something else is refused (``HumanWaitChanged``). Nothing is written before the store has
+        accepted the answer, except the record of one that is not valid.
+        """
+        run, pending, index, step, output_schema = self._human_step_context(run_id, step_id=step_id, attempt=attempt)
         raw = submission.raw_response
-        raw_path = self.artifacts.write_human_raw(
-            run_id=run_id,
-            step_index=index,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            raw_response=raw,
-            provider=submission.provider,
-            model=submission.model,
-            prompt_used=submission.prompt_used,
-        )
+        attempt = int(pending["attempt"])
+
+        def write_raw() -> str:
+            path = self.artifacts.write_human_raw(
+                run_id=run_id,
+                step_index=index,
+                step_id=step.id,
+                attempt=attempt,
+                raw_response=raw,
+                provider=submission.provider,
+                model=submission.model,
+                prompt_used=submission.prompt_used,
+            )
+            return self.artifacts.shown(path)
+
         try:
             parsed = self._validate_human_response(output_schema, raw)
         except (HumanSubmissionError, ValidationError, ValueError, TypeError) as exc:
             self.store.db.log_event(run_id, "human_submission_invalid", {
                 "step_id": step.id,
-                "attempt": pending["attempt"],
+                "attempt": attempt,
                 "error": str(exc),
-                "raw_path": self._relative_path(raw_path),
+                "raw_path": write_raw(),
             })
             raise HumanSubmissionError(f"Human response does not satisfy {pending['expected_contract']}: {exc}") from exc
 
         data = parsed.model_dump(mode="json")
-        prompt_used = submission.prompt_used or pending["prompt_base"]
-        self.store.save_human_submission(
-            request_id=pending["id"],
-            run_id=run_id,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            provider=submission.provider,
-            model=submission.model,
-            prompt_used=prompt_used,
-            raw_response=raw,
+
+        def write_files() -> tuple[str, str]:
+            path = self.artifacts.write(run_id=run_id, step_index=index, step_id=step.id, attempt=attempt, data=data,
+                                        replace=True)
+            return write_raw(), self.artifacts.shown(path)
+
+        review = step.checkpoint_after or needs_handoff_review(
+            self.preflight(run["workflow_id"]), index, run["request"], operating_mode_from_events(run.get("events")))
+        happened = self.store.save_human_submission(
+            run,
+            pending,
+            submission=submission,
             normalized=data,
-            validation={"ok": True, "contract": pending["expected_contract"]},
-            notes=submission.notes,
-        )
-        model_id = ("external:output" if submission.provider == "external_output"
-                    else f"human:{submission.provider}:{submission.model or 'unspecified'}")
-        self.store.record_step(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            status="completed",
-            input_data=pending["context"],
-            output_data=data,
-            model_id=model_id,
-            prompt_id=pending["prompt_id"],
-            prompt_version=int(pending["prompt_version"]),
+            model_id=("external:output" if submission.provider == "external_output"
+                      else f"human:{submission.provider}:{submission.model or 'unspecified'}"),
+            review=review,
+            write_files=write_files,
         )
         self.usage_recorder.record(TokenUsageRecord(
             run_id=run_id,
             step_id=step.id,
             agent_id=step.agent,
-            attempt=int(pending["attempt"]),
+            attempt=attempt,
             provider="external" if submission.provider == "external_output" else "human",
             model=submission.model or "",
             model_digest="",
@@ -677,63 +657,13 @@ class MockBackend:
             estimated_cost_usd=None,
             success=True,
         ))
-        path = self.artifacts.write(
-            run_id=run_id,
-            step_index=index,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            data=data,
-        )
-        artifact_rel = self._relative_path(path)
-        self.store.add_artifact(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=int(pending["attempt"]),
-            kind=pending["expected_contract"],
-            path=artifact_rel,
-            data=data,
-        )
-        self.store.db.log_event(run_id, "human_step_submitted", {
-            "step_id": step.id,
-            "attempt": pending["attempt"],
-            "provider": submission.provider,
-            "model": submission.model,
-            "provenance": "external_output" if submission.provider == "external_output" else "human_reported",
-            "raw_path": self._relative_path(raw_path),
-        })
-        self.store.db.log_event(run_id, "step_completed", {
-            "step_id": step.id,
-            "attempt": pending["attempt"],
-            "artifact_path": artifact_rel,
-            "execution_mode": "human_guided",
-        })
-        self.store.update_run(run_id, revision_feedback="")
-
-        if step.checkpoint_after or needs_handoff_review(
-                self.preflight(run["workflow_id"]), index, run["request"],
-                operating_mode_from_events(run.get("events"))):
-            self.store.update_run(
-                run_id,
-                status=RunStatus.WAITING_HUMAN.value,
-                waiting_reason=WaitingReason.REVIEW.value,
-                waiting_step=step.id,
-                waiting_attempt=int(pending["attempt"]),
-            )
-            self.store.db.log_event(run_id, "checkpoint", {"step_id": step.id, "attempt": pending["attempt"]})
-        else:
-            self.store.update_run(
-                run_id,
-                status=RunStatus.QUEUED.value,
-                current_step=index + 1,
-                waiting_reason="",
-                waiting_step="",
-                waiting_attempt=None,
-            )
+        announce_run_events(self.store, happened)
         return self._finalize_return(run_id)
 
-    def external_output(self, run_id: str, output: dict[str, Any], *, commit: bool = False):
+    def external_output(self, run_id: str, output: dict[str, Any], *, commit: bool = False,
+                        waiting: Sequence[Any] | None = None):
         from ..external_output import external_output
-        return external_output(self, run_id, output, commit=commit)
+        return external_output(self, run_id, output, commit=commit, waiting=waiting)
 
     def review_point(self, run: dict[str, Any]) -> tuple[WorkflowDefinition, dict[str, Any]]:
         """Resolve the workflow definition and artifact under review at a checkpoint."""
@@ -813,6 +743,20 @@ class MockBackend:
                 f"(contract {step.contract!r}): {exc}"
             ) from exc
 
+    def _leave_finished_step(self, run_id: str, run: Mapping[str, Any], definition: WorkflowDefinition, index: int,
+                             attempt: int) -> bool:
+        """After a saved attempt, now or in a resumed run: wait for its review (True) or move the cursor on."""
+        step = definition.steps[index]
+        self._check_cancel(run_id)
+        self.store.update_run(run_id, revision_feedback="")
+        if step.checkpoint_after or needs_handoff_review(
+                definition, index, run["request"], operating_mode_from_events(run.get("events"))):
+            self._wait_for_person(run_id, reason=WaitingReason.REVIEW.value, step_id=step.id, attempt=attempt,
+                                  current_step=index, events=(("checkpoint", {"step_id": step.id, "attempt": attempt}),))
+            return True
+        self.store.update_run(run_id, current_step=index + 1)
+        return False
+
     def _persist_completed_model_step(
         self,
         *,
@@ -825,33 +769,7 @@ class MockBackend:
         prompt_sha256: str,
         brand_version: int | None,
     ) -> None:
-        self.store.record_step(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=attempt,
-            status="completed",
-            input_data=context,
-            output_data=data,
-            model_id="mock",
-            prompt_id=step.prompt_id,
-            prompt_version=step.prompt_version,
-        )
-        path = self.artifacts.write(
-            run_id=run_id,
-            step_index=index,
-            step_id=step.id,
-            attempt=attempt,
-            data=data,
-        )
-        relative_path = self._relative_path(path)
-        self.store.add_artifact(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=attempt,
-            kind=step.contract,
-            path=relative_path,
-            data=data,
-        )
+        # Before the output, as the native engine: a resumed run finds the step finished and never counts its call again.
         self.usage_recorder.record(TokenUsageRecord(
             run_id=run_id,
             step_id=step.id,
@@ -872,11 +790,8 @@ class MockBackend:
             success=True,
             error_type="",
         ))
-        self.store.db.log_event(run_id, "step_completed", {
-            "step_id": step.id,
-            "attempt": attempt,
-            "artifact_path": relative_path,
-        })
+        save_finished_step(self.store, self.artifacts, run_id=run_id, index=index, step=step,
+                           attempt=attempt, context=context, data=data, model_id="mock")
 
     def _pause_for_human(
         self,
@@ -889,17 +804,6 @@ class MockBackend:
         prompt_text: str,
         prompt_sha256: str,
     ) -> dict[str, Any]:
-        self.store.create_human_step_request(
-            run_id=run_id,
-            step_id=step.id,
-            attempt=attempt,
-            prompt_id=step.prompt_id,
-            prompt_version=step.prompt_version,
-            prompt_sha256=prompt_sha256,
-            prompt_base=prompt_text,
-            expected_contract=step.contract,
-            context=context,
-        )
         request_path = self.artifacts.write_human_request(
             run_id=run_id,
             step_index=index,
@@ -908,19 +812,16 @@ class MockBackend:
             prompt=prompt_text,
             expected_contract=step.contract,
         )
-        self.store.update_run(
-            run_id,
-            status=RunStatus.WAITING_HUMAN.value,
-            waiting_reason=WaitingReason.EXECUTE_STEP.value,
-            waiting_step=step.id,
-            waiting_attempt=attempt,
-        )
-        self.store.db.log_event(run_id, "human_step_requested", {
-            "step_id": step.id,
-            "attempt": attempt,
-            "expected_contract": step.contract,
-            "prompt_path": self._relative_path(request_path),
-        })
+        self._wait_for_person(
+            run_id, reason=WaitingReason.EXECUTE_STEP.value, step_id=step.id, attempt=attempt,
+            request={"prompt_id": step.prompt_id, "prompt_version": step.prompt_version, "prompt_sha256": prompt_sha256,
+                     "prompt_base": prompt_text, "expected_contract": step.contract, "context": context},
+            events=(("human_step_requested", {
+                "step_id": step.id,
+                "attempt": attempt,
+                "expected_contract": step.contract,
+                "prompt_path": self.artifacts.shown(request_path),
+            }),))
         return self._finalize_return(run_id)
 
     def _output_record(self, run_id: str, step_id: str) -> OutputRecord | None:
@@ -1007,11 +908,21 @@ class MockBackend:
         if base_active + (time.monotonic() - started_mono) > float(fresh["max_run_seconds"]):
             raise BudgetExceeded("max_run_seconds reached")
 
-    def _relative_path(self, path) -> str:
-        try:
-            return str(path.relative_to(self.settings.data_dir))
-        except ValueError:
-            return str(path)
+    def _wait_for_person(self, run_id: str, **wait: Any) -> None:
+        """Leave the run waiting (``Store.wait_for_person``), or end it if a cancel arrived just before."""
+        if not self.store.wait_for_person(run_id, **wait):
+            raise _CancelledSignal()
+
+    def _end_cancelled(self, run_id: str) -> dict[str, Any]:
+        self.store.update_run(
+            run_id,
+            status=RunStatus.CANCELLED.value,
+            waiting_reason="",
+            waiting_step="",
+            waiting_attempt=None,
+        )
+        self.store.db.log_event(run_id, "workflow_cancelled", {})
+        return self._finalize_return(run_id)
 
     def _finalize_return(self, run_id: str) -> dict[str, Any]:
         run = self.store.get_run(run_id)

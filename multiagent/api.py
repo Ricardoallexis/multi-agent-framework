@@ -31,7 +31,18 @@ class HumanCheckBody(BaseModel):
     raw_response: str = Field(min_length=1)
 
 
-class ResearchSubmission(HumanStepSubmission):
+class HumanSubmitBody(HumanStepSubmission):
+    """An answer and, when the caller knows it, the step it was written for, as ``human-next`` gave it: an answer that
+    arrives when the run is on another step or attempt is then refused instead of saved there."""
+    step_id: str | None = Field(default=None, max_length=200)
+    attempt: int | None = Field(default=None, ge=1)
+
+    def submit(self, services: ApplicationServices, run_id: str) -> dict[str, Any]:
+        submission = HumanStepSubmission(**self.model_dump(exclude={"step_id", "attempt"}))
+        return services.runs.human_submit(run_id, submission, step_id=self.step_id, attempt=self.attempt)
+
+
+class ResearchSubmission(HumanSubmitBody):
     provider: str = Field(default="human_web", max_length=120)
 
 
@@ -973,16 +984,16 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         return services.runs.human_next(run_id)
 
     @app.post("/api/v1/runs/{run_id}/human-submit")
-    def human_submit(run_id: str, submission: HumanStepSubmission):
-        return services.runs.human_submit(run_id, submission)
+    def human_submit(run_id: str, body: HumanSubmitBody):
+        return body.submit(services, run_id)
 
     @app.post("/api/v1/runs/{run_id}/human-check")
     def human_check(run_id: str, body: HumanCheckBody):
         return services.runs.human_check(run_id, body.raw_response)
 
     @app.post("/api/v1/runs/{run_id}/research-submit")
-    def research_submit(run_id: str, submission: ResearchSubmission):
-        return services.runs.human_submit(run_id, submission)
+    def research_submit(run_id: str, body: ResearchSubmission):
+        return body.submit(services, run_id)
 
     # --- external step output (HIL2-T01) -------------------------------------
 

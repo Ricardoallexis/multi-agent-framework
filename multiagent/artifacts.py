@@ -16,12 +16,23 @@ class ArtifactWriter:
         path.mkdir(parents=True, exist_ok=True)
         return path
 
-    def write(self, *, run_id: str, step_index: int, step_id: str, attempt: int, data: dict[str, Any]) -> Path:
+    def shown(self, path: Path) -> str:
+        """The path of a run's file as it is stored and shown: from the data folder, or from the folder of the runs when
+        that one is somewhere else. Never a full path: it would name the folders of the computer."""
+        for folder in (self.settings.data_dir, self.settings.runs_dir):
+            if path.is_relative_to(folder):
+                return str(path.relative_to(folder))
+        return path.name
+
+    def write(self, *, run_id: str, step_index: int, step_id: str, attempt: int, data: dict[str, Any],
+              replace: bool = False) -> Path:
+        """``replace`` is for a result that is saved in one transaction: a file already there is from one that failed.
+        One that already says the same is left alone: it may be read-only, or open in another program."""
         run_dir = self.run_dir(run_id)
         path = run_dir / f"{step_index+1:02d}_{step_id}_attempt{attempt}.md"
-        if path.exists():
+        if path.exists() and not replace:
             return path
-        content = [
+        content = "\n".join([
             f"# {step_id}",
             "",
             f"- Run: `{run_id}`",
@@ -33,8 +44,13 @@ class ArtifactWriter:
             json.dumps(data, ensure_ascii=False, indent=2),
             "```",
             "",
-        ]
-        path.write_text("\n".join(content), encoding="utf-8")
+        ])
+        try:
+            if path.read_text(encoding="utf-8") == content:
+                return path
+        except (OSError, UnicodeDecodeError):
+            pass                       # missing, cut or not readable: it is written
+        path.write_text(content, encoding="utf-8")
         return path
 
     def write_human_request(
@@ -79,9 +95,7 @@ class ArtifactWriter:
     ) -> Path:
         run_dir = self.run_dir(run_id)
         prefix = f"{step_index+1:02d}_{step_id}_attempt{attempt}_HUMAN_RAW"
-        existing = sorted(run_dir.glob(prefix + "_*.md"))
-        sequence = len(existing) + 1
-        path = run_dir / f"{prefix}_{sequence:03d}.md"
+        sequence = len(list(run_dir.glob(prefix + "_*.md"))) + 1
         body = [
             f"# Human External Response — {step_id}",
             "",
@@ -94,8 +108,14 @@ class ArtifactWriter:
         if prompt_used:
             body.extend(["## Prompt actually used", "", prompt_used, ""])
         body.extend(["## Raw response", "", raw_response, ""])
-        path.write_text("\n".join(body), encoding="utf-8")
-        return path
+        while True:
+            path = run_dir / f"{prefix}_{sequence:03d}.md"
+            try:
+                with path.open("x", encoding="utf-8") as file:
+                    file.write("\n".join(body))
+                return path
+            except FileExistsError:      # another answer took this number since they were counted (ORQ-T83)
+                sequence += 1
 
     def write_summary(self, run: dict[str, Any]) -> Path:
         run_id = run["id"]

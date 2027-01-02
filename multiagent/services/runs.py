@@ -34,6 +34,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ..artifacts import ArtifactWriter
+from ..backends.base import names_taken
 from ..bundles import load_bundle
 from ..contracts import ExecutionMode, HumanStepSubmission, SocialPostRequest
 from ..db.database import Database
@@ -43,12 +44,13 @@ from ..external_output import EvidenceRejected, canonical_json, check_evidence, 
 from ..observability.usage import read_usage, summarize_usage
 from ..run_request import FunctionStepRequestError, RunRequest
 from ..run_request import operating_mode_from_events
-from ..run_service import PersonRequired, RunService, UserClickRequired
+from ..run_service import PersonRequired, RunService, UserClickRequired, WaitSeen
 from ..secret_gate import masked_sample, scan_text
 from ..tasks.envelopes import envelope_sha256
 from ..tools.approvals import ToolApprovalMismatch
 from ..tools.contracts import PermissionRequest, ToolExecutionError
 from ..tools.files import preview_file_write
+from ..tools.kept_results import MAYBE_DONE
 from ..tools.registry import ToolLookupError
 from ..worker import LocalWorker, SharedSlots, concurrency_limit_source
 from .plan_autoadvance import notify_run_finished
@@ -109,6 +111,7 @@ def pending_tool_approval(run: dict[str, Any]) -> dict[str, Any] | None:
     return {"permission_request_id": pending.permission_request_id, "tool_id": pending.tool_id,
             "tool_version": pending.tool_version, "step_id": pending.context.step_id,
             "attempt": pending.context.attempt, "summary": _visible(pending.summary)[:300],
+            "maybe_done": pending.reason == MAYBE_DONE,
             "impacts": sorted(impact.value for impact in pending.impacts),
             "actions": [{"kind": ref.kind.value, "target": _visible(ref.target) if ref.target is not None else None}
                         for ref in pending.actions[:_SHOWN_ACTIONS]],
@@ -476,7 +479,7 @@ class RunServices:
     @service_errors
     def approve(self, run_id: str, *, by: str | None = None, channel: str | None = None,
                 recorded_only: bool = False, permission_request_id: str | None = None,
-                person: bool = False) -> dict[str, Any]:
+                person: bool = False, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
         """Approve the artifact under review and continue or complete the run.
 
         A run paused on a supervised escalation (``waiting_reason`` ``escalation_approval``) has no artifact
@@ -503,13 +506,16 @@ class RunServices:
         Every approval records ``by`` and ``channel`` on its event (``human_approved``, ``tool_approval_approved``, the
         content and budget resolutions), as ``request_changes`` already did: ``by`` is what the caller declared, or the
         channel when it declared nothing, and ``channel`` is ``gui`` or ``api`` (ARR-T04). Nothing authenticates ``by``.
+
+        ``seen`` is the wait the caller was showing (ORQ-T83): a run that no longer waits for it answers ``invalid_state``
+        and stays as it is. ``request_changes``, ``regenerate`` and ``reject`` take it too.
         """
         runtime = self._find(run_id)
         before = runtime.store.get_run(run_id)
         try:
             result = self._tag(runtime, runtime.service.approve(run_id, by=by, channel=channel, recorded_only=recorded_only,
                                                                  permission_request_id=permission_request_id,
-                                                                 person=person))
+                                                                 person=person, seen=seen))
             self._record_decision(runtime, before, "approve", by=by)
             notify_run_finished(self._services, run_id)   # ARR3-T03: the last approved step ends the run outside the worker
             return result
@@ -609,14 +615,14 @@ class RunServices:
         return {"available": True, **preview}
 
     @service_errors
-    def request_changes(self, run_id: str, feedback: str, *, comments=None,
-                        by: str | None = None, channel: str | None = None) -> dict[str, Any]:
+    def request_changes(self, run_id: str, feedback: str, *, comments=None, by: str | None = None,
+                        channel: str | None = None, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
         """Send the reviewed step back with feedback."""
         runtime = self._find(run_id)
         before = runtime.store.get_run(run_id)
         try:
             result = self._tag(runtime, runtime.service.changes(run_id, feedback, comments=comments or (),
-                                                                by=by, channel=channel))
+                                                                by=by, channel=channel, seen=seen))
             self._record_decision(runtime, before, "request_changes", by=by)
             return result
         except ValueError as exc:
@@ -626,14 +632,14 @@ class RunServices:
             raise
 
     @service_errors
-    def regenerate(self, run_id: str) -> dict[str, Any]:
+    def regenerate(self, run_id: str, *, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
         """Repeat the reviewed step without feedback."""
         runtime = self._find(run_id)
-        return self._tag(runtime, runtime.service.changes(run_id, "", regenerate=True))
+        return self._tag(runtime, runtime.service.changes(run_id, "", regenerate=True, seen=seen))
 
     @service_errors
     def reject(self, run_id: str, feedback: str = "", *, by: str | None = None,
-               channel: str | None = None) -> dict[str, Any]:
+               channel: str | None = None, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
         """Reject the run while it waits for a human.
 
         Rejecting a paused escalation fails the step and the run (status ``failed``) with the reason. Rejecting a
@@ -642,7 +648,7 @@ class RunServices:
         """
         runtime = self._find(run_id)
         before = runtime.store.get_run(run_id)
-        result = self._tag(runtime, runtime.service.reject(run_id, feedback, by=by, channel=channel))
+        result = self._tag(runtime, runtime.service.reject(run_id, feedback, by=by, channel=channel, seen=seen))
         self._record_decision(runtime, before, "reject", by=by)
         notify_run_finished(self._services, run_id)   # ARR3-T03
         return result
@@ -669,14 +675,17 @@ class RunServices:
         return {**pending, "bundle": runtime.bundle}
 
     @service_errors
-    def human_submit(self, run_id: str, submission: HumanStepSubmission) -> dict[str, Any]:
+    def human_submit(self, run_id: str, submission: HumanStepSubmission, *, step_id: str | None = None,
+                     attempt: int | None = None) -> dict[str, Any]:
         """Submit the response of a human or external model for the pending step.
 
-        Error ``human_submission_invalid`` when the response is rejected.
+        ``step_id`` and ``attempt`` name the step the response was written for, when the caller knows it. Error
+        ``human_submission_invalid`` when the response is rejected, and ``invalid_state`` when the run is not waiting
+        for it: another response came first, or the run went on.
         """
         runtime = self._find(run_id)
         self._require_human_wait(runtime, run_id)
-        return self._tag(runtime, runtime.service.human_submit(run_id, submission))
+        return self._tag(runtime, runtime.service.human_submit(run_id, submission, step_id=step_id, attempt=attempt))
 
     @service_errors
     def external_output_preview(self, run_id: str, output: dict[str, Any], *,
@@ -772,7 +781,7 @@ class RunServices:
         except FileExistsError as exc:
             raise ServiceError(INVALID_STATE, "External output preview was already used", status=409) from exc
         engine = runtime.service.engine
-        engine.external_output(run_id, preview["output"], commit=True)
+        engine.external_output(run_id, preview["output"], commit=True, **names_taken(engine.external_output, waiting=waiting))
         attempt = run["waiting_attempt"] + (1 if run["waiting_reason"] == "review" else 0)
         writer = engine.artifacts
         run_dir = writer.run_dir(run_id)
@@ -780,7 +789,7 @@ class RunServices:
         for item, content in zip(preview["files"], contents):
             path = run_dir / f"external_{preview_id}_{item['file']}"
             path.write_bytes(content)
-            relative = str(path.relative_to(settings.data_dir))
+            relative = writer.shown(path)
             data = {**item, "path": relative}
             aid = runtime.store.add_artifact(run_id=run_id, step_id=f"{preview['step_id']}:external:{item['file']}",
                                              attempt=attempt, kind="external_evidence", path=relative, data=data)
@@ -795,7 +804,7 @@ class RunServices:
         manifest_id = runtime.store.add_artifact(
             run_id=run_id, step_id=f"{preview['step_id']}:external:manifest:{preview_id}",
             attempt=attempt, kind="external_manifest",
-            path=str(manifest_path.relative_to(settings.data_dir)), data=manifest)
+            path=writer.shown(manifest_path), data=manifest)
         receipt = {"id": uuid.uuid4().hex, "preview_id": preview_id, "manifest_id": manifest_id,
                    "manifest_sha256": manifest_sha, "file_sha256": {f["file"]: f["sha256"] for f in artifact_files},
                    "actor": actor, "channel": channel, "confirmed_at": self._external_now()}
@@ -804,7 +813,7 @@ class RunServices:
         receipt_id = runtime.store.add_artifact(
             run_id=run_id, step_id=f"{preview['step_id']}:external:receipt:{preview_id}",
             attempt=attempt, kind="external_receipt",
-            path=str(receipt_path.relative_to(settings.data_dir)), data=receipt)
+            path=writer.shown(receipt_path), data=receipt)
         runtime.store.db.log_event(run_id, "external_output_confirmed", {
             "preview_id": preview_id, "step_id": preview["step_id"], "attempt": attempt,
             "manifest_id": manifest_id, "receipt_id": receipt_id,

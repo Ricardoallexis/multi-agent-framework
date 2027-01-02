@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import Any, NamedTuple
 
 from pydantic import ValidationError
 
+from .backends.base import names_taken
 from .call_guards import cut_by_run_limits
 from .config import Settings
 from .contracts import HumanStepSubmission, RunStatus, SocialPostRequest, WaitingReason
 from .db.store import Store
 from .db.database import utcnow
-from .errors import BudgetExceeded, HumanSubmissionError, InvalidStateTransition
+from .errors import BudgetExceeded, HumanSubmissionError, HumanWaitChanged, InvalidStateTransition
 from .functions import announce_run_events, insert_run_events
 from .tools.approvals import ToolApprovalMismatch
+from .tools.kept_results import KeptToolResults
 from .run_request import OPERATING_MODE_SET, RunRequest, validate_function_step_options
 from .routing_preferences import validate_run_preferences
 from .teams.step_roles import TEAM_VERSION_BOUND, bind_step_roles, bound_team_from_payload
@@ -26,6 +28,28 @@ class PersonRequired(InvalidStateTransition):
 
 class UserClickRequired(InvalidStateTransition):
     """A secret review can only be released by the GUI approval decision."""
+
+
+# The three ways a run says that it waits for the review of a text.
+_REVIEW = frozenset({WaitingReason.REVIEW.value, WaitingReason.APPROVAL_PENDING.value, ""})
+
+
+class WaitSeen(NamedTuple):
+    """The wait that whoever decides had on the screen (ORQ-T83). In a window that was left open the run may have gone on
+    to another step, another attempt or another reason to wait, and a decision never falls on what was not shown. What is
+    ``None`` is not compared: a caller that names nothing decides on whatever the run waits for now, as before."""
+
+    reason: str | None = None
+    step_id: str | None = None
+    attempt: int | None = None
+
+    def check(self, run: dict[str, Any]) -> None:
+        """Refuse the decision unless ``run`` still waits for it."""
+        now = WaitSeen(run.get("waiting_reason") or "", run.get("waiting_step") or "", run.get("waiting_attempt"))
+        shown = self._replace(reason="review") if self.reason in _REVIEW else self
+        now = now._replace(reason="review") if now.reason in _REVIEW else now
+        if any(named is not None and named != current for named, current in zip(shown, now)):
+            raise InvalidStateTransition("The run no longer waits for what was on the screen; read it again")
 
 
 class RunService:
@@ -188,7 +212,7 @@ class RunService:
 
     def approve(self, run_id: str, *, by: str | None = None, channel: str | None = None,
                 recorded_only: bool = False, permission_request_id: str | None = None,
-                person: bool = False) -> dict[str, Any]:
+                person: bool = False, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
         """``by`` and ``channel`` say who and through which door (``api`` or ``gui``) the caller declared: they are
         recorded when the approval settles a content review and are not checked (see ``document_review``).
 
@@ -201,8 +225,11 @@ class RunService:
         with ``person=True``; without it the answer is ``PersonRequired``, as with ``recorded_only`` (CAP-T15, B1). Only
         the GUI passes it, after spending the person's click on the run's card (SEC-T06, ``gui.run_click``); the token
         alone and the command line never do. The review before a function step (``function_review``) follows the same
-        rule: without ``person=True`` the function is never released."""
+        rule: without ``person=True`` the function is never released.
+
+        ``seen`` is the wait the decision is about (``WaitSeen``); ``changes`` and ``reject`` take it too."""
         run = self.store.get_run(run_id)
+        seen.check(run)
         if (run["status"] == RunStatus.WAITING_HUMAN.value
                 and run.get("waiting_reason") == WaitingReason.FUNCTION_REVIEW.value):
             if recorded_only or not person:
@@ -263,11 +290,14 @@ class RunService:
             run, artifact, approve=True, completed=completed,
             current_step=len(definition.steps) if completed else next_step, by=by, channel=channel,
         )
+        if completed:
+            self._forget_tool_results(run_id)
         return self.store.get_run(run_id)
 
     def changes(self, run_id: str, feedback: str, *, comments=(), regenerate: bool = False,
-                by: str | None = None, channel: str | None = None) -> dict[str, Any]:
+                by: str | None = None, channel: str | None = None, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
         run = self.store.get_run(run_id)
+        seen.check(run)
         if (run["status"] == RunStatus.WAITING_HUMAN.value
                 and run.get("waiting_reason") == WaitingReason.FUNCTION_FAILURE.value):
             if not feedback.strip() or comments or regenerate:
@@ -320,11 +350,24 @@ class RunService:
             comments=[comment.model_dump() for comment in comments], by=by, channel=channel,
             regenerate=regenerate,
         )
+        self._forget_tool_results(run_id)
         return self.store.get_run(run_id)
 
     def reject(self, run_id: str, feedback: str = "", *, by: str | None = None,
-               channel: str | None = None) -> dict[str, Any]:
+               channel: str | None = None, seen: WaitSeen = WaitSeen()) -> dict[str, Any]:
+        rejected = self._reject(run_id, feedback, by=by, channel=channel, seen=seen)
+        self._forget_tool_results(run_id)
+        return rejected
+
+    def _forget_tool_results(self, run_id: str) -> None:
+        """The run ended while it waited, so the engine will not drop them, or a correction was asked for: a later step that
+        was halfway read its tools before the correction, and has to read them again (ORQ-T82)."""
+        KeptToolResults(self.settings.data_dir, run_id).clear()
+
+    def _reject(self, run_id: str, feedback: str, *, by: str | None, channel: str | None,
+                seen: WaitSeen) -> dict[str, Any]:
         run = self.store.get_run(run_id)
+        seen.check(run)
         if run["status"] != RunStatus.WAITING_HUMAN.value:
             raise InvalidStateTransition("A run can only be rejected in WAITING_HUMAN")
         if self._awaits_escalation(run):
@@ -345,38 +388,17 @@ class RunService:
             # Rejecting a content review rejects the run: the held step never reads the content.
             self.store.finish_content_review(run, approve=False, feedback=feedback, by=by, channel=channel)
             return self.store.get_run(run_id)
-        self.store.update_run(
-            run_id,
-            status=RunStatus.REJECTED.value,
-            revision_feedback=feedback,
-            waiting_reason="",
-            waiting_step="",
-            waiting_attempt=None,
-        )
-        self.store.db.log_event(run_id, "human_rejected", {"feedback": feedback})
+        self.store.finish_rejection(run, feedback=feedback)
         return self.store.get_run(run_id)
 
     def cancel(self, run_id: str, *, force: bool = False) -> dict[str, Any]:
         run = self.store.get_run(run_id)
-        if run["status"] in {RunStatus.COMPLETED.value, RunStatus.REJECTED.value, RunStatus.CANCELLED.value}:
-            return run
-        if force or run["status"] in {
-            RunStatus.QUEUED.value, RunStatus.WAITING_HUMAN.value, RunStatus.PAUSED.value,
-            RunStatus.INTERRUPTED.value,
-        }:
-            self.store.update_run(
-                run_id,
-                status=RunStatus.CANCELLED.value,
-                cancel_requested=1,
-                waiting_reason="",
-                waiting_step="",
-                waiting_attempt=None,
-            )
-            self.store.db.log_event(run_id, "workflow_cancelled", {"force": force})
-        else:
-            self.store.update_run(run_id, cancel_requested=1)
-            self.store.db.log_event(run_id, "cancel_requested", {})
-        return self.store.get_run(run_id)
+        if run["status"] not in {RunStatus.COMPLETED.value, RunStatus.REJECTED.value, RunStatus.CANCELLED.value}:
+            self.store.cancel_run(run_id, force=force)
+            run = self.store.get_run(run_id)
+        if run["status"] == RunStatus.CANCELLED.value:
+            self._forget_tool_results(run_id)
+        return run
 
     def human_next(self, run_id: str) -> dict[str, Any]:
         run = self.store.get_run(run_id)
@@ -401,10 +423,17 @@ class RunService:
             "prompt": pending["prompt_base"],
         }
 
-    def human_submit(self, run_id: str, submission: HumanStepSubmission) -> dict[str, Any]:
+    def human_submit(self, run_id: str, submission: HumanStepSubmission, *, step_id: str | None = None,
+                     attempt: int | None = None) -> dict[str, Any]:
+        """Submit the answer to the step the run waits on, or only to the one named by ``step_id`` and ``attempt``."""
         if self.engine is None:
             raise RuntimeError("RunService has no WorkflowEngine attached")
-        return self.engine.submit_human_step(run_id, submission)
+        names = names_taken(self.engine.submit_human_step, step_id=step_id, attempt=attempt)
+        if len(names) < 2:                                # an older backend: the wait is compared here, just before
+            run = self.store.get_run(run_id)
+            if step_id not in (None, run["waiting_step"]) or attempt not in (None, run["waiting_attempt"]):
+                raise HumanWaitChanged("The run is not waiting for this human step")
+        return self.engine.submit_human_step(run_id, submission, **names)
 
     def human_check(self, run_id: str, raw_response: str) -> dict[str, Any]:
         if self.engine is None:

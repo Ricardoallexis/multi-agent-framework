@@ -546,6 +546,20 @@ def test_supervised_mode_pauses_for_approval_before_escalating_to_t3(tmp_path):
     assert run["llm_calls"] == 1 and not run["artifacts"]
 
 
+def test_a_cancel_just_before_the_escalation_waits_for_a_person_ends_the_run_cancelled(tmp_path, monkeypatch):
+    system = make(tmp_path, scripts={"t2": ["bad"], "t3": ["ok"]}, eco=profile("supervised", levels=_only("T2")))
+    info = system.engine._escalation_info
+
+    def cancelled_meanwhile(run_id, *args, **kwargs):
+        system.run_service.cancel(run_id)
+        return info(run_id, *args, **kwargs)
+
+    monkeypatch.setattr(system.engine, "_escalation_info", cancelled_meanwhile)
+    run = state(system, start(system))
+    assert (run["status"], run["waiting_reason"]) == (RunStatus.CANCELLED.value, "")
+    assert not events(run, "escalation_requested") and len(events(run, "workflow_cancelled")) == 1
+
+
 def test_approving_the_escalation_resumes_the_step_with_the_escalated_model(tmp_path):
     system, run_id = _paused(tmp_path)
     approved = system.run_service.approve(run_id)
