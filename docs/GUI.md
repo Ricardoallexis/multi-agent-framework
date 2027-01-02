@@ -854,8 +854,8 @@ consent and gives the agent no permission. Changing the switch closes the area's
 stops saving and offers to delete what the area already saved; nothing is deleted unless you press the button.
 “Delete all conversations” there and “Delete this conversation” in the thread ask first, and cannot be undone.
 A saved conversation opens read only: you can read it and delete it,
-but not continue the agent session, and a link starts a new conversation in the same area. History stays on this
-device for 30 days and the app neither shares nor encrypts it. Recognized secrets are redacted before saving, but
+but not continue the agent session, and a link starts a new conversation in the same area. History shows for
+30 days and is deleted from this device at a start at least one day later; the app neither shares nor encrypts it. Recognized secrets are redacted before saving, but
 detection uses patterns and cannot guarantee that every secret is found. The thread says when secrets were redacted,
 when the last turn did not finish, and when a turn was not saved or the 2 MB limit was reached.
 

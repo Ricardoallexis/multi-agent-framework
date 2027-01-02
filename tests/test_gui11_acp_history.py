@@ -381,7 +381,7 @@ def test_the_switch_shows_what_the_server_says_and_the_put_sends_only_the_choice
     assert turn_on == {"bundle": "o__a", "keep_history": True}
     assert plain == {"bundle": "o__a", "allow_write": True}                                  # «Save consent» never sends keep_history
     assert on_text == "The history of this area is saved." and off_text == "The history of this area is not saved."
-    assert retention == "A saved conversation is deleted 14 days after its last message."
+    assert retention == "A saved conversation stops showing 14 days after its last message, and its file is deleted one of the next times this program starts."
 
 
 def test_the_switch_is_a_real_switch_that_needs_no_consent_and_puts_only_the_choice():
@@ -468,9 +468,9 @@ def test_the_card_texts_exist_in_both_languages_with_the_agreed_wording():
         assert f"ext.apps.acp.history.{key}" in en and f"ext.apps.acp.history.{key}" in es, key
     assert en["ext.apps.acp.history.switch"] == "Keep the history of this area" and es["ext.apps.acp.history.switch"] == "Guardar el historial de esta área"
     assert en["ext.apps.acp.history.delete_all"] == "Delete all conversations" and es["ext.apps.acp.history.delete_all"] == "Borrar todas las conversaciones"
-    assert en["ext.apps.acp.history.note"] == ("History stays on this device for 30 days. It does not resume the agent, share data, or encrypt the file; "
+    assert en["ext.apps.acp.history.note"] == ("History shows for 30 days and is deleted from this device one of the next times this program starts. It does not resume the agent, share data, or encrypt the file; "
                                                "your operating system account protects it.")
-    assert es["ext.apps.acp.history.note"] == ("El historial queda en este equipo durante 30 días. No reanuda al agente, comparte datos ni cifra el archivo; "
+    assert es["ext.apps.acp.history.note"] == ("El historial se ve durante 30 días y se borra de este equipo en uno de los siguientes inicios del programa. No reanuda al agente, comparte datos ni cifra el archivo; "
                                                "lo protege tu cuenta del sistema operativo.")
     assert en["ext.apps.acp.history.redaction"] == ("Recognized secrets are redacted before saving. Detection uses patterns and cannot guarantee "
                                                     "that every secret is found.")
@@ -482,9 +482,9 @@ def test_the_card_texts_exist_in_both_languages_with_the_agreed_wording():
 @needs_node
 def test_card_texts_are_evaluated_when_drawn_in_the_language_of_the_page():
     spanish = node("""console.log(JSON.stringify([acp.historyStateText({ keepHistory: true }), acp.historyRetentionText({ retentionDays: 30 })]));""", "es-MX")
-    assert spanish == ["El historial de esta área se guarda.", "Una conversación guardada se borra 30 días después de su último mensaje."]
+    assert spanish == ["El historial de esta área se guarda.", "Una conversación guardada deja de verse 30 días después de su último mensaje, y su archivo se borra en uno de los siguientes inicios del programa."]
     english = node("""console.log(JSON.stringify([acp.historyStateText({ keepHistory: false }), acp.historyRetentionText({ retentionDays: 30 })]));""")
-    assert english == ["The history of this area is not saved.", "A saved conversation is deleted 30 days after its last message."]
+    assert english == ["The history of this area is not saved.", "A saved conversation stops showing 30 days after its last message, and its file is deleted one of the next times this program starts."]
 
 
 CARD_TOPICS = ["apps.acp_history", "apps.acp_keep_history", "apps.acp_offer_delete", "apps.acp_delete_all"]

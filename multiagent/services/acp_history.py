@@ -14,12 +14,15 @@ from pathlib import Path
 from typing import Any
 
 from ..egress_guard import outbound_findings, redact
+from .watcher import _atomic_state, _unlink
 
 SCHEMA = "maf.acp-history/1"
 TEXT_LIMIT = 8000
 MAX_BYTES = 2 * 1024 * 1024
 MAX_FILES = 200
 AGE = timedelta(days=30)
+CONFIRM = timedelta(days=1)             # between the purge that first finds a file past AGE and the one that deletes it
+NOTES_FILE = "past-retention.json"      # when that first purge was, per conversation id
 _ID = re.compile(r"[0-9a-f]{32}\Z")
 _AGENT_ID = re.compile(r"[a-z][a-z0-9-]{1,31}\Z")   # same shape as an own ACP agent id
 _LOG = logging.getLogger(__name__)
@@ -40,7 +43,7 @@ def _cutoff() -> float:
 
 
 def _past_retention(info: os.stat_result, cutoff: float) -> bool:
-    """Older than the retention or over the size limit: never shown, and deleted by the next purge."""
+    """Older than the retention or over the size limit: never shown; ``purge`` says when each one is deleted."""
     return info.st_mtime < cutoff or info.st_size > MAX_BYTES
 
 
@@ -173,7 +176,12 @@ def _turn(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], bool]:
 
 
 class AcpHistory:
-    """Retention: the API purges at startup and ``create`` purges around each new file; reads hide what is past it."""
+    """Retention: the API purges at startup and ``create`` purges around each new file; reads hide what is past it.
+
+    ORQ-T84: one jump of the system clock makes every file look older than ``AGE``, so the age alone hides a file but
+    does not delete it: a purge notes when it first saw it past ``AGE``, and a purge at least ``CONFIRM`` later deletes
+    it if it still is. The limits by number and by size do not ask what time it is, so they delete at once.
+    """
 
     def __init__(self, data_dir: Path):
         self.folder = Path(data_dir) / "acp-history"   # building it touches no disk
@@ -311,7 +319,42 @@ class AcpHistory:
     def delete_all(self) -> int:
         if not self.folder.is_dir():
             return 0
-        return sum(self.delete(path.stem) for path in self.folder.glob("*.jsonl") if valid_id(path.stem))
+        deleted = sum(self.delete(path.stem) for path in self.folder.glob("*.jsonl") if valid_id(path.stem))
+        with self._lock:
+            self._save_notes({})
+        return deleted
+
+    def _notes(self) -> dict[str, datetime]:
+        """The first sightings of ``NOTES_FILE``; one that is damaged or in the future does not count."""
+        try:
+            stored = json.loads((self.folder / NOTES_FILE).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError):
+            stored = None
+        if not isinstance(stored, dict):
+            _LOG.warning("Unreadable ACP retention notes; they start again")
+            return {}
+        now = datetime.now(timezone.utc)
+        notes: dict[str, datetime] = {}
+        for identifier, text in stored.items():
+            try:
+                seen = datetime.fromisoformat(text)
+                if seen <= now:
+                    notes[identifier] = seen
+            except (TypeError, ValueError):
+                continue
+        return notes
+
+    def _save_notes(self, notes: dict[str, datetime]) -> None:
+        path = self.folder / NOTES_FILE
+        try:
+            if notes:
+                _atomic_state(path, {identifier: seen.isoformat() for identifier, seen in notes.items()})
+            else:
+                _unlink(path)
+        except OSError:
+            _LOG.warning("Could not save the ACP retention notes")      # nothing is deleted by age without them
 
     def purge(self) -> None:
         if not self.folder.is_dir():
@@ -326,10 +369,18 @@ class AcpHistory:
                 except OSError:
                     _LOG.warning("Could not inspect ACP history")
             files.sort(key=lambda item: item[1].st_mtime, reverse=True)
-            cutoff = _cutoff()
+            cutoff, now = _cutoff(), datetime.now(timezone.utc)
+            before, notes = self._notes(), {}
             for index, (path, info) in enumerate(files):
                 try:
-                    if index >= MAX_FILES or _past_retention(info, cutoff):
-                        path.unlink()
+                    if index < MAX_FILES and info.st_size <= MAX_BYTES:
+                        if info.st_mtime >= cutoff:
+                            continue
+                        notes[path.stem] = before.get(path.stem, now)
+                        if now - notes[path.stem] < CONFIRM:
+                            continue
+                    path.unlink()
+                    notes.pop(path.stem, None)
                 except OSError:
                     _LOG.warning("Could not purge ACP history")
+            self._save_notes(notes)

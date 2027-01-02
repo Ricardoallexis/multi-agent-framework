@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import threading
 import time
 import uuid
+import weakref
 from collections.abc import Callable, Mapping
 from typing import Any
 
@@ -12,6 +14,52 @@ from .db.database import utcnow
 
 
 logger = logging.getLogger(__name__)
+
+_WORKER_ID = re.compile(r"([0-9]+)-[0-9a-f]{8}\Z")     # how ``LocalWorker`` names itself: its process id and a random part
+_WORKERS: weakref.WeakValueDictionary[str, LocalWorker] = weakref.WeakValueDictionary()    # the workers of this process
+
+
+def _owner_dead(worker_id: str) -> bool:
+    """Whether the worker that wrote ``worker_id`` cannot be running any more; False when it cannot be known."""
+    match = _WORKER_ID.match(worker_id)
+    if match is None:
+        return True       # no worker of this program has such a name
+    if int(match[1]) == os.getpid():
+        return worker_id not in _WORKERS       # a previous process had my id: every start of a container does
+    from .services.watcher import pid_alive    # late: the services import this module
+    return not pid_alive(int(match[1]))
+
+
+class _OwnerWatch:
+    """Tells an owner that is gone from one that only looks gone because the system clock moved (ORQ-T84).
+
+    An owner is gone when its process is dead or, if that process id is alive (it may be another program that got the
+    same number), when this worker has watched the same heartbeat for a whole lease of its own time. That time is the
+    sum of the gaps between its passes, each one cut to a third of the lease, the longest normal gap: a night asleep
+    counts as one pass, and the owner, which slept too, has time to renew.
+    """
+
+    def __init__(self, lease_seconds: float, monotonic: Callable[[], float]) -> None:
+        self._lease = lease_seconds
+        self._monotonic = monotonic
+        self._last = monotonic()
+        self._gap = 0.0
+        self._before: dict[tuple[str, str, str], float] = {}
+        self._watched: dict[tuple[str, str, str], float] = {}
+
+    def next_pass(self) -> None:
+        now = self._monotonic()
+        self._gap, self._last = min(max(now - self._last, 0.0), self._lease / 3), now
+        self._before, self._watched = self._watched, {}
+
+    def gone(self, run: Mapping[str, Any]) -> bool:
+        owner, heartbeat = run["worker_id"], run["heartbeat_at"]
+        if not owner or not heartbeat or _owner_dead(owner):
+            return True
+        sighting = (run["id"], owner, heartbeat)
+        watched = self._before[sighting] + self._gap if sighting in self._before else 0.0
+        self._watched[sighting] = watched
+        return watched >= self._lease
 
 
 class SharedSlots:
@@ -50,7 +98,8 @@ class LocalWorker:
                  max_active_per_project: int | None = None, lease_seconds: float = 30,
                  shutdown_wait_seconds: float = 30, clock=utcnow, on_finished=None,
                  limit_source: Callable[[], Mapping[str, Any] | None] | None = None,
-                 on_batch_complete: Callable[[], Any] | None = None, shared_slots: SharedSlots | None = None):
+                 on_batch_complete: Callable[[], Any] | None = None, shared_slots: SharedSlots | None = None,
+                 monotonic: Callable[[], float] = time.monotonic):
         if concurrency < 1 or lease_seconds <= 0 or shutdown_wait_seconds < 0:
             raise ValueError("Invalid worker concurrency, lease or shutdown wait")
         self.store = store
@@ -77,6 +126,8 @@ class LocalWorker:
         self._queue_state: dict[str, Any] = {"policy": False, "limit": None, "reason": None, "code": None,
                                              "active": 0, "waiting": False}
         self.worker_id = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
+        _WORKERS[self.worker_id] = self
+        self._owners = _OwnerWatch(lease_seconds, monotonic)
         self._stop = threading.Event()
         self._wake = threading.Event()
         self._thread: threading.Thread | None = None
@@ -88,7 +139,7 @@ class LocalWorker:
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
             return
-        self.store.recover_running_runs(self.worker_id, lease_seconds=self.lease_seconds, now=self.clock())
+        self._recover(self.clock())
         self._stop.clear()
         self._deadline = None
         self._thread = threading.Thread(target=self._loop, name="multiagent-worker", daemon=True)
@@ -100,6 +151,19 @@ class LocalWorker:
         self._deadline = time.monotonic() + self.shutdown_wait_seconds
         if self._thread:
             self._thread.join(timeout=self.shutdown_wait_seconds + min(self.poll_seconds, 1) + 1)
+
+    def _recover(self, now: str) -> None:
+        self._owners.next_pass()
+        self.store.recover_running_runs(self.worker_id, lease_seconds=self.lease_seconds, now=now,
+                                        owner_gone=self._owners.gone)
+
+    def _renew_until(self, done: threading.Event, run_id: str) -> None:
+        """Keep the lease of a run that ``process_once`` executes: there is no loop to renew it during a long step."""
+        while not done.wait(self.lease_seconds / 3):
+            try:
+                self.store.renew_lease(run_id, self.worker_id, now=self.clock())
+            except Exception:
+                logger.exception("Could not renew the lease of run %s", run_id)
 
     def _take_shared(self, policy: Mapping[str, Any] | None) -> bool | None:
         """True when a shared slot was taken, None when none is needed, False when the process total is full."""
@@ -241,7 +305,7 @@ class LocalWorker:
                             self.engine.check_approval_deadlines()
                         except Exception:
                             logger.exception("Could not inspect approval deadlines")
-                        self.store.recover_running_runs(self.worker_id, lease_seconds=self.lease_seconds, now=now)
+                        self._recover(now)
                     policy = self._policy()
                     slots, total, per_project = self._caps(policy)
                     if periodic:
@@ -284,7 +348,7 @@ class LocalWorker:
 
     def process_once(self) -> bool:
         self.engine.check_approval_deadlines()
-        self.store.recover_running_runs(self.worker_id, lease_seconds=self.lease_seconds, now=self.clock())
+        self._recover(self.clock())
         policy = self._policy()
         slots, total, per_project = self._caps(policy)
         run = None
@@ -305,7 +369,19 @@ class LocalWorker:
             self._note_queue(policy, slots)
             self._batch_done()
             return False
-        self._process(run, held)
+        done = threading.Event()
+        renewer = threading.Thread(target=self._renew_until, args=(done, run["id"]),
+                                   name=f"multiagent-lease-{run['id'][:8]}", daemon=True)
+        try:
+            renewer.start()
+        except RuntimeError:      # no thread left: the run goes on with the lease it has
+            logger.exception("The lease of run %s is not renewed", run["id"])
+        try:
+            self._process(run, held)
+        finally:
+            done.set()
+            if renewer.ident is not None:
+                renewer.join()
         self._batch_done()
         return True
 

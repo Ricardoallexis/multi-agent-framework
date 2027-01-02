@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import time
+from datetime import datetime, timedelta
 from threading import Event, Thread
 
 import pytest
@@ -280,7 +281,7 @@ from multiagent.services.executors import ExecutorServices
 from multiagent.services.runs import _AcpSink
 
 
-def test_the_api_purges_saved_conversations_past_retention_at_startup(tmp_path):
+def test_the_api_purges_saved_conversations_past_retention_at_startup(tmp_path, monkeypatch):
     services, _ = build(tmp_path)
     history = services.runs.acp.history
     old, fresh = "e" * 32, "d" * 32
@@ -289,6 +290,15 @@ def test_the_api_purges_saved_conversations_past_retention_at_startup(tmp_path):
     past = time.time() - 31 * 24 * 3600
     os.utime(history.folder / f"{old}.jsonl", (past, past))
     assert (history.folder / f"{old}.jsonl").is_file()
+    with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
+        assert (history.folder / f"{old}.jsonl").is_file()      # ORQ-T84: the clock can be wrong; the first start notes it
+        assert [row["id"] for row in history.list()] == [fresh]
+
+    class NextDay(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(hours=25)
+    monkeypatch.setattr("multiagent.services.acp_history.datetime", NextDay)
     with TestClient(create_app(services=services, gui=False), base_url="http://localhost"):
         assert not (history.folder / f"{old}.jsonl").exists()
         assert (history.folder / f"{fresh}.jsonl").is_file()

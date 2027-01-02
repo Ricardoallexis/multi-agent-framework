@@ -3,9 +3,16 @@
 """Durable worker claims, leases and in-process concurrency."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta
+from contextlib import contextmanager
+from datetime import datetime, timedelta, timezone
+
+import pytest
 
 from multiagent.cli import build_parser
 from multiagent.config import Settings
@@ -287,3 +294,253 @@ def test_worker_without_on_finished_does_what_it_did_and_a_hook_failure_changes_
     hooked.engine.release.set()
     assert hooked.process_once()
     assert seen == [(second, "completed")] and store.get_run(second)["status"] == "completed"
+
+
+# ORQ-T84: an expired lease is a suspicion, not a death; the clock of the PC can stop, jump or go back.
+
+class PassesEngine(BlockingEngine):
+    """Counts the periodic passes of its worker, which ask for the approval deadlines once each."""
+
+    def __init__(self, store, *, passes):
+        super().__init__(store)
+        self.left = passes
+        self.passed = threading.Event()
+        self.release.set()
+
+    def check_approval_deadlines(self):
+        self.left -= 1
+        if self.left <= 0:
+            self.passed.set()
+        return 0
+
+
+def shifted(**delta):
+    return lambda: (datetime.now(timezone.utc) + timedelta(**delta)).isoformat()
+
+
+def interruptions(store, run_id):
+    return [event for event in store.get_run(run_id)["events"] if event["event_type"] == "run_interrupted"]
+
+
+@contextmanager
+def live_process():
+    """A process of this test that is alive and is not a worker: what a reused process id looks like."""
+    process = subprocess.Popen([sys.executable, "-c", "import sys; sys.stdin.read()"], stdin=subprocess.PIPE)
+    try:
+        yield process.pid
+    finally:
+        process.stdin.close()
+        process.wait(30)
+
+
+class Watching:
+    """One worker that looks at the queue once per call, with a clock and a monotonic time this test moves."""
+
+    def __init__(self, store, start, *, lease_seconds=30):
+        self.wall, self.mono = datetime.fromisoformat(start), 1000.0
+        self.engine = BlockingEngine(store)
+        self.engine.release.set()
+        self.worker = LocalWorker(store, self.engine, 1, lease_seconds=lease_seconds,
+                                  clock=lambda: self.wall.isoformat(), monotonic=lambda: self.mono)
+
+    def look(self, *, after=0.0, wall_after=None):
+        self.mono += after
+        self.wall += timedelta(seconds=after if wall_after is None else wall_after)
+        return self.worker.process_once()
+
+
+@pytest.mark.parametrize("jump", [timedelta(hours=1), timedelta(hours=-1)])
+def test_a_clock_jump_does_not_run_a_live_job_twice(tmp_path, jump):
+    first, second = stores(tmp_path)
+    run_id = queued(first)
+    left, right = BlockingEngine(first), PassesEngine(second, passes=5)
+    owner = LocalWorker(first, left, 0.06)
+    observer = LocalWorker(second, right, 0.06, clock=shifted(seconds=jump.total_seconds()))
+    owner.start()
+    try:
+        assert left.started.wait(5)
+        observer.start()
+        assert right.passed.wait(10)
+        run = second.get_run(run_id)
+        assert (right.calls, run["status"], run["worker_id"]) == ([], "running", owner.worker_id)
+        assert interruptions(second, run_id) == []
+        left.release.set()
+        owner.stop()
+        observer.stop()
+        assert left.calls + right.calls == [run_id]
+        assert second.get_run(run_id)["status"] == "completed"
+    finally:
+        left.release.set()
+        owner.stop()
+        observer.stop()
+
+
+def test_a_clock_jump_does_not_take_a_job_its_live_owner_claimed_and_has_not_started(tmp_path):
+    first, second = stores(tmp_path)
+    run_id = queued(first)
+    owner = LocalWorker(first, BlockingEngine(first), 1)
+    assert first.claim_queued_run(owner.worker_id, lease_seconds=30, now=NOW)["id"] == run_id
+    observer = Watching(second, NOW)
+    assert observer.look(after=1, wall_after=3600) is False
+    assert observer.engine.calls == []
+    assert second.get_run(run_id)["worker_id"] == owner.worker_id
+
+
+@pytest.mark.parametrize("limit, other_project", [("max_active_total", "two"), ("max_active_per_project", "one")])
+def test_a_clock_jump_does_not_open_a_place_over_the_limit_of_active_runs(tmp_path, limit, other_project):
+    first, second = stores(tmp_path)
+    running = queued(first, "one")
+    owner = LocalWorker(first, BlockingEngine(first), 1)
+    assert first.claim_queued_run(owner.worker_id, lease_seconds=30, now=NOW)["id"] == running
+    first.update_run(running, status="running")
+    queued(first, other_project)
+    observer = Watching(second, NOW)
+    setattr(observer.worker, limit, 1)
+    assert observer.look(after=1, wall_after=3600) is False
+    assert observer.engine.calls == []
+
+
+def test_the_run_of_a_process_that_died_comes_back_at_the_first_look(tmp_path):
+    first, second = stores(tmp_path)
+    run_id = queued(first)
+    script = (
+        "import os, sys\n"
+        "from pathlib import Path\n"
+        "from multiagent.config import Settings\n"
+        "from multiagent.db.database import Database\n"
+        "from multiagent.db.store import Store\n"
+        "from multiagent.worker import LocalWorker\n"
+        "folder = Path(sys.argv[1])\n"
+        "store = Store(Database(Settings(data_dir=folder, db_path=folder / 'runs.sqlite', worker_enabled=False)))\n"
+        "class Dies:\n"
+        "    def check_approval_deadlines(self): return 0\n"
+        "    def process_run(self, run_id):\n"
+        "        store.update_run(run_id, status='running')\n"
+        "        os._exit(7)\n"
+        "print(os.getpid(), flush=True)\n"                          # a venv on Windows starts Python through a stub
+        "LocalWorker(store, Dies(), clock=lambda: sys.argv[2]).process_once()\n")
+    child = subprocess.run([sys.executable, "-c", script, str(tmp_path), NOW], stdout=subprocess.PIPE, text=True, timeout=60)
+    assert child.returncode == 7
+    assert second.get_run(run_id)["worker_id"].startswith(f"{child.stdout.strip()}-")
+    observer = Watching(second, NOW)
+    assert observer.look(after=29) is False                        # its lease has not expired yet, as always
+    assert observer.look(after=2) is True                          # expired and its process is gone: no extra wait
+    assert observer.engine.calls == [run_id]
+    assert interruptions(second, run_id)[0]["payload"]["reason"] == "backend_restart"
+
+
+def test_a_previous_process_with_my_own_id_is_dead(tmp_path):
+    # A container gives every start the same process id, so the id alone would call the dead owner alive.
+    first, _ = stores(tmp_path)
+    run_id = queued(first)
+    first.update_run(run_id, status="running", worker_id=f"{os.getpid()}-0123abcd", heartbeat_at=NOW)
+    observer = Watching(first, NOW)
+    assert observer.look(after=31) is True
+    assert observer.engine.calls == [run_id]
+
+
+@pytest.mark.parametrize("jump", [0, 3600, -3600])
+def test_a_reused_process_id_delays_the_recovery_by_one_lease_and_no_more(tmp_path, jump):
+    first, _ = stores(tmp_path)
+    run_id = queued(first)
+    with live_process() as pid:
+        first.update_run(run_id, status="running", worker_id=f"{pid}-0123abcd", heartbeat_at=NOW)
+        observer = Watching(first, NOW)
+        assert observer.look(after=31, wall_after=31 + jump) is False      # first sighting of the expired lease
+        for second in range(1, 30):
+            assert observer.look(after=1) is False, second
+        assert observer.look(after=1) is True
+    assert observer.engine.calls == [run_id]
+    assert len(interruptions(first, run_id)) == 1
+
+
+def test_a_night_asleep_does_not_count_as_watching(tmp_path):
+    first, _ = stores(tmp_path)
+    run_id = queued(first)
+    with live_process() as pid:
+        owner = f"{pid}-0123abcd"
+        first.update_run(run_id, status="running", worker_id=owner, heartbeat_at=NOW)
+        observer = Watching(first, NOW)
+        assert observer.look(after=31) is False                            # the lease looks expired: one sighting
+        assert observer.look(after=8 * 3600) is False                      # both programs slept; mine woke up first
+        assert observer.look(after=1) is False
+        assert first.renew_lease(run_id, owner, now=observer.wall.isoformat())
+        for _ in range(40):                                                # the owner is back and renews every 10 s
+            assert observer.look(after=1) is False
+            if observer.mono % 10 == 0:
+                first.renew_lease(run_id, owner, now=observer.wall.isoformat())
+    assert observer.engine.calls == []
+    assert first.get_run(run_id)["worker_id"] == owner
+
+
+def test_a_clock_that_went_back_does_not_leave_a_dead_run_stuck(tmp_path):
+    first, _ = stores(tmp_path)
+    run_id = queued(first)
+    first.update_run(run_id, status="running", worker_id=f"{os.getpid()}-0123abcd", heartbeat_at=LATER)
+    observer = Watching(first, (datetime.fromisoformat(LATER) - timedelta(days=400)).isoformat())
+    assert observer.look() is True
+    assert observer.engine.calls == [run_id]
+
+
+def test_a_run_without_owner_or_heartbeat_is_recovered_as_before(tmp_path):
+    first, _ = stores(tmp_path)
+    no_owner, no_heartbeat = queued(first), queued(first)
+    first.update_run(no_owner, status="running", worker_id="", heartbeat_at=NOW)
+    owner = LocalWorker(first, BlockingEngine(first), 1)
+    first.update_run(no_heartbeat, status="running", worker_id=owner.worker_id, heartbeat_at="")
+    observer = Watching(first, LATER)
+    assert observer.look() is True and observer.look() is True
+    assert sorted(observer.engine.calls) == sorted([no_owner, no_heartbeat])
+
+
+@pytest.mark.parametrize("renewed", [LATER, "2026-11-18T15:00:01+00:00"], ids=["same_clock", "clock_of_the_past"])
+def test_a_lease_renewed_while_it_is_judged_is_not_taken(tmp_path, renewed):
+    first, second = stores(tmp_path)
+    run_id = queued(first)
+    first.update_run(run_id, status="running", worker_id="1-0123abcd", heartbeat_at=NOW)
+
+    def judge(run):
+        assert (run["id"], run["worker_id"], run["heartbeat_at"]) == (run_id, "1-0123abcd", NOW)
+        return second.renew_lease(run_id, "1-0123abcd", now=renewed)
+
+    assert first.recover_running_runs("new", lease_seconds=30, now=LATER, owner_gone=judge) == []
+    assert first.get_run(run_id)["status"] == "running"
+    assert interruptions(first, run_id) == []
+
+
+def test_a_lease_that_nobody_can_renew_does_not_lose_the_run(tmp_path, monkeypatch):
+    first, _ = stores(tmp_path)
+    run_id = queued(first)
+    start = threading.Thread.start
+
+    def no_more_threads(thread):
+        if thread.name.startswith("multiagent-lease-"):
+            raise RuntimeError("can't start new thread")
+        start(thread)
+    monkeypatch.setattr(threading.Thread, "start", no_more_threads)
+    alone = Watching(first, NOW)
+    assert alone.look() is True
+    done = first.get_run(run_id)
+    assert (done["status"], done["worker_id"], alone.engine.calls) == ("completed", "", [run_id])
+
+
+def test_a_run_executed_outside_the_loop_keeps_its_lease_during_a_long_step(tmp_path):
+    first, second = stores(tmp_path)
+    run_id = queued(first)
+    engine = BlockingEngine(first)
+    alone = LocalWorker(first, engine, 0.06, lease_seconds=0.6)
+    thread = threading.Thread(target=alone.process_once)
+    thread.start()
+    try:
+        assert engine.started.wait(5)
+        claimed = second.get_run(run_id)["heartbeat_at"]
+        deadline = time.monotonic() + 10
+        while second.get_run(run_id)["heartbeat_at"] == claimed:
+            assert time.monotonic() < deadline, "nobody renewed the lease while the step was running"
+            time.sleep(0.02)
+    finally:
+        engine.release.set()
+        thread.join(10)
+    assert not thread.is_alive()
+    done = second.get_run(run_id)
+    assert (done["status"], done["worker_id"], engine.calls) == ("completed", "", [run_id])

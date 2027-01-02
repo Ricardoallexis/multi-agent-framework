@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 
+from multiagent.services import acp_history
 from multiagent.services.acp_history import AcpHistory, MAX_FILES, TEXT_LIMIT
 from multiagent.services.runs import _AcpSink
 from multiagent.executors.acp import AcpConsent
@@ -166,7 +167,143 @@ def test_retention_count_age_size_and_deletion(tmp_path, monkeypatch):
     assert history.list() == []
 
 
-def test_building_the_history_deletes_nothing_and_reads_hide_what_is_past_retention(tmp_path):
+def clock(monkeypatch, **delta):
+    """The system clock as the history reads it, moved by ``delta``. The dates of the files do not move."""
+    class Moved(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + timedelta(**delta)
+    monkeypatch.setattr(acp_history, "datetime", Moved)
+
+
+def saved(tmp_path, *identifiers, days_ago=0.0):
+    history = AcpHistory(tmp_path)
+    for identifier in identifiers:
+        history.create(identifier, "sample-area", "office/area")
+        history.append_turn(identifier, [event("prompt", "question"), event("end_turn")])
+        past = (datetime.now(timezone.utc) - timedelta(days=days_ago)).timestamp()
+        os.utime(history.folder / f"{identifier}.jsonl", (past, past))
+    return history
+
+
+def on_disk(history):
+    return sorted(path.stem for path in history.folder.glob("*.jsonl"))
+
+
+def test_a_jump_of_the_clock_deletes_no_conversation(tmp_path, monkeypatch):   # ORQ-T84
+    ids = ["a" * 32, "b" * 32, "c" * 32]
+    saved(tmp_path, *ids)
+    clock(monkeypatch, days=40)
+    for _ in range(3):                                      # the app starts three times with the wrong clock
+        AcpHistory(tmp_path).purge()
+    wrong = AcpHistory(tmp_path)
+    assert on_disk(wrong) == ids
+    assert wrong.list() == []                               # past retention by that clock: hidden, as before
+    clock(monkeypatch)
+    right = AcpHistory(tmp_path)
+    right.purge()
+    assert sorted(row["id"] for row in right.list()) == ids and right.page(ids[0])["saved"] is True
+    assert sorted(path.name for path in right.folder.iterdir()) == [f"{name}.jsonl" for name in ids]   # no note is left
+    clock(monkeypatch, days=80)                             # a later jump starts from zero: the first one is forgotten
+    right.purge()
+    assert on_disk(right) == ids
+
+
+def test_a_conversation_past_retention_goes_one_day_after_the_first_start_that_sees_it(tmp_path, monkeypatch):
+    old, fresh = "e" * 32, "d" * 32
+    history = saved(tmp_path, old, days_ago=31)
+    saved(tmp_path, fresh)
+    history.purge()
+    clock(monkeypatch, hours=23)
+    AcpHistory(tmp_path).purge()
+    assert on_disk(history) == [fresh, old]
+    assert [row["id"] for row in history.list()] == [fresh] and history.page(old) is None
+    clock(monkeypatch, hours=25)
+    AcpHistory(tmp_path).purge()
+    assert on_disk(history) == [fresh]
+    assert [path.name for path in history.folder.iterdir()] == [f"{fresh}.jsonl"]
+
+
+def test_a_conversation_used_again_starts_its_days_again(tmp_path, monkeypatch):
+    identifier = "e" * 32
+    history = saved(tmp_path, identifier, days_ago=31)
+    history.purge()
+    os.utime(history.folder / f"{identifier}.jsonl")        # it has a new message
+    history.purge()
+    assert [path.name for path in history.folder.iterdir()] == [f"{identifier}.jsonl"]
+    clock(monkeypatch, days=31)
+    history.purge()                                         # the first start that finds it past its days, again
+    assert on_disk(history) == [identifier]
+
+
+def test_a_note_from_the_future_does_not_keep_a_conversation_for_ever(tmp_path, monkeypatch):
+    old = "e" * 32
+    history = saved(tmp_path, old, days_ago=31)
+    clock(monkeypatch, days=400)
+    history.purge()
+    clock(monkeypatch)
+    history.purge()                                         # that note says 2028: this start counts as the first one
+    clock(monkeypatch, hours=25)
+    history.purge()
+    assert on_disk(history) == []
+
+
+@pytest.mark.parametrize("days", [40, -400])
+def test_the_limits_by_number_and_by_size_work_at_once_whatever_the_clock_says(tmp_path, monkeypatch, days):
+    ids = [f"{number:032x}" for number in range(6)]
+    for age, identifier in enumerate(ids):
+        saved(tmp_path, identifier, days_ago=age / 24)      # the first one is the newest
+    history = AcpHistory(tmp_path)
+    clock(monkeypatch, days=days)
+    monkeypatch.setattr(acp_history, "MAX_FILES", 4)
+    history.purge()
+    assert on_disk(history) == ids[:4]
+    with (history.folder / f"{ids[1]}.jsonl").open("ab") as output:
+        output.write(b" " * 4096)
+    monkeypatch.setattr(acp_history, "MAX_BYTES", 4096)
+    history.purge()
+    assert on_disk(history) == [ids[0], *ids[2:4]]
+
+
+def test_a_person_deletes_at_once_a_conversation_that_waits_for_its_day(tmp_path):
+    one, two, three = "1" * 32, "2" * 32, "3" * 32
+    history = saved(tmp_path, one, two, three, days_ago=31)
+    history.purge()
+    assert on_disk(history) == [one, two, three]
+    assert history.delete(one) is True and on_disk(history) == [two, three]
+    assert history.delete_all() == 2
+    assert list(history.folder.iterdir()) == []             # nor the note, which has their ids and dates
+    history.purge()
+    assert list(history.folder.iterdir()) == []
+
+
+@pytest.mark.parametrize("damage", [b"", b"\x00" * 64, b"[1]", b'{"%s": 7}' % (b"e" * 32), b'{"%s": "soon"}' % (b"e" * 32),
+                                    b'{"%s": "2026-01-01T00:00:00"}' % (b"e" * 32)],
+                         ids=["empty", "zeros", "list", "number", "word", "no_zone"])
+def test_a_damaged_note_starts_the_day_again(tmp_path, monkeypatch, damage):
+    old = "e" * 32
+    history = saved(tmp_path, old, days_ago=31)
+    history.purge()
+    note, = (path for path in history.folder.iterdir() if path.suffix != ".jsonl")
+    note.write_bytes(damage)
+    history.purge()
+    assert on_disk(history) == [old]
+    clock(monkeypatch, hours=25)
+    history.purge()
+    assert on_disk(history) == []
+
+
+def test_a_note_that_cannot_be_written_deletes_nothing_and_stops_nothing(tmp_path, monkeypatch):
+    old, new = "e" * 32, "f" * 32
+    history = saved(tmp_path, old, days_ago=31)
+    (history.folder / acp_history.NOTES_FILE).mkdir()
+    history.purge()
+    clock(monkeypatch, days=3)
+    history.create(new, "sample-area", "office/area")
+    assert on_disk(history) == [old, new]
+
+
+def test_building_the_history_deletes_nothing_and_reads_hide_what_is_past_retention(tmp_path, monkeypatch):
     old, fresh = "e" * 32, "d" * 32
     first = AcpHistory(tmp_path)
     for identifier in (old, fresh):
@@ -181,6 +318,8 @@ def test_building_the_history_deletes_nothing_and_reads_hide_what_is_past_retent
     assert [row["id"] for row in history.list()] == [fresh]
     assert {row["id"] for row in history.list({old})} == {old, fresh}
     assert (history.folder / f"{old}.jsonl").is_file()
+    history.purge()
+    clock(monkeypatch, hours=25)      # ORQ-T84: a purge deletes by age what another one saw at least a day before
     history.purge()
     assert not (history.folder / f"{old}.jsonl").exists()
     assert (history.folder / f"{fresh}.jsonl").is_file()

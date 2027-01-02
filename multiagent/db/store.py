@@ -5,6 +5,7 @@ import json
 import mimetypes
 import shutil
 import uuid
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -448,15 +449,18 @@ class Store:
                          max_active_total: int | None = None,
                          max_active_per_project: int | None = None,
                          now: str | None = None) -> dict[str, Any] | None:
-        """Claim a queued run and check shared limits under one SQLite write lock."""
+        """Claim a queued run and check shared limits under one SQLite write lock.
+
+        ORQ-T84: every run with an owner takes a place, also when its lease looks expired: only
+        ``recover_running_runs``, which a worker calls first, decides that an owner is gone and frees the place.
+        ``lease_seconds`` stays for the callers and changes nothing here.
+        """
         now = now or utcnow()
-        cutoff = (datetime.fromisoformat(now) - timedelta(seconds=lease_seconds)).isoformat()
         with self.db.tx() as conn:
             active = "status=? OR (status=? AND worker_id IS NOT NULL AND worker_id!='')"
             params = (RunStatus.RUNNING.value, RunStatus.QUEUED.value)
             if max_active_total is not None:
-                count = conn.execute(f"SELECT COUNT(*) FROM runs WHERE ({active}) AND heartbeat_at>=?",
-                                     (*params, cutoff)).fetchone()[0]
+                count = conn.execute(f"SELECT COUNT(*) FROM runs WHERE {active}", params).fetchone()[0]
                 if count >= max_active_total:
                     return None
             rows = conn.execute(
@@ -467,8 +471,8 @@ class Store:
             for row in rows:
                 if max_active_per_project is not None:
                     count = conn.execute(
-                        f"SELECT COUNT(*) FROM runs WHERE ({active}) AND heartbeat_at>=? AND project_id=?",
-                        (*params, cutoff, row["project_id"]),
+                        f"SELECT COUNT(*) FROM runs WHERE ({active}) AND project_id=?",
+                        (*params, row["project_id"]),
                     ).fetchone()[0]
                     if count >= max_active_per_project:
                         continue
@@ -561,27 +565,43 @@ class Store:
     def heartbeat(self, run_id: str) -> None:
         self.update_run(run_id, heartbeat_at=utcnow())
 
-    def recover_running_runs(self, worker_id: str, *, lease_seconds: float = 30,
-                             now: str | None = None) -> list[str]:
+    def recover_running_runs(self, worker_id: str, *, lease_seconds: float = 30, now: str | None = None,
+                             owner_gone: Callable[[dict[str, Any]], bool] | None = None) -> list[str]:
+        """Put the runs whose lease expired back in the queue and return their ids.
+
+        ORQ-T84: by the system clock alone an expired lease is only a suspicion, because one jump of that clock makes
+        every lease look expired. ``owner_gone`` gets each suspect (``id``, ``worker_id``, ``heartbeat_at``) outside any
+        write lock and only the ones it confirms are recovered; it is also asked about a lease far in the future, which
+        a clock that went back leaves and which would never expire. Without it the clock decides, as before.
+        """
         recovered: list[str] = []
         notices: list[tuple[str, str, dict[str, Any], int | None]] = []
         now = now or utcnow()
-        cutoff = (datetime.fromisoformat(now) - timedelta(seconds=lease_seconds)).isoformat()
+        moment, lease = datetime.fromisoformat(now), timedelta(seconds=lease_seconds)
+        suspects = ("SELECT id,status,cancel_requested,worker_id,heartbeat_at FROM runs "
+                    "WHERE (status=? OR (status=? AND worker_id IS NOT NULL AND worker_id!='')) "
+                    "AND (heartbeat_at IS NULL OR heartbeat_at='' OR heartbeat_at<?")
+        params = [RunStatus.RUNNING.value, RunStatus.QUEUED.value, (moment - lease).isoformat()]
+        confirmed: set[tuple[Any, ...]] | None = None
+        if owner_gone is not None:
+            suspects += " OR heartbeat_at>?"
+            params.append((moment + lease).isoformat())
+            with self.db.connect() as conn:
+                asked = [dict(row) for row in conn.execute(suspects + ")", params)]
+            confirmed = {(run["id"], run["worker_id"], run["heartbeat_at"]) for run in asked if owner_gone(run)}
+            if not confirmed:
+                return []
         with self.db.tx() as conn:
-            # A process may die after claiming and before entering the engine.
-            conn.execute(
-                "UPDATE runs SET worker_id='',started_at='',heartbeat_at='',updated_at=? "
-                "WHERE status=? AND worker_id IS NOT NULL AND worker_id!='' "
-                "AND (heartbeat_at IS NULL OR heartbeat_at='' OR heartbeat_at<?)",
-                (now, RunStatus.QUEUED.value, cutoff),
-            )
-            rows = conn.execute(
-                "SELECT id,cancel_requested,worker_id FROM runs WHERE status=? "
-                "AND (heartbeat_at IS NULL OR heartbeat_at='' OR heartbeat_at<?)",
-                (RunStatus.RUNNING.value, cutoff),
-            ).fetchall()
-            for row in rows:
+            for row in conn.execute(suspects + ")", params).fetchall():
                 run_id = row["id"]
+                # Only the lease that was confirmed: its owner may have renewed it, or another worker taken it, since.
+                if confirmed is not None and (run_id, row["worker_id"], row["heartbeat_at"]) not in confirmed:
+                    continue
+                if row["status"] == RunStatus.QUEUED.value:
+                    # A process may die after claiming and before entering the engine.
+                    conn.execute("UPDATE runs SET worker_id='',started_at='',heartbeat_at='',updated_at=? WHERE id=?",
+                                 (now, run_id))
+                    continue
                 interrupted = {"reason": "backend_restart", "previous_worker_id": row["worker_id"] or ""}
                 cursor = conn.execute("INSERT INTO run_events(run_id,ts,event_type,payload_json) VALUES(?,?,?,?)",
                                       (run_id, now, "run_interrupted", json.dumps(interrupted)))
