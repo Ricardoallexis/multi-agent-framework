@@ -3050,6 +3050,7 @@ function SingleExecutorSession({
   const linkedStarted = (tracking.data?.task?.attempt ?? 0) >= 1;
   // GUI5-T73: new hooks stay after the seeded positions. The guard blocks a second send even before Preact redraws.
   const cutGuard = useRef(null);
+  const sendingCard = useRef(false);               // GUI5-T82: what is being sent is the card of another app, and not something else of the chat
   const [cutPending, setCutPending] = useState(null);
   const retryLaunch = useRef(fresh?.retry || null);
   const [followReceipt, setFollowReceipt] = useState(null);
@@ -3369,7 +3370,7 @@ function SingleExecutorSession({
       return null;
     };
     rememberSwitchApp(newId, retry && retry.app.id !== app.id ? null : app);   // another app: which one works is not known yet
-    posting.current = true;
+    posting.current = sendingCard.current = true;
     setBusy(true);
     patchSwitch({ error: "", reread: false });
     try {
@@ -3417,7 +3418,7 @@ function SingleExecutorSession({
       else patchSwitch({ error: folderErrorText(error) || errorText(error) });
       return true;
     } finally {
-      posting.current = false;
+      posting.current = sendingCard.current = false;
       if (!leftChat.current && !cutGuard.current) setBusy(false);
     }
   }
@@ -4017,9 +4018,17 @@ function SingleExecutorSession({
   // GUI5-T64: what the person wrote and did not send: the message of a closed card and the text of the box (never the request
   // for a better summary, which the page wrote).
   // GUI5-T81: nor what the card of another app is sending, which comes back by itself if it does not arrive.
-  const sentByCard = (text) => (posting.current || cutGuard.current) && [switchNow.current?.message, switchNow.current?.seed].some((sent) => sent?.trim() === text.trim());
-  const unsentText = () => [switchKept.current, followText !== t("chat_switch.better_summary_request") ? textToKeep(followText) : ""]
-    .filter((text, index, list) => text.trim() && !sentByCard(text) && list.indexOf(text) === index).join("\n\n");
+  const cardGoes = () => sendingCard.current || Boolean(cutGuard.current?.card);
+  const sentByCard = (text) => cardGoes() && [switchNow.current?.message, switchNow.current?.seed].some((sent) => sent?.trim() === text.trim());
+  // GUI5-T82: an open card that is not sending gives its message as if it were closed first: in the place of the text it was opened with
+  // (goOn() opens it with the text of the box without its outer spaces).
+  const unsentText = () => {
+    const card = cardGoes() ? null : switchNow.current;
+    const { box, kept } = card ? closedSwitchText(card, { box: followText.trim() === card.seed.trim() ? card.seed : followText, takes: true, max: Infinity })
+      : { box: followText, kept: switchKept.current };
+    return [kept, box !== t("chat_switch.better_summary_request") ? textToKeep(box) : ""]
+      .filter((text, index, list) => text.trim() && !sentByCard(text) && list.findIndex((other) => other.trim() === text.trim()) === index).join("\n\n");
+  };
 
   const executorLabels = {
     claude_cli: "Claude", codex_cli: "Codex", copilot_cli: "Copilot", antigravity_cli: "Antigravity",

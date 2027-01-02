@@ -57,7 +57,9 @@ export function Confirm({ title, children, confirmLabel, keepLabel, danger, busy
   </div>`;
 }
 
-export function HumanActions({ token, view, onUpdate, onStale, actionBar = false }) {
+// `onAct`: an action starts; who draws the card keeps it where it is until the server takes the action, or until `onAct(false)`:
+// the action failed and there is nothing left to say about it (GUI5-T82).
+export function HumanActions({ token, view, onUpdate, onStale, onAct = null, actionBar = false }) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState(null);
   const [confirm, setConfirm] = useState(null);
@@ -85,6 +87,8 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
   const stateKey = [waitKey, view.status, view.cancel_requested].join("|");
   useEffect(() => { setConfirm(null); setFeedbackInvalid(false); }, [stateKey]);
   const writtenFor = useRef(waitKey);
+  const waitNow = useRef(waitKey);
+  waitNow.current = waitKey;
   const done = useRef(false);
   useEffect(() => {
     if (busy) return;
@@ -93,7 +97,11 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
     if (writtenFor.current === waitKey) return;
     writtenFor.current = waitKey;
     if (!answered && [feedback, reason, ...comments.map((item) => item.text)].some((text) => text.trim())) {
-      setMessage({ kind: "info", text: t("runs.human.moved_on") });
+      const text = t("runs.human.moved_on");
+      setMessage(message?.refused ? { kind: "error", text: message.text + " " + text } : { kind: "info", text });
+    } else if (message?.passing) {
+      setMessage(null);
+      if (onAct) onAct(false);
     }
     setFeedback(""); setComments([]); setReason("");
   }, [waitKey, busy]);
@@ -107,6 +115,7 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
   async function act(path, body, okText, taken = null) {
     if (busy) return false;
     setBusy(true);
+    if (onAct) onAct();
     setMessage({ kind: "info", text: t("runs.human.sending") });
     try {
       // SEC-T06: approving goes through the person's click when the run asks for it; every other action as before.
@@ -119,8 +128,11 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
       return true;
     } catch (error) {
       const failure = error instanceof ApiError ? error : new ApiError({ message: String(error) });
-      setMessage({ kind: "error", text: errorText(failure) });
-      if (failure.status === 409 || failure.status === 404) onStale();
+      const stale = failure.status === 409 || failure.status === 404;
+      // GUI5-T82: `refused`: the page will show the run as it is now after this, which may clear what was written: then both are said.
+      // `passing`: it did not arrive, or the server could not now: that is over when the run waits for something else.
+      setMessage({ kind: "error", text: errorText(failure), refused: stale && waitNow.current === waitKey, passing: !stale });
+      if (stale) onStale();
       return false;
     } finally {
       setBusy(false);

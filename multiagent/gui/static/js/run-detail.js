@@ -471,6 +471,9 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
   const latest = useRef(0);
   const current = useRef(runId);
   current.current = runId;
+  // GUI5-T82: the card of the actions changes place with the state of the run, and there it is a new one, without its message. From a click
+  // in the first place until the server takes it, the card stays there, also when another window ended the run: it says why nothing was done.
+  const [pressed, setPressed] = useState(false);
 
   async function load() {
     const ticket = ++latest.current;
@@ -489,12 +492,13 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
   function accept(updated) {
     latest.current += 1; // answers requested before this action are older than it
     setView(updated);
+    setPressed(false);
     setError(null);
     announceJob(updated.id);   // UX-T39: the sidebar reads the jobs again
     if (onChanged) onChanged();
   }
 
-  useEffect(() => { setView(null); setError(null); load(); }, [runId, token]);
+  useEffect(() => { setView(null); setPressed(false); setError(null); load(); }, [runId, token]);
   useEffect(() => { setTab(DEFAULT_RUN_TAB); }, [runId]);
 
   useEffect(() => {
@@ -540,9 +544,11 @@ export function RunDetail({ token, runId, status, onChanged, onBack = null }) {
     waiting: Boolean(view.waiting && !view.terminal),
     terminal: Boolean(view.terminal),
   });
+  if (pressed) layout.actionFirst = true;
   const activeTab = resolveRunTab(tab);
   const chatHref = typeof threadHref === "function" ? threadHref(view.id) : null;
-  const actionsCard = html`<${HumanActions} token=${token} view=${view} onUpdate=${accept} onStale=${load} actionBar=${layout.actionBar} />`;
+  const actionsCard = html`<${HumanActions} token=${token} view=${view} onUpdate=${accept} onStale=${load} onAct=${(sent = true) => setPressed(sent && layout.actionFirst)}
+    actionBar=${layout.actionBar} />`;
 
   return html`<article class=${"run-detail" + (layout.actionBar ? " has-action-bar" : "")} aria-labelledby="run-title">
     ${backBar}

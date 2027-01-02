@@ -1211,7 +1211,8 @@ def test_data_that_cannot_leave_ends_with_nothing_as_the_only_option():
     assert out["problems"] == ["The data in this chat cannot be sent to that model."]
 
 
-def test_starting_over_with_the_card_open_leaves_no_card_and_no_old_text():
+def test_starting_over_with_the_card_open_leaves_no_card_and_takes_its_message():
+    """What was written and not sent goes to the clean chat, also from the card (GUI5-T82)."""
     out = live_scene(r"""
       const { root } = await live();
       await openCard(root);
@@ -1219,7 +1220,7 @@ def test_starting_over_with_the_card_open_leaves_no_card_and_no_old_text():
       click(buttonNamed(root, t("chat_switch.plus_clear")));
       await pause(150);
     """ + show("{ card: Boolean(sw(root)), box: box(root)?.value ?? null, chat: Boolean(byClass(root, 'ns-executor-tracking')) }"))
-    assert out == {"card": False, "box": "", "chat": False}
+    assert out == {"card": False, "box": "Finish the footer", "chat": False}
 
 
 def test_the_radios_of_the_card_are_plain_radios_with_their_own_help():
