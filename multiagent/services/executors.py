@@ -241,6 +241,7 @@ from ..routing_policy import MODEL_LEVELS, STEP_KINDS
 from ..sessions.models import is_uuid
 from ..tasks.envelopes import (MAX_CONSTRAINTS, MAX_CONTEXT_REFS, SPLITTABLE_RESULT_LISTS, EnvelopeError,
                                split_overlong_texts)
+from . import attempt_lock as _attempt_lock
 from . import checkpoint as _checkpoint
 from . import executor_progress as _progress
 from . import handoff as _handoff
@@ -305,6 +306,8 @@ _DECISION_ID = re.compile(r"^[A-Za-z0-9-]{8,64}$")
 
 APP_OPEN_GUARD = timedelta(hours=12)      # a session opened in an app is not resumed for this long (ORQ-6 section 6)
 MAX_TIMEOUT_SECONDS = 86400
+# EXA-T28: a ``running`` task with no trace of its launcher is closed only when no attempt can have lasted this long.
+NO_TRACE_SECONDS = 2 * MAX_TIMEOUT_SECONDS
 MAX_EVIDENCE_CHARS = 800                  # trimmed output kept as evidence of a failed attempt
 MAX_NOTE_CHARS = 160
 MAX_NOTES = 6
@@ -315,6 +318,7 @@ BACKGROUND_EXIT_SECONDS = 5               # the same, at interpreter exit
 EVENT_PAYLOAD_BUDGET = 1900               # the team event payload limit is 2048 bytes
 _PROBE_SESSION = "00000000-0000-4000-8000-000000000000"   # only to build an argv for the pre-flight check of Claude
 _EXECUTOR_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$")
+_LAUNCH_CAUSE = re.compile(r"executor (launch|resume) in ([A-Za-z0-9][A-Za-z0-9_.-]{0,63})")    # the one ``_execute`` writes
 _SOURCE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
 _SESSION_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,99}$")
 _FAILURE_OUTCOMES = ("timeout", "cancelled", "quota_exhausted", "blocked_open_session", "permission_blocked",
@@ -646,6 +650,7 @@ class BackgroundAttempt:
         self.attempt_recorded = False             # ``executor.attempt_finished`` was written: a failure must not write a second
         self.outcome: str | None = None           # ...and the outcome and run status it recorded
         self.run_status: str | None = None
+        self.alive: _attempt_lock.AttemptLock | None = None    # EXA-T28: tells other processes that this attempt goes on
         self._lock = threading.Lock()
         self._handle: process.ProcessHandle | None = None
         self._cancel_requested = False
@@ -655,6 +660,8 @@ class BackgroundAttempt:
         with self._lock:
             self._handle = handle
             cancel = self._cancel_requested
+        if self.alive is not None:
+            self.alive.program(handle.pid)
         if cancel:
             handle.cancel()
 
@@ -2047,7 +2054,9 @@ class ExecutorServices:
         # A place in the background is taken before the task changes, so a refusal leaves the task as it was.
         background = (self.background.reserve(task_id, plan.executor_id) if policy is not None
                       else self.background.track_inline(task_id, plan.executor_id))
+        view: dict[str, Any] | None = None
         try:
+            background.alive = self._lock_attempt(task_id)     # EXA-T28: before the task says ``running``
             view = self._enter_running(task, actor, cause, hold=held, mode=mode, trigger=trigger, drift=drift,
                                        executor_id=plan.executor_id)
             self._write_attention(task_id, int(view["attempt"]), plan.executor_id, None)
@@ -2056,8 +2065,11 @@ class ExecutorServices:
                 self._append(ROUTING_EVENT, actor=actor, task=view, ref=plan.executor_id, cause=cause,
                              payload=plan.selection.event_payload(attempt=view["attempt"], mode=mode))
         except BaseException:
-            if background is not None:
-                self.background.release(background)
+            try:
+                if view is not None:            # EXA-T28: a note failed with the task already running and nothing launched
+                    self._close_interrupted(task_id, int(view["attempt"]), plan.executor_id, actor, mode)
+            finally:
+                self._release_place(background)
                 background.done.set()
             raise
 
@@ -2077,7 +2089,7 @@ class ExecutorServices:
             try:
                 return self._finish_attempt(launch, self._call_with_watch(launch, background=background))
             finally:
-                self.background.release(background)
+                self._release_place(background)
                 background.done.set()
         if isinstance(turn, _TurnToken):
             turn.handed = True                     # PAR-T03: the attempt in the background gives the place back when it ends
@@ -2142,6 +2154,8 @@ class ExecutorServices:
                             self._write_progress(task_id, attempt_number, plan.executor_id, due)
                     except Exception:  # noqa: BLE001 - the live step is telemetry: the program goes on
                         _logger.debug("live step probe unavailable", exc_info=True)
+                if background is not None and self._cancelled(task_id):
+                    background.cancel()           # EXA-T28: from another process, which cannot reach this program
                 if heartbeat is not None:         # AVA-T03: a background attempt reads the person's inbox at each tick
                     inbox = getattr(self._services, "inbox", None)
                     if inbox is not None:
@@ -2153,11 +2167,17 @@ class ExecutorServices:
                 return launch.call(request)
         except BaseException:
             # Nothing ran or the run was interrupted: do not leave a task "running" with no program behind it.
-            self._write_attention(task_id, attempt_number, plan.executor_id, None)
-            self._pause_task(task_id, launch.actor, f"executor {launch.mode} interrupted by an error",
-                             attempt=attempt_number)
-            launch.settled = True
+            launch.settled = self._close_interrupted(task_id, attempt_number, plan.executor_id, launch.actor, launch.mode)
             raise
+
+    def _cancelled(self, task_id: str) -> bool:
+        """Whether the task was cancelled; False when it cannot be read: the program that is watched never feels it."""
+        try:
+            task = self._store.get_task(task_id)
+        except Exception:  # noqa: BLE001 - see above
+            _logger.debug("the state of %s could not be read while its program runs", task_id, exc_info=True)
+            return False
+        return task is not None and task.get("state") == "cancelled"
 
     def _launch_in_background(self, launch: _Launch, background: BackgroundAttempt,
                               policy: AvailabilityPolicy) -> dict[str, Any]:
@@ -2178,10 +2198,12 @@ class ExecutorServices:
         try:
             thread.start()
         except BaseException:
-            self.background.release(background)
-            self._write_attention(task_id, attempt_number, launch.plan.executor_id, None)
-            self._pause_task(task_id, launch.actor, f"executor {launch.mode} could not start in the background",
-                             attempt=attempt_number)
+            try:
+                self._write_attention(task_id, attempt_number, launch.plan.executor_id, None)
+                self._pause_task(task_id, launch.actor, f"executor {launch.mode} could not start in the background",
+                                 attempt=attempt_number)
+            finally:
+                self._release_place(background)
             raise
         if background.done.wait(wait):
             return background.result if background.result is not None else self._bare_result(
@@ -2208,7 +2230,7 @@ class ExecutorServices:
                     inbox.finish_interrupt(launch.task["id"], int(launch.view["attempt"]))
             except Exception:  # noqa: BLE001 - the place of the attempt is released whatever happens
                 _logger.exception("the inbox could not finish the interrupt of %s", launch.task["id"])
-            self.background.release(background)
+            self._release_place(background)
             self._turns.release(launch.turn, final=True)
             self._services.review_chain.after_attempt(launch.task["id"])
             background.done.set()
@@ -2440,8 +2462,13 @@ class ExecutorServices:
                     changes["config_drift"] = None              # a new session starts clean
                 view = self._tasks.transition(task["id"], action, actor=actor, cause=cause,
                                               expected_revision=view["revision"], continuity=changes)
-                self._append(RESUMED_EVENT, actor=actor, task=view, ref=executor_id or str(hold.get("executor_id") or ""),
-                             cause=cause, payload=self._resumed_payload(hold, mode, trigger, drift, executor_id))
+                try:
+                    self._append(RESUMED_EVENT, actor=actor, task=view,
+                                 ref=executor_id or str(hold.get("executor_id") or ""), cause=cause,
+                                 payload=self._resumed_payload(hold, mode, trigger, drift, executor_id))
+                except BaseException:           # EXA-T28: the task is running already and the caller has no view of it
+                    self._close_interrupted(task["id"], int(view["attempt"]), executor_id, actor, mode)
+                    raise
             else:
                 view = self._tasks.transition(task["id"], action, actor=actor, cause=cause,
                                               expected_revision=view["revision"])
@@ -2721,6 +2748,107 @@ class ExecutorServices:
             except ServiceError as exc:
                 error = exc
         return f"task_not_paused: {error.code}" if error is not None else None
+
+    def _close_interrupted(self, task_id: str, attempt: int, executor_id: str, actor: str, mode: str) -> bool:
+        """Pause the task of a launch that broke, so it is never ``running`` with no program behind it (EXA-T28).
+
+        It raises nothing, because the caller raises the error that brought it here, and each write is tried on its own:
+        the note that failed may be this same one. False when the task could not be paused: it is still ``running``, and
+        the next start of the API closes it (``recover_interrupted``).
+        """
+        try:
+            self._write_attention(task_id, attempt, executor_id, None)
+        except Exception:  # noqa: BLE001 - see above
+            _logger.warning("the attention of %s was not cleared after a launch that failed", task_id, exc_info=True)
+        try:
+            self._pause_task(task_id, actor, f"executor {mode} interrupted by an error", attempt=attempt)
+        except Exception:  # noqa: BLE001
+            _logger.exception("%s is still running after a launch that failed: it could not be paused", task_id)
+            return False
+        return True
+
+    def _lock_attempt(self, task_id: str) -> _attempt_lock.AttemptLock | None:
+        """The lock that says this process is behind the attempt (EXA-T28). Without one the attempt runs all the same: the
+        next start then leaves the task alone for ``NO_TRACE_SECONDS``."""
+        try:
+            return _attempt_lock.take(self._services.settings.db_path, task_id)
+        except OSError:
+            _logger.warning("the attempt of %s runs without the lock that tells other processes of it", task_id, exc_info=True)
+            return None
+
+    def _release_place(self, background: BackgroundAttempt) -> None:
+        """Give back the place of an attempt that ended, and its lock. A task that is still ``running`` (its end could not be
+        written) keeps the file of the lock, free: with it the next start knows that nobody is behind the task."""
+        try:
+            if background.alive is not None:
+                try:
+                    task = self._store.get_task(background.task_id)
+                    ended = task is None or task.get("state") != "running"
+                except Exception:  # noqa: BLE001 - the database cannot be read: keep the evidence
+                    ended = False
+                background.alive.release(ended=ended)
+        finally:
+            self.background.release(background)
+
+    @service_errors
+    def recover_interrupted(self) -> list[str]:
+        """Close the attempts that a forced close of the framework cut, and return their tasks (EXA-T28).
+
+        The API calls it when it starts. Each one ends as an attempt that a normal close cancels: the task ``paused`` and
+        ``executor.attempt_finished`` with ``cancelled``, so the person goes on or launches it again. Nothing is launched
+        here and no pause of an app is lifted.
+        """
+        recovered: list[str] = []
+        for task in self._store.list_tasks(states=["running"]):
+            try:
+                if self._recover(task):
+                    recovered.append(str(task["id"]))
+            except Exception:  # noqa: BLE001 - one task never stops the others, nor the start
+                _logger.exception("the interrupted attempt of %s could not be closed", task["id"])
+        return recovered
+
+    def _recover(self, task: Mapping[str, Any]) -> bool:
+        """Close the attempt of this ``running`` task if it is an executor's and nobody is behind it."""
+        task_id, attempt = str(task["id"]), int(task["attempt"])
+        if self.background.get(task_id) is not None:
+            return False
+        with self._store.db.connect() as conn:
+            row = conn.execute("SELECT * FROM team_events WHERE task_id=? AND type IN ('task.started','task.resumed') "
+                               "ORDER BY seq DESC LIMIT 1", (task_id,)).fetchone()
+            started = self._row(row) if row is not None else None
+            launched = _LAUNCH_CAUSE.fullmatch(started["cause"]) if started is not None else None
+            if launched is None:
+                return False        # an agent that works by itself, a person or a plan: legitimately ``running``
+            since = conn.execute("SELECT type, created_at, payload_json FROM team_events WHERE task_id=? AND seq>=? "
+                                 "ORDER BY seq", (task_id, started["seq"])).fetchall()
+        mode, executor_id = launched.groups()
+        trace = _attempt_lock.look(self._services.settings.db_path, task_id)
+        if trace == _attempt_lock.ALIVE:
+            return False
+        if trace == _attempt_lock.UNKNOWN:
+            seen = _hold.parse_utc(since[-1]["created_at"])
+            if seen is None or (self.clock() - seen).total_seconds() < NO_TRACE_SECONDS:
+                return False
+        attention = {"attention": None} if _hold.continuity_of(task).get("attention") is not None else None
+        try:
+            # At the revision read before looking: a launch or a change that came meanwhile wins and is left alone.
+            view = self._tasks.transition(task_id, "pause", actor=str(task["assignee"]), continuity=attention,
+                                          cause=f"attempt {attempt} interrupted: the framework was closed",
+                                          expected_revision=task["revision"])
+        except ServiceError as exc:
+            _logger.info("the attempt of %s was not closed at the start: %s", task_id, exc.code)
+            return False
+        if not any(event["type"] == ATTEMPT_EVENT for event in since):      # it can have died just after writing its end
+            routed = next((json.loads(event["payload_json"]) for event in since if event["type"] == ROUTING_EVENT), {})
+            adapter = self.registry.resolve(executor_id)
+            self._append(ATTEMPT_EVENT, actor=str(task["assignee"]), task=view, cause=started["cause"], payload={
+                "executor_id": executor_id, "adapter_id": getattr(adapter, "adapter_id", None), "attempt": attempt,
+                "mode": mode, "run_status": "cancelled", "outcome": "cancelled", "session_id": None, "exit_code": None,
+                "model": routed.get("model"), "effort": routed.get("effort"), "failure_kind": None, "permission": None,
+                "notes": [], "evidence": "The framework was closed while this attempt was running", "result_ref": None})
+        _attempt_lock.forget(self._services.settings.db_path, task_id)
+        _logger.info("the attempt %s of %s was cut by a forced close: the task is paused", attempt, task_id)
+        return True
 
     # -------- checkpoint (CNT-T03) --------
     def _save_checkpoint(self, attempt: _Attempt, plan: _Plan, view: Mapping[str, Any], actor: str,

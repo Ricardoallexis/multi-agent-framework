@@ -1032,11 +1032,13 @@ def test_the_script_covers_every_public_operation():
     # The waits by condition (CNT-T12) are for the watcher process (CNT-T13), which calls the services itself.
     # The hand-off (CNT-T05) is both: ``handoff`` and ``decide-holds`` have a route and a command; ``continuity_policy`` is read
     # by the other services (the GUI shows it). ``project_folder_workdir`` (GUI5-T26) is the GUI launch route's check that
-    # a project folder and the app's configured folder agree, before any task is made.
+    # a project folder and the app's configured folder agree, before any task is made. ``recover_interrupted`` (EXA-T28) is
+    # what the API does by itself when it starts: nobody asks for it.
     assert public - set(operations.values()) == {"build_adapters", "record_app_open", "session_guard",
                                                  "checkpoint_limit", "latest_checkpoint", "retire_session",
                                                  "hold_on_condition", "record_approval", "check_waits", "resume_met",
-                                                 "continuity_policy", "project_folder_workdir"}
+                                                 "continuity_policy", "project_folder_workdir",
+                                                 "recover_interrupted"}
 
 def test_structured_claude_permission_denial_pauses_only_the_task(world):
     world.fake.set("claude", stdout=claude_out(permission_denials=[

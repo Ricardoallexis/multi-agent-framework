@@ -657,6 +657,8 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         background = getattr(getattr(services, "executors", None), "background", None)
         if background is not None:
             background.reopen()
+            # EXA-T28: before the review chains look at their steps, which leave alone one that seems to be running.
+            services.executors.recover_interrupted()
         review_chain = getattr(services, "review_chain", None)
         if review_chain is not None:   # ORQ-T72a: services built without the chain (tests, tools) start as before
             review_chain.start_and_reconcile()
@@ -1164,8 +1166,13 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
     @app.post("/api/v1/tasks/{task_id}/transitions")
     def transition_task(task_id: str, body: TaskTransitionRequest):
         """The single state-change route: ``{action, actor, cause?, expected_revision?}``."""
-        return services.tasks.transition(task_id, body.action, actor=body.actor, cause=body.cause,
+        view = services.tasks.transition(task_id, body.action, actor=body.actor, cause=body.cause,
                                          expected_revision=body.expected_revision, actor_domain=body.actor_domain)
+        if body.action == "cancel":
+            # EXA-T28: as the inbox does, the state first and the program after: the attempt that ends finds the task
+            # cancelled and does not turn it back. A refused cancel raised above and stops nothing.
+            services.executors.background.cancel(task_id)
+        return view
 
     # --- gates (ORQ-2) ----------------------------------------------------------
 
