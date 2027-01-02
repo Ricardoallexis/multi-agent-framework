@@ -231,10 +231,10 @@ def test_a_clock_corrected_backwards_does_not_stop_the_launches(world, monkeypat
 def test_a_clock_corrected_backwards_does_not_lengthen_the_window(world, monkeypatch):
     path, body, _ = _new(world)
     set_clock_back(monkeypatch)
-    approval_id = ask_click(world, path, body)
     approvals = world.services.user_approvals
-    known = approvals._decided_monotonic[approval_id]
-    monkeypatch.setattr(approvals, "monotonic", lambda: known + 120)
+    monkeypatch.setattr(approvals, "monotonic", lambda: 1000.0)       # round: a real reading plus 120 may round to less
+    approval_id = ask_click(world, path, body)
+    monkeypatch.setattr(approvals, "monotonic", lambda: 1120.0)
     assert cause_of(post(world, path, {**body, "approval_id": approval_id})) == EXPIRED
     assert all_task_ids(world) == [] and world.fake_cli.calls() == []
 

@@ -152,15 +152,18 @@ def test_a_file_kept_in_memory_is_a_file_like_any_other(server, monkeypatch, cap
 
 @pytest.mark.parametrize("command", COMMANDS)
 def test_a_drive_that_keeps_no_permissions_gets_the_file_all_the_same(server, tmp_path, monkeypatch, capsys, command):
-    """Some shared drives refuse every change of permissions, also to the ones that the file already has."""
+    """Some shared drives show the same permissions for every file and refuse every change, also to those same ones."""
     def refused(*args, **kwargs):
         raise PermissionError(errno.EPERM, "Operation not permitted")
     target = tmp_path / "answer.txt"
-    if command in REPLACES:
-        target.write_bytes(b"what the person had")
-        target.chmod(0o600)                        # what such a drive shows for every file, also for a new one
-    monkeypatch.setattr(os, "chmod", refused)
-    assert run(capsys, command, target) == (0, "")
+    usual = os.umask(0o077)                        # every file comes out with the same ones, also one that is new
+    try:
+        if command in REPLACES:
+            target.write_bytes(b"what the person had")
+        monkeypatch.setattr(os, "chmod", refused)
+        assert run(capsys, command, target) == (0, "")
+    finally:
+        os.umask(usual)
     assert target.read_bytes() == COMMANDS[command][1]
 
 
