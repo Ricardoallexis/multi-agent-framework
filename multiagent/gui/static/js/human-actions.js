@@ -150,7 +150,8 @@ export function HumanActions({ token, view, onUpdate, onStale, actionBar = false
   const rejectControl = (toolCall) => (confirm === "reject"
     ? html`<${Confirm} title=${t("runs.human.reject.title")} confirmLabel=${t("runs.human.reject.confirm")} keepLabel=${t("runs.human.cancel.keep")} danger=${true}
         busy=${busy} onKeep=${() => setConfirm(null)}
-        onConfirm=${() => act(runPath(id, "reject"), { feedback: reason.trim(), ...seen }, () => toolCall
+        onConfirm=${() => act(runPath(id, "reject"), { feedback: reason.trim(), ...seen,   // ORQ-T85: and the call, when it is one
+          ...(toolCall ? { permission_request_id: view.tool_approval.permission_request_id } : {}) }, () => toolCall
           ? t("runs.human.reject.tool_done") : t("runs.human.reject.done"))}>
         <p class="muted">${toolCall
           ? t("runs.human.reject.tool_warning")

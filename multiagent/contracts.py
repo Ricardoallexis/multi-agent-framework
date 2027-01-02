@@ -154,8 +154,20 @@ class RevisionComment(StrictModel):
         return value
 
 
-class FeedbackRequest(StrictModel):
+class WaitRequest(StrictModel):
+    """The wait that a decision is for, when the client knows it (ORQ-T85): a run that waits for something else refuses."""
+    waiting_reason: str | None = Field(default=None, max_length=100)
+    step_id: str | None = Field(default=None, max_length=200)
+    attempt: int | None = None
+
+
+class FeedbackRequest(WaitRequest):
     feedback: str = Field(default="", max_length=4000)
+
+
+class RejectRequest(FeedbackRequest):
+    """``permission_request_id`` is the tool call to reject, when the run waits for one."""
+    permission_request_id: str | None = Field(default=None, max_length=100)
 
 
 class HumanReviewRequest(FeedbackRequest):

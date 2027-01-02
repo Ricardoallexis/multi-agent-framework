@@ -37,18 +37,29 @@ _REVIEW = frozenset({WaitingReason.REVIEW.value, WaitingReason.APPROVAL_PENDING.
 class WaitSeen(NamedTuple):
     """The wait that whoever decides had on the screen (ORQ-T83). In a window that was left open the run may have gone on
     to another step, another attempt or another reason to wait, and a decision never falls on what was not shown. What is
-    ``None`` is not compared: a caller that names nothing decides on whatever the run waits for now, as before."""
+    ``None`` is not compared: a caller that names nothing decides on whatever the run waits for now, as before.
+
+    ``permission_request_id`` tells apart two tool calls of the same step and attempt (ORQ-T85). Only a rejection names
+    the call here: an approval has to name it always, in the argument of ``approve``."""
 
     reason: str | None = None
     step_id: str | None = None
     attempt: int | None = None
+    permission_request_id: str | None = None
 
     def check(self, run: dict[str, Any]) -> None:
-        """Refuse the decision unless ``run`` still waits for it."""
+        """Refuse the decision unless ``run`` still waits for it. The call goes first: its refusal is the one that says more."""
+        if self.permission_request_id is not None:
+            from .services.runs import pending_tool_approval
+
+            pending = pending_tool_approval(run)
+            if pending is None or pending["permission_request_id"] != self.permission_request_id:
+                raise ToolApprovalMismatch("The run is not waiting on the tool request that id names",
+                                           code="permission_request_mismatch")
         now = WaitSeen(run.get("waiting_reason") or "", run.get("waiting_step") or "", run.get("waiting_attempt"))
         shown = self._replace(reason="review") if self.reason in _REVIEW else self
         now = now._replace(reason="review") if now.reason in _REVIEW else now
-        if any(named is not None and named != current for named, current in zip(shown, now)):
+        if any(named is not None and named != current for named, current in zip(shown[:3], now)):
             raise InvalidStateTransition("The run no longer waits for what was on the screen; read it again")
 
 
@@ -375,7 +386,8 @@ class RunService:
             self.store.finish_escalation(run, approve=False, feedback=feedback)
             return self.store.get_run(run_id)
         if self._awaits_tool_approval(run):
-            self.store.finish_tool_approval(run, approve=False, feedback=feedback, by=by, channel=channel)
+            self.store.finish_tool_approval(run, approve=False, feedback=feedback, by=by, channel=channel,
+                                            permission_request_id=seen.permission_request_id)
             return self.store.get_run(run_id)
         if self._awaits_budget_cut(run):
             # Rejecting a budget cut fails the run with the reason: the held call is never made.

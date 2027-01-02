@@ -15,9 +15,10 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt
 
 from .bootstrap import build_system
-from .contracts import FeedbackRequest, HumanReviewRequest, HumanStepSubmission, SocialPostRequest
+from .contracts import HumanReviewRequest, HumanStepSubmission, RejectRequest, SocialPostRequest, WaitRequest
 from .executors.recipe import RECIPE_ID_PREFIX
 from .run_request import RunRequest
+from .run_service import WaitSeen
 from .services import ApplicationServices, ServiceError
 from .services.availability import FOREGROUND_RUNNING, ORCHESTRATOR_SOURCE_CHOICES
 from .services.errors import INVALID_REQUEST, INVALID_STATE, NOT_FOUND
@@ -955,23 +956,29 @@ def create_app(system=None, *, services: ApplicationServices | None = None,
         """
         return services.usage.costs(since=since, until=until, limit=limit)
 
+    def wait_seen(body: WaitRequest | None) -> WaitSeen:
+        """The wait the client names (ORQ-T85); one that names none decides on whatever the run waits for now."""
+        return WaitSeen(body.waiting_reason, body.step_id, body.attempt) if body else WaitSeen()
+
     @app.post("/api/v1/runs/{run_id}/approve")
-    def approve(run_id: str):
+    def approve(run_id: str, body: WaitRequest | None = None):
         # No token here: this route never approves a budget cut (it spends money) nor a tool call (``person_required``).
         # The GUI route does; it takes the permission_request_id it showed.
-        return services.runs.approve(run_id, recorded_only=True, channel="api")
+        return services.runs.approve(run_id, recorded_only=True, channel="api", seen=wait_seen(body))
 
     @app.post("/api/v1/runs/{run_id}/changes")
     def changes(run_id: str, review: HumanReviewRequest):
-        return services.runs.request_changes(run_id, review.feedback, comments=review.comments, channel="api")
+        return services.runs.request_changes(run_id, review.feedback, comments=review.comments, channel="api",
+                                             seen=wait_seen(review))
 
     @app.post("/api/v1/runs/{run_id}/reject")
-    def reject(run_id: str, review: FeedbackRequest):
-        return services.runs.reject(run_id, review.feedback)
+    def reject(run_id: str, review: RejectRequest):
+        seen = wait_seen(review)._replace(permission_request_id=review.permission_request_id)
+        return services.runs.reject(run_id, review.feedback, seen=seen)
 
     @app.post("/api/v1/runs/{run_id}/regenerate")
-    def regenerate(run_id: str):
-        return services.runs.regenerate(run_id)
+    def regenerate(run_id: str, body: WaitRequest | None = None):
+        return services.runs.regenerate(run_id, seen=wait_seen(body))
 
     @app.post("/api/v1/runs/{run_id}/cancel")
     def cancel(run_id: str, force: bool = False):

@@ -136,7 +136,12 @@ class ChangesBody(WaitBody):
 
 
 class RejectBody(WaitBody):
+    """ORQ-T85: the rejection of a tool call names the call, as its approval does."""
     feedback: str = Field(default="", max_length=4000)
+    permission_request_id: str | None = Field(default=None, max_length=100)
+
+    def seen(self) -> WaitSeen:
+        return super().seen()._replace(permission_request_id=self.permission_request_id)
 
 
 class ApproveBody(WaitBody):

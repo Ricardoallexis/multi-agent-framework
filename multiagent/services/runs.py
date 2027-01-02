@@ -645,10 +645,16 @@ class RunServices:
         Rejecting a paused escalation fails the step and the run (status ``failed``) with the reason. Rejecting a
         run held for a content review rejects it (status ``rejected``) and records the resolution (``by``, ``channel``
         as in ``approve``). Rejecting a run held by the budget guard fails it (status ``failed``): the call is never made.
+        With ``seen.permission_request_id`` only that tool call is rejected (ORQ-T85): a run that waits for another one,
+        or for something else, answers as ``approve`` does (``permission_request_mismatch``) and stays as it is.
         """
         runtime = self._find(run_id)
         before = runtime.store.get_run(run_id)
-        result = self._tag(runtime, runtime.service.reject(run_id, feedback, by=by, channel=channel, seen=seen))
+        try:
+            result = self._tag(runtime, runtime.service.reject(run_id, feedback, by=by, channel=channel, seen=seen))
+        except ToolApprovalMismatch as exc:
+            raise ServiceError(INVALID_STATE, str(exc), status=409,
+                               details={"reason": exc.code, "run_id": run_id}) from exc
         self._record_decision(runtime, before, "reject", by=by)
         notify_run_finished(self._services, run_id)   # ARR3-T03
         return result

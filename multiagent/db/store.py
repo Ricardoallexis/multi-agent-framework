@@ -113,7 +113,11 @@ class Store:
                 if permission_request_id is None or permission_request_id != pending.permission_request_id:
                     raise ToolApprovalMismatch("The approval does not name the pending tool request",
                                                code="permission_request_mismatch")
-            # Rejecting never releases anything, so it works even when the request event is missing or unreadable.
+            elif permission_request_id is not None and (
+                    pending is None or permission_request_id != pending.permission_request_id):
+                raise ToolApprovalMismatch("The run is not waiting on the tool request that id names",
+                                           code="permission_request_mismatch")
+            # Rejecting never releases anything, so without an id it works even when the request event is missing or unreadable.
             now = utcnow()
             declared, door = resolution_source(by, channel)
             payload = {"permission_request": pending.model_dump(mode="json") if pending is not None else None,

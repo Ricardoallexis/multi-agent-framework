@@ -328,12 +328,12 @@ function Decision({ entry, busy, onAction, runId, token, mode }) {
   const actions = actionsFor(entry, "waiting_human");
   if (!actions.length) return null;
   const tool = entry.decision.type === "tool_approval";
-  const approveBody = tool ? { permission_request_id: entry.decision.permission_request_id } : {};
+  const toolCall = tool ? { permission_request_id: entry.decision.permission_request_id } : {};   // for a rejection too (ORQ-T85)
   const structured = showRawOutput(mode);   // structured comments are for advanced mode; free text is the main road
   const addComment = () => setComments([...comments, { target: "general", kind: "fix", text: "", quote: "" }]);
   const patchComment = (index, patch) => setComments(comments.map((item, i) => i === index ? { ...item, ...patch } : item));
   const send = () => {
-    let body = pending === "approve" ? approveBody : { feedback: feedback.trim() };
+    let body = pending === "approve" ? toolCall : { ...toolCall, feedback: feedback.trim() };
     if (pending === "changes") {
       const built = changesBody(feedback, comments, { structured });
       if (built.error) {

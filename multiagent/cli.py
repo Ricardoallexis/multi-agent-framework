@@ -1160,13 +1160,20 @@ def _approve_with_token(run_id: str, permission_request_id: str | None = None):
     raise RuntimeError(CLICK_REQUIRED)
 
 
+def _wait_named(args) -> dict:
+    """The wait the decision is for, only with what the command names of it (ORQ-T85)."""
+    named = (("waiting_reason", getattr(args, "waiting_reason", None)), ("step_id", getattr(args, "step", None)),
+             ("attempt", getattr(args, "attempt", None)))
+    return {name: value for name, value in named if value is not None}
+
+
 def cmd_approve(args) -> None:
     """Approve through ``/api/v1``. A wait that needs the person's click is shown, never approved (SEC-T06)."""
     permission_id = getattr(args, "permission_request", None)
     refused = None
     if not permission_id:
         try:
-            pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/approve"))
+            pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/approve", json_body=_wait_named(args) or None))
             return
         except RuntimeError as exc:
             if "person_required" not in str(exc):
@@ -1198,15 +1205,17 @@ def cmd_changes(args) -> None:
         if not isinstance(comments, list):
             raise ValueError("--comments-json must contain a JSON list")
     pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/changes",
-                     json_body={"feedback": args.feedback or "", "comments": comments}))
+                     json_body={"feedback": args.feedback or "", "comments": comments, **_wait_named(args)}))
 
 
 def cmd_reject(args) -> None:
-    pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/reject", json_body={"feedback": args.feedback}))
+    call = {"permission_request_id": args.permission_request} if args.permission_request is not None else {}
+    pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/reject",
+                     json_body={"feedback": args.feedback, **call, **_wait_named(args)}))
 
 
 def cmd_regenerate(args) -> None:
-    pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/regenerate"))
+    pretty(_api_json("POST", f"/api/v1/runs/{args.run_id}/regenerate", json_body=_wait_named(args) or None))
 
 
 def cmd_cancel(args) -> None:
@@ -1425,6 +1434,13 @@ def _check_port_free(host: str, port: int) -> None:
             raise RuntimeError(
                 f"Port {port} on {host} is already in use. Stop the other server or choose another port with --port."
             ) from exc
+
+
+def _add_wait_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--step", help="Step the decision is for, as status shows it (waiting_step); "
+                                       "refused if the run is on another one")
+    parser.add_argument("--attempt", type=int, help="Attempt of that step, as status shows it (waiting_attempt)")
+    parser.add_argument("--waiting-reason", help="What the run waits for, as status shows it (waiting_reason)")
 
 
 def add_gui_arguments(parser: argparse.ArgumentParser) -> None:
@@ -2093,10 +2109,20 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--permission-request", dest="permission_request", default=None,
                    help="id of the pending tool request you were shown; it only shows the request again: "
                         "a tool call is approved in the GUI, on the run's card")
+    _add_wait_arguments(x)
     x.set_defaults(func=cmd_approve)
-    x = sub.add_parser("changes"); x.add_argument("run_id"); x.add_argument("feedback", nargs="?"); x.add_argument("--comments-json"); x.set_defaults(func=cmd_changes)
-    x = sub.add_parser("reject"); x.add_argument("run_id"); x.add_argument("--feedback", default=""); x.set_defaults(func=cmd_reject)
-    x = sub.add_parser("regenerate"); x.add_argument("run_id"); x.set_defaults(func=cmd_regenerate)
+    x = sub.add_parser("changes"); x.add_argument("run_id"); x.add_argument("feedback", nargs="?")
+    x.add_argument("--comments-json"); _add_wait_arguments(x)
+    x.set_defaults(func=cmd_changes)
+    x = sub.add_parser("reject"); x.add_argument("run_id"); x.add_argument("--feedback", default="")
+    x.add_argument("--permission-request", dest="permission_request", default=None,
+                   help="id of the tool request the rejection is for, as status shows it (tool_approval); "
+                        "refused if the run waits on another one")
+    _add_wait_arguments(x)
+    x.set_defaults(func=cmd_reject)
+    x = sub.add_parser("regenerate"); x.add_argument("run_id")
+    _add_wait_arguments(x)
+    x.set_defaults(func=cmd_regenerate)
     x = sub.add_parser("cancel"); x.add_argument("run_id"); x.add_argument("--force", action="store_true"); x.set_defaults(func=cmd_cancel)
 
     x = sub.add_parser("human-next", help="Show the next human_guided prompt")

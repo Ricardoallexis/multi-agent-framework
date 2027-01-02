@@ -113,10 +113,10 @@ See [Human-guided execution](HUMAN_GUIDED.md) for the complete CLI, API, and GUI
 | `GET` | `/api/v1/runs/{run_id}/document.md` | The result of a completed run as Markdown (`text/markdown; charset=utf-8`, `Content-Disposition: attachment; filename="<name>.md"`). `409 invalid_state` with `details.reason` `run_not_completed` or `no_result` when there is no document yet; `404 not_found` for an unknown run. The same document as JSON, `{schema: "maf.run-document/1", run_id, title, step_id, filename, markdown}`, is `GET /gui/api/runs/{run_id}/document` (token). CLI: `multiagent run-document RUN_ID [--output FILE.md]`. See [Result document](GUI.md#result-document). |
 | `GET` | `/api/v1/runs/{run_id}/steps/{step_id}/attempts` | List completed attempts of one step with producer, revision input, JSON/Markdown output, review status, human notes/prompt, tokens, and role/member fields when present. |
 | `GET` | `/api/v1/runs/{run_id}/steps/{step_id}/attempts/compare` | Compare two completed attempts (`?a=1&b=2`) field by field, with unified line diffs for long or multi-line strings; `a` and `b` retain their role/member fields. |
-| `POST` | `/api/v1/runs/{run_id}/approve` | Approve the current human review. A tool call, the review before a function step, a budget cut and an egress review answer `409` here: they need the person's click in the GUI (see [Approvals and `user_click_required`](#approvals-and-user_click_required) and [Built-in file tools](FILE_TOOLS.md#approvals)). |
-| `POST` | `/api/v1/runs/{run_id}/changes` | Request changes with free text, structured comments, or both (see below). |
-| `POST` | `/api/v1/runs/{run_id}/regenerate` | Regenerate the item under review. |
-| `POST` | `/api/v1/runs/{run_id}/reject` | Reject the run with `{"feedback": "..."}`. |
+| `POST` | `/api/v1/runs/{run_id}/approve` | Approve the current human review. Optional body: [the wait it is for](#naming-the-wait-of-a-decision). A tool call, the review before a function step, a budget cut and an egress review answer `409` here: they need the person's click in the GUI (see [Approvals and `user_click_required`](#approvals-and-user_click_required) and [Built-in file tools](FILE_TOOLS.md#approvals)). |
+| `POST` | `/api/v1/runs/{run_id}/changes` | Request changes with free text, structured comments, or both (see below), and optionally [the wait they are for](#naming-the-wait-of-a-decision). |
+| `POST` | `/api/v1/runs/{run_id}/regenerate` | Regenerate the item under review. Optional body: [the wait it is for](#naming-the-wait-of-a-decision). |
+| `POST` | `/api/v1/runs/{run_id}/reject` | Reject the run with `{"feedback": "..."}` and optionally [the wait it is for](#naming-the-wait-of-a-decision), including the tool call. |
 | `POST` | `/api/v1/runs/{run_id}/cancel` | Cancel or request cancellation; optional `?force=true`. |
 | `GET` | `/api/v1/runs/{run_id}/human-next` | Get the next pending human-guided step. |
 | `POST` | `/api/v1/runs/{run_id}/human-submit` | Submit a human response. Optional `step_id` and `attempt` (from `human-next`) refuse it with 409 when the run is on another step. |
@@ -318,6 +318,34 @@ For a human response, send a JSON object with a non-empty `raw_response` string;
 `provider`, `model`, `prompt_used`, and `notes` are optional. The review and
 human-response endpoints validate their request bodies and return the same
 structured error format as other routes.
+
+### Naming the wait of a decision
+
+Between the moment a client reads a run and the moment it decides, another
+window may move the run on. `approve`, `changes`, `regenerate` and `reject`
+accept the wait the decision is for: `waiting_reason`, `step_id` and `attempt`,
+which are `waiting_reason`, `waiting_step` and `waiting_attempt` of
+`GET /api/v1/runs/{run_id}`. Each is optional and only what is sent is compared.
+A run that waits for something else answers `409` `invalid_state` and stays as
+it is. Without them, or without a body in `approve` and `regenerate`, the
+decision is for whatever the run waits for now. `approve` and `regenerate` used
+to ignore any body: now a body must be a JSON object with only these fields, sent
+as `application/json`, and any other one is a `422`.
+
+A step can ask for several tool calls in one attempt, so `reject` also accepts
+`permission_request_id`, the one of `tool_approval` in the run. When the run
+waits for another call, or for no tool call, the answer is `409`
+`invalid_state` with `details.reason` `permission_request_mismatch`, as when an
+old call is approved in the GUI.
+
+```console
+multiagent reject RUN_ID --waiting-reason review --step draft --attempt 2
+multiagent reject RUN_ID --permission-request REQUEST_ID
+```
+
+`multiagent approve`, `changes` and `regenerate` take `--waiting-reason`, `--step`
+and `--attempt` too. Naming the wait approves nothing that needs a person's click (see
+[Approvals and `user_click_required`](#approvals-and-user_click_required)).
 
 ### Event sequence
 

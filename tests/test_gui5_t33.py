@@ -112,7 +112,8 @@ def test_a_call_that_may_be_done_already_says_so_before_approve(language, words,
 
 
 @needs_node
-@pytest.mark.parametrize("decide,path,body", [("Approve", "approve", {"permission_request_id": "tpr_1"}), ("Reject", "reject", {"feedback": ""})])
+@pytest.mark.parametrize("decide,path,body", [("Approve", "approve", {"permission_request_id": "tpr_1"}),
+                                              ("Reject", "reject", {"feedback": "", "permission_request_id": "tpr_1"})])
 def test_the_card_sends_the_wait_it_was_showing(decide, path, body):
     """ORQ-T83: in a window that was left open the run may have gone on; its decision never falls on another wait."""
     posts = _render(_tool(), decide=decide)["posts"]
